@@ -7,7 +7,9 @@ enum SharedAnalysisCloud {
     static let recordType = "SharedAnalysisV1"
     static let field = "analysis"
 
-    static func fetch(_ names: [String]) async throws -> [String: Data] {
+    static func fetch(
+        _ names: [String], recordType: String = recordType, field: String = field
+    ) async throws -> [String: Data] {
         try Task.checkCancellation()
         let database = CKContainer(identifier: CloudPreparationSync.containerID).publicCloudDatabase
         let operation = CKFetchRecordsOperation(recordIDs: names.map { CKRecord.ID(recordName: $0) })

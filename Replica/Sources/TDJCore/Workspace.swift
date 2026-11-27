@@ -627,6 +627,17 @@ public actor LibraryService {
         return library
     }
 
+    public func applySharedGrid(
+        _ grid: SharedGrid, trackID: String, expected: Preparation, workGate: PerformanceWorkGate
+    ) throws -> LibrarySnapshot {
+        try Task.checkCancellation()
+        guard !workGate.isProtected else { throw SharedGridError.busy }
+        guard let track = library.track(id: trackID), track.preparation == expected else {
+            throw SharedGridError.protectedGrid
+        }
+        return try updatePreparation(trackID: trackID, preparation: grid.applying(to: track))
+    }
+
     public func updatePreparation(trackID: String, preparation: Preparation) throws -> LibrarySnapshot {
         guard let index = library.tracks.firstIndex(where: { $0.id == trackID }) else { throw CoreError.staleContext }
         var changed = library

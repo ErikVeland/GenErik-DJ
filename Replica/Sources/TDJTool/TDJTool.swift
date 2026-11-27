@@ -47,6 +47,10 @@ import TDJCore
             try keylockProbe(directory: URL(fileURLWithPath: arguments[1], isDirectory: true))
             return
         }
+        if command == "prepare-shared-grid-publication", arguments.count == 2 {
+            try prepareSharedGridPublication(timing: URL(fileURLWithPath: arguments[1]))
+            return
+        }
         if command == "prepare-shared-analysis", arguments.count == 3 {
             try prepareSharedAnalysisSeed(
                 vault: URL(fileURLWithPath: arguments[1], isDirectory: true),
@@ -209,6 +213,7 @@ import TDJCore
         tdj-tool benchmark-analysis MANIFEST_JSON REPORT_JSON
         tdj-tool transport-probe OUTPUT_DIRECTORY
         tdj-tool keylock-probe OUTPUT_DIRECTORY
+        tdj-tool prepare-shared-grid-publication <reviewed-timing.json>
         tdj-tool prepare-shared-analysis MAC_OUTBOX REVISION_IDS_JSON
         tdj-tool import --workspace DIRECTORY AUDIO...
         tdj-tool reanalyze --workspace DIRECTORY [TRACK_ID...]

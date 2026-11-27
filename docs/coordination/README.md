@@ -1,5 +1,7 @@
 # Current work
 
+**R566 Community beatgrids** is a developer pilot in source. Seven host cases and the offline moderation command passed. No device build, CloudKit schema change, or public release. [Scope and verification](shared-grid-r566.md).
+
 **Build 270 (R565)** installed and launched on the Duo over USB after CoreDevice failed to start. The front and inside layouts use the active display contour. The inner Library handle is gone. Eighteen focused host cases passed. Physical layout, touch and playback checks remain open. [Build record](../testing/builds/270.json).
 
 **Build 269 (R564)** installed and launched on the Duo. The front Library button moves inward, the bottom controls clear the corners, and Info is hidden. The inner right rail returns to one column. Physical layout, touch and audio checks remain open. [Build record](../testing/builds/269.json).

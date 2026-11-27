@@ -2470,6 +2470,8 @@ extension ReplicaModel {
         guard let id = loaded[deck] else { return nil }
         return storedLibrary.track(id: id)?.analysis.adaptiveConfidence
     }
+    func hasPendingPreparation(trackID: String) -> Bool { pendingPreparations[trackID] != nil }
+
     public func gridPreparation(_ deck: DeckID) -> Preparation? {
         guard let track = track(deck) else { return nil }
         return pendingPreparations[track.id]?.value ?? track.preparation

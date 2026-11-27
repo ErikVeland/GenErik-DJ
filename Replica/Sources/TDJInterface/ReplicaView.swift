@@ -2170,6 +2170,7 @@ enum RecordingOutputIndicator {
 @MainActor struct GridEditBar: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
+    @State private var showingSharedGrids = false
     var body: some View {
         ViewThatFits(in: .horizontal) {
             controls.fixedSize(horizontal: true, vertical: false).frame(maxWidth: .infinity, alignment: .trailing)
@@ -2177,6 +2178,7 @@ enum RecordingOutputIndicator {
                 controls.fixedSize(horizontal: true, vertical: false)
             }.defaultScrollAnchor(.trailing).scrollIndicators(.visible)
         }.frame(height: 44).lineLimit(1)
+            .sheet(isPresented: $showingSharedGrids) { SharedGridSheet(model: model, deck: deck) }
     }
     private var controls: some View {
         let locked = model.gridLocked.contains(deck)
@@ -2198,6 +2200,9 @@ enum RecordingOutputIndicator {
                 Button("Undo correction") { model.undoGridCorrection(deck: deck) }
                 Button(model.gridPreparation(deck)?.gridLocked == true ? "Unlock preparation" : "Lock preparation") {
                     model.setGridLocked(model.gridPreparation(deck)?.gridLocked != true, deck: deck)
+                }
+                if model.sharedGridPilotEnabled {
+                    Button("Community beatgrids") { showingSharedGrids = true }
                 }
                 if let confidence = model.candidateConfidence(deck) {
                     Text("Candidate confidence estimate: \(Int(confidence * 100))%")
