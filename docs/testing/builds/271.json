@@ -1,0 +1,38 @@
+{
+  "build": 271,
+  "notes": "App Review replacement build for iOS 1.0.1 and in-app purchases",
+  "sourceCommit": "5238bdb4cf0e74d548ef349ed4f4a72a2df86b9e",
+  "sourceSHA256": "f7148ee410060b4eeff24fdae03e7c19633aa7d984384d529a4cbc23265bf4ae",
+  "state": "waiting-for-review",
+  "distribution": "iOS App Store",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-04T01:31:18.751333+00:00",
+  "archive": "TestBuilds/ipad/271/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/271/archive.log",
+  "app": "TestBuilds/ipad/271/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "e7001df72cab5036d7b00e7c3128532f8f122c5d252a1df9716f2f4e24e4322d",
+  "archiveSHA256": "8e268ded03dc4fed6066fbc6ade2eb33563325a62a31b4f0b1935dc7b3330a45",
+  "buildSeconds": 136.29,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/271/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-04T01:34:08.663010+00:00"
+    }
+  ],
+  "ipa": "TestBuilds/ipad/271/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "6af618b537051d42217d959aa626af5d560c8202175c09a77df92187f6baaf29",
+  "version": "1.0.1",
+  "deliveryID": "d7e2fce0-a240-4fff-9545-1f334f1d8a2f",
+  "storeUploadLog": "TestBuilds/ipad/271/store-upload.log",
+  "reviewSubmissionID": "f7665d78-9c3d-4b03-8181-91f39837fe60",
+  "reviewItems": {
+    "iOSAppVersion": 1,
+    "nonConsumablePurchases": 4,
+    "subscriptions": 3,
+    "subscriptionGroups": 3
+  }
+}
