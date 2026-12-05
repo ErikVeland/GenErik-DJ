@@ -1,0 +1,16 @@
+{
+  "notes": "Reset an EQ band with a centre tap and return to the remaining finger when a two-finger adjustment ends.",
+  "sourceCommit": "216cc811a7faa1327f54ce9649e6a3ac7aa196eb",
+  "sourceSHA256": "3136fd87528566ca522e91854ce4eefa090767d9109538f8210d5cb210e6df46",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 166.17,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-299.log",
+  "build": 299,
+  "app": "TestBuilds/ipad/299/GenErikDJ.app",
+  "appSHA256": "2ad03f2deac1bb4d72aaf5525bb9095d79dbe6b98f7cf81cfc6f1226c5defb84",
+  "state": "ready",
+  "createdUTC": "2026-12-05T22:37:21.702892+00:00"
+}
