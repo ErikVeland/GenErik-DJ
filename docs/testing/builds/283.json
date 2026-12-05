@@ -1,0 +1,16 @@
+{
+  "notes": "Show cached Music and saved deck titles while audio prepares (R578)",
+  "sourceCommit": "b00d372f9c9b74123057f96521fd680f5c5bc6c0",
+  "sourceSHA256": "ed51bdad2df5fd0df9e4977aab131463454bd820a62f9c24f3d70998c3d0ac6e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 79.89,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-283.log",
+  "build": 283,
+  "app": "TestBuilds/ipad/283/GenErikDJ.app",
+  "appSHA256": "62d9cfce3df466ddc54d39d6627ba6a9c1e7f88c43942beb7fb21dc4f48ab227",
+  "state": "ready",
+  "createdUTC": "2026-12-05T07:23:41.433312+00:00"
+}
