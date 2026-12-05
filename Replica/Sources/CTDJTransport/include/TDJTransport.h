@@ -179,7 +179,7 @@ typedef struct {
     int32_t filter_enabled, crossfader_assignment;
     int32_t loop_enabled, flux_enabled, touch_active, jump_pending, loop_rolling;
     double loop_start, loop_end, continuing_frame, performance_rate;
-    double free_rate, touch_start, touch_end, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
+    double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     int32_t touch_was_playing, jump_loop;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
