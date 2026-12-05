@@ -1580,7 +1580,7 @@ static bool nearest_sync_position(deck *d, double beat, double *position) {
     return true;
 }
 
-// Manual effects retain Sync intent. Their release returns to the render clock.
+// Align a playing deck to the render clock when the control requests phase alignment.
 static bool align_synced_position(deck *d, double beat) {
     if (d->state != TDJ_PLAYING || !d->synced || d->bpm <= 0 || d->touch_active || d->braking || d->performance_rate != 1)
         return true;
@@ -2343,6 +2343,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         deck proposed = *d;
         proposed.loop_enabled = c.flag != 0;
         proposed.jump_pending = false;
+        proposed.jump_loop = false;
         if (c.flag) {
             proposed.loop_start = c.value;
             proposed.loop_end = c.value2;
@@ -2350,12 +2351,19 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.continuing = d->position;
             if (c.value3 > 0 || proposed.position < c.value || proposed.position >= c.value2)
                 proposed.position = c.value;
-        } else if (d->loop_enabled && d->flux_enabled && !d->touch_active)
-            proposed.position = fmin(d->asset->frames - 1, d->continuing);
+        } else if (d->loop_enabled && !d->touch_active) {
+            // Flux resumes the continuing playhead. With Flux off, keep the audible playhead.
+            if (d->flux_enabled) {
+                proposed.position = fmin(d->asset->frames, d->continuing);
+                if (proposed.position >= d->asset->frames)
+                    proposed.state = TDJ_ENDED;
+            }
+            proposed.continuing = proposed.position;
+        }
         double execution_beat = d->state == TDJ_PLAYING ? beat_now(e) : 0;
         if (c.flag && c.value3 > 0 && d->state == TDJ_PLAYING && d->synced)
             execution_beat = (floor(beat_now(e) / c.value3) + 1) * c.value3;
-        if (!align_synced_position(&proposed, execution_beat))
+        if (c.flag && !align_synced_position(&proposed, execution_beat))
             return TDJ_ALIGNMENT_UNAVAILABLE;
         double destination = proposed.position;
         if (c.flag && c.value3 > 0 && d->state == TDJ_PLAYING && d->synced) {
@@ -2367,9 +2375,11 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.jump_pending = true;
             proposed.jump_loop = true;
         }
-        int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
-        if (status != TDJ_OK)
-            return status;
+        if (c.flag || proposed.state != TDJ_ENDED) {
+            int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+            if (status != TDJ_OK)
+                return status;
+        }
         if (c.flag && c.value3 > 0 && d->state == TDJ_PLAYING && d->synced) {
             d->jump_frame = c.value;
             d->pending_loop_end = c.value2;
@@ -2382,22 +2392,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         bool reset_loop = d->loop_enabled != (c.flag != 0) ||
                           (c.flag && (d->loop_start != c.value || d->loop_end != c.value2)) ||
                           proposed.position != d->position;
-        d->jump_loop = false;
-        if (c.flag) {
-            if (!d->loop_enabled && !d->touch_active)
-                d->continuing = d->position;
-            d->loop_start = c.value;
-            d->loop_end = c.value2;
-            // A saved-loop recall jumps to its start, including while paused or unsynced.
-            // Ordinary loop edits retain an in-range source position.
-            if (c.value3 > 0 || d->position < c.value || d->position >= c.value2)
-                d->position = c.value;
-        } else if (d->loop_enabled && d->flux_enabled && !d->touch_active) {
-            d->position = fmin(d->asset->frames - 1, d->continuing);
-        }
-        d->position = proposed.position;
-        d->loop_enabled = c.flag != 0;
-        d->jump_pending = false;
+        *d = proposed;
         if (reset_loop) {
             reset_deck_keylock(e, c.deck);
             transition_request(e, c.deck, 0);

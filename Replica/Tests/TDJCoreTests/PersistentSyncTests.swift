@@ -55,15 +55,29 @@ private func persistentSyncRig(adaptive: Bool = false) throws -> (SampleTranspor
     #expect(abs(try #require(core.snapshot()?.syncPhaseError(.b))) < 0.001)
 }
 
-@Test func persistentSyncReturnsFromASubBeatLoopWithoutLosingIntent() throws {
+@Test(arguments: [false, true])
+func persistentSyncLoopReleaseKeepsTheSelectedTimeline(flux: Bool) throws {
     let (core, _, b) = try persistentSyncRig()
+    try core.submit(.dropWaveform(at: 12027.5, snap: false, deck: .b, generation: b))
+    try core.perform(.flux, deck: .b, generation: b, enabled: flux)
     try core.perform(.loop, deck: .b, generation: b, value: 11750, end: 12687.5)
-    _ = core.renderOffline(frames: 913)
-    #expect(core.snapshot()?.b.loopEnabled == true && core.snapshot()?.b.synced == true)
-    try core.perform(.loop, deck: .b, generation: b, enabled: false)
+    _ = core.renderOffline(frames: 1913)
+    let before = try #require(core.snapshot())
+    #expect(before.b.loopEnabled && before.b.synced)
+    #expect(before.b.sourceFrame != before.b.continuingFrame)
+    #expect(abs(try #require(before.syncPhaseError(.b))) > 0.01)
+    let expected = flux ? before.b.continuingFrame : before.b.sourceFrame
+    let release = SourceControl.performance(.loop, .b, b, value: 0, end: 0, enabled: false, quantum: 0)
+    let targets = release.preparationTargets(snapshot: before, deck: .b, frames: 128000)
+    #expect(targets.first?.position == expected)
+    try core.submit(release)
     core.processControlsWhileIdle()
-    #expect(core.snapshot()?.b.synced == true)
-    #expect(abs(try #require(core.snapshot()?.syncPhaseError(.b))) < 0.001)
+    let after = try #require(core.snapshot())
+    #expect(after.b.synced && after.b.phase == .playing && !after.b.loopEnabled)
+    #expect(after.b.sourceFrame == expected)
+    #expect(after.b.continuingFrame == expected)
+    #expect(after.a.sourceFrame == before.a.sourceFrame)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
 @Test(arguments: [0.0, 0.25, 0.5, 1.0])
