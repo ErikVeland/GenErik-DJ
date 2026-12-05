@@ -1017,17 +1017,23 @@ struct DeckRailButtonStyle: ButtonStyle {
     let duration: Double
     let visibleSeconds: Double
     var body: some View {
-        let fraction = (model.viewport[deck] ?? 0) / frameCount
-        let window = max(10, width * visibleSeconds / duration)
+        let frames = model.stripeMarkerFrames(deck)
+        let layout = StripeMarkerLayout(width: width, frameCount: frameCount, visibleFraction: visibleSeconds / duration)
+        let playhead = layout.cursorOffset(for: frames.playhead)
+        let jumpBack = layout.cursorOffset(for: frames.jumpBack, avoiding: playhead)
+        let local = layout.cursorOffset(for: frames.localJumpBack, avoiding: playhead, and: jumpBack)
+
         ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2).stroke(PerformancePalette.red, lineWidth: 2)
-                .frame(width: window).offset(x: width * fraction - window / 2)
-            if model.previewing.contains(deck), model.displayedStripePlayhead(deck) == nil,
-                let state = model.playbackSnapshot?[deck] {
-                Rectangle().fill(Color.white.opacity(0.8)).frame(width: 1)
-                    .offset(x: width * state.sourceFrame / frameCount)
-            }
-        }
+                .frame(width: layout.windowWidth).offset(x: layout.viewportOffset(for: frames.viewport))
+            if let playhead { cursor(at: playhead, colour: .white.opacity(0.8)) }
+            if let jumpBack { cursor(at: jumpBack, colour: PerformancePalette.cyan) }
+            if let local { cursor(at: local, colour: PerformancePalette.syncGreen) }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func cursor(at offset: Double, colour: Color) -> some View {
+        Rectangle().fill(colour).frame(width: 1).offset(x: offset)
     }
 }
 

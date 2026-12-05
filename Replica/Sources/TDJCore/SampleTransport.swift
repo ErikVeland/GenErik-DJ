@@ -245,6 +245,12 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let touchStart: Double
     public let touchEnd: Double
     let touchLoopFrame: Double?
+    public var heldSliceLoopReturnFrame: Double? {
+        guard fluxEnabled, touchWasPlaying,
+              touchEnd > touchStart || (jumpPending && !pendingJumpIsLoop && pendingTouchEnd > pendingJumpFrame)
+        else { return nil }
+        return touchLoopFrame
+    }
     public let touchWasPlaying: Bool
     public let pendingJumpFrame: Double
     public let pendingJumpBeat: Double

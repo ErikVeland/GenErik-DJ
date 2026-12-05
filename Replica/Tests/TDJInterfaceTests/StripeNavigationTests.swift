@@ -172,6 +172,8 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     gesture.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a,
                    visibleSeconds: 1, width: 400) { _ in }
     #expect(model.displayedStripePlayhead(.a) == target)
+    let moving = model.stripeMarkerFrames(.a)
+    #expect(moving.playhead == target && moving.viewport == target)
     #expect(model.playback.core.snapshot()?.a.sourceFrame == original.sourceFrame)
     gesture.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a,
                    visibleSeconds: 1, width: 400) { _ in }
@@ -182,6 +184,7 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     #expect(parked.phase == original.phase)
     #expect(!model.canReturnFromStripePreview(.a))
     #expect(model.displayedStripePlayhead(.a) == nil)
+    #expect(model.stripeMarkerFrames(.a).playhead == parked.sourceFrame)
     model.pressPlay(deck: .a)
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
