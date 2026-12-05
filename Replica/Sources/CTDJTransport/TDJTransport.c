@@ -1047,9 +1047,10 @@ static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double refere
     if (!isfinite(position) || position < low || position >= high)
         return 0;
     double wait = fmax(0, entry.reference_beat - reference);
-    if (wait > 0 && wait >= reference_beats(peer, e))
-        return 0;
     double reference_frame = deck_frame(peer, entry.reference_beat + active_grid_downbeat(peer));
+    bool repeating = peer->loop_enabled || (peer->touch_active && peer->touch_end > peer->touch_start);
+    if (wait > 0 && !repeating && reference_frame >= peer->asset->frames)
+        return 0;
     double speed = source_rate(e, peer) * peer->performance_rate;
     double clock_wait = wait > 0 ? (reference_frame - peer->position) * e->bpm / (60 * peer->asset->rate * speed) : 0;
     if (!isfinite(clock_wait) || clock_wait < 0)

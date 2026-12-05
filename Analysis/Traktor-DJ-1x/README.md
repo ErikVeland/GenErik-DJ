@@ -20,8 +20,8 @@ On 5 December 2026, static inspection traced the original iPad app’s ARMv7 bui
 | --- | --- |
 | Deck recall | The startup routine at `0x3f04c` opens `session.xml` and calls the parser at `0x218ee0`. The parser reads deck snapshots with clip IDs, positions, Sync, Key Lock, loops, gain and effects. The caller applies the snapshots to deck objects. |
 | Prepared library data | The local library code sets up `Library/Caches/Media/SongData` and separate metadata and playlist directories. The asset-list reader at `0x1ae4f8` reads IDs, titles, artists, BPM, downbeats, key and cues from disk. The writer at `0x1ad570` stores the same kinds of data. |
-| Track loading | The deck setup path calls an asset lookup and a separate loader. The loader at `0x4e8b4` has a branch for a saved quick profile. Another branch logs that it queued an asset. |
-| Resume from background | The app delegate reactivates GL rendering on foreground entry. The app has a separate cold-launch path. |
+| Track loading | The deck setup path calls an asset lookup and a separate loader. Some local sources use a bounds-checked lookup by slot in an in-memory asset table at `0x1b8c66`. The loader at `0x4e8b4` has a branch for a saved quick profile. Another branch logs that it queued an asset. |
+| Display updates | The controller sets up a display link at `0x1ddf0`. Its update method calls the GL draw path and checks for UI stalls. The app delegate reactivates GL rendering on foreground entry. |
 
 The archive establishes that TDJ1 can rebuild deck state from local records and reuse prepared track metadata. Cold-launch timings, the point at which the catalogue first becomes visible, and the amount of audio or waveform data that a quick profile supplies remain open. The gig iPad was untouched.
 

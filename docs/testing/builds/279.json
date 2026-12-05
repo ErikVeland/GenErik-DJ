@@ -1,0 +1,8 @@
+{
+  "build": 279,
+  "state": "build-failed",
+  "sourceCommit": "b1a1ad984f534b36ee0a65a8f14415a88d6b0bf3",
+  "requestIDs": ["R574"],
+  "log": "TestBuilds/ipad/build-279.log",
+  "notes": "The build started from main. The source changed during compilation to correct short-reference handling. The identity check rejected the result before it could archive an app."
+}
