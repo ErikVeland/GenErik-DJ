@@ -1,36 +1,56 @@
 [
   {
-    "source": "TestBuilds/r52/before.png",
-    "sha256": "653da9bf9728a73a730023b59da64332a15c66ff6663d70d960e31a3d2103137",
-    "status": "Earlier development capture; not a release-approved current screenshot"
-  },
-  {
-    "source": "TestBuilds/r50/browser-height.png",
-    "sha256": "9ae8f558ca3413c1ef49a57bab0043dc06ad3de908a2461a8caac93247e0ff33",
-    "status": "Earlier development capture; not a release-approved current screenshot"
-  },
-  {
-    "source": "GenErik DJ SwiftUI ImageRenderer Mac development preview (two decks), source revision 34bd672a",
-    "sha256": "886078bbf081606a5184336412b6609d57b2c7608559c48500380ae8828d3c64",
-    "asset": "assets/preview-two-decks.webp",
-    "status": "Synthetic track fixtures; development preview, not an App Store capture"
-  },
-  {
-    "source": "GenErik DJ SwiftUI ImageRenderer Mac development preview (four decks), source revision 34bd672a",
-    "sha256": "084ae4bf424b011519a0f4012919e4177c719c13f1dc552488f27308f4d7a1f2",
-    "asset": "assets/preview-four-decks.webp",
-    "status": "Synthetic track fixtures; development preview, not an App Store capture"
+    "source": "TestBuilds/r549/live2.png",
+    "capture": "Physical 10.5-inch iPad Pro running build 258 during two-deck playback.",
+    "asset": "assets/layered-waveform.webp",
+    "width": 1600,
+    "sha256": "0f69064812e3625705bc4b3011fe6dae915d9548b8f0b54d60eb2ffe9ef9073e"
   },
   {
     "source": "docs/app-store/screenshots-r427/ipad-10.5/03-library.png",
-    "sha256": "fa271d703dc29893119eb673f7d3505f452eb3f0df94c92f2daab6b15b4d7f00",
+    "capture": "Physical iPad library capture.",
     "asset": "assets/library-screen.png",
-    "status": "Full uncropped iPad capture from R427"
+    "sha256": "fa271d703dc29893119eb673f7d3505f452eb3f0df94c92f2daab6b15b4d7f00"
   },
   {
     "source": "docs/app-store/screenshots-r427/ipad-10.5/04-beat-grid.png",
-    "sha256": "e4d4966764ddb0c75e47620bd8896e4948c4fe898dc6f4b2ab61b4c6f2083339",
+    "capture": "Physical iPad beat-grid editor capture.",
     "asset": "assets/beat-grid-screen.png",
-    "status": "Full uncropped iPad capture from R427"
+    "sha256": "e4d4966764ddb0c75e47620bd8896e4948c4fe898dc6f4b2ab61b4c6f2083339"
+  },
+  {
+    "source": "docs/app-store/screenshots-r427/ipad-10.5/02-effects-and-eq.png",
+    "capture": "Physical iPad capture with FX and EQ open.",
+    "asset": "assets/effects-and-eq.webp",
+    "width": 1600,
+    "sha256": "4861ee28c802bdf61b9cec4633a675ba933e2a4734d5e4427bcb4cbcc918cc5a"
+  },
+  {
+    "source": "TestBuilds/r499-worldwide-release/marketing/raw/mac-decks.jpg",
+    "capture": "Native Mac app window running build 230 with two demo tracks.",
+    "asset": "assets/mac-two-decks.webp",
+    "width": 1600,
+    "sha256": "cc3659039ea29dd1a3ff99fcf7d8f0288fed593b39f076c5a4d4951f8e527fe3"
+  },
+  {
+    "source": "docs/app-store/screenshots-r430/01-iphone-workspace-menu.png",
+    "capture": "Direct iPhone simulator capture of the release app running build 228.",
+    "asset": "assets/iphone-workspace.webp",
+    "width": 840,
+    "sha256": "52ad0e3ead89b59b119809ce3eb32e6ff783cee8be305e62af2ce9f187384b5a"
+  },
+  {
+    "source": "TestBuilds/r499-worldwide-release/marketing/raw/iphone17-output-expanded.png",
+    "capture": "Direct iPhone simulator capture of the release app running build 231 with the recording control visible.",
+    "asset": "assets/iphone-recording.webp",
+    "width": 840,
+    "sha256": "e8a4633992005996270fcd7787b4782fe11da71511f25b2572b9a8b5794602c4"
+  },
+  {
+    "source": "TestBuilds/r549/live2.png",
+    "capture": "Physical 10.5-inch iPad Pro running build 258 during two-deck playback.",
+    "asset": "assets/social.jpg",
+    "width": 1200,
+    "sha256": "0f69064812e3625705bc4b3011fe6dae915d9548b8f0b54d60eb2ffe9ef9073e"
   }
 ]
