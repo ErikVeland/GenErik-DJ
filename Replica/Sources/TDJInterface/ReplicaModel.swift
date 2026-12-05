@@ -93,6 +93,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var deckRecallTargets: [DeckID] = []
     @ObservationIgnored var deckRecallAttempted: Set<DeckID> = []
     @ObservationIgnored var deckRecallAudio: (deck: DeckID, task: Task<Void, Never>)?
+    @ObservationIgnored var deckRecallWriteTask: Task<Void, Never>?
     let deckRecallWriter = CoalescingFileWriter<[DeckID: DeckRecall]>()
     var deckRecallURL: URL { store.root.appendingPathComponent(".deck-recall-v1.json") }
     public var loaded: [DeckID: String] = [:] {
@@ -473,7 +474,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             value, write: { try $0.save(to: url) }, reportError: { [weak self] in self?.status = $0 })
     }
     public func flushPreferenceWrites() async {
-        await deckRecallWriter.flush()
+        await flushDeckRecallWrites()
         await mixerPersistence.flush()
         await collectionPersistence.flush()
         await recommendationHistoryWriter.flush()
@@ -517,6 +518,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         playbackMonitor = nil
     }
     public func prepareForBackground() async {
+        if let snapshot = playback.core.snapshot() { captureDeckRecall(snapshot, includingPlaying: true) }
         await performanceHealthWriter.flush()
         persistMixerPreferences()
         await flushPreferenceWrites()
@@ -1452,6 +1454,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         pendingLoadKeys[token] = .init(value: keyIntent)
         loadTokens[deck] = token
         storedPreparationKeys[trackID] = .init(value: storedKey)
+        let recallState = recalling ? pendingDeckRecall[deck]?.state(for: track) : nil
+        let sourceFrame = recallState.map {
+            $0.sourceFrame.isFinite ? max(0, min($0.sourceFrame, Double(track.analysis.frameCount).nextDown)) : 0
+        } ?? sourceFrame
         loadPreparations[deck] = .init(token: token, track: track)
         loaded[deck] = trackID
         loadedWaveformPresentations[deck] = nil
@@ -1480,7 +1486,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 try await playback.load(
                     track: preparedSourceTrack, store: store, deck: deck, sourceURL: sourceURL,
                     preparedAsset: preparedAsset, opening: opening,
-                    synced: syncPreference(deck), cloneSource: cloneSource, sourceFrame: sourceFrame,
+                    synced: recallState?.synced ?? syncPreference(deck), cloneSource: cloneSource,
+                    sourceFrame: sourceFrame, loop: recallState?.loop?.bounds(frameCount: track.analysis.frameCount),
+                    recalledKeylock: recallState?.keylock,
                     committed: { [weak self = self] generation in
                         guard let self else { return }
                         var acceptedTrack = preparedSourceTrack
@@ -1496,7 +1504,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         let actual = LoadPreparation(token: token, track: acceptedTrack, generation: generation)
                         self.committedPreparations[deck] = actual
                         self.committedTrackIDs[deck] = trackID
-                        self.recordDeckRecall(deck: deck, track: acceptedTrack)
+                        self.recordDeckRecall(deck: deck, track: acceptedTrack, state: recallState)
                         self.trackLoadFailures[deck] = nil
                         #if os(iOS)
                             if deck.transportIndex < 2, self.s2MK1Bridge?.isReceiving == true {
@@ -1558,10 +1566,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
                     synchronizeGridCue(trackID: trackID, grid: grid)
                 }
-                if performance.freezeOnLoad {
+                if !recalling, performance.freezeOnLoad {
                     frozen.insert(deck)
                     previewing.insert(deck)
-                } else if cloneSource == nil, sourceFrame == 0, pendingLoadPlay[deck] == nil,
+                } else if recallState == nil, cloneSource == nil, sourceFrame == 0, pendingLoadPlay[deck] == nil,
                     let state = playback.core.snapshot()?[deck], state.generation == committed.generation,
                     let grid = currentGrid,
                     let presentation = LoadedWaveformPresentation(
@@ -1806,7 +1814,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public func flushWrites() async {
         await flushNativeMusicLoads()
         await playbackLoads?.value
-        await deckRecallWriter.flush()
+        await flushDeckRecallWrites()
         await preparationWrites?.value
         await flushHistoryWrites()
     }
@@ -2219,6 +2227,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let sourceActions = playback.preparingSourceDecks
         if preparingSourceActions != sourceActions { preparingSourceActions = sourceActions }
         if let snapshot {
+            captureDeckRecall(snapshot)
             playbackSnapshot = snapshot
             retainPerformanceRecommendations(snapshot)
             retainPerformedPair(snapshot)
@@ -2243,6 +2252,25 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
         }
         if let error = messages.compactMap(\.error).last { status = error.localizedDescription }
+    }
+
+    private func captureDeckRecall(_ snapshot: PlaybackSnapshot, includingPlaying: Bool = false) {
+        var changed = false
+        for deck in snapshot.deckIDs {
+            let state = snapshot[deck]
+            guard state.phase != .empty, state.phase != .queued,
+                includingPlaying || (!state.phase.active && !state.touchActive),
+                !state.touchActive || state.touchWasPlaying,
+                let committed = committedPreparations[deck], committed.generation == state.generation,
+                var entry = savedDeckRecall[deck], entry.trackID == committed.track.id
+            else { continue }
+            let saved = DeckRecall.State(track: committed.track, playback: state)
+            guard saved.sourceFrame.isFinite, entry.state != saved else { continue }
+            entry.state = saved
+            savedDeckRecall[deck] = entry
+            changed = true
+        }
+        if changed { scheduleDeckRecallWrite() }
     }
 
     func z1Feedback(_ snapshot: PlaybackSnapshot) -> [UInt8] {

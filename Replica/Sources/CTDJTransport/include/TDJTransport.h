@@ -156,6 +156,7 @@ typedef struct {
     uint64_t id, generation, reference_generation;
     double value, value2, value3;
     double touch_rate;
+    double load_loop_start, load_loop_end;
     tdj_asset *asset;
     tdj_beatgrid_map beatgrid;
     uint64_t preparation_ticket, preparation_ticket_b, preparation_generation_b;

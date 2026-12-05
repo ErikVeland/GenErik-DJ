@@ -363,6 +363,9 @@ private extension LibraryService {
     first.loadNativeMusic(provider.item, deck: .a)
     await first.flushWrites()
     let track = try #require(first.track(.a))
+    first.jump(10_001.25, deck: .a, quantized: false)
+    first.setSync(false, deck: .a)
+    if first.playback.core.snapshot()?.a.keylock == true { first.toggleKeylock(deck: .a) }
     await first.finishForShutdown()
 
     provider.directOpens = 0
@@ -375,7 +378,10 @@ private extension LibraryService {
     reopened.startDeckRecall(visibleDecks: DeckID.primary)
     await reopened.flushWrites()
     #expect(reopened.track(.a)?.id == track.id)
-    #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
+    let recalled = try #require(reopened.playback.core.snapshot()?.a)
+    #expect(recalled.phase == .ready)
+    #expect(recalled.sourceFrame == 10_001.25)
+    #expect(!recalled.synced && !recalled.keylock)
     #expect(provider.directOpens == 1 && provider.exports == 0)
     await reopened.finishForShutdown()
 }

@@ -2,14 +2,51 @@ import Foundation
 import TDJCore
 
 struct DeckRecall: Codable, Equatable, Sendable {
+    struct State: Codable, Equatable, Sendable {
+        struct Loop: Codable, Equatable, Sendable {
+            let start: Double
+            let end: Double
+
+            func bounds(frameCount: Int64) -> Range<Double>? {
+                guard start.isFinite, end.isFinite, start >= 0, end <= Double(frameCount), end - start >= 1
+                else { return nil }
+                return start..<end
+            }
+        }
+
+        let audioIdentity: String
+        let sourceFrame: Double
+        let loop: Loop?
+        let synced: Bool
+        let keylock: Bool
+
+        init(track: Track, playback: DeckPlaybackSnapshot) {
+            audioIdentity = track.nativePlaybackIdentity ?? track.analysis.contentSHA256
+            sourceFrame = playback.loopRolling || playback.touchActive ? playback.continuingFrame : playback.sourceFrame
+            loop = playback.loopEnabled && !playback.loopRolling
+                ? .init(start: playback.loopStart, end: playback.loopEnd) : nil
+            synced = playback.synced
+            keylock = playback.keylock
+        }
+    }
+
     let trackID: String
     let title: String
     let artist: String
+    var state: State?
 
-    init(_ track: Track) {
+    init(_ track: Track, state: State? = nil) {
         trackID = track.id
         title = String(track.title.prefix(256))
         artist = String(track.artist.prefix(256))
+        self.state = state
+    }
+
+    func state(for track: Track) -> State? {
+        guard trackID == track.id,
+            state?.audioIdentity == (track.nativePlaybackIdentity ?? track.analysis.contentSHA256)
+        else { return nil }
+        return state
     }
 
     static func read(from url: URL) -> [DeckID: Self] {
@@ -22,11 +59,31 @@ struct DeckRecall: Codable, Equatable, Sendable {
 }
 
 extension ReplicaModel {
-    func recordDeckRecall(deck: DeckID, track: Track?) {
-        let entry = track.map(DeckRecall.init)
+    func recordDeckRecall(deck: DeckID, track: Track?, state: DeckRecall.State? = nil) {
+        let entry = track.map { DeckRecall($0, state: state) }
         if pendingDeckRecall[deck] != nil { pendingDeckRecall[deck] = nil }
         guard savedDeckRecall[deck] != entry else { return }
         savedDeckRecall[deck] = entry
+        saveDeckRecall()
+    }
+
+    func scheduleDeckRecallWrite() {
+        guard deckRecallWriteTask == nil else { return }
+        deckRecallWriteTask = Task(priority: .utility) { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            self?.deckRecallWriteTask = nil
+            self?.saveDeckRecall()
+        }
+    }
+
+    func flushDeckRecallWrites() async {
+        if deckRecallWriteTask != nil { saveDeckRecall() }
+        await deckRecallWriter.flush()
+    }
+
+    private func saveDeckRecall() {
+        deckRecallWriteTask?.cancel()
+        deckRecallWriteTask = nil
         let url = deckRecallURL
         deckRecallWriter.enqueue(
             savedDeckRecall,

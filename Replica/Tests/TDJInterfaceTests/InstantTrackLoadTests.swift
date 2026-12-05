@@ -90,9 +90,12 @@ import Testing
     await first.flushWrites()
     #expect(first.playback.core.snapshot()?.b.phase == .ready)
     await first.finishForShutdown()
+    let legacy = try JSONEncoder().encode([DeckID.b: DeckRecall(track)])
+    try legacy.write(to: first.deckRecallURL)
 
     let reopened = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
-    #expect(reopened.pendingDeckRecall[.b] == DeckRecall(track))
+    #expect(reopened.pendingDeckRecall[.b]?.title == track.title)
+    #expect(reopened.pendingDeckRecall[.b]?.state == nil)
     #expect(reopened.track(.b) == nil)
     #expect(reopened.playback.core.snapshot()?.b.phase == .empty)
     #expect(await reopened.prepareWorkspaceForUse())
@@ -128,5 +131,60 @@ import Testing
     await reopened.flushWrites()
     #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
     #expect(reopened.trackLoadFailures.isEmpty)
+    await reopened.finishForShutdown()
+}
+
+@Test @MainActor func deckRecallRestoresBothStoppedDecksAndTheirSessionSettings() async throws {
+    let (first, root, track) = try await instantLoadModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    first.load(trackID: track.id, deck: .a)
+    first.load(trackID: track.id, deck: .b)
+    await first.flushWrites()
+    first.setSync(false, deck: .a)
+    if first.playback.core.snapshot()?.a.keylock == true { first.toggleKeylock(deck: .a) }
+    if first.playback.core.snapshot()?.b.keylock == false { first.toggleKeylock(deck: .b) }
+    first.setLoop(start: 4_000, end: 32_000, deck: .a)
+    first.jump(12_345.25, deck: .a, quantized: false)
+    first.jump(24_321.5, deck: .b, quantized: false)
+    first.pressPlay(deck: .b, vinylStop: false)
+    _ = first.playback.core.renderOffline(frames: 512)
+    let before = try #require(first.playback.core.snapshot())
+    #expect(before.a.sourceFrame == 12_345.25)
+    #expect(before.a.loopEnabled && !before.a.synced && !before.a.keylock)
+    #expect(before.b.phase == .playing && before.b.keylock)
+    #expect(before.b.sourceFrame > 24_321.5)
+    await first.prepareForBackground()
+    let reopened = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true, streamingPlayback: true), deferWorkspaceLoad: true)
+    #expect(reopened.pendingDeckRecall[.a]?.title == track.title)
+    #expect(reopened.pendingDeckRecall[.b]?.title == track.title)
+    #expect(reopened.playback.core.snapshot()?.a.phase == .empty)
+    #expect(reopened.playback.core.snapshot()?.b.phase == .empty)
+    await first.finishForShutdown()
+
+    #expect(await reopened.prepareWorkspaceForUse())
+    reopened.startDeckRecall(visibleDecks: DeckID.primary)
+    for deck in DeckID.primary {
+        #expect(reopened.deckRecallAudio?.deck == deck)
+        let task = try #require(reopened.deckRecallAudio?.task)
+        await task.value
+        for _ in 0..<200 where reopened.deckRecallAudio?.deck == deck {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    let recalled = try #require(reopened.playback.core.snapshot())
+    #expect(recalled.a.phase == .ready && recalled.b.phase == .ready)
+    #expect(recalled.a.sourceFrame == before.a.sourceFrame)
+    #expect(recalled.b.sourceFrame == before.b.sourceFrame)
+    #expect(recalled.a.loopEnabled && !recalled.b.loopEnabled)
+    #expect(recalled.a.loopStart == 4_000 && recalled.a.loopEnd == 32_000)
+    #expect(!recalled.a.synced && recalled.b.synced)
+    #expect(!recalled.a.keylock && recalled.b.keylock)
+
+    reopened.load(trackID: track.id, deck: .a)
+    await reopened.flushWrites()
+    #expect(reopened.playback.core.snapshot()?.a.sourceFrame == 0)
+    #expect(reopened.playback.core.snapshot()?.a.loopEnabled == false)
     await reopened.finishForShutdown()
 }
