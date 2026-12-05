@@ -1,3 +1,12 @@
+import QuartzCore
+
+enum WaveformDisplayCadence {
+    static func range(isCaptured: Bool) -> CAFrameRateRange {
+        let maximum: Float = isCaptured ? 60 : 120
+        return .init(minimum: 30, maximum: maximum, preferred: maximum)
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import TDJCore
@@ -9,14 +18,18 @@ import UIKit
     private var read: (() -> (frame: Double, framesPerSecond: Double)?)?
     private var previousTime: Double?
 
-    func start(read: @escaping () -> (frame: Double, framesPerSecond: Double)?) {
+    func start(isCaptured: Bool, read: @escaping () -> (frame: Double, framesPerSecond: Double)?) {
         stop()
         self.read = read
         frame = read()?.frame
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        link.preferredFrameRateRange = .init(minimum: 30, maximum: 120, preferred: 120)
         self.link = link
+        updateCadence(isCaptured: isCaptured)
         link.add(to: .main, forMode: .common)
+    }
+
+    func updateCadence(isCaptured: Bool) {
+        link?.preferredFrameRateRange = WaveformDisplayCadence.range(isCaptured: isCaptured)
     }
 
     @objc private func tick(_ link: CADisplayLink) {
@@ -57,6 +70,7 @@ import UIKit
     let generation: UInt64
     let initialFrame: Double
     let size: CGSize
+    @Environment(\.isSceneCaptured) private var isSceneCaptured
     @StateObject private var clock = WaveformDisplayClock()
 
     var body: some View {
@@ -82,8 +96,11 @@ import UIKit
         }.frame(width: size.width, height: size.height).clipped()
             .onAppear {
                 let core = model.playback.core
-                clock.start { [deck, generation] in core.waveformPosition(deck: deck, generation: generation) }
+                clock.start(isCaptured: isSceneCaptured) { [deck, generation] in
+                    core.waveformPosition(deck: deck, generation: generation)
+                }
             }
+            .onChange(of: isSceneCaptured) { _, captured in clock.updateCadence(isCaptured: captured) }
             .onDisappear { clock.stop() }
     }
 }
