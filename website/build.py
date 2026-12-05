@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build the complete static site without network access or runtime dependencies."""
+from datetime import date
 import hashlib
 from itertools import groupby
 import html
@@ -76,6 +77,34 @@ def controller_directory():
     return len(models), len(groups), ''.join(groups)
 
 
+def comparison_table(entries, generik, heading):
+    entries = [generik, *entries]
+    ranked = sorted((entry for entry in entries if entry['models'] is not None),
+                    key=lambda entry: -entry['models'])
+    rows = []
+    for entry in ranked + [row for row in entries if row['models'] is None]:
+        models = entry['models']
+        rank = 1 + sum(row['models'] > models for row in ranked) if models is not None else None
+        app = html.escape(entry['app'])
+        notes = html.escape(entry['notes'])
+        source = html.escape(entry['source'], quote=True)
+        source_label = html.escape(entry.get('source_label', 'Hardware list'))
+        rank_label = str(rank) if rank is not None else '—'
+        count_label = str(models) if models is not None else '—'
+        row_class = ' class="comparison-generik"' if entry is generik else ''
+        rows.append(
+            f'<tr{row_class}><th scope="row">{app}</th><td>{rank_label}</td>'
+            f'<td><strong>{count_label}</strong></td><td>{notes} '
+            f'<a href="{source}">{source_label}</a></td></tr>'
+        )
+    return (
+        f'<table class="hardware-comparison" aria-labelledby="{heading}">'
+        '<thead><tr><th scope="col">DJ app</th>'
+        '<th scope="col">Rank</th><th scope="col">Models</th><th scope="col">Source scope</th>'
+        f'</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
 def beta_link():
     url = CONFIG.get('testflight_url')
     if not url:
@@ -103,7 +132,11 @@ def build():
     app_store_url = html.escape(CONFIG['app_store_url'], quote=True)
     app_store_link = f'<a class="contact-link" href="{app_store_url}">Download on the App Store</a>'
     model_count, make_count, controller_groups = controller_directory()
+    app_store_models = model_count - len(PRIVATE_BUILD_CONTROLLER_IDS)
+    comparison = json.loads((ROOT / 'controller-comparison.json').read_text())
+    comparison_date = date.fromisoformat(comparison['checked'])
     controller_stats = {
+        '{{app_store_controller_total}}': app_store_models,
         '{{controller_total}}': model_count,
         '{{controller_make_count}}': make_count,
         '{{private_controller_count}}': len(PRIVATE_BUILD_CONTROLLER_IDS),
@@ -138,6 +171,22 @@ def build():
                 body = body.replace(placeholder, str(value))
         if source == 'controllers':
             body = body.replace('{{controller_groups}}', controller_groups)
+            body = body.replace('{{comparison_date}}', comparison_date.isoformat())
+            body = body.replace('{{comparison_date_label}}', f'{comparison_date.day} {comparison_date:%B %Y}')
+            body = body.replace('{{ios_comparison}}', comparison_table(comparison['ios'], {
+                'app': f"GenErik DJ {CONFIG['ios_version']}",
+                'models': app_store_models,
+                'notes': f'iOS App Store mappings. {len(PRIVATE_BUILD_CONTROLLER_IDS)} private-build models are excluded.',
+                'source': '#mapped-hardware',
+                'source_label': 'Catalogue',
+            }, 'ios-hardware-ranking'))
+            body = body.replace('{{desktop_comparison}}', comparison_table(comparison['desktop'], {
+                'app': 'GenErik DJ for Mac',
+                'models': app_store_models,
+                'notes': 'Mac 1.0.1 build catalogue. The Mac and iOS builds use the same mapping library.',
+                'source': '#mapped-hardware',
+                'source_label': 'Catalogue',
+            }, 'desktop-hardware-ranking'))
         if is_home:
             body = body.replace('{{testflight_link}}', beta_link())
         controllers_script = f'<script src="{js}" defer></script>' if source == 'controllers' else ''
@@ -151,7 +200,7 @@ def build():
 <link rel="canonical" href="{canonical}">{robots}
 <meta property="og:type" content="website"><meta property="og:site_name" content="GenErik DJ"><meta property="og:locale" content="en_AU">
 <meta property="og:title" content="{html.escape(title_full, quote=True)}"><meta property="og:description" content="{html.escape(description, quote=True)}"><meta property="og:url" content="{canonical}">
-<meta property="og:image" content="{origin}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="GenErik DJ interface with waveform detail beneath the product name.">
+<meta property="og:image" content="{origin}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="900"><meta property="og:image:alt" content="GenErik DJ on iPad with two decks playing and layered waveforms.">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0b0d0e">
 <link rel="icon" href="/assets/favicon.png" type="image/png"><link rel="preload" href="/assets/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{css}">
 <script type="application/ld+json">{json.dumps(schema,ensure_ascii=False).replace('<', chr(92)+'u003c')}</script>

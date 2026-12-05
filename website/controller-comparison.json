@@ -1,0 +1,133 @@
+{
+  "checked": "2026-12-05",
+  "ios": [
+    {
+      "app": "djay",
+      "models": 150,
+      "notes": "Named models in Algoriddim’s iOS filter.",
+      "source": "https://www.algoriddim.com/hardware#midi"
+    },
+    {
+      "app": "Serato DJ for iOS",
+      "models": 123,
+      "notes": "Models marked DJ for iOS in Serato’s directory.",
+      "source": "https://serato.com/dj/hardware"
+    },
+    {
+      "app": "Cross DJ 5",
+      "models": 7,
+      "notes": "Mixvibes lists these models for both iOS and macOS.",
+      "source": "https://www.mixvibes.com/hardware"
+    },
+    {
+      "app": "rekordbox for iOS",
+      "models": 5,
+      "notes": "Controllers and all-in-one systems that control DJ play in the app.",
+      "source": "https://rekordbox.com/en/support/faq/ios/#faq-q100051"
+    },
+    {
+      "app": "WeDJ for iPhone",
+      "models": 3,
+      "notes": "Models listed by AlphaTheta in the App Store.",
+      "source": "https://apps.apple.com/us/app/wedj-for-iphone/id1152297079"
+    },
+    {
+      "app": "edjing Mix",
+      "models": null,
+      "notes": "The iOS page names five manufacturers. It provides no model list.",
+      "source": "https://edjing.com/dj-app/ios"
+    },
+    {
+      "app": "Tau DJ",
+      "models": null,
+      "notes": "The manual describes built-in and custom MIDI maps. It provides no factory model list.",
+      "source": "https://djplayerpro.com/"
+    },
+    {
+      "app": "DJ DEX for iPad",
+      "models": null,
+      "notes": "PCDJ refers to its desktop list and requires class-compliant hardware. It provides no separate iPad model list.",
+      "source": "https://pcdj.com/dj-software/dj-dex-ipad-dj-app/"
+    }
+  ],
+  "desktop": [
+    {
+      "app": "VirtualDJ",
+      "models": 486,
+      "notes": "Distinct model entries in the manufacturer’s full selector, excluding two timecode media entries.",
+      "source": "https://virtualdj.com/products/hardware.html?view=all"
+    },
+    {
+      "app": "djay",
+      "models": 202,
+      "notes": "Unique models across Algoriddim’s Mac and Windows filters.",
+      "source": "https://www.algoriddim.com/hardware#midi"
+    },
+    {
+      "app": "Serato DJ Pro",
+      "models": 197,
+      "notes": "Pro hardware, Lite hardware that can upgrade to Pro, and official accessories.",
+      "source": "https://serato.com/dj/hardware"
+    },
+    {
+      "app": "Mixxx",
+      "models": 152,
+      "notes": "Models named in the released 2.5 manual, including variants that share a mapping.",
+      "source": "https://manual.mixxx.org/2.5/en/hardware/manuals"
+    },
+    {
+      "app": "DEX 4",
+      "models": 130,
+      "notes": "PCDJ’s shared desktop list. The three Beyond Music ABMA models appear on one line.",
+      "source": "https://pcdj.com/dj-software/dj-controllers/"
+    },
+    {
+      "app": "UltraMixer",
+      "models": 90,
+      "notes": "Named model pages in the mapping directory.",
+      "source": "https://ultramixer.com/midi-controller/"
+    },
+    {
+      "app": "Serato DJ Lite",
+      "models": 65,
+      "notes": "Models Serato marks for the Lite edition.",
+      "source": "https://serato.com/dj/hardware"
+    },
+    {
+      "app": "rekordbox",
+      "models": 44,
+      "notes": "Desktop Performance mode entries. The count excludes the lighting-only RB-DMX1.",
+      "source": "https://rekordbox.com/en/support/link/"
+    },
+    {
+      "app": "DJUCED",
+      "models": 26,
+      "notes": "Named Hercules models from the download and hardware lists. Some entries also apply to a controller family.",
+      "source": "https://www.djuced.com/downloaddjuced/"
+    },
+    {
+      "app": "Cross DJ 5",
+      "models": 7,
+      "notes": "Mixvibes lists these models for both iOS and macOS.",
+      "source": "https://www.mixvibes.com/hardware"
+    },
+    {
+      "app": "TRAKTOR Play",
+      "models": 6,
+      "notes": "Models on the TRAKTOR Play compatibility list.",
+      "source": "https://support.native-instruments.com/support/solutions/articles/69000881779-traktor-play-compatible-dj-controllers"
+    },
+    {
+      "app": "TRAKTOR PRO 4",
+      "models": null,
+      "notes": "83 identifiable models in the Setup Guide and third-party Ready table across TRAKTOR generations. A complete Pro 4 model count is unavailable.",
+      "source": "https://support.native-instruments.com/support/solutions/articles/69000879434-traktor-controller-setup-guide"
+    },
+    {
+      "app": "YouDJ",
+      "models": null,
+      "notes": "Publishes selected models and a count of community maps. The full unique model count is unavailable.",
+      "source": "https://you.dj/en/midi"
+    }
+  ]
+}

@@ -32,9 +32,9 @@ The app purchase page now points at the canonical privacy route. No app build wa
 
 ## Assets
 
-Images are derived from genuine, historical iPad test captures. `image-provenance.json` records the source hashes.
-`prepare_assets.py` creates responsive WebP/JPEG assets and social artwork. It requires Pillow, FontTools, Brotli and the original ignored test captures.
-Normal site builds use the committed assets and do not require those captures or Pillow.
+Feature images use direct captures of the running app. Use a physical device or a release app running in an Apple simulator. Keep the app content intact when resizing a capture. Use the visible caption to name the device or feature.
+`image-provenance.json` records the capture, source checksum and web asset for every image that shows the app.
+`prepare_assets.py` uses ImageMagick to make proportional copies. Normal site builds use the committed assets.
 Archivo is self-hosted under the included SIL Open Font License. Its Latin subset preserves variable weight and width data.
 Application notices retain the supplied licence text verbatim.
 
@@ -50,7 +50,7 @@ Do not publish a second copy under another host.
 ## Release checks
 
 See `../docs/coordination/website-r291.md` for the feature audit, deployment evidence and remaining release checks.
-The site documents the iOS App Store release. Update the iOS version and App Store link in `site.json` when release details change.
+The site documents the iOS App Store release. Update the iOS version and App Store link in `site.json` when release details change. Keep dated, source-linked competitor counts in `controller-comparison.json`.
 
 ## Publish
 

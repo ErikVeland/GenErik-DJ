@@ -18,6 +18,8 @@ class Page(HTMLParser):
 
 def check():
     errors=[]; cache={};titles=set();descriptions=set();targets=0
+    evidence = json.loads((OUT.parent/'image-provenance.json').read_text())
+    captured_assets = {'/' + entry['asset'] for entry in evidence}
     for route,source,title,description in PAGES:
         path=OUT/('index.html' if route=='/' else route.lstrip('/')+'/index.html')
         assert path.exists(),path
@@ -39,7 +41,14 @@ def check():
             if tag=='a':assert attrs.get('href') not in ('',None,'#'),route
             if tag in ('iframe','form'):raise AssertionError((route,tag))
         for data in re.findall(r'<script type="application/ld\+json">(.*?)</script>',text,re.S):json.loads(data)
-        assert not re.search(r'\bTODO\b|lorem ipsum|placeholder|\{\{platforms\}\}',text,re.I),route
+        assert not re.search(r'\bTODO\b|lorem ipsum|placeholder|\{\{[a-z_]+\}\}',text,re.I),route
+        if source == 'home':
+            feature_images = {a['src'] for tag,a in p.tags if tag == 'img' and a['src'] != '/assets/mark.png'}
+            for tag,attrs in p.tags:
+                if tag == 'source' and 'srcset' in attrs:
+                    feature_images.update(item.strip().split()[0] for item in attrs['srcset'].split(','))
+            feature_images.add(urlsplit(metas['og:image']).path)
+            assert feature_images == captured_assets, (feature_images - captured_assets, captured_assets - feature_images)
         if source in ('home','manual','support'):
             for platform in CONFIG['platforms']:
                 assert platform in text,(route,platform)
