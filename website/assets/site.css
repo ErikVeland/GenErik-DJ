@@ -24,6 +24,7 @@ html { overflow-wrap: normal; word-break: normal; hyphens: none; }
 #controller-list li { display: grid; grid-template-columns: 2fr 1.4fr 1fr; gap: .5rem 1rem; padding: .65rem 0; margin: 0; border-bottom: 1px solid var(--line); }
 #controller-list li[hidden] { display: none; }
 #controller-list li > span { color: var(--muted); }
+#controller-list .controller-availability { display: block; color: var(--cyan); }
 .model-word { white-space: nowrap; }
 @media (max-width: 900px) {
     .document { grid-template-columns: minmax(0, 1fr); }

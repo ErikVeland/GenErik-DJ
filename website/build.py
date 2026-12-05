@@ -14,13 +14,13 @@ PLATFORMS = ', '.join(CONFIG['platforms'][:-1]) + ' and ' + CONFIG['platforms'][
 PAGES = [
     ('/', 'home', 'GenErik DJ — Native DJ software', f'DJ software for {PLATFORMS}. Choose the controls you need, hide the rest and mix by touch.'),
     ('/controllers', 'controllers', 'Supported Controllers', 'Search and filter the GenErik DJ hardware controller compatibility directory.'),
-    ('/manual', 'manual', 'Manual', 'Task-based help for the GenErik DJ development build: library, decks, grids, Sync, mixing and recording.'),
+    ('/manual', 'manual', 'Manual', 'Task-based help for the GenErik DJ iOS release covering the library, decks, grids, Sync, mixing and recording.'),
     ('/support', 'support', 'Support', 'Get help with GenErik DJ. Troubleshooting, bug reports, feature requests and contact details for Erik Veland.'),
-    ('/privacy', 'privacy', 'Privacy', 'How the GenErik DJ development app and website handle music, preparation, iCloud, diagnostics and support information.'),
+    ('/privacy', 'privacy', 'Privacy', 'How the GenErik DJ app and website handle music, preparation, iCloud, diagnostics and support information.'),
     ('/privacy/choices', 'choices', 'Privacy choices', 'Manage GenErik DJ permissions, local data, iCloud preparation and privacy requests.'),
     ('/accessibility', 'accessibility', 'Accessibility', 'Accessibility information for the GenErik DJ website and the app’s current verification limits.'),
     ('/terms', 'terms', 'Terms of use', 'Application licensing, Apple’s Standard EULA and contact details for GenErik DJ.'),
-    ('/release-notes', 'releases', 'Release notes', 'GenErik DJ public release history and current development status.'),
+    ('/release-notes', 'releases', 'Release notes', 'Release notes for GenErik DJ on iPhone and iPad.'),
     ('/legal', 'legal', 'Legal', 'GenErik DJ privacy, terms, accessibility, licences and developer contact information.'),
     ('/credits', 'credits', 'Credits & licences', 'Open-source audio, analysis and typography acknowledgements for GenErik DJ.'),
     ('/404', '404', 'Page not found', 'The requested GenErik DJ page does not exist.'),
@@ -36,6 +36,15 @@ PROFILE_TYPES = {
     'native-midi': 'Native MIDI',
 }
 
+PRIVATE_BUILD_CONTROLLER_IDS = {
+    'traktors2mk2',
+    'traktors2mk3',
+    'traktors3',
+    'traktors4mk2',
+    'traktorz1',
+}
+
+
 def controller_directory():
     source = ROOT.parent / 'docs/coordination/controller-catalogue.json'
     models = json.loads(source.read_text())['models']
@@ -48,6 +57,7 @@ def controller_directory():
     models = sorted((m for m in models if m['isPhysicalModel'] and m['implementation'] in PROFILE_TYPES),
                     key=lambda m: (manufacturer(m).casefold(), m['name'].casefold()))
     assert models and len({m['id'] for m in models}) == len(models)
+    assert PRIVATE_BUILD_CONTROLLER_IDS <= {m['id'] for m in models}
     groups = []
     for make, members in groupby(models, manufacturer):
         items = []
@@ -56,8 +66,11 @@ def controller_directory():
                             for word in model['name'].split())
             mapping = PROFILE_TYPES[model['implementation']]
             connection = html.escape(model.get('connection') or 'See device documentation')
+            availability = ''
+            if model['id'] in PRIVATE_BUILD_CONTROLLER_IDS:
+                availability = ' <strong class="controller-availability">private build only</strong>'
             items.append(f'<li><strong>{name}</strong> <span class="mapping">{mapping}</span> '
-                         f'<span>{connection}</span></li>')
+                         f'<span>{connection}{availability}</span></li>')
         groups.append(f'<section data-make="{html.escape(make, quote=True)}">'
                       f'<h3>{html.escape(make)}</h3><ul>{"".join(items)}</ul></section>')
     return len(models), ''.join(groups)
@@ -87,16 +100,33 @@ def build():
     footer = navigation + [('/privacy', 'Privacy'), ('/privacy/choices', 'Privacy choices'), ('/accessibility', 'Accessibility'), ('/terms', 'Terms'), ('/release-notes', 'Release notes'), ('/legal', 'Legal'), ('/credits', 'Credits')]
     def links(items, route):
         return ''.join(f'<a href="{url}"' + (' aria-current="page"' if url == route else '') + f'>{label}</a>' for url, label in items)
+    app_store_url = html.escape(CONFIG['app_store_url'], quote=True)
+    app_store_link = f'<a class="contact-link" href="{app_store_url}">Download on the App Store</a>'
     for route, source, title, description in PAGES:
         is_home = route == '/'
         title_full = title if is_home else title + ' — GenErik DJ'
         canonical = origin + (route if not is_home else '/')
         schema = [{"@context": "https://schema.org", "@type": "WebSite", "@id": origin + '/#website', "name": CONFIG['name'], "url": origin + '/', "inLanguage": "en-AU", "creator": {"@type": "Person", "name": CONFIG['developer'], "url": origin + '/support'}}]
         if is_home:
-            schema.append({"@context":"https://schema.org", "@type":"SoftwareApplication", "name":"GenErik DJ", "url":canonical, "applicationCategory":"MultimediaApplication", "operatingSystem":CONFIG["operating_systems"], "availableOnDevice":CONFIG["platforms"], "description":description, "creativeWorkStatus":"In development", "author":{"@type":"Person","name":CONFIG['developer']}, "image":origin+'/assets/social.jpg'})
+            schema.append({
+                "@context": "https://schema.org",
+                "@type": "SoftwareApplication",
+                "name": CONFIG["name"],
+                "url": canonical,
+                "applicationCategory": "MultimediaApplication",
+                "operatingSystem": CONFIG["operating_systems"],
+                "availableOnDevice": ["iPhone", "iPad"],
+                "description": "DJ software for iPhone and iPad. Mix by touch or connect a controller.",
+                "softwareVersion": CONFIG["ios_version"],
+                "downloadUrl": CONFIG["app_store_url"],
+                "author": {"@type": "Person", "name": CONFIG["developer"]},
+                "image": origin + '/assets/social.jpg',
+            })
         elif source not in ('404', '503'):
             schema.append({"@context":"https://schema.org", "@type":"BreadcrumbList", "itemListElement":[{"@type":"ListItem","position":1,"name":"GenErik DJ","item":origin+'/'},{"@type":"ListItem","position":2,"name":title,"item":canonical}]})
         body = (ROOT / 'content' / (source + '.html')).read_text().replace('{{platforms}}', html.escape(PLATFORMS))
+        body = body.replace('{{ios_version}}', html.escape(CONFIG['ios_version']))
+        body = body.replace('{{app_store_link}}', app_store_link)
         if source == 'controllers':
             total, groups = controller_directory()
             body = body.replace('{{controller_total}}', str(total)).replace('{{controller_groups}}', groups)
@@ -113,14 +143,14 @@ def build():
 <link rel="canonical" href="{canonical}">{robots}
 <meta property="og:type" content="website"><meta property="og:site_name" content="GenErik DJ"><meta property="og:locale" content="en_AU">
 <meta property="og:title" content="{html.escape(title_full, quote=True)}"><meta property="og:description" content="{html.escape(description, quote=True)}"><meta property="og:url" content="{canonical}">
-<meta property="og:image" content="{origin}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="GenErik DJ development interface: waveform detail beneath the product name.">
+<meta property="og:image" content="{origin}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="GenErik DJ interface with waveform detail beneath the product name.">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0b0d0e">
 <link rel="icon" href="/assets/favicon.png" type="image/png"><link rel="preload" href="/assets/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{css}">
 <script type="application/ld+json">{json.dumps(schema,ensure_ascii=False).replace('<', chr(92)+'u003c')}</script>
 {controllers_script}</head><body><a class="skip" href="#main">Skip to content</a>
 <header class="site-header"><div class="header-inner"><a class="brand" href="/" aria-label="GenErik DJ home"><img src="/assets/mark.png" alt="" width="37" height="37">GenErik DJ</a><nav class="primary-nav" aria-label="Primary">{links(navigation, route)}</nav></div></header>
 <main id="main" class="page {page_class}">{body}</main>
-<footer class="site-footer"><div class="footer-inner"><nav class="footer-nav" aria-label="Footer">{links(footer, route)}</nav><div class="footer-meta"><p>© 2026 Erik Veland</p><p>Independent software. In development.</p><p><a href="mailto:{CONFIG['contact']}">{CONFIG['contact']}</a></p></div></div></footer></body></html>'''
+<footer class="site-footer"><div class="footer-inner"><nav class="footer-nav" aria-label="Footer">{links(footer, route)}</nav><div class="footer-meta"><p>© 2026 Erik Veland</p><p>Independent DJ software.</p><p><a href="mailto:{CONFIG['contact']}">{CONFIG['contact']}</a></p></div></div></footer></body></html>'''
         target = OUT / ('index.html' if is_home else route.lstrip('/') + '/index.html')
         target.parent.mkdir(parents=True,exist_ok=True)
         target.write_text(page)
