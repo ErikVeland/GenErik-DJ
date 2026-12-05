@@ -1,0 +1,16 @@
+{
+  "notes": "Release a Freeze or Loop Slicer slice at the audible playhead or the continuing position chosen by Flux.",
+  "sourceCommit": "42c1f47047b36814c738c5bd0e0bed8736039ee2",
+  "sourceSHA256": "912b595949b23093aca4d92661f6de81f95f8375501f7a08b3184f234f4e8a44",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 118.42,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-294.log",
+  "build": 294,
+  "app": "TestBuilds/ipad/294/GenErikDJ.app",
+  "appSHA256": "8d9a7790e4eb07bd936fe20d7dae78eb0ced5f7590f5bb4d646f169ba9e02d59",
+  "state": "ready",
+  "createdUTC": "2026-12-05T12:51:47.773958+00:00"
+}
