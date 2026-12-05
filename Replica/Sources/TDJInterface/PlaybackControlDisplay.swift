@@ -25,6 +25,8 @@ import TDJCore
 
 @MainActor @Observable final class DeckControlDisplay {
     private(set) var phase: PlaybackPhase = .empty
+    private(set) var braking = false
+    private(set) var playAfterStoppedPreview = false
     private(set) var synced: Bool = false
     private(set) var keylock: Bool = false
     private(set) var speed: Double = 1
@@ -32,8 +34,10 @@ import TDJCore
     private(set) var fluxEnabled: Bool = false
     private(set) var needsAlignment = false
     let mixer = MixerControlDisplay()
-    func update(_ state: DeckPlaybackSnapshot?, needsAlignment: Bool) {
+    func update(_ state: DeckPlaybackSnapshot?, needsAlignment: Bool, playAfterStoppedPreview: Bool) {
         if phase != (state?.phase ?? .empty) { phase = state?.phase ?? .empty }
+        if braking != (state?.braking ?? false) { braking = state?.braking ?? false }
+        if self.playAfterStoppedPreview != playAfterStoppedPreview { self.playAfterStoppedPreview = playAfterStoppedPreview }
         if synced != (state?.synced ?? false) { synced = state?.synced ?? false }
         if keylock != (state?.keylock ?? false) { keylock = state?.keylock ?? false }
         if speed != (state?.speed ?? 1) { speed = state?.speed ?? 1 }
@@ -59,14 +63,13 @@ import TDJCore
         case .d: d
         }
     }
-    func update(_ state: PlaybackSnapshot?) {
+    func update(_ state: PlaybackSnapshot?, playAfterStoppedPreview: Set<DeckID> = []) {
         if masterBPM != (state?.masterBPM ?? 120) { masterBPM = state?.masterBPM ?? 120 }
         if crossfader != (state?.crossfader ?? 0.5) { crossfader = state?.crossfader ?? 0.5 }
-        a.update(state?.a, needsAlignment: state?.syncButtonNeedsAlignment(.a) == true)
-        b.update(state?.b, needsAlignment: state?.syncButtonNeedsAlignment(.b) == true)
-        if state?.c != nil {
-            c.update(state?.c, needsAlignment: state?.syncButtonNeedsAlignment(.c) == true)
-            d.update(state?.d, needsAlignment: state?.syncButtonNeedsAlignment(.d) == true)
+        for deck in state?.deckIDs ?? DeckID.primary {
+            self[deck].update(
+                state?[deck], needsAlignment: state?.syncButtonNeedsAlignment(deck) == true,
+                playAfterStoppedPreview: playAfterStoppedPreview.contains(deck))
         }
     }
 }

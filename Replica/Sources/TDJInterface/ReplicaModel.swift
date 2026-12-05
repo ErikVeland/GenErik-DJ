@@ -440,7 +440,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored let mixerFaderInputs = MixerFaderInputValues()
     public var playbackSnapshot: PlaybackSnapshot? {
         didSet {
-            controlDisplay.update(playbackSnapshot)
+            controlDisplay.update(playbackSnapshot, playAfterStoppedPreview: playback.playAfterStoppedPreview)
             let wasPlaying = DeckID.allCases.contains {
                 oldValue?[$0].phase.active == true || oldValue?[$0].touchActive == true
             }
@@ -980,6 +980,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private var pendingLoadPlay: [DeckID: UUID] = [:]
     private var pendingControllerPlay: Set<DeckID> = []
     public var playWhenReady: Set<DeckID> { Set(pendingLoadPlay.keys).union(playback.playAfterStoppedPreview) }
+
+    func hasPendingPlay(_ deck: DeckID) -> Bool {
+        pendingLoadPlay[deck] != nil || controlDisplay[deck].playAfterStoppedPreview
+    }
     private var nativeWaveformTasks: [DeckID: Task<Void, Never>] = [:]
     private var nativeWaveformTokens: [DeckID: UUID] = [:]
     private var deckAnalysisTasks: [DeckID: Task<Void, Never>] = [:]
