@@ -1,0 +1,42 @@
+{
+  "notes": "Reduce work before the decks appear (R576)",
+  "sourceCommit": "50ae487ad3d658dca25c213e07d26cb67d1ccdd6",
+  "sourceSHA256": "801d02b881e51f6fe21574002211cd3dc6a3d7593e94cb0a67fdd13908448ea4",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 105.09,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-281.log",
+  "build": 281,
+  "app": "TestBuilds/ipad/281/GenErikDJ.app",
+  "appSHA256": "22ff08a4af04be9fed5bd3b4c25bf128f667d2a5249878c0422579ba0225d65e",
+  "state": "testing",
+  "createdUTC": "2026-12-05T06:54:54.177079+00:00",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R576"
+  ],
+  "installedUTC": "2026-12-05T06:58:52+00:00",
+  "launchedUTC": "2026-12-05T06:58:54.994447+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "verification": "Five focused host tests cover waveform compatibility, invalid references, legacy migration, cached browsing and Music permission. For 6,087 names, median host waveform filename time was 2.8 ms, down from 117.5 ms across seven runs.",
+  "verificationLogs": [
+    "TestBuilds/ipad/r576-focused.log",
+    "TestBuilds/ipad/r576-waveform-bench.log"
+  ],
+  "acceptance": "Cold-launch both apps on the A10X. Compare the time until the decks appear and the time until the song list responds. Load a song and check playback and touch response.",
+  "deviceAttempts": [
+    {
+      "method": "CoreDevice",
+      "state": "install-timeout",
+      "log": "TestBuilds/ipad/r576-ipad-run.log"
+    },
+    {
+      "method": "installation proxy over Wi-Fi",
+      "state": "installed-and-launched",
+      "log": "TestBuilds/ipad/r576-ipad-install-proxy.log",
+      "launchLog": "TestBuilds/ipad/r576-ipad-launch.log"
+    }
+  ]
+}
