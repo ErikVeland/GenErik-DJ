@@ -49,6 +49,14 @@ The stripe delegates contact, movement and release separately at `0xd0410`, `0xd
 
 GenErik projects the audible or provisional stopped playhead separately from the viewport using the existing playback monitor. Its jump-back markers use the continuing track during Flux or loop roll, and the parent-loop return during a held Flux slice. The audible playhead has priority when markers overlap. Physical frame pacing and all original marker colours remain open.
 
+## Binary evidence for stripe pinch and first lift
+
+In TDJ1 1.6.8.67, the stripe uses the ratio of the current horizontal contact spacing to the starting spacing at `0xf6134–0xf6162`. The plot bounds getter at `0xe4b98` places the visible range around the stored source position. The default anchor is halfway across the plot (`0xe04aa–0xe04b6`). The pinch message carries the scale ratio.
+
+The first lift finalises the last tracked ratio at `0xf6312–0xf635a`. It gives control to the surviving contact and saves that contact's last tracked point at `0xf636c–0xf63a2`. It then saves the centre of the zoomed plot at `0xf63a6–0xf642a`. The next horizontal move adds the finger delta to that centre at `0xf61e2–0xf6256`. The deck divides the delta by 200 touch-coordinate units before scaling it by the visible source span (`0xe9f24`, `0xf6232`). [NI Browsing tutorial](https://www.youtube.com/watch?v=U2exstE0GmQ&t=159s)
+
+GenErik keeps the existing zoom bounds. Either remaining finger can pan the view from the saved centre while the transport stays at its current position. Physical touch feel and frame pacing on the A10X remain open.
+
 ## Read the research
 
 | File | Purpose |

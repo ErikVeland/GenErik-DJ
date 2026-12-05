@@ -2,18 +2,21 @@ import Foundation
 import TDJCore
 
 @MainActor final class StripeGestureSession {
-    private struct Drag {
-        let contact: Int
-        let offset: Double
+    private enum Drag {
+        case stripe(contact: Int, offset: Double)
+        case detail(origin: SurfacePoint, center: Double, span: Double)
     }
     private struct Pinch {
-        let first: Int
-        let second: Int
+        var first: SurfacePoint
+        var second: SurfacePoint
         let distance: Double
-        let seconds: Double
+        let initialSeconds: Double
+        var currentSeconds: Double
     }
+    private static let detailPanTravel = 200.0
     private var drag: Drag?
     private var pinch: Pinch?
+    private var didPinch = false
     private var active = false
     private var ignoring = false
     private var load: UUID?
@@ -28,7 +31,7 @@ import TDJCore
 
     func handle(
         _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, visibleSeconds: Double,
-        width: Double, onZoom: (Double) -> Void
+        width: Double, height: Double, onZoom: (Double) -> Void
     ) {
         if ignoring {
             if event.remaining.isEmpty || event.phase == .cancelled { ignoring = false }
@@ -71,7 +74,7 @@ import TDJCore
                 width: width, frameCount: frames, visibleFraction: visibleSeconds / track.analysis.duration)
             let halfWindow = layout.windowWidth / max(1, layout.width) / 2
             let offset = first.x - center / frames
-            drag = Drag(contact: first.id, offset: abs(offset) <= halfWindow ? offset : 0)
+            drag = .stripe(contact: first.id, offset: abs(offset) <= halfWindow ? offset : 0)
             model.previewing.insert(deck)
         }
         if event.points.count > 2 {
@@ -80,23 +83,40 @@ import TDJCore
             ignoring = !event.remaining.isEmpty
             return
         }
-        if event.points.count == 2 {
-            if pinch == nil {
+        if let pinch, event.phase == .ended {
+            self.pinch = nil
+            if let remaining = event.remaining.first {
+                let origin = remaining.id == pinch.first.id ? pinch.first : pinch.second
+                drag = .detail(origin: origin, center: model.viewport[deck] ?? center,
+                               span: pinch.currentSeconds * track.analysis.sampleRate)
+                return
+            }
+        } else if event.points.count == 2 {
+            if var pinch {
+                guard let p = event.points.first(where: { $0.id == pinch.first.id }),
+                      let q = event.points.first(where: { $0.id == pinch.second.id }) else { return }
+                let seconds = pinch.initialSeconds * pinch.distance / max(0.01, abs(q.x - p.x))
+                let next = min(track.analysis.duration, max(1, seconds))
+                let changed = next != pinch.currentSeconds
+                pinch.first = p
+                pinch.second = q
+                pinch.currentSeconds = next
+                self.pinch = pinch
+                if changed { onZoom(next) }
+            } else {
+                let next = min(track.analysis.duration, max(1, visibleSeconds))
                 pinch = Pinch(
-                    first: event.points[0].id, second: event.points[1].id,
-                    distance: max(0.01, abs(event.points[1].x - event.points[0].x)), seconds: visibleSeconds)
+                    first: first, second: event.points[1], distance: max(0.01, abs(event.points[1].x - first.x)),
+                    initialSeconds: visibleSeconds, currentSeconds: next)
+                didPinch = true
                 drag = nil
+                if let stopped { model.clearStoppedStripePlayhead(deck, owner: stopped.owner) }
+                if next != visibleSeconds { onZoom(next) }
             }
-            if let pinch, let p = event.points.first(where: { $0.id == pinch.first }),
-                let q = event.points.first(where: { $0.id == pinch.second })
-            {
-                let seconds = pinch.seconds * pinch.distance / max(0.01, abs(q.x - p.x))
-                onZoom(max(min(1, track.analysis.duration), min(track.analysis.duration, seconds)))
-            }
-        } else if pinch == nil, let drag, let point = event.points.first(where: { $0.id == drag.contact }) {
-            let frame = model.boundedFrame((point.x - drag.offset) * frames, deck: deck)
-            model.loadedWaveformPresentations[deck] = nil
-            if model.viewport[deck] != frame { model.viewport[deck] = frame }
+            return
+        } else if case let .stripe(contact, offset) = drag, first.id == contact {
+            let frame = model.boundedFrame((first.x - offset) * frames, deck: deck)
+            moveViewport(frame, model: model, deck: deck)
             if let stopped {
                 movedPlayhead = movedPlayhead || abs(frame - center) >= 1
                 if movedPlayhead {
@@ -107,14 +127,18 @@ import TDJCore
                     }
                 }
             }
+        } else if case let .detail(origin, center, span) = drag, first.id == origin.id, event.phase == .moved {
+            let dx = (first.x - origin.x) * width
+            let dy = (first.y - origin.y) * height
+            if dx != 0, abs(dx) >= abs(dy) {
+                let frame = model.boundedFrame(center + span * dx / Self.detailPanTravel, deck: deck)
+                moveViewport(frame, model: model, deck: deck)
+            }
         }
-        // A remaining pinch contact must not become a navigation drag.
-        if pinch != nil, event.remaining.count < 2 {
-            restorePreview(model: model, deck: deck)
-            reset()
-            ignoring = !event.remaining.isEmpty
-        } else if event.phase == .ended && event.remaining.isEmpty {
-            if let stopped {
+        if event.phase == .ended && event.remaining.isEmpty {
+            if didPinch, wasEditing || wasFrozen {
+                restorePreview(model: model, deck: deck)
+            } else if let stopped, !didPinch {
                 if movedPlayhead, let target = model.stoppedStripePlayheads[deck], target.owner == stopped.owner {
                     model.commitStoppedStripePlayhead(
                         deck, owner: stopped.owner, generation: stopped.generation, frame: target.frame)
@@ -131,6 +155,11 @@ import TDJCore
             }
             reset()
         }
+    }
+
+    private func moveViewport(_ frame: Double, model: ReplicaModel, deck: DeckID) {
+        model.loadedWaveformPresentations[deck] = nil
+        if model.viewport[deck] != frame { model.viewport[deck] = frame }
     }
 
     private func restorePreview(model: ReplicaModel, deck: DeckID) {
@@ -153,6 +182,7 @@ import TDJCore
         active = false
         drag = nil
         pinch = nil
+        didPinch = false
         stopped = nil
         initialPresentation = nil
         movedPlayhead = false

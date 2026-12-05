@@ -18,14 +18,14 @@ import Testing
     let session = StripeGestureSession()
     let point = SurfacePoint(id: 1, x: 0.8, y: 0.5)
     session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a,
-                   visibleSeconds: 2, width: 400) { _ in }
+                   visibleSeconds: 2, width: 400, height: 40) { _ in }
     let target = Double(track.analysis.frameCount) * 0.8
     let held = model.stripeMarkerFrames(.a)
     #expect(held.viewport == target)
     #expect(held.playhead == starting.sourceFrame && held.jumpBack == nil && held.localJumpBack == nil)
 
     session.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a,
-                   visibleSeconds: 2, width: 400) { _ in }
+                   visibleSeconds: 2, width: 400, height: 40) { _ in }
     #expect(model.playback.core.snapshot()?.a.sourceFrame == starting.sourceFrame)
     _ = model.playback.core.renderOffline(frames: 512)
     model.refreshPlayback()
