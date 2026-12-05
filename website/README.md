@@ -50,7 +50,7 @@ Do not publish a second copy under another host.
 ## Release checks
 
 See `../docs/coordination/website-r291.md` for the feature audit, deployment evidence and remaining release checks.
-The current site is a prerelease product and support website. Publication does not establish App Store readiness or app performance acceptance.
+The site documents the iOS App Store release. Update the iOS version and App Store link in `site.json` when release details change.
 
 ## Publish
 
