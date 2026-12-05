@@ -1,0 +1,26 @@
+{
+  "notes": "Restore deck positions, active loops, Sync and Key Lock at startup (R579)",
+  "sourceCommit": "937123db00680204964c927b71becb6917cc2136",
+  "sourceSHA256": "8a3d474168884acdcde51a780f52733220839636a75f9aed1595d4597994aaf2",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 114.18,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-284.log",
+  "build": 284,
+  "app": "TestBuilds/ipad/284/GenErikDJ.app",
+  "appSHA256": "98ed77053f4ff83abca5652d66f2c110a012836b9ed4adb8f51c15f311648dfa",
+  "state": "ready",
+  "createdUTC": "2026-12-05T07:59:28.525452+00:00",
+  "requestIDs": [
+    "R579"
+  ],
+  "verification": "Eighteen focused host tests passed. They cover stopped session recall, native Music, old recall files, load priority, cached catalogue access and Beat Lock. The existing deferred analysis check failed after Play on both build 283 source and this build's source.",
+  "acceptance": "On the A10X, relaunch after saving two decks. Check the playheads, active loops, Sync and Key Lock. Check that both decks stay stopped while audio prepares. Then check first Play and touch response.",
+  "deviceActions": "No installation or launch.",
+  "verificationLogs": [
+    "TestBuilds/ipad/r579-red.log",
+    "TestBuilds/ipad/r579-focused.log"
+  ]
+}
