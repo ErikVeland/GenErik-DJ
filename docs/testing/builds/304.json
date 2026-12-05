@@ -1,0 +1,16 @@
+{
+  "notes": "Show the overview playhead, viewport and return positions independently during scrubs and Flux.",
+  "sourceCommit": "ba9d17c31ff9e02f0a34a1ecd78190bd15c4ae7b",
+  "sourceSHA256": "1133fbc37898df32352a6bba5f5054dedeafe0b367ff26581a4d1da4cfa62771",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 112.87,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-304.log",
+  "build": 304,
+  "app": "TestBuilds/ipad/304/GenErikDJ.app",
+  "appSHA256": "3db59fdda9d28a70fb669ebed2560df1949b94c1ae020b1beb5a75923290fa20",
+  "state": "ready",
+  "createdUTC": "2026-12-05T23:34:13.462080+00:00"
+}

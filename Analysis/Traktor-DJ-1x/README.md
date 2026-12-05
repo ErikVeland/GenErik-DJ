@@ -47,7 +47,7 @@ The TDJ1 stripe positions the audible playhead and two optional jump-back marker
 
 The stripe delegates contact, movement and release separately at `0xd0410`, `0xd050a` and `0xd065c`. The single-contact drag and release handlers send distinct navigation messages at `0xf626e` and `0xf6448`. NI demonstrates dragging the window, lifting, then tapping the detail waveform to commit the jump. The separate controller exit also restores following without a seek. [NI Browsing tutorial](https://www.youtube.com/watch?v=U2exstE0GmQ&t=139s) · [NI controller manual, page 73](https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/traktor_kontrol_s2_mk2_manual_english.pdf#page=73)
 
-GenErik projects the audible or provisional stopped playhead separately from the viewport using the existing playback monitor. Its jump-back markers use the continuing track during Flux or loop roll, and the parent-loop return during a held Flux slice. When two markers occupy the same pixel, the audible playhead has priority. Physical frame pacing and all original marker colours remain open.
+GenErik projects the audible or provisional stopped playhead separately from the viewport using the existing playback monitor. Its jump-back markers use the continuing track during Flux or loop roll, and the parent-loop return during a held Flux slice. The audible playhead has priority when markers overlap. Physical frame pacing and all original marker colours remain open.
 
 ## Read the research
 
