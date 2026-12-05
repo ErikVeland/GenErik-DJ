@@ -32,25 +32,35 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     #expect(ramp.last == 0.1)
 }
 
-@Test func earlyPlayIsSilentAndStationaryUntilTheNextBar() throws {
-    let (core, a, b) = try pair(bSource: 1234.5)
+@Test func legacyQueuedPlayIsSilentUntilTheSelectedBeatPhase() throws {
+    let selectedFrame = 1234.5
+    let playPressedAt = 36_000
+    // At 128 BPM and 48 kHz, one beat spans 22,500 source frames.
+    // The matching phase falls between output frames 97,316 and 97,317.
+    let entryBeat = 4 + selectedFrame / 22_500
+    let entryFrame: UInt64 = 97_317
+    let (core, a, b) = try pair(bSource: selectedFrame)
     try core.play(deck: .a, generation: a)
-    _ = core.renderOffline(frames: 36000)
+    _ = core.renderOffline(frames: playPressedAt)
     #expect(core.snapshot()?.masterBeat == 1.5)
     try core.play(deck: .b, generation: b)
     core.processControlsWhileIdle()
-    #expect(core.snapshot()?.b.phase == .queued)
-    #expect(core.snapshot()?.b.targetBeat == 4)
-    #expect(core.snapshot()?.b.sourceFrame == 1234.5)
-    #expect(try #require(core.snapshot()?.b.leadInSourceFrame) < 1234.5)
-    let waiting = core.renderOffline(frames: 60000)
+    let queued = try #require(core.snapshot()?.b)
+    #expect(queued.phase == .queued)
+    #expect(abs(try #require(queued.targetBeat) - entryBeat) < 1e-12)
+    #expect(queued.sourceFrame == selectedFrame)
+    #expect(try #require(queued.leadInSourceFrame) < selectedFrame)
+
+    let waiting = core.renderOffline(frames: Int(entryFrame) - playPressedAt)
     #expect(waiting.right.allSatisfy { $0 == 0 })
-    #expect(core.snapshot()?.b.sourceFrame == 1234.5)
+    #expect(core.snapshot()?.outputFrame == entryFrame)
+    #expect(core.snapshot()?.b.phase == .queued)
+    #expect(core.snapshot()?.b.sourceFrame == selectedFrame)
     let started = core.renderOffline(frames: 1)
     #expect(started.right[0] == 0)
     #expect(core.snapshot()?.b.phase == .playing)
-    #expect(core.snapshot()?.b.lastStartOutputFrame == 96000)
-    #expect(core.snapshot()?.b.sourceFrame == 1235.4375)
+    #expect(core.snapshot()?.b.lastStartOutputFrame == entryFrame)
+    #expect(core.snapshot()?.b.sourceFrame == selectedFrame + 0.9375)
     expectStartSettlesWithoutOvershoot(core)
 }
 
