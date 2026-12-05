@@ -1,0 +1,106 @@
+import Foundation
+import TDJCore
+import Testing
+
+@testable import TDJInterface
+
+@Test @MainActor func waveformPerformanceMarksReuseGeometryAcrossTwoDecksAndLoopWraps() throws {
+    let size = CGSize(width: 1064.5, height: 143)
+    let span = 120_000.0
+
+    for loopStart in [8_000.0, 270_000] {
+        let cache = WaveformPerformanceMarkCache()
+        let bounds = WaveformLoopBounds(start: loopStart, end: loopStart + 72_000)
+        let cues = [
+            2: PerformanceCue(frame: loopStart + 14_000),
+            0: PerformanceCue(frame: loopStart + 42_000, sectionName: "Drop"),
+        ]
+        let prepared = cache.prepare(loop: bounds, cues: cues, span: span, size: size)
+        let loop = try #require(prepared.loop)
+        #expect(prepared.cues.map(\.slot) == [0, 2])
+        #expect(abs(loop.path.boundingRect.width - (72_000 / span) * size.width) < 1e-9)
+
+        for tick in 0..<1440 {
+            let center = loopStart + Double(tick % 180) * 400
+            let left = center - span / 2
+            let same = cache.prepare(loop: bounds, cues: cues, span: span, size: size)
+            #expect(prepared === same)
+            let start = same.x(for: loop.frame, centeredAt: center)
+            let end = start + loop.path.boundingRect.width
+            #expect(abs(start - (bounds.start - left) / span * size.width) < 1e-9)
+            #expect(abs(end - (bounds.end - left) / span * size.width) < 1e-9)
+            for cue in same.cues {
+                let x = (cue.frame - left) / span * size.width
+                let placement = same.place(cue, centeredAt: center)
+                if x >= 0, x <= size.width {
+                    #expect(placement?.stemX == x)
+                    #expect(placement?.flagX == min(x, max(0, size.width - cue.width)))
+                } else {
+                    #expect(placement == nil)
+                }
+            }
+        }
+    }
+}
+
+@Test @MainActor func waveformPerformanceMarksClampCueFlagsAndRetainCueOrder() throws {
+    let cache = WaveformPerformanceMarkCache()
+    let named = String(repeating: "a", count: 24)
+    let marks = cache.prepare(loop: nil, cues: [6: .init(frame: 200), 1: .init(frame: 100, sectionName: named)],
+                              span: 200, size: CGSize(width: 200, height: 54))
+    #expect(marks.cues.map(\.slot) == [1, 6])
+    let namedCue = try #require(marks.cues.first)
+    let numberedCue = try #require(marks.cues.last)
+    #expect(namedCue.width == 128)
+    #expect(numberedCue.width == 18)
+    #expect(marks.place(namedCue, centeredAt: 100)?.flagX == 72)
+    let right = try #require(marks.place(numberedCue, centeredAt: 100))
+    #expect(right.stemX == 200 && right.flagX == 182)
+    let left = try #require(marks.place(numberedCue, centeredAt: 300))
+    #expect(left.stemX == 0 && left.flagX == 0)
+    #expect(marks.place(numberedCue, centeredAt: 99) == nil)
+    #expect(marks.place(numberedCue, centeredAt: 301) == nil)
+
+    let narrow = cache.prepare(loop: nil, cues: [6: .init(frame: 200)], span: 200, size: CGSize(width: 10, height: 12))
+    let flag = try #require(narrow.cues.first)
+    #expect(narrow.place(flag, centeredAt: 100)?.flagX == 0)
+    #expect(flag.flag.boundingRect.minY == 0)
+}
+
+@Test @MainActor func waveformPerformanceMarksRefreshOnLoopCueZoomAndSizeChanges() throws {
+    let cache = WaveformPerformanceMarkCache()
+    let size = CGSize(width: 200, height: 90)
+    let loop = WaveformLoopBounds(start: 100, end: 200)
+    let moved = WaveformLoopBounds(start: 150, end: 350)
+    var cues = [0: PerformanceCue(frame: 120, sectionName: "Intro")]
+    let original = cache.prepare(loop: loop, cues: cues, span: 500, size: size)
+    let movedLoop = cache.prepare(loop: moved, cues: cues, span: 500, size: size)
+    #expect(movedLoop !== original)
+    #expect(movedLoop.loop?.frame == 150)
+    #expect(movedLoop.loop?.path.boundingRect.width == 80)
+
+    cues[0] = PerformanceCue(frame: 270, sectionName: "End of break", sectionColour: 0x57CF7E)
+    let editedCue = cache.prepare(loop: moved, cues: cues, span: 500, size: size)
+    #expect(editedCue !== movedLoop)
+    #expect(editedCue.cues.first?.frame == 270)
+    #expect(editedCue.cues.first?.width == 96)
+    let zoomed = cache.prepare(loop: moved, cues: cues, span: 1000, size: size)
+    #expect(zoomed !== editedCue)
+    #expect(zoomed.loop?.path.boundingRect.width == 40)
+    let resized = cache.prepare(loop: moved, cues: cues, span: 1000, size: CGSize(width: 260, height: 43))
+    #expect(resized !== zoomed)
+    #expect(resized.loop?.path.boundingRect.height == 43)
+    let deleted = cache.prepare(loop: nil, cues: [:], span: 1000, size: size)
+    #expect(deleted.loop == nil && deleted.cues.isEmpty)
+}
+
+@Test @MainActor func waveformPerformanceMarksPreserveMinimumLoopStrokeAndWideSpans() throws {
+    let cache = WaveformPerformanceMarkCache()
+    let size = CGSize(width: 300, height: 56)
+    let narrow = cache.prepare(loop: .init(start: 399, end: 400), cues: [:], span: 800, size: size)
+    #expect(narrow.loop?.path.boundingRect.width == 1)
+    let wide = cache.prepare(loop: .init(start: 0, end: 2400), cues: [:], span: 400, size: size)
+    let range = try #require(wide.loop)
+    let start = wide.x(for: range.frame, centeredAt: 1200)
+    #expect(start < 0 && start + range.path.boundingRect.width > size.width)
+}

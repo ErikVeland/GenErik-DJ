@@ -35,6 +35,12 @@ In ARMv7 build 1.6.8.67, `startAnimation` at `0x1ddf0` registers one display lin
 
 UIKit calls the view's touch handlers separately. Touch move enters at `0x3c72c0` and touch release at `0x3c7534`. These paths process touch events outside the display callback. The archive establishes this call structure. Frame pacing and touch latency remain unmeasured.
 
+## Binary evidence for waveform overlays
+
+The ARMv7 scrolling plot in TDJ1 1.6.8.67 retains cue flag objects. The cue update routine adds a flag at `0xe4638`. The tile builder matches an existing flag to its cue ID at `0xe14c2–0xe14d8` and positions it against the current plot range. The range setter at `0xe3416` stores two source endpoints. The draw path subtracts the viewport origin from those endpoints at `0xe1ef4–0xe1f20`.
+
+The archived `Stripe.xml` layout creates separate items for the playhead, jump-back markers, loop and viewport. The archive establishes how the plot positions retained marks. Physical frame pacing and all cursor states remain open.
+
 ## Read the research
 
 | File | Purpose |
