@@ -1,0 +1,35 @@
+{
+  "notes": "Add a spring detent to the iPad library A/B loader (R582)",
+  "sourceCommit": "d75c5ee072638f2b74805a38de6ff6871e6ad4e3",
+  "sourceSHA256": "e17946661290c45716f66aae2d056e9872fba3dbcce9e42e655115c7d2186531",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 78.27,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-286.log",
+  "build": 286,
+  "app": "TestBuilds/ipad/286/GenErikDJ.app",
+  "appSHA256": "6299220104fc7a8f2c33dd14ef83ebbc39eb61d44c06c56b7286789fb49dc246",
+  "state": "install-blocked",
+  "createdUTC": "2026-12-05T08:34:21.669912+00:00",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R582"
+  ],
+  "verification": "Eight focused host tests passed. They cover both loader sizes, deck directions, retreat, edge taps and contact cancellation. The iOS Swift parser passed.",
+  "verificationLog": "TestBuilds/ipad/r582-focused.log",
+  "acceptance": "Drag towards each deck in both library layouts. Feel the switch seat, then pull back and release to cancel. Tap each deck edge. Load the idle deck while the other plays. Check for missed touches, stutter and audio interruptions. Check Reduce Motion.",
+  "deviceAttempts": [
+    {
+      "method": "CoreDevice",
+      "state": "install-timeout",
+      "timeoutSeconds": 20
+    },
+    {
+      "method": "CoreDevice, saved build retry",
+      "state": "install-timeout",
+      "timeoutSeconds": 35
+    }
+  ]
+}
