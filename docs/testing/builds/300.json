@@ -1,0 +1,62 @@
+{
+  "notes": "R603: Reduce iPad waveform updates while the system captures the screen.",
+  "sourceCommit": "1dc0e7ad12ed0fefca30195b42b65bbcc728186f",
+  "sourceSHA256": "eb465a4129a29516735888b823d8f7947e0a7b29c2dfcd3b7f771ea672786c65",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 256.89,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [
+    {
+      "date": "2026-12-06",
+      "request": "R603",
+      "report": "Erik reported uneven frame delivery while recording the iPad screen. The reported build was not identified."
+    }
+  ],
+  "log": "TestBuilds/ipad/build-300.log",
+  "build": 300,
+  "app": "TestBuilds/ipad/300/GenErikDJ.app",
+  "appSHA256": "f945f499b21de2c77e97f72dc926e090896ce70691e3a79e31892b12afff7a1e",
+  "state": "installed",
+  "createdUTC": "2026-12-05T22:43:06.024487+00:00",
+  "requestIDs": [
+    "R602",
+    "R603"
+  ],
+  "deviceAttempts": [
+    {
+      "device": "A10X iPad Pro",
+      "installed": false,
+      "launched": false,
+      "attemptUTC": "2026-12-05T22:43:48.140388+00:00",
+      "exitCode": 1,
+      "log": "TestBuilds/ipad/r603-300-iPad7,3-deployment.log"
+    },
+    {
+      "device": "GenErik Duo",
+      "installed": false,
+      "launched": false,
+      "attemptUTC": "2026-12-05T22:44:33.898882+00:00",
+      "exitCode": 1,
+      "log": "TestBuilds/ipad/r603-300-iPhone19,4-deployment.log"
+    }
+  ],
+  "verification": "The host check passed for 120 Hz before capture, 60 Hz during capture and 120 Hz after capture. The capture environment and display link type-checked against the iOS 17 deployment target.",
+  "acceptance": "On A10X, record both decks while playing. Compare the recording and screen for uneven motion. Check waveform response and listen during a loop, EQ move and crossfade. Check both Duo layouts.",
+  "devices": [
+    {
+      "device": "A10X iPad Pro",
+      "installed": true,
+      "launched": false,
+      "installedBuild": 300,
+      "observedUTC": "2026-12-05T22:55:18+00:00",
+      "method": "Direct USB installed-version query"
+    },
+    {
+      "device": "GenErik Duo",
+      "installed": false,
+      "launched": false
+    }
+  ],
+  "supersededBy": 301
+}
