@@ -1,0 +1,16 @@
+{
+  "notes": "Reuse the beat grid on the scrolling waveform tile to reduce drawing work.",
+  "sourceCommit": "8d2b412c55f887e694d2555b4a961a86eaba9685",
+  "sourceSHA256": "0d9dbd336ec2fdb46bc2ddb872f5cdea6f02540ba6997e276ec65a0f7288092d",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 112.82,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-301.log",
+  "build": 301,
+  "app": "TestBuilds/ipad/301/GenErikDJ.app",
+  "appSHA256": "02d22923ed9aa4c423c6081a7b07747fad765e41d54330dc55b9e22621ae2a17",
+  "state": "ready",
+  "createdUTC": "2026-12-05T22:47:39.939823+00:00"
+}
