@@ -206,7 +206,9 @@ import TDJCore
 
     private func completeDeckSlide(_ settlementID: UUID) {
         guard let isB = deckSlide.complete(settlementID: settlementID) else { return }
-        selection.select(isB ? .b : .a)
+        TactileFeedback.selection(whenChanging: activeDeck) {
+            selection.select(isB ? .b : .a)
+        }
     }
 
     private func resetDeckSlide() {
@@ -220,8 +222,9 @@ import TDJCore
             FrontLibraryGrip(
                 begin: { browser.beginDrag() }, update: { browser.updateDrag(translation: $0) },
                 end: {
-                    browser.endDrag(velocity: $0)
+                    let reachedStop = browser.endDrag(velocity: $0)
                     model.browserVisible = browser.extent > 0
+                    if reachedStop { TactileFeedback.playPanelStop() }
                 }, cancel: { browser.cancelDrag() },
                 adjust: {
                     browser.adjust(by: $0)
@@ -244,26 +247,34 @@ import TDJCore
     }
 
     private func open(_ tab: BrowserListTab) {
+        let changed = requestedTab != tab || browser.extent != browser.maximumExtent
         requestedTab = tab
         browserRequest = UUID()
         browser.apply(.expand)
         model.browserVisible = true
+        if changed { TactileFeedback.playSelection() }
     }
 
     private func apply(_ shortcut: LibraryWorkspaceShortcut) {
-        browser.apply(shortcut)
-        model.browserVisible = browser.extent > 0
+        TactileFeedback.selection(whenChanging: browser.extent) {
+            browser.apply(shortcut)
+            model.browserVisible = browser.extent > 0
+        }
     }
 
     private func performanceControls(height: CGFloat) -> some View {
         HStack(spacing: 4) {
-            Button("FX") { panels.toggleEffects() }.foregroundStyle(
+            Button("FX") {
+                TactileFeedback.selection(whenChanging: panels.effectsVisible) { panels.toggleEffects() }
+            }.foregroundStyle(
                 panels.effectsVisible ? Color.orange : PerformancePalette.text)
                 .buttonStyle(FrontControlButtonStyle(height: height, corner: .leading))
-            Button("EQ") { panels.toggleMixer() }.foregroundStyle(
+            Button("EQ") {
+                TactileFeedback.selection(whenChanging: panels.mixerVisible) { panels.toggleMixer() }
+            }.foregroundStyle(
                 panels.mixerVisible ? PerformancePalette.cyan : PerformancePalette.text)
             Button {
-                model.toggleLoop(deck: activeDeck)
+                model.toggleLoopFromButton(deck: activeDeck)
             } label: {
                 Image(systemName: "repeat")
             }.foregroundStyle(
@@ -271,7 +282,7 @@ import TDJCore
                     ? PerformancePalette.syncGreen : PerformancePalette.text
             ).accessibilityLabel("Loop on deck \(activeDeck.rawValue.uppercased())")
             Button {
-                model.toggleSync(deck: activeDeck)
+                model.toggleSyncFromButton(deck: activeDeck)
             } label: {
                 Text("Sync").foregroundStyle(
                     model.playbackSnapshot?[activeDeck].synced == true
@@ -287,7 +298,7 @@ import TDJCore
         HStack(spacing: 8) {
             LibraryDeckBadge(model: model, deck: .a, showsPlayback: browser.acceptsContentInput)
             TouchFader(
-                value: model.controlDisplay.crossfader, range: 0...1, reset: 0.5, horizontalHeight: 44,
+                value: model.controlDisplay.crossfader, range: 0...1, reset: 0.5, horizontalHeight: 44, centreHaptics: true,
                 readValue: { model.controlDisplay.crossfader }, change: { model.setMixer(.crossfader, value: $0) }
             ).accessibilityElement(children: .ignore).accessibilityLabel("Crossfader").accessibilityValue(
                 String(format: "%.0f percent toward B", model.controlDisplay.crossfader * 100)

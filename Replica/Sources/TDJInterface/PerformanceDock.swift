@@ -30,7 +30,9 @@ import TDJCore
 
     private func stack(deck: DeckID, panels: DeckPanelPresentation, buttons: [CGRect]) -> some View {
         ZStack(alignment: .topLeading) {
-            Button("FX") { panels.toggleEffects() }.foregroundStyle(
+            Button("FX") {
+                TactileFeedback.selection(whenChanging: panels.effectsVisible) { panels.toggleEffects() }
+            }.foregroundStyle(
                 panels.effectsVisible ? Color.orange : PerformancePalette.secondaryText
             ).overlay(alignment: .topLeading) {
                 Text(deck.rawValue.uppercased()).font(.system(size: 11, weight: .bold)).padding(4).allowsHitTesting(
@@ -38,12 +40,14 @@ import TDJCore
                 ).accessibilityHidden(true)
             }.accessibilityLabel("Effects for deck \(deck.rawValue.uppercased())").dockTarget(
                 buttons[0], originX: geometry.workArea.width)
-            Button("EQ") { panels.toggleMixer() }.foregroundStyle(
+            Button("EQ") {
+                TactileFeedback.selection(whenChanging: panels.mixerVisible) { panels.toggleMixer() }
+            }.foregroundStyle(
                 panels.mixerVisible ? PerformancePalette.cyan : PerformancePalette.secondaryText
             ).accessibilityLabel("EQ and filter for deck \(deck.rawValue.uppercased())").dockTarget(
                 buttons[1], originX: geometry.workArea.width)
             Button {
-                model.toggleLoop(deck: deck)
+                model.toggleLoopFromButton(deck: deck)
             } label: {
                 Image(systemName: "repeat")
             }.foregroundStyle(

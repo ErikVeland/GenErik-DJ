@@ -40,3 +40,40 @@ import Testing
     panels.end(.effects, velocity: 0)
     #expect(!panels.isAtStop(.effects))
 }
+
+@Test func crossfaderDetentCatchesFastCrossingsWithoutRepeatingNearCentre() {
+    var detent = CrossfaderDetent()
+    let ticks = [0.2, 0.51, 0.49, 0.5, 0.58, 0.2, 0.85].map { detent.shouldClick(at: $0) }
+    #expect(ticks == [false, true, false, false, false, true, true])
+    detent.reset()
+    let newTouch = detent.shouldClick(at: 0.1)
+    #expect(!newTouch)
+    detent.reset()
+    let centreTap = detent.shouldClick(at: 0.5)
+    #expect(centreTap)
+}
+
+@Test func panelHapticRequiresACommittedChangeToAnEndStop() {
+    var panel = TouchPanelState(minimumExtent: 100, initialExtent: 200)
+    panel.beginDrag()
+    panel.updateDrag(translation: 30, maximumExtent: 500)
+    let partial = panel.endDrag(velocity: 0, maximumExtent: 500)
+    #expect(!partial)
+    panel.beginDrag()
+    panel.updateDrag(translation: 500, maximumExtent: 500)
+    let opened = panel.endDrag(velocity: 0, maximumExtent: 500)
+    #expect(opened)
+    panel.beginDrag()
+    panel.updateDrag(translation: 10, maximumExtent: 500)
+    let alreadyOpen = panel.endDrag(velocity: 0, maximumExtent: 500)
+    #expect(!alreadyOpen)
+    panel.beginDrag()
+    panel.updateDrag(translation: -500, maximumExtent: 500)
+    panel.cancelDrag()
+    let cancelled = panel.endDrag(velocity: 0, maximumExtent: 500)
+    #expect(!cancelled)
+    panel.beginDrag()
+    panel.updateDrag(translation: -20, maximumExtent: 500)
+    let flickClosed = panel.endDrag(velocity: -700, maximumExtent: 500)
+    #expect(flickClosed)
+}

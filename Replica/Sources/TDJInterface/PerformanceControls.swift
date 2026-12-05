@@ -39,7 +39,9 @@ struct PerformanceControls: View {
     }
     private var fluxButton: some View {
         Button {
-            model.perform(.flux, deck: deck, enabled: model.controlDisplay[deck].fluxEnabled != true)
+            TactileFeedback.selection(whenChanging: model.controlDisplay[deck].fluxEnabled) {
+                model.perform(.flux, deck: deck, enabled: model.controlDisplay[deck].fluxEnabled != true)
+            }
         } label: {
             Image(systemName: "arrow.right.to.line")
         }.foregroundStyle(model.controlDisplay[deck].fluxEnabled == true ? Color.orange : Color.gray)
@@ -62,7 +64,7 @@ struct PerformanceControls: View {
     }
     private var freezeButton: some View {
         Button {
-            model.toggleFreeze(deck: deck)
+            TactileFeedback.selection(whenChanging: model.frozen.contains(deck)) { model.toggleFreeze(deck: deck) }
         } label: {
             Image(systemName: "snowflake")
         }.foregroundStyle(model.frozen.contains(deck) ? Color.cyan : Color.gray)
@@ -70,7 +72,9 @@ struct PerformanceControls: View {
     }
     private var cuesButton: some View {
         Button {
-            model.toggleHotcuePads(deck: deck)
+            TactileFeedback.selection(whenChanging: model.hotcuePadsVisible.contains(deck)) {
+                model.toggleHotcuePads(deck: deck)
+            }
         } label: {
             Image(systemName: "flag.fill")
         }.foregroundStyle(model.hotcuePadsVisible.contains(deck) ? Color.cyan : Color.gray).accessibilityLabel(
@@ -102,8 +106,32 @@ struct PerformanceControls: View {
                     .allowsHitTesting(false)
             }
     }
-    private func setLoopSize(direction: Int) { model.stepLoopSize(direction: direction, deck: deck) }
-    private func setLoopSize(_ beats: Double) { model.setLoopSize(beats, deck: deck) }
+    private func setLoopSize(direction: Int) {
+        model.stepLoopSizeFromButton(direction: direction, deck: deck)
+    }
+    private func setLoopSize(_ beats: Double) {
+        TactileFeedback.selection(whenChanging: model.performance.loopBeats(for: deck)) {
+            model.setLoopSize(beats, deck: deck)
+        }
+    }
+}
+
+extension ReplicaModel {
+    func stepLoopSizeFromButton(direction: Int, deck: DeckID) {
+        TactileFeedback.selection(whenChanging: performance.loopBeats(for: deck)) {
+            stepLoopSize(direction: direction, deck: deck)
+        }
+    }
+
+    func toggleLoopFromButton(deck: DeckID) {
+        TactileFeedback.selection(
+            whenChanging: playbackSnapshot?[deck].loopEnabled == true || playback.hasPendingLoop(deck)
+        ) { toggleLoop(deck: deck) }
+    }
+
+    func toggleSyncFromButton(deck: DeckID) {
+        TactileFeedback.selection(whenChanging: playbackSnapshot?[deck].synced) { toggleSync(deck: deck) }
+    }
 }
 
 struct PerformanceToolButtonStyle: ButtonStyle {

@@ -6,9 +6,11 @@ struct TouchFader: View {
     let reset: Double?
     var axis: FaderAxis = .horizontal
     var horizontalHeight: Double = 24
+    var centreHaptics = false
     let readValue: () -> Double
     let change: (Double) -> Void
     @State private var gesture = FaderGestureSession()
+    @State private var detent = CrossfaderDetent()
     var body: some View {
         GeometryReader { geometry in
             let fraction = min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
@@ -39,14 +41,22 @@ struct TouchFader: View {
                 }
             }.frame(maxHeight: .infinity)
         }.frame(height: axis == .horizontal ? horizontalHeight : nil).onDisappear {
+            if centreHaptics { detent.reset() }
             gesture.handle(
                 .init(phase: .cancelled, points: [], ending: []), value: readValue(), range: range, reset: reset,
                 axis: axis, change: change)
         }
     }
     func handleTouch(_ event: SurfaceEvent, length: Double, using session: FaderGestureSession) {
+        let hasDetent = centreHaptics && TactileFeedback.hasHardwareHaptics
+        let tracksDetent = hasDetent && event.points.count == 1 && (event.phase == .began || event.phase == .moved)
+        if hasDetent && !tracksDetent { detent.reset() }
         session.handle(
             event, value: readValue(), range: range, reset: reset, axis: axis,
-            insetFraction: min(0.49, 6 / max(1, length)), change: change)
+            insetFraction: min(0.49, 6 / max(1, length))
+        ) { value in
+            change(value)
+            if tracksDetent && detent.shouldClick(at: value) { TactileFeedback.playSelection() }
+        }
     }
 }

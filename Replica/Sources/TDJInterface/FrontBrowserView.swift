@@ -379,8 +379,9 @@ struct FrontBrowserView: View {
             accessibilityName: kind == .detail ? "Track details" : "Sources", toggle: { closeDrawers() },
             begin: { columnSizes.begin(kind) }, update: { columnSizes.update(kind, translation: $0) },
             end: { velocity in
-                columnSizes.end(kind, velocity: velocity)
+                let reachedStop = columnSizes.end(kind, velocity: velocity)
                 if !columnSizes.isPresented(kind) { closeDrawers() }
+                if reachedStop { TactileFeedback.playPanelStop() }
             }, cancel: { columnSizes.cancel(kind) },
             adjust: { delta in
                 columnSizes.adjust(kind, by: delta)
@@ -424,7 +425,9 @@ extension FrontBrowserView {
     fileprivate var searchBar: some View {
         HStack(spacing: 10) {
             Button {
-                layout.categoriesHidden ? layout.showCategories() : closeDrawers()
+                TactileFeedback.selection(whenChanging: layout.categoriesHidden) {
+                    layout.categoriesHidden ? layout.showCategories() : closeDrawers()
+                }
             } label: {
                 Image(systemName: "sidebar.left").frame(width: 44, height: 44)
             }.accessibilityLabel("Sources").accessibilityFocused($sourcesFocused)
@@ -471,7 +474,7 @@ extension FrontBrowserView {
                     {
                         captureRecommendationReference(destination: destinationDeck)
                     }
-                    layout.selectTab(tab)
+                    TactileFeedback.selection(whenChanging: layout.tab) { layout.selectTab(tab) }
                 } label: {
                     Text(tab == .prep ? "Prep list (\(model.queuedIDs.count))" : tab.rawValue).font(
                         .subheadline.weight(.semibold)
@@ -521,7 +524,9 @@ extension FrontBrowserView {
                 Spacer()
                 Image(systemName: source ? "chevron.left" : "chevron.right").accessibilityHidden(true)
                 Button {
-                    closeDrawers()
+                    TactileFeedback.selection(whenChanging: source ? layout.categoriesHidden : layout.detailHidden) {
+                        closeDrawers()
+                    }
                 } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }.accessibilityLabel("Close \(title.lowercased())")
@@ -876,7 +881,9 @@ extension FrontBrowserView {
                     }
                     Menu {
                         Button("Add to prep list") { model.enqueue(entry.id) }
-                        Button("Track details and drag loader") { layout.showDetail() }
+                        Button("Track details and drag loader") {
+                            TactileFeedback.selection(whenChanging: layout.detailHidden) { layout.showDetail() }
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                     }.accessibilityLabel("Actions for \(entry.title)")

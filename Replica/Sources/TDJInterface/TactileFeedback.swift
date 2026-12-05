@@ -19,21 +19,18 @@ enum TactileFeedback {
     }
 
     #if os(iOS)
-        @MainActor private static let loaderImpact: UIImpactFeedbackGenerator? = {
-            guard UIDevice.current.userInterfaceIdiom == .phone,
-                CHHapticEngine.capabilitiesForHardware().supportsHaptics
-            else { return nil }
-            return UIImpactFeedbackGenerator(style: .rigid)
-        }()
+        @MainActor private static let loaderImpact = hasHardwareHaptics ? UIImpactFeedbackGenerator(style: .rigid) : nil
+        @MainActor private static let selectionFeedback = hasHardwareHaptics ? UISelectionFeedbackGenerator() : nil
+        @MainActor private static let panelImpact = hasHardwareHaptics ? UIImpactFeedbackGenerator(style: .soft) : nil
     #endif
 
-    @MainActor static var hasLoaderHaptics: Bool {
+    @MainActor static let hasHardwareHaptics: Bool = {
         #if os(iOS)
-            loaderImpact != nil
+            UIDevice.current.userInterfaceIdiom == .phone && CHHapticEngine.capabilitiesForHardware().supportsHaptics
         #else
             false
         #endif
-    }
+    }()
 
     @MainActor static func prepareLoaderClick() {
         #if os(iOS)
@@ -46,6 +43,49 @@ enum TactileFeedback {
             loaderImpact?.impactOccurred()
         #endif
     }
+
+    @MainActor static func playSelection() {
+        #if os(iOS)
+            selectionFeedback?.selectionChanged()
+        #endif
+    }
+
+    @MainActor static func playPanelStop() {
+        #if os(iOS)
+            panelImpact?.impactOccurred()
+        #endif
+    }
+
+    @MainActor static func selection<Value: Equatable>(whenChanging value: @autoclosure () -> Value, _ change: () -> Void) {
+        guard hasHardwareHaptics else {
+            change()
+            return
+        }
+        let previous = value()
+        change()
+        if value() != previous { playSelection() }
+    }
+}
+
+struct CrossfaderDetent {
+    private var previous: Double?
+    private var seated = false
+
+    mutating func shouldClick(at value: Double) -> Bool {
+        guard value.isFinite else { return false }
+        let distance = abs(value - 0.5)
+        let crossed = previous.map { ($0 < 0.5) != (value < 0.5) } ?? false
+        let clicked = !seated && (distance <= 0.015 || crossed)
+        if distance >= 0.04 {
+            seated = false
+        } else if clicked {
+            seated = true
+        }
+        previous = value
+        return clicked
+    }
+
+    mutating func reset() { self = Self() }
 }
 
 private struct TactilePress: ViewModifier {
