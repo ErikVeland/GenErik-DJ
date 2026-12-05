@@ -1025,21 +1025,51 @@ static double reference_beats(deck *d, tdj_engine *e) {
         return deck_beat(d, d->asset->frames) - deck_beat(d, d->position);
     return (d->asset->frames - d->position) * e->bpm / (60 * d->asset->rate * source_rate(e, d));
 }
-static bool bar_aligned_position(deck *d, double reference, bool rewind_only, double *position) {
+tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat) {
+    double source_bar = 4 * floor(source_beat / 4);
+    double reference_bar = 4 * floor(reference_beat / 4);
+    double match = source_bar + (reference_beat - reference_bar);
+    double advance = match - source_beat;
+    if (advance >= -1e-9 && advance < 1 - 1e-9)
+        return (tdj_synced_play_entry){fmax(source_beat, match), reference_beat};
+    double launch = reference_bar + (source_beat - source_bar);
+    if (advance > 0)
+        launch += 4;
+    return (tdj_synced_play_entry){floor(source_beat + 0.5), floor(launch + 0.5)};
+}
+
+static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference) {
+    double downbeat = active_grid_downbeat(d);
+    tdj_synced_play_entry entry = tdj_synced_play_plan(deck_beat(d, d->position) - downbeat, reference);
+    double position = deck_frame(d, entry.source_beat + downbeat);
+    double low = d->loop_enabled ? fmax(0, d->loop_start) : 0;
+    double high = d->loop_enabled ? fmin(d->asset->frames, d->loop_end) : d->asset->frames;
+    if (!isfinite(position) || position < low || position >= high)
+        return 0;
+    double wait = fmax(0, entry.reference_beat - reference);
+    if (wait > 0 && wait >= reference_beats(peer, e))
+        return 0;
+    double reference_frame = deck_frame(peer, entry.reference_beat + active_grid_downbeat(peer));
+    double speed = source_rate(e, peer) * peer->performance_rate;
+    double clock_wait = wait > 0 ? (reference_frame - peer->position) * e->bpm / (60 * peer->asset->rate * speed) : 0;
+    if (!isfinite(clock_wait) || clock_wait < 0)
+        return 0;
+    d->position = position;
+    return clock_wait;
+}
+
+static bool bar_aligned_position(deck *d, double reference, double *position) {
     double phase = active_grid_downbeat(d) + reference - 4 * floor(reference / 4);
     double low = d->loop_enabled ? fmax(0, d->loop_start) : 0;
     double high = d->loop_enabled ? fmin(d->asset->frames, d->loop_end) : d->asset->frames;
     double first = ceil((deck_beat(d, low) - phase) / 4);
     double last = ceil((deck_beat(d, high) - phase) / 4) - 1;
-    // Allow roundoff at an already aligned playhead.
-    double bar = floor((deck_beat(d, d->position) - phase) / 4 + (rewind_only ? 1e-9 : 0.5));
-    if (first > last || (rewind_only && bar < first))
+    double bar = floor((deck_beat(d, d->position) - phase) / 4 + 0.5);
+    if (first > last)
         return false;
     double aligned = deck_frame(d, phase + 4 * fmax(first, fmin(last, bar)));
     if (!isfinite(aligned))
         return false;
-    if (rewind_only)
-        aligned = fmin(aligned, d->position);
     if (aligned < low || aligned >= high)
         return false;
     *position = aligned;
@@ -1063,24 +1093,35 @@ static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64
         }
     double proposed_bpm = (!e->running && !e->master_chosen && d->bpm > 0) ? d->bpm : e->bpm;
     deck starting = *d;
+    double clock_wait = 0;
     if (policy == SYNC_BAR && d->synced && d->bpm > 0 && (play_pressed || (d->state == TDJ_READY && !d->has_started))) {
         for (int i = 0; i < e->deck_count; ++i) {
             deck *peer = &e->decks[i];
             if (i == index || peer->state != TDJ_PLAYING || peer->bpm <= 0)
                 continue;
             double beat = deck_beat(peer, peer->position) - active_grid_downbeat(peer);
-            bar_aligned_position(d, beat, play_pressed, &starting.position);
+            if (play_pressed)
+                clock_wait = plan_synced_play(e, &starting, peer, beat);
+            else
+                bar_aligned_position(d, beat, &starting.position);
             break;
         }
     }
     if (starting.keylock && !supported_deck_keylock(&starting, proposed_bpm))
         return TDJ_KEYLOCK_RANGE;
-    starting.state = solo ? TDJ_QUEUED : TDJ_PLAYING;
+    starting.state = (solo || clock_wait > 0) ? TDJ_QUEUED : TDJ_PLAYING;
+    if (starting.position != d->position)
+        starting.continuing = starting.position;
     int stream_status = stream_validate(e, index, &starting, proposed_bpm, ticket, generation);
     if (stream_status != TDJ_OK)
         return stream_status;
-    if (starting.state == TDJ_QUEUED) {
-        if (policy == SYNC_LEGACY && references == 1 && solo->groove.mode == TDJ_GROOVE_SOLO && !groove_clock_in_use(e)) {
+    if (clock_wait > 0) {
+        d->queued_origin = d->position;
+        d->position = starting.position;
+        d->target = beat_now(e) + clock_wait;
+        d->state = TDJ_QUEUED;
+    } else if (starting.state == TDJ_QUEUED) {
+        if (references == 1 && solo->groove.mode == TDJ_GROOVE_SOLO && !groove_clock_in_use(e)) {
             double phase = groove_bar_phase(solo, solo->position);
             anchor_clock(e, phase + 4 * round((beat_now(e) - phase) / 4));
         }
@@ -2589,7 +2630,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                     break;
                 }
             }
-            if (!bar_aligned_position(d, reference, false, &position))
+            if (!bar_aligned_position(d, reference, &position))
                 return TDJ_ALIGNMENT_UNAVAILABLE;
         } else if (!nearest_sync_position(d, beat_now(e), &position))
             return TDJ_ALIGNMENT_UNAVAILABLE;
@@ -3232,6 +3273,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (i >= 2 && !line && !d->asset && !e->transitions[i].playing && !e->transitions[i].remaining)
                 continue;
             if (d->state == TDJ_QUEUED && e->frame >= target_frames[i]) {
+                if (d->position != d->queued_origin) {
+                    d->continuing = d->position;
+                    reset_deck_keylock(e, i);
+                }
                 d->state = TDJ_PLAYING;
                 d->last_start = e->frame;
             }
