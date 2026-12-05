@@ -42,4 +42,4 @@ The Development server key is registered. The private key is stored outside the 
 
 These checks use the moderator identity. Two ordinary iCloud accounts still need to verify contribution, lookup and permissions. The production schema and worker remain pending.
 
-Build 275 installed on the A10X iPad and Duo. The Duo accepted launch. The iPad needs a manual launch. A generated audio fixture had no intake or published record at baseline. Erik checks the pre-opt-in count on both devices before starting a contribution. [Build record](../testing/builds/275.json).
+Build 275 installed on the A10X iPad and Duo. The Duo accepted launch. The iPad needs a manual launch. A generated audio fixture had no intake or published record at baseline. The USB-connected Uvasree iPad is a separate eighth-generation device. Build 275 installed and launched there too. Use that iPad and the Duo for the pre-opt-in count and two-account exchange. Use the 10.5-inch A10X iPad for audio and touch acceptance. [Build record](../testing/builds/275.json).
