@@ -1,0 +1,16 @@
+{
+  "notes": "Match TDJ1\u2019s one-beat Synced Play rule (R574)",
+  "sourceCommit": "3bf2538b5c4d29f537173baa3189522881d7a0d7",
+  "sourceSHA256": "19b0040f3344792ceb3705325cfc4d1a560913c2bd670ac5ef988db2ee99ac9c",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 8.8,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-280.log",
+  "build": 280,
+  "app": "TestBuilds/ipad/280/GenErikDJ.app",
+  "appSHA256": "9352c380e5cc3a395681d89328e743c02f7230d49d752b4f0903dab073f7c8c1",
+  "state": "ready",
+  "createdUTC": "2026-12-05T06:50:02.459492+00:00"
+}
