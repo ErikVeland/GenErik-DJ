@@ -48,10 +48,11 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     model.stopAudio()
 }
 
-@Test @MainActor func waveformWaitsWhileAudioOwnsTheLaunchDeadline() async throws {
+@Test(arguments: [false, true]) @MainActor func waveformWaitsWhileAudioOwnsTheLaunchDeadline(requeue: Bool) async throws {
     let (model, root) = try await makeModel(offline: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let track = try #require(model.library.tracks.first)
+    #expect(track.analysis.sampleRate == 44100)
     model.load(trackID: track.id, deck: .a)
     model.load(trackID: track.id, deck: .b)
     await model.flushWrites()
@@ -64,7 +65,20 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(model.playbackSnapshot?.b.phase == .queued)
     #expect(model.viewport[.b] == 0)
     #expect(try #require(model.playbackSnapshot?.b.leadInSourceFrame) < 0)
-    _ = model.playback.core.renderOffline(frames: 48000)
+    let moved = requeue ? 1024 : 0
+    if requeue {
+        _ = model.playback.core.renderOffline(frames: moved)
+        model.refreshPlayback()
+        model.pressPlay(deck: .b)
+        await model.flushTransportRequests()
+        #expect(model.playbackSnapshot?.b.phase == .paused)
+        #expect(model.playbackSnapshot?.b.sourceFrame == 0)
+        #expect(model.playbackSnapshot?.b.leadInSourceFrame == nil)
+        model.pressPlay(deck: .b)
+        await model.flushTransportRequests()
+        #expect(model.playbackSnapshot?.b.phase == .queued)
+    }
+    _ = model.playback.core.renderOffline(frames: 48000 - moved)
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.b.phase == .queued)
     _ = model.playback.core.renderOffline(frames: 1)

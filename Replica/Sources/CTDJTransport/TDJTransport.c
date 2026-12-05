@@ -3180,8 +3180,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             double offset = (e->decks[i].target * (60 * e->rate) - e->epoch_ticks) / e->bpm;
             if (offset <= 0)
                 target_frames[i] = e->frame;
-            else if (offset < (double)(UINT64_MAX - e->epoch_frame))
-                target_frames[i] = e->epoch_frame + (uint64_t)ceil(offset);
+            else if (offset < (double)(UINT64_MAX - e->epoch_frame)) {
+                // A source clock can place a whole-frame deadline just above its boundary.
+                // Allow one millionth of a frame for rounding noise.
+                target_frames[i] = e->epoch_frame + (uint64_t)ceil(offset - 1e-6);
+            }
         }
     }
     unsigned active_patterns[TDJ_PATTERN_UNITS], pattern_count = 0;
