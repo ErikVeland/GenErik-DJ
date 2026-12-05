@@ -384,12 +384,14 @@ import Testing
             try? FileManager.default.removeItem(at: root)
         }
         try streamed.perform(.flux, deck: .a, enabled: flux)
-        try streamed.perform(.jump, deck: .a, value: Double(track.analysis.frameCount - 256))
-        await streamed.flushSourcePreparations()
         try streamed.play(.a)
+        await streamed.flushSourcePreparations()
+        try #require(streamed.core.snapshot()?.a.phase == .playing)
+        try streamed.dropWaveform(at: Double(track.analysis.frameCount - 256), snap: false, deck: .a)
+        await streamed.flushSourcePreparations()
         _ = streamed.core.renderOffline(frames: 512)
         _ = streamed.snapshotAndMessages()
-        #expect(streamed.core.snapshot()?.a.phase == .ended)
+        try #require(streamed.core.snapshot()?.a.phase == .ended)
         #expect(streamed.core.snapshot()?.clockRunning == false)
         let start = 6.0 * 44100
         let end = 8.0 * 44100

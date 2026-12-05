@@ -28,6 +28,30 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.a.sourceFrame == 3500)
     #expect(core.snapshot()?.a.loopEnabled == false)
 }
+@Test func fluxLoopExitAtTheEndDoesNotReplayTheTail() throws {
+    let (core, g) = try performanceRig()
+    try core.play(deck: .a, generation: g)
+    _ = core.renderOffline(frames: 31000)
+    try core.perform(.flux, deck: .a, generation: g)
+    try core.perform(.loop, deck: .a, generation: g, value: 30500, end: 31500)
+    _ = core.renderOffline(frames: 4000)
+    let looped = try #require(core.snapshot())
+    #expect(looped.a.loopEnabled && looped.a.continuingFrame == 35000)
+    let release = SourceControl.performance(.loop, .a, g, value: 0, end: 0, enabled: false, quantum: 0)
+    #expect(release.preparationTargets(snapshot: looped, deck: .a, frames: 32000).isEmpty)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let ended = try #require(core.snapshot()?.a)
+    #expect(ended.phase == .ended && !ended.loopEnabled)
+    #expect(ended.sourceFrame == 32000 && ended.continuingFrame == 32000)
+    let output = core.renderOffline(frames: 128)
+    // The two-millisecond transport fade may still decay from the last loop sample.
+    #expect(output.left.dropFirst(16).allSatisfy { abs($0) < 1e-9 })
+    #expect(output.right.dropFirst(16).allSatisfy { abs($0) < 1e-9 })
+    #expect(core.snapshot()?.a.sourceFrame == 32000)
+    #expect(core.snapshot()?.clockRunning == false)
+}
+
 @Test func performanceJumpExecutesAtSampleBoundaryAndRejectsStaleActions() throws {
     let (core, g) = try performanceRig()
     try core.play(deck: .a, generation: g)

@@ -111,16 +111,26 @@ extension SourceControl {
                         }
                     }
                 } else {
-                    if state.loopEnabled && (state.fluxEnabled || state.loopRolling) && !state.touchActive {
-                        target.position = bounded(state.continuingFrame)
+                    if state.loopEnabled && !state.touchActive {
+                        if action == .loop {
+                            if state.fluxEnabled {
+                                guard state.continuingFrame < Double(frames) else { return [] }
+                                target.position = state.continuingFrame
+                            }
+                            target.continuingPosition = target.position
+                        } else if state.fluxEnabled || state.loopRolling {
+                            target.position = bounded(state.continuingFrame)
+                        }
                     }
                     if !heldLoop {
                         target.loopStart = 0
                         target.loopEnd = 0
                     }
                     target.reserveContinuing = state.fluxEnabled && state.touchActive
-                    if !state.touchActive, !state.braking, state.performanceRate == 1 {
-                        if state.phase == .playing { alignmentBeat = snapshot.masterBeat }
+                    if action == .loopRoll, state.phase == .playing, !state.touchActive, !state.braking,
+                        state.performanceRate == 1
+                    {
+                        alignmentBeat = snapshot.masterBeat
                     }
                 }
             case .touch:

@@ -184,6 +184,60 @@ import Testing
     }
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+func dismissingAStreamedLoopResumesTheFluxSelectedPlayhead(flux: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    let start = track.analysis.sampleRate * 2
+    try model.playback.dropWaveform(at: start + 1234.5, snap: false, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    model.perform(.flux, deck: .a, enabled: flux)
+    model.setLoop(start: start, end: start + 5500, deck: .a)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 16000)
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot?.a)
+    #expect(before.phase == .playing && before.synced && before.loopEnabled)
+    #expect(before.sourceFrame != before.continuingFrame)
+    let expected = flux ? before.continuingFrame : before.sourceFrame
+
+    let loop = WaveformGestureSession()
+    let p = SurfacePoint(id: 1, x: 0.25, y: 0.2)
+    let q = SurfacePoint(id: 2, x: 0.75, y: 0.2)
+    let loweredP = SurfacePoint(id: 1, x: p.x, y: 0.8)
+    let loweredQ = SurfacePoint(id: 2, x: q.x, y: 0.8)
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        loop.handle(.init(phase: phase, points: points, ending: ending),
+            model: model, deck: .a, span: track.analysis.sampleRate * 2)
+    }
+    send(.began, [p, q])
+    send(.moved, [loweredP, loweredQ])
+    send(.ended, [loweredP, loweredQ], ending: [1])
+    #expect(model.playbackSnapshot?.a.loopEnabled == true)
+    #expect(model.playbackSnapshot?.a.sourceFrame == before.sourceFrame)
+    send(.ended, [loweredQ], ending: [2])
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let released = try #require(model.playbackSnapshot?.a)
+    #expect(released.phase == .playing && released.synced && !released.loopEnabled)
+    #expect(released.sourceFrame == expected && released.continuingFrame == expected)
+    var hasSignal = false
+    for _ in 0..<48 {
+        let output = model.playback.core.renderOffline(frames: 512)
+        #expect(output.left.allSatisfy(\.isFinite) && output.right.allSatisfy(\.isFinite))
+        hasSignal = hasSignal || output.left.contains { abs($0) > 0.01 }
+    }
+    #expect(hasSignal)
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
+    #expect(model.playback.sourcePreparationFailures == 0)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true]) @MainActor
 func twoFingerLoopRetainsTouchUpWhileMixing(releaseSecondFirst: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture()
