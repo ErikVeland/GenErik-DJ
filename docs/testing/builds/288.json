@@ -1,0 +1,40 @@
+{
+  "notes": "Show available local artwork for Inspector Norse and other tracks (R586)",
+  "sourceCommit": "442351d264802e5dfbbd6bdd6eaba9843b0310bd",
+  "sourceSHA256": "a2e751e0a8ea60f31d46b1fea6b4685763022735c134155b45e76ea9507bdbd0",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 88.67,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-288.log",
+  "build": 288,
+  "app": "TestBuilds/ipad/288/GenErikDJ.app",
+  "appSHA256": "4963e700b52e33e8cbf4a3bb478988bc4985898ba448d505a05c590b5299db95",
+  "state": "testing",
+  "createdUTC": "2026-12-05T08:57:57.504986+00:00",
+  "installedUTC": "2026-12-05T09:01:09.099584+00:00",
+  "launchedUTC": "2026-12-05T09:01:09.716113+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R586"
+  ],
+  "verification": "Two focused host tests passed after allowing the audio fixture export. The tests cover embedded covers for direct and Music-linked imports, native-only tracks, and thumbnail reuse.",
+  "verificationLog": "TestBuilds/ipad/r586-focused-host.log",
+  "acceptance": "Find Inspector Norse in the library and load it onto a deck. Check its cover in both places. Reopen the app and check the restored deck cover. Check for playback interruptions or missed touches.",
+  "deviceAttempts": [
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "install-timeout",
+      "timeoutSeconds": 20,
+      "log": "TestBuilds/ipad/r586-stable-usb-deploy.log"
+    },
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "installed-and-launched",
+      "timeoutSeconds": 35,
+      "log": "TestBuilds/ipad/r586-stable-usb-retry.log"
+    }
+  ]
+}
