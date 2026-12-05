@@ -90,3 +90,7 @@ Scratch anchors at the selected waveform position with rate zero. Horizontal mov
 Brake maps the top region from normal speed to zero. The bottom tenth of that region holds zero speed. This stop band, the linear curve and Scratch sensitivity are implementation choices for Erik to test. Pitch curves and Loop Stutter lengths retain their existing provisional policies. This change does not establish exact NI DSP equivalence.
 
 Focused results, source identity, the signed build and deployment status are recorded against R22 and the numbered iPad build. Physical sound and gesture acceptance remain with Erik.
+
+## Loop Stutter rows and feedback — 6 December 2026
+
+The top row repeats one third of the slice. The middle row repeats one half. The bottom row repeats the full slice. The row highlight follows touch. The outline shows the repeat that has started. On lift, Flux off resumes from the audible frame. Flux on resumes the continuing track or the continuing position in the active parent loop. [Reference and verification](../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).

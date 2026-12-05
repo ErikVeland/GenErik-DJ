@@ -145,3 +145,19 @@ NI’s iPad Flux tutorial explains that the track keeps its place during a scrat
 On lift, all four effects restore forward playback at the deck's ordinary rate. With Flux off, playback continues from the audible frame. With Flux on, it resumes at the track position it would have reached. If a parent loop is still active, Flux resumes at the continuing position inside that loop. Release retains Sync without a second phase jump. The Scratch drag and Brake stop follow the earlier touch acceptance in [the gesture guide](../../Replica/Gestures.md).
 
 The host checks cover touches and lifts with both Flux settings, Sync enabled, a running parent loop, and no parent loop. They also cover row changes into Scratch, quantised Reverse, resumed audio and the other deck's audio and clock. The touch-up rules are verified in GenErik DJ. A paired TDJ1 capture would be needed to verify the four effects at sample level.
+
+## Loop Stutter touch, release and feedback — 6 December 2026
+
+The iPad layout in TDJ1 1.6.8.67 places the Loop Stutter labels in this order from top to bottom. The archived image files read `1/3`, `1/2` and `Slice`. NI's launch video also shows the loop selector and demonstrates three actions per slice. The supplied Pitch screenshot shows how the selected action is marked on the waveform. [1.6.8 archive](https://archive.org/details/Traktor_DJ_1.6.8_ios_8.2) · [NI demonstration](https://www.youtube.com/watch?v=oRNAV-GlH18&t=42s)
+
+The ARMv7 initializer at `0x32cda6` names the Loop bank and loads row mode IDs 1, 2 and 5 in bottom-to-top order from `0x32d2a0`. The mode table initialized at `0x17d322` gives those modes divisors of 4096, 8192 and 12288 in Q12 units. The slicer code at `0x177210` derives a slice length from the bounds and slice count. The mode lookup and division at `0x177410–0x17743a` use the divisors 1, 2 and 3 for the repeating length. These paths establish slice-relative fractions.
+
+| Row | Repeat while held in GenErik DJ |
+| --- | --- |
+| Top · ⅓ | The first third of the selected slice |
+| Middle · ½ | The first half of the selected slice |
+| Bottom · Slice | The full selected slice |
+
+The original dispatcher at `0x3606a–0x36088` takes the release path when no slice contacts remain. NI's Flux tutorial explains that a loop can release into the position the track would have reached while the loop was held. GenErik continues from the audible frame with Flux off. With Flux on, it resumes the continuing track or the continuing position inside an active parent loop. The source evidence leaves the exact original release frame and all multi-contact combinations open. [NI Flux tutorial](https://www.youtube.com/watch?v=3U7LqCkYeWc&t=262s)
+
+GenErik highlights the touched row in its own waveform overlay and outlines the repeat currently playing. The row responds on contact, including while a repeat waits for the next quantise boundary. The outline follows the bounds the audio engine has applied. The highlight clears on lift or cancellation. Ordinary Freeze uses the full slice when SuperSlicer is off. Host checks cover all three repeat lengths and release frames, both Flux settings, a running parent loop, streamed audio, row changes, and cancellation. The host preview shows the active Loop Stutter and Pitch rows.

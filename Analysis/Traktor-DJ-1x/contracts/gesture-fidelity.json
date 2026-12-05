@@ -402,7 +402,7 @@
       ],
       "implementation_status": "partial",
       "fidelity_status": "unverified",
-      "current_implementation": "Three family selectors with three vertical action regions. Turntablism routes Brake/Scratch/Reverse; Pitch routes Pitch Up/Slice/Pitch Down. User-authorised provisional Loop Stutter repeats full/half/quarter playable slice, minimum one frame, at rate1. Twelve private offline checks passed before guarded integration. Curves, boundaries, release ownership and original repeat-length parity remain unverified.",
+      "current_implementation": "Three family selectors with three vertical action regions. Turntablism routes Brake/Scratch/Reverse; Pitch routes Pitch Up/Slice/Pitch Down. Loop Stutter repeats a third, a half or the full playable slice from top to bottom at rate 1. The overlay highlights the touched row and the repeat bounds. Flux chooses the release position. Exact original curves, hit boundaries, release frames and multi-contact combinations remain open.",
       "reference_trial": "Establish installed modes/unlock state; compare Scratch, Brake, Reverse, Slice and Pitch-shift zones, contacts and release.",
       "reference_results": [
         {

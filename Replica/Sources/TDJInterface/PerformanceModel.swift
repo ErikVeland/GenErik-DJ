@@ -129,6 +129,7 @@ extension ReplicaModel {
         }
     }
     func releaseWaveformTouch(deck: DeckID, frozen: Bool) {
+        if superSlicerRows[deck] != nil { superSlicerRows[deck] = nil }
         perform(.touch, deck: deck, value: frozen ? SourceControl.superSlicerReleaseValue : 0, enabled: false)
     }
     public func toggleFreeze(deck: DeckID) {
