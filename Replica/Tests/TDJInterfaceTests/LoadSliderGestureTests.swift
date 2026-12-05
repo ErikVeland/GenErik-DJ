@@ -122,3 +122,35 @@ func springLoaderResistsThenSeatsAndCanBackOut(travel: Double, direction: Double
     #expect(session.handle(event(.ended, distance: approach), height: 128, maximumTravel: travel) == nil)
     #expect(session.springOffset(maximumTravel: travel) == 0)
 }
+
+@Test(arguments: [-1.0, 1.0]) func loaderClicksOnceAtTheDetentAndSilentlyReleases(direction: Double) {
+    var slider = LoadSliderGestureSession()
+    var detent = LoadSliderDetent()
+    func touch(_ phase: SurfaceEvent.Phase, _ distance: Double) -> Bool {
+        let point = SurfacePoint(id: 1, x: 0.5, y: 0.5 + direction * distance / 128)
+        let event = SurfaceEvent(phase: phase, points: [point], ending: phase == .ended ? [1] : [])
+        let destination = slider.handle(event, height: 128)
+        return detent.shouldClick(at: destination ?? slider.armedDeck, offset: slider.offset, maximumTravel: 18)
+    }
+    #expect(!touch(.began, 0))
+    #expect(touch(.moved, 16))
+    #expect(!touch(.moved, 17))
+    #expect(!touch(.moved, 15))
+    #expect(!touch(.moved, 16))
+    #expect(!touch(.moved, 8))
+    #expect(touch(.moved, 16))
+    #expect(!touch(.ended, 16))
+}
+
+@Test(arguments: [0.125, 0.5, 0.875]) func loaderEdgeTapClicksOnRelease(start: Double) {
+    var slider = LoadSliderGestureSession()
+    var detent = LoadSliderDetent()
+    let point = SurfacePoint(id: 1, x: 0.5, y: start)
+    let began = slider.handle(.init(phase: .began, points: [point], ending: []), height: 56, edgeTapThreshold: 0.25)
+    let clickedOnTouchDown = detent.shouldClick(at: began, offset: slider.offset, maximumTravel: 18)
+    #expect(!clickedOnTouchDown)
+    let destination = slider.handle(
+        .init(phase: .ended, points: [point], ending: [1]), height: 56, edgeTapThreshold: 0.25)
+    let clickedOnRelease = detent.shouldClick(at: destination, offset: slider.offset, maximumTravel: 18)
+    #expect(clickedOnRelease == (start != 0.5))
+}

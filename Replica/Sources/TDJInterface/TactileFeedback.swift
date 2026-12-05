@@ -1,6 +1,7 @@
 import SwiftUI
 
 #if os(iOS)
+    import CoreHaptics
     import UIKit
 #endif
 
@@ -15,6 +16,35 @@ enum TactileFeedback {
 
     static func isAtFaderCentre(value: Double, travel: Double) -> Bool {
         travel > 0 && abs(value - 0.5) * travel <= 2
+    }
+
+    #if os(iOS)
+        @MainActor private static let loaderImpact: UIImpactFeedbackGenerator? = {
+            guard UIDevice.current.userInterfaceIdiom == .phone,
+                CHHapticEngine.capabilitiesForHardware().supportsHaptics
+            else { return nil }
+            return UIImpactFeedbackGenerator(style: .rigid)
+        }()
+    #endif
+
+    @MainActor static var hasLoaderHaptics: Bool {
+        #if os(iOS)
+            loaderImpact != nil
+        #else
+            false
+        #endif
+    }
+
+    @MainActor static func prepareLoaderClick() {
+        #if os(iOS)
+            loaderImpact?.prepare()
+        #endif
+    }
+
+    @MainActor static func playLoaderClick() {
+        #if os(iOS)
+            loaderImpact?.impactOccurred()
+        #endif
     }
 }
 
