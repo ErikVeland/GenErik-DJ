@@ -37,7 +37,9 @@
     "uvas": {
       "liveResponseSeconds": 1.673592375,
       "firstRequest": "timed out",
-      "log": "TestBuilds/r569/uvas-hotspot-analysis.log"
+      "log": "TestBuilds/r569/uvas-hotspot-analysis.log",
+      "liveTotal": 4,
+      "displayConfirmedByErik": true
     },
     "crossAccountExchange": "Pending. Uvasree\u2019s saved Music catalogue has no downloaded tracks."
   }
