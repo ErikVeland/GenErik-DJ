@@ -57,7 +57,7 @@ Compare intermediate states as well as the final result. Include original hit re
 
 Run each applicable trial while stopped, playing and awaiting a synced launch. Include recontact, extra fingers, reverse direction, out-of-bounds movement, interrupted touches, overlay transitions, rotation and restart. Investigate unsupported combinations against the original rather than assigning preferred behavior.
 
-The EQ second-finger temporary-value technique is a research lead from period coverage, not a confirmed target-build rule. Grid pinch must be resolved separately from stripe zoom. Loop dismissal finger count remains unresolved in the recovered tutorial evidence. Do not silently promote these details to facts.
+Period reviews describe the temporary second-finger EQ value. The [EQ release findings](#eq-centre-taps-and-two-finger-release--6-december-2026) trace that behaviour in the target build. Grid pinch must be resolved separately from stripe zoom. Loop dismissal finger count remains unresolved in the recovered tutorial evidence. Do not silently promote these details to facts.
 
 ## Initial source-audit findings — 25 October 2026
 
@@ -161,3 +161,19 @@ The ARMv7 initializer at `0x32cda6` names the Loop bank and loads row mode IDs 1
 The original dispatcher at `0x3606a–0x36088` takes the release path when no slice contacts remain. NI's Flux tutorial explains that a loop can release into the position the track would have reached while the loop was held. GenErik continues from the audible frame with Flux off. With Flux on, it resumes the continuing track or the continuing position inside an active parent loop. The source evidence leaves the exact original release frame and all multi-contact combinations open. [NI Flux tutorial](https://www.youtube.com/watch?v=3U7LqCkYeWc&t=262s)
 
 GenErik highlights the touched row in its own waveform overlay and outlines the repeat currently playing. The row responds on contact, including while a repeat waits for the next quantise boundary. The outline follows the bounds the audio engine has applied. The highlight clears on lift or cancellation. Ordinary Freeze uses the full slice when SuperSlicer is off. Host checks cover all three repeat lengths and release frames, both Flux settings, a running parent loop, streamed audio, row changes, and cancellation. The host preview shows the active Loop Stutter and Pitch rows.
+
+## EQ centre taps and two-finger release — 6 December 2026
+
+The archived iPad layout gives Low, Mid, High and Volume separate faders. The EQ pane tracks each touch by ID and forwards movement and release to the fader assigned on contact. In build 1.6.8.67, the pane sets the three bands to a normalised centre of 0.5 at `0x93554–0x93564`. The fader tests the handle first. Its track-touch path at `0x3b74b0–0x3b7504` sets the neutral value within 7.5% of the centre on either side. The movement path maps the drag continuously. A period hands-on review describes tapping the centre line to reset one band. [TDJ1 archive](https://archive.org/details/Traktor_DJ_1.6.8_ios_8.2) · [Digital DJ Tips hands-on review](https://www.digitaldjtips.com/reviews/traktor-dj-ipad/)
+
+The pane enables the second contact on EQ and Volume. The movement handler saves each contact's position before deciding which contact controls the fader. The release handler at `0x3b796a–0x3b79d6` removes the ending contact and recalculates the value of the remaining contact. This lets one finger retain a setting while the other makes a temporary cut or boost. [NI performing tutorial](https://www.youtube.com/watch?v=B_8eahCGr1k&t=211s) · [Resident Advisor hands-on review](https://ra.co/reviews/12524)
+
+| Contact | GenErik DJ response |
+| --- | --- |
+| Tap the centre line on Low, Mid or High | Set that band to unity. |
+| Grab and drag the handle | Keep the grab point and move smoothly through centre. |
+| Hold one finger and add a second on the same fader | Use the second finger's position while the first finger can still move. |
+| Lift the second finger first | Return to the first finger's latest position. |
+| Lift the first finger first | Keep the second finger in control. Its final value stays on lift. |
+
+A simultaneous lift or cancellation restores the latest primary value in GenErik DJ. The archive processes individual releases. Exact simultaneous event ordering and physical feel remain open. The host checks cover native mixer values, a full command queue, drawer cancellation and the other deck's rendered stereo output.

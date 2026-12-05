@@ -5,10 +5,124 @@ enum FaderAxis: Equatable { case horizontal, vertical }
 @MainActor final class FaderGestureSession {
     private var held: Double?
     private var contactInsets: [Int: Double] = [:]
+    private struct VerticalContact {
+        let id: Int
+        let inset: Double
+        var position: Double
+        var offset = 0.0
+        var target: Double
+
+        init(_ point: SurfacePoint, inset: Double, range: ClosedRange<Double>) {
+            id = point.id
+            self.inset = inset
+            position = Self.position(point, inset: inset, range: range)
+            target = min(range.upperBound, max(range.lowerBound, position))
+        }
+
+        func hitsThumb(_ value: Double, range: ClosedRange<Double>) -> Bool {
+            let halfThumb = inset * (range.upperBound - range.lowerBound) / (1 - 2 * inset)
+            return abs(position - value) <= halfThumb
+        }
+
+        mutating func anchor(_ value: Double) {
+            offset = value - position
+            target = value
+        }
+
+        mutating func move(in points: [SurfacePoint], range: ClosedRange<Double>) {
+            guard let point = points.first(where: { $0.id == id }) else { return }
+            let next = Self.position(point, inset: inset, range: range)
+            guard next != position else { return }
+            position = next
+            target = min(range.upperBound, max(range.lowerBound, position + offset))
+        }
+
+        private static func position(_ point: SurfacePoint, inset: Double, range: ClosedRange<Double>) -> Double {
+            let fraction = (1 - point.y - inset) / (1 - 2 * inset)
+            return range.lowerBound + fraction * (range.upperBound - range.lowerBound)
+        }
+    }
+
+    private var primary: VerticalContact?
+    private var temporary: VerticalContact?
+
+    private func handleVertical(
+        _ event: SurfaceEvent, value: () -> Double, displayedValue: Double?, range: ClosedRange<Double>,
+        reset: Double?, inset: Double, change: (Double) -> Void
+    ) {
+        if event.phase == .cancelled {
+            if temporary != nil, let primary { change(primary.target) }
+            primary = nil
+            temporary = nil
+            contactInsets.removeAll()
+            return
+        }
+
+        let remaining = event.remaining
+        let previous = temporary?.target ?? primary?.target
+        switch event.phase {
+        case .began:
+            let arrivals = remaining.filter { contactInsets[$0.id] == nil }
+            for point in arrivals { contactInsets[point.id] = inset }
+            guard let first = arrivals.first else { return }
+            if primary == nil {
+                let visible = displayedValue ?? value()
+                var contact = VerticalContact(first, inset: inset, range: range)
+                if arrivals.count > 1 {
+                    contact.anchor(visible)
+                } else if contact.hitsThumb(visible, range: range) {
+                    contact.anchor(displayedValue == nil ? visible : value())
+                } else {
+                    if let reset, abs(contact.position - reset) < (range.upperBound - range.lowerBound) * 0.075 {
+                        contact.target = reset
+                    }
+                    change(contact.target)
+                }
+                primary = contact
+            }
+            if temporary == nil, let primary, let second = arrivals.first(where: { $0.id != primary.id }) {
+                self.primary?.anchor(value())
+                let override = VerticalContact(second, inset: inset, range: range)
+                temporary = override
+                change(override.target)
+            }
+            return
+        case .ended:
+            for id in event.ending { contactInsets[id] = nil }
+            if remaining.isEmpty { contactInsets.removeAll() }
+            fallthrough
+        case .moved:
+            primary?.move(in: remaining, range: range)
+            temporary?.move(in: remaining, range: range)
+        case .cancelled:
+            return
+        }
+
+        let target: Double?
+        if event.phase == .ended, let primary {
+            let primaryStayed = remaining.contains { $0.id == primary.id }
+            let survivor = temporary.flatMap { contact in
+                remaining.contains { $0.id == contact.id } ? contact : nil
+            }
+            self.primary = primaryStayed ? primary : survivor
+            target = survivor?.target ?? (primaryStayed || temporary != nil ? primary.target : nil)
+            temporary = primaryStayed ? survivor : nil
+        } else {
+            target = temporary?.target ?? primary?.target
+        }
+        if let target, target != previous { change(target) }
+    }
+
     func handle(
         _ event: SurfaceEvent, value: @autoclosure () -> Double, range: ClosedRange<Double>, reset: Double?,
-        axis: FaderAxis = .horizontal, insetFraction: Double = 0, change: (Double) -> Void
+        axis: FaderAxis = .horizontal, insetFraction: Double = 0, displayedValue: Double? = nil, change: (Double) -> Void
     ) {
+        if axis == .vertical {
+            handleVertical(
+                event, value: value, displayedValue: displayedValue, range: range, reset: reset,
+                inset: min(0.49, max(0, insetFraction)), change: change)
+            return
+        }
         if event.phase == .cancelled {
             if let held { change(held) }
             held = nil
@@ -30,9 +144,8 @@ enum FaderAxis: Equatable { case horizontal, vertical }
             if event.remaining.isEmpty { return }
         }
         guard let point = event.remaining.last else { return }
-        let position = axis == .vertical ? 1 - point.y : point.x
         let inset = min(0.49, max(0, contactInsets[point.id] ?? insetFraction))
-        let fraction = min(1, max(0, (position - inset) / (1 - 2 * inset)))
+        let fraction = min(1, max(0, (point.x - inset) / (1 - 2 * inset)))
         let target = range.lowerBound + fraction * (range.upperBound - range.lowerBound)
         change(reset != nil && abs(fraction - 0.5) < 0.035 ? reset! : target)
     }

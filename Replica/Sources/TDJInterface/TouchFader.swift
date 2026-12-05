@@ -53,7 +53,7 @@ struct TouchFader: View {
         if hasDetent && !tracksDetent { detent.reset() }
         session.handle(
             event, value: readValue(), range: range, reset: reset, axis: axis,
-            insetFraction: min(0.49, 6 / max(1, length))
+            insetFraction: min(0.49, 6 / max(1, length)), displayedValue: value
         ) { value in
             change(value)
             if tracksDetent && detent.shouldClick(at: value) { TactileFeedback.playSelection() }

@@ -454,7 +454,7 @@
       ],
       "implementation_status": "partial",
       "fidelity_status": "unverified",
-      "current_implementation": "Separate Equalizer/Filter tabs; vertical Low/Mid/High/Vol controls with centre reset and temporary second-contact values. Simultaneous release/cancellation restores the saved value. Original contact thresholds and temporary-contact policy remain unverified.",
+      "current_implementation": "EQ centre taps reset one band. The handle retains its grab point and drags continuously. The second contact temporarily takes control. Its lift returns to the latest position of the first contact. If the first contact lifts first, the second stays in control. Simultaneous lift and cancellation restore the latest primary value. Physical input and exact original simultaneous lift order remain open.",
       "reference_trial": "Open original drawer; drag bands and volume independently, tap centres, and test second-finger temporary values/release against reference.",
       "reference_results": [],
       "replica_results": [],
