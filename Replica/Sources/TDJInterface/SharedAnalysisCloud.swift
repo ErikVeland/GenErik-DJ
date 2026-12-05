@@ -30,22 +30,23 @@ enum SharedAnalysisCloud {
 
     static func total() async throws -> Int? {
         let name = "shared-analysis-total-v1"
-        let records = try await fetch([name], recordType: "SharedAnalysisTotalV1", field: "summary")
+        let records = try await fetch([name], recordType: "SharedAnalysisTotalV1", field: "summary", timeouts: (12, 20))
         guard let data = records[name], data.count <= 128,
             let total = try? JSONDecoder().decode(Int.self, from: data), total >= 0 else { return nil }
         return total
     }
 
     static func fetch(
-        _ names: [String], recordType: String = recordType, field: String = field
+        _ names: [String], recordType: String = recordType, field: String = field,
+        timeouts: (request: TimeInterval, resource: TimeInterval) = (3, 5)
     ) async throws -> [String: Data] {
         try Task.checkCancellation()
         let database = CKContainer(identifier: CloudPreparationSync.containerID).publicCloudDatabase
         let operation = CKFetchRecordsOperation(recordIDs: names.map { CKRecord.ID(recordName: $0) })
         operation.desiredKeys = [field]
         operation.configuration.qualityOfService = .background
-        operation.configuration.timeoutIntervalForRequest = 3
-        operation.configuration.timeoutIntervalForResource = 5
+        operation.configuration.timeoutIntervalForRequest = timeouts.request
+        operation.configuration.timeoutIntervalForResource = timeouts.resource
 
         let replies = OSAllocatedUnfairLock(initialState: [String: Result<Data?, Error>]())
         operation.perRecordResultBlock = { id, result in
@@ -90,15 +91,29 @@ extension ReplicaModel {
     static let contributeGlobalAnalysisKey = "contributeGlobalAnalysis"
 
     func refreshSharedAnalysisTotal() {
-        guard cloudPlaybackIsIdle, sharedAnalysisTotalTask == nil else { return }
+        guard sharedAnalysisTotalTask == nil, !storeAccess.hasActivePerformance,
+            !playback.core.performanceWorkGate.isProtected, !playback.isRecording, !playback.recordingFinishing
+        else { return }
+        if let snapshot = playback.core.snapshot(),
+            DeckID.allCases.contains(where: { snapshot[$0].phase.active || snapshot[$0].touchActive })
+        {
+            return
+        }
+        sharedAnalysisTotalIsLoading = true
         sharedAnalysisTotalTask = Task {
-            defer { sharedAnalysisTotalTask = nil }
+            defer {
+                sharedAnalysisTotalTask = nil
+                sharedAnalysisTotalIsLoading = false
+            }
             do {
                 let total = try await SharedAnalysisCloud.total()
                 try Task.checkCancellation()
                 sharedAnalysisTotal = total
+                if total == nil { logAnalysis("Global analysis total record is missing or invalid.") }
             } catch {
-                if !Task.isCancelled { sharedAnalysisTotal = nil }
+                guard !Task.isCancelled else { return }
+                sharedAnalysisTotal = nil
+                logAnalysis("Global analysis total lookup failed. \(Self.cloudErrorSummary(error))")
             }
         }
     }
