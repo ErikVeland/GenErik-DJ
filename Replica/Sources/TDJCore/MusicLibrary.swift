@@ -68,15 +68,17 @@ public struct MusicLibraryPlaylist: Codable, Sendable, Identifiable, Equatable {
 }
 
 public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
-    private enum CodingKeys: String, CodingKey { case items, playlists }
+    private enum CodingKeys: String, CodingKey { case items, playlists, deviceAdditions }
     public let items: [MusicLibraryItem]
     public let playlists: [MusicLibraryPlaylist]
     public let onDeviceItemCount: Int
+    package private(set) var deviceAdditions: [String: Date] = [:]
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             items: values.decode([MusicLibraryItem].self, forKey: .items),
             playlists: values.decode([MusicLibraryPlaylist].self, forKey: .playlists))
+        deviceAdditions = try values.decodeIfPresent([String: Date].self, forKey: .deviceAdditions) ?? [:]
     }
     public init(items: [MusicLibraryItem], playlists: [MusicLibraryPlaylist]) {
         self.items = items
@@ -111,6 +113,21 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
                 && (query.isEmpty || $0.title.localizedStandardContains(query)
                     || $0.artist.localizedStandardContains(query) || $0.album.localizedStandardContains(query))
         }
+    }
+
+    package func trackingDeviceAdditions(previous: Self, now: Date) -> Self {
+        let previousLocal = Set(previous.items.lazy.filter(\.isOnDevice).map(\.id))
+        let cutoff = now.addingTimeInterval(-BrowserRecommendations.newDownloadWindow)
+        var updated = self
+        updated.deviceAdditions = [:]
+        for item in items where item.isOnDevice {
+            if !previousLocal.contains(item.id) {
+                updated.deviceAdditions[item.id] = now
+            } else if let added = previous.deviceAdditions[item.id], added > cutoff {
+                updated.deviceAdditions[item.id] = added
+            }
+        }
+        return updated
     }
 }
 

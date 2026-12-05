@@ -66,6 +66,54 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
             availability: .notDownloaded), hint: .init(bpm: bpm, key: key, isMix: false))
 }
 
+@Test func ipadRecommendationPartnerBoostAndPlayedWindowChangeOrder() {
+    let key = MusicalKey(tonic: 0, mode: .major)
+    let seed = entry("seed", bpm: 120, key: key)
+    let partner = entry("partner", bpm: 126, key: key)
+    let other = entry("other", bpm: 120, key: key)
+    let now = Date(timeIntervalSince1970: 10_000)
+    func ranked(age: Double? = nil, loaded: Set<String> = []) -> [String] {
+        BrowserRecommendations.iPadMatches(
+            for: seed, in: [seed, other, partner], excluding: loaded,
+            partner: [partner.id], recentLoads: age.map { [partner.id: now.addingTimeInterval(-$0)] } ?? [:], now: now
+        ).map(\.id)
+    }
+    #expect(ranked() == [partner.id, other.id])
+    #expect(ranked(age: 900) == [other.id, partner.id])
+    #expect(ranked(age: 1_800) == [partner.id, other.id])
+    #expect(ranked(loaded: [partner.id]) == [other.id])
+}
+
+@Test func ipadRecommendationBoostsNewLocalAudioWithoutChangingItsLibraryDate() throws {
+    let now = Date(timeIntervalSince1970: 2_000_000)
+    let libraryDate = now.addingTimeInterval(-90 * 86_400)
+    let source = MusicLibrarySource(platform: .iosMusic, persistentID: "download")
+    let offline = MusicLibraryItem(source: source, title: "Download", artist: "", dateAdded: libraryDate,
+                                   assetURL: nil, availability: .notDownloaded)
+    let online = MusicLibraryItem(source: source, title: "Download", artist: "", dateAdded: libraryDate,
+                                  assetURL: URL(fileURLWithPath: "/track.m4a"), availability: .available)
+    let current = MusicLibraryCatalog(items: [online], playlists: [])
+    let previous = MusicLibraryCatalog(items: [offline], playlists: [])
+    #expect(current.trackingDeviceAdditions(previous: current, now: now).deviceAdditions.isEmpty)
+    let downloaded = current.trackingDeviceAdditions(previous: previous, now: now)
+    let cached = try JSONDecoder().decode(MusicLibraryCatalog.self, from: JSONEncoder().encode(downloaded))
+    #expect(cached.deviceAdditions == [online.id: now])
+    #expect(cached.items.first?.dateAdded == libraryDate)
+    let key = MusicalKey(tonic: 0, mode: .major)
+    let seed = entry("seed", bpm: 120, key: key)
+    let incumbent = entry("incumbent", bpm: 120, key: key)
+    let added = LibraryBrowserEntry(nativeItem: online, hint: .init(bpm: 122, key: key, isMix: false))
+    func top(at date: Date, recentLoads: [String: Date] = [:]) -> String? {
+        BrowserRecommendations.iPadMatches(
+            for: seed, in: [incumbent, added], excluding: [], partner: [], recentLoads: recentLoads,
+            deviceAdditions: cached.deviceAdditions, now: date
+        ).first?.id
+    }
+    #expect(top(at: now) == added.id)
+    #expect(top(at: now, recentLoads: [added.id: now]) == incumbent.id)
+    #expect(top(at: now.addingTimeInterval(7 * 86_400)) == incumbent.id)
+}
+
 @Test func collectionOnlySeedGivesRecommendationsAndExcludesLoadedTracks() {
     let seed = entry("seed", bpm: 128, key: .init(tonic: 9, mode: .minor))
     let library = [

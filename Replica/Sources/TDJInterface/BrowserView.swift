@@ -67,6 +67,7 @@ struct BrowserView: View {
     @State private var selectedEntry: LibraryBrowserEntry?
     @State private var recommendations: [BrowserRecommendations.Match] = []
     private var visibleRecommendations: [BrowserRecommendations.Match] {
+        if model.usesIPadRecommendationHistory { return recommendations }
         let played = model.performedRecommendationIDs
         return recommendations.filter { !BrowserRecommendations.excludes($0.entry, identities: played) }
     }
@@ -950,10 +951,14 @@ extension BrowserView {
     fileprivate var recommendationKey: String {
         let decks = DeckID.allCases.map { "\(model.loaded[$0] ?? "-"):\(model.controlDisplay[$0].phase.active)" }
             .joined(separator: ",")
+        let history = model.usesIPadRecommendationHistory
+            ? "\(model.browserVisible):\(model.iPadRecommendationRevision)" : String(model.recommendationPlaybackRevision)
+        let catalogue = displayedRequest?.catalogueVersion ?? 0
         return
-            "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(model.recommendationPlaybackRevision)"
+            "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(catalogue)|\(history)"
     }
     fileprivate func refreshRecommendations() async {
+        if model.usesIPadRecommendationHistory, !model.browserVisible { return }
         let seedDeck = model.recommendationSeedDeck(destination: model.suggestionDestination)
         let seed =
             seedDeck.flatMap { model.recommendationSeed(deck: $0) }
@@ -963,6 +968,10 @@ extension BrowserView {
             recommendations = []
             return
         }
+        if model.usesIPadRecommendationHistory {
+            await refreshIPadRecommendations(for: seed, entries: entries)
+            return
+        }
         let playbackRevision = model.recommendationPlaybackRevision
         let excluded = Set(model.loaded.values).union(model.performedRecommendationIDs)
         let matches = await Task.detached(priority: .utility) {
@@ -970,6 +979,38 @@ extension BrowserView {
         }.value
         guard !Task.isCancelled, playbackRevision == model.recommendationPlaybackRevision else { return }
         recommendations = matches
+    }
+
+    private func refreshIPadRecommendations(for seed: LibraryBrowserEntry, entries: [LibraryBrowserEntry]) async {
+        let revision = model.iPadRecommendationRevision
+        var loaded = Set(model.loaded.values)
+        for deck in model.loaded.keys {
+            if let track = model.track(deck) {
+                loaded.formUnion(track.musicLibrarySources?.map(\.id) ?? [])
+            }
+        }
+        let excluded = loaded
+        let partner = model.iPadRecommendationPartner(for: seed)
+        let recentLoads = model.iPadRecentRecommendationLoads
+        let deviceAdditions = model.musicLibraryCatalog?.deviceAdditions ?? [:]
+        while !Task.isCancelled {
+            let now = Date()
+            let work = Task.detached(priority: .utility) {
+                BrowserRecommendations.iPadMatches(
+                    for: seed, in: entries, excluding: excluded, partner: partner, recentLoads: recentLoads,
+                    deviceAdditions: deviceAdditions, now: now)
+            }
+            let matches = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled, revision == model.iPadRecommendationRevision else { return }
+            recommendations = matches
+            let playExpiry = recentLoads.values.lazy
+                .map { $0.addingTimeInterval(BrowserRecommendations.recentPlayWindow) }.filter { $0 > now }.min()
+            let downloadExpiry = deviceAdditions.values.lazy
+                .map { $0.addingTimeInterval(BrowserRecommendations.newDownloadWindow) }.filter { $0 > now }.min()
+            let nextExpiry = [playExpiry, downloadExpiry].compactMap { $0 }.min()
+            guard let nextExpiry else { return }
+            do { try await Task.sleep(for: .seconds(max(0, nextExpiry.timeIntervalSinceNow))) } catch { return }
+        }
     }
 
     /// The tapped row, or the model's selection when the browser opens with one already chosen.
