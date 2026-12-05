@@ -243,7 +243,7 @@ func faderLiveInputRestoresPrimaryTargetBeforeDisplayRefresh(_ ending: String, _
     await model.finishForShutdown()
 }
 
-@Test @MainActor func faderLiveInputIgnoresRefusedCommands() async throws {
+@Test @MainActor func faderLiveInputRestoresAnAcceptedValueWhileTheNativeQueueIsFull() async throws {
     let (model, root) = try liveFaderModel()
     defer { try? FileManager.default.removeItem(at: root) }
     model.setMixer(.high, value: 1.5, deck: .a)
@@ -255,18 +255,24 @@ func faderLiveInputRestoresPrimaryTargetBeforeDisplayRefresh(_ ending: String, _
         }
     }
     try #require(queueWasFull)
-    #expect(!model.submitMixer(.high, value: 0.25, deck: .a))
-    #expect(model.mixerFaderValue(.high, deck: .a) == 1.5)
-    model.playback.core.processControlsWhileIdle()
+    #expect(model.submitMixer(.high, value: 1.75, deck: .a))
+    #expect(!model.submitMixer(.high, value: 2.25, deck: .a))
+    #expect(model.mixerFaderValue(.high, deck: .a) == 1.75)
+    #expect(try #require(model.playback.core.snapshot()).a.mixer.high == 1.5)
+
     let session = FaderGestureSession()
     let fader = TouchFader(
-        value: 1, range: 0...2, reset: 1, axis: .vertical, readValue: { model.mixerFaderValue(.high, deck: .a) ?? 1 }
-    ) { model.setMixer(.high, value: $0, deck: .a) }
-    fader.handleTouch(
-        .init(phase: .began, points: [.init(id: 1, x: 0.5, y: 0.28), .init(id: 2, x: 0.5, y: 0.72)], ending: []),
-        length: 100, using: session)
-    fader.handleTouch(.init(phase: .cancelled, points: [], ending: []), length: 100, using: session)
+        value: 1.5, range: 0...2, reset: 1, axis: .vertical, readValue: { model.mixerFaderValue(.high, deck: .a) ?? 1 }
+    ) { _ = model.submitMixer(.high, value: $0, deck: .a) }
+    let first = SurfacePoint(id: 1, x: 0.5, y: 0.28)
+    let second = SurfacePoint(id: 2, x: 0.5, y: 0.72)
+    fader.handleTouch(.init(phase: .began, points: [first, second], ending: []), length: 100, using: session)
+    #expect(abs((model.mixerFaderValue(.high, deck: .a) ?? 0) - 0.5) < 0.000001)
+    fader.handleTouch(.init(phase: .ended, points: [first, second], ending: [2]), length: 100, using: session)
+    #expect(model.mixerFaderValue(.high, deck: .a) == 1.75)
     #expect(try #require(model.playback.core.snapshot()).a.mixer.high == 1.5)
+    model.playback.maintainControlState()
+    #expect(try #require(model.playback.core.snapshot()).a.mixer.high == 1.75)
     await model.finishForShutdown()
 }
 
@@ -291,5 +297,37 @@ func faderLiveInputRestoresPrimaryTargetBeforeDisplayRefresh(_ ending: String, _
     model.refreshPlayback()
     #expect(model.mixerFaderValue(.low, deck: .b) == 1.25)
     #expect(model.mixerFaderValue(.low, deck: .a) == 1)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func faderLiveInputRestoresTheMovingEQBandIndependently() async throws {
+    let (model, root) = try liveFaderModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.setMixer(.high, value: 1.8, deck: .a)
+    let low = TouchFader(
+        value: 1, range: 0...2, reset: 1, axis: .vertical,
+        readValue: { model.mixerFaderValue(.low, deck: .a) ?? 1 }
+    ) { model.setMixer(.low, value: $0, deck: .a) }
+    let high = TouchFader(
+        value: 1.8, range: 0...2, reset: 1, axis: .vertical,
+        readValue: { model.mixerFaderValue(.high, deck: .a) ?? 1 }
+    ) { model.setMixer(.high, value: $0, deck: .a) }
+    let lowSession = FaderGestureSession()
+    let highSession = FaderGestureSession()
+    var first = SurfacePoint(id: 1, x: 0.5, y: 0.28)
+    let second = SurfacePoint(id: 2, x: 0.5, y: 0.72)
+    let centre = SurfacePoint(id: 3, x: 0.5, y: 0.56)
+
+    low.handleTouch(.init(phase: .began, points: [first], ending: []), length: 100, using: lowSession)
+    low.handleTouch(.init(phase: .began, points: [first, second], ending: []), length: 100, using: lowSession)
+    first.y = 0.192
+    low.handleTouch(.init(phase: .moved, points: [first, second], ending: []), length: 100, using: lowSession)
+    high.handleTouch(.init(phase: .began, points: [centre], ending: []), length: 100, using: highSession)
+    let held = try #require(model.playback.core.snapshot())
+    #expect(abs(held.a.mixer.low - 0.5) < 0.000001 && held.a.mixer.high == 1)
+    low.handleTouch(.init(phase: .ended, points: [first, second], ending: [2]), length: 100, using: lowSession)
+    let restored = try #require(model.playback.core.snapshot())
+    #expect(abs(restored.a.mixer.low - 1.7) < 0.000001 && restored.a.mixer.high == 1)
+    #expect(restored.b.mixer == held.b.mixer)
     await model.finishForShutdown()
 }
