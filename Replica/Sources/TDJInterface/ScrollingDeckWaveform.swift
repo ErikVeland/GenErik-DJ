@@ -1,4 +1,23 @@
 import QuartzCore
+import TDJCore
+
+struct ScrollingWaveformTile {
+    static let widthMultiplier = 1.5
+    let anchor: Double
+    let span: Double
+    private let viewportSpan: Double
+
+    init(playhead: Double, viewportSpan: Double) {
+        self.viewportSpan = max(1, viewportSpan)
+        let step = self.viewportSpan / 2
+        anchor = (playhead / step).rounded() * step
+        span = self.viewportSpan * Self.widthMultiplier
+    }
+
+    func offset(at playhead: Double, width: Double) -> Double {
+        (anchor - playhead) / viewportSpan * width
+    }
+}
 
 enum WaveformDisplayCadence {
     static func range(isCaptured: Bool) -> CAFrameRateRange {
@@ -9,7 +28,6 @@ enum WaveformDisplayCadence {
 
 #if os(iOS)
 import SwiftUI
-import TDJCore
 import UIKit
 
 @MainActor private final class WaveformDisplayClock: NSObject, ObservableObject {
@@ -76,18 +94,21 @@ import UIKit
     var body: some View {
         let center = clock.frame ?? initialFrame
         let span = max(1, visibleSeconds * track.analysis.sampleRate)
-        let stride = span / 2
-        let anchor = (center / stride).rounded() * stride
+        let tile = ScrollingWaveformTile(playhead: center, viewportSpan: span)
+        let tileGrid = grid.flatMap { grid in
+            WaveformLayers.beatLinesFitTile(grid: grid, adaptiveMap: map, span: tile.span) ? grid : nil
+        }
         ZStack {
-            WaveformView(track: track, grid: nil, centerFrame: anchor, visibleSeconds: visibleSeconds * 1.5,
-                         band: band, sections: sections)
-                .equatable().frame(width: size.width * 1.5, height: size.height)
-                .offset(x: (anchor - center) / span * size.width)
-            Canvas { context, bounds in
-                if let grid {
+            WaveformView(track: track, grid: tileGrid, centerFrame: tile.anchor,
+                         visibleSeconds: tile.span / track.analysis.sampleRate,
+                         adaptiveMap: tileGrid == nil ? nil : map, band: band, sections: sections)
+                .equatable().frame(width: size.width * ScrollingWaveformTile.widthMultiplier, height: size.height)
+                .offset(x: tile.offset(at: center, width: size.width))
+            if tileGrid == nil, let grid {
+                Canvas { context, bounds in
                     WaveformView.drawBeats(WaveformLayers.beatLines(
                         grid: grid, adaptiveMap: map, left: center - span / 2, span: span,
-                        width: max(1, Int(bounds.width))), in: &context, size: bounds, scale: 1)
+                        width: 1), in: &context, size: bounds)
                 }
             }
             Rectangle().fill(PerformancePalette.red).frame(width: 2)

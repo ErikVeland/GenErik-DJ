@@ -99,3 +99,34 @@ private func displayAnalysis(count: Int, content: String = "same-audio", level: 
     #expect(await second.value?.frameCount == Int(track.analysis.frameCount))
     await model.finishForShutdown()
 }
+
+@Test func scrollingWaveformTileKeepsFixedAndAdaptiveBeatsAligned() throws {
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48000, downbeatOffset: 1)
+    let adaptive = BeatGridMap(
+        anchors: [.init(beat: 0, frame: 0), .init(beat: 4, frame: 96000), .init(beat: 8, frame: 176000)],
+        sampleRate: 48000, downbeatOffset: 2)
+    let maps: [BeatGridMap?] = [nil, adaptive]
+    let span = 120000.0
+    let width = 1064.5
+    let tileWidth = width * ScrollingWaveformTile.widthMultiplier
+    let margin = (tileWidth - width) / 2
+
+    for map in maps {
+        for playhead in [-30001.0, -30000, -29999, 29999, 30000, 30001, 89999, 90000, 90001, 176000] {
+            let tile = ScrollingWaveformTile(playhead: playhead, viewportSpan: span)
+            let shift = tile.offset(at: playhead, width: width)
+            let expected = WaveformLayers.beatLines(
+                grid: grid, adaptiveMap: map, left: playhead - span / 2, span: span, width: 1)
+            let tileLines = WaveformLayers.beatLines(
+                grid: grid, adaptiveMap: map, left: tile.anchor - tile.span / 2, span: tile.span, width: 1)
+            let visible = tileLines.compactMap { line -> (x: Double, downbeat: Bool)? in
+                let x = line.x * tileWidth - margin + shift
+                return x >= -1e-9 && x <= width + 1e-9 ? (x, line.downbeat) : nil
+            }
+            #expect(visible.map(\.downbeat) == expected.map(\.downbeat))
+            for (projected, direct) in zip(visible, expected) {
+                #expect(abs(projected.x - direct.x * width) < 1e-9)
+            }
+        }
+    }
+}

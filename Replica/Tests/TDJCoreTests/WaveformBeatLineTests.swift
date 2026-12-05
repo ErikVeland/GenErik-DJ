@@ -36,3 +36,16 @@ import Testing
     #expect(WaveformLayers.beatLines(grid: grid, left: 0, span: 24000 * 300, width: 900).isEmpty)
     #expect(WaveformLayers.beatLines(grid: grid, left: .nan, span: 48000, width: 900).isEmpty)
 }
+
+@Test func waveformBeatLineTileKeepsTheWideZoomFallback() throws {
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 3000, sampleRate: 48000)
+    let map = BeatGridMap(
+        anchors: [.init(beat: 0, frame: 0), .init(beat: 10, frame: 72000)], sampleRate: 48000)
+    try map.validate(frameCount: 96000)
+
+    #expect(WaveformLayers.beatLinesFitTile(grid: grid, span: 298 * grid.framesPerBeat))
+    #expect(!WaveformLayers.beatLinesFitTile(grid: grid, span: 299 * grid.framesPerBeat))
+    #expect(WaveformLayers.beatLinesFitTile(grid: grid, adaptiveMap: map, span: 298 * 7200))
+    #expect(!WaveformLayers.beatLinesFitTile(grid: grid, adaptiveMap: map, span: 299 * 7200))
+    #expect(!WaveformLayers.beatLines(grid: grid, left: 0, span: 210 * grid.framesPerBeat, width: 900).isEmpty)
+}
