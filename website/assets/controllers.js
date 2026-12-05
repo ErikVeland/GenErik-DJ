@@ -55,9 +55,9 @@ function filterGroups() {
         group.section.hidden = count === 0;
         visible += count;
     }
-    statusLine.textContent = visible === total ? total + ' controllers'
-        : visible === 0 ? 'No controllers match. 0 of ' + total + ' controllers'
-        : visible + ' of ' + total + ' controllers';
+    statusLine.textContent = visible === total ? total + ' hardware models'
+        : visible === 0 ? 'No controllers match. 0 of ' + total + ' hardware models'
+        : visible + ' of ' + total + ' hardware models';
 }
 
 search.addEventListener('input', filterGroups);

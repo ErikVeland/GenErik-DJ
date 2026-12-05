@@ -73,7 +73,7 @@ def controller_directory():
                          f'<span>{connection}{availability}</span></li>')
         groups.append(f'<section data-make="{html.escape(make, quote=True)}">'
                       f'<h3>{html.escape(make)}</h3><ul>{"".join(items)}</ul></section>')
-    return len(models), ''.join(groups)
+    return len(models), len(groups), ''.join(groups)
 
 
 def beta_link():
@@ -102,6 +102,12 @@ def build():
         return ''.join(f'<a href="{url}"' + (' aria-current="page"' if url == route else '') + f'>{label}</a>' for url, label in items)
     app_store_url = html.escape(CONFIG['app_store_url'], quote=True)
     app_store_link = f'<a class="contact-link" href="{app_store_url}">Download on the App Store</a>'
+    model_count, make_count, controller_groups = controller_directory()
+    controller_stats = {
+        '{{controller_total}}': model_count,
+        '{{controller_make_count}}': make_count,
+        '{{private_controller_count}}': len(PRIVATE_BUILD_CONTROLLER_IDS),
+    }
     for route, source, title, description in PAGES:
         is_home = route == '/'
         title_full = title if is_home else title + ' — GenErik DJ'
@@ -127,9 +133,11 @@ def build():
         body = (ROOT / 'content' / (source + '.html')).read_text().replace('{{platforms}}', html.escape(PLATFORMS))
         body = body.replace('{{ios_version}}', html.escape(CONFIG['ios_version']))
         body = body.replace('{{app_store_link}}', app_store_link)
+        if is_home or source == 'controllers':
+            for placeholder, value in controller_stats.items():
+                body = body.replace(placeholder, str(value))
         if source == 'controllers':
-            total, groups = controller_directory()
-            body = body.replace('{{controller_total}}', str(total)).replace('{{controller_groups}}', groups)
+            body = body.replace('{{controller_groups}}', controller_groups)
         if is_home:
             body = body.replace('{{testflight_link}}', beta_link())
         controllers_script = f'<script src="{js}" defer></script>' if source == 'controllers' else ''

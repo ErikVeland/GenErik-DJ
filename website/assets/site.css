@@ -68,3 +68,24 @@ html { overflow-wrap: normal; word-break: normal; hyphens: none; }
 }
 
 .full-interface{margin:32px 0}.full-interface img{width:100%;height:auto;aspect-ratio:auto;object-fit:contain}
+
+.hardware-headline span {
+    display: block;
+    color: var(--cyan);
+    font-size: clamp(4rem, 13vw, 10rem);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.07em;
+    line-height: .9;
+    margin-bottom: .15em;
+}
+.document-body .hardware-headline { font-size: clamp(1.75rem, 5vw, 3.25rem); }
+.hardware-links { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+.hardware-comparison { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
+.hardware-comparison th,
+.hardware-comparison td { padding: .7rem .55rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.hardware-comparison th:first-child { width: 25%; padding-left: 0; }
+.hardware-comparison thead th { color: var(--muted); }
+.hardware-comparison tbody tr:first-child { background: var(--panel); color: var(--cyan); }
+@media (max-width: 600px) {
+    .hardware-comparison th, .hardware-comparison td { overflow-wrap: anywhere; padding: .55rem .3rem; }
+}
