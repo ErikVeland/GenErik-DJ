@@ -40,8 +40,15 @@ struct PlaybackSettings: View {
             }
             SettingsGroup("Sync · all decks") {
                 Toggle("Beat Lock", isOn: $model.beatLockEnabled)
-                Text("Play starts immediately. Beat Lock rewinds a synced track to match the playing deck’s bar when an earlier match is available.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    """
+                    With Sync and Beat Lock on, Play starts immediately at the matching point in the same bar if \
+                    that point is at your playhead or less than one beat ahead. Otherwise, Play rounds your position \
+                    to the nearest beat and times the start against the playing deck. If alignment is unavailable, \
+                    Play starts at your selected position. Tap Play again while the start is queued to cancel and \
+                    return to your selected position.
+                    """
+                ).font(.caption).foregroundStyle(.secondary)
             }
             SettingsGroup("Loop defaults") {
                 Picker("Fallback loop length", selection: preference(\.defaultLoopBeats)) {
