@@ -6,7 +6,9 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 105.09,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    "R577: Erik reports that build 281 starts faster. TDJ1 still opens sooner. Erik requests the decks and cached Music catalogue before workspace loading finishes."
+  ],
   "log": "TestBuilds/ipad/build-281.log",
   "build": 281,
   "app": "TestBuilds/ipad/281/GenErikDJ.app",

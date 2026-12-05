@@ -16,7 +16,7 @@ extension ReplicaModel {
     }
 
     func refreshCollectionHints() async {
-        guard let catalog = musicLibraryCatalog else { return }
+        guard let catalog = musicLibraryCatalog, let service = try? await service else { return }
         collectionHints = await service.collectionHints(for: catalog)
         browserHintsVersion &+= 1
     }

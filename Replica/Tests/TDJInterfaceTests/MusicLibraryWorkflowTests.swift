@@ -94,14 +94,31 @@ import Testing
     let refreshed = FixtureMusicLibrary([])
     refreshed.holdCatalog = true
     let reopened = try ReplicaModel(
-        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: refreshed)
+        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: refreshed,
+        deferWorkspaceLoad: true)
     let refresh = Task { await reopened.refreshMusicLibrary() }
     while refreshed.catalogGate == nil { await Task.yield() }
     #expect(reopened.musicLibraryRefreshing)
+    #expect(!reopened.workspaceReady)
     #expect(reopened.musicLibraryCatalog?.songs().map(\.title) == ["Missing file", "Synced song"])
     refreshed.catalogGate?.resume()
     await refresh.value
+    #expect(reopened.workspaceReady)
     #expect(reopened.musicLibraryCatalog?.songs().isEmpty == true)
+}
+
+@Test @MainActor func deferredWorkspaceRejectsInvalidSavedLibraryWithoutReplacingIt() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let invalidLibrary = Data("Invalid library".utf8)
+    try invalidLibrary.write(to: store.libraryURL)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+
+    #expect(!model.workspaceReady)
+    #expect(await model.prepareWorkspaceForUse() == false)
+    #expect(!model.workspaceReady)
+    #expect(try Data(contentsOf: store.libraryURL) == invalidLibrary)
 }
 
 @Test @MainActor func relaunchDoesNotShowCachedSongsWithoutMusicPermission() async throws {

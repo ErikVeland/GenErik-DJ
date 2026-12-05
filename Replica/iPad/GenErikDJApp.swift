@@ -20,7 +20,9 @@ import UIKit
                 if FileManager.default.fileExists(atPath: CloudPreparationRecovery.requestURL(store).path) { throw error }
                 recoveryMessage = error.localizedDescription
             }
-            model = try ReplicaModel(root: root, discoverSyncedTraktor: true, automaticTraktorSources: inbox)
+            model = try ReplicaModel(
+                root: root, discoverSyncedTraktor: true, automaticTraktorSources: inbox,
+                deferWorkspaceLoad: UIDevice.current.userInterfaceIdiom == .pad)
             startupError = nil
             if let recoveryMessage { model?.cloudStatus = recoveryMessage }
         } catch {

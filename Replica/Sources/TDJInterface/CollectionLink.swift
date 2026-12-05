@@ -30,8 +30,9 @@ extension ReplicaModel {
             guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
             return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         }
-        guard let digest, digest != (await service.activeCollectionDigest()) else { return }
+        guard let digest else { return }
         do {
+            guard digest != (try await service.activeCollectionDigest()) else { return }
             let summary = try await importAccess.withAccess(to: url) {
                 try await self.service.importTraktorCollection(url: url)
             }
