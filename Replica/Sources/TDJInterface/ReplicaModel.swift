@@ -162,7 +162,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var automaticCloudLoop: Task<Void, Never>?
     @ObservationIgnored var automaticCloudRetryAt = Date.distantPast
     var sharedAnalysisTotal: Int?
-    var sharedAnalysisTotalIsLoading = false
+    var sharedAnalysisTotalIsCurrent = false
     @ObservationIgnored var sharedAnalysisTotalTask: Task<Void, Never>?
     @ObservationIgnored var sharedAnalysisSubmitted = Set<String>()
     @ObservationIgnored var sharedAnalysisNextSubmission = Date.distantPast

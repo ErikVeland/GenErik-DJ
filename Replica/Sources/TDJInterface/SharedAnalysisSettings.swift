@@ -2,18 +2,20 @@ import SwiftUI
 
 @MainActor struct SharedAnalysisSettings: View {
     let model: ReplicaModel
+    @AppStorage("globalAnalysisLastTotal") private var lastTotal = -1
     @AppStorage(ReplicaModel.useGlobalAnalysisKey) private var useSharedAnalysis = false
     @AppStorage(ReplicaModel.contributeGlobalAnalysisKey) private var contributeAnalysis = false
 
     var body: some View {
         SettingsDetailPage("Global analysis pool") {
             SettingsGroup("Analysed tracks") {
-                if let total = model.sharedAnalysisTotal {
+                if let total = model.sharedAnalysisTotal ?? (lastTotal >= 0 ? lastTotal : nil) {
                     Text(total, format: .number)
                         .font(.title2.monospacedDigit())
                         .accessibilityLabel("\(total.formatted()) analysed tracks")
-                } else if model.sharedAnalysisTotalIsLoading {
-                    ProgressView("Checking pool total")
+                    if !model.sharedAnalysisTotalIsCurrent {
+                        Text("Last successful count").font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text("Pool total unavailable").font(.callout)
                 }
@@ -35,7 +37,13 @@ import SwiftUI
                 catch { return }
             }
         }
-        .onDisappear { model.sharedAnalysisTotalTask?.cancel() }
+        .onChange(of: model.sharedAnalysisTotal) { _, total in
+            if let total { lastTotal = total }
+        }
+        .onDisappear {
+            model.sharedAnalysisTotalTask?.cancel()
+            model.sharedAnalysisTotalIsCurrent = false
+        }
         .onChange(of: useSharedAnalysis) { _, enabled in
             if enabled { model.sharedAnalysisRetryAt = .distantPast }
             else if model.cloudSyncIsAutomatic { model.cancelCloudSyncForPlayback() }

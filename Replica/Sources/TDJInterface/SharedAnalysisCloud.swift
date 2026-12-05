@@ -30,7 +30,7 @@ enum SharedAnalysisCloud {
 
     static func total() async throws -> Int? {
         let name = "shared-analysis-total-v1"
-        let records = try await fetch([name], recordType: "SharedAnalysisTotalV1", field: "summary", timeouts: (12, 20))
+        let records = try await fetch([name], recordType: "SharedAnalysisTotalV1", field: "summary", qualityOfService: .utility)
         guard let data = records[name], data.count <= 128,
             let total = try? JSONDecoder().decode(Int.self, from: data), total >= 0 else { return nil }
         return total
@@ -38,15 +38,15 @@ enum SharedAnalysisCloud {
 
     static func fetch(
         _ names: [String], recordType: String = recordType, field: String = field,
-        timeouts: (request: TimeInterval, resource: TimeInterval) = (3, 5)
+        qualityOfService: QualityOfService = .background
     ) async throws -> [String: Data] {
         try Task.checkCancellation()
         let database = CKContainer(identifier: CloudPreparationSync.containerID).publicCloudDatabase
         let operation = CKFetchRecordsOperation(recordIDs: names.map { CKRecord.ID(recordName: $0) })
         operation.desiredKeys = [field]
-        operation.configuration.qualityOfService = .background
-        operation.configuration.timeoutIntervalForRequest = timeouts.request
-        operation.configuration.timeoutIntervalForResource = timeouts.resource
+        operation.configuration.qualityOfService = qualityOfService
+        operation.configuration.timeoutIntervalForRequest = 3
+        operation.configuration.timeoutIntervalForResource = 5
 
         let replies = OSAllocatedUnfairLock(initialState: [String: Result<Data?, Error>]())
         operation.perRecordResultBlock = { id, result in
@@ -99,21 +99,23 @@ extension ReplicaModel {
         {
             return
         }
-        sharedAnalysisTotalIsLoading = true
         sharedAnalysisTotalTask = Task {
-            defer {
-                sharedAnalysisTotalTask = nil
-                sharedAnalysisTotalIsLoading = false
-            }
+            defer { sharedAnalysisTotalTask = nil }
+            let started = ContinuousClock.now
             do {
                 let total = try await SharedAnalysisCloud.total()
                 try Task.checkCancellation()
-                sharedAnalysisTotal = total
-                if total == nil { logAnalysis("Global analysis total record is missing or invalid.") }
+                sharedAnalysisTotalIsCurrent = total != nil
+                if let total {
+                    sharedAnalysisTotal = total
+                    logAnalysis("Global analysis total received after \(started.duration(to: .now)).")
+                } else {
+                    logAnalysis("Global analysis total record is missing or invalid.")
+                }
             } catch {
                 guard !Task.isCancelled else { return }
-                sharedAnalysisTotal = nil
-                logAnalysis("Global analysis total lookup failed. \(Self.cloudErrorSummary(error))")
+                sharedAnalysisTotalIsCurrent = false
+                logAnalysis("Global analysis total lookup failed after \(started.duration(to: .now)). \(Self.cloudErrorSummary(error))")
             }
         }
     }
