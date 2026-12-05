@@ -89,21 +89,27 @@ func beatLockQueuesTheDownbeatAtOrBeyondOneBeat(referenceFrames: Int) throws {
     #expect(abs(restarted.b.sourceFrame - 5000) < 0.001)
 }
 
-@Test func beatLockKeepsTheSelectionWhenTheReferenceEndsBeforeTheQueuedBeat() throws {
+@Test(arguments: [90.0, 120.0])
+func beatLockKeepsTheSelectionWhenTheReferenceEndsBeforeTheQueuedBeat(referenceBPM: Double) throws {
     let core = try SampleTransport(sampleRate: 8000)
     core.setBeatLockEnabled(true)
-    let peerAsset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 24_000), sampleRate: 8000)
+    let framesPerBeat = 60 * 8000 / referenceBPM
+    let peerAsset = try PCMAsset(
+        interleavedStereo: .init(repeating: 0.1, count: 2 * Int(3.75 * framesPerBeat)), sampleRate: 8000)
     let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 256000), sampleRate: 8000)
+    let peerGrid = try BeatGrid(bpm: referenceBPM, anchorFrame: 0, sampleRate: 8000)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
-    let a = try core.load(peerAsset, deck: .a, grid: grid)
+    let a = try core.load(peerAsset, deck: .a, grid: peerGrid, synced: false)
     let b = try core.load(asset, deck: .b, grid: grid)
+    try core.submit(.tempo(120))
     try core.play(deck: .a, generation: a)
-    _ = core.renderOffline(frames: 9000)
+    let playFrame = Int(2.5 * framesPerBeat)
+    _ = core.renderOffline(frames: playFrame)
     try core.play(deck: .b, generation: b)
     core.processControlsWhileIdle()
     #expect(core.snapshot()?.b.phase == .playing)
     #expect(core.snapshot()?.b.sourceFrame == 0)
-    #expect(core.snapshot()?.b.lastStartOutputFrame == 9000)
+    #expect(core.snapshot()?.b.lastStartOutputFrame == UInt64(playFrame))
 }
 
 @Test func beatLockOffStartsImmediatelyAndKeepsTempoMatch() throws {
