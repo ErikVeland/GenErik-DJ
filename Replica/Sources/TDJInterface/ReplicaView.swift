@@ -1092,12 +1092,12 @@ struct WaveformView: View, Equatable {
             paths, fallback: [PerformancePalette.waveLow, PerformancePalette.waveMid, PerformancePalette.waveHigh],
             regions: regions, in: &context, size: size)
     }
-    /// Bar lines brighter than beat lines. Positions are in device pixels.
+    /// Bar lines are brighter than beat lines. Positions are fractions of the view width.
     static func drawBeats(
-        _ beats: [(x: Double, downbeat: Bool)], in context: inout GraphicsContext, size: CGSize, scale: Double
+        _ beats: [(x: Double, downbeat: Bool)], in context: inout GraphicsContext, size: CGSize
     ) {
         for beat in beats {
-            let x = beat.x / scale
+            let x = beat.x * size.width
             var line = Path()
             line.move(to: CGPoint(x: x, y: 0))
             line.addLine(to: CGPoint(x: x, y: size.height))
@@ -1147,8 +1147,8 @@ struct WaveformView: View, Equatable {
             if let grid {
                 WaveformView.drawBeats(
                     WaveformLayers.beatLines(
-                        grid: grid, adaptiveMap: adaptiveMap, left: left, span: span, width: pixels), in: &context,
-                    size: size, scale: scale)
+                        grid: grid, adaptiveMap: adaptiveMap, left: left, span: span, width: 1), in: &context,
+                    size: size)
             }
             let perPixel = span / max(1, size.width)
             for (frame, colour, width) in [

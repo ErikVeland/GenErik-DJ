@@ -25,6 +25,10 @@ On 5 December 2026, static inspection traced the original iPad app’s ARMv7 bui
 
 The archive establishes that TDJ1 can rebuild deck state from local records and reuse prepared track metadata. Cold-launch timings, the point at which the catalogue first becomes visible, and the amount of audio or waveform data that a quick profile supplies remain open. The gig iPad was untouched.
 
+## Binary evidence for scrolling waveform tiles
+
+Static inspection of ARMv7 build 1.6.8.67 traced the tile builder at `0xe0fc8`. It checks five cached entries at `0xe11ca–0xe121c`. A hit updates the reuse counter. A miss selects the least recently used entry and fills it.
+
 ## Read the research
 
 | File | Purpose |

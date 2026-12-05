@@ -12,6 +12,7 @@ public struct BeatGridAnchor: Codable, Equatable, Sendable {
 /// A bounded musical timeline. End segments supply constant-tempo extrapolation.
 public struct BeatGridMap: Codable, Equatable, Sendable {
     public static let maximumAnchorCount = 256
+    static let fastestSupportedBPM = 400.0
     public let anchors: [BeatGridAnchor]
     public let sampleRate: Double
     public let downbeatOffset: Int
@@ -33,7 +34,8 @@ public struct BeatGridMap: Codable, Equatable, Sendable {
                 let beats = anchor.beat - previous.beat
                 let frames = anchor.frame - previous.frame
                 let bpm = 60 * sampleRate * beats / frames
-                guard beats.isFinite, frames.isFinite, beats > 0, frames > 0, bpm.isFinite, (20...400).contains(bpm)
+                guard beats.isFinite, frames.isFinite, beats > 0, frames > 0, bpm.isFinite,
+                    (20...Self.fastestSupportedBPM).contains(bpm)
                 else { throw CoreError.invalidGrid }
             }
         }
