@@ -61,19 +61,55 @@ enum WaveformZoom {
         let span: Double
         var lastDistance: Double
     }
+    private struct LoopDrag {
+        enum Release { case held, oneLifted, finished }
+
+        let first: SurfacePoint
+        let second: SurfacePoint
+        let bounds: ClosedRange<Double>
+        let frameCount: Double
+        var release = Release.held
+        var dismiss = false
+        var lastBounds: ClosedRange<Double>?
+
+        func contains(_ id: Int) -> Bool { id == first.id || id == second.id }
+
+        func selection(
+            _ p: SurfacePoint, _ q: SurfacePoint, span: Double, timing: BeatTiming?
+        ) -> ClosedRange<Double>? {
+            func unit(_ frame: Double) -> Double { timing?.beat(atFrame: frame) ?? frame }
+            func frame(_ unit: Double) -> Double { timing?.frame(atBeat: unit) ?? unit }
+            let baseline = max(0.01, abs(second.x - first.x))
+            let ratio = max(0.0625, min(16, abs(q.x - p.x) / baseline))
+            let scale = pow(2, log2(ratio).rounded())
+            let midpoint = (p.x + q.x - first.x - second.x) / 2
+            let origin = unit(bounds.lowerBound)
+            let length = unit(bounds.upperBound) - origin
+            let requestedLength = max(timing == nil ? 1 : 0.25, length * scale)
+            let requestedShift = (unit(bounds.lowerBound + midpoint * span) - origin).rounded()
+            let firstShift = ceil(unit(0) - origin - 1e-9)
+            let lastShift = floor(unit(frameCount) - origin - min(length, requestedLength) + 1e-9)
+            let shift = min(lastShift, max(firstShift, requestedShift))
+            if shift == 0 && scale == 1 { return bounds }
+
+            // Move on the beat grid. Keep the start of a centred resize, even at the file end.
+            let start = max(0, frame(origin + shift))
+            let end = min(frameCount, frame(origin + shift + requestedLength))
+            guard end - start >= 1 else { return nil }
+            return start...end
+        }
+    }
     private var gridPinch: GridPinch?
+    private var loopDrag: LoopDrag?
     private var initial: [SurfacePoint] = []
     private var center: Double = 0
     private var initialGrid: BeatGrid?
-    private var multi = false
     private var audition = false
     private var moved = false
-    private var oldLoop: (Double, Double)?
+    private var originalLoop: ClosedRange<Double>?
     private var initialTiming: BeatTiming?
-    private var wasLoop = false
     private var lastSlice: Double?
     private var lastAction: SuperSlicerAction?
-    private var dismissLoop = false
     private var activeTrack: String?
     private var activeLoad: UUID?
     private var editingAtStart = false
@@ -210,7 +246,7 @@ enum WaveformZoom {
             initial = []
             gridPinch = nil
             audition = false
-            multi = false
+            loopDrag = nil
             lastSlice = nil
             lastAction = nil
             ignoringContacts = !event.remaining.isEmpty && event.phase != .cancelled
@@ -232,21 +268,23 @@ enum WaveformZoom {
             center = model.viewport[deck] ?? 0
             initialGrid = model.grid(deck)
             initialTiming = model.timing(deck)
-            multi = false
+            loopDrag = nil
             gridPinch = nil
             audition = false
             moved = false
             lastSlice = nil
             lastAction = nil
-            dismissLoop = false
             lastScratchX = first.x
             lastScratchTime = ProcessInfo.processInfo.systemUptime
             scratchContact = nil
             let state = model.playback.core.snapshot()?[deck]
             beganStopped = state?.phase != .playing || state?.braking == true
                 || (state?.touchActive == true && state?.touchWasPlaying == false)
-            wasLoop = state?.loopEnabled == true
-            oldLoop = wasLoop ? (state!.loopStart, state!.loopEnd) : nil
+            if let state, state.loopEnabled {
+                originalLoop = state.loopStart...state.loopEnd
+            } else {
+                originalLoop = nil
+            }
             if !editingAtStart && !frozenAtStart, let track = model.track(deck) {
                 motion = WaveformDragMotion(
                     frame: center, x: first.x, time: ProcessInfo.processInfo.systemUptime, span: span,
@@ -307,63 +345,63 @@ enum WaveformZoom {
                 model.gridDraft[deck] = nil
                 model.viewport[deck] = center
             }
-            if multi {
-                if wasLoop, let oldLoop {
-                    model.setLoop(start: oldLoop.0, end: oldLoop.1, deck: deck)
+            if let loopDrag, loopDrag.release != .finished {
+                if let originalLoop {
+                    model.setLoop(start: originalLoop.lowerBound, end: originalLoop.upperBound, deck: deck)
                 } else {
                     model.perform(.loop, deck: deck, enabled: false)
                 }
             }
             initial = []
             gridPinch = nil
+            loopDrag = nil
             return
         }
-        if event.points.count >= 2 && event.phase != .ended && !model.editing.contains(deck)
-            && !model.frozen.contains(deck)
+        if loopDrag == nil, event.points.count >= 2, event.phase != .ended,
+            !editingAtStart, !frozenAtStart, let track = model.track(deck)
         {
-            if !multi {
-                stopMotion(model: model, deck: deck)
-                if audition {
-                    model.perform(.touch, deck: deck, enabled: false)
-                    audition = false
-                }
-                initial = Array(event.points.prefix(2))
-                multi = true
-                if oldLoop == nil {
-                    let a = model.snappedFrame(frame(initial[0].x), deck: deck)
-                    let b = model.snappedFrame(frame(initial[1].x), deck: deck)
-                    let minimum = initialTiming?.span(beats: 1, from: min(a, b)) ?? 1
-                    oldLoop = (min(a, b), max(max(a, b), min(a, b) + minimum))
+            stopMotion(model: model, deck: deck)
+            if audition {
+                model.perform(.touch, deck: deck, enabled: false)
+                audition = false
+            }
+            let p = event.points[0]
+            let q = event.points[1]
+            let frameCount = Double(track.analysis.frameCount)
+            let bounds: ClosedRange<Double>
+            if let originalLoop {
+                bounds = originalLoop
+            } else {
+                let a = model.snappedFrame(frame(p.x), deck: deck)
+                let b = model.snappedFrame(frame(q.x), deck: deck)
+                let start = min(a, b)
+                let minimum = initialTiming?.span(beats: 1, from: start) ?? 1
+                bounds = start...min(frameCount, max(max(a, b), start + minimum))
+            }
+            loopDrag = LoopDrag(first: p, second: q, bounds: bounds, frameCount: frameCount)
+        }
+        if var drag = loopDrag {
+            let ownedLift = event.ending.contains(drag.first.id) || event.ending.contains(drag.second.id)
+            if drag.release == .held, event.phase != .ended || ownedLift,
+                let p = event.points.first(where: { $0.id == drag.first.id }),
+                let q = event.points.first(where: { $0.id == drag.second.id })
+            {
+                // Preserve the existing dismissal gesture and wait for both loop fingers to lift.
+                drag.dismiss = p.y - drag.first.y > 0.35 && q.y - drag.second.y > 0.35
+                    && abs(p.x - drag.first.x) < 0.15 && abs(q.x - drag.second.x) < 0.15
+                if !drag.dismiss, let bounds = drag.selection(p, q, span: span, timing: initialTiming),
+                    bounds != drag.lastBounds
+                {
+                    model.setLoop(start: bounds.lowerBound, end: bounds.upperBound, deck: deck)
+                    drag.lastBounds = bounds
                 }
             }
-            if let loop = oldLoop, initial.count >= 2 {
-                let p = event.points[0]
-                let q = event.points[1]
-                // S24 describes a two-finger downward dismissal. Distance and axis
-                // tolerances remain development values until target-build comparison.
-                dismissLoop =
-                    event.points.count == 2 && p.y - initial[0].y > 0.35 && q.y - initial[1].y > 0.35
-                    && abs(p.x - initial[0].x) < 0.15 && abs(q.x - initial[1].x) < 0.15
-                if dismissLoop { return }
-                let baseline = max(0.01, abs(initial[1].x - initial[0].x))
-                let ratio = max(0.0625, min(16, abs(q.x - p.x) / baseline))
-                let midpoint = (p.x + q.x - initial[0].x - initial[1].x) / 2
-                let step = initialGrid?.framesPerBeat ?? 1
-                let shift = (midpoint * span / step).rounded() * step
-                let length = max(step / 4, (loop.1 - loop.0) * pow(2, log2(ratio).rounded()))
-                let start = max(0, loop.0 + shift)
-                if let timing = initialTiming, timing.adaptive != nil {
-                    let origin = timing.beat(atFrame: loop.0)
-                    let moved = timing.beat(atFrame: loop.0 + midpoint * span) - origin
-                    let beats = max(0.25, (timing.beat(atFrame: loop.1) - origin) * pow(2, log2(ratio).rounded()))
-                    let first = max(0, timing.frame(atBeat: origin + moved.rounded()))
-                    model.setLoop(
-                        start: first, end: timing.frame(atBeat: timing.beat(atFrame: first) + beats), deck: deck)
-                } else {
-                    model.setLoop(start: start, end: start + length, deck: deck)
-                }
+            if ownedLift && drag.release != .finished {
+                drag.release = event.remaining.contains(where: { drag.contains($0.id) }) ? .oneLifted : .finished
+                if drag.release == .finished && drag.dismiss { model.perform(.loop, deck: deck, enabled: false) }
             }
-        } else if !multi {
+            loopDrag = drag
+        } else {
             let dx = first.x - initial[0].x
             let dy = first.y - initial[0].y
             if abs(dx) > 0.006 || abs(dy) > 0.025 { moved = true }
@@ -445,18 +483,17 @@ enum WaveformZoom {
         if event.phase == .ended && event.remaining.isEmpty {
             if model.editing.contains(deck) {
                 drop(at: moved ? center - (first.x - initial[0].x) * span : frame(first.x), model: model, deck: deck)
-            } else if multi && dismissLoop {
-                model.perform(.loop, deck: deck, enabled: false)
             } else if directActive {
                 stopMotion(model: model, deck: deck)
             } else if audition {
                 model.perform(.touch, deck: deck, enabled: false)
-            } else if !model.frozen.contains(deck) && !multi && !moved {
+            } else if !model.frozen.contains(deck) && loopDrag == nil && !moved {
                 drop(at: frame(first.x), model: model, deck: deck)
-            } else if !multi && first.y - initial[0].y < -0.35 {
+            } else if loopDrag == nil && first.y - initial[0].y < -0.35 {
                 model.showLibrary()
             }
             initial = []
+            loopDrag = nil
             lastScratchX = nil
             lastScratchTime = nil
         }

@@ -532,6 +532,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func setGridMetronome(offset: Double?, deck: DeckID, generation: UInt64) throws {
         try submitControlValue(.gridMetronome(offset, deck, generation))
     }
+    func hasPendingLoop(_ deck: DeckID) -> Bool {
+        latestSources[.performance(deck, PerformanceAction.loop.rawValue)] != nil
+    }
     func hasPendingTouch(_ deck: DeckID) -> Bool {
         latestSources[.performance(deck, PerformanceAction.touch.rawValue)] != nil
     }

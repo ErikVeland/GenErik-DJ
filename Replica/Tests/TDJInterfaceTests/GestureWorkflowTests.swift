@@ -71,8 +71,8 @@ import Testing
     let moved = SurfacePoint(id: 1, x: 0.5, y: 0.5)
     session.handle(.init(phase: .moved, points: [moved], ending: []), model: model, deck: .a, span: 96000)
     session.handle(.init(phase: .ended, points: [moved], ending: [1]), model: model, deck: .a, span: 96000)
-    // The final contact at x=0.5 selects the viewport centre.
-    #expect(model.playbackSnapshot?.a.sourceFrame == 96000)
+    // The drag moves the waveform by a quarter of the visible span.
+    #expect(model.playbackSnapshot?.a.sourceFrame == 72000)
     #expect(model.playbackSnapshot?.a.phase == .paused)
     #expect(model.playbackSnapshot?.a.touchActive == false)
     let emptySlot = try #require((0..<8).first { model.performance.cues[track.id]?[$0] == nil })
@@ -182,6 +182,214 @@ import Testing
             #expect(model.playbackSnapshot?.a.loopEnabled == false)
         }
     }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func twoFingerLoopRetainsTouchUpWhileMixing(releaseSecondFirst: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    model.load(trackID: track.id, deck: .b)
+    await model.playbackLoads?.value
+    let beat = try #require(model.grid(.a)?.framesPerBeat)
+    let start = 4 * beat
+    model.setLoop(start: start, end: start + 2 * beat, deck: .a)
+    model.setSync(false, deck: .b)
+    model.pressPlay(deck: .a, vinylStop: false)
+    model.pressPlay(deck: .b, vinylStop: false)
+    await model.flushTransportRequests()
+
+    let loop = WaveformGestureSession()
+    let eq = FaderGestureSession()
+    let crossfader = CrossfaderGestureSession()
+    let eqTouch = SurfacePoint(id: 4, x: 0.5, y: 0.25)
+    func waveform(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        loop.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a, span: 4 * beat)
+    }
+    func equalizer(_ phase: SurfaceEvent.Phase, y: Double, ending: Set<Int> = []) {
+        var point = eqTouch
+        point.y = y
+        eq.handle(
+            .init(phase: phase, points: [point], ending: ending), value: model.playbackSnapshot?.b.mixer.low ?? 1,
+            range: 0...2, reset: 1, axis: .vertical
+        ) { model.setMixer(.low, value: $0, deck: .b) }
+    }
+    func fade(_ phase: SurfaceEvent.Phase, y: Double, ending: Set<Int> = []) {
+        let point = SurfacePoint(id: 5, x: 0.5, y: y)
+        crossfader.handle(
+            .init(phase: phase, points: [point], ending: ending), height: 100, inset: 10
+        ) { model.setMixer(.crossfader, value: $0) }
+    }
+    func expectLoop(_ lower: Double, beats: Double) throws {
+        let a = try #require(model.playbackSnapshot?.a)
+        #expect(a.loopEnabled)
+        #expect(abs(a.loopStart - lower) < 0.001)
+        #expect(abs(a.loopEnd - a.loopStart - beats * beat) < 0.001)
+        #expect(!a.touchActive)
+    }
+
+    let p = SurfacePoint(id: 1, x: 0.25, y: 0.5)
+    let q = SurfacePoint(id: 2, x: 0.75, y: 0.5)
+    let extra = SurfacePoint(id: 3, x: 0.1, y: 0.95)
+    equalizer(.began, y: 0.25)
+    waveform(.began, [p])
+    waveform(.began, [p, q])
+    let shiftedP = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    let shiftedQ = SurfacePoint(id: 2, x: 1, y: 0.5)
+    waveform(.moved, [shiftedP, shiftedQ])
+    try expectLoop(start + beat, beats: 2)
+    equalizer(.moved, y: 0.75)
+    #expect(model.playbackSnapshot?.b.mixer.low == 0.5)
+    fade(.began, y: 0.3)
+    fade(.moved, y: 0.42)
+    waveform(.began, [shiftedP, shiftedQ, extra])
+    try expectLoop(start + beat, beats: 2)
+
+    let expandedP = SurfacePoint(id: 1, x: 0.25, y: 0.5)
+    let expandedQ = SurfacePoint(id: 2, x: 1.25, y: 0.5)
+    let lifted = releaseSecondFirst ? expandedQ : expandedP
+    var remaining = releaseSecondFirst ? expandedP : expandedQ
+    if releaseSecondFirst { fade(.ended, y: 0.66, ending: [5]) }
+    waveform(.ended, [expandedP, expandedQ, extra], ending: [lifted.id])
+    try expectLoop(start + beat, beats: 4)
+
+    remaining.x = 0.55
+    waveform(.moved, [remaining, extra])
+    waveform(.ended, [remaining, extra], ending: [remaining.id])
+    waveform(.cancelled, [extra], ending: [extra.id])
+    equalizer(.ended, y: 0.75, ending: [eqTouch.id])
+    if !releaseSecondFirst { fade(.ended, y: 0.66, ending: [5]) }
+    try expectLoop(start + beat, beats: 4)
+    #expect(model.playbackSnapshot?.a.mixer.low == 1)
+    #expect(model.playbackSnapshot?.b.mixer.low == 0.5)
+
+    let before = try #require(model.playback.core.snapshot())
+    #expect(abs(before.crossfader - 0.7) < 0.000001)
+    let output = model.playback.core.renderOffline(frames: 2048)
+    let after = try #require(model.playback.core.snapshot())
+    #expect(after.a.phase == .playing && after.b.phase == .playing)
+    #expect(after.a.sourceFrame > before.a.sourceFrame && after.b.sourceFrame > before.b.sourceFrame)
+    #expect(output.left.allSatisfy(\.isFinite) && output.right.allSatisfy(\.isFinite))
+    #expect(output.left.contains { abs($0) > 0.01 })
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func movingTwoFingerLoopStopsAtTrackEdgeWithoutResizing(towardEnd: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let beat = try #require(model.grid(.a)?.framesPerBeat)
+    let frameCount = Double(track.analysis.frameCount)
+    let start = towardEnd ? frameCount - 3.5 * beat : 1.5 * beat
+    model.setLoop(start: start, end: start + 2 * beat, deck: .a)
+    let loop = WaveformGestureSession()
+    let p = SurfacePoint(id: 1, x: 0.25, y: 0.5)
+    let q = SurfacePoint(id: 2, x: 0.75, y: 0.5)
+    let distance = towardEnd ? 0.5 : -0.5
+    loop.handle(.init(phase: .began, points: [p, q], ending: []), model: model, deck: .a, span: 4 * beat)
+    loop.handle(.init(phase: .moved, points: [
+        .init(id: 1, x: p.x + distance, y: p.y), .init(id: 2, x: q.x + distance, y: q.y)
+    ], ending: []), model: model, deck: .a, span: 4 * beat)
+    let state = try #require(model.playbackSnapshot?.a)
+    let expected = start + (towardEnd ? beat : -beat)
+    #expect(abs(state.loopStart - expected) < 0.001)
+    #expect(abs(state.loopEnd - state.loopStart - 2 * beat) < 0.001)
+    loop.handle(.init(phase: .cancelled, points: [p, q], ending: [1, 2]), model: model, deck: .a, span: 4 * beat)
+    #expect(model.playbackSnapshot?.a.loopStart == start)
+    #expect(model.playbackSnapshot?.a.loopEnd == start + 2 * beat)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func movingTwoFingerLoopKeepsItsBeatLengthAcrossFlexGridTempoChanges() async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let rate = track.analysis.sampleRate
+    let map = BeatGridMap(anchors: [
+        .init(beat: 0, frame: 0),
+        .init(beat: 8, frame: rate * 4),
+        .init(beat: 16, frame: rate * 10),
+    ], sampleRate: rate)
+    model.library.tracks[0].analysis.adaptiveCandidate = map
+    model.selectGridMode(.adaptive, deck: .a)
+    await model.flushWrites()
+    #expect(model.timing(.a)?.adaptive == map)
+    model.setLoop(start: map.frame(atBeat: 6), end: map.frame(atBeat: 8), deck: .a)
+
+    let loop = WaveformGestureSession()
+    let p = SurfacePoint(id: 1, x: 0.25, y: 0.5)
+    let q = SurfacePoint(id: 2, x: 0.75, y: 0.5)
+    loop.handle(.init(phase: .began, points: [p, q], ending: []), model: model, deck: .a, span: 4 * rate)
+    loop.handle(.init(phase: .ended, points: [
+        .init(id: 1, x: 0.5, y: p.y), .init(id: 2, x: 1.0, y: q.y)
+    ], ending: [1, 2]), model: model, deck: .a, span: 4 * rate)
+    let state = try #require(model.playbackSnapshot?.a)
+    #expect(state.loopEnabled)
+    #expect(state.loopStart == map.frame(atBeat: 8))
+    #expect(state.loopEnd == map.frame(atBeat: 10))
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func crossfaderRetainsTheFirstContactAndItsTravelThroughRelease() {
+    let session = CrossfaderGestureSession()
+    let first = SurfacePoint(id: 1, x: 0.5, y: 0.25)
+    let other = SurfacePoint(id: 2, x: 0.5, y: 0.9)
+    var values: [Double] = []
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], height: Double, ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending), height: height, inset: 10) {
+            values.append($0)
+        }
+    }
+    send(.began, [first], height: 100)
+    send(.began, [first, other], height: 200)
+    var lifted = first
+    lifted.y = 0.75
+    send(.ended, [lifted, other], height: 200, ending: [1])
+    send(.moved, [other], height: 200)
+    send(.ended, [other], height: 200, ending: [2])
+    #expect(values == [0.1875, 0.8125])
+
+    send(.began, [other], height: 200)
+    send(.cancelled, [other], height: 200, ending: [2])
+    #expect(values == [0.1875, 0.8125, 170.0 / 180.0])
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+func twoFingerLoopReturnOrCancelSupersedesAColdMove(cancelled: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let beat = try #require(model.grid(.a)?.framesPerBeat)
+    model.setLoop(start: 0, end: 2 * beat, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+
+    let loop = WaveformGestureSession()
+    let p = SurfacePoint(id: 1, x: 0.25, y: 0.5)
+    let q = SurfacePoint(id: 2, x: 0.75, y: 0.5)
+    let span = 24 * track.analysis.sampleRate
+    loop.handle(.init(phase: .began, points: [p, q], ending: []), model: model, deck: .a, span: span)
+    loop.handle(.init(phase: .moved, points: [
+        .init(id: 1, x: 0.75, y: p.y), .init(id: 2, x: 1.25, y: q.y)
+    ], ending: []), model: model, deck: .a, span: span)
+    #expect(model.playback.preparingSourceDecks.contains(.a))
+    #expect(model.playbackSnapshot?.a.loopStart == 0)
+
+    loop.handle(.init(phase: cancelled ? .cancelled : .ended, points: [p, q], ending: [1, 2]),
+        model: model, deck: .a, span: span)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a.loopEnabled == true)
+    #expect(model.playbackSnapshot?.a.loopStart == 0)
+    #expect(model.playbackSnapshot?.a.loopEnd == 2 * beat)
+    #expect(model.playbackSnapshot?.a.phase == .playing)
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
 }
 
 @Test @MainActor func temporaryFaderRestoresWhenBothContactsLiftTogether() {

@@ -181,6 +181,34 @@ private struct RetainedFilterGrid: View, Equatable {
     var width: CGFloat = 36
     var showsDeckLabels = true
     var verticalPadding: CGFloat = 12
+    @State private var contact = CrossfaderGestureSession()
+
+    private func setPosition(_ value: Double) {
+        model.setMixer(.crossfader, value: value)
+    }
+
+    @ViewBuilder private func touchInput(height: CGFloat, inset: CGFloat) -> some View {
+        #if os(iOS)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                TouchSurface(geometryPolicy: .retainContactSpace) {
+                    contact.handle($0, height: height, inset: inset, change: setPosition)
+                }
+            } else {
+                dragInput(height: height, inset: inset)
+            }
+        #else
+            dragInput(height: height, inset: inset)
+        #endif
+    }
+
+    private func dragInput(height: CGFloat, inset: CGFloat) -> some View {
+        Color.clear.contentShape(Rectangle()).gesture(
+            DragGesture(minimumDistance: 0).onChanged {
+                setPosition(CrossfaderGestureSession.value(y: $0.location.y, height: height, inset: inset))
+            }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if showsDeckLabels { Text("A").font(.caption.bold()) }
@@ -214,14 +242,9 @@ private struct RetainedFilterGrid: View, Equatable {
                     }.position(
                         x: geometry.size.width / 2,
                         y: inset + travel * position)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(
-                    DragGesture(minimumDistance: 0).onChanged { value in
-                        model.setMixer(
-                            .crossfader,
-                            value: min(1, max(0, (value.location.y - inset) / max(1, geometry.size.height - inset * 2)))
-                        )
-                    }
-                ).accessibilityLabel("Crossfader").accessibilityValue(
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).overlay {
+                    touchInput(height: geometry.size.height, inset: inset)
+                }.accessibilityLabel("Crossfader").accessibilityValue(
                     String(format: "%.0f percent toward B", (model.controlDisplay.crossfader) * 100)
                 ).accessibilityAdjustableAction { direction in
                     let current = model.controlDisplay.crossfader
