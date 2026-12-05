@@ -633,16 +633,18 @@ extension ReplicaModel {
         beginNativeMusicLoad(deck: deck, selection: item, libraryPresentation: currentLibraryLoadPresentation()) { item }
     }
 
-    private func beginNativeMusicLoad(
+    @discardableResult private func beginNativeMusicLoad(
         deck: DeckID, selection: MusicLibraryItem? = nil, libraryPresentation: LibraryLoadPresentation? = nil,
-        resolve: @escaping @MainActor () async -> MusicLibraryItem?
-    ) {
+        recalledTrackID: String? = nil, resolve: @escaping @MainActor () async -> MusicLibraryItem?
+    ) -> Task<Void, Never>? {
         let state = nativeMusic
-        guard !state.closed else { return }
+        let recalling = recalledTrackID != nil
+        guard !state.closed else { return nil }
         guard playback.core.snapshot()?[deck].phase.active != true else {
             status = TransportError.protectedDeck.localizedDescription
-            return
+            return nil
         }
+        if !recalling { interruptDeckRecall(replacing: deck) }
         cancelNativeMusicAnalysis()
         cancelNativeMusicLoad(deck: deck)
         cancelDeckLoadIntent(deck: deck)
@@ -661,8 +663,8 @@ extension ReplicaModel {
                 pendingNativeWaveforms[deck] = hydrated
             }
         }
-        status = "Preparing track…"
-        state.loads[token] = Task { [weak self] in
+        if !recalling { status = "Preparing track…" }
+        let work = Task(priority: recalling ? .utility : nil) { [weak self] in
             guard let self else {
                 state.loads[token] = nil
                 return
@@ -677,9 +679,10 @@ extension ReplicaModel {
                     nativePreviewTasks.removeValue(forKey: deck)?.cancel()
                     preparingNativeMusic.remove(deck)
                     if Task.isCancelled { cancelDeckLoadIntent(deck: deck) }
-                    scheduleDeckAnalysis(deck: deck)
+                    if !recalling { scheduleDeckAnalysis(deck: deck) }
                 }
                 if state.loadOwners.isEmpty { startNativeMusicAnalysis() }
+                scheduleDeckRecall()
             }
             var selectedID: String?
             var selectedTitle = selection?.title ?? "Music track"
@@ -691,7 +694,7 @@ extension ReplicaModel {
                 pendingNativeSelection[deck] = item
                 selectedID = item.id
                 selectedTitle = item.title
-                status = "Preparing \(item.title)…"
+                if !recalling { status = "Preparing \(item.title)…" }
                 if !workspaceReady {
                     _ = try await service
                     try Task.checkCancellation()
@@ -716,9 +719,12 @@ extension ReplicaModel {
                         pendingNativeWaveforms[deck] = preview
                     }
                     let track: Track
-                    if let known = preparedTrack(for: item), opening.matchesRegisteredSource(of: known) {
+                    if let known = preparedTrack(for: item), opening.matchesRegisteredSource(of: known),
+                        recalledTrackID == nil || known.id == recalledTrackID
+                    {
                         track = known
                     } else {
+                        if recalling { throw TransportError.nativeSourceChanged }
                         adoptLibrary(try await service.registerNativePlayback(
                             analysis: opening.analysis, metadata: source.metadata,
                             audioFingerprint: opening.audioFingerprint, saveWithLoadHistory: true))
@@ -729,10 +735,11 @@ extension ReplicaModel {
                     }
                     try await loadOwnedNativeTrack(
                         track, deck: deck, sourceURL: source.url, metadata: source.metadata, token: token,
-                        opening: opening, libraryPresentation: libraryPresentation)
+                        opening: opening, libraryPresentation: libraryPresentation, recalling: recalling)
                 } else if item.isOnDevice {
                     try await withNativeAudio(item) { prepared in
                         var track = await self.preparedNativeTrack(item)
+                        if recalling, track?.id != recalledTrackID { throw TransportError.nativeSourceChanged }
                         if track == nil {
                             self.adoptLibrary(
                                 try await self.service.analyzeNativeMusic(
@@ -745,8 +752,8 @@ extension ReplicaModel {
                         do {
                             try await self.loadOwnedNativeTrack(
                                 track, deck: deck, sourceURL: prepared.url, metadata: prepared.metadata, token: token,
-                                libraryPresentation: libraryPresentation)
-                        } catch TransportError.nativeSourceChanged {
+                                libraryPresentation: libraryPresentation, recalling: recalling)
+                        } catch TransportError.nativeSourceChanged where !recalling {
                             try Task.checkCancellation()
                             guard state.loadOwners[deck] == token else { throw CancellationError() }
                             self.preparingNativeMusic.insert(deck)
@@ -760,10 +767,10 @@ extension ReplicaModel {
                             }
                             try await self.loadOwnedNativeTrack(
                                 replacement, deck: deck, sourceURL: prepared.url, metadata: prepared.metadata,
-                                token: token, libraryPresentation: libraryPresentation)
+                                token: token, libraryPresentation: libraryPresentation, recalling: recalling)
                         }
                     }
-                } else if let track = await preparedNativeTrack(item), track.nativeLibraryOnly != true {
+                } else if !recalling, let track = await preparedNativeTrack(item), track.nativeLibraryOnly != true {
                     try Task.checkCancellation()
                     guard state.loadOwners[deck] == token else { throw CancellationError() }
                     try await loadOwnedNativeTrack(
@@ -774,7 +781,7 @@ extension ReplicaModel {
                 }
                 musicLibraryNotices.setFailure(nil, for: item.id)
                 if status == "Preparing \(item.title)…" { status = "" }
-                if NativeAnalysisPlan.isMix(duration: item.duration), let id = loaded[deck] {
+                if !recalling, NativeAnalysisPlan.isMix(duration: item.duration), let id = loaded[deck] {
                     await applyAnalysisHintIfNeeded(trackID: id)
                 }
             } catch is CancellationError {} catch {
@@ -784,19 +791,21 @@ extension ReplicaModel {
                 reportTrackLoadFailure(deck: deck, title: selectedTitle, error: error)
             }
         }
+        state.loads[token] = work
+        return work
     }
 
     private func loadOwnedNativeTrack(
         _ track: Track, deck: DeckID, sourceURL: URL?, metadata: MusicLibraryImportMetadata, token: UUID,
         asset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
-        libraryPresentation: LibraryLoadPresentation? = nil
+        libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false
     ) async throws {
         try Task.checkCancellation()
         guard nativeMusic.loadOwners[deck] == token else { throw CancellationError() }
         let attempt = NativeMusicLoadAttempt()
         let root = loadPreparedTrack(
             trackID: track.id, deck: deck, sourceURL: sourceURL, nativeMetadata: metadata, nativeLoadOwner: token,
-            preparedAsset: asset, opening: opening, libraryPresentation: libraryPresentation, onFailure: { attempt.failure = $0 })
+            preparedAsset: asset, opening: opening, libraryPresentation: libraryPresentation, recalling: recalling, onFailure: { attempt.failure = $0 })
         if let failure = attempt.failure { throw failure }
         guard let root else { throw TransportError.stale }
         nativeMusic.rootLoads[token] = root
@@ -804,15 +813,20 @@ extension ReplicaModel {
         pendingNativeWaveforms[deck] = nil
         nativePreviewTasks.removeValue(forKey: deck)?.cancel()
         preparingNativeMusic.remove(deck)
-        await root.value
+        await withTaskCancellationHandler {
+            await root.value
+        } onCancel: {
+            root.cancel()
+        }
         try Task.checkCancellation()
         guard nativeMusic.loadOwners[deck] == token else { throw CancellationError() }
         if let failure = attempt.failure { throw failure }
         refreshPlayback()
     }
 
-    func loadNativeTrack(_ track: Track, deck: DeckID, libraryPresentation: LibraryLoadPresentation? = nil) {
-        let catalog = musicLibraryCatalog
+    @discardableResult func loadNativeTrack(
+        _ track: Track, deck: DeckID, libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false
+    ) -> Task<Void, Never>? {
         let sources = track.musicLibrarySources ?? []
         let projection = nativeMusic.projection
         let selection = sources.first.map {
@@ -820,8 +834,22 @@ extension ReplicaModel {
                 source: $0, title: track.title, artist: track.artist, album: track.album ?? "",
                 duration: track.analysis.duration, assetURL: nil, availability: .unavailable)
         }
-        beginNativeMusicLoad(deck: deck, selection: selection, libraryPresentation: libraryPresentation) {
-            await projection.run { catalog?.items.first { sources.contains($0.source) && $0.isOnDevice } }
+        return beginNativeMusicLoad(
+            deck: deck, selection: selection, libraryPresentation: libraryPresentation,
+            recalledTrackID: recalling ? track.id : nil
+        ) {
+            let catalog = self.catalogReadSource()
+            let cached = await projection.run {
+                catalog?.withValue { $0.items.first { sources.contains($0.source) && $0.isOnDevice } }
+            }
+            if let cached { return cached }
+            guard recalling, !Task.isCancelled, let refresh = self.musicLibraryRefreshTask else { return nil }
+            await refresh.value
+            guard !Task.isCancelled else { return nil }
+            let refreshed = self.catalogReadSource()
+            return await projection.run {
+                refreshed?.withValue { $0.items.first { sources.contains($0.source) && $0.isOnDevice } }
+            }
         }
     }
 
