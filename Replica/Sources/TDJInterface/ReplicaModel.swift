@@ -872,12 +872,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             ?? LocalMusicLibrary(diagnosticsURL: root.appendingPathComponent("music-library-access.log"))
         store = try WorkspaceStore(root: root)
         storeAccess = StoreAccess(root: root)
-        let initialLibrary = try store.load(includeWaveforms: false)
-        storedLibrary = initialLibrary
-        calibration = initialLibrary.calibration
-        service = try LibraryService(
-            store: store, initial: initialLibrary, discoverSyncedTraktor: discoverSyncedTraktor,
+        let openedLibrary = try LibraryService.open(
+            store: store, discoverSyncedTraktor: discoverSyncedTraktor,
             automaticTraktorSources: automaticTraktorSources)
+        storedLibrary = openedLibrary.snapshot
+        calibration = openedLibrary.snapshot.calibration
+        service = openedLibrary.service
         self.playback = try playback ?? PlaybackController()
         if let startedAt = storeAccess.performanceSessionStart {
             let url = root.appendingPathComponent(PerformanceRecommendationHistory.filename)

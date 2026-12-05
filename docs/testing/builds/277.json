@@ -6,7 +6,9 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 84.58,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    "R576: Erik reports a delay before the decks appear and requests another cold-launch comparison with TDJ1. Build 277 is the last confirmed A10X launch. Erik did not specify a build."
+  ],
   "log": "TestBuilds/ipad/build-277.log",
   "build": 277,
   "app": "TestBuilds/ipad/277/GenErikDJ.app",

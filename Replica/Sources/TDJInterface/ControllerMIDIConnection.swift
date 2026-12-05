@@ -767,7 +767,9 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
                     ? "No MIDI inputs found. Check the connection and MIDI mode." : "Choose the controller input to use."
             }
         }
-        if let failure = ControllerProfileCatalogue.loadFailure { status = failure }
+        if !sources.isEmpty || !destinations.isEmpty, let failure = ControllerProfileCatalogue.loadFailure {
+            status = failure
+        }
         if let factorySetupFailure { status = factorySetupFailure }
         updatePollingInterval()
     }

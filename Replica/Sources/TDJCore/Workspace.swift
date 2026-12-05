@@ -245,15 +245,34 @@ public actor LibraryService {
         store: WorkspaceStore, initial: LibrarySnapshot? = nil, discoverSyncedTraktor: Bool = false,
         automaticTraktorSources: [URL] = []
     ) throws {
+        let snapshot = try initial.map { try store.metadataSnapshot($0) } ?? store.load(includeWaveforms: false)
+        self.init(
+            store: store, loadedSnapshot: snapshot, discoverSyncedTraktor: discoverSyncedTraktor,
+            automaticTraktorSources: automaticTraktorSources)
+    }
+
+    public static func open(
+        store: WorkspaceStore, discoverSyncedTraktor: Bool, automaticTraktorSources: [URL]
+    ) throws -> (snapshot: LibrarySnapshot, service: LibraryService) {
+        let snapshot = try store.load(includeWaveforms: false)
+        return (
+            snapshot,
+            LibraryService(
+                store: store, loadedSnapshot: snapshot, discoverSyncedTraktor: discoverSyncedTraktor,
+                automaticTraktorSources: automaticTraktorSources)
+        )
+    }
+
+    private init(
+        store: WorkspaceStore, loadedSnapshot: LibrarySnapshot, discoverSyncedTraktor: Bool,
+        automaticTraktorSources: [URL]
+    ) {
         self.discoverSyncedTraktor = discoverSyncedTraktor
         self.automaticTraktorSources = automaticTraktorSources
         self.store = store
-        if let initial {
-            library = try store.metadataSnapshot(initial)
-        } else {
-            library = try store.load(includeWaveforms: false)
-        }
+        library = loadedSnapshot
     }
+
     public func snapshot() -> LibrarySnapshot { library }
 
     public func registerNativePlayback(
