@@ -7,18 +7,21 @@ import TDJCore
     import MediaPlayer
 #endif
 
-/// Where a track's art can come from, tried in order: the prepared artwork file, the Music library
-/// item, then art embedded in the audio file (ID3 APIC or MP4 covr).
+/// Load the prepared cover first, then Music library artwork, then embedded covers.
 struct ArtworkSource: Hashable, Sendable {
     var file: URL?
     var native: MusicLibrarySource?
     var asset: URL?
-    var isEmpty: Bool { file == nil && native == nil && asset == nil }
+    var managedAsset: URL?
+    var isEmpty: Bool { file == nil && native == nil && asset == nil && managedAsset == nil }
 
     @MainActor static func track(_ track: Track?, item: MusicLibraryItem? = nil, media: URL) -> ArtworkSource? {
         let source = ArtworkSource(
             file: track?.artworkFilename.map { media.appendingPathComponent($0) },
-            native: item?.source ?? track?.musicLibrarySources?.first, asset: item?.assetURL)
+            native: item?.source ?? track?.musicLibrarySources?.first, asset: item?.assetURL,
+            managedAsset: track.flatMap {
+                $0.nativeLibraryOnly == true ? nil : media.appendingPathComponent($0.mediaFilename)
+            })
         return source.isEmpty ? nil : source
     }
 }
@@ -86,15 +89,17 @@ actor ArtworkThumbnails {
             if let file = source.file, let decoded = await worker.run({ decode(file) }) {
                 return .init(source: source, image: decoded.image)
             }
-            if let native = source.native, let data = await Self.nativeArtwork(native),
+            let native = await Self.nativeArtwork(source.native)
+            if let data = native.data,
                 let image = await worker.run({ Self.thumbnail(data) })
             {
                 return .init(source: source, image: image)
             }
-            if let asset = source.asset, let data = await Self.embeddedArtwork(asset),
-                let image = await worker.run({ Self.thumbnail(data) })
-            {
-                return .init(source: source, image: image)
+            let asset = native.asset ?? source.asset
+            for url in [asset, source.managedAsset].compactMap({ $0 }) {
+                if let data = await Self.embeddedArtwork(url), let image = await worker.run({ Self.thumbnail(data) }) {
+                    return .init(source: source, image: image)
+                }
             }
             return nil
         }
@@ -139,20 +144,24 @@ actor ArtworkThumbnails {
         for item in artwork { if let data = try? await item.load(.dataValue), !data.isEmpty { return data } }
         return nil
     }
-    static func nativeArtwork(_ source: MusicLibrarySource) async -> Data? {
+    static func nativeArtwork(_ source: MusicLibrarySource?) async -> (data: Data?, asset: URL?) {
         #if os(iOS)
-            guard source.platform == .iosMusic, let id = UInt64(source.persistentID),
+            guard let source, source.platform == .iosMusic, let id = UInt64(source.persistentID),
                 MPMediaLibrary.authorizationStatus() == .authorized
-            else { return nil }
+            else { return (nil, nil) }
             let query = MPMediaQuery.songs()
             query.addFilterPredicate(
                 MPMediaPropertyPredicate(value: NSNumber(value: id), forProperty: MPMediaItemPropertyPersistentID))
-            guard let image = query.items?.first?.artwork?.image(at: CGSize(width: 192, height: 192)) else {
-                return nil
+            guard let item = query.items?.first(where: { $0.persistentID == id }) else { return (nil, nil) }
+            let data = item.artwork?.image(at: CGSize(width: 192, height: 192))?.pngData()
+            if !item.hasProtectedAsset, !item.isCloudItem, let url = item.assetURL,
+                url.isFileURL || url.scheme?.lowercased() == "ipod-library"
+            {
+                return (data, url)
             }
-            return image.pngData()
+            return (data, nil)
         #else
-            return nil
+            return (nil, nil)
         #endif
     }
 }

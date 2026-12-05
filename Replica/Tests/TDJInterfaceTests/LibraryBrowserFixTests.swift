@@ -2,9 +2,9 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
-import TDJCore
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
 @MainActor private final class LargeMusicLibrary: LocalMusicLibraryProviding {
@@ -117,7 +117,7 @@ private func artworkPNG() throws -> Data {
     return data as Data
 }
 
-@Test func embeddedCoverArtIsReadFromTheAudioFileAndCachedAsAThumbnail() async throws {
+@Test @MainActor func embeddedCoverArtIsReadFromTheAudioFileAndCachedAsAThumbnail() async throws {
     var root = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { root.deleteLastPathComponent() }
     let source = root.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -140,6 +140,23 @@ private func artworkPNG() throws -> Data {
     let thumbnail = try #require(await cache.load(ArtworkSource(asset: output)))
     #expect(thumbnail.image.width == 192 && thumbnail.image.height == 192)
     #expect(await cache.load(ArtworkSource(asset: output))?.image === thumbnail.image)
+    let analysis = AudioAnalysis(
+        implementation: "artwork-test", configurationID: "artwork-test", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 48000, frameCount: 48000, channelCount: 2, waveformFramesPerBin: 512, waveform: [], bpm: nil,
+        beatAnchorFrame: 0, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    var track = try Track(title: "Local import", mediaFilename: output.lastPathComponent, analysis: analysis)
+    track.artworkFilename = UUID().uuidString + ".artwork"
+    let media = output.deletingLastPathComponent()
+    let importedSource = try #require(ArtworkSource.track(track, media: media))
+    #expect(await cache.load(importedSource)?.image.width == 192)
+    let item = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "1"), title: track.title, artist: "",
+        assetURL: source, availability: .available)
+    let linkedImport = try #require(ArtworkSource.track(track, item: item, media: media))
+    #expect(await cache.load(linkedImport)?.image.width == 192)
+    track.nativeLibraryOnly = true
+    let nativeOnly = try #require(ArtworkSource.track(track, item: item, media: media))
+    #expect(await cache.load(nativeOnly) == nil)
     // A file with no embedded art yields no thumbnail rather than a placeholder image.
     #expect(await cache.load(ArtworkSource(asset: source)) == nil)
 }
