@@ -244,6 +244,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let freeRate: Double
     public let touchStart: Double
     public let touchEnd: Double
+    let touchLoopFrame: Double?
     public let touchWasPlaying: Bool
     public let pendingJumpFrame: Double
     public let pendingJumpBeat: Double
@@ -288,6 +289,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         freeRate = value.free_rate
         touchStart = value.touch_start
         touchEnd = value.touch_end
+        touchLoopFrame = touchActive && loopEnabled ? value.touch_loop_frame : nil
         touchWasPlaying = value.touch_was_playing != 0
         pendingJumpFrame = value.jump_frame
         pendingJumpBeat = value.jump_beat

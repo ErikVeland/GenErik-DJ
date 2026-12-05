@@ -238,6 +238,71 @@ func dismissingAStreamedLoopResumesTheFluxSelectedPlayhead(flux: Bool) async thr
     await model.finishForShutdown()
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true]) @MainActor
+func freezeSliceReleaseUsesTheSelectedTimeline(looping: Bool, flux: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    let rate = track.analysis.sampleRate
+    let beat = try #require(model.grid(.a)?.framesPerBeat)
+    let start = 3 * rate
+    let end = start + 4 * beat
+    try model.playback.dropWaveform(at: 8 * rate + 1234.5, snap: false, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    model.perform(.flux, deck: .a, enabled: flux)
+    if looping {
+        model.setLoop(start: start, end: end, deck: .a)
+        await model.playback.flushSourcePreparations()
+    }
+    model.toggleFreeze(deck: .a)
+    model.performance.slicerQuantize = false
+    model.viewport[.a] = (start + end) / 2
+    let before = try #require(model.playbackSnapshot?.a)
+    #expect(before.phase == .playing && before.synced && before.loopEnabled == looping)
+
+    let session = WaveformGestureSession()
+    let left = SurfacePoint(id: 1, x: 0.4, y: 0.1)
+    let right = SurfacePoint(id: 2, x: 0.8, y: 0.1)
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending),
+            model: model, deck: .a, span: end - start)
+    }
+    send(.began, [left])
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 4096)
+    send(.began, [left, right])
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 4096)
+    send(.ended, [left, right], ending: [1])
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let held = try #require(model.playbackSnapshot?.a)
+    let independentLoopFrame = start + (before.sourceFrame - start + 8192 * rate / 48000)
+        .truncatingRemainder(dividingBy: end - start)
+    #expect(held.touchActive && held.touchWasPlaying)
+    #expect(held.sourceFrame > start + beat * 3 && held.sourceFrame < end)
+    let expected = flux ? (looping ? independentLoopFrame : held.continuingFrame) : held.sourceFrame
+    #expect(!flux || abs(expected - held.sourceFrame) > 1)
+    send(.ended, [right], ending: [2])
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let released = try #require(model.playbackSnapshot?.a)
+    #expect(!released.touchActive && released.phase == .playing && released.synced)
+    #expect(released.loopEnabled == looping)
+    #expect(abs(released.sourceFrame - expected) < 0.0001)
+    #expect(released.continuingFrame == (looping ? held.continuingFrame : released.sourceFrame))
+    #expect(model.frozen.contains(.a))
+    let rendered = model.playback.core.renderOffline(frames: 2048)
+    #expect(rendered.left.allSatisfy(\.isFinite) && rendered.right.allSatisfy(\.isFinite))
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
+    #expect(model.playback.sourcePreparationFailures == 0)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true]) @MainActor
 func twoFingerLoopRetainsTouchUpWhileMixing(releaseSecondFirst: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture()

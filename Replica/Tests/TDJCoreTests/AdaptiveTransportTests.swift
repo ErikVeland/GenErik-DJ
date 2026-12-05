@@ -137,6 +137,44 @@ extension AdaptiveTransportTests {
         #expect(abs((core.snapshot()?.a.sourceFrame ?? 0) - 211_200) < 2)
         #expect(core.snapshot()?.a.adaptiveMap == map)
     }
+    @Test func loopSlicerFluxFollowsTheParentLoopAcrossFlexTempoChanges() throws {
+        let core = try SampleTransport()
+        let reference = try SampleTransport()
+        let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 960_000), sampleRate: 48_000)
+        let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+        let a = try core.load(asset, deck: .a, grid: grid, sourceFrame: 192_000, adaptiveMap: map)
+        let b = try reference.load(asset, deck: .a, grid: grid, sourceFrame: 192_000, adaptiveMap: map)
+        let rigs = [(core, a), (reference, b)]
+        for (transport, generation) in rigs {
+            try transport.play(deck: .a, generation: generation)
+            _ = transport.renderOffline(frames: 1000)
+            try transport.perform(.flux, deck: .a, generation: generation)
+            try transport.perform(.loop, deck: .a, generation: generation, value: 72_000, end: 153_600)
+            transport.processControlsWhileIdle()
+        }
+        try core.perform(.touch, deck: .a, generation: a, value: 101_000, end: 104_000)
+        for (tempo, frames) in [(120.0, 38_000), (135.0, 63_000)] {
+            for (transport, _) in rigs {
+                try transport.setMasterBPM(tempo)
+                _ = transport.renderOffline(frames: frames)
+            }
+        }
+        let held = try #require(core.snapshot())
+        let parent = try #require(reference.snapshot()?.a)
+        #expect(held.a.touchActive && held.a.loopEnabled)
+        #expect(abs(parent.sourceFrame - held.a.sourceFrame) > 1)
+        let release = SourceControl.performance(.touch, .a, a, value: 0, end: 0, enabled: false, quantum: 0)
+        let warm = try #require(release.preparationTargets(snapshot: held, deck: .a, frames: 480_000).first)
+        #expect(abs(warm.position - parent.sourceFrame) < 0.0001)
+        try core.submit(release)
+        core.processControlsWhileIdle()
+        let resumed = try #require(core.snapshot()?.a)
+        #expect(resumed.phase == .playing && resumed.loopEnabled && resumed.synced && !resumed.touchActive)
+        #expect(abs(resumed.sourceFrame - parent.sourceFrame) < 0.0001)
+        #expect(abs(resumed.continuingFrame - parent.continuingFrame) < 0.0001)
+        #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    }
+
     @Test func queuedDecksUseTheirOwnTempoMapAfterTheSharedBoundary() throws {
         let core = try SampleTransport()
         let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 960_000), sampleRate: 48_000)

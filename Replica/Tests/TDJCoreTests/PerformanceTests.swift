@@ -52,6 +52,28 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.clockRunning == false)
 }
 
+@Test func freezeFluxReleaseEndsAtTheFileBoundary() throws {
+    let (core, g) = try performanceRig()
+    try core.play(deck: .a, generation: g)
+    _ = core.renderOffline(frames: 31000)
+    try core.perform(.flux, deck: .a, generation: g)
+    try core.perform(.touch, deck: .a, generation: g, value: 2000, end: 3000)
+    _ = core.renderOffline(frames: 4000)
+    let held = try #require(core.snapshot())
+    #expect(held.a.touchActive && held.a.continuingFrame == 35000)
+    let release = SourceControl.performance(.touch, .a, g, value: 0, end: 0, enabled: false, quantum: 0)
+    #expect(release.preparationTargets(snapshot: held, deck: .a, frames: 32000).isEmpty)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot()?.a)
+    #expect(after.phase == .ended && !after.touchActive)
+    #expect(after.sourceFrame == 32000 && after.continuingFrame == 32000)
+    let tail = core.renderOffline(frames: 128)
+    #expect(tail.left.dropFirst(16).allSatisfy { abs($0) < 1e-9 })
+    #expect(tail.right.dropFirst(16).allSatisfy { abs($0) < 1e-9 })
+    #expect(core.snapshot()?.clockRunning == false)
+}
+
 @Test func performanceJumpExecutesAtSampleBoundaryAndRejectsStaleActions() throws {
     let (core, g) = try performanceRig()
     try core.play(deck: .a, generation: g)

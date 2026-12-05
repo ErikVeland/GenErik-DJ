@@ -41,6 +41,7 @@ import Testing
     ]
     for (family, y, rate, frame, end) in rows {
         model.selectSuperSlicerFamily(family, deck: .a)
+        model.viewport[.a] = 64000
         let session = WaveformGestureSession()
         let point = SurfacePoint(id: 1, x: 0.4, y: y)
         session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a, span: 64000)
@@ -306,6 +307,7 @@ import Testing
     model.performance.slicerQuantize = true
     model.performance.quantize = 4
     model.selectSuperSlicerFamily(.loopStutter, deck: .a)
+    model.viewport[.a] = 64000
     let session = WaveformGestureSession()
     let full = SurfacePoint(id: 1, x: 0.4, y: 0.1)
     let half = SurfacePoint(id: 1, x: 0.4, y: 0.5)

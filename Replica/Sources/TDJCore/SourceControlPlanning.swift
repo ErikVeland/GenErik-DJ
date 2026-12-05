@@ -147,11 +147,34 @@ extension SourceControl {
                     target.performanceRate = 1
                     target.loopStart = state.loopEnabled ? state.loopStart : 0
                     target.loopEnd = state.loopEnabled ? state.loopEnd : 0
-                    if state.touchWasPlaying && state.fluxEnabled && !state.loopEnabled {
-                        target.position = bounded(state.continuingFrame)
-                    }
                     target.reserveContinuing = state.fluxEnabled && state.loopEnabled
-                    if state.touchWasPlaying { alignmentBeat = snapshot.masterBeat }
+                    let pendingSlice = state.jumpPending && !state.pendingJumpIsLoop
+                        && state.pendingTouchEnd > state.pendingJumpFrame
+                        && (!state.pendingTouchRateValid || state.pendingTouchRate == 1)
+                    let releasingSlice = value == 0 && state.touchActive
+                        && (heldLoop ? state.performanceRate == 1 : pendingSlice)
+                    if releasingSlice, state.touchWasPlaying {
+                        if state.loopEnabled {
+                            let frame = state.fluxEnabled ? state.touchLoopFrame ?? state.sourceFrame : state.sourceFrame
+                            target.position = frame
+                            if frame < state.loopStart || frame >= state.loopEnd {
+                                let length = state.loopEnd - state.loopStart
+                                let offset = (frame - state.loopStart).truncatingRemainder(dividingBy: length)
+                                target.position = state.loopStart + (offset < 0 ? offset + length : offset)
+                            }
+                        } else {
+                            if state.fluxEnabled {
+                                guard state.continuingFrame < Double(frames) else { return [] }
+                                target.position = state.continuingFrame
+                            }
+                            target.continuingPosition = target.position
+                        }
+                    } else if state.touchWasPlaying {
+                        alignmentBeat = snapshot.masterBeat
+                        if state.fluxEnabled && !state.loopEnabled {
+                            target.position = bounded(state.continuingFrame)
+                        }
+                    }
                     if value == Double(TDJ_TOUCH_WAVEFORM_DROP) {
                         target.position = bounded(end)
                         alignmentBeat = nil

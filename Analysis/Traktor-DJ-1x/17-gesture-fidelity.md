@@ -113,3 +113,18 @@ NI's iPad controller tutorial explains that Flux keeps the track running in musi
 GenErik DJ exits an ordinary loop at the audible playhead with Flux off or at the continuing playhead with Flux on. The exit keeps Sync enabled and uses the selected frame without a second phase correction. If the Flux position has reached the end of the file, the deck ends there. The audio planner uses the same destination. The ordinary loop ends after both dismissal fingers lift.
 
 The host checks cover both settings with Sync enabled, exact release frames, Flex Grid, and end-of-file playback. They also exercise the two-finger dismissal on streamed audio. The older saved-loop recall fixture now starts playback before it moves the playhead to the tail. The separate Sync gesture and reload assertion also fails on the previous renderer because its phase query returns no value.
+
+## Freeze and Loop Slicer release — 5 December 2026
+
+NI's iPad tutorial shows Freeze holding the waveform while audio keeps playing. It shows Loop Slicer dividing a running loop into slices for taps and holds. The iOS chapter of the S4 MK2 manual describes ordinary Freeze as cue-point playback that can continue past the visible region. NI's later tutorial explains the continuing track in Flux and uses Flux in its Loop Slicer demonstration. [Freeze and Loop Slicer demonstration](https://www.youtube.com/watch?v=B_8eahCGr1k&t=49s) · [NI Flux demonstration](https://www.youtube.com/watch?v=3U7LqCkYeWc&t=262s) · [Loop Slicer with Flux](https://www.youtube.com/watch?v=4Gu9yFE5-Oo&t=70s) · [NI iOS manual, pages 87–90](https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/traktor_kontrol_s4_mk2_manual_english.pdf#page=87)
+
+The 1.6.8.67 archive has separate Freeze and Loop Slicer help entries. Its ARMv7 build also has distinct references for the cold-cue and slicer paths. These sources establish the mode distinction and the purpose of Flux. The four exact touch-up positions, including how TDJ1 chooses the phase inside a running loop, still need a paired capture. [Archived build](https://archive.org/details/Traktor_DJ_1.6.8_ios_8.2) · [Original in-app help](10-archived-forums-and-in-app-help.md)
+
+| Mode while playing | GenErik DJ with Flux off | GenErik DJ with Flux on |
+| --- | --- | --- |
+| Freeze | Continue from the slice's audible frame and play through the track. | Resume at the continuing track position. If it has reached the end, end playback there. |
+| Loop Slicer | Keep the full loop active and continue it from the audible frame within its bounds. | Keep the full loop active and resume from the position it would have reached without the slice hold. |
+
+The host checks use the last held slice, both Flux settings, streamed audio and a Flex Grid with a tempo change. They check that the slice release keeps Freeze armed and preserves Sync. The parent loop playhead and the continuing track position advance separately during the hold. This is the chosen GenErik interpretation of the original workflow. The exact TDJ1 touch-up clock and physical listening remain open.
+
+Two older host checks set their test viewport before they enabled Freeze. The previous renderer also missed those touches. The checks now set the viewport after Freeze opens.
