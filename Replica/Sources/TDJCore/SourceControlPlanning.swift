@@ -225,10 +225,11 @@ extension SourceControl {
         {
             let low = state.loopEnabled ? max(0, state.loopStart) : 0
             let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
-            if low < high, let frame = timing.nearestPhaseAlignedFrame(
-                to: target.position, masterBeat: snapshot.barSyncReference(deck), within: low..<high, period: 4,
-                rewindOnly: true)
-            {
+            let downbeat = Double(timing.downbeatOffset)
+            let plan = tdj_synced_play_plan(
+                timing.beat(atFrame: target.position) - downbeat, snapshot.barSyncReference(deck))
+            let frame = timing.frame(atBeat: plan.source_beat + downbeat)
+            if frame.isFinite, frame >= low, frame < high, frame != target.position {
                 var entry = target
                 entry.position = frame
                 entry.continuingPosition = frame

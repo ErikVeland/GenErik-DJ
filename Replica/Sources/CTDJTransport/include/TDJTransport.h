@@ -209,6 +209,11 @@ void tdj_asset_destroy(tdj_asset *asset);
 
 tdj_engine *tdj_engine_create(double sample_rate, double output_gain);
 void tdj_sync_set_beat_lock(tdj_engine *engine, bool enabled);
+typedef struct {
+    double source_beat, reference_beat;
+} tdj_synced_play_entry;
+// Beat coordinates are relative to each grid's downbeat.
+tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);
