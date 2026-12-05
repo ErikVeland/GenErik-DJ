@@ -19,7 +19,7 @@ Lead the App Store description and What’s New with this feature when the produ
 
 “Get your downloaded playlists ready to mix faster. GenErik DJ reuses shared track analysis when it finds an exact match for your local audio. Your cue points and manual beat-grid edits stay yours.”
 
-The read-only Development pilot is in build 266. Public release copy awaits a live match from a different Apple Account, local fallback, and A10X audio and touch checks. Add contribution copy when opt-in submissions ship. [Pilot scope](../coordination/shared-analysis-r558.md)
+The read-only Development pilot is in build 266. Public release copy awaits a live match from a different Apple Account, local fallback, and A10X audio and touch checks. The 1.1.1 candidate adds separate opt-ins for lookup and automatic contributions. Verify the public count and cross-account flow before publishing. [Release checks](../coordination/global-analysis-pool-r569.md) [Pilot scope](../coordination/shared-analysis-r558.md)
 
 ## App Store Connect status
 

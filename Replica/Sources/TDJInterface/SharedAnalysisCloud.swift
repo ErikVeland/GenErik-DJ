@@ -7,6 +7,35 @@ enum SharedAnalysisCloud {
     static let recordType = "SharedAnalysisV1"
     static let field = "analysis"
 
+    static func submit(name: String, payload: Data) async throws {
+        try Task.checkCancellation()
+        let record = CKRecord(recordType: "SharedAnalysisSubmissionV1",
+            recordID: CKRecord.ID(recordName: "submission-" + name))
+        record[field] = payload
+        let operation = CKModifyRecordsOperation(recordsToSave: [record], recordIDsToDelete: nil)
+        operation.savePolicy = .ifServerRecordUnchanged
+        operation.configuration.qualityOfService = .background
+        operation.configuration.timeoutIntervalForRequest = 3
+        operation.configuration.timeoutIntervalForResource = 5
+        let database = CKContainer(identifier: CloudPreparationSync.containerID).publicCloudDatabase
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                operation.modifyRecordsResultBlock = { continuation.resume(with: $0) }
+                database.add(operation)
+            }
+        } onCancel: {
+            operation.cancel()
+        }
+    }
+
+    static func total() async throws -> Int? {
+        let name = "shared-analysis-total-v1"
+        let records = try await fetch([name], recordType: "SharedAnalysisTotalV1", field: "summary")
+        guard let data = records[name], data.count <= 128,
+            let total = try? JSONDecoder().decode(Int.self, from: data), total >= 0 else { return nil }
+        return total
+    }
+
     static func fetch(
         _ names: [String], recordType: String = recordType, field: String = field
     ) async throws -> [String: Data] {
@@ -57,8 +86,67 @@ enum SharedAnalysisCloud {
 }
 
 extension ReplicaModel {
+    static let useGlobalAnalysisKey = "useGlobalAnalysis"
+    static let contributeGlobalAnalysisKey = "contributeGlobalAnalysis"
+
+    func refreshSharedAnalysisTotal() {
+        guard cloudPlaybackIsIdle, sharedAnalysisTotalTask == nil else { return }
+        sharedAnalysisTotalTask = Task {
+            defer { sharedAnalysisTotalTask = nil }
+            do {
+                let total = try await SharedAnalysisCloud.total()
+                try Task.checkCancellation()
+                sharedAnalysisTotal = total
+            } catch {
+                if !Task.isCancelled { sharedAnalysisTotal = nil }
+            }
+        }
+    }
+
+    func contributeSharedAnalysis() async throws {
+        guard UserDefaults.standard.bool(forKey: Self.contributeGlobalAnalysisKey),
+            Date() >= sharedAnalysisNextSubmission, cloudPlaybackIsIdle else { return }
+        sharedAnalysisNextSubmission = Date().addingTimeInterval(60)
+        let snapshot = library.tracks
+        let excluded = sharedAnalysisSubmitted
+        let submission = await cloudFiles.run { () -> (String, Data)? in
+            for track in snapshot where track.analysis.deepBeatAnalysis != nil {
+                let name = SharedAnalysisCatalogue.recordName(for: track.analysis)
+                if !excluded.contains(name), let payload = SharedAnalysisCatalogue.contribution(for: track) {
+                    return (name, payload)
+                }
+            }
+            return nil
+        }
+        guard let (name, payload) = submission else { return }
+        try Task.checkCancellation()
+        guard UserDefaults.standard.bool(forKey: Self.contributeGlobalAnalysisKey), cloudPlaybackIsIdle else { return }
+        do {
+            if try await SharedAnalysisCloud.fetch([name])[name] != nil {
+                sharedAnalysisSubmitted.insert(name)
+                return
+            }
+            try Task.checkCancellation()
+            guard UserDefaults.standard.bool(forKey: Self.contributeGlobalAnalysisKey),
+                cloudPlaybackIsIdle else { return }
+            try await SharedAnalysisCloud.submit(name: name, payload: payload)
+            sharedAnalysisSubmitted.insert(name)
+        } catch {
+            try Task.checkCancellation()
+            let cloudError = error as? CKError
+            let partial = cloudError?.partialErrorsByItemID?.values.first as? CKError
+            if cloudError?.code == .serverRecordChanged || partial?.code == .serverRecordChanged {
+                sharedAnalysisSubmitted.insert(name)
+            } else {
+                sharedAnalysisNextSubmission = Date().addingTimeInterval(max(300, cloudError?.retryAfterSeconds ?? 0))
+                throw error
+            }
+        }
+    }
+
     func checkSharedAnalysisCatalogue() async throws {
-        guard storeAccess.developerAccess, let catalog = musicLibraryCatalog,
+        guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
+            let catalog = musicLibraryCatalog,
             Date() >= sharedAnalysisRetryAt, cloudPlaybackIsIdle else { return }
 
         if Date() >= sharedAnalysisNextRefresh {
@@ -99,7 +187,8 @@ extension ReplicaModel {
             return results
         }
         try Task.checkCancellation()
-        guard cloudPlaybackIsIdle, version == musicLibraryCatalogVersion, nativeMusic.loadOwners.isEmpty,
+        guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
+            cloudPlaybackIsIdle, version == musicLibraryCatalogVersion, nativeMusic.loadOwners.isEmpty,
             preparingPlayback.isEmpty else { return }
 
         let protected = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])

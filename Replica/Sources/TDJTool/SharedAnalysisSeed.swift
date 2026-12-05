@@ -59,3 +59,8 @@ private extension JSONEncoder {
         return try encoder.encode(analysis)
     }
 }
+
+struct SharedAnalysisValidation: Encodable {
+    let name: String
+    let payload: Data
+}

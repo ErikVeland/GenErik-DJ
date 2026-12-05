@@ -79,3 +79,34 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
     #expect(saved.track(id: differentAudio.id) == differentAudio)
     #expect(try store.load().revision == saved.revision)
 }
+
+@Test func sharedCatalogueContributionContainsOnlyValidatedAnalysis() throws {
+    var track = try sharedTrack(1, savedDeep: true)
+    track.preparation.correctedKey = .init(tonic: 4, mode: .minor)
+    track.analysis.deepBeatAnalysis?.completedAt = Date()
+    let payload = try #require(SharedAnalysisCatalogue.contribution(for: track))
+    let decoded = try #require(SharedAnalysisCatalogue.decode(payload, matching: track))
+    #expect(decoded.completedAt == nil)
+    let fields = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+    #expect(fields["preparation"] == nil)
+    #expect(fields["title"] == nil)
+    #expect(fields["musicLibrarySources"] == nil)
+    #expect(SharedAnalysisCatalogue.contribution(for: try sharedTrack(2)) == nil)
+}
+
+@Test func sharedCataloguePublisherValidatesAndReencodesContributions() throws {
+    let track = try sharedTrack(1, savedDeep: true)
+    let payload = try #require(SharedAnalysisCatalogue.contribution(for: track))
+    var fields = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+    fields["title"] = "Untrusted extra field"
+    let validated = try SharedAnalysisCatalogue.validatedContribution(
+        JSONSerialization.data(withJSONObject: fields))
+    #expect(validated.name == SharedAnalysisCatalogue.recordName(for: track.analysis))
+    #expect(SharedAnalysisCatalogue.decode(validated.payload, matching: track) == track.analysis.deepBeatAnalysis)
+    let publicFields = try #require(JSONSerialization.jsonObject(with: validated.payload) as? [String: Any])
+    #expect(publicFields["title"] == nil)
+    fields["coveredFrames"] = 0
+    #expect(throws: (any Error).self) {
+        try SharedAnalysisCatalogue.validatedContribution(JSONSerialization.data(withJSONObject: fields))
+    }
+}

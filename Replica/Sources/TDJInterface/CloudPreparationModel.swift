@@ -83,6 +83,7 @@ extension ReplicaModel {
                 if automatic {
                     do {
                         try await checkSharedAnalysisCatalogue()
+                        try await contributeSharedAnalysis()
                     } catch {
                         try Task.checkCancellation()
                         logAnalysis("Shared catalogue could not save its results. \(Self.cloudErrorSummary(error))")
@@ -138,6 +139,7 @@ extension ReplicaModel {
 
     func cancelCloudSyncForPlayback() {
         macSourceTransferWork?.cancel()
+        sharedAnalysisTotalTask?.cancel()
         guard let cloudTask, !cloudTask.isCancelled else { return }
         cloudTask.cancel()
         Task { await cloudSync.stop() }
