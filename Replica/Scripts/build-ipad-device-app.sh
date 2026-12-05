@@ -6,4 +6,4 @@ xcodebuild -project "$TDJ_REPLICA_ROOT/iPad/GenErikDJ.xcodeproj" \
   -scheme GenErikDJ -configuration Release -sdk iphoneos \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$TDJ_REPLICA_ROOT/.build-iphoneos" -jobs 2 \
-  CODE_SIGNING_ALLOWED=NO build
+  CODE_SIGNING_ALLOWED=NO GENERIK_APP_INFO_PLIST=Info.plist build
