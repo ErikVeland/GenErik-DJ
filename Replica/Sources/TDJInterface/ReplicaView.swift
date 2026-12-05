@@ -1182,6 +1182,7 @@ extension EnvironmentValues {
 
 @MainActor struct LoadSlider: View {
     var tall = false
+    var springLoadedOnIPad = false
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
     let load: (DeckID) -> Void
     @State private var gesture = LoadSliderGestureSession()
@@ -1196,7 +1197,16 @@ extension EnvironmentValues {
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts
     @Environment(\.touchSurfaceInterruption) private var touchInterruption
     private var maximumTravel: Double { tall ? TallLoadSliderMetrics.maximumTravel : 18 }
+    private var springLoaded: Bool {
+        #if os(iOS)
+        springLoadedOnIPad && UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
     var body: some View {
+        let usesSpringTravel = springLoaded && !reduceMotion
+        let seated = springLoaded && gesture.armedDeck != nil
         let warning = displayedTargets.playingLoadTarget(armedDirection: dragging ? gesture.armedDeck : nil, phase: phase)
         VStack(spacing: 0) {
             targetLabel(displayedTargets.upper, direction: .a, warning: warning)
@@ -1208,7 +1218,9 @@ extension EnvironmentValues {
                     if tall { Image(systemName: "chevron.down").font(.system(size: 10)) }
                 }.padding(tall ? 4 : 6).frame(maxWidth: tall ? .infinity : nil).frame(
                     height: tall ? TallLoadSliderMetrics.handleHeight : nil
-                ).bevelPanel(cornerRadius: 4).offset(y: gesture.offset)
+                ).bevelPanel(cornerRadius: 4, sunken: seated)
+                    .scaleEffect(x: 1, y: usesSpringTravel && seated ? 0.95 : 1)
+                    .offset(y: usesSpringTravel ? gesture.springOffset(maximumTravel: maximumTravel) : gesture.offset)
             }.frame(height: tall ? TallLoadSliderMetrics.railHeight : nil)
             targetLabel(displayedTargets.lower, direction: .b, warning: warning)
         }.frame(width: tall ? 96 : 64, height: tall ? TallLoadSliderMetrics.height : 56).padding(tall ? 4 : 0)
@@ -1232,10 +1244,9 @@ extension EnvironmentValues {
                             }
                             handle(.moved, at: value.location)
                         }.onEnded { value in
-                            if !ignoreUntilRelease, contactTargets != nil, panelPresented {
-                                handle(.ended, at: value.location)
-                            }
-                            cancelContact(untilRelease: false)
+                            let deck = !ignoreUntilRelease && panelPresented ? handle(.ended, at: value.location) : nil
+                            cancelContact(untilRelease: false, animated: usesSpringTravel && gesture.offset != 0)
+                            if let deck { load(deck) }
                         })
                 }
             }.onChange(of: dragging) { _, active in if !active { cancelContact(untilRelease: false) } }.onChange(
@@ -1269,24 +1280,25 @@ extension EnvironmentValues {
             }
     }
 
-    private func cancelContact(untilRelease: Bool = true) {
+    private func cancelContact(untilRelease: Bool = true, animated: Bool = false) {
+        ignoreUntilRelease = untilRelease && dragging
+        guard contactTargets != nil else { return }
         contactTargets = nil
         contactGeometry.cancel()
-        gesture = LoadSliderGestureSession()
-        ignoreUntilRelease = untilRelease && dragging
+        withAnimation(animated ? .spring(response: 0.20, dampingFraction: 0.86) : nil) {
+            gesture = LoadSliderGestureSession()
+        }
     }
-    private func handle(_ phase: SurfaceEvent.Phase, at point: CGPoint) {
-        guard let contactTargets, let mapped = contactGeometry.point(at: point) else { return }
+    @discardableResult
+    private func handle(_ phase: SurfaceEvent.Phase, at point: CGPoint) -> DeckID? {
+        guard let contactTargets, let mapped = contactGeometry.point(at: point) else { return nil }
         let event = SurfaceEvent(phase: phase, points: [mapped], ending: phase == .ended ? [1] : [])
-        let deck = gesture.handle(
+        var nextGesture = gesture
+        let deck = nextGesture.handle(
             event, height: contactGeometry.height, maximumTravel: maximumTravel, edgeTapThreshold: tall ? 0.22 : 0.25,
             edgeTapMovementTolerance: 10)
-        if phase == .ended {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.8)) {
-                gesture = LoadSliderGestureSession()
-            }
-        }
-        if let deck { load(contactTargets.deck(for: deck)) }
+        if phase != .ended { gesture = nextGesture }
+        return deck.map { contactTargets.deck(for: $0) }
     }
 
 }

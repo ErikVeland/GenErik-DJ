@@ -16,6 +16,17 @@ struct LoadSliderGestureSession {
     private(set) var offset = 0.0
     private(set) var armedDeck: DeckID?
 
+    func springOffset(maximumTravel: Double) -> Double {
+        let travel = max(2, maximumTravel)
+        if let armedDeck { return armedDeck == .a ? -travel : travel }
+
+        // Build resistance over the last six points before the switch seats.
+        let resistanceStart = max(0, travel - 8)
+        let approach = max(0, abs(offset) - resistanceStart)
+        let resistedOffset = abs(offset) - approach * approach / 12
+        return offset < 0 ? -resistedOffset : resistedOffset
+    }
+
     mutating func handle(
         _ event: SurfaceEvent, height: Double, maximumTravel: Double = 18, edgeTapThreshold: Double? = nil,
         edgeTapMovementTolerance: Double = 10

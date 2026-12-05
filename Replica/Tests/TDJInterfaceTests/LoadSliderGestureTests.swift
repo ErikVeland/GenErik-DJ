@@ -1,3 +1,4 @@
+import TDJCore
 import Testing
 
 @testable import TDJInterface
@@ -90,4 +91,34 @@ import Testing
     #expect(targets.playingLoadTarget(armedDirection: .b) { $0 == .c ? .playing : .paused } == nil)
     #expect(targets.playingLoadTarget(armedDirection: .b) { $0 == .d ? .playing : .empty } == .d)
     #expect(targets.playingLoadTarget(armedDirection: .a) { $0 == .a ? .playing : .empty } == nil)
+}
+
+@Test(arguments: [18.0, TallLoadSliderMetrics.maximumTravel], [-1.0, 1.0])
+func springLoaderResistsThenSeatsAndCanBackOut(travel: Double, direction: Double) {
+    var session = LoadSliderGestureSession()
+    let deck = direction < 0 ? DeckID.a : DeckID.b
+    func event(_ phase: SurfaceEvent.Phase, distance: Double) -> SurfaceEvent {
+        .init(phase: phase, points: [.init(id: 1, x: 0.5, y: 0.5 + direction * distance / 128)],
+              ending: phase == .ended ? [1] : [])
+    }
+
+    _ = session.handle(event(.began, distance: 0), height: 128, maximumTravel: travel)
+    _ = session.handle(event(.moved, distance: 8), height: 128, maximumTravel: travel)
+    #expect(session.springOffset(maximumTravel: travel) == direction * 8)
+
+    let approach = travel - 3
+    _ = session.handle(event(.moved, distance: approach), height: 128, maximumTravel: travel)
+    let resisted = abs(session.springOffset(maximumTravel: travel))
+    #expect(resisted > 8)
+    #expect(resisted < approach)
+    #expect(session.armedDeck == nil)
+
+    #expect(session.handle(event(.moved, distance: travel - 2), height: 128, maximumTravel: travel) == nil)
+    #expect(session.springOffset(maximumTravel: travel) == direction * travel)
+    #expect(session.armedDeck == deck)
+
+    _ = session.handle(event(.moved, distance: approach), height: 128, maximumTravel: travel)
+    #expect(session.springOffset(maximumTravel: travel) == direction * resisted)
+    #expect(session.handle(event(.ended, distance: approach), height: 128, maximumTravel: travel) == nil)
+    #expect(session.springOffset(maximumTravel: travel) == 0)
 }
