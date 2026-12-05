@@ -2,6 +2,9 @@ import Combine
 import Foundation
 import Observation
 import TDJCore
+#if os(iOS)
+    import UIKit
+#endif
 
 enum PlaybackInputSource: Equatable { case touch, controller }
 
@@ -478,6 +481,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         await mixerPersistence.flush()
         await collectionPersistence.flush()
         await recommendationHistoryWriter.flush()
+        await iPadHistoryOpening?.value
+        await iPadHistoryWriter.flush()
         await queuePersistence.flush()
         await flushPerformanceWrites()
         for writer in Array(arrangementWriters.values) { await writer.flush() }
@@ -763,6 +768,83 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored private var recommendationGenerations: [DeckID: UInt64] = [:]
     @ObservationIgnored private let recommendationHistoryWriter = CoalescingFileWriter<PerformanceRecommendationHistory>()
     private(set) var recommendationPlaybackRevision: UInt64 = 0
+    let usesIPadRecommendationHistory: Bool = {
+        #if os(iOS)
+            UIDevice.current.userInterfaceIdiom == .pad
+        #else
+            false
+        #endif
+    }()
+    @ObservationIgnored private var iPadHistory = IPadRecommendationHistory()
+    @ObservationIgnored private var iPadHistoryOpening: Task<Void, Never>?
+    @ObservationIgnored private let iPadHistoryWriter = CoalescingFileWriter<[IPadRecommendationHistory.Mix]>()
+    private(set) var iPadRecommendationRevision: UInt64 = 0
+    var iPadRecentRecommendationLoads: [String: Date] { iPadHistory.recentLoads }
+
+    func iPadRecommendationPartner(for seed: LibraryBrowserEntry) -> Set<String> {
+        iPadHistory.partner(for: Set(BrowserRecommendations.identities(of: seed)))
+    }
+
+    private func openIPadRecommendationHistory() {
+        let url = store.root.appendingPathComponent(IPadRecommendationHistory.filename)
+        let read = Task.detached(priority: .utility) {
+            (try? JSONDecoder().decode([IPadRecommendationHistory.Mix].self, from: Data(contentsOf: url))) ?? []
+        }
+        iPadHistoryOpening = Task { [weak self] in
+            let saved = await read.value
+            guard let self else { return }
+            let hasNewMixes = !iPadHistory.mixes.isEmpty
+            iPadHistory.restore(saved)
+            iPadHistoryOpening = nil
+            if !saved.isEmpty { iPadRecommendationRevision &+= 1 }
+            if hasNewMixes { persistIPadRecommendationHistory() }
+        }
+    }
+
+    private func persistIPadRecommendationHistory() {
+        guard iPadHistoryOpening == nil else { return }
+        let url = store.root.appendingPathComponent(IPadRecommendationHistory.filename)
+        iPadHistoryWriter.enqueue(
+            iPadHistory.mixes,
+            write: { try JSONEncoder().encode($0).write(to: url, options: .atomic) },
+            reportError: { [weak self] in self?.status = $0 })
+    }
+
+    private func retainIPadRecommendations(_ snapshot: PlaybackSnapshot) {
+        var changed = false
+        for deck in snapshot.deckIDs {
+            let state = snapshot[deck]
+            let committed = committedPreparations[deck]
+            guard committed == nil || committed?.generation == state.generation else { continue }
+            if iPadHistory.observeLoad(
+                deck, generation: committed?.generation,
+                identities: Set(committed.map { BrowserRecommendations.identities(of: LibraryBrowserEntry(track: $0.track)) } ?? []),
+                now: Date()
+            ) { changed = true }
+            if iPadHistory.needsMasterCheck(deck, generation: state.generation), controllerCueContacts[deck] == nil,
+                PerformanceRecommendationHistory.isOnMaster(
+                    phase: state.phase, touching: state.touchActive,
+                    forwardRender: snapshot.outputFrame > state.lastStartOutputFrame,
+                    peak: state.mixer.peak, volume: state.mixer.volume, assignment: state.mixer.crossfaderAssignment,
+                    crossfader: snapshot.crossfader, master: snapshot.masterGain)
+            {
+                iPadHistory.markHeard(deck, generation: state.generation)
+            }
+        }
+        let a = snapshot.a
+        let b = snapshot.b
+        let playing = a.phase == .playing && b.phase == .playing
+            && a.generation == committedPreparations[.a]?.generation
+            && b.generation == committedPreparations[.b]?.generation
+        if iPadHistory.observeMix(
+            starts: playing ? (a.lastStartOutputFrame, b.lastStartOutputFrame) : nil,
+            outputFrame: snapshot.outputFrame, sampleRate: snapshot.sampleRate, crossfader: snapshot.crossfader
+        ) {
+            changed = true
+            persistIPadRecommendationHistory()
+        }
+        if changed { iPadRecommendationRevision &+= 1 }
+    }
     var performedRecommendationIDs: Set<String> {
         _ = recommendationPlaybackRevision
         return recommendationHistory.identities
@@ -964,6 +1046,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         savedDeckRecall = DeckRecall.read(from: deckRecallURL)
         pendingDeckRecall = savedDeckRecall
         storeAccess.start()
+        if usesIPadRecommendationHistory { openIPadRecommendationHistory() }
     }
     public func track(_ deck: DeckID) -> Track? {
         libraryObservation.access(self, keyPath: \.library)
@@ -1252,8 +1335,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         self?.scheduleDeckRecall()
                     }
                 }
-                let catalog = try await AnalysisWorkProgress.$observer.withValue(catalogProgress) {
+                let refreshed = try await AnalysisWorkProgress.$observer.withValue(catalogProgress) {
                     try await provider.catalog()
+                }
+                let catalog: MusicLibraryCatalog
+                if self?.usesIPadRecommendationHistory == true, let previous = self?.storedMusicLibraryCatalog {
+                    let baseline = BackgroundOwnedValue(previous)
+                    catalog = await files.run {
+                        refreshed.trackingDeviceAdditions(previous: baseline.withValue { $0 }, now: Date())
+                    }
+                } else {
+                    catalog = refreshed
                 }
                 try Task.checkCancellation()
                 if let self {
@@ -2231,6 +2323,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             playbackSnapshot = snapshot
             retainPerformanceRecommendations(snapshot)
             retainPerformedPair(snapshot)
+            if usesIPadRecommendationHistory { retainIPadRecommendations(snapshot) }
             maintainRecovery(snapshot)
             #if os(macOS) || os(iOS)
                 if let z1Connection, z1Connection.isReceiving { z1Connection.send(z1Feedback(snapshot)) }
@@ -2362,6 +2455,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         savePerformanceHealth(force: true)
         storeAccess.endPerformance()
         resetRecommendationHistory(startedAt: nil)
+        if usesIPadRecommendationHistory {
+            iPadHistory.endPerformance()
+            iPadRecommendationRevision &+= 1
+        }
         playback.core.performanceWorkGate.setProtected(false)
         updateDeckAnalysisScheduling(wasPlaying: true)
         scheduleDeckRecall()

@@ -38,6 +38,69 @@ public enum BrowserRecommendations {
         return false
     }
 
+    package static let recentPlayWindow: TimeInterval = 30 * 60
+    package static let newDownloadWindow: TimeInterval = 7 * 86_400
+
+    package static func identities(of entry: LibraryBrowserEntry) -> [String] {
+        var identities = [entry.id, entry.membershipID]
+        if let id = entry.nativeItem?.id { identities.append(id) }
+        if let track = entry.track {
+            identities.append(track.id)
+            identities.append(contentsOf: track.musicLibrarySources?.map(\.id) ?? [])
+        }
+        return identities
+    }
+
+    package static func iPadMatches(
+        for selected: LibraryBrowserEntry, in entries: [LibraryBrowserEntry], excluding loaded: Set<String>,
+        partner: Set<String>, recentLoads: [String: Date], deviceAdditions: [String: Date] = [:], now: Date, limit: Int = 12
+    ) -> [Match] {
+        let skip = loaded.union(identities(of: selected))
+        let tempo = selected.bpm.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        var scores: [(match: Match, score: Double)] = []
+        for entry in entries {
+            if Task.isCancelled { return [] }
+            let ids = identities(of: entry)
+            guard skip.isDisjoint(with: ids) else { continue }
+            let key = selected.key.flatMap { reference in entry.key.map { (reference, $0) } }
+            let keyOK = key.map { keysCompatible($0.0, $0.1) } ?? false
+            var tempoScore = 0.0
+            var tempoOK = false
+            if let tempo {
+                guard let bpm = entry.bpm, bpm.isFinite, bpm > 0 else { continue }
+                let distance = abs(bpm - tempo)
+                guard entries.count < 1_000 || distance < 15 else { continue }
+                tempoScore = 1.5 * (5 - distance)
+                tempoOK = distance < 3
+            } else if !keyOK {
+                continue
+            }
+            let loadedAt = recentLoads.isEmpty ? nil : ids.compactMap { recentLoads[$0] }.max()
+            let recentPenalty = loadedAt.map {
+                let age = max(0, now.timeIntervalSince($0))
+                return 100 * max(0, 1 - age / recentPlayWindow)
+            } ?? 0
+            let pairBonus = partner.isDisjoint(with: ids) ? 0.0 : 10.0
+            let harmonicScore = key.map { iPadKeyScore($0.0, $0.1) } ?? 0
+            let downloadedAt = deviceAdditions.isEmpty ? nil : ids.compactMap { deviceAdditions[$0] }.max()
+            let downloadBonus = downloadedAt.map {
+                let age = max(0, now.timeIntervalSince($0))
+                return 4 * max(0, 1 - age / newDownloadWindow)
+            } ?? 0
+            scores.append((Match(entry: entry, tempoCompatible: tempoOK, keyCompatible: keyOK),
+                           tempoScore + harmonicScore + pairBonus + downloadBonus - recentPenalty))
+        }
+        return scores.sorted { $0.score > $1.score }.prefix(limit).map(\.match)
+    }
+
+    private static func iPadKeyScore(_ reference: MusicalKey, _ candidate: MusicalKey) -> Double {
+        if reference == candidate { return 6 }
+        let distance = abs(openKeyNumber(reference) - openKeyNumber(candidate))
+        if distance == 0 { return 5 }
+        if distance == 1 { return reference.mode == candidate.mode ? 4 : 3 }
+        return -2
+    }
+
     /// Tempo within ±6 % (half and double time allowed), ranked compatible key first. A seed without
     /// a tempo falls back to key matches. Loaded tracks and the seed itself are excluded.
     public static func matches(
