@@ -1,0 +1,32 @@
+{
+  "notes": "Retry the live global analysis total and record CloudKit errors (R571)",
+  "sourceCommit": "2d03a723cab767fcf663b8af1702825265327f0b",
+  "sourceSHA256": "925f6ab700ad71ca027a4b20f409b43b587f91b08556a068285f2f2dd54e0d2e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 86.63,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-276.log",
+  "build": 276,
+  "app": "TestBuilds/ipad/276/GenErikDJ.app",
+  "appSHA256": "2c2f5b2c029d40394b16acd37706770beca452fa82a9c6e1008e02714fec869b",
+  "state": "testing",
+  "createdUTC": "2026-12-05T06:31:58.276219+00:00",
+  "installedUTC": "2026-12-05T06:34:33.547045+00:00",
+  "launchedUTC": "2026-12-05T06:34:35.414136+00:00",
+  "launchVerification": "The Duo accepted launch. Uvasree\u2019s iPad needs manual launch or an explicit trust check.",
+  "deviceAttempts": [
+    {
+      "device": "Uvasree\u2019s iPad",
+      "state": "installed-launch-denied",
+      "reason": "iPadOS reported a signing, entitlement or trust error. Host verified the same certificate, profile and entitlements as build 275.",
+      "log": "TestBuilds/r569/uvas-ipad-deploy-276.log"
+    },
+    {
+      "device": "Duo",
+      "state": "testing",
+      "log": "TestBuilds/r569/duo-deploy-276.log"
+    }
+  ]
+}
