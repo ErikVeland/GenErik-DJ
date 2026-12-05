@@ -792,10 +792,17 @@ static double maximum_source_rate(deck *d, double master) {
     return rate;
 }
 static bool slice_touch(const deck *d) {
-    if (d->touch_end > d->touch_start)
-        return d->performance_rate == 1;
-    return d->jump_pending && !d->jump_loop && d->pending_touch_end > d->jump_frame &&
-           (!d->pending_touch_rate_valid || d->pending_touch_rate == 1);
+    return d->touch_end > d->touch_start ||
+           (d->jump_pending && !d->jump_loop && d->pending_touch_end > d->jump_frame);
+}
+
+static double touch_entry(double start, double end, double rate) {
+    return rate < 0 && end > start ? fmax(start, end - 1) : start;
+}
+
+static double pending_touch_entry(const deck *d) {
+    double rate = d->pending_touch_rate_valid ? d->pending_touch_rate : 1;
+    return touch_entry(d->jump_frame, d->pending_touch_end, rate);
 }
 
 static double frame_in_loop(const deck *d, double frame) {
@@ -873,6 +880,7 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
             if (!d->loop_enabled && !d->touch_active)
                 t.continuing_position = d->position;
         } else if (d->touch_active) {
+            t.position = pending_touch_entry(d);
             if (d->pending_touch_end > d->jump_frame) {
                 t.loop_start = d->jump_frame;
                 t.loop_end = d->pending_touch_end;
@@ -920,6 +928,7 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
             t.continuing_position = d->position;
         continuing = moving;
     } else if (d->touch_active) {
+        t.position = pending_touch_entry(d);
         if (d->pending_touch_end > d->jump_frame) {
             t.loop_start = d->jump_frame;
             t.loop_end = d->pending_touch_end;
@@ -2507,7 +2516,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 return TDJ_OK;
             }
             deck proposed = *d;
-            proposed.position = c.value;
+            double entry = touch_entry(c.value, c.value2, with_rate ? c.touch_rate : 1);
+            proposed.position = entry;
             proposed.touch_active = true;
             proposed.touch_start = c.value;
             proposed.touch_end = c.value2;
@@ -2553,7 +2563,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->pending_touch_rate_valid = with_rate;
                 d->pending_touch_rate = c.touch_rate;
             } else {
-                d->position = c.value;
+                d->position = entry;
                 d->jump_pending = false;
                 d->touch_start = c.value;
                 d->touch_end = c.value2;
@@ -2578,7 +2588,8 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.touch_end = 0;
             proposed.jump_pending = false;
             proposed.pending_touch_rate_valid = false;
-            bool releasing_slice = c.value == 0 && slice_touch(d);
+            bool releasing_slice = c.value == TDJ_TOUCH_SUPERSLICER_RELEASE ||
+                                   (c.value == 0 && slice_touch(d));
             if (releasing_slice && d->touch_was_playing) {
                 if (d->loop_enabled) {
                     // Keep the parent loop's playhead separate from the continuing track.
@@ -3371,7 +3382,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 continue;
             }
             if (d->jump_pending && beat_now(e) >= d->jump_beat) {
-                double destination = d->jump_loop ? d->pending_loop_position : d->jump_frame;
+                double destination = d->jump_loop ? d->pending_loop_position
+                    : d->touch_active ? pending_touch_entry(d) : d->jump_frame;
                 if (d->jump_loop) {
                     if (!d->loop_enabled && !d->touch_active)
                         d->continuing = d->position;

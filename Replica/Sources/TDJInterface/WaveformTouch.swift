@@ -237,7 +237,7 @@ enum WaveformZoom {
             // A held contact cannot become an unrelated gesture when the deck mode changes.
             stopMotion(model: model, deck: deck)
             if activeTrack == model.loaded[deck] && activeLoad == model.loadIdentity(deck) {
-                if audition { model.perform(.touch, deck: deck, enabled: false) }
+                if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
                 if editingAtStart {
                     model.gridDraft[deck] = nil
                     model.viewport[deck] = center
@@ -340,7 +340,7 @@ enum WaveformZoom {
         }
         if event.phase == .cancelled {
             stopMotion(model: model, deck: deck)
-            if audition { model.perform(.touch, deck: deck, enabled: false) }
+            if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
             if model.editing.contains(deck) {
                 model.gridDraft[deck] = nil
                 model.viewport[deck] = center
@@ -424,7 +424,7 @@ enum WaveformZoom {
                     guard let contact = event.remaining.reversed().first(where: { sliceRegion($0) != nil }),
                         let region = sliceRegion(contact)
                     else {
-                        if audition { model.perform(.touch, deck: deck, enabled: false) }
+                        if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
                         audition = false
                         lastSlice = nil
                         lastAction = nil
@@ -434,13 +434,13 @@ enum WaveformZoom {
                     if action == .scratch {
                         let now = ProcessInfo.processInfo.systemUptime
                         let entering = lastAction != .scratch || scratchContact != contact.id
-                        if entering && audition { model.perform(.touch, deck: deck, enabled: false) }
                         let elapsed = max(0.001, now - (lastScratchTime ?? now))
                         let movement = entering ? 0 : contact.x - (lastScratchX ?? contact.x)
                         let sampleRate = model.track(deck)?.analysis.sampleRate ?? 44100
                         let rate = min(4, max(-4, movement * span / (sampleRate * elapsed)))
-                        // Anchor once. Native rate updates preserve the continuous cursor.
-                        model.perform(.touch, deck: deck, value: frame(contact.x), touchRate: rate)
+                        // Re-anchor a new Scratch contact without releasing the continuing playhead.
+                        model.perform(.touch, deck: deck, value: frame(contact.x), touchRate: rate,
+                            followsPosition: entering)
                         lastScratchX = contact.x
                         lastScratchTime = now
                         scratchContact = contact.id
@@ -486,7 +486,7 @@ enum WaveformZoom {
             } else if directActive {
                 stopMotion(model: model, deck: deck)
             } else if audition {
-                model.perform(.touch, deck: deck, enabled: false)
+                model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart)
             } else if !model.frozen.contains(deck) && loopDrag == nil && !moved {
                 drop(at: frame(first.x), model: model, deck: deck)
             } else if loopDrag == nil && first.y - initial[0].y < -0.35 {

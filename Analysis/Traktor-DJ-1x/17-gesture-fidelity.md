@@ -128,3 +128,20 @@ The 1.6.8.67 archive has separate Freeze and Loop Slicer help entries. Its ARMv7
 The host checks use the last held slice, both Flux settings, streamed audio and a Flex Grid with a tempo change. They check that the slice release keeps Freeze armed and preserves Sync. The parent loop playhead and the continuing track position advance separately during the hold. This is the chosen GenErik interpretation of the original workflow. The exact TDJ1 touch-up clock and physical listening remain open.
 
 Two older host checks set their test viewport before they enabled Freeze. The previous renderer also missed those touches. The checks now set the viewport after Freeze opens.
+
+## SuperSlicer touch and release — 5 December 2026
+
+NI’s demonstration and the archived 1.6.8.67 iPad layout agree on the first selector’s rows. Brake is at the top, Scratch in the middle and Reverse at the bottom. The second selector shows Pitch Up, Slice and Pitch Down. The archived ARMv7 code passes the selected row into the slicer touch command at `0xf3256`. A separate scratch-return helper at `0x34618` supports a return path for scratch gestures. These excerpts leave the exact timing and the effect-specific Flux conditions open. [NI SuperSlicer demonstration](https://www.youtube.com/watch?v=oRNAV-GlH18&t=20s) · [Saved frames](sources/superslicer-primary-frames-2026-10-29/review.json) · [1.6.8 archive](https://archive.org/details/Traktor_DJ_1.6.8_ios_8.2)
+
+NI’s iPad Flux tutorial explains that the track keeps its place during a scratch or loop. A period hands-on account describes an automatic baby scratch and reports faster playback with Pitch Up and slower playback with Pitch Down. The available sources leave the original Scratch movement, Brake curve, Pitch rates and per-effect release frames open. [NI Flux demonstration](https://www.youtube.com/watch?v=3U7LqCkYeWc&t=262s) · [DJWORX hands-on report](https://djworx.com/traktor-dj-1-5-superslicer-beyond/)
+
+| Effect | GenErik DJ while held |
+| --- | --- |
+| Scratch | Follow the drag in either direction. A stationary touch event sets the scratch speed to zero. Keep the same Flux clock when Scratch takes over from another row. |
+| Brake | Slow forward playback as the finger moves down through the Brake row. The bottom of the row holds the audible playhead still. |
+| Reverse | Enter from the last playable sample of the chosen slice and move backwards. A quantised touch uses that same entry at the scheduled beat. |
+| Pitch | Play faster and higher in the top row and slower and lower in the bottom row. |
+
+On lift, all four effects restore forward playback at the deck's ordinary rate. With Flux off, playback continues from the audible frame. With Flux on, it resumes at the track position it would have reached. If a parent loop is still active, Flux resumes at the continuing position inside that loop. Release retains Sync without a second phase jump. The Scratch drag and Brake stop follow the earlier touch acceptance in [the gesture guide](../../Replica/Gestures.md).
+
+The host checks cover touches and lifts with both Flux settings, Sync enabled, a running parent loop, and no parent loop. They also cover row changes into Scratch, quantised Reverse, resumed audio and the other deck's audio and clock. The touch-up rules are verified in GenErik DJ. A paired TDJ1 capture would be needed to verify the four effects at sample level.
