@@ -1,0 +1,38 @@
+{
+  "notes": "Show the installed version and build in Help & About.\nRead full notes for the current and earlier iPad test builds (R588).",
+  "sourceCommit": "c20f0b5719011515b71984456c7eb52c50aa6c30",
+  "sourceSHA256": "02fc8dbde706dbd2f66526bfef0d12e619f2dbb9226cf9a3806adfcde7c0e264",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 78.21,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-289.log",
+  "build": 289,
+  "app": "TestBuilds/ipad/289/GenErikDJ.app",
+  "appSHA256": "541eabd96580c87d6c79bb6bb54c2f401e44b04ab1ccaec6780f0f62b557b3ac",
+  "state": "testing",
+  "createdUTC": "2026-12-05T09:02:53.356689+00:00",
+  "installedUTC": "2026-12-05T09:05:08.651250+00:00",
+  "launchedUTC": "2026-12-05T09:05:09.169615+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R588"
+  ],
+  "verification": "Six focused build-tool tests and the iOS Version History type check passed. The signed app reports version 1.1.1, build 289. Its bundled history contains 52 unique test builds in newest-first order. Current and earlier notes retain their full text. The App Store plist has no test history.",
+  "acceptance": "Open Settings, then Help & About and Version history. Check the installed build and read both lines of its entry. Scroll to earlier builds and repeat with larger text. Check narrow and wide layouts.",
+  "deviceAttempts": [
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "install-timeout",
+      "timeoutSeconds": 35
+    },
+    {
+      "method": "Stable Xcode CoreDevice over USB",
+      "state": "installed-and-launched",
+      "timeoutSeconds": 45,
+      "log": "TestBuilds/ipad/r588-usb-retry.log"
+    }
+  ]
+}
