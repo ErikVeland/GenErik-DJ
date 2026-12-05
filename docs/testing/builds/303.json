@@ -1,0 +1,16 @@
+{
+  "notes": "Reuse cue and loop shapes while the waveform scrolls.",
+  "sourceCommit": "8c2989a588f46356335514805b3f40341dc2037f",
+  "sourceSHA256": "46e69e1d8856a237166956e287769aa553de5d0aa61f0fb50409224ea958823a",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 77.89,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-303.log",
+  "build": 303,
+  "app": "TestBuilds/ipad/303/GenErikDJ.app",
+  "appSHA256": "c61f8b5b6a91453b55b2c275f43571c7468720d7f909794fabf9ca6ac70c631a",
+  "state": "ready",
+  "createdUTC": "2026-12-05T23:19:29.222650+00:00"
+}
