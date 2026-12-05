@@ -11,6 +11,38 @@
   "build": 275,
   "app": "TestBuilds/ipad/275/GenErikDJ.app",
   "appSHA256": "affe037f55f1ca343f9f24ed1ae6362e062f03b1d22185c0916c5054bf758862",
-  "state": "ready",
-  "createdUTC": "2026-12-05T05:52:46.914431+00:00"
+  "state": "testing",
+  "createdUTC": "2026-12-05T05:52:46.914431+00:00",
+  "installedUTC": "2026-12-05T06:04:54.828633+00:00",
+  "launchedUTC": "2026-12-05T06:04:56.520441+00:00",
+  "launchVerification": "iOS accepted launch on the Duo. The A10X iPad needs a manual launch.",
+  "deviceAttempts": [
+    {
+      "device": "A10X iPad",
+      "method": "CoreDevice",
+      "state": "install-blocked",
+      "reason": "iPadOS reported the device locked while mounting the developer image"
+    },
+    {
+      "device": "A10X iPad",
+      "method": "installation proxy over Wi-Fi",
+      "state": "installed",
+      "log": "TestBuilds/r569/ipad-usb-install-275-retry.log",
+      "launch": "manual launch required",
+      "launchLog": "TestBuilds/r569/ipad-launch-275.log"
+    },
+    {
+      "device": "Duo",
+      "method": "CoreDevice over Wi-Fi",
+      "state": "install-timeout",
+      "log": "TestBuilds/r569/duo-deploy-275.log"
+    },
+    {
+      "device": "Duo",
+      "method": "CoreDevice over Wi-Fi",
+      "state": "testing",
+      "log": "TestBuilds/r569/duo-wifi-retry-275.log"
+    }
+  ],
+  "verification": "Host verified that both the intake and published records were absent for the generated audio fixture. Count, contribution and reuse checks on both devices remain open."
 }
