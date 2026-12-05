@@ -1,0 +1,16 @@
+{
+  "notes": "Exit at the audible playhead with Flux off and the continuing playhead with Flux on.",
+  "sourceCommit": "776d4e817f08d07827995c271f779985f9d918b0",
+  "sourceSHA256": "85550f9762b37898ba12b2dd0611e7a116acc61cbfbbc0bb2158b82006416c02",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 37.81,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-293.log",
+  "build": 293,
+  "app": "TestBuilds/ipad/293/GenErikDJ.app",
+  "appSHA256": "26b1a5eb97f50dff03fe2ef5bce9c55fa3405014da73d6eda6d934cb6410e796",
+  "state": "ready",
+  "createdUTC": "2026-12-05T10:14:16.519092+00:00"
+}
