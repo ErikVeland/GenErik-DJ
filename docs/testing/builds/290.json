@@ -1,0 +1,39 @@
+{
+  "notes": "Feel the A/B loader click on a supported phone when the switch seats or you tap a deck edge (R592).",
+  "sourceCommit": "1109c8b9fad8ea0e96e22202bff58a4df6782ea6",
+  "sourceSHA256": "2d4c5be2117b0734c9f7ecfc3538b6b2ffe589919237b6a84adb801abb4f1b5e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 90.07,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-290.log",
+  "build": 290,
+  "app": "TestBuilds/ipad/290/GenErikDJ.app",
+  "appSHA256": "8d25a7a3d69c5de4b771d40118ec60fc9bb00fb1e5551208f6b3a86d2408320c",
+  "state": "testing",
+  "createdUTC": "2026-12-05T09:21:06.809984+00:00",
+  "installedUTC": "2026-12-05T09:23:16.550298+00:00",
+  "launchedUTC": "2026-12-05T09:23:19.496281+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "device": "GenErik Duo",
+  "requestIDs": [
+    "R592"
+  ],
+  "verification": "Ten focused loader tests passed. They cover the detent in both directions, repeated samples, return towards centre, release and edge taps. The UIKit capability check passed iOS type checking.",
+  "verificationLog": "TestBuilds/ipad/r592-focused.log",
+  "acceptance": "On each Duo screen, arm A and B, hover near the threshold, retreat, then release. Tap both deck edges. Check that the click arrives at the detent and that release stays quiet after a drag. Load the idle deck while the other plays. Check the feel, timing and audio continuity.",
+  "deviceAttempts": [
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "install-timeout",
+      "timeoutSeconds": 35
+    },
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "installed-and-launched",
+      "timeoutSeconds": 45,
+      "log": "TestBuilds/ipad/r592-duo-retry.log"
+    }
+  ]
+}
