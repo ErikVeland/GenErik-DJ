@@ -397,6 +397,20 @@ struct SettingsBrowser: View {
                 Text(
                     "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"))"
                 )
+                SettingsPageLink("Version history", detail: "See what changed in each version") {
+                    SettingsDetailPage("Version history") {
+                        SettingsGroup("1.1") {
+                            Text("See what changed in each version from Help & About.")
+                        }
+                        SettingsGroup("1.0.1") {
+                            Text("When Sync and Beat Lock are on, Play starts at the latest matching bar position at or before the playhead.")
+                            Text("Choose Open Key, Camelot or musical key names in Library & Preparation.")
+                        }
+                        SettingsGroup("1.0") {
+                            Text("Mix two decks with touch controls, waveform navigation, loops and effects.")
+                        }
+                    }
+                }
                 Text("An independent performance app. Third-party notices ship with the app.").lineLimit(nil)
                     .font(.caption).foregroundStyle(.secondary)
             }
