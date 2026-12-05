@@ -86,7 +86,7 @@ import Testing
     #expect(model.musicLibraryCatalogVersion == 1)
 }
 
-@Test @MainActor func relaunchWaitsForFreshAvailabilityBeforeShowingMusicSongs() async throws {
+@Test @MainActor func relaunchShowsCachedSongsBeforeFreshAvailabilityReturns() async throws {
     let (first, _, root) = try musicWorkflow()
     defer { try? FileManager.default.removeItem(at: root) }
     await first.refreshMusicLibrary()
@@ -98,7 +98,7 @@ import Testing
     let refresh = Task { await reopened.refreshMusicLibrary() }
     while refreshed.catalogGate == nil { await Task.yield() }
     #expect(reopened.musicLibraryRefreshing)
-    #expect(reopened.musicLibraryCatalog == nil)
+    #expect(reopened.musicLibraryCatalog?.songs().map(\.title) == ["Missing file", "Synced song"])
     refreshed.catalogGate?.resume()
     await refresh.value
     #expect(reopened.musicLibraryCatalog?.songs().isEmpty == true)
