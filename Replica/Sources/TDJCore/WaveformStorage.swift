@@ -5,10 +5,17 @@ import Foundation
 enum WaveformStorage {
     private static let magic = Data("TDJWFM01".utf8)
     private static let worker = AnalysisWorker()
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
     static func filename(_ analysis: AudioAnalysis) -> String {
-        let configuration = SHA256.hash(data: Data(analysis.configurationID.utf8)).map { String(format: "%02x", $0) }
-            .joined()
-        return analysis.contentSHA256 + "-" + configuration + ".tdjwave"
+        let digest = SHA256.hash(data: Data(analysis.configurationID.utf8))
+        var configuration = [UInt8]()
+        configuration.reserveCapacity(SHA256.Digest.byteCount * 2)
+        for byte in digest {
+            configuration.append(hexDigits[Int(byte >> 4)])
+            configuration.append(hexDigits[Int(byte & 0x0f)])
+        }
+        return analysis.contentSHA256 + "-" + String(decoding: configuration, as: UTF8.self) + ".tdjwave"
     }
     static func validReference(_ analysis: AudioAnalysis) -> Bool {
         analysis.waveformReference.map { $0 == filename(analysis) } ?? true

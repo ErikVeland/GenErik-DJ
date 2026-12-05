@@ -44,6 +44,7 @@ private func storageContext(_ library: LibrarySnapshot) -> SuggestionContext {
         try PerformerSuggestions.rank(library: original, context: storageContext(original)).map(\.id)
             == PerformerSuggestions.rank(library: compact, context: storageContext(compact)).map(\.id))
     let reference = try #require(compact.tracks[0].analysis.waveformReference)
+    #expect(reference == compact.tracks[0].id + "-cc8785285666768c28b55d760506b17d3b5be828203e7cc6c19a2dcb1b418b21.tdjwave")
     let payload = store.waveformDirectory.appendingPathComponent(reference)
     let old = try Data(contentsOf: payload)
     let date = Date(timeIntervalSince1970: 100)
