@@ -3,7 +3,7 @@
   "notes": "Archive GenErik DJ 1.5 with the consolidated iOS updates and public Version History (R598)",
   "sourceCommit": "dbaf7278802dbd6e5d321ecfe9a65aa15b37d128",
   "sourceSHA256": "87755e77cdc8c13143958bd208ae670737a66d1a1b2246a95cfc367c4dd0a992",
-  "state": "uploaded-processing",
+  "state": "ready-for-review",
   "distribution": "iOS App Store",
   "feedback": [],
   "xcode": "Xcode 27.1\nBuild version 27A9275",
@@ -36,5 +36,6 @@
     "R598"
   ],
   "verification": "The signed archive and exported IPA identify iPhone and iPad build 297. The IPA hash matches the export record. Developer access, test build notes and external accessory protocols are absent. The binary contains the public 1.5 history. All six distribution tool tests passed. Apple confirmed upload and started processing. Device acceptance and App Review remain open.",
-  "reviewStatus": "Not submitted"
+  "reviewStatus": "Draft submission. App Store Connect shows Ready for Review. The item has not been sent to Apple.",
+  "reviewURL": "https://appstoreconnect.apple.com/apps/6832211854/distribution/ios/version/inflight"
 }
