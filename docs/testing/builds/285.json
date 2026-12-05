@@ -1,0 +1,53 @@
+{
+  "notes": "Learn iPad recommendation pairs, keep previews eligible and boost new Music downloads (R580)",
+  "sourceCommit": "2ae953458195e41cc575430b86a21d23ae9d38e3",
+  "sourceSHA256": "3505f4fdcabd45cec4bc036d23da17a274e7d9d726acb61bdaf1e687f6158294",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 118.9,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-285.log",
+  "build": 285,
+  "app": "TestBuilds/ipad/285/GenErikDJ.app",
+  "appSHA256": "b74bbb8859df1047d6a55b1d23d3464b9935f8ca687e98eeca640cdeb1094609",
+  "state": "install-blocked",
+  "createdUTC": "2026-12-05T08:26:12.439366+00:00",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R580"
+  ],
+  "verification": "Eight focused host tests passed. They cover sustained pairing, restart, master-only recency, preview eligibility, ranking, expiry and a new download with an older Music library date.",
+  "verificationLogs": [
+    "TestBuilds/ipad/r580-focused.log",
+    "TestBuilds/ipad/r580-test-compile.log"
+  ],
+  "acceptance": "Preview a recommendation in headphones, then replace it. Check that it stays eligible. Mix two tracks for 20 seconds with the crossfader in the middle half. Check the learned partner in a later set. Download an older Music track and check for a boost after the library refresh. Verify audio and touch.",
+  "deviceAttempts": [
+    {
+      "method": "CoreDevice over Wi-Fi",
+      "state": "install-timeout",
+      "reason": "The install timed out after 20 seconds."
+    },
+    {
+      "method": "Installation proxy",
+      "state": "device-unavailable",
+      "log": "TestBuilds/ipad/r580-ipad-install-proxy.log"
+    },
+    {
+      "method": "Installation proxy over Wi-Fi",
+      "state": "device-unavailable",
+      "log": "TestBuilds/ipad/r580-ipad-wifi-install.log"
+    },
+    {
+      "method": "CoreDevice over USB",
+      "state": "install-timeout",
+      "log": "TestBuilds/ipad/r580-ipad-usb-deploy.log"
+    },
+    {
+      "method": "Direct USB discovery",
+      "state": "device-unavailable",
+      "reason": "The A10X serial appeared in the USB registry. The installer could not open a trusted device session."
+    }
+  ]
+}
