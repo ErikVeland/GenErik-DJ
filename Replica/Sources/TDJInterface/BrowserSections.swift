@@ -363,6 +363,11 @@ struct SettingsBrowser: View {
                 SettingsPageLink("Import keys", detail: "Review keys before applying them to your tracks") {
                     SettingsDetailPage("Import keys") { KeyImportReviewView(model: model) }
                 }
+                #if os(iOS)
+                    SettingsPageLink("Global analysis pool", detail: "Reuse and contribute track analysis") {
+                        SharedAnalysisSettings(model: model)
+                    }
+                #endif
                 SettingsPageLink("iCloud preparation", detail: "Sharing status, backup and saved versions") {
                     SettingsDetailPage("iCloud preparation") { CloudPreparationSettings(model: model) }
                 }
@@ -400,6 +405,7 @@ struct SettingsBrowser: View {
                 SettingsPageLink("Version history", detail: "See what changed in each version") {
                     SettingsDetailPage("Version history") {
                         SettingsGroup("1.1.1") {
+                            Text("Get your downloaded playlists ready to mix faster with the opt-in global analysis pool.")
                             Text("Added version history in Help & About.")
                         }
                         SettingsGroup("1.0.1") {

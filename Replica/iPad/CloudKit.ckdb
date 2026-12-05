@@ -1,6 +1,7 @@
 DEFINE SCHEMA
 
     CREATE ROLE SharedGridModerator;
+    CREATE ROLE SharedAnalysisModerator;
 
     RECORD TYPE PreparationRevision (
         "___createTime" TIMESTAMP,
@@ -16,8 +17,25 @@ DEFINE SCHEMA
     );
 
     RECORD TYPE SharedAnalysisV1 (
+        "___recordID" REFERENCE QUERYABLE,
         analysis BYTES,
-        GRANT READ TO "_world"
+        GRANT READ TO "_world",
+        GRANT CREATE, WRITE TO SharedAnalysisModerator
+    );
+
+    RECORD TYPE SharedAnalysisSubmissionV1 (
+        "___recordID" REFERENCE QUERYABLE,
+        "___createTime" TIMESTAMP QUERYABLE SORTABLE,
+        analysis BYTES,
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_creator",
+        GRANT READ, WRITE TO SharedAnalysisModerator
+    );
+
+    RECORD TYPE SharedAnalysisTotalV1 (
+        summary BYTES,
+        GRANT READ TO "_world",
+        GRANT CREATE, WRITE TO SharedAnalysisModerator
     );
 
     RECORD TYPE SharedGridSubmissionV1 (
