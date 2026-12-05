@@ -692,6 +692,11 @@ extension ReplicaModel {
                 selectedID = item.id
                 selectedTitle = item.title
                 status = "Preparing \(item.title)…"
+                if !workspaceReady {
+                    _ = try await service
+                    try Task.checkCancellation()
+                    guard state.loadOwners[deck] == token else { throw CancellationError() }
+                }
                 if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {
                     let scoped = await state.files.run { source.url.startAccessingSecurityScopedResource() }
                     let opening = try await NativePlaybackOpening.open(

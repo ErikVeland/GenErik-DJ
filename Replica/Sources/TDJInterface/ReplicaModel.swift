@@ -703,10 +703,42 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public let playback: PlaybackController
     let liveStems = LiveStemExperiment()
-    public let calibration: SuggestionCalibration?
+    public private(set) var calibration: SuggestionCalibration?
     public let store: WorkspaceStore
     public let storeAccess: StoreAccess
-    let service: LibraryService
+    private typealias OpenedWorkspace = (snapshot: LibrarySnapshot, service: LibraryService, hints: NativeAnalysisHints)
+    @ObservationIgnored private var workspaceOpening: Task<OpenedWorkspace, Error>?
+    @ObservationIgnored private var workspaceService: LibraryService?
+    private(set) var workspaceReady = false
+
+    var service: LibraryService {
+        get async throws {
+            if let workspaceService { return workspaceService }
+            guard let workspaceOpening else { throw CancellationError() }
+            let opened = try await workspaceOpening.value
+            if let workspaceService { return workspaceService }
+            calibration = opened.snapshot.calibration
+            analysisHints = opened.hints
+            adoptLibrary(opened.snapshot)
+            browserHintsVersion &+= 1
+            workspaceService = opened.service
+            self.workspaceOpening = nil
+            workspaceReady = true
+            return opened.service
+        }
+    }
+
+    func prepareWorkspaceForUse() async -> Bool {
+        do {
+            _ = try await service
+            return !Task.isCancelled
+        } catch is CancellationError {
+            return false
+        } catch {
+            status = "Cannot open the workspace. Saved preparation is retained. \(error.localizedDescription)"
+            return false
+        }
+    }
     private let sessionID = UUID()
     private var tapTempos: [DeckID: TapTempo] = [:]
     // Audio readiness has its own ordered tail; full-library persistence never gates a load.
@@ -864,7 +896,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public init(
         root: URL, playback: PlaybackController? = nil, recordingsDirectory: URL? = nil,
         musicLibraryProvider: (any LocalMusicLibraryProviding)? = nil, discoverSyncedTraktor: Bool = false,
-        automaticTraktorSources: [URL] = []
+        automaticTraktorSources: [URL] = [], deferWorkspaceLoad: Bool = false
     ) throws {
         self.recordingsDirectory = recordingsDirectory ?? root.appendingPathComponent("Recordings", isDirectory: true)
         self.musicLibraryProvider =
@@ -872,12 +904,19 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             ?? LocalMusicLibrary(diagnosticsURL: root.appendingPathComponent("music-library-access.log"))
         store = try WorkspaceStore(root: root)
         storeAccess = StoreAccess(root: root)
-        let openedLibrary = try LibraryService.open(
-            store: store, discoverSyncedTraktor: discoverSyncedTraktor,
-            automaticTraktorSources: automaticTraktorSources)
-        storedLibrary = openedLibrary.snapshot
-        calibration = openedLibrary.snapshot.calibration
-        service = openedLibrary.service
+        let hintsURL = root.appendingPathComponent("native-analysis.json")
+        if deferWorkspaceLoad {
+            storedLibrary = .init()
+        } else {
+            let openedLibrary = try LibraryService.open(
+                store: store, discoverSyncedTraktor: discoverSyncedTraktor,
+                automaticTraktorSources: automaticTraktorSources)
+            storedLibrary = openedLibrary.snapshot
+            calibration = openedLibrary.snapshot.calibration
+            workspaceService = openedLibrary.service
+            workspaceReady = true
+            analysisHints = (try? NativeAnalysisHints.load(from: hintsURL)) ?? .init()
+        }
         self.playback = try playback ?? PlaybackController()
         if let startedAt = storeAccess.performanceSessionStart {
             let url = root.appendingPathComponent(PerformanceRecommendationHistory.filename)
@@ -895,13 +934,21 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         controlDisplay.update(playbackSnapshot)
         try loadEffects()
         performance = try PerformancePreparation.load(from: root.appendingPathComponent("performance.json"))
-        analysisHints =
-            (try? NativeAnalysisHints.load(from: root.appendingPathComponent("native-analysis.json"))) ?? .init()
         queuedIDs =
             (try? JSONDecoder().decode([String].self, from: Data(contentsOf: root.appendingPathComponent("queue.json"))))
             ?? []
-        // Startup happens before playback; runtime refreshes use the background reader.
-        recordings = SetRecorder.savedRecordings(in: self.recordingsDirectory)
+        if deferWorkspaceLoad {
+            let store = store
+            workspaceOpening = Task.detached(priority: .utility) {
+                let opened = try LibraryService.open(
+                    store: store, discoverSyncedTraktor: discoverSyncedTraktor,
+                    automaticTraktorSources: automaticTraktorSources)
+                let hints = (try? NativeAnalysisHints.load(from: hintsURL)) ?? .init()
+                return (opened.snapshot, opened.service, hints)
+            }
+        } else {
+            recordings = SetRecorder.savedRecordings(in: self.recordingsDirectory)
+        }
         storeAccess.start()
     }
     public func track(_ deck: DeckID) -> Track? {
@@ -1999,7 +2046,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     #endif
 
     public func startPlaybackMonitor() {
-        guard playbackMonitor == nil else { return }
+        guard workspaceReady, playbackMonitor == nil else { return }
         performanceHealth.resetMonitorClock()
         #if os(iOS)
             if !z1Enabled, UserDefaults.standard.object(forKey: "controllers.nativeZ1.enabled") as? Bool != false {

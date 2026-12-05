@@ -13,7 +13,7 @@ extension ReplicaModel {
         #if targetEnvironment(simulator)
             false
         #else
-            !cloudBusy && !macSourceTransferActive && cloudPlaybackIsIdle
+            workspaceReady && !cloudBusy && !macSourceTransferActive && cloudPlaybackIsIdle
         #endif
     }
 

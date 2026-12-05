@@ -344,7 +344,7 @@ private extension LibraryService {
 
     let started = AsyncStream<Void>.makeStream()
     let release = DispatchSemaphore(value: 0)
-    let service = model.service
+    let service = try await model.service
     let busy = Task { await service.holdLibraryForPlaybackCheck(started: started.continuation, release: release) }
     for await _ in started.stream { break }
     model.loadNativeMusic(provider.item, deck: .b)
