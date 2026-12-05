@@ -326,3 +326,32 @@ import Testing
     #expect(model.musicLibraryCatalogVersion == 2)
     #expect(provider.reads == 2)
 }
+
+@Test @MainActor func nativeDeckRecallLoadsFromCachedCatalogueWhileRefreshWaits() async throws {
+    let (first, provider, root) = try musicWorkflow()
+    defer { try? FileManager.default.removeItem(at: root) }
+    await first.refreshMusicLibrary()
+    let item = provider.snapshot.items[1]
+    first.loadNativeMusic(item, deck: .a)
+    await first.flushWrites()
+    let track = try #require(first.track(.a))
+    await first.finishForShutdown()
+
+    let held = FixtureMusicLibrary(provider.snapshot.items)
+    held.holdCatalog = true
+    let reopened = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: held, deferWorkspaceLoad: true)
+    #expect(reopened.pendingDeckRecall[.a]?.title == item.title)
+    let refresh = Task { await reopened.refreshMusicLibrary() }
+    while held.catalogGate == nil { await Task.yield() }
+    #expect(await reopened.prepareWorkspaceForUse())
+    reopened.startDeckRecall(visibleDecks: DeckID.primary)
+    await reopened.flushWrites()
+    #expect(reopened.musicLibraryRefreshing)
+    #expect(held.preparations == [item.id])
+    #expect(reopened.track(.a)?.id == track.id)
+    #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
+    held.catalogGate?.resume()
+    await refresh.value
+    await reopened.finishForShutdown()
+}

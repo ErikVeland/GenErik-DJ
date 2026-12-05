@@ -356,3 +356,26 @@ private extension LibraryService {
     #expect(await busy.value)
     await model.finishForShutdown()
 }
+
+@Test @MainActor func deckRecallReopensTheExactNativeSourceWithoutExporting() async throws {
+    let (first, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    first.loadNativeMusic(provider.item, deck: .a)
+    await first.flushWrites()
+    let track = try #require(first.track(.a))
+    await first.finishForShutdown()
+
+    provider.directOpens = 0
+    provider.exports = 0
+    let reopened = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider, deferWorkspaceLoad: true)
+    #expect(reopened.pendingDeckRecall[.a]?.trackID == track.id)
+    #expect(reopened.playback.core.snapshot()?.a.phase == .empty)
+    await reopened.refreshMusicLibrary()
+    reopened.startDeckRecall(visibleDecks: DeckID.primary)
+    await reopened.flushWrites()
+    #expect(reopened.track(.a)?.id == track.id)
+    #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
+    #expect(provider.directOpens == 1 && provider.exports == 0)
+    await reopened.finishForShutdown()
+}

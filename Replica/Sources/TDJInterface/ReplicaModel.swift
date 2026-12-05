@@ -88,6 +88,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored private var waveformRequests: [String: UUID] = [:]
     @ObservationIgnored private var waveformShutdown = false
     @ObservationIgnored private var loadedTrackCache: [DeckID: (String, Track?)] = [:]
+    var pendingDeckRecall: [DeckID: DeckRecall] = [:]
+    @ObservationIgnored var savedDeckRecall: [DeckID: DeckRecall] = [:]
+    @ObservationIgnored var deckRecallTargets: [DeckID] = []
+    @ObservationIgnored var deckRecallAttempted: Set<DeckID> = []
+    @ObservationIgnored var deckRecallAudio: (deck: DeckID, task: Task<Void, Never>)?
+    let deckRecallWriter = CoalescingFileWriter<[DeckID: DeckRecall]>()
+    var deckRecallURL: URL { store.root.appendingPathComponent(".deck-recall-v1.json") }
     public var loaded: [DeckID: String] = [:] {
         didSet {
             for deck in DeckID.allCases where loaded[deck] != nil && loaded[deck] != oldValue[deck] {
@@ -319,7 +326,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     public var musicLibraryRefreshing = false
-    @ObservationIgnored private var musicLibraryRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var musicLibraryRefreshTask: Task<Void, Never>?
     public private(set) var musicLibraryPreparing = false
     @ObservationIgnored private var musicLibraryImportTask: Task<Void, Never>?
     public func startMusicLibraryImport(_ ids: Set<String>) {
@@ -466,6 +473,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             value, write: { try $0.save(to: url) }, reportError: { [weak self] in self?.status = $0 })
     }
     public func flushPreferenceWrites() async {
+        await deckRecallWriter.flush()
         await mixerPersistence.flush()
         await collectionPersistence.flush()
         await recommendationHistoryWriter.flush()
@@ -479,6 +487,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         stopAutomaticPreparationSharing()
         await macSourceTransferWork?.value
         await cloudTask?.value
+        pauseDeckRecall()
         waveformShutdown = true
         for task in nativeWaveformTasks.values { task.cancel() }
         for task in Array(nativeWaveformTasks.values) { await task.value }
@@ -501,6 +510,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         await drainQueuedBackgroundRetirements()
     }
     public func pauseVisualUpdates() {
+        pauseDeckRecall()
         savePerformanceHealth(force: true)
         performanceHealth.resetMonitorClock()
         playbackMonitor?.cancel()
@@ -949,6 +959,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         } else {
             recordings = SetRecorder.savedRecordings(in: self.recordingsDirectory)
         }
+        savedDeckRecall = DeckRecall.read(from: deckRecallURL)
+        pendingDeckRecall = savedDeckRecall
         storeAccess.start()
     }
     public func track(_ deck: DeckID) -> Track? {
@@ -1225,6 +1237,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 self?.musicLibraryRefreshing = false
                 self?.musicLibraryRefreshTask = nil
                 self?.schedulePendingMusicLibraryRefresh()
+                self?.scheduleDeckRecall()
             }
             do {
                 if self?.musicLibraryCatalog == nil, provider.allowsCachedCatalog {
@@ -1232,7 +1245,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         try? JSONDecoder().decode(MusicLibraryCatalog.self, from: Data(contentsOf: cacheURL))
                     }
                     try Task.checkCancellation()
-                    if let cached, provider.allowsCachedCatalog { self?.musicLibraryCatalog = cached }
+                    if let cached, provider.allowsCachedCatalog {
+                        self?.musicLibraryCatalog = cached
+                        self?.scheduleDeckRecall()
+                    }
                 }
                 let catalog = try await AnalysisWorkProgress.$observer.withValue(catalogProgress) {
                     try await provider.catalog()
@@ -1240,8 +1256,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 try Task.checkCancellation()
                 if let self {
                     reportLibraryWork(0.021)
+                    let protected = Set(loaded.values).union(pendingDeckRecall.values.map(\.trackID))
                     let reconciled = try await service.reconcileAvailableAudio(
-                        catalog: catalog, protectedTracks: Set(loaded.values))
+                        catalog: catalog, protectedTracks: protected)
                     try Task.checkCancellation()
                     adoptLibrary(reconciled)
                     musicLibraryCatalog = catalog
@@ -1254,7 +1271,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 await self?.refreshCollectionHints()
                 self?.reportLibraryWork(0.03)
             } catch is CancellationError {} catch {
-                self?.musicLibraryCatalog = nil
+                let accessError = error as? MusicLibraryError
+                if !provider.allowsCachedCatalog || accessError == .permissionDenied || accessError == .restricted {
+                    self?.musicLibraryCatalog = nil
+                }
                 self?.musicLibraryError = error.localizedDescription
             }
         }
@@ -1364,11 +1384,19 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             cloneSource: asset, sourceFrame: position)
     }
 
+    func needsNativePlaybackSource(_ track: Track) -> Bool {
+        track.nativeLibraryOnly == true
+            || (!(track.musicLibrarySources ?? []).isEmpty
+                && !FileManager.default.isReadableFile(
+                    atPath: store.mediaDirectory.appendingPathComponent(track.mediaFilename).path))
+    }
+
     @discardableResult func loadPreparedTrack(
         trackID: String, deck: DeckID, sourceURL: URL?, nativeMetadata: MusicLibraryImportMetadata?,
         nativeLoadOwner: UUID?, preparedAsset: PCMAsset? = nil, opening: NativePlaybackOpening? = nil,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
-        libraryPresentation: LibraryLoadPresentation? = nil, onFailure: (@MainActor (Error) -> Void)? = nil
+        libraryPresentation: LibraryLoadPresentation? = nil, recalling: Bool = false,
+        onFailure: (@MainActor (Error) -> Void)? = nil
     ) -> Task<Void, Never>? {
         cancelCloudSyncForPlayback()
         refreshPlayback()
@@ -1376,14 +1404,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             onFailure?(TransportError.stale)
             return nil
         }
-        if sourceURL == nil, nativeLoadOwner == nil, cloneSource == nil,
-            track.nativeLibraryOnly == true
-                || (!(track.musicLibrarySources ?? []).isEmpty
-                    && !FileManager.default.isReadableFile(
-                        atPath: store.mediaDirectory.appendingPathComponent(track.mediaFilename).path))
-        {
-            loadNativeTrack(track, deck: deck, libraryPresentation: libraryPresentation)
-            return nil
+        if sourceURL == nil, nativeLoadOwner == nil, cloneSource == nil, needsNativePlaybackSource(track) {
+            return loadNativeTrack(track, deck: deck, libraryPresentation: libraryPresentation, recalling: recalling)
         }
         if let nativeMetadata {
             if !nativeMetadata.title.isEmpty { track.title = nativeMetadata.title }
@@ -1417,6 +1439,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             return nil
         }
         if nativeLoadOwner == nil {
+            if !recalling { interruptDeckRecall(replacing: deck) }
             pendingLoadPlay.removeValue(forKey: deck)
             pendingControllerPlay.remove(deck)
         }
@@ -1446,10 +1469,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             toTrackID: trackID)
         prepareWaveform(track)
         let previous = playbackLoads
-        let loadTask = Task {
+        let loadTask = Task(priority: recalling ? .utility : nil) {
             await previous?.value
             guard loadTokens[deck] == token else { return }
             do {
+                try Task.checkCancellation()
                 guard let requested = loadPreparations[deck], requested.token == token else { return }
                 let sourceTrack = requested.track
                 let preparedSourceTrack = sourceTrack
@@ -1472,6 +1496,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         let actual = LoadPreparation(token: token, track: acceptedTrack, generation: generation)
                         self.committedPreparations[deck] = actual
                         self.committedTrackIDs[deck] = trackID
+                        self.recordDeckRecall(deck: deck, track: acceptedTrack)
                         self.trackLoadFailures[deck] = nil
                         #if os(iOS)
                             if deck.transportIndex < 2, self.s2MK1Bridge?.isReceiving == true {
@@ -1555,14 +1580,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 }
                 warmCuePositions(deck: deck)
                 prepareWaveform(preparedSourceTrack)
-                enqueueHistory(event)
+                if !recalling { enqueueHistory(event) }
                 let warning = nativeMetadata.flatMap { libraryAnalysisWarnings[$0.source.id] }
                     ?? libraryAnalysisWarnings[trackID]
                     ?? preparedSourceTrack.musicLibrarySources?.lazy.compactMap { self.libraryAnalysisWarnings[$0.id] }
                         .first
                 if let warning { musicLibraryNotices.addLoadedAnalysisNotice(warning) }
                 if let opening { prepareNativeWaveform(opening, track: preparedSourceTrack, deck: deck, token: token) }
-                scheduleDeckAnalysis(deck: deck)
+                if !recalling { scheduleDeckAnalysis(deck: deck) }
             } catch {
                 onFailure?(error)
                 if loadTokens[deck] == token {
@@ -1575,7 +1600,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     let handledNativeFailure =
                         nativeLoadOwner != nil
                         && (error is CancellationError || (error as? TransportError) == .nativeSourceChanged)
-                    if !obsoleteNativeLoad && !handledNativeFailure {
+                    if !obsoleteNativeLoad && !handledNativeFailure && !(recalling && error is CancellationError) {
                         reportTrackLoadFailure(deck: deck, title: track.title, error: error)
                     }
                     loaded[deck] = committedTrackIDs[deck]
@@ -1590,6 +1615,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if loadTokens[deck] == token, preparingPlayback.contains(deck) { preparingPlayback.remove(deck) }
             refreshPlayback()
             if nativeMusic.loadOwners.isEmpty { startNativeMusicAnalysis() }
+            scheduleDeckRecall()
         }
         playbackLoads = loadTask
         return loadTask
@@ -1780,6 +1806,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public func flushWrites() async {
         await flushNativeMusicLoads()
         await playbackLoads?.value
+        await deckRecallWriter.flush()
         await preparationWrites?.value
         await flushHistoryWrites()
     }
@@ -2023,6 +2050,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     loadPreparations[deck] = nil
                     committedPreparations[deck] = nil
                     committedTrackIDs[deck] = nil
+                    recordDeckRecall(deck: deck, track: nil)
                     pendingLoadPlay.removeValue(forKey: deck)
                     pendingControllerPlay.remove(deck)
                     trackLoadFailures[deck] = nil
@@ -2245,8 +2273,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 pendingLoadPlay[deck] = nil
                 pendingControllerPlay.remove(deck)
             } else {
-                beginProtectedPerformance(controllerInput: source == .controller)
                 pendingLoadPlay[deck] = owner
+                beginProtectedPerformance(controllerInput: source == .controller)
                 if source == .controller { pendingControllerPlay.insert(deck) }
                 else { pendingControllerPlay.remove(deck) }
             }
@@ -2256,6 +2284,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             status = failure
             return
         }
+        if pendingDeckRecall[deck] != nil, loaded[deck] == nil { return }
         do {
             if try playback.resumeOutputIfNeeded(deck: deck) {
                 refreshPlayback()
@@ -2307,6 +2336,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         resetRecommendationHistory(startedAt: nil)
         playback.core.performanceWorkGate.setProtected(false)
         updateDeckAnalysisScheduling(wasPlaying: true)
+        scheduleDeckRecall()
         updateArrangementScheduling(wasPlaying: true)
         startNativeMusicAnalysis()
         status = "Performance ended. Preparation can resume, and the time limits have reset."
@@ -2327,6 +2357,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private func protectPerformanceWork() {
         guard storeAccess.hasActivePerformance, !playback.core.performanceWorkGate.isProtected else { return }
         playback.core.performanceWorkGate.setProtected(true)
+        if let recall = deckRecallAudio, pendingLoadPlay[recall.deck] == nil { recall.task.cancel() }
         cancelNativeMusicAnalysis()
         for task in deckAnalysisTasks.values { task.cancel() }
         for task in arrangementTasks.values { task.cancel() }

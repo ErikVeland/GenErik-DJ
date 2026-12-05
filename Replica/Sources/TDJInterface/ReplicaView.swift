@@ -436,6 +436,7 @@ private let surface = PerformancePalette.panel
                 async let music: Void = model.openNativeMusicLibrary()
                 guard await model.prepareWorkspaceForUse(), scenePhase != .background else { return }
                 model.startPlaybackMonitor()
+                model.startDeckRecall(visibleDecks: fourDecks ? DeckID.allCases : DeckID.primary)
                 await model.refreshTraktorPreparation()
                 await music
                 // Launch argument for the clean-room comparison: -reference-benchmark <count>.
@@ -449,7 +450,12 @@ private let surface = PerformancePalette.panel
                 if model.browserVisible, model.musicLibraryCatalog == nil, !model.musicLibraryRefreshing {
                     await model.openNativeMusicLibrary()
                 }
+            }.onChange(of: fourDecks) { _, enabled in
+                if scenePhase == .active, model.workspaceReady {
+                    model.startDeckRecall(visibleDecks: enabled ? DeckID.allCases : DeckID.primary)
+                }
             }.onDisappear {
+                model.pauseDeckRecall()
                 model.stopPlaybackMonitor()
                 ReplicaLifecycle.suspend(model)
             }.onChange(of: scenePhase) { _, phase in
@@ -464,6 +470,7 @@ private let surface = PerformancePalette.panel
                         async let music: Void = model.openNativeMusicLibrary()
                         guard await model.prepareWorkspaceForUse(), scenePhase == .active else { return }
                         model.startPlaybackMonitor()
+                        model.startDeckRecall(visibleDecks: fourDecks ? DeckID.allCases : DeckID.primary)
                         await model.refreshTraktorPreparation(force: true)
                         await music
                     }
@@ -1889,11 +1896,11 @@ enum RecordingOutputIndicator {
     private var trackDetails: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(selection?.title ?? track?.title ?? "Deck \(deck.rawValue.uppercased())").font(
+                Text(selection?.title ?? track?.title ?? recall?.title ?? "Deck \(deck.rawValue.uppercased())").font(
                     .system(size: dense ? 16 : 19, weight: .semibold)
                 ).foregroundStyle(PerformancePalette.text).lineLimit(1)
                 if dense {
-                    Text(selection?.artist ?? track?.artist ?? "").font(.system(size: 12)).foregroundStyle(
+                    Text(selection?.artist ?? track?.artist ?? recall?.artist ?? "").font(.system(size: 12)).foregroundStyle(
                         PerformancePalette.secondaryText
                     ).lineLimit(1)
                 }
@@ -1901,7 +1908,7 @@ enum RecordingOutputIndicator {
             }
             HStack(spacing: 10) {
                 if !dense || track == nil {
-                    Text(selection?.artist ?? track?.artist ?? "Swipe up to browse your collection").lineLimit(
+                    Text(selection?.artist ?? track?.artist ?? recall?.artist ?? "Swipe up to browse your collection").lineLimit(
                         1)
                 }
                 if track != nil {
@@ -1921,6 +1928,7 @@ enum RecordingOutputIndicator {
             }.font(.system(size: dense ? 12 : 15)).foregroundStyle(PerformancePalette.secondaryText)
         }
     }
+    private var recall: DeckRecall? { model.pendingDeckRecall[deck] }
     private var selection: MusicLibraryItem? { model.pendingNativeSelection[deck] }
     private var track: Track? { selection == nil ? model.track(deck) : nil }
     private var playback: DeckControlDisplay? { model.controlDisplay[deck] }
@@ -1988,7 +1996,8 @@ enum RecordingOutputIndicator {
             } else {
                 ZStack {
                     Color.black
-                    Text("No track loaded").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(model.pendingDeckRecall[deck] == nil ? "No track loaded" : "Preparing audio…")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
                 }.contentShape(Rectangle()).gesture(
                     DragGesture(minimumDistance: 40).onEnded { value in
                         if !mixerVisible && value.translation.height < -70

@@ -82,3 +82,51 @@ import Testing
     #expect(model.playback.core.snapshot()?.a.phase == .ready)
     await model.finishForShutdown()
 }
+
+@Test @MainActor func deckRecallShowsSavedTitlesWhileAudioHasNoGeneration() async throws {
+    let (first, root, track) = try await instantLoadModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    first.load(trackID: track.id, deck: .b)
+    await first.flushWrites()
+    #expect(first.playback.core.snapshot()?.b.phase == .ready)
+    await first.finishForShutdown()
+
+    let reopened = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+    #expect(reopened.pendingDeckRecall[.b] == DeckRecall(track))
+    #expect(reopened.track(.b) == nil)
+    #expect(reopened.playback.core.snapshot()?.b.phase == .empty)
+    #expect(await reopened.prepareWorkspaceForUse())
+    let release = AsyncStream<Void>.makeStream()
+    reopened.playbackLoads = Task { for await _ in release.stream {} }
+    reopened.startDeckRecall(visibleDecks: DeckID.primary)
+    #expect(reopened.preparingTrack.contains(.b))
+    #expect(reopened.playback.core.snapshot()?.b.phase == .empty)
+    release.continuation.finish()
+    await reopened.flushWrites()
+    #expect(reopened.pendingDeckRecall[.b] == nil)
+    #expect(reopened.track(.b)?.id == track.id)
+    #expect(reopened.playback.core.snapshot()?.b.phase == .ready)
+    await reopened.finishForShutdown()
+}
+
+@Test @MainActor func manualLoadSupersedesDeckRecallBeforeAudioCommits() async throws {
+    let (first, root, track) = try await instantLoadModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    first.load(trackID: track.id, deck: .a)
+    await first.flushWrites()
+    await first.finishForShutdown()
+
+    let reopened = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    let release = AsyncStream<Void>.makeStream()
+    reopened.playbackLoads = Task { for await _ in release.stream {} }
+    reopened.startDeckRecall(visibleDecks: DeckID.primary)
+    let recall = try #require(reopened.deckRecallAudio?.task)
+    reopened.load(trackID: track.id, deck: .a)
+    #expect(recall.isCancelled)
+    #expect(reopened.pendingDeckRecall[.a] == nil)
+    release.continuation.finish()
+    await reopened.flushWrites()
+    #expect(reopened.playback.core.snapshot()?.a.phase == .ready)
+    #expect(reopened.trackLoadFailures.isEmpty)
+    await reopened.finishForShutdown()
+}
