@@ -207,6 +207,9 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     }
     try model.playback.play(.b)
     #expect(model.playback.playAfterStoppedPreview.contains(.b))
+    model.refreshPlayback()
+    let button = DeckPlaybackButton(model: model, deck: .b)
+    #expect(button.presentation.action == .cancelQueuedPlay)
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
     let started = try #require(model.playbackSnapshot?[.b])
@@ -214,5 +217,6 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     #expect(started.phase == .playing)
     #expect(abs(started.sourceFrame - target) < 0.01)
     #expect(!model.playback.playAfterStoppedPreview.contains(.b))
+    #expect(button.presentation.action == .stop)
     await model.finishForShutdown()
 }

@@ -1,6 +1,9 @@
 import Foundation
 import SwiftUI
 import TDJCore
+#if os(iOS)
+    import UIKit
+#endif
 
 enum VinylBrakeSettings {
     static func duration(in defaults: UserDefaults = .standard) -> Double {
@@ -64,25 +67,61 @@ extension ReplicaModel {
 }
 
 struct DeckPlaybackButton: View {
+    struct Presentation {
+        enum Action: String {
+            case play = "Play"
+            case cancelQueuedPlay = "Cancel queued play"
+            case stop = "Stop"
+        }
+
+        let action: Action
+        let highlighted: Bool
+        let showsStopOutsideIPad: Bool
+
+        func symbol(usesIPadPlayIndicator: Bool) -> String {
+            showsStopOutsideIPad && !usesIPadPlayIndicator ? "stop.fill" : "play.fill"
+        }
+    }
+
     @Bindable var model: ReplicaModel
     let deck: DeckID
     @AppStorage(DeckToolSettings.vinylStop) private var vinylStop = false
-    private var state: DeckPlaybackSnapshot? { model.playbackSnapshot?[deck] }
-    private var stopping: Bool {
-        !model.preparingTrack.contains(deck) && state?.phase.active == true && state?.braking != true
+
+    private var usesIPadPlayIndicator: Bool {
+        #if os(iOS)
+            UIDevice.current.userInterfaceIdiom == .pad
+        #else
+            false
+        #endif
     }
+
+    var presentation: Presentation {
+        let control = model.controlDisplay[deck]
+        let preparing = model.preparingTrack.contains(deck)
+        let showsStop = !preparing && control.phase.active && !control.braking
+        let queued = model.hasPendingPlay(deck) || (!preparing && control.phase == .queued)
+        let action: Presentation.Action = if queued {
+            .cancelQueuedPlay
+        } else if showsStop {
+            .stop
+        } else {
+            .play
+        }
+        return .init(action: action, highlighted: queued || control.phase.active, showsStopOutsideIPad: showsStop)
+    }
+
     var body: some View {
+        let presentation = presentation
         Button {
             model.pressPlay(deck: deck, vinylStop: vinylStop)
         } label: {
             ZStack {
-                Image(systemName: stopping ? "stop.fill" : "play.fill").foregroundStyle(
-                    model.playWhenReady.contains(deck) || state?.phase.active == true
-                        ? PerformancePalette.syncGreen : Color(white: 0.65))
+                Image(systemName: presentation.symbol(usesIPadPlayIndicator: usesIPadPlayIndicator)).foregroundStyle(
+                    presentation.highlighted ? PerformancePalette.syncGreen : Color(white: 0.65))
                 if model.preparingTrack.contains(deck) { ProgressView().controlSize(.small) }
             }
         }.disabled(model.track(deck) == nil && !model.preparingTrack.contains(deck)).accessibilityLabel(
-            "\(model.playWhenReady.contains(deck) ? "Cancel queued play" : stopping ? "Stop":"Play") deck \(deck.rawValue.uppercased())"
+            "\(presentation.action.rawValue) deck \(deck.rawValue.uppercased())"
         )
     }
 }

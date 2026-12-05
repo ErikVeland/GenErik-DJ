@@ -107,6 +107,8 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     let view = DeckView(model: model, deck: deck, panels: DeckPanelPresentation())
     let layoutChanges = DisplayChangeCounter()
     let timeChanges = DisplayChangeCounter()
+    let playButtonChanges = DisplayChangeCounter()
+    let button = DeckPlaybackButton(model: model, deck: deck)
     withObservationTracking {
         _ = view.content(size: CGSize(width: 1004, height: 360))
     } onChange: {
@@ -117,9 +119,65 @@ func deckLayoutDoesNotSubscribeToThePlaybackClock(deck: DeckID, editing: Bool) t
     } onChange: {
         timeChanges.changed()
     }
+    withObservationTracking {
+        _ = button.presentation
+    } onChange: {
+        playButtonChanges.changed()
+    }
     _ = playback.core.renderOffline(frames: 128)
     let advanced = try #require(playback.core.snapshot())
     #expect(advanced[deck].sourceFrame > initial[deck].sourceFrame)
     model.playbackSnapshot = advanced
     #expect(layoutChanges.value == 0 && timeChanges.value == 1)
+    #expect(playButtonChanges.value == 0)
+}
+
+@Test @MainActor func iPadQueuedPlayFeedbackFollowsTheAudioClock() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = try PlaybackController(offline: true, sampleRate: 8000)
+    let model = try ReplicaModel(root: root, playback: playback)
+    let core = playback.core
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 256000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let a = try core.load(asset, deck: .a, grid: grid)
+    let b = try core.load(asset, deck: .b, grid: grid, sourceFrame: 5000)
+    let button = DeckPlaybackButton(model: model, deck: .b)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 2000)
+
+    try core.play(deck: .b, generation: b)
+    model.refreshPlayback()
+    let queued = try #require(model.playbackSnapshot?.b)
+    #expect(queued.phase == .queued && queued.sourceFrame == 4000)
+    #expect(button.presentation.action == .cancelQueuedPlay && button.presentation.highlighted)
+    #expect(button.presentation.symbol(usesIPadPlayIndicator: true) == "play.fill")
+
+    try core.play(deck: .b, generation: b)
+    model.refreshPlayback()
+    let cancelled = try #require(model.playbackSnapshot?.b)
+    #expect(cancelled.phase == .paused && cancelled.sourceFrame == 5000)
+    #expect(cancelled.leadInSourceFrame == nil)
+    #expect(button.presentation.action == .play && !button.presentation.highlighted)
+
+    try core.play(deck: .b, generation: b)
+    _ = core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    let leadingIn = try #require(model.playbackSnapshot?.b)
+    #expect(leadingIn.phase == .queued && leadingIn.sourceFrame == queued.sourceFrame)
+    let originalMarker = try #require(queued.leadInSourceFrame)
+    let advancedMarker = try #require(leadingIn.leadInSourceFrame)
+    #expect(advancedMarker > originalMarker)
+    _ = core.renderOffline(frames: 1744)
+    model.refreshPlayback()
+    #expect(button.presentation.action == .cancelQueuedPlay)
+    _ = core.renderOffline(frames: 1)
+    model.refreshPlayback()
+    let started = try #require(model.playbackSnapshot?.b)
+    #expect(started.phase == .playing && started.lastStartOutputFrame == 4000)
+    #expect(started.leadInSourceFrame == nil)
+    #expect(button.presentation.action == .stop && button.presentation.highlighted)
+    #expect(button.presentation.symbol(usesIPadPlayIndicator: true) == "play.fill")
+    #expect(button.presentation.symbol(usesIPadPlayIndicator: false) == "stop.fill")
 }
