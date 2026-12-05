@@ -1,0 +1,16 @@
+{
+  "notes": "Start SuperSlicer Reverse at the slice end and resume from the position selected by Flux after Scratch, Brake, Reverse or Pitch.",
+  "sourceCommit": "43fddb2db5820a9b9083e6785aad2a637518ebd8",
+  "sourceSHA256": "1a4c668f595f0980ca5d32e7c10e9120cabd06f7434abd028aa0c5d2b79ae078",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 108.01,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-295.log",
+  "build": 295,
+  "app": "TestBuilds/ipad/295/GenErikDJ.app",
+  "appSHA256": "b1cd51f300467c48273e35496f7c28328dd7702d74bb7e557644ba2a542735d5",
+  "state": "ready",
+  "createdUTC": "2026-12-05T13:52:24.643832+00:00"
+}
