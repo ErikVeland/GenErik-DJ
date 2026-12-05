@@ -88,7 +88,7 @@ struct PerformanceControls: View {
                     Button("\(PerformancePreparation.loopSizeLabel(beats)) beats") { setLoopSize(beats) }
                 }
             } label: {
-                Text(PerformancePreparation.loopSizeLabel(model.performance.loopBeats(for: deck))).monospacedDigit()
+                LoopSizeReadout(beats: model.performance.loopBeats(for: deck)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
             }.accessibilityLabel("Loop length on deck \(deck.rawValue.uppercased())")
             Button {
@@ -110,6 +110,7 @@ struct PerformanceToolButtonStyle: ButtonStyle {
     var fillsHeight = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.lineLimit(1).minimumScaleFactor(0.8)
+            .tactilePress(configuration.isPressed)
             .frame(maxWidth: .infinity).frame(minHeight: 48, maxHeight: fillsHeight ? .infinity : nil)
             .contentShape(Rectangle()).bevelPanel(cornerRadius: 4, sunken: configuration.isPressed)
     }

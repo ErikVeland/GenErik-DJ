@@ -20,6 +20,9 @@ struct TouchPanelState {
     private var memoryAtDragStart = 0.0
     private var translation = 0.0
     var isDragging: Bool { dragOrigin != nil }
+    func isAtStop(maximumExtent: Double) -> Bool {
+        maximumExtent > 0 && (extent == 0 || extent == maximumExtent)
+    }
 
     init(minimumExtent: Double, initialExtent: Double) {
         let minimum = minimumExtent.isFinite ? max(1, minimumExtent) : 1
@@ -112,6 +115,7 @@ struct LibraryPanelState {
         set { if orientation == .portrait { portrait = newValue } else { landscape = newValue } }
     }
     var extent: Double { panel.extent }
+    var isAtStop: Bool { panel.isAtStop(maximumExtent: maximumExtent) }
     var contentHeight: Double { max(extent, panel.dragOrigin ?? extent) }
     var isDragging: Bool { panel.isDragging }
     var acceptsContentInput: Bool { extent > 0 && extent >= min(panel.minimumExtent, maximumExtent) }

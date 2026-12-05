@@ -38,6 +38,7 @@ import Observation
             extra: sizing.extent(.extra), handleExtent: handleExtent, inlineControls: inlineControls)
     }
     func maximum(_ kind: PerformancePanel) -> Double { sizing.maximum(kind) }
+    func isAtStop(_ kind: PerformancePanel) -> Bool { sizing.isAtStop(kind) }
     func presentationID(for kind: PerformancePanel) -> UUID { commands[kind]! }
     func isPresented(_ kind: PerformancePanel) -> Bool { sizing.isPresented(kind) }
     func setTrackAvailable(_ available: Bool) {

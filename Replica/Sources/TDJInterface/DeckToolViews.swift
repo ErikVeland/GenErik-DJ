@@ -12,7 +12,7 @@ struct LoopSizeStepper: View {
             } label: {
                 Image(systemName: "chevron.up").frame(maxWidth: .infinity, maxHeight: .infinity)
             }.accessibilityLabel("Longer loop on deck \(deck.rawValue.uppercased())")
-            Text(PerformancePreparation.loopSizeLabel(model.performance.loopBeats(for: deck))).font(
+            LoopSizeReadout(beats: model.performance.loopBeats(for: deck)).font(
                 .system(size: 22, weight: .medium).monospacedDigit()
             ).frame(maxWidth: .infinity).accessibilityLabel("Loop size")
             Button {
@@ -22,6 +22,17 @@ struct LoopSizeStepper: View {
             }.accessibilityLabel("Shorter loop on deck \(deck.rawValue.uppercased())")
         }.font(.system(size: 15, weight: .semibold)).foregroundStyle(PerformancePalette.text).bevelPanel(
             cornerRadius: 3)
+    }
+}
+
+struct LoopSizeReadout: View {
+    let beats: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(PerformancePreparation.loopSizeLabel(beats))
+            .contentTransition(.numericText(value: beats))
+            .animation(TactileFeedback.isEnabled && !reduceMotion ? .smooth(duration: 0.16) : nil, value: beats)
     }
 }
 
@@ -112,6 +123,6 @@ struct HotcuePadRow: View {
                     RoundedRectangle(cornerRadius: 3).fill(
                         deleting ? PerformancePalette.red.opacity(0.25) : PerformancePalette.raised))
             }.accessibilityLabel("Delete hotcues on deck \(deck.rawValue.uppercased())")
-        }.padding(.horizontal, 8).padding(.vertical, 4).frame(height: 56)
+        }.tactilePadButtons().padding(.horizontal, 8).padding(.vertical, 4).frame(height: 56)
     }
 }
