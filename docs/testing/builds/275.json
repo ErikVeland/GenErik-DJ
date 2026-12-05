@@ -1,0 +1,16 @@
+{
+  "notes": "Verify the live pool count and cross-account sharing on the A10X iPad (R569)",
+  "sourceCommit": "dca89ebe0792e14708212bccd92c78f3533e0e99",
+  "sourceSHA256": "adecacb1f8c6273ecb96fd56837d878c59c1cb7e50d74da626b3600e4f4eb3a0",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 131.08,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-275.log",
+  "build": 275,
+  "app": "TestBuilds/ipad/275/GenErikDJ.app",
+  "appSHA256": "affe037f55f1ca343f9f24ed1ae6362e062f03b1d22185c0916c5054bf758862",
+  "state": "ready",
+  "createdUTC": "2026-12-05T05:52:46.914431+00:00"
+}
