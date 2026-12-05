@@ -6,7 +6,9 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 114.18,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    "Erik reports noticeably faster startup and says it feels almost identical to TDJ1. Build 284 is assumed from the handover. This feedback covers perceived startup speed."
+  ],
   "log": "TestBuilds/ipad/build-284.log",
   "build": 284,
   "app": "TestBuilds/ipad/284/GenErikDJ.app",
