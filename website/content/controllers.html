@@ -1,14 +1,44 @@
 <section aria-labelledby="mapped-hardware">
-  <h2 id="mapped-hardware">Mapped hardware</h2>
+  <h2 id="mapped-hardware" class="hardware-headline"><span>{{controller_total}}</span> mapped DJ hardware models.</h2>
+  <p class="lead">{{controller_make_count}} manufacturers</p>
+  <p>Our goal is a mapping for every DJ controller. <a href="/support#request-a-feature">Tell us which model to add next.</a></p>
+  <p><a href="#compare-support">Compare hardware support across DJ apps</a></p>
   <p>Find mappings for controllers, mixers, players and accessories. Check the mapping type and connection for your model. Controls, feedback and audio routing vary by model. Physical verification is recorded separately in the project catalogue.</p>
-  <p>Models marked <strong>private build only</strong> require a private iOS build. Their native accessory support is unavailable in App Store version {{ios_version}}.</p>
+  <p>The catalogue includes {{private_controller_count}} models marked <strong>private build only</strong>. Their native accessory support requires a private iOS build.</p>
   <div class="controller-filters" data-controller-tools hidden>
     <label>Search <input type="search" id="controller-search" aria-controls="controller-list"></label>
     <label>Manufacturer <select id="controller-make" aria-controls="controller-list"><option value="">All manufacturers</option></select></label>
     <label>Mapping <select id="controller-mapping" aria-controls="controller-list"><option value="">All mappings</option></select></label>
     <label>Sort by <select id="controller-sort" aria-controls="controller-list"><option value="manufacturer">Manufacturer (A–Z)</option><option value="manufacturer-desc">Manufacturer (Z–A)</option><option value="mapping">Mapping within manufacturer (A–Z)</option><option value="model-desc">Model within manufacturer (Z–A)</option></select></label>
   </div>
-  <p id="controller-status" role="status">{{controller_total}} controllers</p>
+  <p id="controller-status" role="status">{{controller_total}} hardware models</p>
   <div id="controller-list">{{controller_groups}}</div>
   <p><a href="/support">Report a controller issue</a></p>
+</section>
+<section id="compare-support" aria-labelledby="compare-title">
+  <h2 id="compare-title">DJ hardware support by app</h2>
+  <p>Publisher figures and compatibility lists checked on <time datetime="2026-12-05">5 December 2026</time>. The platform and types of gear affect what each figure counts. Check the linked source for your model.</p>
+  <table class="hardware-comparison">
+    <thead><tr><th scope="col">DJ app</th><th scope="col">Platform or edition</th><th scope="col">Hardware coverage</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">GenErik DJ</th><td>iOS catalogue</td><td><strong>{{controller_total}} mapped models across {{controller_make_count}} manufacturers.</strong> Includes partial mappings and {{private_controller_count}} private-build models. <a href="#mapped-hardware">Catalogue</a></td></tr>
+      <tr><th scope="row">Serato DJ</th><td>iOS</td><td><strong>120+</strong> controllers, turntables and mixers. <a href="https://serato.com/dj/for-ios">Serato for iOS</a></td></tr>
+      <tr><th scope="row">djay</th><td>Across platforms</td><td><strong>100+</strong> hardware devices, including controllers, players and audio interfaces. <a href="https://www.algoriddim.com/spotify">Algoriddim’s figure</a> · <a href="https://www.algoriddim.com/hardware">Platform-specific lists</a></td></tr>
+      <tr><th scope="row">rekordbox</th><td>iOS</td><td><strong>5</strong> controllers and all-in-one systems listed for DJ play in the app. <a href="https://rekordbox.com/en/support/faq/ios/#faq-q100051">rekordbox iOS FAQ</a></td></tr>
+      <tr><th scope="row">Cross DJ 5</th><td>iOS and macOS</td><td><strong>7</strong> models on the Cross DJ 5 list. <a href="https://www.mixvibes.com/hardware">Mixvibes hardware</a></td></tr>
+      <tr><th scope="row">edjing Mix</th><td>iOS</td><td>Compatible MIDI controllers from five named brands. <a href="https://edjing.com/dj-app/ios">edjing Mix for iOS</a></td></tr>
+      <tr><th scope="row">WeDJ</th><td>iPhone</td><td>Pioneer DJ features the DDJ-200 on its app page. <a href="https://www.pioneerdj.com/en/product/software-interfaces/wedj-for-iphone/">WeDJ for iPhone</a></td></tr>
+      <tr><th scope="row">Tau DJ</th><td>iOS</td><td>Custom MIDI mapping and import of DJ Player Professional maps. <a href="https://djplayerpro.com/">Tau DJ</a></td></tr>
+      <tr><th scope="row">VirtualDJ</th><td>Desktop</td><td><strong>300+</strong> plug-and-play controllers. <a href="https://virtualdj.com/products/virtualdj/features.html">VirtualDJ features</a></td></tr>
+      <tr><th scope="row">Serato DJ Pro and Lite</th><td>Desktop</td><td>Hardware directory with filters for software edition and device type. <a href="https://serato.com/dj/hardware">Serato hardware</a></td></tr>
+      <tr><th scope="row">rekordbox</th><td>Desktop</td><td>Model list with features and plan requirements. <a href="https://rekordbox.com/en/support/link/">rekordbox compatible units</a></td></tr>
+      <tr><th scope="row">TRAKTOR PRO 4</th><td>Desktop</td><td>Native Instruments controllers and mappings for third-party TRAKTOR READY gear. <a href="https://support.native-instruments.com/support/solutions/articles/69000879442-how-to-set-up-a-third-party-traktor-ready-controller">TRAKTOR controller setup</a></td></tr>
+      <tr><th scope="row">Mixxx</th><td>Desktop</td><td>Built-in controller mappings and additional community maps. <a href="https://manual.mixxx.org/2.7/en/hardware/manuals">Mixxx hardware manuals</a></td></tr>
+      <tr><th scope="row">DEX 4</th><td>Desktop</td><td><strong>120+</strong> compatible DJ controllers. <a href="https://pcdj.com/dj-software/dex-4/">PCDJ controller figures</a></td></tr>
+      <tr><th scope="row">UltraMixer</th><td>Desktop</td><td><strong>80+</strong> MIDI controllers. <a href="https://ultramixer.com/manual/how-to-connect-midi-controller/">UltraMixer controller guide</a></td></tr>
+      <tr><th scope="row">DJUCED</th><td>Desktop</td><td>Listed Hercules models. DJUCED Pro can map basic functions on other standard MIDI devices. <a href="https://www.djuced.com/hardware/">DJUCED hardware</a> · <a href="https://www.djuced.com/kb/djuced-pro-midi-mapper-guide/">MIDI guide</a></td></tr>
+      <tr><th scope="row">YouDJ</th><td>MIDI mapping catalogue</td><td><strong>120+</strong> community maps and a manual MIDI editor. <a href="https://you.dj/en/midi">YouDJ MIDI support</a></td></tr>
+      <tr><th scope="row">Engine DJ OS</th><td>Standalone systems</td><td>Lists hardware running Engine DJ OS, including units from Denon DJ, Numark and Rane. <a href="https://enginedj.com/hardware">Engine DJ hardware</a></td></tr>
+    </tbody>
+  </table>
 </section>
