@@ -1,0 +1,16 @@
+{
+  "notes": "Keep stripe zoom centred on the waveform. Let the remaining finger pan at the new zoom after either finger lifts.",
+  "sourceCommit": "2c981f513874981f02bd335288c374f4895ef5a6",
+  "sourceSHA256": "bd056e30465f108b77b51d3ab151307df19d39c5a96206e5bd868cee4646b765",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 82.43,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-305.log",
+  "build": 305,
+  "app": "TestBuilds/ipad/305/GenErikDJ.app",
+  "appSHA256": "d2f3d2817ec52bd06170b9959fed8aeb8b2c3e9225c9e8a5bb91d1bfde449ca9",
+  "state": "ready",
+  "createdUTC": "2026-12-05T23:48:08.360984+00:00"
+}
