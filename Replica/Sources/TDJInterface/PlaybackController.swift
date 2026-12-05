@@ -323,7 +323,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     public func load(
         track: Track, store: WorkspaceStore, deck: DeckID, sourceURL: URL? = nil, preparedAsset: PCMAsset? = nil,
         opening: NativePlaybackOpening? = nil, synced: Bool = true,
-        cloneSource: PCMAsset? = nil, sourceFrame: Double = 0, committed: @escaping (UInt64) -> Void = { _ in }
+        cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
+        loop: Range<Double>? = nil, recalledKeylock: Bool? = nil, committed: @escaping (UInt64) -> Void = { _ in }
     ) async throws {
         guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
         invalidateRecovery(deck: deck)
@@ -377,22 +378,25 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         for attempt in 0..<3 {
             do {
                 try await submitLoad(
-                    asset: asset, track: track, deck: deck, synced: synced, sourceFrame: sourceFrame, committed: committed)
+                    asset: asset, track: track, deck: deck, synced: synced, sourceFrame: sourceFrame,
+                    loop: loop, recalledKeylock: recalledKeylock, committed: committed)
                 return
             } catch TransportError.sourceCold where attempt < 2 { try Task.checkCancellation() }
         }
     }
     private func submitLoad(
         asset: PCMAsset, track: Track, deck: DeckID, synced: Bool, sourceFrame: Double,
-        committed: @escaping (UInt64) -> Void
+        loop: Range<Double>?, recalledKeylock: Bool?, committed: @escaping (UInt64) -> Void
     ) async throws {
         guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
-        let keylock = requestedKeylock(deck)
+        let keylock = recalledKeylock ?? requestedKeylock(deck)
+        let sourceFrame = recalledKeylock == nil ? sourceFrame : min(sourceFrame, Double(asset.frames).nextDown)
+        let loop = loop.flatMap { $0.upperBound <= Double(asset.frames) ? $0 : nil }
         let grid = track.grid
         let map = track.adaptiveMap
         let generation = try core.reserveLoad(
             asset, deck: deck, grid: grid, sourceFrame: sourceFrame, synced: synced, keylock: keylock, adaptiveMap: map,
-            resetMasterTempoWhenIdle: true)
+            resetMasterTempoWhenIdle: true, loop: loop)
         var submitted = false
         var ownedTicket: UInt64 = 0
         defer {
@@ -412,12 +416,17 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             if keylock { preloadSpeed = min(8, preloadSpeed) }
         }
         ownedTicket = try await asset.prepareSource(
-            .init(position: sourceFrame, speed: preloadSpeed, keylock: keylock), generation: generation)
+            .init(
+                position: sourceFrame, speed: preloadSpeed, loopStart: loop?.lowerBound ?? 0,
+                loopEnd: loop?.upperBound ?? 0, keylock: keylock), generation: generation)
         try Task.checkCancellation()
         let ticket = ownedTicket
         ownedTicket = 0
         cancelSourcePreparations(deck: deck)
-        loadCommits[generation] = (deck, committed)
+        loadCommits[generation] = (deck, { [weak self] generation in
+            if let recalledKeylock { self?.keylockPreference[deck] = recalledKeylock }
+            committed(generation)
+        })
         do { try core.submitPreparedLoad(generation: generation, preparationTicket: ticket) } catch {
             loadCommits[generation] = nil
             throw error

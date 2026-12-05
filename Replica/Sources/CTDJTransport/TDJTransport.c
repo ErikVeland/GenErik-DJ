@@ -1890,12 +1890,19 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (!c.asset || c.flag < 0 || c.flag > (15 | TDJ_LOAD_RESET_IDLE_TEMPO) || !isfinite(c.value) || c.value < 0 ||
             c.value >= c.asset->frames || !isfinite(c.value2) || c.value2 < 0 || !isfinite(c.value3))
             return TDJ_INVALID;
+        bool loop = c.load_loop_start != 0 || c.load_loop_end != 0;
+        if (loop && (!isfinite(c.load_loop_start) || !isfinite(c.load_loop_end) || c.load_loop_start < 0 ||
+                     c.load_loop_end > c.asset->frames || c.load_loop_end - c.load_loop_start < 1))
+            return TDJ_INVALID;
         deck proposed = (deck){.asset = c.asset,
                                .generation = c.generation,
                                .state = TDJ_READY,
                                .synced = (c.flag & 1) != 0,
                                .keylock = (c.flag & 8) != 0,
                                .position = c.value,
+                               .loop_enabled = loop,
+                               .loop_start = c.load_loop_start,
+                               .loop_end = c.load_loop_end,
                                .bpm = c.value2,
                                .anchor = c.value3,
                                .downbeat = (c.flag >> 1) & 3,
