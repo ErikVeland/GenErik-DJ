@@ -1,0 +1,45 @@
+{
+  "notes": "Test the Duo haptics suite. The A/B loader clicks, loop sizes and selections tick, panes seat softly, and the crossfader marks centre. The iPad keeps its motion cues (R592, R594).",
+  "sourceCommit": "ea34e4fc81f355d742bae268ba923a79236effa0",
+  "sourceSHA256": "c1b864497122b2ffe23471c24577d9aebc527388a9007b5fe2ae36b9f14c8bf9",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 76.32,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-292.log",
+  "build": 292,
+  "app": "TestBuilds/ipad/292/GenErikDJ.app",
+  "appSHA256": "72283efbe2aa008a8a35a38ab5c20836a4e614f99f9ad382683ba66c78308747",
+  "state": "installed",
+  "createdUTC": "2026-12-05T10:04:37.902626+00:00",
+  "installedUTC": "2026-12-05T10:06:57.859314+00:00",
+  "device": "GenErik Duo",
+  "requestIDs": [
+    "R592",
+    "R594"
+  ],
+  "verification": "Nineteen focused loader, fader, loop and pane tests passed. The signed suite uses the same app source as the focused test run.",
+  "verificationLog": "TestBuilds/ipad/r594-focused.log",
+  "acceptance": "On both Duo screens, seat the A/B switch, change loop size and select another deck. Check that holding at a loop limit stays quiet. Open and close panes. Cancel a resize. Sweep through centre and hold there. Check that the cues stay distinct and playback remains continuous.",
+  "deviceAttempts": [
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "install-timeout",
+      "timeoutSeconds": 45,
+      "log": "TestBuilds/ipad/r594-duo-deploy.log"
+    },
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "installed-launch-timeout",
+      "timeoutSeconds": 10,
+      "log": "TestBuilds/ipad/r594-duo-retry.log"
+    },
+    {
+      "method": "Stable Xcode CoreDevice",
+      "state": "launch-unverified",
+      "timeoutSeconds": 25,
+      "log": "TestBuilds/ipad/r594-duo-launch-retry.log"
+    }
+  ]
+}
