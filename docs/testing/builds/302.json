@@ -1,0 +1,16 @@
+{
+  "notes": "Use one display clock for the playing waveforms and pane drags.",
+  "sourceCommit": "e31b2a4c07e599db4b4109b6a6d5bd061a39cdc5",
+  "sourceSHA256": "2c026b3087d79175421f80fd794ce51f8d63aeb51648d22026380c8a33a77a84",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 82.91,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-302.log",
+  "build": 302,
+  "app": "TestBuilds/ipad/302/GenErikDJ.app",
+  "appSHA256": "e4386834bad1814a6a896e27243a183be88b2a335b96e87252b1e486a24ae032",
+  "state": "ready",
+  "createdUTC": "2026-12-05T23:04:32.136430+00:00"
+}
