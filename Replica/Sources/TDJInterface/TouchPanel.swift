@@ -1,49 +1,5 @@
 import SwiftUI
 
-#if os(iOS)
-    import UIKit
-#endif
-
-@MainActor final class PanelDragFrames: NSObject {
-    #if os(iOS)
-        private var link: CADisplayLink?
-        private var pending: Double?
-        private var apply: ((Double) -> Void)?
-
-        @objc private func drawFrame() {
-            guard let position = pending else { return }
-            pending = nil
-            apply?(position)
-        }
-    #endif
-
-    func move(to position: Double, apply: @escaping (Double) -> Void) {
-        #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                self.apply = apply
-                if link != nil {
-                    pending = position
-                    return
-                }
-                let link = CADisplayLink(target: self, selector: #selector(drawFrame))
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
-                self.link = link
-                link.add(to: .main, forMode: .common)
-            }
-        #endif
-        apply(position)
-    }
-
-    func stop() {
-        #if os(iOS)
-            link?.invalidate()
-            link = nil
-            pending = nil
-            apply = nil
-        #endif
-    }
-}
-
 struct TouchPanelHandle: View {
     let presented: Bool
     let maximumExtent: Double
@@ -61,6 +17,7 @@ struct TouchPanelHandle: View {
     let adjust: (Double) -> Void
     @AppStorage(DeckToolSettings.largePanelHandles) private var largeHandles = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.performanceDisplayFrames) private var displayFrames
     private var metrics: PanelHandleMetrics { .init(expanded: largeHandles || voiceOver) }
     @GestureState private var active = false
     @State private var ownsDrag = false
@@ -108,7 +65,9 @@ struct TouchPanelHandle: View {
                     if ownsDrag { begin() }
                 }
                 if ownsDrag {
-                    frames.move(to: edge.translation(horizontal: value.translation.width, vertical: value.translation.height), apply: update)
+                    frames.move(
+                        to: edge.translation(horizontal: value.translation.width, vertical: value.translation.height),
+                        on: displayFrames, apply: update)
                 }
             }.onEnded { value in
                 frames.stop()

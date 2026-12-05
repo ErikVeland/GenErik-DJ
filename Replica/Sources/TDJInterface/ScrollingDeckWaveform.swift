@@ -1,4 +1,3 @@
-import QuartzCore
 import TDJCore
 
 struct ScrollingWaveformTile {
@@ -19,62 +18,8 @@ struct ScrollingWaveformTile {
     }
 }
 
-enum WaveformDisplayCadence {
-    static func range(isCaptured: Bool) -> CAFrameRateRange {
-        let maximum: Float = isCaptured ? 60 : 120
-        return .init(minimum: 30, maximum: maximum, preferred: maximum)
-    }
-}
-
 #if os(iOS)
 import SwiftUI
-import UIKit
-
-@MainActor private final class WaveformDisplayClock: NSObject, ObservableObject {
-    @Published private(set) var frame: Double?
-    private var link: CADisplayLink?
-    private var read: (() -> (frame: Double, framesPerSecond: Double)?)?
-    private var previousTime: Double?
-
-    func start(isCaptured: Bool, read: @escaping () -> (frame: Double, framesPerSecond: Double)?) {
-        stop()
-        self.read = read
-        frame = read()?.frame
-        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        self.link = link
-        updateCadence(isCaptured: isCaptured)
-        link.add(to: .main, forMode: .common)
-    }
-
-    func updateCadence(isCaptured: Bool) {
-        link?.preferredFrameRateRange = WaveformDisplayCadence.range(isCaptured: isCaptured)
-    }
-
-    @objc private func tick(_ link: CADisplayLink) {
-        let now = link.targetTimestamp
-        defer { previousTime = now }
-        guard let sample = read?() else { return }
-        var next = sample.frame
-        if let frame, let previousTime {
-            let elapsed = now - previousTime
-            let distance = sample.frame - frame
-            let step = elapsed * sample.framesPerSecond
-            // Advance between audio buffers. A wrap or seek takes effect immediately.
-            if elapsed > 0, elapsed < 0.05, step * distance > 0,
-               abs(distance) <= abs(sample.framesPerSecond) * 0.05 {
-                next = frame + (abs(step) < abs(distance) ? step : distance)
-            }
-        }
-        if frame != next { frame = next }
-    }
-
-    func stop() {
-        link?.invalidate()
-        link = nil
-        previousTime = nil
-        read = nil
-    }
-}
 
 @MainActor struct ScrollingDeckWaveform: View {
     let model: ReplicaModel
@@ -89,6 +34,7 @@ import UIKit
     let initialFrame: Double
     let size: CGSize
     @Environment(\.isSceneCaptured) private var isSceneCaptured
+    @Environment(\.performanceDisplayFrames) private var displayFrames
     @StateObject private var clock = WaveformDisplayClock()
 
     var body: some View {
@@ -117,11 +63,14 @@ import UIKit
         }.frame(width: size.width, height: size.height).clipped()
             .onAppear {
                 let core = model.playback.core
-                clock.start(isCaptured: isSceneCaptured) { [deck, generation] in
+                let frames = displayFrames ?? PerformanceDisplayFrames(isCaptured: isSceneCaptured)
+                clock.start(on: frames) { [deck, generation] in
                     core.waveformPosition(deck: deck, generation: generation)
                 }
             }
-            .onChange(of: isSceneCaptured) { _, captured in clock.updateCadence(isCaptured: captured) }
+            .onChange(of: isSceneCaptured) { _, captured in
+                if displayFrames == nil { clock.setCaptured(captured) }
+            }
             .onDisappear { clock.stop() }
     }
 }
