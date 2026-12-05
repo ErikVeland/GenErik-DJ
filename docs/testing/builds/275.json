@@ -6,7 +6,9 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 131.08,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    "R572: Erik reports a long startup followed by a library spinner. TDJ1 shows the same local library immediately. Build 275 is the last recorded A10X install. Erik did not specify a build."
+  ],
   "log": "TestBuilds/ipad/build-275.log",
   "build": 275,
   "app": "TestBuilds/ipad/275/GenErikDJ.app",

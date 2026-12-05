@@ -1180,6 +1180,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 self?.schedulePendingMusicLibraryRefresh()
             }
             do {
+                if self?.musicLibraryCatalog == nil, provider.allowsCachedCatalog {
+                    let cached = await files.run {
+                        try? JSONDecoder().decode(MusicLibraryCatalog.self, from: Data(contentsOf: cacheURL))
+                    }
+                    try Task.checkCancellation()
+                    if let cached, provider.allowsCachedCatalog { self?.musicLibraryCatalog = cached }
+                }
                 let catalog = try await AnalysisWorkProgress.$observer.withValue(catalogProgress) {
                     try await provider.catalog()
                 }
