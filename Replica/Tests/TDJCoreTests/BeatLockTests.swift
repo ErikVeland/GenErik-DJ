@@ -52,6 +52,25 @@ func beatLockQueuesTheDownbeatAtOrBeyondOneBeat(referenceFrames: Int) throws {
     #expect(abs(live.b.sourceFrame - 1) < 0.001)
 }
 
+@Test func beatLockWaitsForTheNextSampleAtAFractionalBoundary() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 256000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let a = try core.load(asset, deck: .a, grid: grid, sourceFrame: 0.75)
+    let b = try core.load(asset, deck: .b, grid: grid)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 4000)
+    try core.play(deck: .b, generation: b)
+
+    // The reference reaches its downbeat between output frames 15,999 and 16,000.
+    _ = core.renderOffline(frames: 12000)
+    #expect(core.snapshot()?.b.phase == .queued)
+    _ = core.renderOffline(frames: 1)
+    #expect(core.snapshot()?.b.phase == .playing)
+    #expect(core.snapshot()?.b.lastStartOutputFrame == 16000)
+}
+
 @Test func beatLockQueuesASelectedBeatAheadOfTheReferenceAndCancelsBackToTheExactDrop() throws {
     let core = try SampleTransport(sampleRate: 8000)
     core.setBeatLockEnabled(true)
