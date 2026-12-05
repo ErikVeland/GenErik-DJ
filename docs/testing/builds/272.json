@@ -1,0 +1,36 @@
+{
+  "build": 272,
+  "notes": "Prepare iOS 1.1 with Version history in Help & About (R568)",
+  "sourceCommit": "495911ca9b9b656639981e35cffd63ac708842db",
+  "sourceSHA256": "1f663ae52602004d793ee793c05ad2818d405fa1dd5582d7e0d8e7b1c5e7aaa8",
+  "state": "upload-failed",
+  "distribution": "iOS App Store",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-05T02:56:22.746546+00:00",
+  "archive": "TestBuilds/ipad/272/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/272/archive.log",
+  "app": "TestBuilds/ipad/272/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "c3bca536ea7583d7eb79c8974eafb1dee053df600b85e56714bb954d8fd488ef",
+  "archiveSHA256": "a3bb155498a77e025c2d7636ae5bc54438449094bedc5132a0a2a5d8a63962ca",
+  "buildSeconds": 127.13,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/272/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-05T02:59:03.794080+00:00"
+    },
+    {
+      "action": "upload",
+      "log": "TestBuilds/ipad/272/upload-1.log",
+      "state": "failed",
+      "failure": "Command '['xcodebuild', '-exportArchive', '-archivePath', '/Users/veland/GenErik DJ/TestBuilds/ipad/272/GenErikDJ.xcarchive', '-exportPath', '/Users/veland/GenErik DJ/TestBuilds/ipad/272/upload-1', '-exportOptionsPlist', '/Users/veland/GenErik DJ/TestBuilds/ipad/272/upload-1.plist', '-allowProvisioningUpdates']' returned non-zero exit status 70.",
+      "storeRejection": "Apple already approved iOS 1.1 and closed its upload train. New uploads require a higher version."
+    }
+  ],
+  "ipa": "TestBuilds/ipad/272/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "04952a04f3d86e9135c07a6911fa9983597f0e2665941be34396b352bb140aaa",
+  "version": "1.1"
+}
