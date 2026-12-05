@@ -992,7 +992,7 @@ struct DeckRailButtonStyle: ButtonStyle {
                 TouchSurface(geometryPolicy: .retainContactSpace) { event in
                     session.handle(
                         event, model: model, deck: deck, visibleSeconds: visibleSeconds,
-                        width: geometry.size.width
+                        width: geometry.size.width, height: max(0, geometry.size.height - controlInset)
                     ) { visibleSeconds = $0 }
                 }.id(track.id).padding(.bottom, controlInset)
             }

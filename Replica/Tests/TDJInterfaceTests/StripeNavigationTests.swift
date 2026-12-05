@@ -45,7 +45,7 @@ import Testing
     func send(_ phase: SurfaceEvent.Phase, _ x: Double, ending: Bool = false) {
         session.handle(
             .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: ending ? [1] : []),
-            model: model, deck: .a, visibleSeconds: track.analysis.duration * 0.2, width: 400) { _ in }
+            model: model, deck: .a, visibleSeconds: track.analysis.duration * 0.2, width: 400, height: 40) { _ in }
     }
     send(.began, 0.58)
     #expect(model.viewport[.a] == frames * 0.5)
@@ -67,7 +67,50 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func stripePinchKeepsContactOwnershipAndCancellationRestoresFollowing() async throws {
+@Test(arguments: [1, 2], [true, false]) @MainActor
+func stripePinchKeepsTheCentreAndHandsOffEitherFinger(lifted: Int, playing: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    if playing { try model.playback.play(.a) }
+    model.refreshPlayback()
+    let centre = Double(track.analysis.frameCount) * 0.42
+    model.viewport[.a] = centre
+    let before = try #require(model.playback.core.snapshot())
+    let session = StripeGestureSession()
+    var seconds = 4.0
+    func point(_ id: Int, _ x: Double, _ y: Double = 0.5) -> SurfacePoint { .init(id: id, x: x, y: y) }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], _ ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a,
+                       visibleSeconds: seconds, width: 400, height: 40) { seconds = $0 }
+    }
+
+    send(.began, [point(1, 0.30), point(2, 0.50)])
+    send(.moved, [point(2, 0.76), point(1, 0.36)])
+    #expect(abs(seconds - 2) < 0.0001)
+    #expect(model.viewport[.a] == centre)
+    let survivor = lifted == 1 ? point(2, 0.76) : point(1, 0.36)
+    send(.ended, [point(lifted, 0.95), survivor], [lifted])
+    #expect(abs(seconds - 2) < 0.0001)
+    #expect(model.viewport[.a] == centre && model.previewing.contains(.a))
+    #expect(!model.canReturnFromStripePreview(.a))
+
+    send(.moved, [point(survivor.id, survivor.x + 0.01, 0.8)])
+    #expect(model.viewport[.a] == centre)
+    send(.moved, [point(survivor.id, survivor.x + 0.10)])
+    let expected = centre + 0.20 * 2 * track.analysis.sampleRate
+    #expect(abs(try #require(model.viewport[.a]) - expected) < 0.001)
+    send(.ended, [point(survivor.id, survivor.x + 0.13)], [survivor.id])
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(abs(try #require(model.viewport[.a]) - expected) < 0.001)
+    #expect(model.canReturnFromStripePreview(.a))
+    #expect(model.playback.core.snapshot() == before)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func stripePinchEndsTogetherAndCancellationRestoresFollowing() async throws {
     let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
@@ -78,21 +121,31 @@ import Testing
     func point(_ id: Int, _ x: Double) -> SurfacePoint { .init(id: id, x: x, y: 0.5) }
     func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], _ ending: Set<Int> = []) {
         session.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a,
-                       visibleSeconds: seconds, width: 400) { seconds = $0 }
+                       visibleSeconds: seconds, width: 400, height: 40) { seconds = $0 }
     }
+
     send(.began, [point(1, 0.25), point(2, 0.75)])
     send(.moved, [point(2, 1), point(1, 0)])
     #expect(seconds == 2)
-    send(.moved, [point(1, 0.25), point(2, 0.75)])
-    #expect(seconds == 4)
-    send(.ended, [point(1, 0.25), point(2, 0.75)], [2])
-    send(.moved, [point(1, 0.9)])
-    send(.ended, [point(1, 0.9)], [1])
-    #expect(model.viewport[.a] == initial)
+    send(.ended, [point(1, 0.25), point(2, 0.75)], [1, 2])
+    #expect(seconds == 2)
+    #expect(model.viewport[.a] == initial && !model.previewing.contains(.a))
+
+    seconds = track.analysis.duration * 2
+    send(.began, [point(1, 0.25), point(2, 0.75)])
+    #expect(seconds == track.analysis.duration)
+    send(.ended, [point(1, 0.25), point(2, 0.75)], [1])
+    send(.ended, [point(2, 0.8)], [2])
+    #expect(model.viewport[.a] == initial && !model.previewing.contains(.a))
+
     send(.began, [point(3, 0.5)])
     send(.moved, [point(3, 0.6)])
     #expect(try #require(model.viewport[.a]) > 0)
-    send(.cancelled, [point(3, 0.6)], [3])
+    send(.began, [point(3, 0.6), point(4, 0.9)])
+    #expect(model.displayedStripePlayhead(.a) == nil)
+    send(.ended, [point(3, 0.6), point(4, 0.9)], [4])
+    send(.moved, [point(3, 0.8)])
+    send(.cancelled, [point(3, 0.8)], [3])
     #expect(model.viewport[.a] == initial && !model.previewing.contains(.a))
     #expect(!model.canReturnFromStripePreview(.a))
     #expect(model.playbackSnapshot?.a.sourceFrame == 0)
@@ -107,12 +160,12 @@ import Testing
     let session = StripeGestureSession()
     let point = SurfacePoint(id: 1, x: 0.75, y: 0.5)
     session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a,
-                   visibleSeconds: 2, width: 400) { _ in }
+                   visibleSeconds: 2, width: 400, height: 40) { _ in }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
     let reloadedCenter = model.viewport[.a]
     session.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a,
-                   visibleSeconds: 2, width: 400) { _ in }
+                   visibleSeconds: 2, width: 400, height: 40) { _ in }
     #expect(model.viewport[.a] == reloadedCenter && !model.previewing.contains(.a))
     #expect(!model.canReturnFromStripePreview(.a))
     #expect(model.playbackSnapshot?.a.sourceFrame == 0)
@@ -130,10 +183,10 @@ import Testing
     let session = StripeGestureSession()
     let point = SurfacePoint(id: 1, x: 0.9, y: 0.5)
     session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a,
-                   visibleSeconds: 2, width: 400) { _ in }
+                   visibleSeconds: 2, width: 400, height: 40) { _ in }
     #expect(!model.canReturnFromStripePreview(.a))
     session.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a,
-                   visibleSeconds: 2, width: 400) { _ in }
+                   visibleSeconds: 2, width: 400, height: 40) { _ in }
     #expect(model.canReturnFromStripePreview(.a))
     let preview = model.viewport[.a]
     _ = model.playback.core.renderOffline(frames: 512)
@@ -170,13 +223,13 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     let target = Double(track.analysis.frameCount) * 0.95
     let point = SurfacePoint(id: 1, x: 0.95, y: 0.5)
     gesture.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a,
-                   visibleSeconds: 1, width: 400) { _ in }
+                   visibleSeconds: 1, width: 400, height: 40) { _ in }
     #expect(model.displayedStripePlayhead(.a) == target)
     let moving = model.stripeMarkerFrames(.a)
     #expect(moving.playhead == target && moving.viewport == target)
     #expect(model.playback.core.snapshot()?.a.sourceFrame == original.sourceFrame)
     gesture.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a,
-                   visibleSeconds: 1, width: 400) { _ in }
+                   visibleSeconds: 1, width: 400, height: 40) { _ in }
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
     let parked = try #require(model.playbackSnapshot?.a)
