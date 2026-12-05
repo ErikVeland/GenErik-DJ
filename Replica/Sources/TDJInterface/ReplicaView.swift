@@ -1186,10 +1186,11 @@ extension EnvironmentValues {
 
 @MainActor struct LoadSlider: View {
     var tall = false
-    var springLoadedOnIPad = false
+    var trackLoaderFeedback = false
     var phase: (DeckID) -> PlaybackPhase = { _ in .empty }
     let load: (DeckID) -> Void
     @State private var gesture = LoadSliderGestureSession()
+    @State private var detent = LoadSliderDetent()
     @State private var contactTargets: LoadDeckTargets?
     @Environment(\.loadDeckTargets) private var targets
     private var displayedTargets: LoadDeckTargets { contactTargets ?? targets }
@@ -1197,11 +1198,12 @@ extension EnvironmentValues {
     @State private var ignoreUntilRelease = false
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.deckPanelPresented) private var panelPresented
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts
     @Environment(\.touchSurfaceInterruption) private var touchInterruption
     private var maximumTravel: Double { tall ? TallLoadSliderMetrics.maximumTravel : 18 }
-    private var springLoaded: Bool { springLoadedOnIPad && TactileFeedback.isEnabled }
+    private var springLoaded: Bool { trackLoaderFeedback && TactileFeedback.isEnabled }
     var body: some View {
         let usesSpringTravel = springLoaded && !reduceMotion
         let seated = springLoaded && gesture.armedDeck != nil
@@ -1283,6 +1285,7 @@ extension EnvironmentValues {
         guard contactTargets != nil else { return }
         contactTargets = nil
         contactGeometry.cancel()
+        detent = LoadSliderDetent()
         withAnimation(animated ? .spring(response: 0.20, dampingFraction: 0.86) : nil) {
             gesture = LoadSliderGestureSession()
         }
@@ -1296,6 +1299,12 @@ extension EnvironmentValues {
             event, height: contactGeometry.height, maximumTravel: maximumTravel, edgeTapThreshold: tall ? 0.22 : 0.25,
             edgeTapMovementTolerance: 10)
         if phase != .ended { gesture = nextGesture }
+        if trackLoaderFeedback && isEnabled && TactileFeedback.hasLoaderHaptics {
+            if phase == .began { TactileFeedback.prepareLoaderClick() }
+            if detent.shouldClick(at: deck ?? nextGesture.armedDeck, offset: nextGesture.offset, maximumTravel: maximumTravel) {
+                TactileFeedback.playLoaderClick()
+            }
+        }
         return deck.map { contactTargets.deck(for: $0) }
     }
 

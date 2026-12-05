@@ -8,6 +8,20 @@ struct TallLoadSliderMetrics {
     static let maximumTravel = (railHeight - handleHeight) / 2
 }
 
+struct LoadSliderDetent {
+    private var clickedDeck: DeckID?
+
+    mutating func shouldClick(at deck: DeckID?, offset: Double, maximumTravel: Double) -> Bool {
+        guard let deck else {
+            if abs(offset) <= maximumTravel / 2 { clickedDeck = nil }
+            return false
+        }
+        guard deck != clickedDeck else { return false }
+        clickedDeck = deck
+        return true
+    }
+}
+
 /// Keeps a cancelled load gesture from leaving an offset or loading a deck.
 struct LoadSliderGestureSession {
     private var owner: Int?
