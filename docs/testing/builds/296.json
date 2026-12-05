@@ -1,0 +1,16 @@
+{
+  "build": 296,
+  "notes": "Prepare App Store 1.1.1 with the latest performance, library and touch updates (R598)",
+  "sourceCommit": "a7eb28e8220a6d47fa6c8378e1eda604c70d4a81",
+  "sourceSHA256": "1a4c668f595f0980ca5d32e7c10e9120cabd06f7434abd028aa0c5d2b79ae078",
+  "state": "archive-failed",
+  "distribution": "TestFlight",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-05T13:52:37.697807+00:00",
+  "archive": "TestBuilds/ipad/296/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/296/archive.log",
+  "failure": "Command '['xcodebuild', '-quiet', '-project', 'Replica/iPad/GenErikDJ.xcodeproj', '-scheme', 'GenErikDJ', '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-derivedDataPath', '/Users/veland/GenErik DJ/.build-ipad', '-archivePath', '/Users/veland/GenErik DJ/TestBuilds/ipad/296/GenErikDJ.xcarchive', '-allowProvisioningUpdates', '-jobs', '2', 'PRODUCT_BUNDLE_IDENTIFIER=org.generikdj.replica.audiocheck', 'CURRENT_PROJECT_VERSION=296', 'DEVELOPMENT_TEAM=54WU29TRTY', 'CODE_SIGN_STYLE=Automatic', 'INFOPLIST_KEY_CFBundleDisplayName=GenErik DJ', 'GENERIK_DEVELOPER_ACCESS=NO', 'TARGETED_DEVICE_FAMILY=1,2', 'archive']' returned non-zero exit status 74.",
+  "buildSeconds": 2.38
+}

@@ -22,9 +22,13 @@ struct VersionHistoryPage: View {
     }()
 
     private static let releases: [(version: String, notes: [String])] = [
-        ("1.1.1", [
-            "Opt in to the shared analysis pool to reuse beat and key analysis when a downloaded track matches.",
-            "With Sync and Beat Lock on, Play starts immediately at a matching point in the same bar if it is less than one beat ahead. Otherwise, Play rounds to the nearest beat and queues the start. Tap Play again to cancel a queued start.",
+        ("1.5", [
+            "Open your saved decks and cached Music library sooner. The app restores playhead positions, active loops, Sync and Key Lock with both decks stopped.",
+            "With Sync and Beat Lock on, Play starts at the matching point in the bar if it is less than one beat ahead. Otherwise, Play rounds to the nearest beat and queues the start. Tap Play again to cancel.",
+            "Move or resize a loop with two fingers while you use EQ or the crossfader. Flux keeps musical time when you exit a loop or release a slice in Freeze, Loop Slicer or SuperSlicer.",
+            "Feel the A/B loader settle into place on iPad. On compatible phones, haptics mark loading, loop steps, pane stops and the crossfader centre.",
+            "See more local track artwork. Track suggestions learn from the tracks you mix together and give recent downloads more weight.",
+            "Find the installed version, build number and release notes in Help & About.",
         ]),
         ("1.0.1", [
             "Choose Open Key, Camelot or musical key names in Library & Preparation.",
