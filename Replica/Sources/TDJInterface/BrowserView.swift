@@ -818,7 +818,9 @@ extension BrowserView {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !layout.tallLoader { detailPrepButton(entry) }
-            LoadSlider(tall: layout.tallLoader, phase: { model.controlDisplay[$0].phase }) { deck in
+            LoadSlider(
+                tall: layout.tallLoader, springLoadedOnIPad: true, phase: { model.controlDisplay[$0].phase }
+            ) { deck in
                 if let entry { model.loadLibraryEntry(entry, deck: deck) }
             }.id(entry?.id).disabled(entry?.canLoad != true).layoutPriority(1)
         }.padding(.leading, BrowserDetailHeaderLayout.leadingInset)
