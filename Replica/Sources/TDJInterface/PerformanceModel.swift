@@ -110,7 +110,8 @@ extension ReplicaModel {
         let lower = max(0, min(start, end))
         let upper = min(Double(track.analysis.frameCount), max(start, end))
         guard upper - lower >= 1 else { return }
-        if !quantized, let state = playbackSnapshot?[deck], state.loopEnabled, state.loopStart == lower,
+        if !quantized, !playback.hasPendingLoop(deck), let state = playbackSnapshot?[deck],
+            state.loopEnabled, state.loopStart == lower,
             state.loopEnd == upper
         {
             return

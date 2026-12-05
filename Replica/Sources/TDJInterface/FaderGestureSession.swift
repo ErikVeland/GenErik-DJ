@@ -37,3 +37,38 @@ enum FaderAxis: Equatable { case horizontal, vertical }
         change(reset != nil && abs(fraction - 0.5) < 0.035 ? reset! : target)
     }
 }
+
+@MainActor final class CrossfaderGestureSession {
+    private struct Contact {
+        let id: Int
+        let height: Double
+        let inset: Double
+        var lastValue: Double?
+    }
+
+    private var contact: Contact?
+
+    func handle(_ event: SurfaceEvent, height: Double, inset: Double, change: (Double) -> Void) {
+        if event.phase == .cancelled {
+            contact = nil
+            return
+        }
+        defer {
+            if event.remaining.isEmpty { contact = nil }
+        }
+        if event.phase == .began, contact == nil, let first = event.remaining.first {
+            contact = Contact(id: first.id, height: height, inset: inset)
+        }
+        guard var owner = contact, let point = event.points.first(where: { $0.id == owner.id }) else { return }
+        let value = Self.value(y: point.y * owner.height, height: owner.height, inset: owner.inset)
+        if value != owner.lastValue {
+            owner.lastValue = value
+            contact = owner
+            change(value)
+        }
+    }
+
+    static func value(y: Double, height: Double, inset: Double) -> Double {
+        min(1, max(0, (y - inset) / max(1, height - inset * 2)))
+    }
+}
