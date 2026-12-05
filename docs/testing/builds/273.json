@@ -1,0 +1,35 @@
+{
+  "build": 273,
+  "notes": "Prepare iOS 1.1.1 with Version history in Help & About (R568)",
+  "sourceCommit": "927edee815edb404a466f3fa841ac39a72bcd629",
+  "sourceSHA256": "4e603efd74e92b9cea7007fce75e13e63668300b5985457fd0b77f4c78805025",
+  "state": "uploaded-processing",
+  "distribution": "iOS App Store",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-05T03:09:52.074473+00:00",
+  "archive": "TestBuilds/ipad/273/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/273/archive.log",
+  "app": "TestBuilds/ipad/273/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "36d05b2195432bb36ee17e3a9a59bcc186930bcd24c515600783586a77f5d4cd",
+  "archiveSHA256": "46cc6572400632831d7b428c2c3e963a2c77a59213e42a2f02b5b98f2a32a0bb",
+  "buildSeconds": 115.64,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/273/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-05T03:12:21.809621+00:00"
+    },
+    {
+      "action": "upload",
+      "log": "TestBuilds/ipad/273/upload-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-05T03:16:01.265037+00:00"
+    }
+  ],
+  "ipa": "TestBuilds/ipad/273/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "a316d03572e1a4f9273f4acbe915dce8abdb4d15b4ebcda355daf592c6ff999c",
+  "version": "1.1.1"
+}
