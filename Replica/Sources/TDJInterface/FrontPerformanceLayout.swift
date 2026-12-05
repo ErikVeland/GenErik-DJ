@@ -83,9 +83,11 @@ struct FrontBrowserPanelState {
     mutating func updateDrag(translation: Double) {
         panel.updateDrag(translation: translation, maximumExtent: maximumExtent)
     }
-    mutating func endDrag(velocity: Double) {
-        panel.endDrag(velocity: velocity, maximumExtent: maximumExtent)
+    @discardableResult
+    mutating func endDrag(velocity: Double) -> Bool {
+        let reachedStop = panel.endDrag(velocity: velocity, maximumExtent: maximumExtent)
         if extent == 0 { contactID = UUID() }
+        return reachedStop
     }
     mutating func cancelDrag() { panel.cancelDrag() }
     mutating func interrupt() {

@@ -182,6 +182,8 @@ private struct RetainedFilterGrid: View, Equatable {
     var showsDeckLabels = true
     var verticalPadding: CGFloat = 12
     @State private var contact = CrossfaderGestureSession()
+    @State private var detent = CrossfaderDetent()
+    @GestureState private var dragging = false
 
     private func setPosition(_ value: Double) {
         model.setMixer(.crossfader, value: value)
@@ -203,10 +205,18 @@ private struct RetainedFilterGrid: View, Equatable {
 
     private func dragInput(height: CGFloat, inset: CGFloat) -> some View {
         Color.clear.contentShape(Rectangle()).gesture(
-            DragGesture(minimumDistance: 0).onChanged {
-                setPosition(CrossfaderGestureSession.value(y: $0.location.y, height: height, inset: inset))
+            DragGesture(minimumDistance: 0).updating($dragging) { _, active, _ in active = true }.onChanged {
+                let value = CrossfaderGestureSession.value(y: $0.location.y, height: height, inset: inset)
+                setPosition(value)
+                if TactileFeedback.hasHardwareHaptics && detent.shouldClick(at: value) {
+                    TactileFeedback.playSelection()
+                }
+            }.onEnded { _ in
+                if TactileFeedback.hasHardwareHaptics { detent.reset() }
             }
-        )
+        ).onChange(of: dragging) { _, active in
+            if !active && TactileFeedback.hasHardwareHaptics { detent.reset() }
+        }
     }
 
     var body: some View {

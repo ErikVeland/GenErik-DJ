@@ -573,7 +573,9 @@ extension BrowserView {
     }
     private func railButton(_ symbol: String, _ label: String, active: Bool, action: @escaping () -> Void) -> some View
     {
-        Button(action: action) {
+        Button {
+            TactileFeedback.selection(whenChanging: displayedSection, action)
+        } label: {
             Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(
                 active ? Color.black : PerformancePalette.secondaryText
             ).frame(width: 46, height: 46).background(
@@ -589,7 +591,7 @@ extension BrowserView {
         VStack(spacing: 0) {
             ForEach(CollectionCategory.allCases, id: \.self) { item in
                 Button {
-                    select(category: item)
+                    TactileFeedback.selection(whenChanging: category) { select(category: item) }
                 } label: {
                     Text(item.rawValue).font(.system(size: 19, weight: .semibold)).foregroundStyle(
                         PerformancePalette.text
@@ -897,7 +899,7 @@ extension BrowserView {
 
     private func detailTabButton(_ title: String, _ tab: DetailTab) -> some View {
         Button {
-            detailTab = tab
+            TactileFeedback.selection(whenChanging: displayedDetailTab) { detailTab = tab }
         } label: {
             Text(title).font(.system(size: tab == .match ? 18 : 15, weight: .bold)).foregroundStyle(
                 displayedDetailTab == tab ? PerformancePalette.text : PerformancePalette.secondaryText

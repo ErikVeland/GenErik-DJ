@@ -47,11 +47,12 @@ struct TouchPanelState {
         extent = min(max(0, maximumExtent), max(0, origin + translation + layoutOffset))
     }
 
-    mutating func endDrag(velocity: Double, maximumExtent: Double) {
-        guard dragOrigin != nil else { return }
+    @discardableResult
+    mutating func endDrag(velocity: Double, maximumExtent: Double) -> Bool {
+        guard let origin = dragOrigin else { return false }
         guard velocity.isFinite, maximumExtent.isFinite else {
             cancelDrag()
-            return
+            return false
         }
         let maximum = max(0, maximumExtent)
         if translation >= 12 && velocity >= 600 && extent < maximum {
@@ -64,6 +65,7 @@ struct TouchPanelState {
         }
         if extent > 0 { rememberedExtent = extent }
         dragOrigin = nil
+        return extent != origin && isAtStop(maximumExtent: maximum)
     }
 
     mutating func cancelDrag() {
@@ -181,6 +183,7 @@ struct LibraryPanelState {
     mutating func updateDrag(translation: Double) {
         panel.updateDrag(translation: translation, maximumExtent: maximumExtent)
     }
-    mutating func endDrag(velocity: Double) { panel.endDrag(velocity: velocity, maximumExtent: maximumExtent) }
+    @discardableResult
+    mutating func endDrag(velocity: Double) -> Bool { panel.endDrag(velocity: velocity, maximumExtent: maximumExtent) }
     mutating func cancelDrag() { panel.cancelDrag() }
 }

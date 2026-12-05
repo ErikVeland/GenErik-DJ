@@ -8,7 +8,7 @@ struct LoopSizeStepper: View {
     var body: some View {
         VStack(spacing: 0) {
             Button {
-                model.stepLoopSize(direction: 1, deck: deck)
+                model.stepLoopSizeFromButton(direction: 1, deck: deck)
             } label: {
                 Image(systemName: "chevron.up").frame(maxWidth: .infinity, maxHeight: .infinity)
             }.accessibilityLabel("Longer loop on deck \(deck.rawValue.uppercased())")
@@ -16,7 +16,7 @@ struct LoopSizeStepper: View {
                 .system(size: 22, weight: .medium).monospacedDigit()
             ).frame(maxWidth: .infinity).accessibilityLabel("Loop size")
             Button {
-                model.stepLoopSize(direction: -1, deck: deck)
+                model.stepLoopSizeFromButton(direction: -1, deck: deck)
             } label: {
                 Image(systemName: "chevron.down").frame(maxWidth: .infinity, maxHeight: .infinity)
             }.accessibilityLabel("Shorter loop on deck \(deck.rawValue.uppercased())")

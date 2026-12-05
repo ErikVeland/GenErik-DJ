@@ -72,11 +72,13 @@ import Observation
         updateGates()
     }
     func update(_ kind: PerformancePanel, translation: Double) { sizing.update(kind, translation: translation) }
-    func end(_ kind: PerformancePanel, velocity: Double) {
+    @discardableResult
+    func end(_ kind: PerformancePanel, velocity: Double) -> Bool {
         let opening = dragWasPresented.removeValue(forKey: kind) == false
-        sizing.end(kind, velocity: velocity)
+        let reachedStop = sizing.end(kind, velocity: velocity)
         updateGates()
         if opening && sizing.isPresented(kind) { requestSpace(kind) }
+        return reachedStop
     }
     func cancel(_ kind: PerformancePanel) {
         dragWasPresented[kind] = nil

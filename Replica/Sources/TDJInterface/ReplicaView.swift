@@ -145,6 +145,7 @@ private let surface = PerformancePalette.panel
                         model.playbackSnapshot?[shown].touchActive != true
                     else { return }
                     if isUpper { upperDeck = deck } else { lowerDeck = deck }
+                    if deck != shown { TactileFeedback.playSelection() }
                 } label: {
                     VStack(spacing: 1) {
                         Text(deck.rawValue.uppercased()).font(.system(size: 14, weight: .bold))
@@ -171,7 +172,7 @@ private let surface = PerformancePalette.panel
             HStack(spacing: 0) {
                 DeckPlaybackButton(model: model, deck: deck).frame(width: 48, height: 44)
                 Button {
-                    model.toggleLoop(deck: deck)
+                    model.toggleLoopFromButton(deck: deck)
                 } label: {
                     Image(systemName: "repeat").frame(width: 48, height: 44).contentShape(Rectangle())
                 }
@@ -322,13 +323,16 @@ private let surface = PerformancePalette.panel
                                     presentationID: browserPresentationID,
                                     atStop: libraryPanel.isAtStop,
                                     toggle: {
-                                        libraryPanel.setPresented(libraryPanel.extent == 0)
-                                        model.browserVisible = libraryPanel.extent > 0
+                                        TactileFeedback.selection(whenChanging: libraryPanel.extent) {
+                                            libraryPanel.setPresented(libraryPanel.extent == 0)
+                                            model.browserVisible = libraryPanel.extent > 0
+                                        }
                                     }, begin: { libraryPanel.beginDrag() },
                                     update: { translation in libraryPanel.updateDrag(translation: translation) },
                                     end: { velocity in
-                                        libraryPanel.endDrag(velocity: velocity)
+                                        let reachedStop = libraryPanel.endDrag(velocity: velocity)
                                         model.browserVisible = libraryPanel.extent > 0
+                                        if reachedStop { TactileFeedback.playPanelStop() }
                                     },
                                     cancel: {
                                         libraryPanel.cancelDrag()
@@ -802,8 +806,11 @@ private struct DeckPanelHorizontalBounds: Shape {
             accessibilityName: "Deck \(deck.rawValue.uppercased()) \(title)",
             canToggle: kind != .extra || panels.extraVisible || panels.maximum(.extra) >= 144,
             atStop: TactileFeedback.isEnabled && panels.isAtStop(kind),
-            toggle: { panels.toggle(kind) }, begin: { panels.begin(kind) },
-            update: { panels.update(kind, translation: $0) }, end: { panels.end(kind, velocity: $0) },
+            toggle: {
+                TactileFeedback.selection(whenChanging: panels.isPresented(kind)) { panels.toggle(kind) }
+            }, begin: { panels.begin(kind) },
+            update: { panels.update(kind, translation: $0) },
+            end: { if panels.end(kind, velocity: $0) { TactileFeedback.playPanelStop() } },
             cancel: { panels.cancel(kind) }, adjust: { panels.adjust(kind, by: $0) }
         ).opacity(track == nil ? 0 : 1).allowsHitTesting(track != nil).accessibilityHidden(track == nil)
             .protectsFrontDeckSwipe()
@@ -894,7 +901,9 @@ private struct DeckPanelHorizontalBounds: Shape {
             DeckSlideoutHandle(
                 open: panels.extraVisible, icon: "slider.horizontal.3",
                 label: "utility strip for deck \(deck.rawValue.uppercased())", opensUpward: true,
-                toggle: { panels.toggleControls() }
+                toggle: {
+                    TactileFeedback.selection(whenChanging: panels.extraVisible) { panels.toggleControls() }
+                }
             )
             ZStack(alignment: .leading) {
                 if panels.extraVisible {
@@ -1299,7 +1308,7 @@ extension EnvironmentValues {
             event, height: contactGeometry.height, maximumTravel: maximumTravel, edgeTapThreshold: tall ? 0.22 : 0.25,
             edgeTapMovementTolerance: 10)
         if phase != .ended { gesture = nextGesture }
-        if trackLoaderFeedback && isEnabled && TactileFeedback.hasLoaderHaptics {
+        if trackLoaderFeedback && isEnabled && TactileFeedback.hasHardwareHaptics {
             if phase == .began { TactileFeedback.prepareLoaderClick() }
             if detent.shouldClick(at: deck ?? nextGesture.armedDeck, offset: nextGesture.offset, maximumTravel: maximumTravel) {
                 TactileFeedback.playLoaderClick()
@@ -1483,10 +1492,12 @@ extension ReplicaView {
 
     private var libraryButton: some View {
         Button {
-            if togglesLibrary && model.browserVisible {
-                model.browserVisible = false
-            } else {
-                model.showLibrary(fullyExpanded: true)
+            TactileFeedback.selection(whenChanging: model.browserVisible) {
+                if togglesLibrary && model.browserVisible {
+                    model.browserVisible = false
+                } else {
+                    model.showLibrary(fullyExpanded: true)
+                }
             }
         } label: {
             Image(systemName: "music.note").font(.system(size: 18)).foregroundStyle(
@@ -1881,7 +1892,7 @@ enum RecordingOutputIndicator {
                     }
                     HStack(spacing: 1) {
                         Button {
-                            model.toggleSync(deck: deck)
+                            model.toggleSyncFromButton(deck: deck)
                         } label: {
                             Text("SYNC").font(.system(size: 17, weight: .medium)).foregroundStyle(syncColour).padding(
                                 .horizontal, 12

@@ -170,7 +170,8 @@ struct DeckPanelsState {
         let offset = dragOffsets[kind] ?? 0
         mutate(kind) { $0.updateDrag(translation: translation, maximumExtent: limit, layoutOffset: offset) }
     }
-    mutating func end(_ kind: PerformancePanel, velocity: Double) {
+    @discardableResult
+    mutating func end(_ kind: PerformancePanel, velocity: Double) -> Bool {
         defer {
             dragOffsets[kind] = nil
             collapsedExtras.remove(kind)
@@ -179,10 +180,11 @@ struct DeckPanelsState {
         if limit < bank.panels[kind]!.minimumExtent {
             setPresented(kind, false)
             if collapsedExtras.contains(kind) { setPresented(.extra, true) }
-            return
+            return false
         }
         let wasDragging = isDragging(kind)
-        mutate(kind) { $0.endDrag(velocity: velocity, maximumExtent: limit) }
+        var reachedStop = false
+        mutate(kind) { reachedStop = $0.endDrag(velocity: velocity, maximumExtent: limit) }
         if wasDragging, velocity.isFinite, abs(velocity) < 600, bank.panels[kind]!.extent > 0 {
             var value = bank
             value.customized.insert(kind)
@@ -192,6 +194,7 @@ struct DeckPanelsState {
             presented.remove(kind)
             if collapsedExtras.contains(kind) { setPresented(.extra, true) }
         }
+        return reachedStop
     }
     mutating func cancel(_ kind: PerformancePanel) {
         defer {

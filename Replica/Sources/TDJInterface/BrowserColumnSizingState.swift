@@ -98,10 +98,13 @@ struct BrowserColumnSizingState {
         let limit = maximum(kind)
         mutate(kind) { $0.updateDrag(translation: translation, maximumExtent: limit) }
     }
-    mutating func end(_ kind: BrowserColumn, velocity: Double) {
+    @discardableResult
+    mutating func end(_ kind: BrowserColumn, velocity: Double) -> Bool {
         let limit = maximum(kind)
-        mutate(kind) { $0.endDrag(velocity: velocity, maximumExtent: limit) }
+        var reachedStop = false
+        mutate(kind) { reachedStop = $0.endDrag(velocity: velocity, maximumExtent: limit) }
         if bank.panels[kind]!.extent == 0 { presented.remove(kind) }
+        return reachedStop
     }
     mutating func cancel(_ kind: BrowserColumn) {
         let dragging = bank.panels[kind]!.isDragging
