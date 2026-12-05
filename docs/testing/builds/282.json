@@ -1,0 +1,48 @@
+{
+  "notes": "Show decks and cached Music while the workspace opens (R577)",
+  "sourceCommit": "6e7fdf3fdc0ad2f9fedbee2752eac37592d169d1",
+  "sourceSHA256": "4cfa4f31dd7da6d44b2ab936eaefab21791f6fbc70a1a6856054de0b81cc7e44",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 84.63,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-282.log",
+  "build": 282,
+  "app": "TestBuilds/ipad/282/GenErikDJ.app",
+  "appSHA256": "43bc6f1a551071e97d186951276b82b4c23f3fcfb1e9c826f279d1cb731bd57e",
+  "state": "install-blocked",
+  "createdUTC": "2026-12-05T07:09:25.539087+00:00",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R577"
+  ],
+  "verification": "Five focused host tests passed. They cover cached songs during workspace open, permission denial, an unreadable saved workspace, registered playback while the service is busy, and Music change notifications.",
+  "verificationLog": "TestBuilds/ipad/r577-focused.log",
+  "acceptance": "Cold-launch the app. Open the library as soon as the decks appear. Select a cached song and check that its saved preparation returns and playback starts.",
+  "installedBuildVerified": 281,
+  "deviceAttempts": [
+    {
+      "method": "CoreDevice over Wi-Fi",
+      "state": "install-timeout",
+      "log": "TestBuilds/ipad/r577-ipad-run.log"
+    },
+    {
+      "method": "installation proxy over Wi-Fi",
+      "state": "install-blocked",
+      "reason": "iPadOS reported a process-scoped install coordinator (IXErrorDomain code 48).",
+      "log": "TestBuilds/ipad/r577-ipad-install-proxy.log"
+    },
+    {
+      "method": "CoreDevice over Wi-Fi, extended retry",
+      "state": "install-timeout",
+      "log": "TestBuilds/ipad/r577-ipad-deploy-retry.log"
+    },
+    {
+      "method": "streaming install over Wi-Fi",
+      "state": "install-blocked",
+      "reason": "iPadOS reported a process-scoped install coordinator after transfer.",
+      "log": "TestBuilds/ipad/r577-ipad-streaming-install.log"
+    }
+  ]
+}
