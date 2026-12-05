@@ -1,0 +1,40 @@
+{
+  "build": 297,
+  "notes": "Archive GenErik DJ 1.5 with the consolidated iOS updates and public Version History (R598)",
+  "sourceCommit": "dbaf7278802dbd6e5d321ecfe9a65aa15b37d128",
+  "sourceSHA256": "87755e77cdc8c13143958bd208ae670737a66d1a1b2246a95cfc367c4dd0a992",
+  "state": "uploaded-processing",
+  "distribution": "iOS App Store",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-05T13:56:42.452491+00:00",
+  "archive": "TestBuilds/ipad/297/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/297/archive.log",
+  "app": "TestBuilds/ipad/297/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "1355092262a28e514c19b9c99143cd8e9174ef98dc6f5335bf52d7ff97651d23",
+  "archiveSHA256": "5d255f692b0e50119aaffb15cf2996e81ca75ca1eac1295ea86d38ea01fc9aae",
+  "buildSeconds": 119.33,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/297/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-05T13:59:16.935006+00:00"
+    },
+    {
+      "action": "upload",
+      "log": "TestBuilds/ipad/297/upload-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-05T14:03:40.425382+00:00"
+    }
+  ],
+  "ipa": "TestBuilds/ipad/297/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "aba609f7e683b9ca8dce4e1b8dedbb2dbeda87f37e68d8c4be031f3e8815149e",
+  "version": "1.5",
+  "requestIDs": [
+    "R598"
+  ],
+  "verification": "The signed archive and exported IPA identify iPhone and iPad build 297. The IPA hash matches the export record. Developer access, test build notes and external accessory protocols are absent. The binary contains the public 1.5 history. All six distribution tool tests passed. Apple confirmed upload and started processing. Device acceptance and App Review remain open.",
+  "reviewStatus": "Not submitted"
+}
