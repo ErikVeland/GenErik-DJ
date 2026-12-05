@@ -6,11 +6,93 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 112.82,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-06",
+      "request": "R603",
+      "report": "Erik reported uneven frame delivery while recording the iPad screen. The reported build was not identified."
+    }
+  ],
   "log": "TestBuilds/ipad/build-301.log",
   "build": 301,
   "app": "TestBuilds/ipad/301/GenErikDJ.app",
   "appSHA256": "02d22923ed9aa4c423c6081a7b07747fad765e41d54330dc55b9e22621ae2a17",
-  "state": "ready",
-  "createdUTC": "2026-12-05T22:47:39.939823+00:00"
+  "state": "testing",
+  "createdUTC": "2026-12-05T22:47:39.939823+00:00",
+  "requestIDs": [
+    "R602",
+    "R603",
+    "R604"
+  ],
+  "deviceAttempts": [
+    {
+      "device": "A10X iPad Pro",
+      "installed": false,
+      "launched": false,
+      "attemptUTC": "2026-12-05T22:49:04.090926+00:00",
+      "exitCode": 1,
+      "log": "TestBuilds/ipad/r603-301-iPad7,3-deployment.log"
+    },
+    {
+      "device": "GenErik Duo",
+      "installed": false,
+      "launched": false,
+      "attemptUTC": "2026-12-05T22:50:34.797775+00:00",
+      "exitCode": 1,
+      "log": "TestBuilds/ipad/r603-301-iPhone19,4-deployment.log"
+    },
+    {
+      "device": "A10X iPad Pro",
+      "installed": false,
+      "launched": false,
+      "attemptUTC": "2026-12-05T22:52:37.806081+00:00",
+      "method": "USB installation proxy",
+      "log": "TestBuilds/ipad/r603-301-iPad7,3-usb-install.log",
+      "exitCode": 1
+    },
+    {
+      "device": "A10X iPad Pro",
+      "installed": true,
+      "launched": true,
+      "attemptUTC": "2026-12-05T22:57:13.812342+00:00",
+      "method": "USB installation proxy",
+      "log": "TestBuilds/ipad/r603-301-iPad7,3-usb-install-2.log",
+      "exitCode": 0,
+      "installedUTC": "2026-12-05T22:57:14.469989+00:00",
+      "launchLog": "TestBuilds/ipad/r603-301-iPad7,3-usb-launch-2.log",
+      "launchedUTC": "2026-12-05T22:57:24.221413+00:00"
+    },
+    {
+      "device": "GenErik Duo",
+      "installed": true,
+      "launched": true,
+      "attemptUTC": "2026-12-05T23:03:30.325338+00:00",
+      "installedUTC": "2026-12-05T23:02:10.088317+00:00",
+      "launchedUTC": "2026-12-05T23:03:30.325338+00:00",
+      "method": "Xcode confirmed installed build 301 and accepted launch over Wi-Fi.",
+      "exitCode": 0,
+      "log": "TestBuilds/ipad/r603-301-duo-launch.log"
+    }
+  ],
+  "verification": "The host check passed for 120 Hz before capture, 60 Hz during capture and 120 Hz after capture. The capture environment and display link type-checked against the iOS 17 deployment target.",
+  "acceptance": "On A10X, record both decks while playing. Compare the recording and screen for uneven motion. Check waveform response and listen during a loop, EQ move and crossfade. Check both Duo layouts.",
+  "devices": [
+    {
+      "device": "A10X iPad Pro",
+      "installed": true,
+      "launched": true,
+      "installedUTC": "2026-12-05T22:57:14.469989+00:00",
+      "launchedUTC": "2026-12-05T22:57:24.221413+00:00"
+    },
+    {
+      "device": "GenErik Duo",
+      "installed": true,
+      "launched": true,
+      "installedUTC": "2026-12-05T23:02:10.088317+00:00",
+      "launchedUTC": "2026-12-05T23:03:30.325338+00:00"
+    }
+  ],
+  "installedUTC": "2026-12-05T23:02:10.088317+00:00",
+  "launchedUTC": "2026-12-05T23:03:30.325338+00:00",
+  "launchVerification": "The device accepted launch for the entries marked launched."
 }
