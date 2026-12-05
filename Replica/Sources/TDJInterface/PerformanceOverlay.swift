@@ -6,8 +6,10 @@ struct PerformanceOverlay: View {
     let deck: DeckID
     let span: Double
     var center: Double? = nil
+    @AppStorage(BrowserSettings.superSlicerKey) private var superSlicerEnabled = true
     var body: some View {
         let showsHotcues = model.hotcuePadsVisible.contains(deck)
+        let activeRow = model.superSlicerRows[deck]
         Canvas { context, size in
             let left = (center ?? model.viewport[deck] ?? 0) - span / 2
             if let state = model.playbackSnapshot?[deck], state.loopEnabled {
@@ -48,8 +50,17 @@ struct PerformanceOverlay: View {
                 }
             }
             if model.frozen.contains(deck) {
-                if !model.editing.contains(deck) {
+                if superSlicerEnabled && !model.editing.contains(deck) {
                     context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.green.opacity(0.04)))
+                    if activeRow != nil, let state = model.playbackSnapshot?[deck],
+                        state.touchActive && state.touchEnd > state.touchStart
+                    {
+                        let start = (state.touchStart - left) / max(1, span) * size.width
+                        let end = (state.touchEnd - left) / max(1, span) * size.width
+                        let held = CGRect(x: start, y: 0, width: max(1, end - start), height: size.height)
+                        context.fill(Path(held), with: .color(.cyan.opacity(0.12)))
+                        context.stroke(Path(held), with: .color(.cyan.opacity(0.8)), lineWidth: 1)
+                    }
                     for row in 0..<3 {
                         if row > 0 {
                             var boundary = Path()
@@ -83,7 +94,13 @@ struct PerformanceOverlay: View {
             ForEach(16..<19, id: \.self) { symbolID in
                 let row = symbolID - 16
                 if let label = model.superSlicerFamily(deck: deck).label(row: row) {
-                    Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.green).tag(symbolID)
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(activeRow == row ? Color.black : Color.green)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(activeRow == row ? Color.cyan : Color.clear, in: Capsule())
+                        .tag(symbolID)
                 }
             }
         }.clipped().allowsHitTesting(false)

@@ -20,13 +20,16 @@ struct WaveformTouch: View {
     let span: Double
     var onZoom: (Double) -> Void = { _ in }
     @State private var session = WaveformGestureSession()
+    @AppStorage(BrowserSettings.superSlicerKey) private var superSlicerEnabled = true
     @Environment(\.waveformContactChanged) private var contactChanged
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.touchSurfaceInputGate) private var inputGate
     var body: some View {
         let _ = session.inputGate = inputGate
         TouchSurface(geometryPolicy: .retainContactSpace) {
-            session.handle($0, model: model, deck: deck, span: span, onZoom: onZoom)
+            session.handle(
+                $0, model: model, deck: deck, span: span, superSlicerEnabled: superSlicerEnabled,
+                onZoom: onZoom)
             guard let contactChanged else { return }
             switch $0.phase {
             case .began: contactChanged(deck, true)
@@ -114,6 +117,7 @@ enum WaveformZoom {
     private var activeLoad: UUID?
     private var editingAtStart = false
     private var frozenAtStart = false
+    private var superSlicerEnabledAtStart = true
     private var familyAtStart: SuperSlicerFamily?
     private var ignoringContacts = false
     private var lastScratchX: Double?
@@ -199,7 +203,8 @@ enum WaveformZoom {
         }
     }
     func handle(
-        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double, onZoom: (Double) -> Void = { _ in }
+        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double, superSlicerEnabled: Bool = true,
+        onZoom: (Double) -> Void = { _ in }
     ) {
         let span = gestureSpan.value(for: event, current: span)
         defer {
@@ -232,7 +237,8 @@ enum WaveformZoom {
         if !initial.isEmpty
             && (activeTrack != model.loaded[deck] || activeLoad != model.loadIdentity(deck)
                 || editingAtStart != model.editing.contains(deck) || frozenAtStart != model.frozen.contains(deck)
-                || familyAtStart != model.superSlicerFamily(deck: deck))
+                || (frozenAtStart && (superSlicerEnabledAtStart != superSlicerEnabled
+                    || familyAtStart != model.superSlicerFamily(deck: deck))))
         {
             // A held contact cannot become an unrelated gesture when the deck mode changes.
             stopMotion(model: model, deck: deck)
@@ -263,6 +269,7 @@ enum WaveformZoom {
             editingAtStart = model.editing.contains(deck)
             if editingAtStart { model.gridWaveformContacts[deck] = ObjectIdentifier(self) }
             frozenAtStart = model.frozen.contains(deck)
+            superSlicerEnabledAtStart = superSlicerEnabled
             familyAtStart = model.superSlicerFamily(deck: deck)
             initial = event.points
             center = model.viewport[deck] ?? 0
@@ -430,7 +437,14 @@ enum WaveformZoom {
                         lastAction = nil
                         return
                     }
-                    let action = model.superSlicerFamily(deck: deck).action(at: contact.y)
+                    let action: SuperSlicerAction
+                    if superSlicerEnabled {
+                        let row = SuperSlicerFamily.row(at: contact.y)
+                        if model.superSlicerRows[deck] != row { model.superSlicerRows[deck] = row }
+                        action = model.superSlicerFamily(deck: deck).action(at: contact.y)
+                    } else {
+                        action = .slice
+                    }
                     if action == .scratch {
                         let now = ProcessInfo.processInfo.systemUptime
                         let entering = lastAction != .scratch || scratchContact != contact.id
@@ -449,14 +463,14 @@ enum WaveformZoom {
                         audition = true
                     } else if !action.isSliceRepeat || lastSlice != region.target || lastAction != action {
                         // One compound action also restores native rate when entering the Slice region.
-                        let fraction = action.provisionalSliceFraction
+                        let fraction = action.sliceFraction
                         var repeatEnd =
                             fraction == 1
                             ? region.end
                             : min(region.end, region.start + max(1, (region.end - region.start) * fraction))
                         if fraction != 1, let timing = initialTiming, timing.adaptive != nil {
                             let beats = timing.beat(atFrame: region.end) - timing.beat(atFrame: region.start)
-                            repeatEnd = region.start + max(1, timing.span(beats: beats * fraction, from: region.start))
+                            repeatEnd = min(region.end, region.start + max(1, timing.span(beats: beats * fraction, from: region.start)))
                         }
                         model.perform(
                             .touch, deck: deck, value: region.start, end: repeatEnd,

@@ -269,7 +269,7 @@ func freezeSliceReleaseUsesTheSelectedTimeline(looping: Bool, flux: Bool) async 
     let right = SurfacePoint(id: 2, x: 0.8, y: 0.1)
     func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
         session.handle(.init(phase: phase, points: points, ending: ending),
-            model: model, deck: .a, span: end - start)
+            model: model, deck: .a, span: end - start, superSlicerEnabled: false)
     }
     send(.began, [left])
     await model.playback.flushSourcePreparations()
@@ -284,6 +284,7 @@ func freezeSliceReleaseUsesTheSelectedTimeline(looping: Bool, flux: Bool) async 
     let independentLoopFrame = start + (before.sourceFrame - start + 8192 * rate / 48000)
         .truncatingRemainder(dividingBy: end - start)
     #expect(held.touchActive && held.touchWasPlaying)
+    #expect(model.superSlicerRows[.a] == nil)
     #expect(held.sourceFrame > start + beat * 3 && held.sourceFrame < end)
     let expected = flux ? (looping ? independentLoopFrame : held.continuingFrame) : held.sourceFrame
     #expect(!flux || abs(expected - held.sourceFrame) > 1)

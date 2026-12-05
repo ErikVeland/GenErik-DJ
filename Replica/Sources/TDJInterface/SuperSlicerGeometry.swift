@@ -1,7 +1,6 @@
 import Foundation
 
 /// Family order follows NI's 1.5 footage. Target-build parity remains open.
-/// Loop Stutter lengths use a user-authorized development policy.
 public enum SuperSlicerFamily: String, CaseIterable, Sendable, Identifiable {
     case loopStutter, turntablism, pitch
     public var id: Self { self }
@@ -19,11 +18,13 @@ public enum SuperSlicerFamily: String, CaseIterable, Sendable, Identifiable {
         case .pitch: "music.note"
         }
     }
-    /// Equal thirds are a development hit-boundary policy, not measured NI thresholds.
+    static func row(at y: Double) -> Int {
+        y < 1.0 / 3 ? 0 : y < 2.0 / 3 ? 1 : 2
+    }
     func action(at y: Double) -> SuperSlicerAction {
-        let row = y < 1.0 / 3 ? 0 : y < 2.0 / 3 ? 1 : 2
+        let row = Self.row(at: y)
         switch self {
-        case .loopStutter: return [.slice, .stutterHalf, .stutterQuarter][row]
+        case .loopStutter: return [.stutterThird, .stutterHalf, .slice][row]
         case .turntablism: return [.brake, .scratch, .reverse][row]
         case .pitch: return [.pitchUp, .slice, .pitchDown][row]
         }
@@ -31,7 +32,7 @@ public enum SuperSlicerFamily: String, CaseIterable, Sendable, Identifiable {
     func label(row: Int) -> String? {
         guard (0..<3).contains(row) else { return nil }
         switch self {
-        case .loopStutter: return ["Slice", "½ Slice", "¼ Slice"][row]
+        case .loopStutter: return ["⅓", "½", "Slice"][row]
         case .turntablism: return ["Brake", "Scratch", "Reverse"][row]
         case .pitch: return ["Pitch Up", "Slice", "Pitch Down"][row]
         }
@@ -39,18 +40,17 @@ public enum SuperSlicerFamily: String, CaseIterable, Sendable, Identifiable {
 }
 
 enum SuperSlicerAction: Equatable {
-    case slice, stutterHalf, stutterQuarter, brake, scratch, reverse, pitchUp, pitchDown
+    case slice, stutterHalf, stutterThird, brake, scratch, reverse, pitchUp, pitchDown
     var isSliceRepeat: Bool {
         switch self {
-        case .slice, .stutterHalf, .stutterQuarter: true
+        case .slice, .stutterHalf, .stutterThird: true
         default: false
         }
     }
-    /// Full, half and quarter of the playable slice, selected as an educated guess.
-    var provisionalSliceFraction: Double {
+    var sliceFraction: Double {
         switch self {
         case .stutterHalf: 0.5
-        case .stutterQuarter: 0.25
+        case .stutterThird: 1.0 / 3
         default: 1
         }
     }
@@ -58,7 +58,7 @@ enum SuperSlicerAction: Equatable {
     /// Pitch retains its provisional full-surface response.
     func provisionalRate(at y: Double) -> Double {
         switch self {
-        case .slice, .stutterHalf, .stutterQuarter, .scratch: return 1
+        case .slice, .stutterHalf, .stutterThird, .scratch: return 1
         case .reverse: return -1
         case .brake: return min(1, max(0, 1 - y / 0.3))
         case .pitchUp, .pitchDown: return pow(2, (0.5 - y) * 2)

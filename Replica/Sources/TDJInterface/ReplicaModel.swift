@@ -42,6 +42,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var controllerPitchBendCommandDeck: DeckID?
     public var filterLocked: Set<DeckID> = []
     public var superSlicerFamilies: [DeckID: SuperSlicerFamily] = [:]
+    var superSlicerRows: [DeckID: Int] = [:]
     @ObservationIgnored private var storedLibrary: LibrarySnapshot
     @ObservationIgnored private let libraryObservation = ObservationRegistrar()
     @ObservationIgnored public var library: LibrarySnapshot {
@@ -1564,6 +1565,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         gridViewportBeforeInspection[deck] = nil
         editing.remove(deck)
         frozen.remove(deck)
+        superSlicerRows[deck] = nil
         previewing.remove(deck)
         preparingPlayback.insert(deck)
         let event = PerformanceEvent(
@@ -2169,6 +2171,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     gridViewportBeforeInspection[deck] = nil
                     editing.remove(deck)
                     frozen.remove(deck)
+                    superSlicerRows[deck] = nil
                     previewing.remove(deck)
                     refreshSuggestions()
                 }
@@ -2599,6 +2602,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         } catch { status = error.localizedDescription }
     }
     public func stopAudio() {
+        superSlicerRows.removeAll()
         pendingLoadPlay.removeAll()
         pendingControllerPlay.removeAll()
         cancelPendingNativeMusicLoads()
