@@ -1,0 +1,40 @@
+{
+  "notes": "Test the iPad A/B loader, buttons, loop readout, pane stops and crossfader centre together (R582, R583)",
+  "sourceCommit": "71cd8738cefcc60891b0cd7dda733860b7904050",
+  "sourceSHA256": "197869550b0342704ff5a151c4d0cc909637f9d724ec023abd14876660e35d00",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 85.54,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-287.log",
+  "build": 287,
+  "app": "TestBuilds/ipad/287/GenErikDJ.app",
+  "appSHA256": "9108b94f998c60ebbad3f150cf18b806928d6a38db4e8f0de9b0cd707feae291",
+  "state": "testing",
+  "createdUTC": "2026-12-05T08:49:04.626699+00:00",
+  "installedUTC": "2026-12-05T08:51:21.125587+00:00",
+  "launchedUTC": "2026-12-05T08:51:27.719014+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "device": "A10X iPad",
+  "requestIDs": [
+    "R582",
+    "R583"
+  ],
+  "verification": "Twelve focused checks passed on the R583 feature source. The existing loop-resize test passed outside the sandbox after its fixture import failed inside the sandbox. The signed suite was built from the consolidated main revision.",
+  "verificationLog": "TestBuilds/ipad/r583-focused.log",
+  "loopFixtureRetryLog": "TestBuilds/ipad/r583-loop-fixture-retry.log",
+  "acceptance": "Play one deck. Load the other with the A/B drag and edge tap. Pull back after the detent to check cancellation. Check rapid Play, Cue and hotcue presses. Halve and double an active loop through its limits. Dock and cancel Library and side-pane drags. Sweep the crossfader through centre. Repeat with Reduce Motion enabled. Listen for audio interruptions and watch for missed touches or stutter.",
+  "deviceAttempts": [
+    {
+      "method": "CoreDevice",
+      "state": "install-timeout",
+      "timeoutSeconds": 20
+    },
+    {
+      "method": "Stable Xcode CoreDevice over USB",
+      "state": "installed-and-launched",
+      "log": "TestBuilds/ipad/r583-stable-usb-deploy.log"
+    }
+  ]
+}
