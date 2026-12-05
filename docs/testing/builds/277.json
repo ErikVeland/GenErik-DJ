@@ -1,0 +1,38 @@
+{
+  "notes": "Show the saved Music catalogue while the iPad refreshes it (R572)",
+  "sourceCommit": "ae001f2fd9fa18d9e6c9d56d1afee95e788047b8",
+  "sourceSHA256": "1b807fe931fabc4af2313ac876312c2734eda15e1e7655bb25166560a029e985",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 84.58,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-277.log",
+  "build": 277,
+  "app": "TestBuilds/ipad/277/GenErikDJ.app",
+  "appSHA256": "91a266c48bedb4d4b6ee9af43d557a15f6c6dbfb3932c83387d4118496805c67",
+  "state": "testing",
+  "createdUTC": "2026-12-05T06:40:05.647325+00:00",
+  "device": "A10X iPad",
+  "installedUTC": "2026-12-05T06:43:39+00:00",
+  "launchedUTC": "2026-12-05T06:43:51.049838+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "requestIDs": [
+    "R572"
+  ],
+  "verification": "Four focused host tests passed. They cover cached songs during refresh, permission denial and Music change notifications. The signed app matches the recorded source.",
+  "acceptance": "Cold-launch the app and open the library as soon as the decks appear. Check that cached songs appear before the refresh ends. Load a downloaded song onto a deck and check audio.",
+  "deviceAttempts": [
+    {
+      "method": "CoreDevice",
+      "state": "install-timeout",
+      "log": "TestBuilds/ipad/r572-ipad-run.log"
+    },
+    {
+      "method": "installation proxy",
+      "state": "installed",
+      "log": "TestBuilds/ipad/r572-ipad-install-proxy.log",
+      "launchLog": "TestBuilds/ipad/r572-ipad-launch.log"
+    }
+  ]
+}
