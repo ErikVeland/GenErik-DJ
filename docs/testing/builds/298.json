@@ -1,0 +1,16 @@
+{
+  "notes": "Match the three Loop Stutter repeat lengths and show the touched row and playing repeat on the waveform.",
+  "sourceCommit": "815d78fdb82255d68b38256939f4bda3fafb500e",
+  "sourceSHA256": "119a86337eae2649e1af31fc4f4ba612c380ccea9456b8cd2b46ec009d8a4961",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 114.23,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-298.log",
+  "build": 298,
+  "app": "TestBuilds/ipad/298/GenErikDJ.app",
+  "appSHA256": "c3230c6e442c56dee1f8a8e96b2af1f0480d2110d9aa945f28382e272e414878",
+  "state": "ready",
+  "createdUTC": "2026-12-05T14:20:54.133178+00:00"
+}
