@@ -1,0 +1,128 @@
+import Testing
+
+@testable import TDJInterface
+
+@MainActor private final class DisplayFrameProbe: PerformanceDisplayFrameClient {
+    private(set) var timestamps: [Double] = []
+    var action: (() -> Void)?
+
+    func displayFrame(at time: Double) {
+        timestamps.append(time)
+        action?()
+    }
+}
+
+@Test @MainActor func oneDisplayTickUpdatesBothWaveformsAndTheLatestPanePosition() {
+    let frames = PerformanceDisplayFrames()
+    let a = WaveformDisplayClock()
+    let b = WaveformDisplayClock()
+    var positionA = 10_000.0
+    var positionB = 90_000.0
+    a.start(on: frames) { (positionA, 48_000) }
+    b.start(on: frames) { (positionB, 24_000) }
+    let drag = PanelDragFrames()
+    var translations: [Double] = []
+    drag.move(to: 4, on: frames) { translations.append($0) }
+    drag.move(to: 15, on: frames) { translations.append($0) }
+    drag.move(to: 23, on: frames) { translations.append($0) }
+    #expect(translations == [4])
+
+    frames.deliverFrame(at: 1)
+    #expect(translations == [4, 23])
+    positionA += 640
+    positionB += 320
+    frames.deliverFrame(at: 1.005)
+    #expect(abs((a.frame ?? 0) - 10_240) < 1e-6)
+    #expect(abs((b.frame ?? 0) - 90_120) < 1e-6)
+    #expect(translations == [4, 23])
+}
+
+@Test @MainActor func paneReleaseClearsPendingWorkWithoutStoppingTheDecks() {
+    let frames = PerformanceDisplayFrames()
+    let a = DisplayFrameProbe()
+    let b = DisplayFrameProbe()
+    frames.add(a)
+    frames.add(b)
+    let drag = PanelDragFrames()
+    var translations: [Double] = []
+    let apply: (Double) -> Void = { translations.append($0) }
+    drag.move(to: 8, on: frames, apply: apply)
+    drag.move(to: 30, on: frames, apply: apply)
+    drag.stop()
+    apply(43)
+    #expect(translations == [8, 43])
+    frames.deliverFrame(at: 8)
+    #expect(a.timestamps == [8] && b.timestamps == [8])
+    #expect(translations == [8, 43])
+}
+
+@Test @MainActor func sceneSuspensionAndClientRemovalSkipOnlyTheAffectedUpdates() {
+    let frames = PerformanceDisplayFrames()
+    let a = DisplayFrameProbe()
+    let b = DisplayFrameProbe()
+    frames.add(a)
+    frames.add(a)
+    frames.add(b)
+    frames.deliverFrame(at: 1)
+    frames.setActive(false)
+    frames.deliverFrame(at: 2)
+    frames.remove(a)
+    frames.setActive(true)
+    frames.deliverFrame(at: 3)
+    #expect(a.timestamps == [1])
+    #expect(b.timestamps == [1, 3])
+}
+
+@Test @MainActor func frameDeliverySkipsClientsRemovedDuringTheTickAndDoesNotRetainThem() throws {
+    let frames = PerformanceDisplayFrames()
+    let first = DisplayFrameProbe()
+    var second: DisplayFrameProbe? = DisplayFrameProbe()
+    weak var weakSecond = second
+    frames.add(first)
+    frames.add(try #require(second))
+    first.action = { [weak frames, weak second] in
+        if let second { frames?.remove(second) }
+    }
+    frames.deliverFrame(at: 9)
+    #expect(first.timestamps == [9])
+    #expect(second?.timestamps.isEmpty == true)
+    second = nil
+    #expect(weakSecond == nil)
+    first.action = nil
+    var abandoned: DisplayFrameProbe? = DisplayFrameProbe()
+    weak var weakAbandoned = abandoned
+    frames.add(try #require(abandoned))
+    abandoned = nil
+    #expect(weakAbandoned == nil)
+    frames.deliverFrame(at: 10)
+    #expect(first.timestamps == [9, 10])
+}
+
+@Test @MainActor func waveformClockJumpsToWrapsAndDoesNotReadAfterRemoval() {
+    let frames = PerformanceDisplayFrames()
+    let waveform = WaveformDisplayClock()
+    let other = DisplayFrameProbe()
+    frames.add(other)
+    var frame = 20_000.0
+    var reads = 0
+    waveform.start(on: frames) {
+        reads += 1
+        return (frame, 48_000)
+    }
+    frames.deliverFrame(at: 1)
+    frame = 250
+    frames.deliverFrame(at: 1.005)
+    #expect(waveform.frame == 250)
+    waveform.stop()
+    let completedReads = reads
+    frames.deliverFrame(at: 1.01)
+    #expect(reads == completedReads)
+    #expect(other.timestamps == [1, 1.005, 1.01])
+}
+
+@Test func sharedDisplayFrameCadenceUsesTheExistingCaptureLimit() {
+    let live = WaveformDisplayCadence.range(isCaptured: false)
+    let captured = WaveformDisplayCadence.range(isCaptured: true)
+    #expect(live.minimum == 30 && live.maximum == 120 && live.preferred == 120)
+    #expect(captured.minimum == 30 && captured.maximum == 60 && captured.preferred == 60)
+}

@@ -20,6 +20,7 @@ struct BrowserView: View {
     var beginHeaderPull: (() -> Bool)?
     var updateHeaderPull: (Double) -> Void = { _ in }
     var finishHeaderPull: (Bool) -> Void = { _ in }
+    @Environment(\.performanceDisplayFrames) private var displayFrames
     @State private var headerFrames = PanelDragFrames()
     @GestureState private var headerTouched = false
     @State private var ownsHeaderPull: Bool?
@@ -33,7 +34,9 @@ struct BrowserView: View {
                     ownsHeaderPull = value.translation.height > abs(value.translation.width)
                         && !searchFocused && beginHeaderPull()
                 }
-                if ownsHeaderPull == true { headerFrames.move(to: max(0, value.translation.height), apply: updateHeaderPull) }
+                if ownsHeaderPull == true {
+                    headerFrames.move(to: max(0, value.translation.height), on: displayFrames, apply: updateHeaderPull)
+                }
             }
             .onEnded { value in
                 headerFrames.stop()

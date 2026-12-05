@@ -11,6 +11,7 @@ struct DeckSplitHandle: View {
     let adjust: (Double) -> Void
     @AppStorage(DeckToolSettings.largePanelHandles) private var largeHandles = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.performanceDisplayFrames) private var displayFrames
     private var metrics: PanelHandleMetrics { .init(expanded: largeHandles || voiceOver) }
     @GestureState private var active = false
     @State private var ownsDrag = false
@@ -41,7 +42,7 @@ struct DeckSplitHandle: View {
                     ownsDrag = abs(value.translation.height) >= abs(value.translation.width)
                     if ownsDrag { begin() }
                 }
-                if ownsDrag { frames.move(to: value.translation.height, apply: update) }
+                if ownsDrag { frames.move(to: value.translation.height, on: displayFrames, apply: update) }
             }.onEnded { value in
                 frames.stop()
                 if ownsDrag, !ignoreUntilRelease {

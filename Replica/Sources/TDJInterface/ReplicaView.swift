@@ -33,6 +33,10 @@ private let surface = PerformancePalette.panel
     @State private var libraryPanel = LibraryPanelState()
     @State private var browserPresentationID = UUID()
     @State private var deckSplit = DeckSplitState()
+    #if os(iOS)
+    @State private var displayFrames = PerformanceDisplayFrames()
+    @Environment(\.isSceneCaptured) private var isSceneCaptured
+    #endif
     @State private var touchInterruption = UUID()
     @State private var sectionEdit: (deck: DeckID, identity: SectionEditIdentity)?
     @AppStorage(DeckToolSettings.largePanelHandles) private var largePanelHandles = false
@@ -83,6 +87,14 @@ private let surface = PerformancePalette.panel
                 model.liveStems.setEnabled(enabled && LiveStemTrial.isAvailable, playback: model.playback)
             }
             #if os(iOS)
+                .environment(\.performanceDisplayFrames, UIDevice.current.userInterfaceIdiom == .pad ? displayFrames : nil)
+                .onAppear {
+                    displayFrames.setCaptured(isSceneCaptured)
+                    displayFrames.setActive(scenePhase == .active)
+                }
+                .onChange(of: scenePhase) { _, phase in displayFrames.setActive(phase == .active) }
+                .onChange(of: isSceneCaptured) { _, captured in displayFrames.setCaptured(captured) }
+                .onDisappear { displayFrames.setActive(false) }
                 .statusBarHidden(true).persistentSystemOverlays(.hidden)
             #endif
     }
