@@ -52,6 +52,7 @@ struct TouchPanelHandle: View {
     var title = "LIBRARY"
     var accessibilityName = "Music library"
     var canToggle = true
+    var atStop = false
     let toggle: () -> Void
     let begin: () -> Void
     let update: (Double) -> Void
@@ -65,11 +66,13 @@ struct TouchPanelHandle: View {
     @State private var ownsDrag = false
     @State private var frames = PanelDragFrames()
     @State private var ignoreUntilRelease = false
+    private var seatsWhileDragging: Bool { TactileFeedback.isEnabled && active && atStop }
+    private var gripTint: Color { seatsWhileDragging ? PerformancePalette.cyan : PerformancePalette.secondaryText }
 
     var body: some View {
         Group {
             if !metrics.expanded {
-                Capsule().fill(PerformancePalette.secondaryText.opacity(active ? 0.65 : 0.12)).frame(
+                Capsule().fill(gripTint.opacity(active ? 0.65 : 0.12)).frame(
                     width: edge.horizontal ? 1 : 28, height: edge.horizontal ? 28 : 1
                 ).frame(
                     width: edge.horizontal ? CGFloat(metrics.extent) : nil,
@@ -79,7 +82,7 @@ struct TouchPanelHandle: View {
                 VStack(spacing: 8) {
                     toggleButton
                     Spacer(minLength: 0)
-                    Capsule().fill(PerformancePalette.secondaryText).frame(width: 4, height: 44)
+                    Capsule().fill(gripTint).frame(width: 4, height: 44)
                     Spacer(minLength: 0)
                     Text(title).font(.system(size: 10, weight: .semibold)).padding(.bottom, 8)
                 }.frame(width: 44).frame(minHeight: 44)
@@ -87,7 +90,7 @@ struct TouchPanelHandle: View {
                 HStack(spacing: 8) {
                     toggleButton
                     Spacer(minLength: 0)
-                    Capsule().fill(PerformancePalette.secondaryText).frame(width: 44, height: 4)
+                    Capsule().fill(gripTint).frame(width: 44, height: 4)
                     Spacer(minLength: 0)
                     Text(title).font(.system(size: 11, weight: .semibold)).padding(.trailing, 12)
                 }.frame(height: AdaptivePerformanceLayout.libraryHandleHeight)

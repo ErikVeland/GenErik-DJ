@@ -80,6 +80,9 @@ struct DeckPanelsState {
     func isPresented(_ kind: PerformancePanel) -> Bool { presented.contains(kind) }
     func extent(_ kind: PerformancePanel) -> Double { isPresented(kind) ? bank.panels[kind]!.extent : 0 }
     func isDragging(_ kind: PerformancePanel) -> Bool { bank.panels[kind]!.isDragging }
+    func isAtStop(_ kind: PerformancePanel) -> Bool {
+        isDragging(kind) && bank.panels[kind]!.isAtStop(maximumExtent: maximum(kind))
+    }
     var isDragging: Bool { PerformancePanel.allCases.contains { isDragging($0) } }
     func geometry(height: Double) -> DeckPanelsGeometry {
         .init(

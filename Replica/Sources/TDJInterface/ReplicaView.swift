@@ -182,7 +182,7 @@ private let surface = PerformancePalette.panel
                 .disabled(model.track(deck) == nil)
                 .accessibilityLabel("Loop on deck \(deck.rawValue.uppercased())")
                 Spacer(minLength: 0)
-            }.background(PerformancePalette.stage)
+            }.tactilePadButtons().background(PerformancePalette.stage)
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
@@ -320,6 +320,7 @@ private let surface = PerformancePalette.panel
                                 TouchPanelHandle(
                                     presented: libraryPanel.extent > 0, maximumExtent: libraryPanel.maximumExtent,
                                     presentationID: browserPresentationID,
+                                    atStop: libraryPanel.isAtStop,
                                     toggle: {
                                         libraryPanel.setPresented(libraryPanel.extent == 0)
                                         model.browserVisible = libraryPanel.extent > 0
@@ -369,7 +370,9 @@ private let surface = PerformancePalette.panel
                         }.frame(width: space.size.width, height: workspaceSize.height, alignment: .topLeading)
                             .clipped().animation(
                                 reduceMotion || libraryPanel.isDragging || deckSplit.isDragging
-                                    ? nil : .smooth(duration: 0.25), value: libraryPanel.extent
+                                    ? nil : .smooth(
+                                        duration: TactileFeedback.isEnabled && libraryPanel.isAtStop ? 0.18 : 0.25),
+                                value: libraryPanel.extent
                             ).onAppear {
                                 libraryPanel.updateViewport(
                                     width: space.size.width, height: workspaceSize.height, presented: model.browserVisible,
@@ -798,6 +801,7 @@ private struct DeckPanelHorizontalBounds: Shape {
             presentationID: panels.presentationID(for: kind), edge: edge, title: title,
             accessibilityName: "Deck \(deck.rawValue.uppercased()) \(title)",
             canToggle: kind != .extra || panels.extraVisible || panels.maximum(.extra) >= 144,
+            atStop: TactileFeedback.isEnabled && panels.isAtStop(kind),
             toggle: { panels.toggle(kind) }, begin: { panels.begin(kind) },
             update: { panels.update(kind, translation: $0) }, end: { panels.end(kind, velocity: $0) },
             cancel: { panels.cancel(kind) }, adjust: { panels.adjust(kind, by: $0) }
@@ -926,7 +930,7 @@ struct DeckRailButtonStyle: ButtonStyle {
     var grouped = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label.lineLimit(1).minimumScaleFactor(0.8).frame(
+        let label = configuration.label.lineLimit(1).minimumScaleFactor(0.8).tactilePress(configuration.isPressed).frame(
             maxWidth: .infinity, maxHeight: .infinity)
         Group {
             if grouped {
@@ -1197,13 +1201,7 @@ extension EnvironmentValues {
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts
     @Environment(\.touchSurfaceInterruption) private var touchInterruption
     private var maximumTravel: Double { tall ? TallLoadSliderMetrics.maximumTravel : 18 }
-    private var springLoaded: Bool {
-        #if os(iOS)
-        springLoadedOnIPad && UIDevice.current.userInterfaceIdiom == .pad
-        #else
-        false
-        #endif
-    }
+    private var springLoaded: Bool { springLoadedOnIPad && TactileFeedback.isEnabled }
     var body: some View {
         let usesSpringTravel = springLoaded && !reduceMotion
         let seated = springLoaded && gesture.armedDeck != nil

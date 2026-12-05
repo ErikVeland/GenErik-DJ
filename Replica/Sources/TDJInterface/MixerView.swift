@@ -186,6 +186,10 @@ private struct RetainedFilterGrid: View, Equatable {
             if showsDeckLabels { Text("A").font(.caption.bold()) }
             GeometryReader { geometry in
                 let inset: CGFloat = width > 36 ? 10 : 8
+                let travel = geometry.size.height - inset * 2
+                let position = model.controlDisplay.crossfader
+                let centred = TactileFeedback.isEnabled && TactileFeedback.isAtFaderCentre(value: position, travel: travel)
+                let centreMark = centred ? PerformancePalette.cyan : PerformancePalette.secondaryText.opacity(0.5)
                 ZStack {
                     RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.6)).overlay {
                         RoundedRectangle(cornerRadius: 3).strokeBorder(PerformancePalette.secondaryText.opacity(0.3))
@@ -194,17 +198,22 @@ private struct RetainedFilterGrid: View, Equatable {
                         VStack {
                             Text("A")
                             Spacer(minLength: 0)
-                            Rectangle().fill(PerformancePalette.secondaryText.opacity(0.5)).frame(height: 1)
+                            Rectangle().fill(centreMark).frame(height: 1)
                             Spacer(minLength: 0)
                             Text("B")
                         }.font(.system(size: 11, weight: .bold)).foregroundStyle(PerformancePalette.secondaryText)
                             .padding(.vertical, 4).padding(.horizontal, 14).allowsHitTesting(false)
+                    } else if TactileFeedback.isEnabled {
+                        Rectangle().fill(centreMark).frame(width: 18, height: 1).allowsHitTesting(false)
                     }
                     RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.35)).frame(
                         width: max(24, width - 12), height: inset * 2
-                    ).overlay { Rectangle().fill(Color(white: 0.7)).frame(height: 6).padding(.horizontal, 5) }.position(
+                    ).overlay {
+                        Rectangle().fill(centred ? PerformancePalette.cyan : Color(white: 0.7))
+                            .frame(height: 6).padding(.horizontal, 5)
+                    }.position(
                         x: geometry.size.width / 2,
-                        y: inset + (geometry.size.height - inset * 2) * (model.controlDisplay.crossfader))
+                        y: inset + travel * position)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(
                     DragGesture(minimumDistance: 0).onChanged { value in
                         model.setMixer(
