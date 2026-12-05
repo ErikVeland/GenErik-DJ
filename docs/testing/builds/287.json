@@ -6,7 +6,9 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 85.54,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    "Erik reports that Version History is out of date and does not show the full entries (R588). Build 287 was the last confirmed install at the time of the report."
+  ],
   "log": "TestBuilds/ipad/build-287.log",
   "build": 287,
   "app": "TestBuilds/ipad/287/GenErikDJ.app",

@@ -399,23 +399,9 @@ struct SettingsBrowser: View {
                 model.storeAccess.personalisationIsUnlocked && !customDJName.isEmpty ? customDJName : "GenErik DJ"
             ) {
                 GenErikBrandLockup(model: model)
-                Text(
-                    "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"))"
-                )
+                Text(VersionHistoryPage.installedVersion)
                 SettingsPageLink("Version history", detail: "See what changed in each version") {
-                    SettingsDetailPage("Version history") {
-                        SettingsGroup("1.1.1") {
-                            Text("Get your downloaded playlists ready to mix faster with the opt-in global analysis pool.")
-                            Text("Added version history in Help & About.")
-                        }
-                        SettingsGroup("1.0.1") {
-                            Text("When Sync and Beat Lock are on, Play starts at the latest matching bar position at or before the playhead.")
-                            Text("Choose Open Key, Camelot or musical key names in Library & Preparation.")
-                        }
-                        SettingsGroup("1.0") {
-                            Text("Mix two decks with touch controls, waveform navigation, loops and effects.")
-                        }
-                    }
+                    VersionHistoryPage()
                 }
                 Text("An independent performance app. Third-party notices ship with the app.").lineLimit(nil)
                     .font(.caption).foregroundStyle(.secondary)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build once, install the saved iPad app, then leave testing to Erik."""
 import argparse
+import base64
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -67,6 +68,20 @@ def archive(app, record):
     write(RECORDS / f"{number}.json", record)
 
 
+def test_build_notes(number, notes):
+    entries = [{"build": number, "notes": notes}]
+    for path in RECORDS.glob("*.json"):
+        if not path.stem.isdigit() or int(path.stem) >= number:
+            continue
+        record = json.loads(path.read_text())
+        build_notes = record.get("notes")
+        if (record.get("developerAccess") is True and not record.get("distribution")
+                and record.get("sourceCommit") and record.get("appSHA256")
+                and isinstance(build_notes, str) and build_notes.strip()):
+            entries.append({"build": int(path.stem), "notes": build_notes})
+    return sorted(entries, key=lambda entry: entry["build"], reverse=True)
+
+
 def build(config, notes):
     from prepare_vocal_model import prepare
     from check_ipad_runtime import verify_embedded_frameworks
@@ -78,6 +93,7 @@ def build(config, notes):
     numbers = [int(p.stem) for p in RECORDS.glob("*.json") if p.stem.isdigit()]
     numbers += [int(p.name) for p in LOCAL.iterdir() if p.is_dir() and p.name.isdigit()]
     number = max([last, 44, *numbers]) + 1
+    history = base64.b64encode(json.dumps(test_build_notes(number, notes), ensure_ascii=False).encode()).decode()
     before = source_identity()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     dirty = subprocess.check_output(["git", "status", "--porcelain", "--", "Replica/Sources", "Replica/iPad", "Replica/Package.swift"], cwd=ROOT, text=True).strip()
@@ -93,17 +109,21 @@ def build(config, notes):
                  f"CURRENT_PROJECT_VERSION={number}", f"DEVELOPMENT_TEAM={config['team']}",
                  "CODE_SIGN_STYLE=Automatic", "INFOPLIST_KEY_CFBundleDisplayName=GenErik DJ",
                  "GENERIK_DEVELOPER_ACCESS=YES", "GENERIK_APP_INFO_PLIST=Info.plist",
+                 f"GENERIK_TEST_BUILD_NOTES={history}",
                  f"GENERIK_FOUR_DECK_TRIAL={'YES' if config.get('four_deck_trial') else 'NO'}",
                  "TARGETED_DEVICE_FAMILY=1,2", "build"], stdout=output, stderr=subprocess.STDOUT)
         except subprocess.CalledProcessError:
             print(f"Build failed. See {log}", flush=True)
             raise
-    if before != source_identity() or int(info(app)["CFBundleVersion"]) != number:
+    app_info = info(app)
+    if before != source_identity() or int(app_info["CFBundleVersion"]) != number:
         raise ValueError("Source or build identity changed. Installation stopped.")
-    if (info(app).get("GenErikFourDeckTrial") == "YES") != bool(config.get("four_deck_trial")):
+    if (app_info.get("GenErikFourDeckTrial") == "YES") != bool(config.get("four_deck_trial")):
         raise ValueError("The signed app does not match the requested four-deck trial setting.")
-    if info(app).get("GenErikDeveloperAccess") != "YES":
+    if app_info.get("GenErikDeveloperAccess") != "YES":
         raise ValueError("Developer access is missing. Installation stopped.")
+    if app_info.get("GenErikTestBuildNotes") != history:
+        raise ValueError("The signed app is missing the current test build history.")
     frameworks = verify_embedded_frameworks(app)
     print(f"Runtime search paths resolve {frameworks} embedded framework(s).", flush=True)
     run(["codesign", "--verify", "--deep", "--strict", str(app)])
