@@ -399,8 +399,8 @@ struct SettingsBrowser: View {
                 )
                 SettingsPageLink("Version history", detail: "See what changed in each version") {
                     SettingsDetailPage("Version history") {
-                        SettingsGroup("1.1") {
-                            Text("See what changed in each version from Help & About.")
+                        SettingsGroup("1.1.1") {
+                            Text("Added version history in Help & About.")
                         }
                         SettingsGroup("1.0.1") {
                             Text("When Sync and Beat Lock are on, Play starts at the latest matching bar position at or before the playhead.")
