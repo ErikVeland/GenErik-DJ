@@ -28,6 +28,9 @@ extension SourceControl {
         let state = snapshot[deck]
         guard state.phase != .empty else { return [] }
         func bounded(_ position: Double) -> Double { min(Double(frames - 1), max(0, position)) }
+        func touchEntry(start: Double, end: Double, rate: Double?) -> Double {
+            bounded((rate ?? 1) < 0 && end > start ? max(start, end - 1) : start)
+        }
         let heldLoop = state.touchActive && state.touchEnd > state.touchStart
         var target = PCMSourceTarget(
             position: state.sourceFrame, speed: state.speed, performanceRate: state.performanceRate,
@@ -136,8 +139,9 @@ extension SourceControl {
             case .touch:
                 preservePending = false
                 if enabled {
-                    target.position =
-                        state.touchActive && touchRate != nil && !followsPosition ? state.sourceFrame : bounded(value)
+                    let keepsPosition = state.touchActive && touchRate != nil && !followsPosition
+                        && !state.jumpPending && state.touchEnd == end
+                    target.position = keepsPosition ? state.sourceFrame : touchEntry(start: value, end: end, rate: touchRate)
                     target.loopStart = end > value ? value : state.loopEnabled ? state.loopStart : 0
                     target.loopEnd = end > value ? end : state.loopEnabled ? state.loopEnd : 0
                     if !state.touchActive && !state.loopEnabled { target.continuingPosition = state.sourceFrame }
@@ -150,9 +154,8 @@ extension SourceControl {
                     target.reserveContinuing = state.fluxEnabled && state.loopEnabled
                     let pendingSlice = state.jumpPending && !state.pendingJumpIsLoop
                         && state.pendingTouchEnd > state.pendingJumpFrame
-                        && (!state.pendingTouchRateValid || state.pendingTouchRate == 1)
-                    let releasingSlice = value == 0 && state.touchActive
-                        && (heldLoop ? state.performanceRate == 1 : pendingSlice)
+                    let releasingSlice = state.touchActive && (value == Self.superSlicerReleaseValue
+                        || (value == 0 && (heldLoop || pendingSlice)))
                     if releasingSlice, state.touchWasPlaying {
                         if state.loopEnabled {
                             let frame = state.fluxEnabled ? state.touchLoopFrame ?? state.sourceFrame : state.sourceFrame
@@ -283,6 +286,9 @@ extension SourceControl {
                     pending.position = aligned
                 }
             } else if state.touchActive {
+                pending.position = touchEntry(
+                    start: state.pendingJumpFrame, end: state.pendingTouchEnd,
+                    rate: state.pendingTouchRateValid ? state.pendingTouchRate : nil)
                 if state.pendingTouchEnd > state.pendingJumpFrame {
                     pending.loopStart = state.pendingJumpFrame
                     pending.loopEnd = state.pendingTouchEnd

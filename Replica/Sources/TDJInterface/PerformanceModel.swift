@@ -128,9 +128,13 @@ extension ReplicaModel {
                 start: start, end: start + grid.span(beats: performance.loopBeats(for: deck), from: start), deck: deck)
         }
     }
+    func releaseWaveformTouch(deck: DeckID, frozen: Bool) {
+        perform(.touch, deck: deck, value: frozen ? SourceControl.superSlicerReleaseValue : 0, enabled: false)
+    }
     public func toggleFreeze(deck: DeckID) {
-        perform(.touch, deck: deck, enabled: false)
-        if frozen.contains(deck) {
+        let wasFrozen = frozen.contains(deck)
+        releaseWaveformTouch(deck: deck, frozen: wasFrozen)
+        if wasFrozen {
             frozen.remove(deck)
             previewing.remove(deck)
         } else {
@@ -141,13 +145,13 @@ extension ReplicaModel {
     public func superSlicerFamily(deck: DeckID) -> SuperSlicerFamily { superSlicerFamilies[deck] ?? .loopStutter }
     public func selectSuperSlicerFamily(_ family: SuperSlicerFamily, deck: DeckID) {
         if superSlicerFamily(deck: deck) != family {
-            perform(.touch, deck: deck, enabled: false)
+            releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
             superSlicerFamilies[deck] = family
         }
         if !frozen.contains(deck) { toggleFreeze(deck: deck) }
     }
     public func toggleGridEditing(deck: DeckID) {
-        perform(.touch, deck: deck, enabled: false)
+        releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
         if editing.contains(deck) {
             if !gridLocked.contains(deck), let draft = gridDraft[deck], draft != track(deck)?.grid {
                 saveGrid(draft, deck: deck)

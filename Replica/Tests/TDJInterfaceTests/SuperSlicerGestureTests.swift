@@ -13,6 +13,7 @@ import Testing
     let track = try #require(model.library.tracks.first)
     for deck in DeckID.allCases { model.load(trackID: track.id, deck: deck) }
     await model.flushWrites()
+    model.toggleFreeze(deck: .a)
     model.viewport[.a] = 64000
     model.viewport[.b] = 64000
     model.performance.slicerQuantize = false
@@ -30,18 +31,137 @@ import Testing
     #expect(SuperSlicerFamily.pitch.action(at: 2.0 / 3) == .pitchDown)
 }
 
+@Test(.timeLimit(.minutes(2)), arguments: [false, true], [false, true]) @MainActor
+func superSlicerEffectsReleaseAtTheFluxSelectedPlayhead(looping: Bool, flux: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    let rate = track.analysis.sampleRate
+    let start = 3 * rate
+    let end = 5 * rate
+    model.performance.slicerQuantize = false
+    for (family, action, y) in [
+        (SuperSlicerFamily.turntablism, SuperSlicerAction.scratch, 0.5),
+        (.turntablism, .brake, 0.32), (.turntablism, .reverse, 0.9),
+        (.pitch, .pitchUp, 0.1), (.pitch, .pitchDown, 0.9),
+    ] {
+        if model.playbackSnapshot?.a.loopEnabled == true {
+            model.perform(.loop, deck: .a, enabled: false)
+            await model.playback.flushSourcePreparations()
+        }
+        try model.playback.dropWaveform(at: 8 * rate + 1234.5, snap: false, deck: .a)
+        await model.playback.flushSourcePreparations()
+        model.refreshPlayback()
+        model.perform(.flux, deck: .a, enabled: flux)
+        if looping {
+            model.setLoop(start: start, end: end, deck: .a)
+            await model.playback.flushSourcePreparations()
+            model.refreshPlayback()
+        }
+        model.selectSuperSlicerFamily(family, deck: .a)
+        model.viewport[.a] = (start + end) / 2
+        let before = try #require(model.playbackSnapshot?.a)
+        #expect(before.loopEnabled == looping)
+        if looping { #expect((start..<end).contains(before.sourceFrame)) }
+
+        let session = WaveformGestureSession()
+        var point = SurfacePoint(id: 1, x: 0.68, y: y)
+        func send(_ phase: SurfaceEvent.Phase) {
+            session.handle(
+                .init(phase: phase, points: [point], ending: phase == .ended ? [1] : []),
+                model: model, deck: .a, span: end - start)
+        }
+        send(.began)
+        await model.playback.flushSourcePreparations()
+        model.refreshPlayback()
+        var active = try #require(model.playbackSnapshot?.a)
+        #expect(active.touchActive && active.touchWasPlaying, "Touch failed for \(action)")
+        if action == .scratch {
+            #expect(active.performanceRate == 0)
+            point.x -= 0.015
+            send(.moved)
+            await model.playback.flushSourcePreparations()
+            model.refreshPlayback()
+            active = try #require(model.playbackSnapshot?.a)
+            #expect(active.performanceRate < 0)
+        } else if action == .brake {
+            #expect(active.performanceRate == 0)
+        } else if action == .reverse {
+            #expect(active.performanceRate == -1)
+            #expect(active.sourceFrame == active.touchEnd - 1)
+        } else {
+            #expect(action == .pitchUp ? active.performanceRate > 1 : (0..<1).contains(active.performanceRate))
+        }
+
+        _ = model.playback.core.renderOffline(frames: 2048)
+        model.refreshPlayback()
+        let held = try #require(model.playbackSnapshot?.a)
+        if action == .brake { #expect(held.sourceFrame == active.sourceFrame) }
+        if action == .reverse { #expect(held.sourceFrame < active.sourceFrame) }
+        let expectedParent = start + (before.sourceFrame - start + 2048 * rate / 48000)
+            .truncatingRemainder(dividingBy: end - start)
+        let expected = flux ? (looping ? expectedParent : held.continuingFrame) : held.sourceFrame
+
+        send(.ended)
+        await model.playback.flushSourcePreparations()
+        model.refreshPlayback()
+        let released = try #require(model.playbackSnapshot?.a)
+        #expect(released.phase == .playing && released.synced && !released.touchActive &&
+            released.loopEnabled == looping && released.performanceRate == 1)
+        #expect(abs(released.sourceFrame - expected) < 0.0001, "Wrong release for \(action)")
+        let audio = model.playback.core.renderOffline(frames: 512)
+        #expect(audio.left.allSatisfy(\.isFinite) && audio.right.allSatisfy(\.isFinite))
+        #expect(model.playback.core.snapshot()?.a.sourceFrame != released.sourceFrame)
+    }
+    #expect(model.playback.sourcePreparationFailures == 0)
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func superSlicerChangingToScratchKeepsTheContinuingPlayhead() async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    try model.playback.dropWaveform(at: 8 * track.analysis.sampleRate + 1234.5, snap: false, deck: .a)
+    model.perform(.flux, deck: .a, enabled: true)
+    model.selectSuperSlicerFamily(.turntablism, deck: .a)
+    model.performance.slicerQuantize = false
+    model.viewport[.a] = 64000
+    let session = WaveformGestureSession()
+    let brake = SurfacePoint(id: 1, x: 0.4, y: 0.2)
+    let scratch = SurfacePoint(id: 1, x: 0.4, y: 0.5)
+    session.handle(.init(phase: .began, points: [brake], ending: []), model: model, deck: .a, span: 64000)
+    _ = model.playback.core.renderOffline(frames: 2048)
+    model.refreshPlayback()
+    let held = try #require(model.playbackSnapshot?.a)
+    #expect(held.touchActive && held.touchWasPlaying)
+    session.handle(.init(phase: .moved, points: [scratch], ending: []), model: model, deck: .a, span: 64000)
+    let changed = try #require(model.playbackSnapshot?.a)
+    #expect(changed.touchActive && changed.touchWasPlaying && changed.performanceRate == 0)
+    #expect(changed.sourceFrame == 57600)
+    #expect(changed.continuingFrame == held.continuingFrame)
+    session.handle(.init(phase: .ended, points: [scratch], ending: [1]), model: model, deck: .a, span: 64000)
+    #expect(model.playbackSnapshot?.a.sourceFrame == held.continuingFrame)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func superSlicerRegionsDriveCompoundActionsAndRelease() async throws {
     let (model, root) = try await superSlicerFixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let rows: [(SuperSlicerFamily, Double, Double, Double, Double)] = [
         (.turntablism, 0.1, 2.0 / 3, 56000, 64000), (.turntablism, 0.5, 0, 57600, 0),
-        (.turntablism, 0.9, -1, 56000, 64000), (.pitch, 0.1, pow(2, 0.8), 56000, 64000), (.pitch, 0.5, 1, 56000, 64000),
+        (.turntablism, 0.9, -1, 63999, 64000), (.pitch, 0.1, pow(2, 0.8), 56000, 64000), (.pitch, 0.5, 1, 56000, 64000),
         (.pitch, 0.9, pow(2, -0.8), 56000, 64000), (.loopStutter, 0.1, 1, 56000, 64000),
         (.loopStutter, 0.5, 1, 56000, 60000), (.loopStutter, 0.9, 1, 56000, 58000),
     ]
     for (family, y, rate, frame, end) in rows {
         model.selectSuperSlicerFamily(family, deck: .a)
-        model.viewport[.a] = 64000
         let session = WaveformGestureSession()
         let point = SurfacePoint(id: 1, x: 0.4, y: y)
         session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a, span: 64000)
@@ -307,7 +427,6 @@ import Testing
     model.performance.slicerQuantize = true
     model.performance.quantize = 4
     model.selectSuperSlicerFamily(.loopStutter, deck: .a)
-    model.viewport[.a] = 64000
     let session = WaveformGestureSession()
     let full = SurfacePoint(id: 1, x: 0.4, y: 0.1)
     let half = SurfacePoint(id: 1, x: 0.4, y: 0.5)
@@ -338,6 +457,9 @@ func superSlicerFluxReleaseKeepsOtherDeckSamplesAndClockExact(_ family: SuperSli
     model.setMixer(.volume, value: 0, deck: .a)
     try reference.setMixer(.crossfader, value: 1)
     try model.playback.play(.b)
+    try model.playback.setSync(false, deck: .a)
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
     try reference.play(deck: .b, generation: generation)
     #expect(reference.processControlsWhileIdle())
     _ = model.playback.core.renderOffline(frames: 512)
@@ -361,7 +483,9 @@ func superSlicerFluxReleaseKeepsOtherDeckSamplesAndClockExact(_ family: SuperSli
         }
         model.refreshPlayback()
     }
-    let continuing = try #require(model.playbackSnapshot?.a.continuingFrame)
+    let held = try #require(model.playbackSnapshot?.a)
+    #expect(held.touchActive && held.touchWasPlaying)
+    let continuing = held.continuingFrame
     let point = SurfacePoint(id: 1, x: 0.4, y: 0.2)
     session.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a, span: 64000)
     #expect(model.playbackSnapshot?.a.sourceFrame == continuing)

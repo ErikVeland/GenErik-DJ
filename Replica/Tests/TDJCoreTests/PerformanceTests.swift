@@ -74,6 +74,25 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.clockRunning == false)
 }
 
+@Test func quantizedSuperSlicerReverseStartsAtTheSliceEndOnTheBeat() throws {
+    let (core, g) = try performanceRig()
+    try core.play(deck: .a, generation: g)
+    _ = core.renderOffline(frames: 1000)
+    let reverse = SourceControl.performance(.touch, .a, g, value: 4000, end: 4400,
+        enabled: true, quantum: 1, touchRate: -1)
+    let before = try #require(core.snapshot())
+    let targets = reverse.preparationTargets(snapshot: before, deck: .a, frames: 32000)
+    #expect(targets.first?.position == 4399)
+    try core.submit(reverse)
+    _ = core.renderOffline(frames: 3000)
+    let waiting = try #require(core.snapshot()?.a)
+    #expect(waiting.jumpPending && waiting.sourceFrame == 4000)
+    _ = core.renderOffline(frames: 1)
+    let active = try #require(core.snapshot()?.a)
+    #expect(!active.jumpPending && active.touchStart == 4000 && active.touchEnd == 4400)
+    #expect(active.performanceRate == -1 && active.sourceFrame == 4398)
+}
+
 @Test func performanceJumpExecutesAtSampleBoundaryAndRejectsStaleActions() throws {
     let (core, g) = try performanceRig()
     try core.play(deck: .a, generation: g)
