@@ -1,0 +1,31 @@
+{
+  "notes": "Check CloudKit count with a short refresh and no spinner (R573)",
+  "sourceCommit": "c0251d8dc9b50d342e7e984f84de22adfad83b8c",
+  "sourceSHA256": "69cfedaeaf3c6f2c3491431d64083da1348315fe0208346d2ad37c757f86584f",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 84.38,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-278.log",
+  "build": 278,
+  "app": "TestBuilds/ipad/278/GenErikDJ.app",
+  "appSHA256": "78a4ab60855d4e209414171ae3bc322fff089a3342cd6e0044b58b00d8de577f",
+  "state": "installed",
+  "createdUTC": "2026-12-05T06:42:34.916226+00:00",
+  "deviceAttempts": [
+    {
+      "device": "Uvasree\u2019s iPad",
+      "state": "installed-launch-denied",
+      "log": "TestBuilds/r569/uvas-install-278.log",
+      "launchLog": "TestBuilds/r569/uvas-launch-278.log"
+    },
+    {
+      "device": "Duo",
+      "state": "installed-launch-timeout",
+      "log": "TestBuilds/r569/duo-install-278.log",
+      "launchLog": "TestBuilds/r569/duo-launch-278.log"
+    }
+  ],
+  "launchVerification": "Both devices accepted install. The Duo was locked during transfer and remote launch timed out. Uvasree\u2019s iPad denied launch at the trust check."
+}
