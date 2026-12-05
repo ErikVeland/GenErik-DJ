@@ -1,0 +1,16 @@
+{
+  "notes": "Move and resize loops with two fingers while using EQ or the crossfader. Keep the final adjustment on release.",
+  "sourceCommit": "f88b83d1dcb6ca351bf195a7f0dc603228b775ba",
+  "sourceSHA256": "57aac77877f67d95fa825a22706c85c8e93fa15ea216dc1e219b7501ba9bd3ba",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 79.8,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-291.log",
+  "build": 291,
+  "app": "TestBuilds/ipad/291/GenErikDJ.app",
+  "appSHA256": "61b6cff9fb2f07a2412260ac7b8bc5edc1b46ac779a5e588f1789c102f9085ad",
+  "state": "ready",
+  "createdUTC": "2026-12-05T09:31:07.335338+00:00"
+}
