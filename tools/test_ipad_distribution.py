@@ -82,6 +82,27 @@ class DistributionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ipad_test.release_source()
 
+    def test_history_keeps_full_notes_and_only_includes_signed_test_builds(self):
+        def record(number, **overrides):
+            value = dict(build=number, notes=f"Build {number}", developerAccess=True,
+                         sourceCommit="source", appSHA256="signed")
+            value.update(overrides)
+            ipad_test.write(self.records / f"{number}.json", value)
+
+        record(98, notes="First line.\nSecond line with café.")
+        record(100)
+        record(101, appSHA256=None)
+        record(102, distribution="iOS App Store")
+        record(103, developerAccess=False)
+        record(104, sourceCommit=None)
+        record(105, notes=" \n")
+        record(200)
+        self.assertEqual(ipad_test.test_build_notes(106, "Current build.\nRead every line."), [
+            dict(build=106, notes="Current build.\nRead every line."),
+            dict(build=100, notes="Build 100"),
+            dict(build=98, notes="First line.\nSecond line with café."),
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()
