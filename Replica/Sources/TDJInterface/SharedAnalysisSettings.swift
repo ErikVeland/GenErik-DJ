@@ -12,6 +12,8 @@ import SwiftUI
                     Text(total, format: .number)
                         .font(.title2.monospacedDigit())
                         .accessibilityLabel("\(total.formatted()) analysed tracks")
+                } else if model.sharedAnalysisTotalIsLoading {
+                    ProgressView("Checking pool total")
                 } else {
                     Text("Pool total unavailable").font(.callout)
                 }
