@@ -36,4 +36,8 @@ The publisher validates and re-encodes the selected payload. It creates one publ
 - Set intake abuse limits and a removal process. Review App Store privacy answers and publish the matching notice. The existing private iCloud privacy declaration does not cover moderator access to contributions.
 - Deploy the verified schema and count worker to Production. Repeat the cross-account check against the signed release candidate before submitting to App Review.
 
-Apple validated the schema and accepted the Development import. The private preparation schema matched before and after. The Development record query stopped because cktool has no CloudKit user token. The production schema, moderator credentials and worker are pending.
+Apple validated the schema and accepted the Development import. The private preparation schema matched before and after.
+
+The Development server key is registered. The private key is stored outside the repository. The key creator's Development user record has the SharedAnalysisModerator role. CloudKit denied creation before the role assignment. After assignment, the signed worker counted four published records, saved the total and read back four. A create-only retry against an existing analysis returned a conflict and left the record in place.
+
+These checks use the moderator identity. Two ordinary iCloud accounts still need to verify contribution, lookup and permissions. The production schema and worker remain pending.
