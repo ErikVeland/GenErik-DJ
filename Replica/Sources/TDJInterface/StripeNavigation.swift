@@ -67,7 +67,9 @@ import TDJCore
             wasFrozen = model.frozen.contains(deck)
             if let generation = model.stoppedStripeGeneration(deck) { stopped = (UUID(), generation) }
             initialPresentation = model.loadedWaveformPresentations[deck]
-            let halfWindow = max(10 / max(1, width), visibleSeconds / track.analysis.duration) / 2
+            let layout = StripeMarkerLayout(
+                width: width, frameCount: frames, visibleFraction: visibleSeconds / track.analysis.duration)
+            let halfWindow = layout.windowWidth / max(1, layout.width) / 2
             let offset = first.x - center / frames
             drag = Drag(contact: first.id, offset: abs(offset) <= halfWindow ? offset : 0)
             model.previewing.insert(deck)
@@ -94,12 +96,15 @@ import TDJCore
         } else if pinch == nil, let drag, let point = event.points.first(where: { $0.id == drag.contact }) {
             let frame = model.boundedFrame((point.x - drag.offset) * frames, deck: deck)
             model.loadedWaveformPresentations[deck] = nil
-            model.viewport[deck] = frame
+            if model.viewport[deck] != frame { model.viewport[deck] = frame }
             if let stopped {
                 movedPlayhead = movedPlayhead || abs(frame - center) >= 1
                 if movedPlayhead {
-                    model.stoppedStripePlayheads[deck] = .init(
+                    let position = ReplicaModel.StoppedStripePlayhead(
                         owner: stopped.owner, generation: stopped.generation, frame: frame)
+                    if model.stoppedStripePlayheads[deck] != position {
+                        model.stoppedStripePlayheads[deck] = position
+                    }
                 }
             }
         }
@@ -151,6 +156,59 @@ import TDJCore
         stopped = nil
         initialPresentation = nil
         movedPlayhead = false
+    }
+}
+
+struct StripeMarkerFrames: Equatable {
+    let viewport: Double
+    let playhead: Double?
+    let jumpBack: Double?
+    let localJumpBack: Double?
+}
+
+extension ReplicaModel {
+    func stripeMarkerFrames(_ deck: DeckID) -> StripeMarkerFrames {
+        let playback = waveformPlayback(deck)
+        let moving = playback.flatMap { state in
+            state.phase == .playing && (!state.touchActive || state.touchWasPlaying) ? state : nil
+        }
+        let jumpBack = moving.flatMap { state in
+            state.loopRolling || (state.fluxEnabled && (state.loopEnabled || state.touchActive))
+                ? state.continuingFrame : nil
+        }
+        return StripeMarkerFrames(
+            viewport: viewport[deck] ?? 0, playhead: displayedStripePlayhead(deck) ?? playback?.sourceFrame,
+            jumpBack: jumpBack, localJumpBack: moving?.heldSliceLoopReturnFrame)
+    }
+}
+
+struct StripeMarkerLayout {
+    let width: Double
+    let windowWidth: Double
+    let frameCount: Double
+
+    init(width: Double, frameCount: Double, visibleFraction: Double) {
+        self.width = max(0, width.isFinite ? width : 0)
+        self.frameCount = max(1, frameCount.isFinite ? frameCount : 1)
+        let fraction = visibleFraction.isFinite ? visibleFraction : 0
+        windowWidth = min(self.width, max(10, self.width * fraction))
+    }
+
+    func viewportOffset(for frame: Double) -> Double {
+        x(for: frame) - windowWidth / 2
+    }
+
+    func cursorOffset(for frame: Double?, avoiding first: Double? = nil, and second: Double? = nil) -> Double? {
+        guard width > 0, let frame, frame.isFinite else { return nil }
+        let offset = min(max(0, width - 1), max(0, x(for: frame) - 0.5))
+        if let first, abs(offset - first) < 1 { return nil }
+        if let second, abs(offset - second) < 1 { return nil }
+        return offset
+    }
+
+    private func x(for frame: Double) -> Double {
+        guard frame.isFinite else { return 0 }
+        return width * min(1, max(0, frame / frameCount))
     }
 }
 

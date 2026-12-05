@@ -390,7 +390,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     var releasedStripePreviews: Set<DeckID> = []
-    struct StoppedStripePlayhead {
+    struct StoppedStripePlayhead: Equatable {
         let owner: UUID
         let generation: UInt64
         let frame: Double

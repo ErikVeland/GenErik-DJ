@@ -41,6 +41,14 @@ The ARMv7 scrolling plot in TDJ1 1.6.8.67 retains cue flag objects. The cue upda
 
 The archived `Stripe.xml` layout creates separate items for the playhead, jump-back markers, loop and viewport. The archive establishes how the plot positions retained marks. Physical frame pacing and all cursor states remain open.
 
+## Binary evidence for overview stripe scrub and release
+
+The TDJ1 stripe positions the audible playhead and two optional jump-back markers from separate source values at `0xd0074–0xd01ae`. The transport writes the continuing position at `0x17f55a` and can also supply a loop-local position at `0x17f5aa–0x17f5d2`. The viewport uses its own start and end range at `0xd01ba` and `0xcf9b6`. Its centre can stay separate from the audible position.
+
+The stripe delegates contact, movement and release separately at `0xd0410`, `0xd050a` and `0xd065c`. The single-contact drag and release handlers send distinct navigation messages at `0xf626e` and `0xf6448`. NI demonstrates dragging the window, lifting, then tapping the detail waveform to commit the jump. The separate controller exit also restores following without a seek. [NI Browsing tutorial](https://www.youtube.com/watch?v=U2exstE0GmQ&t=139s) · [NI controller manual, page 73](https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/traktor_kontrol_s2_mk2_manual_english.pdf#page=73)
+
+GenErik projects the audible or provisional stopped playhead separately from the viewport using the existing playback monitor. Its jump-back markers use the continuing track during Flux or loop roll, and the parent-loop return during a held Flux slice. When two markers occupy the same pixel, the audible playhead has priority. Physical frame pacing and all original marker colours remain open.
+
 ## Read the research
 
 | File | Purpose |
