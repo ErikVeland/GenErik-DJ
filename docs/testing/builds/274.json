@@ -1,0 +1,37 @@
+{
+  "build": 274,
+  "notes": "Prepare iOS 1.1.1 with the global analysis pool (R569)",
+  "sourceCommit": "102fd5fad166fe4bb5bd0b9d905a1eeed6a3e48b",
+  "sourceSHA256": "adecacb1f8c6273ecb96fd56837d878c59c1cb7e50d74da626b3600e4f4eb3a0",
+  "state": "exported",
+  "distribution": "iOS App Store",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-05T04:01:55.650359+00:00",
+  "archive": "TestBuilds/ipad/274/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/274/archive.log",
+  "app": "TestBuilds/ipad/274/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "896753ad03efd5a0b6782ab77d1777308866c55fa667bdb22d1612ec3995759e",
+  "archiveSHA256": "b9bcd770d113ecb352a52a9193ec5bae165f4309efa5418de5bc5eec13d9b4e2",
+  "buildSeconds": 120.5,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/274/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-05T04:04:30.477841+00:00"
+    }
+  ],
+  "ipa": "TestBuilds/ipad/274/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "0302d5717e1395bf463d2523c6790779628430df4c2bbcd66fa7539c3afcfda6",
+  "version": "1.1.1",
+  "verification": {
+    "focusedSharedAnalysisTestsPassed": 5,
+    "offlineCountReconciliation": "passed",
+    "developmentSchema": "validated and applied",
+    "developmentDataQuery": "blocked by missing CloudKit user token",
+    "device": "not installed",
+    "production": "pending"
+  }
+}
