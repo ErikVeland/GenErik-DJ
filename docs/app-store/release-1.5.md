@@ -2,12 +2,15 @@
 
 ## What's New
 
-- Open your saved decks and cached Music library sooner. Return to your playheads, active loops, Sync and Key Lock with both decks stopped.
-- Start synced tracks at the matching point in the bar with Beat Lock. Tap Play again to cancel a queued start.
-- Move and resize two-finger loops while you use EQ or the crossfader. Flux keeps musical time when you leave a loop or release a slice in Freeze, Loop Slicer or SuperSlicer.
-- Feel the A/B loader settle on iPad. On compatible phones, haptics mark loading, loop steps, pane stops and the crossfader centre.
-- See more local track artwork. Get suggestions based on the tracks you mix together and your recent downloads.
-- Find your installed version, build number and release notes in Help & About.
+- Faster launch and more responsive mixing. On iPad, both waveforms scroll with less work while you mix, move panes or record the screen.
+- Get back to your set sooner. Your cached Music library and last tracks appear while audio prepares in the background. Playheads, loops, Sync and Key Lock return with both decks stopped.
+- Start synced tracks with Beat Lock. Play matches the position in the bar when it is less than one beat ahead. Otherwise it lines up the nearest beat and queues the start. Tap Play again to cancel.
+- Scrub and pinch the overview stripe to preview a track position. Tap the detailed waveform to jump there and follow playback again. With Sync off, the jump is immediate. With Sync on, Quantize Size sets the timing.
+- Move or resize a loop with two fingers while you use EQ or the crossfader. Adjust EQ with two fingers. Flux controls where playback resumes when you leave a loop or release a slice.
+- Save preparation time with the shared analysis pool. See the shared track count and choose at first launch whether to reuse exact matches, contribute automatic analysis, or do both.
+- Track suggestions learn from tracks you mix together and give recent Music downloads more weight. The library shows more available artwork.
+- Feel the A/B loader settle on iPad. On compatible iPhones, haptics mark loading, loop steps, pane stops and the crossfader centre.
+- Find the installed version, build number and release history in Help & About.
 
 ## Release evidence
 
@@ -17,4 +20,6 @@ Apple received build 297 from `dbaf72788` on 6 December 2026 and started process
 
 On 6 December 2026, App Store Connect saved the English (Australia) What's New text and reviewer directions. The draft shows Ready for Review with iOS 1.5 (297) as its only item. The published App Privacy label still says Data Not Collected. The draft has not been submitted. [App Store Connect draft](https://appstoreconnect.apple.com/apps/6832211854/distribution/ios/version/inflight)
 
-The candidate includes the global analysis pool and its separate opt-ins. Before App Review, confirm Production schema and moderation, repeat contribution and exact-match lookup with two accounts, and reconcile the App Store privacy answers and the published notice with moderator access to contributed data. Verify the exact signed candidate on the A10X iPad. [Pool release checks](../coordination/global-analysis-pool-r569.md#checks-before-release) · [A10X acceptance](../coordination/release-gates.md)
+Erik confirmed speed and shared analysis on 6 December 2026. The updated notes compare against public iOS 1.0.1 build 271 and include the iPad display and stripe changes through build 307. The release shows separate choices to use or contribute shared analysis on first launch. [1.0.1 build record](../testing/builds/271.json) · [307 build record](../testing/builds/307.json)
+
+Reconcile the App Store privacy answers and the published notice with moderator access to contributed data before App Review. The existing privacy label covers the earlier private iCloud access model. [Pool release checks](../coordination/global-analysis-pool-r569.md#checks-before-release)

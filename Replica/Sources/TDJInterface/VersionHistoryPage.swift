@@ -23,12 +23,15 @@ struct VersionHistoryPage: View {
 
     private static let releases: [(version: String, notes: [String])] = [
         ("1.5", [
-            "Open your saved decks and cached Music library sooner. The app restores playhead positions, active loops, Sync and Key Lock with both decks stopped.",
-            "With Sync and Beat Lock on, Play starts at the matching point in the bar if it is less than one beat ahead. Otherwise, Play rounds to the nearest beat and queues the start. Tap Play again to cancel.",
-            "Move or resize a loop with two fingers while you use EQ or the crossfader. Flux keeps musical time when you exit a loop or release a slice in Freeze, Loop Slicer or SuperSlicer.",
-            "Feel the A/B loader settle into place on iPad. On compatible phones, haptics mark loading, loop steps, pane stops and the crossfader centre.",
-            "See more local track artwork. Track suggestions learn from the tracks you mix together and give recent downloads more weight.",
-            "Find the installed version, build number and release notes in Help & About.",
+            "Faster launch and more responsive mixing. On iPad, both waveforms scroll with less work while you mix, move panes or record the screen.",
+            "Get back to your set sooner. Your cached Music library and last tracks appear while audio prepares in the background. Playheads, loops, Sync and Key Lock return with both decks stopped.",
+            "Start synced tracks with Beat Lock. Play matches the position in the bar when it is less than one beat ahead. Otherwise it lines up the nearest beat and queues the start. Tap Play again to cancel.",
+            "Scrub and pinch the overview stripe to preview a track position. Tap the detailed waveform to jump there and follow playback again. With Sync off, the jump is immediate. With Sync on, Quantize Size sets the timing.",
+            "Move or resize a loop with two fingers while you use EQ or the crossfader. Adjust EQ with two fingers. Flux controls where playback resumes when you leave a loop or release a slice.",
+            "Save preparation time with the shared analysis pool. See the shared track count and choose at first launch whether to reuse exact matches, contribute automatic analysis, or do both.",
+            "Track suggestions learn from tracks you mix together and give recent Music downloads more weight. The library shows more available artwork.",
+            "Feel the A/B loader settle on iPad. On compatible iPhones, haptics mark loading, loop steps, pane stops and the crossfader centre.",
+            "Find the installed version, build number and release history in Help & About.",
         ]),
         ("1.0.1", [
             "Choose Open Key, Camelot or musical key names in Library & Preparation.",
