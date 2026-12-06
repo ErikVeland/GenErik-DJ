@@ -69,7 +69,7 @@ def controller_directory():
             connection = html.escape(model.get('connection') or 'See device documentation')
             availability = ''
             if model['id'] in PRIVATE_BUILD_CONTROLLER_IDS:
-                availability = ' <strong class="controller-availability">private build only</strong>'
+                availability = ' <strong class="controller-availability">Native support unavailable on the App Store</strong>'
             items.append(f'<li><strong>{name}</strong> <span class="mapping">{mapping}</span> '
                          f'<span>{connection}{availability}</span></li>')
         groups.append(f'<section data-make="{html.escape(make, quote=True)}">'
@@ -139,7 +139,6 @@ def build():
         '{{app_store_controller_total}}': app_store_models,
         '{{controller_total}}': model_count,
         '{{controller_make_count}}': make_count,
-        '{{private_controller_count}}': len(PRIVATE_BUILD_CONTROLLER_IDS),
     }
     for route, source, title, description in PAGES:
         is_home = route == '/'
@@ -176,7 +175,7 @@ def build():
             body = body.replace('{{ios_comparison}}', comparison_table(comparison['ios'], {
                 'app': f"GenErik DJ {CONFIG['ios_version']}",
                 'models': app_store_models,
-                'notes': f'iOS App Store mappings. {len(PRIVATE_BUILD_CONTROLLER_IDS)} private-build models are excluded.',
+                'notes': 'Mappings available on iPhone and iPad through the App Store.',
                 'source': '#mapped-hardware',
                 'source_label': 'Catalogue',
             }, 'ios-hardware-ranking'))
