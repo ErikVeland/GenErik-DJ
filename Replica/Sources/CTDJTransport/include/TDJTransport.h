@@ -61,6 +61,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_KEYLOCK 8
 #define TDJ_MIXER 9
 #define TDJ_JUMP 10
+#define TDJ_JUMP_STRIPE_PREVIEW 2
 #define TDJ_LOOP 11
 #define TDJ_FLUX 12
 #define TDJ_TOUCH 13
@@ -216,6 +217,8 @@ typedef struct {
 } tdj_synced_play_entry;
 // Beat coordinates are relative to each grid's downbeat.
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
+tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
+                                                 bool bar_quantized);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);

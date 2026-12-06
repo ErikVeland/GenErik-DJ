@@ -63,7 +63,19 @@ NI shows a stripe drag and lift followed by a tap on the detailed waveform. The 
 
 The TDJ1 1.6.8.67 detail contact handler sends event `0x8a` with the touched source position and contact ID at `0xf5120–0xf513e`. The navigation handler reads both fields at `0x2e47a–0x2e494`. It sends the selected source position onward at `0x2e498–0x2e504` and changes state at `0x2e532–0x2e53c`. The release routine compares the contact ID at `0x3463c–0x3467c` and bypasses its ordinary release seek for the recorded ID.
 
-GenErik submits one jump when the finger lands. It uses the nearest grid beat and the existing Quantize Size and Sync rules. The preview stays visible until the audio engine reaches the destination. The archive trace establishes the contact and release path. The exact TDJ1 quantise interval and A10X touch and audio timing remain open.
+GenErik submits one jump when the finger lands. The preview stays visible until the audio engine reaches the destination.
+
+## Binary evidence for stripe preview jump timing
+
+In TDJ1 1.6.8.67, the main event dispatcher sends the navigation response `0xa3` to `0x4d490` through `0x58578`. The response sets the source interval to four beats at `0x2e4be–0x2e4c6`. The source helper at `0x1808fe–0x180b58` uses it to select the start of the tapped bar.
+
+The Quantize Size preference writes to `0x858/0x85c` at `0x3fa66–0x3fa6c`. The jump handler reads those fields at `0x4d554–0x4d560`. At `0x4d60a–0x4d624`, it sets the effective size to zero if Sync is off. Playback jumps at the current clock position in that case.
+
+With Sync on, the four-beat case takes the bar-clock branch at `0x4d8f0–0x4d918`. The code advances to the next downbeat if the current clock is past the bar start. Quarter-, half- and one-beat settings pass the current clock to the deck scheduler at `0x4dc1c–0x4dc38`. That scheduler applies the one-beat threshold at `0x181546–0x1815ac`. During the first beat of the bar, it jumps immediately to the matching phase in the tapped bar. From exactly one beat onward, it schedules the start of the tapped bar for the next downbeat.
+
+GenErik uses this timing for stripe preview jumps. If the beat grid or playable range cannot supply the scheduled destination, GenErik uses the selected frame. Physical touch-to-audio timing on the A10X remains open.
+
+An off-device ARM instruction replay matched the GenErik planner in 560 comparisons. Seven tapped positions and ten clock phases cover exact bar and beat boundaries, all four Quantize Sizes and both Sync states. The replay uses an identity map for the source-to-beat conversion and compares the selected beat and execution beat.
 
 ## Read the research
 

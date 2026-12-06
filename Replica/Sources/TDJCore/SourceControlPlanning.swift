@@ -7,7 +7,8 @@ extension SourceControl {
         case .tempo: nil
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _), .adaptiveMap(_, let deck, _),
-            .seek(_, let deck, _, _), .cueRecall(let deck, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _):
+            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .cueRecall(let deck, _, _, _, _),
+            .performance(_, let deck, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -17,7 +18,8 @@ extension SourceControl {
         case .brake(_, _, _, let generation), .play(_, let generation), .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
-            .cueRecall(_, let generation, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _):
+            .stripePreviewJump(_, _, let generation, _), .cueRecall(_, let generation, _, _, _),
+            .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
     }
@@ -73,6 +75,18 @@ extension SourceControl {
         case .adaptiveMap: break
         case .seek(let position, _, _, _):
             target.position = bounded(position)
+        case .stripePreviewJump(let position, _, _, let barQuantized):
+            target.position = bounded(position)
+            preservePending = false
+            if state.phase == .playing, let timing = state.timing {
+                let downbeat = Double(timing.downbeatOffset)
+                let plan = tdj_stripe_preview_jump_plan(
+                    timing.beat(atFrame: target.position) - downbeat, snapshot.masterBeat, state.synced, barQuantized)
+                let frame = timing.frame(atBeat: plan.source_beat + downbeat)
+                let low = state.loopEnabled ? max(0, state.loopStart) : 0
+                let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
+                if frame.isFinite, frame >= low, frame < high { target.position = frame }
+            }
         case .cueRecall(_, _, let position, let loopEnd, _):
             target.position = bounded(position)
             preservePending = false

@@ -1074,6 +1074,16 @@ tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_
     return (tdj_synced_play_entry){floor(source_beat + 0.5), floor(launch + 0.5)};
 }
 
+tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
+                                                 bool bar_quantized) {
+    double source_bar = 4 * floor(tapped_beat / 4);
+    if (!synced)
+        return (tdj_synced_play_entry){source_bar, reference_beat};
+    if (bar_quantized)
+        return (tdj_synced_play_entry){source_bar, 4 * ceil(reference_beat / 4)};
+    return tdj_synced_play_plan(source_bar, reference_beat);
+}
+
 static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference) {
     double downbeat = active_grid_downbeat(d);
     tdj_synced_play_entry entry = tdj_synced_play_plan(deck_beat(d, d->position) - downbeat, reference);
@@ -2295,16 +2305,35 @@ static int apply(tdj_engine *e, tdj_command c) {
         proposed.position = c.value;
         proposed.jump_pending = false;
         proposed.jump_loop = false;
-        double execution_beat = d->state == TDJ_PLAYING ? beat_now(e) : 0;
-        if (c.value2 > 0 && d->state == TDJ_PLAYING && d->synced)
-            execution_beat = (floor(beat_now(e) / c.value2) + 1) * c.value2;
-        if (d->state == TDJ_PLAYING && !align_synced_position(&proposed, execution_beat))
-            return TDJ_ALIGNMENT_UNAVAILABLE;
+        double clock_beat = d->state == TDJ_PLAYING ? beat_now(e) : 0;
+        double execution_beat = clock_beat;
+        bool queued_jump = false;
+        if (c.flag == TDJ_JUMP_STRIPE_PREVIEW) {
+            if (d->state == TDJ_PLAYING && d->bpm > 0) {
+                double downbeat = active_grid_downbeat(d);
+                tdj_synced_play_entry entry = tdj_stripe_preview_jump_plan(
+                    deck_beat(d, c.value) - downbeat, clock_beat, d->synced, c.value2 == 4);
+                double frame = deck_frame(d, entry.source_beat + downbeat);
+                double low = d->loop_enabled ? fmax(0, d->loop_start) : 0;
+                double high = d->loop_enabled ? fmin(d->asset->frames, d->loop_end) : d->asset->frames;
+                if (isfinite(frame) && frame >= low && frame < high) {
+                    proposed.position = frame;
+                    execution_beat = entry.reference_beat;
+                    queued_jump = execution_beat > clock_beat;
+                }
+            }
+        } else if (d->state == TDJ_PLAYING) {
+            queued_jump = c.value2 > 0 && d->synced;
+            if (queued_jump)
+                execution_beat = (floor(clock_beat / c.value2) + 1) * c.value2;
+            if (!align_synced_position(&proposed, execution_beat))
+                return TDJ_ALIGNMENT_UNAVAILABLE;
+        }
         double destination = proposed.position;
-        if (c.value2 > 0 && d->state == TDJ_PLAYING && d->synced) {
+        if (queued_jump) {
             proposed.position = d->position;
             proposed.jump_frame = destination;
-            proposed.jump_beat = (floor(beat_now(e) / c.value2) + 1) * c.value2;
+            proposed.jump_beat = execution_beat;
             proposed.jump_pending = true;
         }
         // A stopped cursor needs no samples. Play admits the source at this position.
@@ -2314,9 +2343,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                 return status;
         }
         d->jump_loop = false;
-        if (c.value2 > 0 && d->state == TDJ_PLAYING && d->synced) {
+        if (queued_jump) {
             d->jump_frame = destination;
-            d->jump_beat = (floor(beat_now(e) / c.value2) + 1) * c.value2;
+            d->jump_beat = execution_beat;
             d->jump_pending = true;
         } else {
             d->position = destination;
