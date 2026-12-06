@@ -166,7 +166,7 @@ def build():
                 "softwareVersion": CONFIG["ios_version"],
                 "downloadUrl": CONFIG["app_store_url"],
                 "author": {"@type": "Person", "name": CONFIG["developer"]},
-                "image": origin + '/assets/social.jpg',
+                "image": origin + '/assets/social-309.jpg',
             })
         elif source not in ('404', '503'):
             schema.append({"@context":"https://schema.org", "@type":"BreadcrumbList", "itemListElement":[{"@type":"ListItem","position":1,"name":"GenErik DJ","item":origin+'/'},{"@type":"ListItem","position":2,"name":title,"item":canonical}]})
@@ -207,7 +207,7 @@ def build():
 <link rel="canonical" href="{canonical}">{robots}
 <meta property="og:type" content="website"><meta property="og:site_name" content="GenErik DJ"><meta property="og:locale" content="en_AU">
 <meta property="og:title" content="{html.escape(title_full, quote=True)}"><meta property="og:description" content="{html.escape(description, quote=True)}"><meta property="og:url" content="{canonical}">
-<meta property="og:image" content="{origin}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="900"><meta property="og:image:alt" content="GenErik DJ on iPad with two decks playing and layered waveforms.">
+<meta property="og:image" content="{origin}/assets/social-309.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="900"><meta property="og:image:alt" content="GenErik DJ on iPad with two tracks loaded and layered waveforms.">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0b0d0e">
 <link rel="icon" href="/assets/favicon.png" type="image/png"><link rel="preload" href="/assets/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{css}">
 <script type="application/ld+json">{json.dumps(schema,ensure_ascii=False).replace('<', chr(92)+'u003c')}</script>

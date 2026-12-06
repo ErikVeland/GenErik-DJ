@@ -57,7 +57,6 @@ html { overflow-wrap: normal; word-break: normal; hyphens: none; }
 .hero-preview-stage > * { width: 100%; }
 .hero-preview-stage video { height: auto; }
 .hero-preview-stage [hidden] { display: none; }
-.hero-preview-stage figcaption { padding-inline: 8px; }
 
 .movement-body { grid-column: -2 / -1; }
 
