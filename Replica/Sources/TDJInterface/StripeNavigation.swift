@@ -203,8 +203,8 @@ extension ReplicaModel {
         else { return false }
         if pendingStripeJumps[deck] != nil { return true }
         do {
-            let target = snappedFrame(frame, deck: deck)
-            try playback.perform(.jump, deck: deck, value: target, end: timing(deck) == nil ? 0 : performance.quantize)
+            try playback.performStripePreviewJump(
+                to: boundedFrame(frame, deck: deck), deck: deck, barQuantized: performance.quantize == 4)
             pendingStripeJumps[deck] = state.generation
             loadedWaveformPresentations[deck] = nil
             controllerPausedJogs[deck] = nil

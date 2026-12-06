@@ -514,6 +514,11 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         guard let generation = generations[deck] else { throw TransportError.stale }
         try finishContact(.dropWaveform(at: frame, snap: snap, deck: deck, generation: generation), deck: deck)
     }
+    func performStripePreviewJump(to frame: Double, deck: DeckID, barQuantized: Bool) throws {
+        guard let generation = generations[deck] else { throw TransportError.stale }
+        try submitSource(.stripePreviewJump(frame, deck, generation, barQuantized: barQuantized))
+        if !outputActive { core.processControlsWhileIdle() }
+    }
     private func finishContact(_ control: SourceControl, deck: DeckID) throws {
         invalidateSource(.play(deck))
         cancelPerformancePreparations(deck: deck)
@@ -1481,6 +1486,7 @@ extension PlaybackController {
             case .keylock(_, let deck, _): self = .keylock(deck)
             case .grid(_, let deck, _), .adaptiveMap(_, let deck, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
+            case .stripePreviewJump(_, let deck, _, _): self = .performance(deck, PerformanceAction.jump.rawValue)
             case .cueRecall(let deck, _, _, _, _): self = .recall(deck)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _):
                 switch (action, enabled) {
