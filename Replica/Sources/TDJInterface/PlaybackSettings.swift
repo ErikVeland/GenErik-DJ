@@ -243,15 +243,6 @@ enum DeckToolSettings {
 
 enum FourDeckTrial {
     static let preferenceKey = "playback.fourDeckTrial"
-    static var isAvailable: Bool {
-        #if os(iOS)
-            UIDevice.current.userInterfaceIdiom == .pad
-        #elseif os(macOS)
-            true
-        #else
-            false
-        #endif
-    }
 }
 
 enum LiveStemTrial {
