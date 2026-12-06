@@ -1,0 +1,16 @@
+{
+  "notes": "Tap the detailed waveform to jump from a stripe preview. Follow playback when the jump lands.",
+  "sourceCommit": "4bb6e617855531ab721384803626ef8c7c321339",
+  "sourceSHA256": "dca89440f3f41bd93c00a83692bc0034839caf19fab7452c0f868e682556303b",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 80.82,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-306.log",
+  "build": 306,
+  "app": "TestBuilds/ipad/306/GenErikDJ.app",
+  "appSHA256": "9c263dbd0946e8d4dc7a8ea25606f08748e8f36e8f7fc5940b9facca9bd591a7",
+  "state": "ready",
+  "createdUTC": "2026-12-06T00:01:39.751998+00:00"
+}
