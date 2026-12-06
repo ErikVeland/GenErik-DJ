@@ -114,16 +114,24 @@ def beta_link():
         raise ValueError('Expected a public TestFlight invitation URL')
     return f'<a class="contact-link" href="{html.escape(url, quote=True)}">Join the iOS TestFlight beta</a>'
 
+def fingerprint_asset(name):
+    original = OUT / 'assets' / name
+    fingerprint = hashlib.sha256(original.read_bytes()).hexdigest()[:12]
+    fingerprinted = original.with_stem(f'{original.stem}.{fingerprint}')
+    original.rename(fingerprinted)
+    return '/assets/' + fingerprinted.name
+
+
 def build():
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir()
     shutil.copytree(ROOT / 'assets', OUT / 'assets')
-    css = '/assets/site.' + hashlib.sha256((OUT / 'assets/site.css').read_bytes()).hexdigest()[:12] + '.css'
-    (OUT / 'assets/site.css').rename(OUT / css.lstrip('/'))
-    js_path = OUT / 'assets/controllers.js'
-    js = '/assets/controllers.' + hashlib.sha256(js_path.read_bytes()).hexdigest()[:12] + '.js'
-    js_path.rename(OUT / js.lstrip('/'))
+    css = fingerprint_asset('site.css')
+    page_scripts = {
+        'home': fingerprint_asset('hero-preview.js'),
+        'controllers': fingerprint_asset('controllers.js'),
+    }
     origin = CONFIG['origin']
     navigation = [('/', 'Product'), ('/controllers', 'Controllers'), ('/manual', 'Manual'), ('/support', 'Support')]
     footer = navigation + [('/privacy', 'Privacy'), ('/privacy/choices', 'Privacy choices'), ('/accessibility', 'Accessibility'), ('/terms', 'Terms'), ('/release-notes', 'Release notes'), ('/legal', 'Legal'), ('/credits', 'Credits')]
@@ -188,7 +196,7 @@ def build():
             }, 'desktop-hardware-ranking'))
         if is_home:
             body = body.replace('{{testflight_link}}', beta_link())
-        controllers_script = f'<script src="{js}" defer></script>' if source == 'controllers' else ''
+        page_script = f'<script src="{page_scripts[source]}" defer></script>' if source in page_scripts else ''
         if not is_home:
             body = f'<div class="document-heading"><h1>{html.escape(title)}</h1><a href="/">GenErik DJ</a></div><div class="document-body">{body}</div>'
         robots = '<meta name="robots" content="noindex,follow">' if source in ('404', '503') else ''
@@ -203,7 +211,7 @@ def build():
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0b0d0e">
 <link rel="icon" href="/assets/favicon.png" type="image/png"><link rel="preload" href="/assets/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{css}">
 <script type="application/ld+json">{json.dumps(schema,ensure_ascii=False).replace('<', chr(92)+'u003c')}</script>
-{controllers_script}</head><body><a class="skip" href="#main">Skip to content</a>
+{page_script}</head><body><a class="skip" href="#main">Skip to content</a>
 <header class="site-header"><div class="header-inner"><a class="brand" href="/" aria-label="GenErik DJ home"><img src="/assets/mark.png" alt="" width="37" height="37">GenErik DJ</a><nav class="primary-nav" aria-label="Primary">{links(navigation, route)}</nav></div></header>
 <main id="main" class="page {page_class}">{body}</main>
 <footer class="site-footer"><div class="footer-inner"><nav class="footer-nav" aria-label="Footer">{links(footer, route)}</nav><div class="footer-meta"><p>© 2026 Erik Veland</p><p>Independent DJ software.</p><p><a href="mailto:{CONFIG['contact']}">{CONFIG['contact']}</a></p></div></div></footer></body></html>'''

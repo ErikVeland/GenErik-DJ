@@ -20,6 +20,7 @@ def check():
     errors=[]; cache={};titles=set();descriptions=set();targets=0
     evidence = json.loads((OUT.parent/'image-provenance.json').read_text())
     captured_assets = {'/' + entry['asset'] for entry in evidence}
+    page_scripts = {'/': 'hero-preview', '/controllers': 'controllers'}
     for route,source,title,description in PAGES:
         path=OUT/('index.html' if route=='/' else route.lstrip('/')+'/index.html')
         assert path.exists(),path
@@ -36,7 +37,10 @@ def check():
         assert metas['og:url']==CONFIG['origin']+route,route
         assert any(t=='link' and a.get('rel')=='canonical' and a.get('href')==CONFIG['origin']+route for t,a in p.tags),route
         for tag,attrs in p.tags:
-            if tag=='script':assert attrs.get('type')=='application/ld+json' or (route=='/controllers' and re.fullmatch(r'/assets/controllers\.[a-f0-9]{12}\.js', attrs.get('src','')) and 'defer' in attrs),route
+            if tag == 'script' and attrs.get('type') != 'application/ld+json':
+                script = page_scripts.get(route)
+                assert script and 'defer' in attrs, (route, attrs)
+                assert re.fullmatch(rf'/assets/{script}\.[a-f0-9]{{12}}\.js', attrs.get('src', '')), (route, attrs)
             if tag=='img':assert all(k in attrs for k in ['alt','width','height']),route
             if tag=='a':assert attrs.get('href') not in ('',None,'#'),route
             if tag in ('iframe','form'):raise AssertionError((route,tag))
@@ -54,7 +58,7 @@ def check():
                 assert platform in text,(route,platform)
     for route,p in cache.items():
         for tag,attrs in p.tags:
-            urls=[attrs[x] for x in ('href','src') if x in attrs]
+            urls=[attrs[x] for x in ('href','src','poster') if x in attrs]
             if 'srcset' in attrs:urls += [x.strip().split()[0] for x in attrs['srcset'].split(',')]
             for url in urls:
                 parsed=urlsplit(url)

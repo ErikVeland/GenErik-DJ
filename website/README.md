@@ -2,7 +2,7 @@
 
 Canonical origin: https://dj.generik.au
 
-The site is static HTML and custom CSS. It requires no JavaScript runtime, browser storage or external font service.
+The site uses static HTML and custom CSS. The hero controls and controller filters use local JavaScript. The pages work without browser storage or an external font service.
 
 ## Build and check
 
@@ -33,6 +33,8 @@ The app purchase page now points at the canonical privacy route. No app build wa
 ## Assets
 
 Feature images use direct captures of the running app. Use a physical device or a release app running in an Apple simulator. Keep the app content intact when resizing a capture. Use the visible caption to name the device or feature.
+The four-deck hero option shows the app’s rendered wide workspace with demo tracks.
+The hero video uses Erik’s iPad screen recording `RPReplay_Final1796511951.webm`. The website copy is a silent 1600 × 1200 WebM at 60 frames per second.
 `image-provenance.json` records the capture, source checksum and web asset for every image that shows the app.
 `prepare_assets.py` uses ImageMagick to make proportional copies. Normal site builds use the committed assets.
 Archivo is self-hosted under the included SIL Open Font License. Its Latin subset preserves variable weight and width data.
