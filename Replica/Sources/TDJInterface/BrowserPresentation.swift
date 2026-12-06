@@ -1,15 +1,16 @@
 import Foundation
 
 enum BrowserPresentation {
-    case standard, frontPhone
+    case standard, frontPhone, innerPhone
 
     /// Use the short edge of the whole phone window so rotation keeps the same presentation.
     static func select(isPhone: Bool, windowWidth: Double, windowHeight: Double) -> Self {
-        guard isPhone, windowWidth.isFinite, windowHeight.isFinite, windowWidth > 0, windowHeight > 0,
-            min(windowWidth, windowHeight) < 600
+        guard isPhone, windowWidth.isFinite, windowHeight.isFinite, windowWidth > 0, windowHeight > 0
         else { return .standard }
-        return .frontPhone
+        return min(windowWidth, windowHeight) < 600 ? .frontPhone : .innerPhone
     }
+
+    func supportsFourDecks(onPhone: Bool) -> Bool { !onPhone || self == .innerPhone }
 }
 
 enum LibraryBrowserPresentation: Equatable {

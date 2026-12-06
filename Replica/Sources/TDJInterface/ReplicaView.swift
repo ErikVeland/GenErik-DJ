@@ -27,9 +27,6 @@ private let surface = PerformancePalette.panel
     @State private var waveformContacts: Set<DeckID> = []
     @AppStorage(FourDeckTrial.preferenceKey) private var fourDeckTrial = false
     @AppStorage(LiveStemTrial.preferenceKey) private var liveStemTrial = false
-    private var fourDecks: Bool { fourDeckTrial && FourDeckTrial.isAvailable }
-    private var upper: DeckID { fourDecks ? upperDeck : .a }
-    private var lower: DeckID { fourDecks ? lowerDeck : .b }
     @State private var libraryPanel = LibraryPanelState()
     @State private var browserPresentationID = UUID()
     @State private var deckSplit = DeckSplitState()
@@ -65,7 +62,8 @@ private let surface = PerformancePalette.panel
             let height = window.size.height + window.safeAreaInsets.top + window.safeAreaInsets.bottom
             let presentation = BrowserPresentation.select(isPhone: isPhone, windowWidth: width, windowHeight: height)
             let phonePortrait = isPhone && width < height
-            let innerPhone = isPhone && presentation == .standard
+            let innerPhone = presentation == .innerPhone
+            let supportsFourDecks = presentation.supportsFourDecks(onPhone: isPhone)
             let usesFullWidth = if #available(iOS 27.1, macOS 27.1, *) {
                 isPhone
             } else {
@@ -79,8 +77,9 @@ private let surface = PerformancePalette.panel
                 trailing: presentation == .frontPhone && phonePortrait ? window.safeAreaInsets.trailing : 0)
             workspaceRoot(
                 presentation: presentation, innerPortrait: phonePortrait && innerPhone,
-                innerBottomInset: innerPhone ? window.safeAreaInsets.bottom : nil, frontInsets: frontInsets
-            ).clippedToDisplay(isPhone)
+                innerBottomInset: innerPhone ? window.safeAreaInsets.bottom : nil, frontInsets: frontInsets,
+                fourDecks: supportsFourDecks && fourDeckTrial
+            ).environment(\.supportsFourDecks, supportsFourDecks).clippedToDisplay(isPhone)
                 .ignoresSafeArea(.container, edges: horizontalEdges.union(isPhone ? .bottom : []))
         }.lineLimit(1).minimumScaleFactor(0.8)
             .environment(\.touchSurfaceInterruption, touchInterruption).background(
@@ -106,14 +105,15 @@ private let surface = PerformancePalette.panel
     }
 
     private func workspaceRoot(
-        presentation: BrowserPresentation, innerPortrait: Bool, innerBottomInset: Double?, frontInsets: EdgeInsets
+        presentation: BrowserPresentation, innerPortrait: Bool, innerBottomInset: Double?, frontInsets: EdgeInsets,
+        fourDecks: Bool
     ) -> some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
                 if model.helpVisible { GestureHelp { model.helpVisible = false }.frame(width: 280) }
                 performanceSurface(
                     presentation: presentation, innerPortrait: innerPortrait, innerBottomInset: innerBottomInset,
-                    frontInsets: frontInsets
+                    frontInsets: frontInsets, fourDecks: fourDecks
                 ).frame(maxWidth: .infinity, maxHeight: .infinity)
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading).onChange(
                 of: geometry.size
@@ -153,7 +153,7 @@ private let surface = PerformancePalette.panel
     }
 
     private func deckSelector(upper isUpper: Bool) -> some View {
-        let shown = isUpper ? upper : lower
+        let shown = isUpper ? upperDeck : lowerDeck
         let decks: [DeckID] = isUpper ? [.a, .c] : [.b, .d]
         return HStack(spacing: 0) {
             ForEach(decks, id: \.self) { deck in
@@ -209,9 +209,14 @@ private let surface = PerformancePalette.panel
     }
 
     private func performanceSurface(
-        presentation: BrowserPresentation, innerPortrait: Bool, innerBottomInset: Double?, frontInsets: EdgeInsets
+        presentation: BrowserPresentation, innerPortrait: Bool, innerBottomInset: Double?, frontInsets: EdgeInsets,
+        fourDecks: Bool
     ) -> some View {
-        VStack(spacing: 0) {
+        let upper = fourDecks ? upperDeck : .a
+        let lower = fourDecks ? lowerDeck : .b
+        let recallDecks = model.workspaceReady && scenePhase != .background
+            ? (fourDecks ? DeckID.allCases : DeckID.primary) : []
+        return VStack(spacing: 0) {
             PerformanceToolbar(
                 model: model, tempoWheelVisible: $tempoWheelVisible, audioSettingsPresented: $audioSettingsPresented,
                 importPresented: $importPresented, traktorImportPresented: $traktorImportPresented,
@@ -461,7 +466,6 @@ private let surface = PerformancePalette.panel
                 async let music: Void = model.openNativeMusicLibrary()
                 guard await model.prepareWorkspaceForUse(), scenePhase != .background else { return }
                 model.startPlaybackMonitor()
-                model.startDeckRecall(visibleDecks: fourDecks ? DeckID.allCases : DeckID.primary)
                 await model.refreshTraktorPreparation()
                 await music
                 // Launch argument for the clean-room comparison: -reference-benchmark <count>.
@@ -475,10 +479,8 @@ private let surface = PerformancePalette.panel
                 if model.browserVisible, model.musicLibraryCatalog == nil, !model.musicLibraryRefreshing {
                     await model.openNativeMusicLibrary()
                 }
-            }.onChange(of: fourDecks) { _, enabled in
-                if scenePhase == .active, model.workspaceReady {
-                    model.startDeckRecall(visibleDecks: enabled ? DeckID.allCases : DeckID.primary)
-                }
+            }.onChange(of: recallDecks, initial: true) { _, decks in
+                model.startDeckRecall(visibleDecks: decks)
             }.onDisappear {
                 model.pauseDeckRecall()
                 model.stopPlaybackMonitor()
@@ -495,7 +497,6 @@ private let surface = PerformancePalette.panel
                         async let music: Void = model.openNativeMusicLibrary()
                         guard await model.prepareWorkspaceForUse(), scenePhase == .active else { return }
                         model.startPlaybackMonitor()
-                        model.startDeckRecall(visibleDecks: fourDecks ? DeckID.allCases : DeckID.primary)
                         await model.refreshTraktorPreparation(force: true)
                         await music
                     }
@@ -515,6 +516,15 @@ private let surface = PerformancePalette.panel
                 case .failure(let error): model.status = error.localizedDescription
                 }
             }
+    }
+}
+
+private struct FourDeckSupportKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var supportsFourDecks: Bool {
+        get { self[FourDeckSupportKey.self] }
+        set { self[FourDeckSupportKey.self] = newValue }
     }
 }
 

@@ -1109,8 +1109,7 @@ private func controllerMessages(from eventList: UnsafePointer<MIDIEventList>) ->
 
     var availablePlayerDecks: [DeckID] {
         if let deckAvailability { return deckAvailability() }
-        return FourDeckTrial.isAvailable && preferences.bool(forKey: FourDeckTrial.preferenceKey)
-            ? DeckID.allCases : DeckID.primary
+        return preferences.bool(forKey: FourDeckTrial.preferenceKey) ? DeckID.allCases : DeckID.primary
     }
 
     func playerDeck(source: Int32) -> DeckID? { factorySessions.first { $0.source == source }?.playerDeck }

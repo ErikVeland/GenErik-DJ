@@ -203,6 +203,7 @@ struct HistoryBrowser: View {
 
 /// Settings adapt to the available pane width.
 struct SettingsBrowser: View {
+    @Environment(\.supportsFourDecks) private var supportsFourDecks
     @AppStorage(BrowserSettings.keyNotationKey) private var keyNotation = KeyNotation.openKey
     enum Page: String, CaseIterable {
         case sound = "Sound & Headphones"
@@ -308,7 +309,7 @@ struct SettingsBrowser: View {
             Text("Use the speaker button during a set for master level, headphone mix and recording.").lineLimit(nil)
                 .font(.caption).foregroundStyle(.secondary)
         case .playback:
-            if FourDeckTrial.isAvailable {
+            if supportsFourDecks {
                 SettingsGroup("Deck count") {
                     Toggle("Four decks", isOn: $fourDecks)
                         .disabled(fourDecks && [.c, .d].contains { model.playbackSnapshot?[$0].phase.active == true })

@@ -38,6 +38,26 @@ import Testing
     #expect(!WideDeckLayout.fits(width: width, height: .nan))
 }
 
+@Test(arguments: [320.0, 466, 599, 600, 619, 744, 834])
+func fourDeckAvailabilityFollowsPhoneScreenInBothOrientations(shortEdge: Double) {
+    for (width, height) in [(shortEdge, 900.0), (900.0, shortEdge)] {
+        let phone = BrowserPresentation.select(isPhone: true, windowWidth: width, windowHeight: height)
+        #expect(phone.supportsFourDecks(onPhone: true) == (shortEdge >= 600))
+        #expect((phone == .frontPhone) == (shortEdge < 600))
+
+        let tablet = BrowserPresentation.select(isPhone: false, windowWidth: width, windowHeight: height)
+        #expect(tablet == .standard)
+        #expect(tablet.supportsFourDecks(onPhone: false))
+    }
+}
+
+@Test(arguments: [0.0, -1, .infinity, .nan])
+func fourDeckAvailabilityWaitsForValidPhoneGeometry(invalidEdge: Double) {
+    let phone = BrowserPresentation.select(isPhone: true, windowWidth: 900, windowHeight: invalidEdge)
+    #expect(phone == .standard)
+    #expect(!phone.supportsFourDecks(onPhone: true))
+}
+
 @Test(arguments: [50.0, 76, 150, 200]) func duoPreviewStripsShareTheShorterDeckLimit(lower: Double) {
     let upper = 310.0
     let cap = AdaptiveDeckGeometry.pairedPreviewHeight(upper: upper, lower: lower)
