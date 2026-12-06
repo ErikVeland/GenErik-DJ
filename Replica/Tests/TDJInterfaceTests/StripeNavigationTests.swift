@@ -205,6 +205,61 @@ func stripePinchKeepsTheCentreAndHandsOffEitherFinger(lifted: Int, playing: Bool
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func stripePreviewTapQueuesOneJumpAndFollowsWhenItPlays(streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.performance.quantize = 1
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+
+    let stripe = StripeGestureSession()
+    let overviewPoint = SurfacePoint(id: 1, x: 0.73, y: 0.5)
+    for phase: SurfaceEvent.Phase in [.began, .ended] {
+        stripe.handle(.init(phase: phase, points: [overviewPoint], ending: phase == .ended ? [1] : []),
+                      model: model, deck: .a, visibleSeconds: 2, width: 400, height: 40) { _ in }
+    }
+    let preview = try #require(model.viewport[.a])
+    let before = try #require(model.playbackSnapshot)
+    #expect(before.a.phase == .playing && before.a.synced)
+    #expect(preview > before.a.sourceFrame && model.canReturnFromStripePreview(.a))
+
+    let detail = WaveformGestureSession()
+    let detailPoint = SurfacePoint(id: 2, x: 0.61, y: 0.5)
+    let span = 2 * track.analysis.sampleRate
+    detail.handle(.init(phase: .began, points: [detailPoint], ending: []), model: model, deck: .a, span: span)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let queued = try #require(model.playbackSnapshot?.a)
+    let destination = 12 * track.analysis.sampleRate
+    #expect(queued.jumpPending && queued.pendingJumpFrame == destination)
+    #expect(queued.pendingJumpBeat == floor(before.masterBeat) + 1)
+    #expect(queued.sourceFrame == before.a.sourceFrame && model.viewport[.a] == preview)
+
+    let lift = SurfacePoint(id: 2, x: 0.9, y: 0.5)
+    detail.handle(.init(phase: .ended, points: [lift], ending: [2]), model: model, deck: .a, span: span)
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a == queued)
+    for _ in 0..<64 {
+        _ = model.playback.core.renderOffline(frames: 512)
+        model.refreshPlayback()
+        if model.playbackSnapshot?.a.jumpPending != true { break }
+    }
+    let landed = try #require(model.playbackSnapshot?.a)
+    #expect(!landed.jumpPending && landed.synced && landed.phase == .playing)
+    #expect(landed.sourceFrame >= destination && landed.sourceFrame < destination + 512)
+    #expect(model.viewport[.a] == landed.sourceFrame && !model.previewing.contains(.a))
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    #expect(model.viewport[.a] == model.playbackSnapshot?.a.sourceFrame)
+    #expect(try #require(model.viewport[.a]) > landed.sourceFrame)
+    await model.finishForShutdown()
+}
+
 @Test func soundButtonUsesRECOnlyWhileCapturing() {
     #expect(RecordingOutputIndicator(active: false, starting: false, finishing: false) == .idle)
     #expect(RecordingOutputIndicator(active: false, starting: true, finishing: false) == .starting)

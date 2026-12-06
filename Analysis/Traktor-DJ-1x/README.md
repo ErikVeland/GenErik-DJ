@@ -57,6 +57,14 @@ The first lift finalises the last tracked ratio at `0xf6312–0xf635a`. It gives
 
 GenErik keeps the existing zoom bounds. Either remaining finger can pan the view from the saved centre while the transport stays at its current position. Physical touch feel and frame pacing on the A10X remain open.
 
+## Binary evidence for the stripe preview jump
+
+NI shows a stripe drag and lift followed by a tap on the detailed waveform. The stripe drag changes the view while the deck keeps playing. The tap commits the jump and playback scrolling resumes. [NI Browsing tutorial](https://www.youtube.com/watch?v=U2exstE0GmQ&t=139s)
+
+The TDJ1 1.6.8.67 detail contact handler sends event `0x8a` with the touched source position and contact ID at `0xf5120–0xf513e`. The navigation handler reads both fields at `0x2e47a–0x2e494`. It sends the selected source position onward at `0x2e498–0x2e504` and changes state at `0x2e532–0x2e53c`. The release routine compares the contact ID at `0x3463c–0x3467c` and bypasses its ordinary release seek for the recorded ID.
+
+GenErik submits one jump when the finger lands. It uses the nearest grid beat and the existing Quantize Size and Sync rules. The preview stays visible until the audio engine reaches the destination. The archive trace establishes the contact and release path. The exact TDJ1 quantise interval and A10X touch and audio timing remain open.
+
 ## Read the research
 
 | File | Purpose |

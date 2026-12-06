@@ -535,6 +535,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func hasPendingLoop(_ deck: DeckID) -> Bool {
         latestSources[.performance(deck, PerformanceAction.loop.rawValue)] != nil
     }
+    func hasPendingJump(_ deck: DeckID) -> Bool {
+        latestSources[.performance(deck, PerformanceAction.jump.rawValue)] != nil
+    }
     func hasPendingTouch(_ deck: DeckID) -> Bool {
         latestSources[.performance(deck, PerformanceAction.touch.rawValue)] != nil
     }
