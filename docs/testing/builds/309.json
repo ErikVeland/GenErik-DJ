@@ -1,0 +1,40 @@
+{
+  "notes": "Enable four decks on the Duo inner screen (R615)",
+  "sourceCommit": "32aac88a385fbb8acbf8e52bd8af7a67dde043f7",
+  "sourceSHA256": "68f1882a905c2cabfbcdb8fc9883fb5d1b5d3c8a1a27e8828b1f3e103e9eaea0",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 77.15,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [
+    {
+      "date": "2026-12-06",
+      "request": "R615",
+      "reportedBuild": 301,
+      "report": "Erik asked for the Four decks setting on the Duo inner screen."
+    }
+  ],
+  "log": "TestBuilds/ipad/build-309.log",
+  "build": 309,
+  "app": "TestBuilds/ipad/309/GenErikDJ.app",
+  "appSHA256": "2d80e420ca1bb94807cf45b6a0d5f004d285eb91576328a1496e77fce00bfc92",
+  "state": "ready",
+  "createdUTC": "2026-12-06T07:59:56.732884+00:00",
+  "requestIDs": [
+    "R615"
+  ],
+  "verification": "Build 309 passed compilation, runtime framework checks and signing. Three isolated Swift tests passed. The screen policy passed 32 phone and tablet configurations. The workspace test runner could not start inside the sandbox.",
+  "acceptance": "On the Duo, check Four decks in Settings, A/C and B/D selection, library load targets and playback while folding, unfolding and rotating. Check audio and touch on A10X before accepting four-deck performance.",
+  "deviceAttempts": [
+    {
+      "device": "GenErik Duo",
+      "installed": false,
+      "launched": false,
+      "attemptUTC": "2026-12-06T08:01:19.166326+00:00",
+      "method": "CoreDevice over the paired network connection",
+      "exitCode": 2,
+      "log": "TestBuilds/ipad/r615-309-duo-deployment.log",
+      "result": "Installation timed out after 20 seconds. CoreDevice showed a disconnected network tunnel. No Duo appeared on USB."
+    }
+  ]
+}
