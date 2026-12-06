@@ -1,0 +1,16 @@
+{
+  "notes": "Match stripe preview jump timing for each Quantize Size with Sync on and off.",
+  "sourceCommit": "9aed66715151208b1be3374f303d201510d0b045",
+  "sourceSHA256": "364180ba403e5ebb91d2c517af5113580f6f4978a317f38273af67661061fe40",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 113.22,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-307.log",
+  "build": 307,
+  "app": "TestBuilds/ipad/307/GenErikDJ.app",
+  "appSHA256": "957ee244b8cc89659a9904b91fd174bd41abbf42f26224315ebff1b21c4ad683",
+  "state": "ready",
+  "createdUTC": "2026-12-06T00:20:19.442186+00:00"
+}
