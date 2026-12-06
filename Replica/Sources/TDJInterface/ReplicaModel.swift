@@ -389,7 +389,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             if !releasedStripePreviews.isSubset(of: previewing) { releasedStripePreviews.formIntersection(previewing) }
         }
     }
-    var releasedStripePreviews: Set<DeckID> = []
+    var releasedStripePreviews: Set<DeckID> = [] {
+        didSet {
+            for deck in oldValue where !releasedStripePreviews.contains(deck) { pendingStripeJumps[deck] = nil }
+        }
+    }
+    @ObservationIgnored var pendingStripeJumps: [DeckID: UInt64] = [:]
     struct StoppedStripePlayhead: Equatable {
         let owner: UUID
         let generation: UInt64
@@ -2340,6 +2345,13 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             for deck in snapshot.deckIDs {
                 guard let state = waveformPlayback(deck), state.phase != .empty, !playback.hasPendingTouchRelease(deck) else { continue }
+                if let generation = pendingStripeJumps[deck] {
+                    if generation != state.generation {
+                        pendingStripeJumps[deck] = nil
+                    } else if !state.jumpPending, !playback.hasPendingJump(deck) {
+                        previewing.remove(deck)
+                    }
+                }
                 if let presentation = loadedWaveformPresentations[deck] {
                     if presentation.holds(generation: state.generation, phase: state.phase, sourceFrame: state.sourceFrame) {
                         continue

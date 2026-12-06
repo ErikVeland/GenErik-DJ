@@ -264,6 +264,13 @@ enum WaveformZoom {
         if initial.isEmpty {
             let catching = directActive
             stopMotion(model: model, deck: deck)
+            if event.phase == .began, event.points.count == 1, first.x.isFinite, span.isFinite, span > 0,
+                let preview = model.viewport[deck],
+                model.commitStripePreviewJump(to: preview + (first.x - 0.5) * span, deck: deck)
+            {
+                ignoringContacts = true
+                return
+            }
             activeTrack = model.loaded[deck]
             activeLoad = model.loadIdentity(deck)
             editingAtStart = model.editing.contains(deck)

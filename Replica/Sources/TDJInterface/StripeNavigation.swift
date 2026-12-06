@@ -197,6 +197,24 @@ struct StripeMarkerFrames: Equatable {
 }
 
 extension ReplicaModel {
+    func commitStripePreviewJump(to frame: Double, deck: DeckID) -> Bool {
+        guard canReturnFromStripePreview(deck),
+            let state = playback.core.snapshot()?[deck], state.phase == .playing, !state.touchActive, !state.braking
+        else { return false }
+        if pendingStripeJumps[deck] != nil { return true }
+        do {
+            let target = snappedFrame(frame, deck: deck)
+            try playback.perform(.jump, deck: deck, value: target, end: timing(deck) == nil ? 0 : performance.quantize)
+            pendingStripeJumps[deck] = state.generation
+            loadedWaveformPresentations[deck] = nil
+            controllerPausedJogs[deck] = nil
+            refreshPlayback()
+        } catch {
+            status = error.localizedDescription
+        }
+        return true
+    }
+
     func stripeMarkerFrames(_ deck: DeckID) -> StripeMarkerFrames {
         let playback = waveformPlayback(deck)
         let moving = playback.flatMap { state in
