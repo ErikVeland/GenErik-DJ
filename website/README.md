@@ -33,7 +33,7 @@ The app purchase page now points at the canonical privacy route. No app build wa
 ## Assets
 
 Feature images use direct captures of the running app. Use a physical device or a release app running in an Apple simulator. Keep the app content intact when resizing a capture. Use the visible caption to name the device or feature.
-The four-deck hero option shows the app’s rendered wide workspace with demo tracks.
+The four-deck hero option shows the wide workspace on a 13-inch iPad simulator running the current app.
 The hero video uses Erik’s iPad screen recording `RPReplay_Final1796511951.webm`. The website copy is a silent 1600 × 1200 WebM at 60 frames per second.
 `image-provenance.json` records the capture, source checksum and web asset for every image that shows the app.
 `prepare_assets.py` uses ImageMagick to make proportional copies. Normal site builds use the committed assets.

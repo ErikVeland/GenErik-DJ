@@ -1,63 +1,98 @@
 [
   {
-    "source": "TestBuilds/r549/live2.png",
-    "capture": "Physical 10.5-inch iPad Pro running build 258 during two-deck playback.",
-    "asset": "assets/layered-waveform.webp",
+    "source": "TestBuilds/r616-current-screenshots/raw/ipad-two-decks.png",
+    "capture": "Two decks with demo tracks loaded.",
+    "device": "13-inch iPad Pro (M5) simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/ipad-two-decks-309.webp",
     "width": 1600,
-    "sha256": "0f69064812e3625705bc4b3011fe6dae915d9548b8f0b54d60eb2ffe9ef9073e"
+    "sha256": "ae4618326e3243951cef58060ee7a21da07681397ba3e780e559aab8e7dfa9dd",
+    "rotation": 90
   },
   {
-    "source": "GenErik DJ SwiftUI wide workspace preview from source revision 34bd672a, published in 3d7063b3b.",
-    "capture": "Rendered Mac four-deck workspace with demo tracks.",
-    "asset": "assets/preview-four-decks.webp",
-    "width": 1440,
-    "sha256": "f6254b9d7c557dd5f8f09c51adc84659cc124b7b7e23376a39c99250c337d594"
-  },
-  {
-    "source": "docs/app-store/screenshots-r427/ipad-10.5/03-library.png",
-    "capture": "Physical iPad library capture.",
-    "asset": "assets/library-screen.png",
-    "sha256": "fa271d703dc29893119eb673f7d3505f452eb3f0df94c92f2daab6b15b4d7f00"
-  },
-  {
-    "source": "docs/app-store/screenshots-r427/ipad-10.5/04-beat-grid.png",
-    "capture": "Physical iPad beat-grid editor capture.",
-    "asset": "assets/beat-grid-screen.png",
-    "sha256": "e4d4966764ddb0c75e47620bd8896e4948c4fe898dc6f4b2ab61b4c6f2083339"
-  },
-  {
-    "source": "docs/app-store/screenshots-r427/ipad-10.5/02-effects-and-eq.png",
-    "capture": "Physical iPad capture with FX and EQ open.",
-    "asset": "assets/effects-and-eq.webp",
+    "source": "TestBuilds/r616-current-screenshots/raw/ipad-four-decks.png",
+    "capture": "Four decks with demo tracks loaded in landscape.",
+    "device": "13-inch iPad Pro (M5) simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/ipad-four-decks-309.webp",
     "width": 1600,
-    "sha256": "4861ee28c802bdf61b9cec4633a675ba933e2a4734d5e4427bcb4cbcc918cc5a"
+    "sha256": "c0700c279910087accb3f342282da0e26a75602902a8ba46dff2a9e7b151cc45",
+    "rotation": 90
   },
   {
-    "source": "TestBuilds/r499-worldwide-release/marketing/raw/mac-decks.jpg",
-    "capture": "Native Mac app window running build 230 with two demo tracks.",
-    "asset": "assets/mac-two-decks.webp",
+    "source": "TestBuilds/r616-current-screenshots/raw/ipad-library.png",
+    "capture": "Music library with track suggestions.",
+    "device": "13-inch iPad Pro (M5) simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/ipad-library-309.webp",
     "width": 1600,
-    "sha256": "cc3659039ea29dd1a3ff99fcf7d8f0288fed593b39f076c5a4d4951f8e527fe3"
+    "sha256": "b86c374eca952552b28543b007a7c63c273c0e2694c651f7dd425f12dd4eec19",
+    "rotation": 90
   },
   {
-    "source": "docs/app-store/screenshots-r430/01-iphone-workspace-menu.png",
-    "capture": "Direct iPhone simulator capture of the release app running build 228.",
-    "asset": "assets/iphone-workspace.webp",
-    "width": 840,
-    "sha256": "52ad0e3ead89b59b119809ce3eb32e6ff783cee8be305e62af2ce9f187384b5a"
+    "source": "TestBuilds/r616-current-screenshots/raw/ipad-beat-grid.png",
+    "capture": "Beat-grid editor on deck A.",
+    "device": "13-inch iPad Pro (M5) simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/ipad-beat-grid-309.webp",
+    "width": 1600,
+    "sha256": "99851350d6b5e41eeb2cf9c45edec00856944ec102136ed660d840111d795d12",
+    "rotation": 90
   },
   {
-    "source": "TestBuilds/r499-worldwide-release/marketing/raw/iphone17-output-expanded.png",
-    "capture": "Direct iPhone simulator capture of the release app running build 231 with the recording control visible.",
-    "asset": "assets/iphone-recording.webp",
-    "width": 840,
-    "sha256": "e8a4633992005996270fcd7787b4782fe11da71511f25b2572b9a8b5794602c4"
+    "source": "TestBuilds/r616-current-screenshots/raw/ipad-effects-eq.png",
+    "capture": "Effects open on deck A and EQ open on deck B.",
+    "device": "13-inch iPad Pro (M5) simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/ipad-effects-eq-309.webp",
+    "width": 1600,
+    "sha256": "6e12d76692bbefc719b76b9c33443cf6de42dabc573a49bce87026f66e1f32d4",
+    "rotation": 90
   },
   {
-    "source": "TestBuilds/r549/live2.png",
-    "capture": "Physical 10.5-inch iPad Pro running build 258 during two-deck playback.",
-    "asset": "assets/social.jpg",
+    "source": "TestBuilds/r616-current-screenshots/raw/iphone-workspace.png",
+    "capture": "Library and workspace menu with the Performance, Browse and Expand choices.",
+    "device": "iPhone 18 Pro simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/iphone-workspace-309.webp",
+    "width": 804,
+    "sha256": "9da6a0c47d303e983396d337f8b02e73dba3a7f000632ccb8e66c2d19bb7bc5f"
+  },
+  {
+    "source": "TestBuilds/r616-current-screenshots/raw/iphone-recording.png",
+    "capture": "Sound panel with the Record control.",
+    "device": "iPhone 18 Pro simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/iphone-recording-309.webp",
+    "width": 804,
+    "sha256": "8d5a1a491d4f8fdf1573a9053f893a273a604c62594c0fc6dbce62c1e9385c38"
+  },
+  {
+    "source": "TestBuilds/r617-mac-1.5/mac-two-decks.png",
+    "capture": "Two decks with demo tracks in the signed macOS 1.5 archive.",
+    "device": "Native macOS app",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/mac-two-decks-309.webp",
+    "width": 1600,
+    "sha256": "1d13a6e83ab680225b2fd0a489d3fd5898a20ba69ff831839ce43a7b5f6d0858"
+  },
+  {
+    "source": "TestBuilds/r616-current-screenshots/raw/ipad-two-decks.png",
+    "capture": "Two decks with demo tracks for the link preview.",
+    "device": "13-inch iPad Pro (M5) simulator",
+    "build": 309,
+    "sourceCommit": "2d7efbec21a9c2155b09755ee0bedc1c3eaa6c78",
+    "asset": "assets/social-309.jpg",
     "width": 1200,
-    "sha256": "0f69064812e3625705bc4b3011fe6dae915d9548b8f0b54d60eb2ffe9ef9073e"
+    "sha256": "ae4618326e3243951cef58060ee7a21da07681397ba3e780e559aab8e7dfa9dd",
+    "rotation": 90
   }
 ]

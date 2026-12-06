@@ -17,11 +17,13 @@ def prepare_assets():
         if hashlib.sha256(source.read_bytes()).hexdigest() != entry['sha256']:
             raise ValueError(f"Capture checksum differs for {source}")
         target = ROOT / entry['asset']
-        if target.suffix == '.png':
+        rotation = entry.get('rotation')
+        if target.suffix == '.png' and rotation is None:
             target.write_bytes(source.read_bytes())
         else:
+            orientation = ['-rotate', str(rotation)] if rotation is not None else []
             subprocess.run(
-                ['magick', str(source), '-resize', str(entry['width']), '-strip',
+                ['magick', str(source), *orientation, '-resize', str(entry['width']), '-strip',
                  '-quality', '88', str(target)],
                 check=True,
             )

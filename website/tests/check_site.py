@@ -48,6 +48,7 @@ def check():
         assert not re.search(r'\bTODO\b|lorem ipsum|placeholder|\{\{[a-z_]+\}\}',text,re.I),route
         if source == 'home':
             feature_images = {a['src'] for tag,a in p.tags if tag == 'img' and a['src'] != '/assets/mark.png'}
+            feature_images.update(a['poster'] for tag, a in p.tags if tag == 'video' and 'poster' in a)
             for tag,attrs in p.tags:
                 if tag == 'source' and 'srcset' in attrs:
                     feature_images.update(item.strip().split()[0] for item in attrs['srcset'].split(','))
