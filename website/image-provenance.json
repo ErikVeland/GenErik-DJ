@@ -7,6 +7,13 @@
     "sha256": "0f69064812e3625705bc4b3011fe6dae915d9548b8f0b54d60eb2ffe9ef9073e"
   },
   {
+    "source": "GenErik DJ SwiftUI wide workspace preview from source revision 34bd672a, published in 3d7063b3b.",
+    "capture": "Rendered Mac four-deck workspace with demo tracks.",
+    "asset": "assets/preview-four-decks.webp",
+    "width": 1440,
+    "sha256": "f6254b9d7c557dd5f8f09c51adc84659cc124b7b7e23376a39c99250c337d594"
+  },
+  {
     "source": "docs/app-store/screenshots-r427/ipad-10.5/03-library.png",
     "capture": "Physical iPad library capture.",
     "asset": "assets/library-screen.png",
