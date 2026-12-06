@@ -18,8 +18,8 @@ Version 1.5 replaces the planned 1.1.1 update. The in-app history keeps the publ
 
 Apple received build 297 from `dbaf72788` on 6 December 2026 and started processing it. The signed export targets iPhone and iPad, and the binary contains the 1.5 history. App Review and release remain open. [Build record](../testing/builds/297.json)
 
-On 6 December 2026, App Store Connect saved the English (Australia) What's New text and reviewer directions. The draft shows Ready for Review with iOS 1.5 (297) as its only item. The published App Privacy label still says Data Not Collected. The draft has not been submitted. [App Store Connect draft](https://appstoreconnect.apple.com/apps/6832211854/distribution/ios/version/inflight)
+On 6 December 2026, App Store Connect accepted build 308 and saved the revised English (Australia) What's New text. The saved text matches the in-app version history. Build 308 replaces 297 in the same unsent Ready for Review draft. [Build 308 record](../testing/builds/308.json) · [App Store Connect draft](https://appstoreconnect.apple.com/apps/6832211854/distribution/ios/version/inflight)
 
 Erik confirmed speed and shared analysis on 6 December 2026. The updated notes compare against public iOS 1.0.1 build 271 and include the iPad display and stripe changes through build 307. The release shows separate choices to use or contribute shared analysis on first launch. [1.0.1 build record](../testing/builds/271.json) · [307 build record](../testing/builds/307.json)
 
-Reconcile the App Store privacy answers and the published notice with moderator access to contributed data before App Review. The existing privacy label covers the earlier private iCloud access model. [Pool release checks](../coordination/global-analysis-pool-r569.md#checks-before-release)
+Reconcile the App Store privacy answers with moderator access to contributed data before App Review. The last recorded label says Data Not Collected. [Pool release checks](../coordination/global-analysis-pool-r569.md#checks-before-release)

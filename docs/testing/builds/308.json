@@ -1,0 +1,43 @@
+{
+  "build": 308,
+  "notes": "Lead 1.5 with speed and add first-launch shared analysis choices (R611, R612)",
+  "sourceCommit": "137f4c9cd25573a4df8c7d77136b8e87fc4073d8",
+  "sourceSHA256": "8d820fdf08fb0bab8383bd8dd2e9d05d9fdcf52fd039747900ad127ff7029ffd",
+  "state": "ready-for-review",
+  "distribution": "iOS App Store",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-06T00:38:57.512744+00:00",
+  "archive": "TestBuilds/ipad/308/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/308/archive.log",
+  "app": "TestBuilds/ipad/308/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "c0a019f83d89a0a752ac673a842f1ce57a365401e750923fd08ffc55a6eeaccd",
+  "archiveSHA256": "8a61bdf161903654b47899b517efbcdd6629f97622854b7d70d1a5c7aa83c9dc",
+  "buildSeconds": 125.0,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/308/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-06T00:41:37.123960+00:00"
+    },
+    {
+      "action": "upload",
+      "log": "TestBuilds/ipad/308/upload-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-06T00:46:17.882790+00:00"
+    }
+  ],
+  "ipa": "TestBuilds/ipad/308/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "31c6c53a3b3d48de943c74cb4707bd33cec42f4e2da857f857803c33ca0a0474",
+  "version": "1.5",
+  "requestIDs": [
+    "R611",
+    "R612"
+  ],
+  "verification": "The signed IPA matches the export hash. It targets iPhone and iPad, and developer access, test notes and external accessory protocols are absent. The app includes all nine revised release notes and the first-launch opt-in. Six distribution tests passed. Apple processed build 308 and App Store Connect returned the same notes and selected build. Device checks for the new dialog remain open.",
+  "reviewStatus": "Unsent App Store Connect draft. Build 308 is ready for review with the verified English (Australia) What's New text.",
+  "reviewURL": "https://appstoreconnect.apple.com/apps/6832211854/distribution/ios/version/inflight",
+  "reviewEvidence": "TestBuilds/ipad/308/app-store-draft.json"
+}
