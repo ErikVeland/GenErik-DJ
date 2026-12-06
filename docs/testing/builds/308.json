@@ -3,7 +3,7 @@
   "notes": "Lead 1.5 with speed and add first-launch shared analysis choices (R611, R612)",
   "sourceCommit": "137f4c9cd25573a4df8c7d77136b8e87fc4073d8",
   "sourceSHA256": "8d820fdf08fb0bab8383bd8dd2e9d05d9fdcf52fd039747900ad127ff7029ffd",
-  "state": "ready-for-review",
+  "state": "waiting-for-review",
   "distribution": "iOS App Store",
   "feedback": [],
   "xcode": "Xcode 27.1\nBuild version 27A9275",
@@ -37,7 +37,9 @@
     "R612"
   ],
   "verification": "The signed IPA matches the export hash. It targets iPhone and iPad, and developer access, test notes and external accessory protocols are absent. The app includes all nine revised release notes and the first-launch opt-in. Six distribution tests passed. Apple processed build 308 and App Store Connect returned the same notes and selected build. Device checks for the new dialog remain open.",
-  "reviewStatus": "Unsent App Store Connect draft. Build 308 is ready for review with the verified English (Australia) What's New text.",
+  "reviewStatus": "Build 308 was staged without submission during the release notes update. App Store Connect recorded a later submission and showed Waiting for Review during the CloudKit deployment.",
   "reviewURL": "https://appstoreconnect.apple.com/apps/6832211854/distribution/ios/version/inflight",
-  "reviewEvidence": "TestBuilds/ipad/308/app-store-draft.json"
+  "reviewEvidence": "TestBuilds/ipad/308/app-store-draft.json",
+  "reviewSubmittedUTC": "2026-12-06T02:02:01.487Z",
+  "reviewStateEvidence": "TestBuilds/r569/r612-seed/app-store-draft-verification.json"
 }
