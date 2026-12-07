@@ -169,6 +169,7 @@ typedef struct {
     uint64_t id, generation, reference_generation;
     double value, value2, value3;
     double touch_rate;
+    tdj_stutter_sequence stutter;
     double load_loop_start, load_loop_end;
     tdj_asset *asset;
     tdj_beatgrid_map beatgrid;
@@ -198,6 +199,7 @@ typedef struct {
     int32_t touch_was_playing, jump_loop;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
+    tdj_stutter_sequence stutter, pending_stutter;
     int32_t recovery_armed, recovery_active, recovery_mix;
     double recovery_start, recovery_end, recovery_mix_start;
     int32_t braking;

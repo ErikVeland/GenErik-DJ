@@ -566,3 +566,49 @@ import Testing
     }
     await model.finishForShutdown()
 }
+
+@Test(arguments: [(0.5, 4000.0, [256, 512, 768, 1024, 1280]),
+                  (0.1, 4000.0, [170, 341, 512, 682, 853]),
+                  (0.1, 1000.0, [170, 341, 512, 682, 852])])
+@MainActor func fractionalStutterAdvancesAtTheArchivedColumnDeadlines(
+    row: (y: Double, span: Double, ticks: [Int])
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    model.performance.slicerQuantize = false
+    try playback.perform(.loop, deck: .a, value: 8000, end: 8000 + row.span)
+    model.refreshPlayback()
+    model.selectSuperSlicerFamily(.loopStutter, deck: .a)
+    model.viewport[.a] = 8000 + row.span / 2
+    let session = WaveformGestureSession()
+    let left = SurfacePoint(id: 1, x: 0.1875, y: row.y)
+    let right = SurfacePoint(id: 2, x: 0.6875, y: row.y)
+    let step = row.span / 8
+    session.handle(.init(phase: .began, points: [left], ending: []), model: model, deck: .a, span: row.span)
+    session.handle(.init(phase: .began, points: [left, right], ending: []), model: model, deck: .a, span: row.span)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 8000 + step)
+    var rendered = 0
+    for (column, tick) in zip([2, 3, 4, 5, 1], row.ticks) {
+        let deadline = Int(ceil(Double(tick) * 4000 / 4096))
+        _ = playback.core.renderOffline(frames: deadline - rendered)
+        rendered = deadline
+        let entry = 8000 + Double(column) * step
+        let position = try #require(playback.core.snapshot()?.a.sourceFrame)
+        #expect(position >= entry - 0.000001 && position < entry + 1.000001)
+    }
+    session.handle(.init(phase: .ended, points: [left, right], ending: [1]), model: model, deck: .a, span: row.span)
+    let surviving = 8000 + 5 * step
+    #expect(playback.core.snapshot()?.a.sourceFrame == surviving)
+    if row.span == 1000 {
+        let duration = 168.0 * 4000 / 4096
+        #expect(playback.core.snapshot()?.a.touchEnd == surviving + duration)
+        _ = playback.core.renderOffline(frames: Int(ceil(duration)))
+        let wrapped = try #require(playback.core.snapshot()?.a.sourceFrame)
+        #expect(wrapped >= surviving && wrapped < surviving + 1)
+    }
+    session.handle(.init(phase: .ended, points: [right], ending: [2]), model: model, deck: .a, span: row.span)
+    #expect(playback.core.snapshot()?.a.phase == .paused && playback.core.snapshot()?.a.loopEnabled == true)
+    await model.finishForShutdown()
+}

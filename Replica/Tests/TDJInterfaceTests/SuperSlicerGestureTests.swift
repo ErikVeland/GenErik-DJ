@@ -531,6 +531,7 @@ func loopStutterRowsWrapAndReleaseOnTheSelectedTimeline(looping: Bool, flux: Boo
     defer { try? FileManager.default.removeItem(at: root) }
     model.selectSuperSlicerFamily(.loopStutter, deck: .a)
     let frameCount = Double(try #require(model.track(.a)).analysis.frameCount)
+    let framesPerBeat = try #require(model.grid(.a)?.framesPerBeat)
     for (center, x, baseStart, baseEnd) in [
         (4500.0, 0.4, 0.0, 4500.0), (frameCount - 1000, 0.5, frameCount - 1000, frameCount),
         (frameCount - 1, 0.5, frameCount - 1, frameCount),
@@ -542,7 +543,12 @@ func loopStutterRowsWrapAndReleaseOnTheSelectedTimeline(looping: Bool, flux: Boo
             session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: .a, span: 64000)
             let state = try #require(model.playbackSnapshot?.a)
             #expect(state.touchActive && state.touchStart == baseStart)
-            #expect(state.touchEnd == min(baseEnd, baseStart + max(1, (baseEnd - baseStart) * fraction)))
+            var expected = min(baseEnd, baseStart + max(1, (baseEnd - baseStart) * fraction))
+            if baseStart == frameCount - 1000 {
+                // The final column has 186 ticks. A third expands from 62 to 124 ticks.
+                expected = y == 0.1 ? baseStart + 124 * framesPerBeat / 4096 : frameCount
+            }
+            #expect(abs(state.touchEnd - expected) < 0.000001)
             #expect(state.touchEnd - state.touchStart >= 1 && state.touchEnd <= frameCount)
             session.handle(.init(phase: .ended, points: [point], ending: [1]), model: model, deck: .a, span: 64000)
         }

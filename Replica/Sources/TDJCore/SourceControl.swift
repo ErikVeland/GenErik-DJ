@@ -6,6 +6,57 @@ public enum BeatGridEdit: Equatable, Sendable {
     case tempoFit
 }
 
+public struct StutterSequence: Codable, Equatable, Sendable {
+    package let slices: [Range<Double>]
+
+    package init?(_ slices: [Range<Double>]) {
+        guard (2...Int(TDJ_STUTTER_MAX_SLICES)).contains(slices.count),
+            slices.allSatisfy({ $0.lowerBound.isFinite && $0.upperBound.isFinite && $0.upperBound - $0.lowerBound >= 1 }),
+            zip(slices, slices.dropFirst()).allSatisfy({ pair in pair.0.lowerBound < pair.1.lowerBound })
+        else { return nil }
+        self.slices = slices
+    }
+
+    package var bounds: Range<Double> { slices[0].lowerBound..<(slices.map(\.upperBound).max() ?? 0) }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let slices = try container.decode([Range<Double>].self)
+        guard let sequence = Self(slices) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid Stutter sequence")
+        }
+        self = sequence
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(slices)
+    }
+
+    init?(_ native: tdj_stutter_sequence) {
+        guard (2...TDJ_STUTTER_MAX_SLICES).contains(native.count) else { return nil }
+        let slices = withUnsafeBytes(of: native.slices) { buffer in
+            buffer.bindMemory(to: tdj_stutter_slice.self).prefix(Int(native.count)).compactMap { slice in
+                slice.start < slice.end ? slice.start..<slice.end : nil
+            }
+        }
+        guard slices.count == native.count else { return nil }
+        self.init(slices)
+    }
+
+    var native: tdj_stutter_sequence {
+        var sequence = tdj_stutter_sequence()
+        sequence.count = UInt32(slices.count)
+        withUnsafeMutableBytes(of: &sequence.slices) { buffer in
+            let storage = buffer.bindMemory(to: tdj_stutter_slice.self)
+            for (index, slice) in slices.enumerated() {
+                storage[index] = .init(start: slice.lowerBound, end: slice.upperBound)
+            }
+        }
+        return sequence
+    }
+}
+
 public enum SourceControl: Sendable {
     case play(DeckID, UInt64)
     case promoteHotcue(DeckID, UInt64, frame: Double, quantum: Double, loopEnd: Double? = nil)
@@ -25,7 +76,7 @@ public enum SourceControl: Sendable {
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
-        touchRate: Double? = nil, followsPosition: Bool = false)
+        touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil)
 
     package static let superSlicerReleaseValue = Double(TDJ_TOUCH_SUPERSLICER_RELEASE)
 
@@ -48,7 +99,7 @@ public enum SourceControl: Sendable {
     }
 
     public var cueContinuationPark: Self? {
-        guard case .performance(.touch, let deck, let generation, let value, let end, false, let option, _, _) = self,
+        guard case .performance(.touch, let deck, let generation, let value, let end, false, let option, _, _, _) = self,
             value == Double(TDJ_TOUCH_CUE_CONTINUE)
         else { return nil }
         return .finishCueContact(
@@ -156,7 +207,7 @@ public enum SourceControl: Sendable {
             result.value2 = loopEnd
         case .performance(
             let action, let id, let generation, let value, let end, let enabled, let quantum, let touchRate,
-            let followsPosition):
+            let followsPosition, let stutter):
             result.kind = action.rawValue
             deck(id, generation)
             result.value = value
@@ -166,6 +217,7 @@ public enum SourceControl: Sendable {
             if action == .touch, enabled, let touchRate {
                 result.flag = followsPosition ? TDJ_TOUCH_FOLLOWS_POSITION : TDJ_TOUCH_WITH_RATE
                 result.touch_rate = touchRate
+                if let stutter { result.stutter = stutter.native }
             }
         }
         return result

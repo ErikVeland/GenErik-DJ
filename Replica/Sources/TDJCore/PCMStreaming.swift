@@ -82,6 +82,7 @@ public struct PCMSourceTarget: Equatable, Sendable {
     public var continuingPosition: Double
     public var keylock: Bool
     public var reserveContinuing: Bool
+    var stutter: StutterSequence?
     public init(
         position: Double, speed: Double = 1, performanceRate: Double = 1, loopStart: Double = 0, loopEnd: Double = 0,
         continuingPosition: Double? = nil, keylock: Bool = false, reserveContinuing: Bool = false
@@ -105,6 +106,7 @@ public struct PCMSourceTarget: Equatable, Sendable {
         result.continuing_position = continuingPosition
         result.keylock = keylock ? 1 : 0
         result.reserve_continuing = reserveContinuing ? 1 : 0
+        if let stutter { result.stutter = stutter.native }
         return result
     }
 }

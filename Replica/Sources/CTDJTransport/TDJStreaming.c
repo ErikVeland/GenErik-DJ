@@ -367,6 +367,24 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
         return add_range(a, r, first, first + remaining + 1);
     return add_range(a, r, first, hi) && add_range(a, r, lo, lo + first + remaining - hi + 1);
 }
+
+static bool stutter_entries(tdj_asset *a, const tdj_stream_target *target, uint32_t frames, tdj_stream_request *r) {
+    if (target->stutter.count > TDJ_STUTTER_MAX_SLICES)
+        return false;
+    tdj_stream_target entry = *target;
+    for (unsigned i = 0; i < target->stutter.count; i++) {
+        tdj_stutter_slice slice = target->stutter.slices[i];
+        if (!isfinite(slice.start) || !isfinite(slice.end) || slice.start < 0 || slice.end > a->frames ||
+            slice.end - slice.start < 1)
+            return false;
+        entry.loop_start = slice.start;
+        entry.loop_end = slice.end;
+        if (!target_region(a, &entry, false, slice.start, true, frames, r))
+            return false;
+    }
+    return true;
+}
+
 int tdj_stream_plan(tdj_asset *a, const tdj_stream_target *t, uint64_t request, uint64_t gen, bool reserve,
                     tdj_stream_request *r) {
     if (!a || !a->stream || !t || !r || !request || !gen || !isfinite(t->position) || t->position < 0 ||
@@ -379,7 +397,7 @@ int tdj_stream_plan(tdj_asset *a, const tdj_stream_target *t, uint64_t request, 
     r->request_id = request;
     r->deck_generation = gen;
     uint32_t maximum_frames = atomic_load_explicit(&a->stream->maximum_output_frames, memory_order_acquire);
-    if (!target_region(a, t, reserve, t->position, true, maximum_frames, r))
+    if (!target_region(a, t, reserve, t->position, true, maximum_frames, r) || !stutter_entries(a, t, maximum_frames, r))
         return TDJ_STREAM_CAPACITY;
     if (t->reserve_continuing) {
         tdj_stream_target continuing = *t;
@@ -527,8 +545,31 @@ int tdj_stream_future_capacity(tdj_asset *a, const tdj_stream_future *targets, u
                                               future->continuing_timeline, frames);
         }
     }
-    block_interval envelopes[48];
+    block_interval envelopes[48 + 8 * 2 * TDJ_STUTTER_MAX_SLICES];
     unsigned envelope_count = 0;
+    for (unsigned i = 0; i < count; i++) {
+        if (!targets[i].target.stutter.count)
+            continue;
+        tdj_stream_request entries = {0};
+        if (!stutter_entries(a, &targets[i].target, frames, &entries))
+            return TDJ_SOURCE_CAPACITY;
+        for (unsigned j = 0; j < entries.count; j++)
+            envelopes[envelope_count++] = clipped_blocks(a, entries.ranges[j].first, entries.ranges[j].end);
+    }
+    uint64_t sum = block_union(envelopes, envelope_count);
+    if (envelope_count) {
+        // Keep space for each current read and its possible wrap in the callback's request.
+        unsigned entry_ranges = 0;
+        uint64_t end = 0;
+        for (unsigned i = 0; i < envelope_count; i++) {
+            if (!i || envelopes[i].first > end)
+                entry_ranges++;
+            if (envelopes[i].end > end)
+                end = envelopes[i].end;
+        }
+        if (entry_ranges + 2 * n > TDJ_STREAM_MAX_RANGES)
+            return TDJ_SOURCE_CAPACITY;
+    }
     for (unsigned i = 0; i < n; i++) {
         if (regions[i].fixed_count)
             for (unsigned j = 0; j < regions[i].fixed_count; j++)
@@ -536,7 +577,7 @@ int tdj_stream_future_capacity(tdj_asset *a, const tdj_stream_future *targets, u
         else
             envelopes[envelope_count++] = (block_interval){regions[i].envelope_first, regions[i].envelope_end};
     }
-    uint64_t envelope_blocks = block_union(envelopes, envelope_count), sum = 0;
+    uint64_t envelope_blocks = block_union(envelopes, envelope_count);
     bool consumed[16] = {0};
     for (unsigned i = 0; i < n; i++) {
         if (consumed[i])

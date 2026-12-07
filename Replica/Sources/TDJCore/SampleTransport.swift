@@ -244,6 +244,8 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let freeRate: Double
     public let touchStart: Double
     public let touchEnd: Double
+    let stutter: StutterSequence?
+    let pendingStutter: StutterSequence?
     let touchLoopFrame: Double?
     public var heldSliceLoopReturnFrame: Double? {
         guard fluxEnabled, touchWasPlaying,
@@ -301,6 +303,8 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         performanceRate = value.performance_rate
         freeRate = value.free_rate
         touchStart = value.touch_start
+        stutter = StutterSequence(value.stutter)
+        pendingStutter = StutterSequence(value.pending_stutter)
         touchEnd = value.touch_end
         touchLoopFrame = touchActive && loopEnabled ? value.touch_loop_frame : nil
         touchWasPlaying = value.touch_was_playing != 0

@@ -591,7 +591,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     public func perform(
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
-        quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false
+        quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil
     ) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if action == .loop || action == .jump { invalidateSource(.recall(deck)) }
@@ -602,7 +602,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if action == .touch && enabled && !offline { try startOutput() }
         let control = SourceControl.performance(
             action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
-            touchRate: touchRate, followsPosition: followsPosition)
+            touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
         if action == .touch, !enabled {
             touchAfterRelease[deck] = nil
             invalidateSource(.performance(deck, PerformanceAction.touch.rawValue))
@@ -1536,7 +1536,7 @@ extension PlaybackController {
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .parkSlicingHotcue(let deck, _, _, _): self = .touchRelease(deck)
-            case .performance(let action, let deck, _, _, _, let enabled, _, _, _):
+            case .performance(let action, let deck, _, _, _, let enabled, _, _, _, _):
                 switch (action, enabled) {
                 case (.touch, false): self = .touchRelease(deck)
                 case (.loopRoll, false): self = .rollRelease(deck)
@@ -1632,7 +1632,7 @@ extension PlaybackController {
         switch control {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
-        case .performance(.touch, let deck, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _):
+        case .performance(.touch, let deck, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)

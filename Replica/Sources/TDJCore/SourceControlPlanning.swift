@@ -10,7 +10,7 @@ extension SourceControl {
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .performance(_, let deck, _, _, _, _, _, _, _):
+            .performance(_, let deck, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -23,7 +23,7 @@ extension SourceControl {
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .performance(_, _, let generation, _, _, _, _, _, _):
+            .performance(_, _, let generation, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -49,6 +49,7 @@ extension SourceControl {
             loopEnd: heldLoop ? state.touchEnd : state.loopEnabled ? state.loopEnd : 0,
             continuingPosition: state.continuingFrame, keylock: state.keylock,
             reserveContinuing: (state.fluxEnabled || state.loopRolling) && (state.touchActive || state.loopEnabled))
+        target.stutter = heldLoop ? state.stutter : nil
         var preservePending = state.jumpPending
         var alternateCuePosition: Double?
         var alignmentBeat: Double?
@@ -237,7 +238,7 @@ extension SourceControl {
                 target.reserveContinuing = state.fluxEnabled
             }
         case .performance(
-            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition):
+            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter):
             switch action {
             case .jump:
                 target.position = bounded(value)
@@ -297,14 +298,16 @@ extension SourceControl {
                 if enabled {
                     let keepsPosition = state.touchActive && touchRate != nil && !followsPosition
                         && !state.jumpPending && state.touchEnd == end
-                        && (end == 0 || state.touchStart == value)
+                        && (end == 0 || state.touchStart == value) && stutter == state.stutter
                     target.position = keepsPosition ? state.sourceFrame : touchEntry(start: value, end: end, rate: touchRate)
                     target.loopStart = end > value ? value : state.loopEnabled ? state.loopStart : 0
                     target.loopEnd = end > value ? end : state.loopEnabled ? state.loopEnd : 0
+                    target.stutter = stutter
                     if !state.touchActive && !state.loopEnabled { target.continuingPosition = state.sourceFrame }
                     target.reserveContinuing = state.fluxEnabled
                     if let touchRate { target.performanceRate = touchRate }
                 } else {
+                    target.stutter = nil
                     target.performanceRate = 1
                     target.loopStart = state.loopEnabled ? state.loopStart : 0
                     target.loopEnd = state.loopEnabled ? state.loopEnd : 0
@@ -388,7 +391,7 @@ extension SourceControl {
                 let range = lower..<upper
                 if let aligned = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: beat, within: range) {
                     target.position = aligned
-                } else if case .performance(.touch, _, _, _, _, false, _, _, _) = self,
+                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _) = self,
                     let entry = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: 0, within: range)
                 {
                     target.position = entry
@@ -410,6 +413,10 @@ extension SourceControl {
         if state.recoveryActive && !heldLoop && !state.loopEnabled {
             target.loopStart = state.recoveryStart
             target.loopEnd = state.recoveryEnd
+        }
+        if let sequence = target.stutter, sequence.bounds.lowerBound != target.loopStart ||
+            sequence.bounds.upperBound != target.loopEnd {
+            target.stutter = nil
         }
         var targets = [target]
         if let alternateCuePosition {
@@ -436,6 +443,7 @@ extension SourceControl {
         }
         if preservePending {
             var pending = target
+            pending.stutter = nil
             pending.position = bounded(state.pendingJumpFrame)
             if state.pendingJumpIsLoop {
                 pending.loopStart = state.pendingLoopEnd > 0 ? state.pendingJumpFrame : 0
@@ -454,6 +462,7 @@ extension SourceControl {
                     pending.position = aligned
                 }
             } else if state.touchActive {
+                pending.stutter = state.pendingStutter
                 pending.position = touchEntry(
                     start: state.pendingJumpFrame, end: state.pendingTouchEnd,
                     rate: state.pendingTouchRateValid ? state.pendingTouchRate : nil)
