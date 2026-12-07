@@ -2092,18 +2092,45 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             return
         }
+        do {
+            if !preparingPlayback.contains(deck) {
+                if let edit, let generation = playback.generations[deck] {
+                    var peers: [DeckID: UInt64] = [:]
+                    for destination in DeckID.allCases
+                    where destination != deck && loaded[destination] == track.id && !preparingPlayback.contains(destination) {
+                        if let peer = playback.generations[destination], committedPreparations[destination]?.generation == peer {
+                            peers[destination] = peer
+                        }
+                    }
+                    if !peers.isEmpty {
+                        let destinations = Set(peers.keys).union([deck])
+                        try playback.reconcileGrid(grid, deck: deck, generation: generation, edit: edit, peers: peers) {
+                            [weak self] in
+                            self?.commitFixedGrid(grid, track: track, destinations: destinations)
+                        }
+                        return
+                    }
+                }
+                try playback.updateGrid(grid, deck: deck, edit: edit)
+            }
+        } catch {
+            status = error.localizedDescription
+            return
+        }
+        commitFixedGrid(grid, track: track, destinations: [deck])
+    }
+
+    private func commitFixedGrid(_ grid: BeatGrid, track: Track, destinations: Set<DeckID>) {
+        var preparation =
+            pendingPreparations[track.id]?.value ?? storedLibrary.track(id: track.id)?.preparation ?? track.preparation
         preparation.adaptiveMap = nil
         preparation.gridMode = .fixed
         preparation.grid = grid
         preparation.gridIsManual = true
         preparation.gridWasEditedByUser = true
-        do { if !preparingPlayback.contains(deck) { try playback.updateGrid(grid, deck: deck, edit: edit) } } catch {
-            status = error.localizedDescription
-            return
-        }
         adaptiveUndo[track.id] = nil
         for destination in DeckID.allCases
-        where loaded[destination] == track.id && (destination == deck || preparingPlayback.contains(destination)) {
+        where loaded[destination] == track.id && (destinations.contains(destination) || preparingPlayback.contains(destination)) {
             if let identity = loadPreparations[destination]?.token { pendingLoadKeys[identity]?.value?.grid = grid }
             loadPreparations[destination]?.track.preparation.grid = grid
             loadPreparations[destination]?.track.preparation.gridIsManual = true
@@ -2112,7 +2139,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 committedPreparations[destination] = pin
             }
         }
-        gridDraft[deck] = grid
+        for deck in destinations where loaded[deck] == track.id { gridDraft[deck] = grid }
         refreshSuggestions()
         synchronizeGridCue(trackID: track.id, grid: grid)
         let token = UUID()

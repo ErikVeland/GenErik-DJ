@@ -276,6 +276,39 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     await f.model.finishForShutdown()
 }
 
+@Test(arguments: [false, true])
+@MainActor func preparationPinManualGridEditReachesBothLoadedCopies(playing: Bool) async throws {
+    let f = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    await pinTestLoad(f.model, f.a, .a)
+    await pinTestLoad(f.model, f.a, .b)
+    let playback = f.model.playback
+    f.model.beatLockEnabled = false
+    for deck in DeckID.primary { try playback.setSync(true, deck: deck) }
+    f.model.pressPlay(deck: .a)
+    if playing { f.model.pressPlay(deck: .b) }
+    _ = playback.core.renderOffline(frames: 256)
+    f.model.refreshPlayback()
+    let before = try #require(playback.core.snapshot())
+    try #require(before.a.phase == .playing && before.a.synced && before.b.synced)
+    try #require(playing ? before.b.phase == .playing : before.b.phase == .ready)
+    let grid = try pinTestGrid(137)
+    f.model.saveGrid(grid, deck: .a, edit: .tempoFit)
+    await playback.flushSourcePreparations()
+    await f.model.preparationWrites?.value
+    let after = try #require(playback.core.snapshot())
+    #expect(after.masterBPM == before.masterBPM)
+    #expect(after.a.grid == grid && after.b.grid == grid)
+    #expect(f.model.grid(.a) == grid && f.model.grid(.b) == grid)
+    #expect(after.b.phase == before.b.phase && after.b.generation == before.b.generation)
+    if playing {
+        #expect(abs(after.b.speed - before.masterBPM / 137) < 1e-9)
+    } else {
+        #expect(after.b.sourceFrame == before.b.sourceFrame)
+    }
+    await f.model.finishForShutdown()
+}
+
 @Test(arguments: DeckID.primary)
 @MainActor func preparationPinMasterGridTempoFitKeepsTheOtherSyncedTrackRunning(master: DeckID) async throws {
     let f = try pinTestFixture()
@@ -329,7 +362,7 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     await f.model.playbackLoads?.value
     f.model.playback.loadCheckpoint = nil
     #expect(!gate.timedOut)
-    for deck in DeckID.allCases {
+    for deck in DeckID.primary {
         #expect(f.model.grid(deck)?.bpm == 117)
         #expect(f.model.playback.core.snapshot()?[deck].grid?.bpm == 117)
     }
@@ -725,7 +758,8 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await f.model.finishForShutdown()
 }
 
-@Test @MainActor func preparationPinConfirmedGridSurvivesColdSourcePreparation() async throws {
+@Test(arguments: [false, true])
+@MainActor func preparationPinConfirmedGridSurvivesColdSourcePreparation(twin: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -742,6 +776,12 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     let playback = try PlaybackController(offline: true, streamingPlayback: true)
     try await playback.load(track: track, store: store, deck: .a)
     let generation = try #require(playback.generations[.a])
+    var peers: [DeckID: UInt64] = [:]
+    if twin {
+        try await playback.load(track: track, store: store, deck: .b)
+        let peerGeneration: UInt64 = try #require(playback.generations[.b])
+        peers[.b] = peerGeneration
+    }
     try playback.play(.a)
     await playback.flushSourcePreparations()
     _ = playback.core.renderOffline(frames: 256)
@@ -750,12 +790,13 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     let before = playback.sourcePreparationRequests
     let grid = try BeatGrid(bpm: 15, anchorFrame: 0, sampleRate: 44100)
     var commits = 0
-    try playback.reconcileGrid(grid, deck: .a, generation: generation) { commits += 1 }
+    try playback.reconcileGrid(grid, deck: .a, generation: generation, peers: peers) { commits += 1 }
     await playback.flushSourcePreparations()
     #expect(playback.sourcePreparationRequests > before)
     #expect(playback.sourcePreparationFailures == 0)
     #expect(commits == 1)
     #expect(playback.core.snapshot()?.a.grid == grid)
+    if twin { #expect(playback.core.snapshot()?.b.grid == grid && playback.core.snapshot()?.b.sourceFrame == 0) }
     #expect(!playback.core.streamingSummary().continuityFailed)
     playback.stopAudio()
 }

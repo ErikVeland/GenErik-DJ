@@ -6,7 +6,7 @@ extension SourceControl {
         switch self {
         case .tempo: nil
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
-            .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _), .adaptiveMap(_, let deck, _),
+            .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .cueRecall(let deck, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
@@ -17,16 +17,21 @@ extension SourceControl {
         case .tempo: nil
         case .brake(_, _, _, let generation), .play(_, let generation), .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
-            .grid(_, _, let generation, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
+            .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .cueRecall(_, let generation, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
     }
 
+    package var gridPeers: [DeckID: UInt64] {
+        if case .grid(_, _, _, _, let peers) = self { return peers }
+        return [:]
+    }
+
     /// Conservative preparation only. The C consumer validates and schedules the action.
     public func preparationTargets(snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64) -> [PCMSourceTarget] {
-        guard self.deck == nil || self.deck == deck, frames > 0 else { return [] }
+        guard self.deck == nil || self.deck == deck || gridPeers[deck] != nil, frames > 0 else { return [] }
         let state = snapshot[deck]
         guard state.phase != .empty else { return [] }
         func bounded(_ position: Double) -> Double { min(Double(frames - 1), max(0, position)) }
@@ -66,7 +71,7 @@ extension SourceControl {
             target.position = position
             target.speed = snapshot.masterBPM / state.sourceBPM
         case .keylock(let enabled, _, _): target.keylock = enabled
-        case .grid(let grid, _, _, let edit):
+        case .grid(let grid, _, _, let edit, _):
             if state.synced { target.speed = snapshot.masterBPM / grid.bpm }
             alignmentTiming = BeatTiming(fixed: grid)
             if state.synced, state.phase == .playing, !state.touchActive, !state.braking, state.performanceRate == 1 {
