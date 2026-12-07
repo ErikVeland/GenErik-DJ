@@ -415,38 +415,36 @@ enum WaveformZoom {
                 if event.phase == .began || event.phase == .moved || (event.phase == .ended && !event.remaining.isEmpty)
                 {
                     let family = superSlicerEnabled ? model.superSlicerFamily(deck: deck) : nil
-                    var selected: (contact: SurfacePoint, region: Range<Double>, action: SuperSlicerAction)?
-                    var group: Range<Double>?
-                    for point in event.remaining.reversed() {
+                    var owner: SurfacePoint?
+                    var firstSlice: Range<Double>?
+                    var rangeEnd = 0.0
+                    // TouchSurface supplies contacts in the order they arrived.
+                    for point in event.remaining {
                         guard let region = sliceRegion(point) else { continue }
-                        let action = family?.action(at: point.y) ?? .slice
-                        if selected == nil {
-                            selected = (point, region, action)
-                            group = action == .slice ? region : nil
-                        } else if let range = group, action == .slice {
-                            let start = min(range.lowerBound, region.lowerBound)
-                            group = start..<max(range.upperBound, region.upperBound)
-                        } else {
-                            group = nil
-                            break
-                        }
+                        if owner == nil { owner = point }
+                        if region.lowerBound < (firstSlice?.lowerBound ?? .infinity) { firstSlice = region }
+                        rangeEnd = max(rangeEnd, region.upperBound)
                     }
-                    guard let (contact, singleRegion, action) = selected else {
+                    guard let contact = owner, let firstSlice else {
                         if audition { releaseAudition(model: model, deck: deck) }
                         audition = false
                         lastSlice = nil
                         lastAction = nil
                         return
                     }
-                    let region = group ?? singleRegion
+                    let action = family?.action(at: contact.y) ?? .slice
+                    let fraction = action.sliceFraction
+                    let region = action == .brake || fraction != 1 ? firstSlice : firstSlice.lowerBound..<rangeEnd
                     if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
                     if superSlicerEnabled {
                         let row = SuperSlicerFamily.row(at: contact.y)
                         if model.superSlicerRows[deck] != row { model.superSlicerRows[deck] = row }
                     }
                     if action == .scratch {
-                        let now = ProcessInfo.processInfo.systemUptime
                         let entering = lastAction != .scratch || scratchContact != contact.id
+                        let ownerMoved = event.phase == .moved && (event.changed?.contains(contact.id) ?? true)
+                        guard entering || ownerMoved else { return }
+                        let now = ProcessInfo.processInfo.systemUptime
                         let elapsed = max(0.001, now - (lastScratchTime ?? now))
                         let movement = entering ? 0 : contact.x - (lastScratchX ?? contact.x)
                         let sampleRate = model.track(deck)?.analysis.sampleRate ?? 44100
@@ -462,7 +460,6 @@ enum WaveformZoom {
                         audition = true
                     } else if action == .brake || lastSlice != region || lastAction != action {
                         // One compound action also restores native rate when entering the Slice region.
-                        let fraction = action.sliceFraction
                         let start = region.lowerBound
                         let end = region.upperBound
                         var repeatEnd =
