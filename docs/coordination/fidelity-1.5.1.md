@@ -282,7 +282,15 @@ R696 passed 32 archived cases through the Play handler and slice dispatcher. The
 
 A later lift ends the slice and requests playback inside the parent loop at the lift clock, with Flux on or off. An early lift clears the original slice request before its deadline. The native helper retains the local clock with Flux on. The replay supplies a fixed master clock and a sampled position. It captures the parent-loop request before rendering the replacement audio.
 
-All four GenErik host cases on `1aa902e71` reproduced the difference. Play stopped the audition before and after the first source read. The app handoff, streamed preparation and the exact return position during lift remain open. Logs and the host reproduction are in `TestBuilds/r696/`.
+All four GenErik host cases on `1aa902e71` reproduced the difference. Play stopped the audition before and after the first source read. Logs and the host reproduction are in `TestBuilds/r696/`.
+
+R697 supplied the same master-clock reference at Play and lift. Another 40 archived checks compared the parent-loop destination across wrap and on both sides of the Sync phase correction window. The native return advances from the position reported at Play, then wraps into the prepared loop. The Sync correction applies within 0.0125 beat of the matching half-beat phase. The replay matched within two native ticks.
+
+GenErik source `7aff62f80` keeps the admitted contact, cursor and deadline when Play takes over. The parent-loop position advances while the slice waits or plays. Lift reads that position and applies the fixed-grid Sync correction with either Flux setting. A second Play stops the held audition. The Play control tracks that intent even before the source read.
+
+Twelve resident cases checked onset, lift and Stop. Four file-backed cases matched resident samples through onset and return, with zero continuity failures. The first focused run failed to import one gesture fixture. The import and all 49 interface tests passed on rerun, along with nine core tests. The ARM64 check retained the existing recorder conversion warning. The optimized renderer keeps timeline advancement inline. Logs are in `TestBuilds/r697/`.
+
+A separate file-backed case reproduced a remaining gap on the same source. Play cancels the pending touch preparation if the first slice still needs PCM, then starts normal playback. The Play intent must survive that preparation. Play while no parent loop is active and paired physical output also remain open.
 
 #### Range between held waveform slices
 
