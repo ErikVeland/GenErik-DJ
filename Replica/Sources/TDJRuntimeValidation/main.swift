@@ -7,7 +7,7 @@ import TDJRuntimeChecks
             do {
                 let arguments = CommandLine.arguments
                 let flags = arguments.dropFirst().filter { $0.hasPrefix("--") }
-                let supportedFlags: Set<String> = ["--full-source-analysis", "--async-control"]
+                let supportedFlags: Set<String> = ["--full-source-analysis", "--async-control", "--cpu-analysis"]
                 let args = arguments.filter { !$0.hasPrefix("--") }
                 guard Set(flags).isSubset(of: supportedFlags), Set(flags).count == flags.count,
                     (3...4).contains(args.count), let seconds = Double(args[2]),
@@ -17,7 +17,7 @@ import TDJRuntimeChecks
                         domain: "Validation", code: 1,
                         userInfo: [
                             NSLocalizedDescriptionKey:
-                                "Use tdj-runtime-validation OUTPUT_DIRECTORY SECONDS [sequential] [--full-source-analysis] [--async-control]."
+                                "Use tdj-runtime-validation OUTPUT_DIRECTORY SECONDS [sequential] [--full-source-analysis] [--async-control] [--cpu-analysis]."
                         ])
                 }
                 let diagnosticWake = ProcessInfo.processInfo.environment["TDJ_DIAGNOSE_CONTROL_WAKE"] == "1"
@@ -28,6 +28,7 @@ import TDJRuntimeChecks
                     controlConfiguration: .init(
                         driver: asyncControl ? .asyncContinuation : .directMainEvent),
                     backgroundAnalysisUsesPlaybackSource: flags.contains("--full-source-analysis"),
+                    accelerateBackgroundAnalysis: !flags.contains("--cpu-analysis"),
                     progress: { message in
                         FileHandle.standardError.write(Data((message + "\n").utf8))
                     })
