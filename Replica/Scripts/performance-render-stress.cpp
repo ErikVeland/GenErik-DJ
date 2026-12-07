@@ -7,10 +7,18 @@ extern "C" {
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <thread>
 #include <vector>
 using Clock = std::chrono::steady_clock;
+
+static uint64_t render_thread_cpu_nanoseconds() {
+    timespec value{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) != 0)
+        std::abort();
+    return uint64_t(value.tv_sec) * 1'000'000'000 + uint64_t(value.tv_nsec);
+}
 int main(int argc, char **argv) {
     if (argc != 5 && argc != 6) {
         fprintf(stderr, "Usage: performance-render-stress output.json seconds paced workers [scratch]\n");
@@ -89,6 +97,10 @@ int main(int argc, char **argv) {
     float left[block], right[block], cueL[block], cueR[block];
     auto started = Clock::now();
     unsigned overruns = 0;
+    unsigned cpuOverruns = 0;
+    double maximumCPU = 0;
+    double maximumElapsed = 0;
+    double cpuAtMaximumElapsed = 0;
     double peak = 0;
     for (unsigned long n = 0; n < blocks; n++) {
         tdj_snapshot state{};
@@ -120,9 +132,18 @@ int main(int argc, char **argv) {
             }
         }
         auto before = Clock::now();
+        const uint64_t cpuBefore = render_thread_cpu_nanoseconds();
         if (!tdj_render_buses(engine, block, left, right, cueL, cueR))
             clockErrors++;
+        const double cpu = (render_thread_cpu_nanoseconds() - cpuBefore) * 1e-9;
         double elapsed = std::chrono::duration<double>(Clock::now() - before).count();
+        maximumCPU = std::max(maximumCPU, cpu);
+        if (elapsed > maximumElapsed) {
+            maximumElapsed = elapsed;
+            cpuAtMaximumElapsed = cpu;
+        }
+        if (cpu > block / rate)
+            cpuOverruns++;
         timings.push_back(elapsed);
         if (elapsed > block / rate)
             overruns++;
@@ -160,6 +181,9 @@ int main(int argc, char **argv) {
     output << "\"p50Milliseconds\":" << timings[timings.size() / 2] * 1000
            << ",\n\"p99Milliseconds\":" << timings[(timings.size() - 1) * 99 / 100] * 1000 << ",\n";
     output << "\"maxMilliseconds\":" << timings.back() * 1000 << ",\n\"deadlineOverruns\":" << overruns
+           << ",\n\"threadCPUDeadlineOverruns\":" << cpuOverruns
+           << ",\n\"maxThreadCPUMilliseconds\":" << maximumCPU * 1000
+           << ",\n\"threadCPUAtMaxWallMilliseconds\":" << cpuAtMaximumElapsed * 1000
            << ",\n\"rejectedCommands\":" << rejected << ",\n\"queueFull\":" << queueFull
            << ",\n\"invalidAudioSamples\":" << invalidAudio << ",\n\"clockErrors\":" << clockErrors
            << ",\n\"peak\":" << peak << "\n}\n";

@@ -146,7 +146,13 @@ static void cue_recall_checks(const std::vector<float> &source, const char *path
                        a.loop_enabled == b.loop_enabled);
                 equal(tested, reference, nullptr, 200);
                 assert(tdj_read_snapshot(tested, &actual));
-                assert(command(tested, recall) == TDJ_UNRESOLVED);
+                if (loop) {
+                    assert(command(tested, recall) == TDJ_OK);
+                    legacy.flag = TDJ_LOOP_RECALL;
+                    assert(command(reference, legacy) == TDJ_OK);
+                } else {
+                    assert(command(tested, recall) == TDJ_UNRESOLVED);
+                }
                 assert(tdj_read_snapshot(tested, &expected));
                 assert(actual.master_beat == expected.master_beat);
                 equal(tested, reference, nullptr, 8);
@@ -291,7 +297,10 @@ static void ended_stream_recall_checks(const std::vector<float> &source, const c
                 equal(tested, reference, asset, 4);
                 assert(tdj_read_snapshot(tested, &before));
             }
-            double returned = flux ? before.a.continuing_frame : before.a.source_frame;
+            const double framesPerBeat = 24'000;
+            double returned = flux
+                ? tdj_flux_exit_beat(before.a.continuing_frame / framesPerBeat, before.master_beat) * framesPerBeat
+                : before.a.source_frame;
             ticket = prepare(asset, tested, returned, 1, 1, true);
             exit.preparation_ticket = ticket;
             assert(command(tested, exit) == TDJ_OK);
@@ -299,7 +308,7 @@ static void ended_stream_recall_checks(const std::vector<float> &source, const c
             exit.preparation_ticket = 0;
             assert(command(reference, exit) == TDJ_OK);
             assert(tdj_read_snapshot(tested, &after));
-            assert(after.a.source_frame == returned);
+            assert(std::abs(after.a.source_frame - returned) < 1e-6);
             equal(tested, reference, asset, 8);
             assert(tdj_read_snapshot(tested, &after));
             assert(after.a.state == TDJ_PLAYING);
