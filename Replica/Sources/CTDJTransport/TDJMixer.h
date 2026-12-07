@@ -59,14 +59,81 @@ static double filter_sample_state(const state_filter *f, double x, double *first
 static double filter_sample(state_filter *f, double x, int channel) {
     return filter_sample_state(f, x, &f->integrator1[channel], &f->integrator2[channel]);
 }
+
 typedef struct {
-    double low[2], high[2], integrator1[2], integrator2[2];
+    ramp pole, wet;
+    double state[2][2][4];
+} filter_ladder;
+
+typedef struct {
+    filter_ladder lowpass, highpass;
+    ramp feedback;
+} channel_filter;
+
+static void ladder_target(filter_ladder *ladder, double rate, double note, double wet, unsigned smoothing) {
+    if (wet > 0) {
+        bool silent = ladder->wet.value == 0 && ladder->wet.target == 0;
+        double frequency = fmin(440 * exp2((note - 69) / 12), rate * 0.45);
+        double angle = M_PI * frequency / rate;
+        double square = angle * angle;
+        double warped = angle * (1 + square * (1.0 / 3 + square * (2.0 / 15)));
+        if (silent)
+            memset(ladder->state, 0, sizeof(ladder->state));
+        ramp_set(&ladder->pole, warped / (1 + warped), silent ? 0 : smoothing);
+    }
+    ramp_set(&ladder->wet, wet, smoothing);
+}
+
+static void channel_filter_target(channel_filter *filter, double rate, double position, double resonance,
+                                  bool enabled, unsigned smoothing) {
+    // The middle 10% is dry. Each side reaches full blend over the next 3.6% of pad width.
+    double travel = fmax(0, fabs(position) - 0.1);
+    double blend = enabled ? fmin(1, travel / 0.072) : 0;
+    double shaped = 0.4 * resonance;
+    ramp_set(&filter->feedback, 2.8 * shaped * (2 - shaped), smoothing);
+    ladder_target(&filter->lowpass, rate, 131 - 88 * travel / 0.9, position < 0 ? blend : 0, smoothing);
+    ladder_target(&filter->highpass, rate, 30 + 82 * travel / 0.9, position > 0 ? blend : 0, smoothing);
+}
+
+typedef struct {
+    double pole, scale, history, feedback, inverse, gain, wet;
+} ladder_frame;
+
+static ladder_frame ladder_step(filter_ladder *ladder, double feedback, bool highpass) {
+    double wet = ramp_next(&ladder->wet);
+    if (wet == 0)
+        return (ladder_frame){0};
+    double pole = ramp_next(&ladder->pole);
+    double scale = highpass ? 1 - pole : pole;
+    double history = highpass ? -scale : 1 - pole;
+    double square = scale * scale;
+    return (ladder_frame){pole, scale, history, feedback, 1 / (1 + feedback * square * square), 1 + feedback, wet};
+}
+
+static double ladder_delta(ladder_frame frame, double dry, double state[4]) {
+    if (frame.wet == 0)
+        return 0;
+    // Solve the feedback around all four poles before advancing their integrators.
+    double tail = state[0];
+    for (int i = 1; i < 4; ++i)
+        tail = state[i] + frame.scale * tail;
+    double output = (dry - frame.feedback * frame.history * tail) * frame.inverse;
+    for (int i = 0; i < 4; ++i) {
+        double integrated = state[i] + 2 * frame.pole * (output - state[i]);
+        output = frame.scale * output + frame.history * state[i];
+        state[i] = fabs(integrated) < 1e-25 ? 0 : integrated;
+    }
+    return (output * frame.gain - dry) * frame.wet;
+}
+
+typedef struct {
+    double low[2], high[2];
 } mixer_bypass;
 typedef struct {
-    ramp volume, gain, low, mid, high, cue, filter_wet, crossfader_assignment;
+    ramp volume, gain, low, mid, high, cue, crossfader_assignment;
     double filter_x, filter_y, low_state[2], high_state[2];
     bool filter_enabled;
-    state_filter filter;
+    channel_filter filter;
     mixer_bypass bypass;
     double peak;
 } mixer_deck;
@@ -96,22 +163,23 @@ static void mixer_init(mixer *m, double rate, double gain) {
         ramp_set(&d->low, 1, 0);
         ramp_set(&d->mid, 1, 0);
         ramp_set(&d->high, 1, 0);
-        filter_parameters(&d->filter, rate, 0, 0, 0);
     }
 }
 static void mixer_clear_track(mixer_deck *d) {
     memset(d->low_state, 0, sizeof(d->low_state));
     memset(d->high_state, 0, sizeof(d->high_state));
-    memset(d->filter.integrator1, 0, sizeof(d->filter.integrator1));
-    memset(d->filter.integrator2, 0, sizeof(d->filter.integrator2));
+    memset(d->filter.lowpass.state, 0, sizeof(d->filter.lowpass.state));
+    memset(d->filter.highpass.state, 0, sizeof(d->filter.highpass.state));
     d->bypass = (mixer_bypass){0};
 }
 static void mixer_process_split(mixer *m, int index, double *l, double *r, double *dry) {
     mixer_deck *d = &m->decks[index];
     double gain = ramp_next(&d->gain), low = ramp_next(&d->low), mid = ramp_next(&d->mid), high = ramp_next(&d->high);
-    double wet = ramp_next(&d->filter_wet);
     double samples[2] = {*l * gain, *r * gain};
-    filter_step(&d->filter);
+    channel_filter *filter = &d->filter;
+    double feedback = ramp_next(&filter->feedback);
+    ladder_frame lowpass = ladder_step(&filter->lowpass, feedback, false);
+    ladder_frame highpass = ladder_step(&filter->highpass, feedback, true);
     for (int ch = 0; ch < 2; ++ch) {
         double x = samples[ch];
         d->low_state[ch] += m->low_coefficient * (x - d->low_state[ch]);
@@ -119,8 +187,8 @@ static void mixer_process_split(mixer *m, int index, double *l, double *r, doubl
         // Complementary bands sum to the exact dry signal at neutral settings.
         x += (low - 1) * d->low_state[ch] + (mid - 1) * (d->high_state[ch] - d->low_state[ch]) +
              (high - 1) * (x - d->high_state[ch]);
-        double filtered = filter_sample(&d->filter, x, ch);
-        samples[ch] = x + (filtered - x) * wet;
+        samples[ch] = x + ladder_delta(lowpass, x, filter->lowpass.state[0][ch]) +
+                      ladder_delta(highpass, x, filter->highpass.state[0][ch]);
         if (dry) {
             mixer_bypass *b = &d->bypass;
             double y = dry[ch] * gain;
@@ -128,8 +196,8 @@ static void mixer_process_split(mixer *m, int index, double *l, double *r, doubl
             b->high[ch] += m->high_coefficient * (y - b->high[ch]);
             y += (low - 1) * b->low[ch] + (mid - 1) * (b->high[ch] - b->low[ch]) +
                  (high - 1) * (y - b->high[ch]);
-            double filtered_dry = filter_sample_state(&d->filter, y, &b->integrator1[ch], &b->integrator2[ch]);
-            dry[ch] = y + (filtered_dry - y) * wet;
+            dry[ch] = y + ladder_delta(lowpass, y, filter->lowpass.state[1][ch]) +
+                      ladder_delta(highpass, y, filter->highpass.state[1][ch]);
         }
     }
     *l = samples[0];
