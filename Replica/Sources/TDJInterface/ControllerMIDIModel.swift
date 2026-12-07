@@ -423,7 +423,7 @@ extension ReplicaModel {
 
     func acceptControllerInput() -> Bool {
         guard !storeAccess.controllerLimitReached else {
-            status = "The free controller limit has been reached. Use touch or choose a Controller Support purchase."
+            status = "Free controller time is up. Use the on-screen controls or unlock Controller Support."
             return false
         }
         storeAccess.beginControllerUse()

@@ -11,7 +11,7 @@
   },
   "versionInformation": {
     "promotionalText": "Mix by touch or connect your controller. Shape every blend with layered waveforms, beat grids, loops, EQ and effects. Explore mappings for 415 hardware models.",
-    "description": "Mix from your own music library on iPhone, iPhone Duo, iPad or Mac. Move between a focused deck view and a wider workspace. Bring the browser, EQ and effects into view when you need them.\n\nMIX DIRECTLY ON THE WAVEFORM\nRead the beat grid and track sections at a glance. Jump by beats, set cues and use Sync to line up decks. On a touch screen, move or resize a loop with two fingers. Shape a blend with EQ, filters and effects. On a wide iPad or Mac workspace, enable four decks from Settings.\n\nCONNECT YOUR HARDWARE\nGenErik DJ includes mappings for 415 controller, mixer, player and accessory models across 49 manufacturers. Depending on the model, use hardware controls for playback, cues, loops, mixer levels, EQ or browsing. Check the controller catalogue for the mapping type and connection for your model.\nhttps://dj.generik.au/controllers\n\nPREPARE YOUR NEXT TRACK\nBrowse local songs and playlists, check BPM and key, and use recommendations to find a compatible track. Review and adjust the beat grid before your set. Audio analysis runs on the device. When iCloud is available, preparation can sync through your private iCloud storage.\n\nRECORD YOUR SET\nSave a mix, review its track history and share the recording from the app. GenErik DJ plays local, unprotected audio files from your own library.\n\nACCESS AND PURCHASES\nTry all features for 14 days. The preview ends without starting a paid subscription. Choose monthly or lifetime access for Controller Support, Recording or Open Format. All-in-One Lifetime includes all three. Lifetime purchases also let you add your DJ name and logo inside the app.\n\nAfter the preview, free use includes up to 20 minutes of controller use, 20 minutes of recording and 70 minutes of playback starts per set. Reaching a limit lets current audio continue. Monthly plans renew until canceled. See prices in the app before purchase.\n\nSupport: https://dj.generik.au/support\nPrivacy: https://dj.generik.au/privacy\nTerms: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+    "description": "DJ mixing with the on-screen controls is always free and unlimited. Mix from your own music library on iPhone, iPhone Duo, iPad or Mac. Move between a focused deck view and a wider workspace. Bring the browser, EQ and effects into view when you need them.\n\nMIX DIRECTLY ON THE WAVEFORM\nRead the beat grid and track sections at a glance. Jump by beats, set cues and use Sync to line up decks. On a touch screen, move or resize a loop with two fingers. Shape a blend with EQ, filters and effects. On a wide iPad or Mac workspace, enable four decks from Settings.\n\nCONNECT YOUR HARDWARE\nGenErik DJ includes mappings for 415 controller, mixer, player and accessory models across 49 manufacturers. Depending on the model, use hardware controls for playback, cues, loops, mixer levels, EQ or browsing. Check the controller catalogue for the mapping type and connection for your model.\nhttps://dj.generik.au/controllers\n\nPREPARE YOUR NEXT TRACK\nBrowse local songs and playlists, check BPM and key, and use recommendations to find a compatible track. Review and adjust the beat grid before your set. Audio analysis runs on the device. When iCloud is available, preparation can sync through your private iCloud storage.\n\nRECORD YOUR SET\nSave a mix, review its track history and share the recording from the app. GenErik DJ plays local, unprotected audio files from your own library.\n\nACCESS AND PURCHASES\nTry all features for 14 days. After the preview, you get 50 free minutes of controller use and 50 free minutes of recording per performance. Playback continues when either limit is reached.\n\nUnlock unlimited controller use or recording with a monthly or lifetime purchase. All-in-One Lifetime includes both. Monthly plans renew until cancelled. See prices in the app before purchase.\n\nMAKE IT YOURS\nEvery lifetime unlock lets you add your own DJ name and logo. Open Settings, then Help & About, Unlock features and Personalisation. Your name and logo appear in the app header and About screen.\n\nSupport: https://dj.generik.au/support\nPrivacy: https://dj.generik.au/privacy\nTerms: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
     "keywords": "dj,mix,mixer,controller,midi,waveform,beatgrid,loop,cue,tempo,sync,record,scratch,turntable,library",
     "marketingURL": "https://dj.generik.au",
     "supportURL": "https://dj.generik.au/support",
@@ -67,19 +67,9 @@
       "description": "Unlock recording and DJ branding for life."
     },
     {
-      "productID": "org.generikdj.replica.open_format.monthly",
-      "name": "Open Format Monthly",
-      "description": "Remove the free set limit each month."
-    },
-    {
-      "productID": "org.generikdj.replica.open_format.lifetime",
-      "name": "Open Format Lifetime",
-      "description": "Remove set limits. Includes DJ branding."
-    },
-    {
       "productID": "org.generikdj.replica.all_in_one.lifetime",
       "name": "All-in-One Lifetime",
-      "description": "All three unlocks and your own DJ branding."
+      "description": "Controllers, recording and your DJ branding."
     }
   ]
 }

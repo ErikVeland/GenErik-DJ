@@ -301,13 +301,9 @@ private struct RetainedFilterGrid: View, Equatable {
             Divider()
             if model.storeAccess.hasPerformanceTiming {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(model.storeAccess.isUnlocked(.openFormat)
-                        ? "Open Format · Unlocked"
-                        : "Open Format · \(remainingPerformanceTime)")
-                        .font(.caption.monospacedDigit())
                     Button("End Performance") { model.endPerformance() }
                         .disabled(!model.canEndPerformance)
-                    detail("Stop all decks and finish recording to reset the per-performance limits.")
+                    detail("End the performance to reset controller and recording time.")
                 }
                 Divider()
             }
@@ -342,11 +338,6 @@ private struct RetainedFilterGrid: View, Equatable {
     }
 
     private var cueBlend: Double { model.playbackSnapshot?.cueBlend ?? 0 }
-    private var remainingPerformanceTime: String {
-        let seconds = Int(ceil(model.storeAccess.performanceRemaining))
-        return String(format: "%d:%02d remaining", seconds / 60, seconds % 60)
-    }
-
     private func detail(_ title: String) -> some View {
         Text(title).font(.caption).foregroundStyle(PerformancePalette.secondaryText)
     }

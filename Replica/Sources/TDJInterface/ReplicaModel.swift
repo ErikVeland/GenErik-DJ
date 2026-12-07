@@ -274,12 +274,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             await playback.finishRecording()
         } else {
             recordingStartError = nil
-            guard storeAccess.isUnlocked(.recording) else {
-                status = "Recording is available during the 14-day preview or with a Recording purchase."
-                return
-            }
-            guard !storeAccess.recordingLimitReached else {
-                status = "The free recording limit has been reached for this performance. End the performance or choose a Recording purchase."
+            guard !storeAccess.recordingLimitReached(at: Date()) else {
+                status = "Free recording time is up. End the performance to reset it, or unlock Recording."
                 return
             }
             recordingStarting = true
@@ -295,19 +291,16 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 recordingLocationOwner = UUID()
                 storeAccess.beginRecording()
                 recordingLimitTask?.cancel()
-                let recordingRemaining = storeAccess.recordingRemaining
-                recordingLimitTask = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(recordingRemaining))
-                    guard let self, !Task.isCancelled, playback.isRecording else { return }
-                    if storeAccess.previewIsActive, !storeAccess.hasPurchase(for: .recording) {
-                        let previewRemaining = max(0, storeAccess.previewEndsAt.timeIntervalSinceNow)
-                        try? await Task.sleep(for: .seconds(previewRemaining))
+                if let deadline = storeAccess.freeRecordingDeadline {
+                    recordingLimitTask = Task { [weak self] in
+                        try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                        guard let self, !Task.isCancelled, playback.isRecording,
+                            storeAccess.recordingLimitReached(at: Date())
+                        else { return }
+                        recordingLimitTask = nil
+                        status = "Free recording time is up. Playback continues."
+                        await toggleRecording()
                     }
-                    guard !Task.isCancelled, playback.isRecording,
-                        storeAccess.recordingLimitReached
-                    else { return }
-                    status = "The free recording limit has been reached. Playback continues."
-                    await toggleRecording()
                 }
             }
         }
@@ -2403,11 +2396,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         controllerPausedJogs[deck] = nil
         cancelCloudSyncForPlayback()
         if source == .controller, storeAccess.controllerLimitReached {
-            status = "The free controller limit has been reached. Use touch or choose a Controller Support purchase."
+            status = "Free controller time is up. Use the on-screen controls or unlock Controller Support."
             return
         }
         if preparingTrack.contains(deck) {
-            guard mayStartPlayback(source: source) else { return }
             guard let owner = nativeMusic.loadOwners[deck] ?? loadTokens[deck] else { return }
             if pendingLoadPlay[deck] == owner {
                 pendingLoadPlay[deck] = nil
@@ -2433,9 +2425,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             let vinylStop = vinylStop ?? UserDefaults.standard.bool(forKey: DeckToolSettings.vinylStop)
             let state = playback.core.snapshot()?[deck]
             let wasActive = state?.phase.active == true && !playback.isParkingStoppedTouch(deck, state: state)
-            if !wasActive {
-                guard mayStartPlayback(source: source) else { return }
-            } else if source == .controller {
+            if wasActive && source == .controller {
                 storeAccess.beginControllerUse()
             }
             if vinylStop && state?.braking == true {
@@ -2450,17 +2440,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             previewing.remove(deck)
             refreshPlayback()
         } catch { status = error.localizedDescription }
-    }
-    private func mayStartPlayback(source: PlaybackInputSource) -> Bool {
-        if source == .controller, storeAccess.controllerLimitReached {
-            status = "The free controller limit has been reached. Use touch or choose a Controller Support purchase."
-            return false
-        }
-        if storeAccess.performanceLimitReached {
-            status = "The free Open Format limit has been reached. End the performance or choose an Open Format purchase."
-            return false
-        }
-        return true
     }
     public func endPerformance() {
         guard let snapshot = playback.core.snapshot(), DeckID.allCases.allSatisfy({ !snapshot[$0].phase.active && !snapshot[$0].touchActive }),

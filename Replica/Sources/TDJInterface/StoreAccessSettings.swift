@@ -22,11 +22,14 @@ struct StoreAccessSettings: View {
                     Text("All features are unlocked without purchases or time limits.").lineLimit(nil)
                 }
             } else {
+                SettingsGroup("Free mixing") {
+                    Text("Mix with the on-screen controls for free, with no time limit.").lineLimit(nil)
+                }
                 SettingsGroup("14-day all-access preview") {
                     Text(
                         access.previewIsActive
                             ? "All features are unlocked for \(previewDaysRemaining) more days. No subscription starts automatically."
-                            : "Your preview has ended. Choose a monthly or lifetime unlock below."
+                            : "Your preview has ended."
                     ).lineLimit(nil)
                     Text(
                         "Monthly plans include ongoing feature updates and support. Purchases work across your Apple devices."
@@ -36,11 +39,11 @@ struct StoreAccessSettings: View {
                         .lineLimit(nil)
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                ForEach(StoreAccessFeature.allCases) { feature in
+                ForEach([StoreAccessFeature.controllerSupport, .recording]) { feature in
                     SettingsGroup(feature.title) {
                         Text(
                             access.hasPurchase(for: feature)
-                                ? "Unlocked" : access.previewIsActive ? "Included in preview" : "Available to unlock"
+                                ? "Unlimited" : access.previewIsActive ? "Included in preview" : "50 free minutes per performance"
                         )
                         .font(.caption).foregroundStyle(.secondary)
                         let offerings = access.products(for: feature)
@@ -60,7 +63,7 @@ struct StoreAccessSettings: View {
                 SettingsGroup("All-in-One") {
                     if let product = access.allInOneProduct {
                         purchaseButton(product, title: "Lifetime · \(product.displayPrice)")
-                        Text("Includes all three feature unlocks and your own DJ name and logo in the app.").lineLimit(nil)
+                        Text("Unlimited controller use and recording. Add your DJ name and logo in the app.").lineLimit(nil)
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(access.loading ? "Loading purchase option…" : "Purchase option unavailable")
@@ -82,7 +85,7 @@ struct StoreAccessSettings: View {
                         personalisationMessage = "GenErik DJ branding is restored."
                     }
                     Text(
-                        "Your name and logo replace the in-app header and About mark on this device. The Apple app name and icon stay GenErik DJ."
+                        "Your DJ name and logo appear in the app header and About screen."
                     ).lineLimit(nil)
                         .font(.caption).foregroundStyle(.secondary)
                     if !personalisationMessage.isEmpty {
