@@ -1,4 +1,4 @@
-"""Replay TDJ1 playing Hotcue seeks and prepared-loop previews at unity rate."""
+"""Replay TDJ1 playing Hotcues and prepared-loop preview releases at unity rate."""
 
 from collections import deque
 from itertools import product
@@ -22,6 +22,7 @@ def call(address, *args):
 
 engine = 0x1010000
 renderer, old_renderer, media, sound = range(0x1020000, 0x1024000, 0x1000)
+resume_renderer = 0x1024000
 pcm = 0x1030000
 arm.mem_map(engine, 0x40000)
 ctx, left, right, output_position, output_clock = range(0x1040000, 0x1045000, 0x1000)
@@ -33,11 +34,14 @@ time_per_beat = 5_000_000
 sample_rate = 44100
 loop_start, loop_end = 44100, 66150
 adapter_addresses = {
-    0x173830, 0x176C00, 0x179524, 0x17A688, 0x17DC78, 0x186E1A, 0x186E5E, 0x186EF0, 0x187FD0,
+    0x173830, 0x176368, 0x176C00, 0x1790E8, 0x179524, 0x17A688, 0x17DC78, 0x1810F0,
+    0x186E1A, 0x186E5E, 0x186EF0, 0x187FD0,
     0x18DC7E, 0x18F24A, 0x18F5BE,
     0x190F88, 0x191480, 0x191574, 0x19158A, 0x1947EC, 0x194A3E, 0x1954C4, 0x19592E,
     0x197D3E, 0x197DA6, 0x20BE78, 0x20C0BA, 0x20C160, 0x290A60, 0x290B82, 0x291178,
-    0x292BA2, 0x32C02C, 0x32D996, 0x33129C, 0x3312FE, 0x33164A, 0x5D050C, 0x5D051C, 0x5D054C,
+    0x292BA2, 0x2A168, 0x32C02C, 0x32D996, 0x33129C, 0x3312FE, 0x33164A, 0x331A7C,
+    0x3A136A, 0x3A1752, 0x3B2558, 0x3B2974, 0x3B2AD0, 0x42EE18, 0xA5B3C,
+    0x5D01EC, 0x5D045C, 0x5D047C, 0x5D04CC, 0x5D050C, 0x5D051C, 0x5D054C,
     0x5D055C, 0x5D05CC, 0x5D0F9C,
 }
 
@@ -84,7 +88,102 @@ def check_prepared_preview(calls, reads, record, seek, delay):
     assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
 
 
-def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
+def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, callbacks):
+    block = 128
+    origin = 430080
+    frames_per_beat = sample_rate // 2
+    launch = origin + delay
+    launch_beat = 79424
+    put(engine_clock, launch, 0, launch_beat, 0, 0x42F00000)
+    put(engine_clock + 0x24, origin, 0)
+    put(voice + 0x1C4, engine_clock, engine)
+    put(voice + 0x124, 0x3F800000)
+
+    # Use the actual table: its +0x18 release report writes two 64-bit values.
+    # The larger display report at 0x17f468 has a different layout.
+    deck_vtable = 0x7A2B70
+    assert get(deck_vtable + 0xC, 4) == (0x17F275, 0x181929, 0x181339, 0x17F3FD)
+    put(deck, deck_vtable, engine_clock)
+    put(controller, deck, 0, 2)
+    put(controller + 0xD8, 0)
+    put(cue_list, cue)
+    put(deck + 0x54, cue_list, cue_list + 4)
+    arm.mem_write(cue, record)
+    write_pair(deck + 0x3C, round(seek * beat / time_per_beat))
+    write_pair(deck + 0x44, seek)
+    put(stack, 0, 0, 0, 0, 0)
+    call(0x180D28, deck, engine_clock, launch_beat, 0)
+    descriptor = calls[0][1]
+    assert calls[0][0] == "install" and pair(*descriptor[5:7]) == launch
+    assert (pair(*descriptor[9:11]), pair(*descriptor[11:13]), pair(*descriptor[13:15])) == (
+        loop_start, loop_start, loop_end,
+    )
+    assert arm.mem_read(deck + 0xC1, 2) == b"\0\1"
+    assert arm.mem_read(deck + 0xF1, 1) == b"\0"
+    assert arm.mem_read(voice + 0x144, 1) == b"\0"
+
+    for callback in range(callbacks):
+        put(ctx + 0x20, origin + block * callback, 0)
+        call(0x194C40, renderer, ctx, 0, 0)
+    rendered = pair(*get(output_position, 2))
+    last_stamp = pair(*get(output_clock, 2))
+    if callbacks:
+        assert rendered > loop_start and reads[0][0] == loop_start - 255
+    else:
+        assert not reads and rendered == last_stamp == 0
+    write_pair(engine + 0x1C20, rendered)
+    write_pair(engine + 0x3C20, last_stamp)
+    now = origin + callbacks * block
+    put(engine_clock + 0x24, now, 0)
+    release_beat = launch_beat + round((now - launch) * beat / frames_per_beat)
+    release_timing = root + 0x8510
+    put(release_timing, engine_clock, release_beat, 0)
+    put(message, 0xA6)
+    call(0x36EBC, controller, engine_clock, release_timing + 4)
+    assert arm.mem_read(deck + 0xC1, 2) == b"\1\0"
+    previous_requests = len(calls)
+    call(0x373EC, controller, message, release_timing)
+    assert arm.mem_read(deck + 0xC1, 2) == b"\1\0"
+    assert get(controller + 0xD8) == (0xFFFFFFFF,)
+    assert arm.mem_read(deck + 0x15, 1) == bytes((not flux,))
+    release_calls = calls[previous_requests:]
+    if not flux:
+        assert not release_calls
+        assert get(deck + 0x1C, 4) == (2 * beat, 0, 3 * beat, 0)
+        print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=retained")
+        return
+
+    resume, install, route = release_calls
+    label, deadline_beat, source_beat = resume
+    assert label == "resume unlooped"
+    assert install[0] == "install" and route == ("loop", 0, 0, 0)
+    descriptor = install[1]
+    deadline = pair(*descriptor[5:7])
+    source = pair(*descriptor[9:11])
+    assert abs(deadline - (launch + (deadline_beat - launch_beat) * frames_per_beat / beat)) <= 1
+    assert abs(source - source_beat * frames_per_beat / beat) <= 1
+    if sync:
+        assert deadline_beat == ((release_beat + beat - 1) // beat) * beat
+        if callbacks:
+            assert source_beat == 3 * beat and source == loop_end
+    else:
+        assert abs(deadline - (now + 512)) <= frames_per_beat / beat, (deadline, now)
+        if callbacks:
+            expected = rendered + deadline - last_stamp
+            assert abs(source - expected) <= 9, (source, expected, rendered, deadline, last_stamp)
+    if callbacks:
+        assert get(resume_renderer + 0xC, 2) == (source - 255, 0)
+        previous_reads = len(reads)
+        for frame in range(now, deadline + 2 * block, block):
+            put(ctx + 0x20, frame, 0)
+            call(0x194C40, resume_renderer, ctx, 0, 0)
+        assert reads[previous_reads][0] == source - 255
+        assert pair(*get(output_position, 2)) > source
+    print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=exited "
+          f"rendered={rendered} stamp={last_stamp} deadline={deadline} source={source}")
+
+
+def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -100,7 +199,10 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
         if preview_cue is None:
             arm.mem_write(voice + 0x144, b"\1")
     put(engine, engine_clock)
-    put(engine + 0x18, renderer, old_renderer)
+    if play_release_callbacks is None:
+        put(engine + 0x18, renderer, old_renderer)
+    else:
+        put(engine + 0x18, renderer, resume_renderer, old_renderer)
     put(engine + 0xC18 + track_id * 4, media)
     put(engine + 0x6C34, slot_id)
     put(engine + 0x418, sound)
@@ -118,6 +220,8 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
     write_pair(seek_at, seek)
     write_pair(timeline, 200000)
     calls, trace, reads = [], deque(maxlen=30), []
+    put(output_position, 0, 0)
+    put(output_clock, 0, 0)
     put(ctx + 0x28, 128, 0)
     put(ctx + 0x24, 0)
     put(ctx, left, right)
@@ -130,7 +234,10 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
 
     # Supply source lookup, synthetic PCM and platform arithmetic adapters.
     # Run the archived voice replacement, registration, seek queue, and render callback.
+    allocation = root + 0x8600
+
     def bridge(cpu, address, _size, _data):
+        nonlocal allocation
         if address not in adapter_addresses:
             return
         trace.append(hex(address))
@@ -143,9 +250,10 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
             reads.append((pair(r1, r2), pair(r3, get(sp)[0])))
             dest = get(sp + 16)[0]
             cpu.mem_write(dest, pack("<f", 0.2) * r3)
-        elif address == 0x176C00:
-            write_pair(r0, round(pair(r2, r3) * beat / time_per_beat))
-        elif address in (0x5D054C, 0x5D055C, 0x5D050C, 0x5D051C, 0x5D05CC):
+        elif address in (0x176368, 0x176C00):
+            scale = time_per_beat / beat if address == 0x176368 else beat / time_per_beat
+            write_pair(r0, round(pair(r2, r3) * scale))
+        elif address in (0x5D054C, 0x5D055C, 0x5D050C, 0x5D051C, 0x5D04CC, 0x5D05CC):
             if address == 0x5D054C:
                 value = unpack("<q", pack("<d", pair(r0, r1)))[0]
             elif address == 0x5D055C:
@@ -156,7 +264,8 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
                 value = int(unpack("<f", pack("<I", r0))[0])
             else:
                 numerator = pair(r0, r1)
-                value = abs(numerator) % abs(pair(r2, r3))
+                divisor = abs(pair(r2, r3))
+                value = abs(numerator) % divisor if address == 0x5D05CC else abs(numerator) // divisor
                 if numerator < 0:
                     value = -value
             cpu.reg_write(regs[0], value & 0xFFFFFFFF)
@@ -165,6 +274,8 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
             put(r2, 0x3E4CCCCD)
         elif address == 0x5D0F9C:
             cpu.mem_write(r0, bytes([r1 & 255]) * r2)
+        elif address == 0x173830 and play_release_callbacks is not None:
+            return
         elif address in (0x33164A, 0x173830, 0x19158A, 0x18DC7E, 0x20BE78):
             cpu.reg_write(regs[0], 0)
         elif address in (0x292BA2, 0x186E5E, 0x33129C):
@@ -178,8 +289,11 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
         elif address == 0x18F24A:
             calls.append(("install", get(r1, 0x84 // 4)))
             return
+        elif address == 0x1790E8:
+            calls.append(("resume unlooped", pair(r2, r3), pair(*get(sp, 2))))
+            return
         elif address == 0x1947EC:
-            assert r0 == renderer
+            assert r0 in (renderer, resume_renderer)
             put(r0 + 0x4C, r1)
         elif address == 0x194A3E:
             calls.append(("loop", r1, pair(r2, r3), pair(*get(sp, 2))))
@@ -193,15 +307,23 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
         elif address == 0x20C160:
             put(r2, r2 + 8, 0)
             write_pair(r3, 0)
+        elif address == 0x5D01EC:
+            cpu.reg_write(regs[0], allocation)
+            allocation += 0x40
         elif address not in (
             0x179524, 0x17A688, 0x17DC78, 0x186E1A, 0x187FD0, 0x18F5BE, 0x190F88, 0x197D3E,
-            0x20C0BA, 0x290A60, 0x290B82, 0x291178, 0x3312FE,
+            0x1810F0, 0x20C0BA, 0x290A60, 0x290B82, 0x291178, 0x2A168, 0x3312FE, 0x331A7C,
+            0x3A136A, 0x3A1752, 0x3B2558, 0x3B2974, 0x3B2AD0, 0x42EE18, 0xA5B3C,
+            0x5D045C, 0x5D047C,
         ):
             return
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     hook = arm.hook_add(UC_HOOK_CODE, bridge)
     try:
+        if play_release_callbacks is not None:
+            check_prepared_play_release(calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks)
+            return
         if preview_cue is not None:
             check_prepared_preview(calls, reads, preview_cue, seek, delay)
             return
@@ -255,3 +377,9 @@ if __name__ == "__main__":
         record, seek, _ = create_restored_cue(0, cue_start, cue_start + beat)
         replay(True, seek, sync, flux, preview_cue=record, delay=delay)
     print(f"{len(previews)} archived stopped prepared-loop preview and park cases passed")
+    handoffs = list(product((2 * beat + beat // 4, 4 * beat), (False, True), (False, True), (512, 2048), (False, True)))
+    for cue_start, sync, flux, delay, audible in handoffs:
+        record, seek, _ = create_restored_cue(0, cue_start, cue_start + beat)
+        callbacks = delay // 128 + 6 if audible else 0
+        replay(True, seek, sync, flux, preview_cue=record, delay=delay, play_release_callbacks=callbacks)
+    print(f"{len(handoffs)} archived prepared-loop Play and lift requests passed")
