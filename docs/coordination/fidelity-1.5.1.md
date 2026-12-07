@@ -278,9 +278,19 @@ R691 replays both lift orders for each pair of different rows in Loop Stutter, P
 
 The first held finger selects the row. Moving the second finger to a different row at the same column sends no new request. Either finger can move the range boundary, and the remaining finger takes over the row when the first lifts. The planner visits the columns in descending order for Reverse. Brake plans one source entry at the lowest selected column. Loop Stutter plans a separate half or third within each selected column.
 
-GenErik source `ce969674c` uses the first playable contact to select the row and its highlight. Slice, Pitch and Reverse use the full held range. Scratch follows the same finger until it lifts. The next Scratch contact starts at rest. Brake starts at the lowest held slice. Fractional Stutter currently repeats the first selected slice at the chosen length. Stepping through the later fractional slices and matching the original continuous Scratch and Brake response require more evidence from the native callback or a paired capture.
+GenErik source `ce969674c` uses the first playable contact to select the row and its highlight. Slice, Pitch and Reverse use the full held range. Scratch follows the same finger until it lifts. The next Scratch contact starts at rest. Brake starts at the lowest held slice. Fractional Stutter currently repeats the first selected slice at the chosen length. R692 traces the later fractional slices. The original continuous Scratch and Brake response remains open.
 
 All 288 archive cases and 112 archive regressions passed. Three host checks reproduced the old priority, and all four focused checks passed after the change. The focused interface suite passed all 41 tests. A concurrent core run reached a five-second stream preparation timeout in the unchanged Key Lock test. All nine core checks passed on the serial run. Logs are in `TestBuilds/r691/`.
+
+#### Fractional Stutter renderer sequence
+
+R692 runs the archived voice registration at `0x179638` and sends several lookahead intervals through `0x17B118`. It checks the source In frame, duration and clock tick of the commands received at `0x18F24A`. The fixture uses a 120 BPM grid and 44.1 kHz source coordinates. It supplies event storage and captures commands before audio mixing. The 216 cases cover two, five and eight columns, both lift orders, playing and stopped decks, Sync and Flux, and narrow slices around the minimum duration. They check three complete cycles and a new sequence after either finger lifts. [ARM replay](../../tools/fidelity/arm_stutter_sequence.py)
+
+With 512 ticks per column, a five-column hold uses source frames 46,856, 49,612, 52,368, 55,125 and 57,881. The half-slice launches at offsets 0, 256, 512, 768 and 1,024 ticks, then wraps at 1,280. The third-slice launches at 0, 170, 341, 512 and 682, then wraps at 853. Each intermediate column contributes one fractional portion. The dispatcher returns to the first selected column at each group wrap.
+
+The original planner doubles short durations until they reach 650 frames at the fixture's reference rate. It applies this rule to per-column entries and separately to the loop period after truncating the nominal duration to beat ticks. With a 256-tick column, the five-column third-slice uses offsets 0, 170, 341, 512 and 682, then wraps at 852. It issues 918-frame source requests. A surviving single column repeats every 170 ticks. At very narrow zooms the read can extend beyond the next column's In point. The renderer's frame counts retain the archive's integer rounding.
+
+The host reproduction against `80e73715d` confirms the open GenErik gap. During a five-column half-slice hold, four expected column changes leave the playhead at frame 8,500. After lift, the surviving contact selects its own slice. The reproduction and archive logs are in `TestBuilds/r692/`. GenErik still needs the multi-column audio path and preparation of each upcoming source read. Output continuity and paired device timing remain open.
 
 ### Original WAV tracklist
 
