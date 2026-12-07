@@ -110,6 +110,7 @@ enum WaveformZoom {
     private var audition = false
     private var moved = false
     private var originalLoop: ClosedRange<Double>?
+    private var fittedLoopSliceFrames: Double?
     private var initialTiming: BeatTiming?
     private var lastSlice: Double?
     private var lastAction: SuperSlicerAction?
@@ -253,7 +254,10 @@ enum WaveformZoom {
             let slice = floor(min(0.999, max(0, point.x)) * 8)
             var target = center - span / 2 + slice * span / 8
             var sliceEnd = target + span / 8
-            if let timing = initialTiming, timing.adaptive != nil {
+            if let loop = originalLoop, let step = fittedLoopSliceFrames {
+                target = loop.lowerBound + slice * step
+                sliceEnd = min(loop.upperBound, loop.lowerBound + (slice + 1) * step)
+            } else if let timing = initialTiming, timing.adaptive != nil {
                 let first = timing.beat(atFrame: center - span / 2)
                 let last = timing.beat(atFrame: center + span / 2)
                 target = timing.frame(atBeat: first + slice * (last - first) / 8)
@@ -323,6 +327,17 @@ enum WaveformZoom {
                 originalLoop = state.loopStart...state.loopEnd
             } else {
                 originalLoop = nil
+            }
+            fittedLoopSliceFrames = nil
+            if frozenAtStart, let loop = originalLoop, let timing = initialTiming, timing.adaptive == nil,
+                abs(center - span / 2 - loop.lowerBound) < 0.000001,
+                abs(center + span / 2 - loop.upperBound) < 0.000001
+            {
+                // TDJ1 divides the loop's whole beat ticks into eight audio regions.
+                let framesPerTick = timing.fixed.framesPerBeat / 4096
+                let ticks = ((loop.upperBound - loop.lowerBound) / framesPerTick).rounded()
+                let step = floor(ticks / 8) * framesPerTick
+                if step >= 1 { fittedLoopSliceFrames = step }
             }
             if !editingAtStart && !frozenAtStart, let track = model.track(deck) {
                 motion = WaveformDragMotion(

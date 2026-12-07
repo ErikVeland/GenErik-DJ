@@ -288,3 +288,43 @@ import Testing
     #expect(after.synced && after.fluxEnabled == flux && model.frozen.contains(.a))
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true])
+@MainActor func recalledLoopSlicerUsesWholeTickRegionsWhenFitted(zoomedOut: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let loopStart = 16000.0
+    let span = 4103.0 * 4000 / 4096
+    model.performance.slicerQuantize = false
+    model.performance.cues[track.id] = [0: .init(frame: loopStart + 100, loopEnd: loopStart + 100 + span)]
+    model.toggleFreeze(deck: .a)
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    #expect(model.finishHotcuePad(slot: 0, deck: .a))
+    #expect(model.controlDisplay[.a].loopBounds == loopStart..<(loopStart + span))
+    model.viewport[.a] = loopStart + span / 2
+
+    let visibleSpan = zoomedOut ? 8000 : span
+    let sourceStart = zoomedOut ? loopStart + span / 2 - visibleSpan / 2 : loopStart
+    let sliceSpan = zoomedOut ? visibleSpan / 8 : 500
+    let session = WaveformGestureSession()
+    let contacts: [(x: Double, slice: Double)] = [(0, 0), (0.8749, 6), (0.875, 7), (0.9999, 7)]
+    for (index, contact) in contacts.enumerated() {
+        let point = SurfacePoint(id: 1, x: contact.x, y: 0.5)
+        session.handle(
+            .init(phase: index == 0 ? .began : .moved, points: [point], ending: []),
+            model: model, deck: .a, span: visibleSpan, superSlicerEnabled: false)
+        await playback.flushSourcePreparations()
+        model.refreshPlayback()
+        let preview = try #require(model.playbackSnapshot?.a)
+        #expect(preview.touchActive)
+        #expect(preview.touchStart == sourceStart + contact.slice * sliceSpan)
+        #expect(preview.touchEnd == sourceStart + (contact.slice + 1) * sliceSpan)
+    }
+    session.handle(
+        .init(phase: .ended, points: [.init(id: 1, x: 0.9999, y: 0.5)], ending: [1]),
+        model: model, deck: .a, span: visibleSpan, superSlicerEnabled: false)
+    await model.finishForShutdown()
+}
