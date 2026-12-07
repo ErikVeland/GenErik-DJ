@@ -76,3 +76,21 @@ private final class FilterContactChanges: @unchecked Sendable {
     #expect(!contact.isTouching)
     #expect(contact.update(held) && contact.isTouching)
 }
+
+@Test @MainActor func filterFollowsTheNewestContactAndReturnsToTheSurvivor() {
+    let state = FilterPadContactState()
+    let older = SurfacePoint(id: 1, x: 0.25, y: 0.75)
+    let newer = SurfacePoint(id: 2, x: 0.75, y: 0.25)
+    #expect(state.update(.init(phase: .began, points: [older], ending: [])))
+    #expect(state.update(.init(phase: .began, points: [older, newer], ending: [])))
+    #expect(state.point == newer)
+
+    let moved = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    #expect(!state.update(.init(phase: .moved, points: [moved, newer], ending: [])))
+    #expect(state.point == newer)
+    #expect(state.update(.init(phase: .ended, points: [moved, newer], ending: [2])))
+    #expect(state.isTouching)
+    #expect(state.point == moved)
+    #expect(!state.update(.init(phase: .ended, points: [moved], ending: [1])))
+    #expect(!state.isTouching)
+}

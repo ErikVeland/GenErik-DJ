@@ -84,6 +84,12 @@ R662 adds Sharp Crossfader to Playback settings on app source `9e36daa23`. It de
 
 An optimised host probe matched all 426 original gain targets within the supported fader travel. Six core and three interface tests passed. They include both cut points, the gain ramp, cue isolation, preference restore and automatic recovery with both curve choices. The iOS arm64 transport syntax check passed with the existing loop recorder warning. Paired audio is still required to compare transition timing. Logs are in `TestBuilds/r662/`.
 
+### Filter contact handoff
+
+R665 replayed touch, movement and release in the archived XY pad at `0x3c5876`, `0x3c5c38` and `0x3c5d5c`. The newest finger drives both axes. Motion from an older finger updates its stored position. When the newest finger lifts, the survivor takes over at its updated position. Lifting the older finger leaves the newer finger in control. The last lift sends the final update. The replay isolates contact and coordinate handling from sound. [ARM replay](../../tools/fidelity/arm_filter_contacts.py)
+
+GenErik now follows that contact order on app source `ac27d29b4`. It skips mixer writes when only an older finger moves and keeps the existing protection for controller cutoff during a vertical sweep. The previous source failed three handoff assertions. Six focused interface tests passed on the new source, including cancellation, the locked-filter path and the shared effect pad. Logs are in `TestBuilds/r665/`. Physical contact timing and the cutoff and resonance sound still need paired checks.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.

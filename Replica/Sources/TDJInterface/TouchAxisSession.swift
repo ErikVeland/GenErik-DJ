@@ -4,11 +4,11 @@ import Foundation
 struct TouchAxisSession {
     private var previous: SurfacePoint?
     mutating func updatesX(_ event: SurfaceEvent) -> Bool {
-        guard event.phase != .cancelled, let point = event.remaining.first else {
-            previous = nil
-            return false
-        }
-        let changed = previous?.id != point.id || previous?.x != point.x
+        updatesX(at: event.phase == .cancelled ? nil : event.remaining.first)
+    }
+
+    mutating func updatesX(at point: SurfacePoint?) -> Bool {
+        let changed = point != nil && (previous?.id != point?.id || previous?.x != point?.x)
         previous = point
         return changed
     }
