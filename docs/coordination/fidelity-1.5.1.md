@@ -62,6 +62,8 @@ Use the original's up-for-A and down-for-B gesture as the directional load refer
 
 ## Music analysis and recommendations
 
+R648 passed four matching variants and two linked-collection checks. The matching pass retained validated Traktor tempo and key data. The failure in the later structure pass did not discard that data. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r648/`.
+
 Before R638, three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checked the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Full candidate order, event timing and persistence remain open.
 
 Prepare identical, labelled real-track pairs for BPM, key, downbeat and energy. Use hashes to bind each annotation to its audio. Compare ranked candidate lists before and after performed transitions and after restart. Keep automatic detection results separate from manual corrections. [Analysis benchmark](../../Analysis/Traktor-DJ-1x/18-music-analysis-fidelity.md#executable-acceptance-benchmark) · [Performer policy](../../Replica/PerformerSuggestions.md) · [Recommendation cases](../../Analysis/Traktor-DJ-1x/16-next-track-suggestion-fidelity.md#reference-comparisons).

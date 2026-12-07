@@ -350,7 +350,7 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
     provider.beforePreparation = { _ in
         let title = model.analysisProgress?.title ?? ""
         passTitles.append(title)
-        if title.hasPrefix("Pass 2 of 2") { throw MusicLibraryError.missingAudio }
+        if title.hasSuffix("Analysing structure and cues") { throw MusicLibraryError.missingAudio }
     }
     await model.openNativeMusicLibrary()
     await model.flushNativeMusicAnalysis()
@@ -359,11 +359,8 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
     #expect(track.traktorPreparation?.normalized.key != nil)
     #expect(track.analysis.musicalAnalysisDeferred == true)
     #expect(!track.needsCurrentLibraryAnalysis)
-    #expect(
-        passTitles
-            == (prepared
-                ? ["Pass 2 of 2 · Analysing structure and cues"]
-                : ["Pass 1 of 2 · Analysing beats and key", "Pass 2 of 2 · Analysing structure and cues"]))
+    let laterPasses = ["Pass 2 of 3 · Deep beat and downbeat analysis", "Pass 3 of 3 · Analysing structure and cues"]
+    #expect(passTitles == (prepared ? laterPasses : ["Pass 1 of 3 · Analysing beats and key"] + laterPasses))
     if let initialAnalysis { #expect(track.analysis == initialAnalysis) }
 
     var changed = track
@@ -383,7 +380,7 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
         }
     #expect(
         log.contains(
-            "Pass 1 summary 1 of 1 · Traktor both \(both), grid only \(gridOnly), key only \(keyOnly), "
+            "Pass 1 summary 1 of 1 · resumed 0, Traktor both \(both), grid only \(gridOnly), key only \(keyOnly), "
                 + "saved GenErik 0, fresh analysis 0, failed 0"))
     let measurements = try measuredAttempts(workspace)
     let matching = try #require(measurements.first { $0.pass == "matching" })
@@ -392,7 +389,7 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
     #expect(matching.cacheHits.contains("savedMatching") == prepared)
     #expect(matching.stageCalls["decodeWaveform"] == (prepared ? nil : 1))
     #expect(matching.stageCalls["beatThisInference"] == nil)
-    #expect(measurements.last?.outcome == "failed")
+    #expect(measurements.first { $0.pass == "structure" }?.outcome == "failed")
     provider.beforePreparation = nil
     await model.finishForShutdown()
 }
