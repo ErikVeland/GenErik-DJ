@@ -427,3 +427,66 @@ func frozenStripePinchAndPanSnapTheViewWithoutMovingAudio(
     #expect(model.playback.core.snapshot() == before)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
+func ordinaryFreezeKeepsItsReadThroughZoomAndRetargetsFromTheNewView(
+    streaming: Bool, settings: (playing: Bool, flux: Bool)
+) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.performance.freezeOnLoad = true
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let playback = model.playback
+    try playback.setSync(false, deck: .a)
+    if settings.flux { try playback.perform(.flux, deck: .a) }
+    if settings.playing { try playback.play(.a) }
+    model.refreshPlayback()
+
+    let waveform = WaveformGestureSession()
+    let stripe = StripeGestureSession()
+    let rate = track.analysis.sampleRate
+    var seconds = model.waveformZoomSeconds(deck: .a)
+    func point(_ id: Int, _ x: Double) -> SurfacePoint { .init(id: id, x: x, y: 0.5) }
+    func moveStripe(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        stripe.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a,
+                      visibleSeconds: seconds, width: 400, height: 40) { seconds = $0 }
+    }
+    func touchWave(_ phase: SurfaceEvent.Phase, _ x: Double, ending: Set<Int> = []) {
+        waveform.handle(.init(phase: phase, points: [point(1, x)], ending: ending),
+                        model: model, deck: .a, span: seconds * rate)
+    }
+
+    touchWave(.began, 0.32)
+    await playback.flushSourcePreparations()
+    let initial = try #require(playback.core.snapshot()?.a)
+    #expect(initial.touchActive && abs(initial.sourceFrame - 0.5 * rate) < 0.001)
+
+    moveStripe(.began, [point(2, 0.20), point(3, 0.55)])
+    moveStripe(.moved, [point(2, 0.20), point(3, 0.70)])
+    moveStripe(.ended, [point(2, 0.20), point(3, 0.70)], ending: [2])
+    moveStripe(.moved, [point(3, 0.81)])
+    moveStripe(.ended, [point(3, 0.81)], ending: [3])
+    #expect(model.viewport[.a] == 1.65625 * rate)
+    touchWave(.moved, 0.33)
+    await playback.flushSourcePreparations()
+    #expect(playback.core.snapshot()?.a == initial)
+    _ = playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    let advanced = try #require(playback.core.snapshot()?.a)
+    #expect(advanced.touchActive && advanced.sourceFrame > initial.sourceFrame)
+
+    touchWave(.moved, 0.79)
+    await playback.flushSourcePreparations()
+    let retargeted = try #require(playback.core.snapshot()?.a)
+    #expect(retargeted.touchActive && abs(retargeted.sourceFrame - 2.09375 * rate) < 0.001)
+    _ = playback.core.renderOffline(frames: 256)
+    let beforeLift = try #require(playback.core.snapshot()?.a)
+    touchWave(.ended, 0.79, ending: [1])
+    await playback.flushSourcePreparations()
+    let released = try #require(playback.core.snapshot()?.a)
+    let expected = settings.playing && settings.flux ? beforeLift.continuingFrame : beforeLift.sourceFrame
+    #expect(released.phase == (settings.playing ? .playing : .paused))
+    #expect(!released.touchActive && abs(released.sourceFrame - expected) < 0.001)
+    await model.finishForShutdown()
+}

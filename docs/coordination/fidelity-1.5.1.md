@@ -306,7 +306,7 @@ Eight file-backed cases passed, including exact onset after preparation. All 50 
 
 R699 passed 392 ordinary Freeze press, Play and lift cases through tablet state 6. The press dispatches a cue preview at `0x1791E0`. The source request carries no loop bounds and the deck keeps its loop flag clear. State 9 uses a different press message for Loop Slicer. That path enabled the loop on the staged bounds in the fixture. [ARM replay](../../tools/fidelity/arm_ordinary_freeze.py)
 
-On the fixed grid, the ordinary Freeze press rounds the region start down using the zoom interval, capped at one beat. A zero interval preserves the region start. This source rounding also happens with Sync off. With Sync on and an audible reference, the launch waits for the next point in the global Quantize Size interval that matches the source phase. At clock tick 79424, a source at tick 8704 and a quarter-beat setting yielded deadline 80384. One beat is 4096 ticks. With no audible reference, Sync off or a zero Quantize Size, the deadline is the current clock tick.
+On the fixed grid, the ordinary Freeze press rounds the region start down using the zoom interval. R705 confirmed this with two- and four-beat intervals. A zero interval preserves the region start. This source rounding also happens with Sync off. With Sync on and an audible reference, the launch waits for the next point in the global Quantize Size interval that matches the source phase. At clock tick 79424, a source at tick 8704 and a quarter-beat setting yielded deadline 80384. One beat is 4096 ticks. With no audible reference, Sync off or a zero Quantize Size, the deadline is the current clock tick.
 
 Play takes over the registered preview without a second source request, even before mixer output. Lift stops the preview if Play did not take over. With Play engaged, the deck keeps running with either Flux setting. Flux enters its return handler, but the fixture has no local return clock and the handler makes no replacement request. These checks observe native source requests before mixing.
 
@@ -376,7 +376,13 @@ R707 replayed 12 tablet-controller cases. The pinch message sends the scale rati
 
 GenErik source `4b1241607` uses the fixed-grid region scale on first lift and for the surviving contact's movement. Final release retains the panned view. Cancellation restores the original span and centre. The host tests cover both fingers lifting first, manual and automatic ordinary Freeze, and normal release and cancellation.
 
-The first run reproduced the unsnapped centre and lost pan. The corrected run passed 24 focused interface tests. A final five-test run included eight variants of the new gesture case. All 51 archive regressions and the iOS ARM64 Swift syntax check passed. The moment-to-moment view feedback during pinch, pinch during a held audition and paired touch remain open. Logs are in `TestBuilds/r707/`.
+The first run reproduced the unsnapped centre and lost pan. The corrected run passed 24 focused interface tests. A final five-test run included eight variants of the new gesture case. All 51 archive regressions and the iOS ARM64 Swift syntax check passed. Intermediate view feedback during pinch and paired touch remain open. Logs are in `TestBuilds/r707/`.
+
+#### Overview changes during a held ordinary Freeze slice
+
+R708 replayed 16 archived cases with playing and stopped decks, both Flux settings, zoom with and without pan, and lift with and without a region change. Zoom and pan preserve the held region and leave the current read running. Entering another region starts the read from the rebuilt region table. The final lift follows the original play state and Flux return. The replay captures native seeks and source requests. [ARM replay](../../tools/fidelity/arm_held_freeze_pinch.py)
+
+GenErik source `db3897d85` keeps the running read when the view moves or there is movement within the same region. It uses the visible centre and span when the finger enters another region. All eight new host variants reproduced the stale entry before the change and passed with the correction. The 34-test interface run, 116 archive regressions and iOS ARM64 Swift syntax check passed. Paired touch timing and audio remain open. Logs are in `TestBuilds/r708/`.
 
 #### Range between held waveform slices
 
