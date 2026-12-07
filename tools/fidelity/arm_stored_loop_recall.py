@@ -34,7 +34,7 @@ def call(address, *args):
 
 def replay(
     state, playing, sync, flux, active_loop, quantum, slot, start, length, release, promotion=None,
-    *, press=0xA4, restored_cue=None,
+    *, press=0xA4, restored_cue=None, clock_probe=None,
 ):
     arm.mem_write(root, bytes(0xA000))
     put(root + 0x7F4, entries, entries + 4)
@@ -78,6 +78,8 @@ def replay(
 
     def bridge(cpu, address, _size, _data):
         nonlocal next_allocation
+        if clock_probe is not None and clock_probe.intercept(cpu, address):
+            return
         r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
         sp = cpu.reg_read(UC_ARM_REG_SP)
         if address in (0x512C4, 0x59652):
@@ -151,7 +153,7 @@ def replay(
         elif address == 0x20C0BA:
             events.append(("set local clock", pair(*get(sp, 2))))
         elif address == 0x20C158:
-            events.append(("clear local clock",))
+            events.append(("clear local clock expiry",))
             return
         elif address == 0x184FD8:
             events.append(("loop request", pair(*get(sp, 2)), pair(*get(sp + 8, 2))))
@@ -187,6 +189,8 @@ def replay(
         state_at_release = get(controller + 8)[0]
         press_events = events[:]
         events.clear()
+        if clock_probe is not None:
+            return clock_probe.check(state_at_release, press_events)
         if promotion is not None:
             audible, has_local_clock = promotion
             assert state_at_release in (2, 6, 9)
@@ -196,7 +200,7 @@ def replay(
             call(0x4CED8, root, 1, 0, 0)
             assert tuple(arm.mem_read(deck + 0xC1, 3)) == (1, 0, 0)
             assert tuple(get(deck + offset, 2) for offset in (0x3C, 0x44, 0xDC)) == positions
-            expected = ("clear local clock",) if has_local_clock else (
+            expected = ("clear local clock expiry",) if has_local_clock else (
                 "set local clock", round(start * beat / time_per_beat))
             assert events == ([expected] if audible and state_at_release == 9 else []), (promotion, events)
             events.clear()
