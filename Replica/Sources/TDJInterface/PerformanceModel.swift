@@ -189,7 +189,7 @@ extension ReplicaModel {
             return
         }
         if let cue = performance.cues[track.id]?[slot] {
-            if state.phase != .playing && state.phase != .queued {
+            if state.phase != .queued && (state.phase != .playing || cue.loopEnd != nil) {
                 do {
                     try playback.recallCue(cue, deck: deck, quantum: quantized ? performance.quantize : 0)
                     loadedWaveformPresentations[deck] = nil
