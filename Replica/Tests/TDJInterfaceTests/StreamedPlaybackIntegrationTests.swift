@@ -466,6 +466,51 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func streamedSlicerHotcueFluxLiftMatchesResidentAudio() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let span = 2051.0 * 22050 / 4096
+        let start = 8 * span
+        let cue = start + 1024
+        for controller in [streamed, reference] {
+            try controller.setSync(true, deck: .a)
+            try controller.perform(.flux, deck: .a)
+            try controller.recallCue(.init(frame: cue, loopEnd: cue + span), deck: .a, quantum: 1, preview: true)
+            await controller.flushSourcePreparations()
+            _ = controller.core.renderOffline(frames: 256)
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: cue, quantum: 1, loopEnd: cue + span)
+        }
+        for _ in 0..<26 {
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        for controller in [streamed, reference] {
+            let before = try #require(controller.core.snapshot()?.a)
+            let generation = try #require(controller.generations[.a])
+            try controller.releasePromotedHotcue(
+                deck: .a, generation: generation, loop: start..<(start + span), keepLoop: true)
+            await controller.flushSourcePreparations()
+            let after = try #require(controller.core.snapshot()?.a)
+            #expect(after.phase == .playing && after.loopEnabled && !after.jumpPending)
+            #expect(abs(after.sourceFrame - (before.sourceFrame - 24 * 22050.0 / 4096)) < 0.00001)
+        }
+        for _ in 0..<12 {
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

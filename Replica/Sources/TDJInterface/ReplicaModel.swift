@@ -35,7 +35,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let generation: UInt64
         let frame: Double
         let quantum: Double
-        let loop: Range<Double>?
+        var loop: Range<Double>?
         let slicingLoopEnd: Double?
         var promoted = false
     }

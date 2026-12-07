@@ -10,7 +10,7 @@ public enum SourceControl: Sendable {
     case play(DeckID, UInt64)
     case promoteHotcue(DeckID, UInt64, frame: Double, quantum: Double, loopEnd: Double? = nil)
     case parkSlicingHotcue(DeckID, UInt64, frame: Double, loopEnd: Double)
-    case releasePromotedHotcue(DeckID, UInt64, loopStart: Double, loopEnd: Double)
+    case releasePromotedHotcue(DeckID, UInt64, loopStart: Double, loopEnd: Double, keepLoop: Bool = false)
     case brake(VinylBrakeAction, Double, DeckID, UInt64)
     case tempo(Double, reference: DeckID? = nil, generation: UInt64 = 0)
     case freeRate(Double, DeckID, UInt64)
@@ -148,9 +148,9 @@ public enum SourceControl: Sendable {
             result.value = frame
             result.value2 = loopEnd ?? 0
             result.value3 = quantum
-        case .releasePromotedHotcue(let id, let generation, let loopStart, let loopEnd):
+        case .releasePromotedHotcue(let id, let generation, let loopStart, let loopEnd, let keepLoop):
             result.kind = TDJ_LOOP
-            result.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE
+            result.flag = keepLoop ? TDJ_LOOP_RELEASE_PROMOTED_SLICER : TDJ_LOOP_RELEASE_PROMOTED_HOTCUE
             deck(id, generation)
             result.value = loopStart
             result.value2 = loopEnd

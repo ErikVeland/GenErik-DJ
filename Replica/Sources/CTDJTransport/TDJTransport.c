@@ -808,7 +808,7 @@ static double pending_touch_entry(const deck *d) {
     return touch_entry(d->jump_frame, d->pending_touch_end, rate);
 }
 
-static double wrap_loop_position(double frame, double start, double end) {
+double tdj_loop_wrap_position(double frame, double start, double end) {
     if (frame >= start && frame < end)
         return frame;
     double length = end - start;
@@ -817,11 +817,11 @@ static double wrap_loop_position(double frame, double start, double end) {
 }
 
 static double frame_in_loop(const deck *d, double frame) {
-    return wrap_loop_position(frame, d->loop_start, d->loop_end);
+    return tdj_loop_wrap_position(frame, d->loop_start, d->loop_end);
 }
 
 double tdj_loop_display_position(double frame, double start, double end) {
-    return frame < start && start < end ? wrap_loop_position(frame, start, end) : frame;
+    return frame < start && start < end ? tdj_loop_wrap_position(frame, start, end) : frame;
 }
 
 static tdj_stream_target stream_target(deck *d, double master) {
@@ -1268,6 +1268,11 @@ tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue, double end) {
     return (tdj_loop_beat_bounds){start / ticks_per_beat, (start + span) / ticks_per_beat};
 }
 
+bool tdj_slicing_hotcue_uses_local_clock(double span_beats) {
+    double ticks = round(span_beats * 4096);
+    return ticks >= 2007 && ticks <= 65945;
+}
+
 static void install_slicing_hotcue_loop(deck *d, double cue, double end_cue) {
     d->loop_enabled = true;
     d->loop_start = cue;
@@ -1346,6 +1351,25 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     const double release_seconds = 512.0 / 44100.0;
     bool quantized = d->synced && d->bpm > 0;
     double clock = beat_now(e);
+    if (c->flag == TDJ_LOOP_RELEASE_PROMOTED_SLICER) {
+        if (d->state != TDJ_PLAYING || e->frame <= d->last_start || !quantized || d->map.count ||
+            !tdj_slicing_hotcue_uses_local_clock(deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start)))
+            return TDJ_OK;
+        double beat = deck_beat(d, d->continuing) - d->downbeat;
+        double corrected = tdj_flux_exit_beat(beat, clock);
+        if (corrected == beat)
+            return TDJ_OK;
+        deck shifted = *d;
+        shifted.continuing = deck_frame(d, corrected + d->downbeat);
+        shifted.position = frame_in_loop(d, d->position + (shifted.continuing - d->continuing));
+        int status = stream_validate(e, c->deck, &shifted, e->bpm, c->preparation_ticket, c->generation);
+        if (status == TDJ_OK) {
+            *d = shifted;
+            reset_deck_keylock(e, c->deck);
+            transition_request(e, c->deck, 0);
+        }
+        return status;
+    }
     double deadline = quantized ? ceil(clock - 1e-9) : clock + release_seconds * e->bpm / 60;
     double position = d->position;
     if (d->state == TDJ_PLAYING && e->frame > d->last_start) {
@@ -2567,6 +2591,9 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (deck_active(d)) {
                 if (!d->touch_active || d->touch_was_playing)
                     return TDJ_ACTIVE_PERFORMANCE;
+                if (c.value2 > 0 && d->state == TDJ_PLAYING && d->bpm > 0 && !d->map.count && d->loop_enabled &&
+                    tdj_slicing_hotcue_uses_local_clock(deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start)))
+                    d->continuing = d->position;
                 d->touch_active = false;
                 return TDJ_OK;
             }
@@ -2672,7 +2699,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         transition_request(e, c.deck, 0);
         return TDJ_OK;
     }
-    if (c.kind == TDJ_LOOP && c.flag == TDJ_LOOP_RELEASE_PROMOTED_HOTCUE)
+    if (c.kind == TDJ_LOOP &&
+        (c.flag == TDJ_LOOP_RELEASE_PROMOTED_HOTCUE || c.flag == TDJ_LOOP_RELEASE_PROMOTED_SLICER))
         return release_promoted_hotcue_loop(e, &c, d);
     if (d->state == TDJ_QUEUED && !(c.kind == TDJ_RATE && c.value == 1))
         return TDJ_UNRESOLVED;

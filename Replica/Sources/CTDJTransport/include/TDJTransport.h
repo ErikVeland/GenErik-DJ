@@ -69,6 +69,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_LOOP 11
 #define TDJ_LOOP_RECALL 2
 #define TDJ_LOOP_RELEASE_PROMOTED_HOTCUE 3
+#define TDJ_LOOP_RELEASE_PROMOTED_SLICER 4
 #define TDJ_FLUX 12
 #define TDJ_TOUCH 13
 // Disabled touch commands can park the deck if release audio is unavailable.
@@ -235,12 +236,14 @@ typedef struct {
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
 tdj_synced_play_entry tdj_hotcue_preview_plan(double cue_beat, double reference_beat, double quantum);
 tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue_beat, double end_beat);
+bool tdj_slicing_hotcue_uses_local_clock(double span_beats);
 tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
                                                  bool bar_quantized);
 // Beat coordinates are relative to beat one. The end bound is exclusive.
 double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double first_beat, double end_beat, bool looping);
 double tdj_grid_edit_loop_frame(double frame, double start, double end);
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
+double tdj_loop_wrap_position(double frame, double start, double end);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);
