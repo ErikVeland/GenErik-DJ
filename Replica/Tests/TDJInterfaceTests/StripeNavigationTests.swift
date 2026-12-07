@@ -383,3 +383,47 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     #expect(button.presentation.action == .stop)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [1, 2], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
+func frozenStripePinchAndPanSnapTheViewWithoutMovingAudio(
+    lifted: Int, mode: (cancelled: Bool, automatic: Bool)
+) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.performance.freezeOnLoad = mode.automatic
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let rate = track.analysis.sampleRate
+    let before = try #require(model.playback.core.snapshot())
+    let initialCenter = 1.125 * rate
+    if !mode.automatic {
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = initialCenter
+    }
+    #expect(model.viewport[.a] == initialCenter)
+    let session = StripeGestureSession()
+    var seconds = model.waveformZoomSeconds(deck: .a)
+    func point(_ id: Int, _ x: Double) -> SurfacePoint { .init(id: id, x: x, y: 0.5) }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], _ ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a,
+                       visibleSeconds: seconds, width: 400, height: 40,
+                       superSlicerEnabled: mode.automatic) { seconds = $0 }
+    }
+
+    send(.began, [point(1, 0.20), point(2, 0.55)])
+    send(.moved, [point(1, 0.20), point(2, 0.70)])
+    let survivor = lifted == 1 ? point(2, 0.70) : point(1, 0.20)
+    send(.ended, [point(lifted, 0.9), survivor], [lifted])
+    #expect(abs(seconds - 1.75) < 0.0001)
+    #expect(model.viewport[.a] == 1.21875 * rate)
+
+    let moved = point(survivor.id, survivor.x + 0.11)
+    send(.moved, [moved])
+    #expect(model.viewport[.a] == 1.65625 * rate)
+    send(mode.cancelled ? .cancelled : .ended, [moved], [moved.id])
+    #expect(model.viewport[.a] == (mode.cancelled ? initialCenter : 1.65625 * rate))
+    #expect(abs(seconds - (mode.cancelled ? 2.5 : 1.75)) < 0.0001)
+    #expect(model.frozen.contains(.a) && model.previewing.contains(.a))
+    #expect(model.playback.core.snapshot() == before)
+    await model.finishForShutdown()
+}

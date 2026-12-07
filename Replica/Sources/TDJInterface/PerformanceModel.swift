@@ -27,6 +27,24 @@ struct LoadedWaveformPresentation {
     }
 }
 
+struct FrozenWaveformScale {
+    private let grid: BeatGrid
+    private let regionBeats: Double
+    var span: Double { 8 * regionBeats * grid.framesPerBeat }
+
+    init?(grid: BeatGrid, span: Double) {
+        let ticksPerBeat = 4096.0
+        let interval = floor(Double(Float(span / grid.framesPerBeat / 8)) * ticksPerBeat)
+        guard interval.isFinite, interval > 0 else { return nil }
+        self.grid = grid
+        regionBeats = interval / ticksPerBeat
+    }
+
+    func snappedFrame(near frame: Double) -> Double {
+        grid.frame(atBeat: floor(grid.beat(atFrame: frame) / regionBeats + 0.5) * regionBeats)
+    }
+}
+
 enum GridInspectionViewport {
     static func start(current: Double?, playhead: Double?, timing: BeatTiming?, frameCount: Int64)
         -> (previous: Double, center: Double)

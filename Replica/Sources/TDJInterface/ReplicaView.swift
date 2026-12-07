@@ -980,6 +980,7 @@ struct DeckRailButtonStyle: ButtonStyle {
     let track: Track
     @Binding var visibleSeconds: Double
     var controlInset: Double = 0
+    @AppStorage(BrowserSettings.superSlicerKey) private var superSlicerEnabled = true
     @State private var zoomStart: Double?
     @State private var session = StripeGestureSession()
     var body: some View {
@@ -1003,7 +1004,8 @@ struct DeckRailButtonStyle: ButtonStyle {
                 TouchSurface(geometryPolicy: .retainContactSpace) { event in
                     session.handle(
                         event, model: model, deck: deck, visibleSeconds: visibleSeconds,
-                        width: geometry.size.width, height: max(0, geometry.size.height - controlInset)
+                        width: geometry.size.width, height: max(0, geometry.size.height - controlInset),
+                        superSlicerEnabled: superSlicerEnabled
                     ) { visibleSeconds = $0 }
                 }.id(track.id).padding(.bottom, controlInset)
             }
