@@ -244,3 +244,15 @@ GenErik applies the new grid to the continuing beat as soon as the edit commits.
 The archive replay matched 1,090 release-phase selections. The original routine corrects an offset of 51 ticks in either direction and keeps an offset of 52 ticks. A second replay verified that the exit passes the selected beat through to the voice and that changing the grid changes the source sample for that beat.
 
 On `723848a48`, 10 native cases and 33 focused Swift cases passed. They cover phase, tempo and downbeat edits, the correction cutoff, Flux off, the file edges, and preservation of the other deck's playback position. Both streamed tempo-fit checks returned at the expected frame with zero missing output frames, with Key Lock on and off. Five of six focused native cases failed on `d0d874428` before the change.
+
+## The other synced deck during a beatgrid edit · 7 December 2026
+
+When two synced decks play different tracks, a phase, downbeat or tempo edit applies to the edited track. The other track continues from its current position at the same rate. The edit gives the other deck no new phase target to follow.
+
+TDJ1 1.6.8.67 sends phase edits and tempo fits through the deck list. The phase handler at `0x17ecd0` and tempo handler at `0x17e948` each compare both words of the loaded track ID with the grid's track ID. A mismatch skips the grid and playhead update. The shared-clock check at `0x43c5c` skips the clock re-anchor when another eligible synced deck is playing. The paired tempo-fit path reads the current shared BPM at `0x05bd40` for the rate update. It uses the edited BPM as the source tempo of the edited track.
+
+The ARMv7 replay passed 16 track-ID routing checks and seven clock eligibility checks. A second voice with the same track ID also reaches the grid update. The replay checked that routing decision. The full playback response with two copies of the same track remains open, as does the response of a stopped follower through the separate clock path.
+
+GenErik DJ already matches the different-track case on app source `31f74163f`. The Mac render regression compared the follower's output sample for sample over 16 blocks after each edit, including loop wraps with Flux enabled. All six combinations of phase, downbeat and tempo fit with Key Lock on and off produced identical follower audio and transport state to an unedited run.
+
+The 31 focused transport cases and three interface cases passed. The tempo fit checks used A and B in turn to set the shared clock. The existing unsynced copy check now targets only the two decks its fixture loads. The separate `gridEditsPersistWithoutChangingDeckIdentityOrDetectedTempo` test stopped at file import because its library stayed empty.
