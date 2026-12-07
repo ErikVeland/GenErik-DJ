@@ -128,7 +128,15 @@ The archive replay passed 64 stereo renders across two pad positions per axis, t
 
 The baseline missed the first two repeats on lift in both Delay timing modes. On the updated source, 15 core tests passed. The new cases cover the playing and stopped deck, both Delay timing modes, re-engagement and tail expiry after a second lift message. The iOS ARM64 syntax check passed with the existing loop-recorder warning. Logs are in `TestBuilds/r715/`.
 
-GenErik keeps its current repeat spacing and feedback settings. The original clock and feedback mapping, paired audible timing and A10X cost remain open.
+GenErik keeps its current repeat spacing and feedback settings. Applying the original response, paired audible timing and A10X cost remain open.
+
+### Delay repeat spacing and feedback
+
+R716 replayed the tempo calculation at `0x3E6B8` and the archived Delay setters and renderer. The mixer sends the bar length as `floor(240 / BPM × 44100)` frames. Delay uses three-sixteenths of that bar, or a dotted eighth note, with a limit of 65,536 frames. A new clock value moves the read position in the existing ring. [ARM replay](../../tools/fidelity/arm_delay_response.py)
+
+The X axis sets feedback from 3276 to 26213 on a Q15 scale. The Y axis sets the return gain. The first repeat comes from the ring directly. A 100 Hz high-pass filter at Q 1 shapes the feedback before it returns to the ring. The replay measures the third repeat above the archived filter's small fixed-point idle offset.
+
+All 47 archived response cases passed, including a change to a longer and a shorter repeat interval. All 64 archived release renders and the full countdown replay still passed. The app source has the variable beat and free-time settings. Applying the original response alongside those settings and verifying the sound on hardware remain open. Logs are in `TestBuilds/r716/`.
 
 ## Browser, preparation and recording
 

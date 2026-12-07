@@ -61,12 +61,15 @@ class FixedDelay:
     def start(self, x, y, period):
         self.allocation = self.heap
         self.call(0x19F00E, self.effect, count=1_000_000)
-        low, high = unpack("<II", pack("<d", period))
-        put(stack, high)
-        self.call(0x19F312, self.effect, 0, 0, low)
+        self.set_period(period)
         self.call(0x19F280, self.effect, float_word(x), float_word(y))
         self.enable(True)
         return pair(*get(self.effect + 0x4C, 2))
+
+    def set_period(self, period):
+        low, high = unpack("<II", pack("<d", period))
+        put(stack, high)
+        self.call(0x19F312, self.effect, 0, 0, low)
 
     def enable(self, enabled):
         self.call(0x19F1C4, self.effect, int(enabled), count=1_000_000)
