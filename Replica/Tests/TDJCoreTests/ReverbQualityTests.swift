@@ -41,6 +41,37 @@ func iceverbAmountStopsIncreasingAtThePadMidpoint(reengage: Bool) throws {
     #expect(zip(half.right[4801...], midpoint.right[4801...]).allSatisfy { abs(2 * $0 - $1) < 0.000001 })
 }
 
+@Test(arguments: [
+    (0.0, 0.3, [0, 0, 2, -13, -6, 26, 101, -88, -237, 559, 141, -20], [0, 5, 55, -86, 365]),
+    (0.25, 1.0, [1, 19, 45, 31, 198, 726, -127, -1111, -406, 524, 413, 422], [0, -7, -342, 227, -303]),
+    (0.5, 1.0, [16, 218, 323, -76, -266, 28, 1869, -1689, -3940, -2134, 238, -933], [9, 486, -3192, -2371, -3258]),
+    (0.75, 0.3, [81, 496, -1136, 122, 243, 1089, -1297, -1470, -2282, -4378, 876, -2834], [48, 432, -1969, 3439, -761]),
+    (1.0, 1.0, [734, -3733, -6110, 1101, 1101, 361, -821, -4918, -1500, 6167, -8262, -4306], [440, -21, -8016, 859, -2926]),
+])
+func iceverbImpulseMatchesTheArchivedStereoResponse(reference: (x: Double, y: Double, left: [Int], right: [Int])) throws {
+    let rate = 44100.0
+    let first = 4096
+    let sampleOffsets = [0, 4, 10, 227, 368, 763, 1999, 2662, 2720, 5325, 8000, 12000]
+    let frames = first + 16384
+    var samples = [Float](repeating: 0, count: frames * 2)
+    samples[2 * first] = 0.25
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil)
+    try core.setEffect(PerformanceEffect.iceverb.rawValue, slot: 0, x: reference.x, y: reference.y, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    let audio = core.renderOffline(frames: frames)
+    #expect(audio.right[first..<(first + 2662)].allSatisfy { $0 == 0 })
+    for (offset, archived) in zip(sampleOffsets, reference.left) {
+        let dry = offset == 0 ? 1.0 : 0.0
+        let wet = Double(audio.left[first + offset]) / 0.125 - dry
+        #expect(abs(wet - Double(archived) / 4_194_304) < 0.000005)
+    }
+    for (offset, archived) in zip(sampleOffsets.suffix(reference.right.count), reference.right) {
+        let wet = Double(audio.right[first + offset]) / 0.125
+        #expect(abs(wet - Double(archived) / 4_194_304) < 0.000005)
+    }
+}
+
 @Test func reverbsProduceDenseStereoTailsWithoutCollapsingInMono() throws {
     for effect in [PerformanceEffect.reverb, .iceverb] {
         let audio = try reverbImpulse(effect, size: 0.5)
