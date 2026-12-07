@@ -1,4 +1,4 @@
-# R630 Traktor DJ fidelity capture sequence
+# Traktor DJ fidelity capture sequence
 
 Use the original iPad Traktor DJ 1.6.8.67 and the final signed GenErik DJ candidate. Use a separately authorised 2017 A10X iPad Pro. Retain the reference library and the gig setup. Perform the captures after the implementation work.
 
@@ -34,6 +34,43 @@ GenErik now uses 5468/4096 for Pitch Up and 3072/4096 for Pitch Down at every he
 5. Change tempo with Key Lock off. Capture the output before and after enabling Key Lock at the changed ratio. Repeat with percussion and sustained music.
 6. Pair each Freeze, Loop Slicer and Loop Stutter hold with EQ or crossfader movement. Lift each order with Flux off and on. Record the last slice contact and the first resumed source transient.
 
-The archived tablet layouts name cutoff and resonance separately and give the filter and FX their own lock controls. They do not establish DSP curves or release tails. Retain the already established Stutter fractions of one third, one half and one full slice.
+The archived tablet layouts name cutoff and resonance separately and give the filter and FX their own lock controls. DSP curves and release tails require paired captures. Retain the already established Stutter fractions of one third, one half and one full slice.
 
 [Reference gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#superslicer-touch-and-release--5-december-2026) · [Effects implementation](../../Replica/Effects.md).
+
+## 3. Browser, preparation and recording
+
+TDJ1's tablet browser tutorial opens the browser with an upward swipe. Its contextual loader assigns up to A and down to B. The ARMv7 load slider claims a contact within 20 layout units of the knob centre at `0xa8dce–0xa8df4`. Its drag handler follows only the claimed contact. At `0xa8fc4–0xa9030`, release must come from that contact and cross the end threshold. The handler uses the slider and knob heights to calculate the threshold. At `0xa905a–0xa90d8`, it selects the destination by the release side and dispatches the load. A short release recentres the knob.
+
+GenErik keeps R582's instant A/B edge taps. Its drag commits on release, and its load path protects queued and playing decks. The threshold in GenErik depends on its compact or tall slider travel. Keep the two layouts in the same capture series. Review the original playing-deck warning independently of the load gesture.
+
+1. Open the browser by touch. Select the track without loading it. Record the start region and point at which the browser moves.
+2. Start a drag on the knob. Release at each end, below the threshold and after returning to centre. Repeat while the other deck plays.
+3. Attempt a load to a queued or playing deck. Record the warning, the load decision and the uninterrupted output of the other deck.
+4. Create an ordinary Hotcue and a stored loop in empty slots. Recall each while stopped and while playing, then after reloading the track.
+5. Repeat cue and loop recall after a normal relaunch. Record the visible playhead, exact source onset and loop bounds.
+6. Record a short mix with an audible overlap, a headphone-only preview and a repeated track. Compare the saved master, tracklist timestamps and export.
+7. Use disposable recordings for interruption or low-space cases. Retain incomplete files and capture what the app offers after relaunch.
+
+Build 284 feedback covers perceived startup speed. Use a timed cold launch for catalogue readiness and first Play. Use local copies for all stored data trials. The retained TDJ1 preparation exports contain no saved loops. A physical loop recall capture or an original saved-loop fixture is necessary for that comparison.
+
+[Original browser and preparation routes](../../Analysis/Traktor-DJ-1x/07-ni-tutorial-video-findings.md#newly-documented-touch-workflows) · [R582 edge taps](requests.md) · [Original preparation exports](../../Replica/TraktorPreparation.md#real-data-and-verification) · [Recording format and recovery](../../Replica/Recording.md).
+
+## 4. Music analysis and recommendations
+
+R631 joined the retained TDJ1 NML17 preparation copy from R596 to the local 60-track GenErik pool by native Music persistent ID. The intake contains 58 unambiguous ID matches. Of those, 57 have a local source path, saved GenErik duration within the existing importer tolerance, and original BPM, key and a single grid origin. The 10-track starter list includes contrasting tempo and key examples and a provisional energy range. It is saved in `TestBuilds/r631/analysis-intake.json`. The NML has no original app build or audio hash. Its values can include manual preparation.
+
+1. Use the starter list for the first paired captures. Add real tracks for the missing benchmark tags, including live timing, detuning and mastering variants.
+2. Record the original build and decoded audio identity for each pair. Record automatic BPM, key and bar origin before making corrections.
+3. Annotate consecutive beats and bars where drift or tempo variation matters. Use performer-labelled energy pairs for similarity and ordering.
+4. Enter the captured labels and source hashes in the existing analysis benchmark manifest. Retain the unlabelled cases and the current limits.
+5. Capture the full visible recommendation list and compatibility indicators for the same seed and library in both apps.
+6. Repeat after each controlled transition event. Include headphone-only preview, centred audible overlap, a second partner, performance restart and recency expiry.
+
+The retained TDJ1 branch replay covers the centred two-deck history gate at `0x22520c`, the recency scoring path at `0x1cc224` and the stored-partner bonus at `0x1cc64e`. Keep the full candidate ordering open. Capture it before selecting changes to candidate scoring, the published GenErik iPad ranking policy or the learned partner history.
+
+[Benchmark and required track coverage](../../Analysis/Traktor-DJ-1x/18-music-analysis-fidelity.md#executable-acceptance-benchmark) · [Recommendation cases](../../Analysis/Traktor-DJ-1x/16-next-track-suggestion-fidelity.md#reference-comparisons) · [GenErik iPad ranking](../../Replica/Sources/TDJCore/BrowserRecommendations.swift).
+
+## End-of-work verification
+
+Run the focused SuperSlicer geometry and streamed touch/release checks first. Retain the result against the exact consolidated source. Then prepare one signed test build and run the paired capture sequence in the order above. Preserve the existing iPad acceptance limits and the source identity for each result. The new Pitch regression checks and the paired captures are pending.
