@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--full-source-analysis", action="store_true", help="Analyse the entire playback fixture in the background")
     parser.add_argument("--async-control", action="store_true", help="Dispatch controls through the original async timer driver")
     parser.add_argument("--cpu-analysis", action="store_true", help="Use CPU-only beat analysis during playback")
+    parser.add_argument("--background-qos", action="store_true", help="Use background QoS for analysis and search workers")
+    parser.add_argument("--standard-control-qos", action="store_true", help="Use standard host control scheduling")
     args = parser.parse_args()
     if not 5 <= args.seconds <= 3600:
         parser.error("Duration must be from 5 to 3600 seconds.")
@@ -57,6 +59,10 @@ def main():
         command.append("--async-control")
     if args.cpu_analysis:
         command.append("--cpu-analysis")
+    if args.background_qos:
+        command.append("--background-qos")
+    if args.standard_control_qos:
+        command.append("--standard-control-qos")
     result = subprocess.run(command, cwd=root)
     after = hashes(root)
     changed = sorted(name for name in before.keys() | after.keys()

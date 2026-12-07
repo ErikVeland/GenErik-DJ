@@ -5,6 +5,7 @@ import Foundation
 public enum AnalysisExecution {
     @TaskLocal public static var foregroundLibrary = false
     @TaskLocal public static var offlineBatch = false
+    @TaskLocal public static var utilityPriorityForValidation = false
 
     public static let supportsAcceleration: Bool = {
         #if (os(iOS) && !targetEnvironment(simulator)) || os(macOS)

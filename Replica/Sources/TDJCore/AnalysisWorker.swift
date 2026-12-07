@@ -44,15 +44,18 @@ public final class AnalysisWorker: Sendable {
         let foreground = AnalysisExecution.foregroundLibrary
         #if os(macOS)
             let offline = AnalysisExecution.offlineBatch
+            let qualityOfService: DispatchQoS =
+                offline ? .userInitiated : AnalysisExecution.utilityPriorityForValidation ? .utility : .background
         #else
             let offline = false
+            let qualityOfService: DispatchQoS = .background
         #endif
         let progress = AnalysisWorkProgress.observer
         let wait = AnalysisMeasurement.begin("analysisQueueWait")
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                queue.async(qos: offline ? .userInitiated : .background, flags: .enforceQoS) {
+                queue.async(qos: qualityOfService, flags: .enforceQoS) {
                     wait?.finish()
                     do {
                         try cancellation.check()

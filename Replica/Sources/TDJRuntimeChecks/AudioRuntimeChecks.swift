@@ -298,6 +298,7 @@ private struct Report: Encodable {
     let analysisRuns: Int
     let analysisFailures: Int
     let analysisSourceSeconds: Double
+    let backgroundWorkerPriority: String
     let lastAnalysisCompletion: AnalysisMeasurement.Record?
     let lastAnalysisInterruption: AnalysisMeasurement.Record?
     let analysisFailureDescription: String?
@@ -315,6 +316,7 @@ private struct Report: Encodable {
     let controlDeadlineMisses: Int
     let controlCompletionTiming: RuntimeControlCompletionTiming
     let controlMissExamples: [ControlMiss]
+    let hostControlPolicy: String
     let controlTimerToleranceMilliseconds = 0
     let controlDriverPriority = "userInitiated"
     let maximumControlWorkMilliseconds: Double
@@ -362,6 +364,7 @@ public enum AudioRuntimeChecks {
         keylockStress: AudioRuntimeKeylockStress = .detectedGrid, fixtureSampleRate: Double = 48000,
         searchCatalogTracks: Int = 115_219, controlConfiguration: AudioRuntimeControlConfiguration = .init(),
         backgroundAnalysisUsesPlaybackSource: Bool = true, accelerateBackgroundAnalysis: Bool = false,
+        useUtilityPriorityForValidation: Bool = false, useRealtimeHostControl: Bool = false,
         presentation: AudioRuntimeCheckPresentation? = nil,
         progress: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) async throws -> AudioRuntimeCheckOutcome {
@@ -566,7 +569,11 @@ public enum AudioRuntimeChecks {
                             let snapshot = try await AnalysisExecution.$foregroundLibrary.withValue(
                                 accelerateBackgroundAnalysis
                             ) {
-                                try await analysisService.importAudio(url: analysisSource)
+                                try await AnalysisExecution.$utilityPriorityForValidation.withValue(
+                                    useUtilityPriorityForValidation
+                                ) {
+                                    try await analysisService.importAudio(url: analysisSource)
+                                }
                             }
                             guard let analyzed = snapshot.tracks.first else {
                                 throw TransportError.cache("Background analysis saved no track.")
@@ -596,9 +603,13 @@ public enum AudioRuntimeChecks {
                 var runs = 0
                 while !Task.isCancelled {
                     do {
-                        _ = try await CollectionProjection.build(
-                            tracks: catalogTracks, suggestionIDs: nil, search: runs % 2 == 0 ? "dense" : "",
-                            sort: .title, category: .songs, group: nil, playlists: .init(), catalog: nil)
+                        _ = try await AnalysisExecution.$utilityPriorityForValidation.withValue(
+                            useUtilityPriorityForValidation
+                        ) {
+                            try await CollectionProjection.build(
+                                tracks: catalogTracks, suggestionIDs: nil, search: runs % 2 == 0 ? "dense" : "",
+                                sort: .title, category: .songs, group: nil, playlists: .init(), catalog: nil)
+                        }
                         runs += 1
                         try await Task.sleep(for: .milliseconds(40))
                     } catch { break }
@@ -623,6 +634,13 @@ public enum AudioRuntimeChecks {
                 }
             }
             progress("Running playback and recording")
+            #if os(macOS)
+                let hostControlPolicy = useRealtimeHostControl ? try RuntimeHostControlPolicy() : nil
+                defer { try? hostControlPolicy?.restore() }
+                let controlPolicyName = hostControlPolicy == nil ? "standard" : "mach-time-constraint"
+            #else
+                let controlPolicyName = "standard"
+            #endif
             let clock = ContinuousClock()
             let timingClockAtControlStart = RuntimeTimingClockAnchor()
             let playbackTimingActivityAtControlStart = controller.playbackTimingActivityActive
@@ -802,6 +820,9 @@ public enum AudioRuntimeChecks {
                 }
             }
             let timingClockAtControlEnd = RuntimeTimingClockAnchor()
+            #if os(macOS)
+                try hostControlPolicy?.restore()
+            #endif
             let playbackTimingActivityAtControlEnd = controller.playbackTimingActivityActive
             let audioRouteAtControlEnd = RuntimeCheckAudioRoute(renderSampleRate: controller.core.sampleRate)
             let cancelledFilterContacts = filterSession?.cancelAll(model: model) ?? 0
@@ -893,7 +914,9 @@ public enum AudioRuntimeChecks {
                 capturedFrames: captured, fileFrames: savedAudio.frames, droppedFrames: dropped,
                 recordingError: recordingError, nonfiniteSamples: invalid, peak: peak,
                 analysisRuns: analysisResult.completed, analysisFailures: analysisResult.failures,
-                analysisSourceSeconds: analysisSourceSeconds, lastAnalysisCompletion: analysisResult.lastCompletion,
+                analysisSourceSeconds: analysisSourceSeconds,
+                backgroundWorkerPriority: useUtilityPriorityForValidation ? "utility" : "background",
+                lastAnalysisCompletion: analysisResult.lastCompletion,
                 lastAnalysisInterruption: analysisResult.lastInterruption,
                 analysisFailureDescription: analysisResult.failureDescription,
                 searchRuns: searchRuns, searchCatalogTracks: catalogTracks.count,
@@ -903,7 +926,8 @@ public enum AudioRuntimeChecks {
                 sourcePreparationRequests: controller.sourcePreparationRequests,
                 sourcePreparationFailures: controller.sourcePreparationFailures, controlErrors: errors,
                 controlDeadlineMisses: controlMisses, controlCompletionTiming: controlCompletionTiming,
-                controlMissExamples: missExamples, maximumControlWorkMilliseconds: maxWork,
+                controlMissExamples: missExamples, hostControlPolicy: controlPolicyName,
+                maximumControlWorkMilliseconds: maxWork,
                 maximumControlLatenessMilliseconds: maxLate, maximumControlCPUWorkMilliseconds: maxCPUWork,
                 controlThreadAtStart: controlThreadAtStart, controlWakeTracing: controlWakeTracing,
                 sourceThreadCPUTracing: controller.sourceThreadCPUTracing,

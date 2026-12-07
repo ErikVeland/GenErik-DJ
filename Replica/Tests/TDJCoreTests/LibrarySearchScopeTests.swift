@@ -170,3 +170,17 @@ private func searchScopeItem(_ id: String, title: String, availability: MusicLib
         #expect(catalogue.songs(playlistID: "current", search: query).map(\.id) == [current.id])
     }
 }
+
+@Test func largeSongSortChecksForCancellationWhileComparing() throws {
+    let tracks = try (0..<1_024).map { index in
+        try searchScopeTrack(index, title: "Song \((index * 659) % 1_024)")
+    }
+    var checkpoints = 0
+    #expect(throws: CancellationError.self) {
+        _ = try CollectionBrowser.tracks(tracks, search: "", sort: .title) {
+            checkpoints += 1
+            if checkpoints == 7 { throw CancellationError() }
+        }
+    }
+    #expect(checkpoints == 7)
+}
