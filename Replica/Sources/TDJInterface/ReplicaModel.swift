@@ -485,6 +485,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         await iPadHistoryWriter.flush()
         await queuePersistence.flush()
         await flushPerformanceWrites()
+        #if os(iOS)
+            await s4EffectGroupWriter.flush()
+        #endif
         for writer in Array(arrangementWriters.values) { await writer.flush() }
     }
     public func finishForShutdown() async {
@@ -618,6 +621,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         var s4Status = "Waiting for S4 Mk2."
         @ObservationIgnored var s4Controls = S4MK2Controls()
         @ObservationIgnored var s4Performance = S4MK2Performance()
+        @ObservationIgnored var storedS4EffectGroup: [EffectControl]?
+        @ObservationIgnored let s4EffectGroupWriter = CoalescingFileWriter<[EffectControl]>()
         @ObservationIgnored var s3Controls = S3Controls()
         var s3Status = "Waiting for S3."
         @ObservationIgnored var s3EXTLine = false
@@ -1031,6 +1036,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         playbackSnapshot = self.playback.core.snapshot()
         controlDisplay.update(playbackSnapshot)
         try loadEffects()
+        #if os(iOS)
+            loadS4EffectGroup()
+        #endif
         performance = try PerformancePreparation.load(from: root.appendingPathComponent("performance.json"))
         queuedIDs =
             (try? JSONDecoder().decode([String].self, from: Data(contentsOf: root.appendingPathComponent("queue.json"))))

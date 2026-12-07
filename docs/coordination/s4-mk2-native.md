@@ -37,6 +37,10 @@ Fifteen focused host tests passed across 17 cases. They cover MOVE and pad repor
 
 [Build 182](../testing/builds/182.json) installed on the A10X iPad. iPadOS accepted the launch request.
 
+## R636 Stored FX group
+
+Press Shift and MODE to save the three current effects as one group. Press MODE on either FX unit to recall the group. It includes effect choices, parameter values and enabled slots. It survives restart. The FX unit keeps its deck assignments. The effect and filter drawers keep locked sound active when the drawer closes. Physical verification is deferred. [NI manual, page 95](../../Analysis/Traktor-DJ-1x/sources/traktor-kontrol-s4-mk2-manual-en.pdf) · [Mixxx report fields](https://raw.githubusercontent.com/mixxxdj/mixxx/main/res/controllers/Traktor-Kontrol-S4-MK2-hid-scripts.js)
+
 ## R120 Front MIC VOL
 
 MIC VOL controls the mono microphone contribution to master and recording. The first valid report sets the level. The mic starts muted until that report arrives. The renderer ramps later changes from mute to unity and the app clears the setting when the accessory disconnects. Both line pairs keep their own mixer levels.

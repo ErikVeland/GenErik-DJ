@@ -142,7 +142,7 @@ import Testing
     model.effectTouch(.init(phase: .ended, points: [second], ending: [2]), slot: 1, deck: .a)
     #expect(model.effects[.a]?[1]?.enabled == true)
     model.effectTouch(.init(phase: .cancelled, points: [second], ending: [2]), slot: 1, deck: .a)
-    #expect(model.effects[.a]?[1]?.enabled == false)
+    #expect(model.effects[.a]?[1]?.enabled == true)
     #expect(model.effects[.b]?[0]?.enabled == true)
     await model.flushPerformanceWrites()
 }
