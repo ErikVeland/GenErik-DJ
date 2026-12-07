@@ -16,6 +16,27 @@ import Testing
     return (model, root, track)
 }
 
+@Test @MainActor func savedTempoDetectionRangeAppliesToTheNextImport() async throws {
+    let (model, root, original) = try await loadedClockModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.performance.tempoDetectionRange = .bpm90
+    await model.flushPerformanceWrites()
+    await model.flushWrites()
+
+    let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    #expect(restarted.performance.tempoDetectionRange == .bpm90)
+    let restored = try #require(restarted.library.track(id: original.id))
+    #expect(restored.analysis.configurationID.hasSuffix("-68.0-135.0"))
+    #expect(restored.grid == original.grid)
+
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    await restarted.importFiles([base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-b-120.wav")])
+    let imported = try #require(restarted.library.tracks.first { $0.id != original.id })
+    #expect(imported.analysis.configurationID.hasSuffix("-90.0-179.0"))
+    #expect(imported.bpm.map { (90.0...179.0).contains($0) } == true)
+}
+
 @Test func loopStepperRunsFromOneThirtySecondToThirtyTwoBeats() {
     let sizes = PerformancePreparation.loopSizes
     #expect(sizes.first == 1.0 / 32 && sizes.last == 32 && sizes.count == 11)

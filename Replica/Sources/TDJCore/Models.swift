@@ -239,13 +239,13 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     public var needsFullPreparationAnalysis: Bool {
         nativeSourceNeedsAnalysis == true || analysis.musicalAnalysisDeferred == true || needsAutomaticBarAnalysis
             || needsTempoOctaveUpgrade || needsAdaptiveCandidateUpgrade
-            || (analysis.configurationID != AnalysisConfiguration().id(for: analysis.duration)
+            || (!AnalysisConfiguration.isCurrent(for: analysis)
                 && NativeAnalysisPlan.needsDeckAnalysis(deferred: nil, bpm: bpm, key: key))
     }
     public var needsCurrentLibraryAnalysis: Bool {
         if nativeSourceNeedsAnalysis == true || needsTempoOctaveUpgrade || needsAdaptiveCandidateUpgrade { return true }
         guard grid == nil || key == nil else { return false }
-        return analysis.configurationID != AnalysisConfiguration().id(for: analysis.duration)
+        return !AnalysisConfiguration.isCurrent(for: analysis)
             || needsFullPreparationAnalysis
     }
     public var automaticBarGrid: BeatGrid? {

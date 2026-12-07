@@ -7,8 +7,10 @@ public final class AnalysisWorker: Sendable {
     private let queue: DispatchQueue
     public convenience init() { self.init(label: "org.generikdj.analysis") }
     init(label: String) { queue = DispatchQueue(label: label, qos: .background) }
-    public func analyze(url: URL) async throws -> AudioAnalysis {
-        try await run { check in try AudioAnalyzer.analyze(url: url, checkCancellation: check) }
+    public func analyze(url: URL, configuration: AnalysisConfiguration = .init()) async throws -> AudioAnalysis {
+        try await run { check in
+            try AudioAnalyzer.analyze(url: url, configuration: configuration, checkCancellation: check)
+        }
     }
     public func waveformOnly(url: URL) async throws -> AudioAnalysis {
         try await run { check in try AudioAnalyzer.waveformOnly(url: url, checkCancellation: check) }
@@ -21,9 +23,12 @@ public final class AnalysisWorker: Sendable {
                 frameCount: audio.length, channels: Int(audio.processingFormat.channelCount))
         }
     }
-    public func detectBeatGrid(pcm: URL, matching analysis: AudioAnalysis) async throws -> BeatGridDetection? {
+    public func detectBeatGrid(
+        pcm: URL, matching analysis: AudioAnalysis, configuration: AnalysisConfiguration = .init()
+    ) async throws -> BeatGridDetection? {
         try await run { check in
-            try AudioAnalyzer.detectBeatGrid(pcm: pcm, matching: analysis, checkCancellation: check)
+            try AudioAnalyzer.detectBeatGrid(
+                pcm: pcm, matching: analysis, configuration: configuration, checkCancellation: check)
         }
     }
     public func rebuildWaveform(url: URL, matching analysis: AudioAnalysis) async throws -> AudioAnalysis {

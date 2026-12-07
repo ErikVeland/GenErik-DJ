@@ -60,6 +60,17 @@ struct PlaybackSettings: View {
                     .lineLimit(nil)
                     .font(.caption).foregroundStyle(.secondary)
             }
+            SettingsGroup("Analysis") {
+                Picker("Tempo Detection Range", selection: preference(\.tempoDetectionRange)) {
+                    ForEach(TempoDetectionRange.allCases, id: \.self) { range in
+                        let bounds = range.bounds
+                        let label = "\(Int(bounds.lowerBound))–\(Int(bounds.upperBound)) BPM"
+                        Text(range == .wide ? "Wide · \(label)" : label).tag(range)
+                    }
+                }
+                Text("Applies the next time a track is analysed or you detect its beat grid.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             SettingsGroup("Timing · all decks") { QuantizeSettings(model: model) }
             SettingsGroup("Bass assistance · A/B") {
                 Picker("Bass assistance", selection: $model.bassAssistanceMode) {

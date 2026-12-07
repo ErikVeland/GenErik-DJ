@@ -3,6 +3,27 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: TempoDetectionRange.allCases)
+func currentTempoRangesKeepSavedAnalysisEligible(_ range: TempoDetectionRange) throws {
+    var track = try syntheticTrack("a", bpm: range.bounds.lowerBound)
+    track.analysis.key = nil
+    track.analysis.barAnalysisVersion = BarStartAnalysis.version
+    let configuration = range.configuration
+    track.analysis = track.analysis.replacingWaveform(
+        [], configurationID: configuration.id, frameCount: track.analysis.frameCount, decodedFrames: nil)
+    #expect(track.key == nil)
+    #expect(!track.needsCurrentLibraryAnalysis)
+
+    let duration = NativeAnalysisPlan.mixThresholdSeconds + 1
+    let frames = Int64(duration * track.analysis.sampleRate)
+    track.analysis = track.analysis.replacingWaveform(
+        [], configurationID: configuration.id, frameCount: frames, decodedFrames: nil)
+    #expect(track.needsCurrentLibraryAnalysis)
+    track.analysis = track.analysis.replacingWaveform(
+        [], configurationID: configuration.id(for: duration), frameCount: frames, decodedFrames: nil)
+    #expect(!track.needsCurrentLibraryAnalysis)
+}
+
 @Test func openingBarTimingWobbleDoesNotDiscardTheSupportedGrid() throws {
     let beats = (0..<240).map { 0.25 + Double($0) * 0.6 }
     var bars = stride(from: 0, to: beats.count, by: 4).map { beats[$0] }

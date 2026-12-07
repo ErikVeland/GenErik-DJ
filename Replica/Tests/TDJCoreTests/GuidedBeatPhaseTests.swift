@@ -70,6 +70,18 @@ import Testing
     older.preparation.grid = try BeatGrid(bpm: 80, anchorFrame: 0.38 * track.analysis.sampleRate,
                                          sampleRate: track.analysis.sampleRate)
     #expect(try older.adoptingDeepAnalysis(result).grid == updated.grid)
+    var restricted = track
+    restricted.analysis = track.analysis.replacingWaveform(
+        [], configurationID: TempoDetectionRange.bpm110.configuration.id,
+        frameCount: track.analysis.frameCount, decodedFrames: nil)
+    let reviewOnly = try restricted.adoptingDeepAnalysis(result)
+    #expect(reviewOnly.grid == restricted.grid)
+    #expect(reviewOnly.analysis.deepBeatAnalysis == result)
+    #expect(reviewOnly.analysis.acceptedDeepBeatAnalysis == nil)
+    let reanalysed = restricted.analysis.retainingDeepEvidence(from: updated.analysis)
+    #expect(reanalysed.bpm == restricted.bpm)
+    #expect(reanalysed.deepBeatAnalysis == result)
+    #expect(reanalysed.acceptedDeepBeatAnalysis == nil)
     let previous = older
     let sharedUpgrade = try CloudPreparationArchive.analysisOnly(track: updated, arrangement: nil)
         .automaticallyMergedTrack(matching: previous)
