@@ -348,6 +348,36 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(restored.loopBeats(for: .b) == 0.5)
 }
 
+@Test(arguments: [false, true], [false, true])
+func playingHotcueUsesTheActiveLoopBounds(synced: Bool, flux: Bool) throws {
+    let (core, generation) = try performanceRig()
+    try core.setSync(synced, deck: .a, generation: generation)
+    if flux { try core.perform(.flux, deck: .a, generation: generation) }
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 8350)
+    try core.perform(.loop, deck: .a, generation: generation, value: 8000, end: 12000)
+    _ = core.renderOffline(frames: 700)
+
+    let cases: [(Double, Double)] = [(4000.5, 8000), (8000, 8000), (9200.5, 9200.5), (12000, 8000), (14000.5, 8000)]
+    for (cue, destination) in cases {
+        let before = try #require(core.snapshot())
+        let control = SourceControl.playingHotcue(cue, .a, generation)
+        let target = try #require(control.preparationTargets(snapshot: before, deck: .a, frames: 32000).first)
+        #expect(target.position == destination)
+
+        try core.submit(control)
+        core.processControlsWhileIdle()
+        let after = try #require(core.snapshot())
+        #expect(after.a.sourceFrame == destination && !after.a.jumpPending && after.a.phase == .playing)
+        #expect(after.a.loopEnabled && after.a.loopStart == 8000 && after.a.loopEnd == 12000)
+        #expect(after.a.continuingFrame == before.a.continuingFrame)
+        #expect(after.masterBeat == before.masterBeat && after.a.synced == synced && after.a.fluxEnabled == flux)
+
+        _ = core.renderOffline(frames: 32)
+        #expect(core.snapshot()?.a.sourceFrame == destination + 32)
+    }
+}
+
 @Test(arguments: [0.25, 0.5, 1.0, 4.0])
 func stoppedHotcueUsesQuantizedPreviewAndReturnsToTheSavedFrame(quantum: Double) throws {
     let (core, a) = try performanceRig()

@@ -234,6 +234,7 @@ tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double re
 // Beat coordinates are relative to beat one. The end bound is exclusive.
 double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double first_beat, double end_beat, bool looping);
 double tdj_grid_edit_loop_frame(double frame, double start, double end);
+double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.

@@ -1,0 +1,195 @@
+"""Replay TDJ1 playing Hotcue voice replacement and unity-rate source reads."""
+
+from collections import deque
+from itertools import product
+from struct import pack, unpack
+
+from unicorn import UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R8, UC_ARM_REG_SP
+
+from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, root, sentinel, stack, voice, voices
+from arm_stored_loop_recall import write_pair
+
+
+def call(address, *args):
+    arm.reg_write(UC_ARM_REG_SP, stack)
+    arm.reg_write(UC_ARM_REG_LR, sentinel | 1)
+    for reg, value in zip(regs, args):
+        arm.reg_write(reg, value)
+    arm.emu_start(address | 1, sentinel, count=200000)
+    assert arm.reg_read(UC_ARM_REG_PC) == sentinel
+
+
+engine = 0x1010000
+renderer, old_renderer, media, sound = range(0x1020000, 0x1024000, 0x1000)
+pcm = 0x1030000
+arm.mem_map(engine, 0x40000)
+ctx, left, right, output_position, output_clock = range(0x1040000, 0x1045000, 0x1000)
+seek_at = root + 0x8000
+timeline = seek_at + 0x10
+engine_clock = seek_at + 0x30
+track_id, source_id, slot_id = 1, 7, 2
+time_per_beat = 5_000_000
+sample_rate = 44100
+loop_start, loop_end = 44100, 66150
+adapter_addresses = {
+    0x173830, 0x176C00, 0x186E1A, 0x186E5E, 0x186EF0, 0x187FD0, 0x18DC7E, 0x18F24A,
+    0x190F88, 0x191480, 0x191574, 0x19158A, 0x1947EC, 0x194A3E, 0x1954C4, 0x19592E,
+    0x197D3E, 0x197DA6, 0x20BE78, 0x20C0BA, 0x20C160, 0x290A60, 0x290B82, 0x291178,
+    0x292BA2, 0x32C02C, 0x33129C, 0x3312FE, 0x33164A, 0x5D050C, 0x5D051C, 0x5D054C,
+    0x5D055C, 0x5D05CC, 0x5D0F9C,
+}
+
+
+def replay(loop, seek, sync, flux):
+    arm.mem_write(root, bytes(0x9000))
+    arm.mem_write(engine, bytes(0x39000))
+    put(deck + 0x30, voices, voices + 4)
+    put(voices, voice)
+    put(voice + 4, track_id, source_id)
+    put(voice + 0x1C8, engine)
+    put(voice + 0x100, 1, 1)
+    arm.mem_write(deck + 0x14, bytes((sync, loop, flux)))
+    if loop:
+        put(deck + 0x1C, 2 * beat, 0, 3 * beat, 0)
+        put(voice + 0x1B4, 2 * beat, 0, 3 * beat, 0)
+        arm.mem_write(voice + 0x144, b'\1')
+    put(engine, engine_clock)
+    put(engine + 0x18, renderer, old_renderer)
+    put(engine + 0xC18 + track_id * 4, media)
+    put(engine + 0x6C34, slot_id)
+    put(engine + 0x418, sound)
+    put(media + 0x20, 77)
+    put(pcm + 0x4010, 77)
+    put(sound + 0x24, 0)
+    put(sound + 8, 0, 0xFFFFFFFF, 0, 0xFFFFFFFF)
+    put(sound + 0x54, 0, 0, 1_000_000, 0)
+    put(sound + 0x50, sample_rate)
+    put(pcm + 0x4014, 0)
+    put(old_renderer + 0x1C0, 1)
+    put(old_renderer + 0x1A8, track_id)
+    put(old_renderer + 0x4C, pcm)
+    arm.mem_write(old_renderer + 4, b'\1')
+    write_pair(seek_at, seek)
+    write_pair(timeline, 200000)
+    calls, trace, reads = [], deque(maxlen=30), []
+    put(ctx + 0x28, 128, 0)
+    put(ctx + 0x24, 0)
+    put(ctx, left, right)
+    put(ctx + 8, left, ctx + 0x100)
+    put(ctx + 0x100, left, right)
+    put(ctx + 0x10, 0x1000, 0, left, right)
+    put(ctx + 0x30, left, right)
+    put(ctx + 0x38, output_position, output_clock)
+    put(ctx + 0x44, 0x3F800000, 1, 0x3F800000)
+
+    # Supply source lookup, synthetic PCM and platform arithmetic adapters.
+    # Run the archived voice replacement, registration, seek queue, and render callback.
+    def bridge(cpu, address, _size, _data):
+        if address not in adapter_addresses:
+            return
+        trace.append(hex(address))
+        r0, r1, r2, r3 = (cpu.reg_read(r) for r in regs)
+        sp = cpu.reg_read(UC_ARM_REG_SP)
+        if address in (0x1954C4, 0x19592E):
+            cpu.reg_write(UC_ARM_REG_R8, root)
+            return
+        if address == 0x197DA6:
+            reads.append((pair(r1, r2), pair(r3, get(sp)[0])))
+            dest = get(sp + 16)[0]
+            cpu.mem_write(dest, pack("<f", 0.2) * r3)
+        elif address == 0x176C00:
+            write_pair(r0, round(pair(r2, r3) * beat / time_per_beat))
+        elif address in (0x5D054C, 0x5D055C, 0x5D050C, 0x5D051C, 0x5D05CC):
+            if address == 0x5D054C:
+                value = unpack("<q", pack("<d", pair(r0, r1)))[0]
+            elif address == 0x5D055C:
+                value = unpack("<I", pack("<f", pair(r0, r1)))[0]
+            elif address == 0x5D050C:
+                value = int(unpack("<d", pack("<II", r0, r1))[0])
+            elif address == 0x5D051C:
+                value = int(unpack("<f", pack("<I", r0))[0])
+            else:
+                numerator = pair(r0, r1)
+                value = abs(numerator) % abs(pair(r2, r3))
+                if numerator < 0:
+                    value = -value
+            cpu.reg_write(regs[0], value & 0xFFFFFFFF)
+            cpu.reg_write(regs[1], (value >> 32) & 0xFFFFFFFF)
+        elif address == 0x186EF0:
+            put(r2, 0x3E4CCCCD)
+        elif address == 0x5D0F9C:
+            cpu.mem_write(r0, bytes([r1 & 255]) * r2)
+        elif address in (0x33164A, 0x173830, 0x19158A, 0x18DC7E, 0x20BE78):
+            cpu.reg_write(regs[0], 0)
+        elif address in (0x292BA2, 0x186E5E, 0x33129C):
+            cpu.reg_write(regs[0], 0x3F800000)
+        elif address == 0x191574:
+            put(r2, sound)
+            cpu.reg_write(regs[0], int(r1 == 0))
+        elif address == 0x191480:
+            put(r2, pcm, media)
+            cpu.reg_write(regs[0], int(r1 == 0))
+        elif address == 0x18F24A:
+            calls.append(("install", get(r1, 0x84 // 4)))
+            return
+        elif address == 0x1947EC:
+            assert r0 == renderer
+            put(r0 + 0x4C, r1)
+        elif address == 0x194A3E:
+            calls.append(("loop", r1, pair(r2, r3), pair(*get(sp, 2))))
+            return
+        elif address == 0x32C02C:
+            put(r0, get(r0)[0] + 1)
+        elif address == 0x20C160:
+            put(r2, r2 + 8, 0)
+            write_pair(r3, 0)
+        elif address not in (0x197D3E, 0x187FD0, 0x290A60, 0x291178, 0x290B82, 0x190F88, 0x20C0BA, 0x186E1A, 0x3312FE):
+            return
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    hook = arm.hook_add(UC_HOOK_CODE, bridge)
+    try:
+        requested = round(seek * sample_rate / 10_000_000)
+        entry = loop_start if loop and not loop_start <= requested <= loop_end else requested
+        put(stack, 0, 0)
+        call(0x1806F4, deck, timeline, seek_at, 0)
+        assert calls[0][0] == "install"
+        assert pair(*calls[0][1][9:11]) == entry
+        assert calls[1:] == ([("loop", 1, loop_start, loop_end)] if loop else [("loop", 1, 0, 0)])
+        assert arm.mem_read(old_renderer + 6, 1) == b"\1"
+        assert pair(*get(renderer + 0x214, 2)) == requested
+        assert pair(*get(renderer + 0xC, 2)) == entry - 255
+
+        cursor = []
+        for callback in range(5):
+            put(ctx + 0x20, 128 * callback, 0)
+            call(0x194C40, renderer, ctx, 0, 0)
+            cursor.append(pair(*get(renderer + 0xC, 2)))
+        assert reads[0] == (entry - 255, 132)
+        assert get(renderer + 0x200, 2) == (1, 0)
+        if loop and requested == loop_end:
+            assert cursor[1] < loop_end and cursor[2] == loop_start + 129, cursor
+            assert cursor[-1] == loop_start + 1025, cursor
+        elif loop and requested == 66106:
+            assert cursor[2] >= loop_end and loop_start <= cursor[3] < loop_end, cursor
+            assert any(loop_start <= start < loop_start + 512 for start, _ in reads), reads
+        else:
+            assert cursor[-1] == entry + 1025, cursor
+        print(f"loop={loop} sync={sync} flux={flux} cue={requested} entry={entry} "
+              f"first_read={reads[0][0]} final_cursor={cursor[-1]}")
+    except Exception:
+        print(f"loop={loop} sync={sync} flux={flux} seek={seek} pc={arm.reg_read(UC_ARM_REG_PC):#x}")
+        print("Recent ARM addresses:", list(trace))
+        print("Renderer requests:", calls)
+        raise
+    finally:
+        arm.hook_del(hook)
+
+
+if __name__ == "__main__":
+    seeks = (5_000_059, 10_000_000, 12_500_059, 14_990_000, 15_000_000, 20_000_059)
+    cases = list(product((False, True), seeks, (False, True), (False, True)))
+    for loop, seek, sync, flux in cases:
+        replay(loop, seek, sync, flux)
+    print(f"{len(cases)} archived playing seek and source-read cases passed")
