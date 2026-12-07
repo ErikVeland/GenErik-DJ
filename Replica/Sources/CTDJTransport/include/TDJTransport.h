@@ -176,7 +176,7 @@ typedef struct {
 } tdj_message;
 
 typedef struct {
-    uint64_t generation, last_start_frame;
+    uint64_t generation, last_start_frame, last_master_audio_frame;
     int32_t state, synced, keylock, groove_sync;
     double source_frame, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
     double source_sample_rate, grid_anchor;
@@ -198,7 +198,7 @@ typedef struct {
 } tdj_deck_snapshot;
 
 typedef struct {
-    uint64_t output_frame, paired_frames;
+    uint64_t output_frame, paired_frames, centred_paired_frames;
     double sample_rate, master_bpm, master_beat;
     double crossfader, master_gain, monitor_gain, cue_blend;
     int32_t clock_running;

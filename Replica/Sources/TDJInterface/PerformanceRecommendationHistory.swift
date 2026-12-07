@@ -13,20 +13,9 @@ struct PerformanceRecommendationHistory: Sendable, Codable {
         return saved
     }
 
-    static func isOnMaster(
-        phase: PlaybackPhase, touching: Bool, forwardRender: Bool, peak: Double, volume: Double,
-        assignment: CrossfaderAssignment?, crossfader: Double, master: Double
-    ) -> Bool {
-        guard phase == .playing, !touching, forwardRender, peak.isFinite, volume.isFinite, master.isFinite,
-            peak > 0, volume > 0, master > 0, crossfader.isFinite
-        else { return false }
-        let cross = min(1, max(0, crossfader))
-        let gain: Double = switch assignment {
-        case .left: 1 - max(0, 2 * cross - 1)
-        case .right: 1 - max(0, 1 - 2 * cross)
-        case .through, nil: 1
-        }
-        return peak * volume * gain * master > 0.000_000_1
+    static func isOnMaster(_ state: DeckPlaybackSnapshot, after boundary: UInt64) -> Bool {
+        state.phase == .playing && !state.touchActive
+            && (state.lastMasterAudioFrame ?? 0) > max(boundary, state.lastStartOutputFrame)
     }
 }
 
@@ -49,9 +38,7 @@ struct IPadRecommendationHistory {
     private struct MixProgress {
         let startA: UInt64
         let startB: UInt64
-        var previousFrame: UInt64
-        var centred: Bool
-        var centredFrames: UInt64 = 0
+        let initialCentredFrames: UInt64
     }
 
     private var loads: [DeckID: Load] = [:]
@@ -108,25 +95,20 @@ struct IPadRecommendationHistory {
     }
 
     mutating func observeMix(
-        starts: (UInt64, UInt64)?, outputFrame: UInt64, sampleRate: Double, crossfader: Double, pairedFrames: UInt64? = nil
+        starts: (UInt64, UInt64)?, centredPairedFrames: UInt64, sampleRate: Double
     ) -> Bool {
         guard let starts, !learnedThisLoad else {
             progress = nil
             return false
         }
-        let centred = crossfader > 0.25 && crossfader < 0.75
-        let frame = pairedFrames ?? outputFrame
-        guard var previous = progress, previous.startA == starts.0, previous.startB == starts.1,
-            previous.previousFrame <= frame
+        guard let previous = progress, previous.startA == starts.0, previous.startB == starts.1,
+            previous.initialCentredFrames <= centredPairedFrames
         else {
-            progress = .init(startA: starts.0, startB: starts.1, previousFrame: frame, centred: centred)
+            progress = .init(startA: starts.0, startB: starts.1, initialCentredFrames: centredPairedFrames)
             return false
         }
-        if previous.centred && centred { previous.centredFrames += frame - previous.previousFrame }
-        previous.previousFrame = frame
-        previous.centred = centred
-        progress = previous
-        guard sampleRate.isFinite, sampleRate > 0, Double(previous.centredFrames) >= 20 * sampleRate,
+        let overlap = centredPairedFrames - previous.initialCentredFrames
+        guard sampleRate.isFinite, sampleRate > 0, Double(overlap) >= 20 * sampleRate,
             let first = loads[.a]?.identities, let second = loads[.b]?.identities,
             !first.isEmpty, !second.isEmpty, first.isDisjoint(with: second)
         else { return false }

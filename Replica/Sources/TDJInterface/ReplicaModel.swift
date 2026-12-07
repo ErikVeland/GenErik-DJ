@@ -771,6 +771,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private var recordedGenerationPairs = Set<String>()
     @ObservationIgnored private var recommendationHistory = PerformanceRecommendationHistory()
     @ObservationIgnored private var recommendationGenerations: [DeckID: UInt64] = [:]
+    @ObservationIgnored private var recommendationOutputBoundary: UInt64 = 0
     @ObservationIgnored private let recommendationHistoryWriter = CoalescingFileWriter<PerformanceRecommendationHistory>()
     private(set) var recommendationPlaybackRevision: UInt64 = 0
     let usesIPadRecommendationHistory: Bool = {
@@ -827,11 +828,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 now: Date()
             ) { changed = true }
             if iPadHistory.needsMasterCheck(deck, generation: state.generation), controllerCueContacts[deck] == nil,
-                PerformanceRecommendationHistory.isOnMaster(
-                    phase: state.phase, touching: state.touchActive,
-                    forwardRender: snapshot.outputFrame > state.lastStartOutputFrame,
-                    peak: state.mixer.peak, volume: state.mixer.volume, assignment: state.mixer.crossfaderAssignment,
-                    crossfader: snapshot.crossfader, master: snapshot.masterGain)
+                PerformanceRecommendationHistory.isOnMaster(state, after: recommendationOutputBoundary)
             {
                 iPadHistory.markHeard(deck, generation: state.generation)
             }
@@ -843,8 +840,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             && b.generation == committedPreparations[.b]?.generation
         if iPadHistory.observeMix(
             starts: playing ? (a.lastStartOutputFrame, b.lastStartOutputFrame) : nil,
-            outputFrame: snapshot.outputFrame, sampleRate: snapshot.sampleRate, crossfader: snapshot.crossfader,
-            pairedFrames: snapshot.pairedFrames
+            centredPairedFrames: snapshot.centredPairedFrames ?? 0, sampleRate: snapshot.sampleRate
         ) {
             changed = true
             persistIPadRecommendationHistory()
@@ -876,9 +872,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     private func retainPerformanceRecommendations(_ snapshot: PlaybackSnapshot) {
-        guard snapshot.anyDeckActive, let startedAt = storeAccess.performanceSessionStart,
-            snapshot.masterGain > 0
-        else { return }
+        guard snapshot.anyDeckActive, let startedAt = storeAccess.performanceSessionStart else { return }
         if recommendationHistory.startedAt != startedAt { resetRecommendationHistory(startedAt: startedAt) }
         var changed = false
         for deck in DeckID.allCases {
@@ -886,11 +880,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             guard state.phase == .playing, controllerCueContacts[deck] == nil,
                 recommendationGenerations[deck] != state.generation,
                 let committed = committedPreparations[deck], committed.generation == state.generation,
-                PerformanceRecommendationHistory.isOnMaster(
-                    phase: state.phase, touching: state.touchActive,
-                    forwardRender: snapshot.outputFrame > state.lastStartOutputFrame,
-                    peak: state.mixer.peak, volume: state.mixer.volume, assignment: state.mixer.crossfaderAssignment,
-                    crossfader: snapshot.crossfader, master: snapshot.masterGain)
+                PerformanceRecommendationHistory.isOnMaster(state, after: recommendationOutputBoundary)
             else { continue }
             recommendationGenerations[deck] = state.generation
             if recommendationHistory.identities.insert(committed.track.id).inserted { changed = true }
@@ -2514,6 +2504,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         savePerformanceHealth(force: true)
         storeAccess.endPerformance()
+        recommendationOutputBoundary = snapshot.outputFrame
         resetRecommendationHistory(startedAt: nil)
         if usesIPadRecommendationHistory {
             iPadHistory.endPerformance()

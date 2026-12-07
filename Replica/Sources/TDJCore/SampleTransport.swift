@@ -279,6 +279,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let targetBeat: Double?
     public let leadInSourceFrame: Double?
     public let lastStartOutputFrame: UInt64
+    public let lastMasterAudioFrame: UInt64?
     fileprivate init(_ value: tdj_deck_snapshot) {
         recoveryArmed = value.recovery_armed != 0
         recoveryActive = value.recovery_active != 0
@@ -326,11 +327,13 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         targetBeat = phase == .queued ? value.target_beat : nil
         leadInSourceFrame = phase == .queued ? value.lead_in_source_frame : nil
         lastStartOutputFrame = value.last_start_frame
+        lastMasterAudioFrame = value.last_master_audio_frame
     }
 }
 
 public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     public let pairedFrames: UInt64
+    public let centredPairedFrames: UInt64?
     public let outputFrame: UInt64
     public let sampleRate: Double
     public let masterBPM: Double
@@ -357,6 +360,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     public var deckIDs: [DeckID] { c == nil ? DeckID.primary : DeckID.allCases }
     fileprivate init(_ value: tdj_snapshot) {
         pairedFrames = value.paired_frames
+        centredPairedFrames = value.centred_paired_frames
         crossfader = value.crossfader
         masterGain = value.master_gain
         monitorGain = value.monitor_gain

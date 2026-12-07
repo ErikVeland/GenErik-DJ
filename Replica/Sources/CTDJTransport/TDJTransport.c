@@ -41,7 +41,7 @@ typedef struct {
     uint64_t stem_mix;
     uint32_t stem_sends;
     bool stem_split;
-    uint64_t generation, last_start;
+    uint64_t generation, last_start, last_master_audio_frame;
     int32_t state;
     bool synced, keylock, has_started;
     groove_sync groove;
@@ -71,7 +71,7 @@ typedef struct {
 
 // Atomic fields make the snapshot race-free under the C memory model.
 typedef struct {
-    _Atomic uint64_t generation, last_start;
+    _Atomic uint64_t generation, last_start, last_master_audio_frame;
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic double position, bpm, local_bpm, target, rate, lead;
     _Atomic double source_sample_rate, grid_anchor;
@@ -121,8 +121,8 @@ struct tdj_engine {
     _Atomic double bass_correlation, bass_cancellation, bass_reduction[2];
     performance_fx effects[TDJ_DECK_COUNT][3];
     _Atomic double published_crossfader, published_master, published_monitor, published_cue_blend;
-    uint64_t frame, epoch_frame, paired_frames;
-    _Atomic uint64_t published_paired_frames;
+    uint64_t frame, epoch_frame, paired_frames, centred_paired_frames;
+    _Atomic uint64_t published_paired_frames, published_centred_paired_frames;
     bool running, master_chosen;
     uint32_t maximum_output_frames;
     int deck_count;
@@ -1329,6 +1329,7 @@ static void publish(tdj_engine *e) {
     double beat = beat_now(e);
     atomic_store(&e->published_frame, e->frame);
     atomic_store(&e->published_paired_frames, e->paired_frames);
+    atomic_store(&e->published_centred_paired_frames, e->centred_paired_frames);
     atomic_store(&e->published_bpm, e->bpm);
     atomic_store(&e->published_beat, beat);
     atomic_store(&e->published_running, e->running);
@@ -1383,6 +1384,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->pending_touch_rate_valid, d->pending_touch_rate_valid);
         atomic_store(&p->generation, d->generation);
         atomic_store(&p->last_start, d->last_start);
+        atomic_store(&p->last_master_audio_frame, d->last_master_audio_frame);
         atomic_store(&p->state, d->state);
         atomic_store(&p->synced, d->synced);
         atomic_store(&p->groove_sync, d->groove.mode);
@@ -1465,6 +1467,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         e->patterns[i].noise = i + 1;
     }
     atomic_init(&e->published_paired_frames, 0);
+    atomic_init(&e->published_centred_paired_frames, 0);
     atomic_init(&e->master_meter_enabled, false);
     atomic_init(&e->vocal, NULL);
     for (unsigned i = 0; i < 2; ++i) {
@@ -1490,6 +1493,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_deck *p = &e->published[i];
         atomic_init(&p->generation, 0);
         atomic_init(&p->last_start, 0);
+        atomic_init(&p->last_master_audio_frame, 0);
         atomic_init(&p->state, 0);
         atomic_init(&p->synced, 0);
         atomic_init(&p->groove_sync, 0);
@@ -2192,7 +2196,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             message(e, 0, d->generation, TDJ_RETIRED);
         }
         if (c.deck < 2)
-            e->paired_frames = 0;
+            e->paired_frames = e->centred_paired_frames = 0;
         *d = proposed;
         d->stem_mix = TDJ_STEM_DEFAULT;
         d->stem_sends = UINT32_MAX;
@@ -2220,7 +2224,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         message(e, 0, d->generation, TDJ_RETIRED);
         *d = (deck){.map_dirty = true};
         if (c.deck < 2)
-            e->paired_frames = 0;
+            e->paired_frames = e->centred_paired_frames = 0;
         reset_deck_keylock(e, c.deck);
         mixer_clear_track(&e->mix.decks[c.deck]);
         return TDJ_OK;
@@ -3492,6 +3496,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         publish_bass_assist(e);
     for (int i = 0; i < mix_decks; ++i)
         e->mix.decks[i].peak = 0;
+    // Retain a master contribution through control-only drains. Zero means no contribution.
+    uint64_t master_audio_frames[TDJ_DECK_COUNT] = {0};
+    unsigned centred_frames = 0;
     for (uint32_t f = 0; f < count; ++f) {
         double l = 0, r = 0, cl = 0, cr = 0;
         double bass_samples[2][2], bass_levels[2];
@@ -3748,6 +3755,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             cl += dl * cue;
             cr += dr * cue;
             audible[i] = level > 1e-7 && (fabs(dl) + fabs(dr)) > 1e-7;
+            if (!master_audio_frames[i] && audible[i] && master > 1e-7 && !d->touch_active)
+                master_audio_frames[i] = e->frame + 1;
             if (recording && recorded_offsets[i] == UINT32_MAX && audible[i] && master > 1e-7) {
                 recorded_offsets[i] = f;
                 recorded_generations[i] = d->generation;
@@ -3835,8 +3844,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 r += change_r;
             }
         }
-        if (audible[0] && audible[1] && master > 1e-7)
+        if (audible[0] && audible[1] && master > 1e-7) {
             e->paired_frames++;
+            centred_frames += cross > 0.25 && cross < 0.75;
+        }
         if (aux->playing || aux->pad_gain.remaining)
             mix_pads(aux, e->rate, &l, &r);
         if (mic.channels == 2) {
@@ -3956,8 +3967,12 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         tdj_recording_push_capture(recording, count, left, right, recorded_generations, recorded_offsets,
                                    (unsigned)e->deck_count, &tracklist);
     }
-    for (int i = 0; i < e->deck_count; ++i)
+    e->centred_paired_frames += centred_frames;
+    for (int i = 0; i < e->deck_count; ++i) {
+        if (master_audio_frames[i])
+            e->decks[i].last_master_audio_frame = master_audio_frames[i];
         groove_update(e, &e->decks[i], false, groove_auxiliary_clock);
+    }
     publish(e);
     atomic_flag_clear_explicit(&e->render_busy, memory_order_release);
     return true;
@@ -3996,6 +4011,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .pending_touch_rate_valid = atomic_load(&p->pending_touch_rate_valid),
                                 .generation = atomic_load(&p->generation),
                                 .last_start_frame = atomic_load(&p->last_start),
+                                .last_master_audio_frame = atomic_load(&p->last_master_audio_frame),
                                 .state = atomic_load(&p->state),
                                 .synced = atomic_load(&p->synced),
                                 .groove_sync = atomic_load(&p->groove_sync),
@@ -4066,6 +4082,7 @@ bool tdj_read_snapshot(tdj_engine *e, tdj_snapshot *out) {
         if (before & 1)
             continue;
         tdj_snapshot value = {.paired_frames = atomic_load(&e->published_paired_frames),
+                              .centred_paired_frames = atomic_load(&e->published_centred_paired_frames),
                               .sample_rate = e->rate,
                               .output_frame = atomic_load(&e->published_frame),
                               .crossfader = atomic_load(&e->published_crossfader),
