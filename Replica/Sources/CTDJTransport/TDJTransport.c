@@ -2564,7 +2564,9 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_ACTIVE_PERFORMANCE;
     bool slicing_park = c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_SLICING;
     if (c.kind == TDJ_CUE_RECALL && !slicing_park) {
-        if (d->state == TDJ_PLAYING || d->state == TDJ_QUEUED)
+        bool replaces_slice = c.flag == TDJ_CUE_RECALL_PREVIEW && c.value2 > 0 && d->state == TDJ_PLAYING &&
+                              d->touch_active && !d->touch_was_playing;
+        if ((d->state == TDJ_PLAYING && !replaces_slice) || d->state == TDJ_QUEUED)
             return TDJ_UNRESOLVED;
         if ((c.flag != 0 && c.flag != TDJ_CUE_RECALL_PREVIEW) || !isfinite(c.value) || c.value < 0 ||
             c.value >= d->asset->frames || !isfinite(c.value2) ||
@@ -2572,7 +2574,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             !isfinite(c.value3) || c.value3 < 0 || c.value3 > 32)
             return TDJ_INVALID;
         if (c.flag == TDJ_CUE_RECALL_PREVIEW) {
-            if (d->braking || d->touch_active)
+            if (d->braking || (d->touch_active && !replaces_slice))
                 return TDJ_ACTIVE_PERFORMANCE;
             return start_hotcue(e, &c, d, true);
         }
@@ -2755,7 +2757,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                 }
             }
         } else if (hotcue) {
-            proposed.position = tdj_playing_hotcue_frame(c.value, d->loop_enabled, d->loop_start, d->loop_end);
+            bool held_slice = d->touch_active && d->touch_end > d->touch_start;
+            proposed.position = tdj_playing_hotcue_frame(c.value, held_slice || d->loop_enabled,
+                held_slice ? d->touch_start : d->loop_start, held_slice ? d->touch_end : d->loop_end);
         } else if (d->state == TDJ_PLAYING) {
             queued_jump = c.value2 > 0 && d->synced;
             if (queued_jump)

@@ -131,13 +131,21 @@ enum WaveformZoom {
     private var beganStopped = false
     weak var inputGate: TouchSurfaceInputGate?
 
+    private func releaseAudition(model: ReplicaModel, deck: DeckID) {
+        if frozenAtStart {
+            guard model.slicerWaveformContacts[deck] == ObjectIdentifier(self) else { return }
+            model.slicerWaveformContacts[deck] = nil
+        }
+        model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart)
+    }
+
     func cancel(
         model: ReplicaModel, deck: DeckID, onZoom: (Double) -> Void, untilRelease: Bool = false
     ) {
         let ownsGrid = model.gridWaveformContacts[deck] == ObjectIdentifier(self)
         stopMotion(model: model, deck: deck)
         if !initial.isEmpty, activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
-            if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
+            if audition { releaseAudition(model: model, deck: deck) }
             if ownsGrid, model.editing.contains(deck) {
                 if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
                 model.viewport[deck] = center
@@ -150,6 +158,7 @@ enum WaveformZoom {
                 }
             }
         }
+        if model.slicerWaveformContacts[deck] == ObjectIdentifier(self) { model.slicerWaveformContacts[deck] = nil }
         audition = false
         initial = []
         gridPinch = nil
@@ -270,6 +279,10 @@ enum WaveformZoom {
         }
         if ignoringContacts {
             if event.remaining.isEmpty { ignoringContacts = false }
+            return
+        }
+        if audition && frozenAtStart && model.slicerWaveformContacts[deck] != ObjectIdentifier(self) {
+            cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
             return
         }
         if !initial.isEmpty
@@ -404,12 +417,13 @@ enum WaveformZoom {
                     guard let contact = event.remaining.reversed().first(where: { sliceRegion($0) != nil }),
                         let region = sliceRegion(contact)
                     else {
-                        if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
+                        if audition { releaseAudition(model: model, deck: deck) }
                         audition = false
                         lastSlice = nil
                         lastAction = nil
                         return
                     }
+                    if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
                     let action: SuperSlicerAction
                     if superSlicerEnabled {
                         let row = SuperSlicerFamily.row(at: contact.y)
@@ -471,13 +485,14 @@ enum WaveformZoom {
             if directActive {
                 stopMotion(model: model, deck: deck)
             } else if audition {
-                model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart)
+                releaseAudition(model: model, deck: deck)
             } else if !model.frozen.contains(deck) && loopDrag == nil && !moved {
                 drop(at: frame(first.x), model: model, deck: deck)
             } else if loopDrag == nil && first.y - initial[0].y < -0.35 {
                 model.showLibrary()
             }
             initial = []
+            audition = false
             loopDrag = nil
             lastScratchX = nil
             lastScratchTime = nil

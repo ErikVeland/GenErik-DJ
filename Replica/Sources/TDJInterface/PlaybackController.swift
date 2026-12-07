@@ -505,11 +505,18 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if cue.loopEnd != nil {
             invalidateSource(.performance(deck, PerformanceAction.loop.rawValue))
             invalidateSource(.performance(deck, PerformanceAction.jump.rawValue))
+            if preview {
+                invalidateSource(.performance(deck, PerformanceAction.touch.rawValue))
+                invalidateSource(.performance(deck, PerformanceAction.rate.rawValue))
+            }
         }
         if !offline { try startOutput() }
         try submitSource(.cueRecall(
             deck, generation, frame: cue.frame, loopEnd: cue.loopEnd, quantum: quantum, preview: preview))
         if !outputActive { core.processControlsWhileIdle() }
+    }
+    func cancelHotcuePreparation(deck: DeckID) {
+        invalidateSource(.recall(deck))
     }
     func finishCueContact(
         deck: DeckID, generation: UInt64, cue: Double, continuePlaying: Bool, previewOnly: Bool = false
