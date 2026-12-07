@@ -140,6 +140,9 @@ private struct RuntimeCheckAudioRoute: Encodable {
 private struct BackgroundResult: Sendable {
     var completed = 0
     var failures = 0
+    var lastCompletion: AnalysisMeasurement.Record?
+    var lastInterruption: AnalysisMeasurement.Record?
+    var failureDescription: String?
 }
 // Sample wall and Mach time together so callback events can be correlated with host logs.
 private struct RuntimeTimingClockAnchor: Encodable {
@@ -294,6 +297,10 @@ private struct Report: Encodable {
     let peak: Float
     let analysisRuns: Int
     let analysisFailures: Int
+    let analysisSourceSeconds: Double
+    let lastAnalysisCompletion: AnalysisMeasurement.Record?
+    let lastAnalysisInterruption: AnalysisMeasurement.Record?
+    let analysisFailureDescription: String?
     let searchRuns: Int
     let searchCatalogTracks: Int
     let searchCatalogOrder = "deterministic Fisher-Yates shuffle"
@@ -354,6 +361,7 @@ public enum AudioRuntimeChecks {
         outputDirectory root: URL, seconds: Double, sequential: Bool = false,
         keylockStress: AudioRuntimeKeylockStress = .detectedGrid, fixtureSampleRate: Double = 48000,
         searchCatalogTracks: Int = 115_219, controlConfiguration: AudioRuntimeControlConfiguration = .init(),
+        backgroundAnalysisUsesPlaybackSource: Bool = true,
         presentation: AudioRuntimeCheckPresentation? = nil,
         progress: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) async throws -> AudioRuntimeCheckOutcome {
@@ -389,7 +397,9 @@ public enum AudioRuntimeChecks {
             preparationImportTask?.cancel()
         }
         do {
-            let sourceSeconds = sequential ? max(90, ceil(seconds * 2.25 + 16)) : 16
+            let standardTrackSeconds = 16.0
+            let sourceSeconds = sequential ? max(90, ceil(seconds * 2.25 + standardTrackSeconds)) : standardTrackSeconds
+            let analysisSourceSeconds = backgroundAnalysisUsesPlaybackSource ? sourceSeconds : standardTrackSeconds
             try FileManager.default.createDirectory(
                 at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard mkdir(root.path, 0o700) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -398,6 +408,14 @@ public enum AudioRuntimeChecks {
             let source = root.appendingPathComponent("dense-source.wav")
             try await prepare { try createSource(at: source, seconds: sourceSeconds, sampleRate: fixtureSampleRate) }
             let generatedSource = try RuntimeFixtureFile(url: source)
+            let analysisSource: URL
+            if analysisSourceSeconds == sourceSeconds {
+                analysisSource = source
+            } else {
+                let fixture = root.appendingPathComponent("background-analysis.wav")
+                try await prepare { try createSource(at: fixture, seconds: analysisSourceSeconds, sampleRate: fixtureSampleRate) }
+                analysisSource = fixture
+            }
             try Task.checkCancellation()
             let workspace = root.appendingPathComponent("Workspace", isDirectory: true)
             let controller = try PlaybackController(validationMode: true)
@@ -415,7 +433,9 @@ public enum AudioRuntimeChecks {
                 await model.refreshMusicLibrary()
                 await model.importMusicLibraryItems([preparationLibrary.item.id])
             } else {
-                await model.importFiles([source])
+                await AnalysisExecution.$offlineBatch.withValue(true) {
+                    await model.importFiles([source])
+                }
             }
             try Task.checkCancellation()
             guard let detectedTrack = model.library.tracks.first else {
@@ -536,14 +556,29 @@ public enum AudioRuntimeChecks {
             let analysis = Task.detached(priority: .background) {
                 var result = BackgroundResult()
                 while !Task.isCancelled {
+                    let measurement = AnalysisMeasurement(
+                        runID: analysisSession.uuidString, jobID: String(result.completed + 1),
+                        pass: "runtime-background-import", duration: analysisSourceSeconds)
                     do {
-                        _ = try await analysisService.importAudio(url: source)
-                        _ = try await analysisService.record(
-                            .init(
-                                sessionID: analysisSession, kind: .load, timestamp: Date(), fromTrackID: nil,
-                                toTrackID: track.id))
+                        try await AnalysisMeasurement.$current.withValue(measurement) {
+                            let snapshot = try await analysisService.importAudio(url: analysisSource)
+                            guard let analyzed = snapshot.tracks.first else {
+                                throw TransportError.cache("Background analysis saved no track.")
+                            }
+                            _ = try await analysisService.record(
+                                .init(
+                                    sessionID: analysisSession, kind: .load, timestamp: Date(), fromTrackID: nil,
+                                    toTrackID: analyzed.id))
+                            try Task.checkCancellation()
+                        }
+                        result.lastCompletion = measurement.finish(outcome: "completed")
                         result.completed += 1
-                    } catch is CancellationError { break } catch {
+                    } catch is CancellationError {
+                        result.lastInterruption = measurement.finish(outcome: "cancelled")
+                        break
+                    } catch {
+                        result.lastInterruption = measurement.finish(outcome: "failed")
+                        result.failureDescription = error.localizedDescription
                         result.failures += 1
                         break
                     }
@@ -851,6 +886,9 @@ public enum AudioRuntimeChecks {
                 capturedFrames: captured, fileFrames: savedAudio.frames, droppedFrames: dropped,
                 recordingError: recordingError, nonfiniteSamples: invalid, peak: peak,
                 analysisRuns: analysisResult.completed, analysisFailures: analysisResult.failures,
+                analysisSourceSeconds: analysisSourceSeconds, lastAnalysisCompletion: analysisResult.lastCompletion,
+                lastAnalysisInterruption: analysisResult.lastInterruption,
+                analysisFailureDescription: analysisResult.failureDescription,
                 searchRuns: searchRuns, searchCatalogTracks: catalogTracks.count,
                 exercisedEffectKinds: PerformanceEffect.allCases.filter { exercisedEffects.contains($0.rawValue) }.map(
                     \.name), controlBatches: batches, cueRecalls: recalls,
@@ -1000,7 +1038,7 @@ public enum AudioRuntimeChecks {
     }
 
     private static func prepare<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-        let task = Task.detached(priority: .background, operation: work)
+        let task = Task.detached(priority: .userInitiated, operation: work)
         return try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {

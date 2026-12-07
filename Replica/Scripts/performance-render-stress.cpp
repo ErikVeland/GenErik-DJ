@@ -9,6 +9,10 @@ extern "C" {
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+#include <pthread.h>
 #include <thread>
 #include <vector>
 using Clock = std::chrono::steady_clock;
@@ -19,6 +23,23 @@ static uint64_t render_thread_cpu_nanoseconds() {
         std::abort();
     return uint64_t(value.tv_sec) * 1'000'000'000 + uint64_t(value.tv_nsec);
 }
+static uint32_t enable_callback_schedule(double periodSeconds) {
+    mach_timebase_info_data_t clock{};
+    if (mach_timebase_info(&clock) != KERN_SUCCESS || clock.numer == 0)
+        return 0;
+    const auto ticks = [clock](double seconds) {
+        return static_cast<uint32_t>(std::llround(seconds * 1e9 * clock.denom / clock.numer));
+    };
+    const uint32_t period = ticks(periodSeconds);
+    thread_time_constraint_policy_data_t policy{period, ticks(periodSeconds * 0.975), period, 1};
+    const auto thread = pthread_mach_thread_np(pthread_self());
+    const auto status = thread_policy_set(thread, THREAD_TIME_CONSTRAINT_POLICY,
+        reinterpret_cast<thread_policy_t>(&policy), THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+    if (status != KERN_SUCCESS)
+        std::fprintf(stderr, "Could not set the render thread policy (%d).\n", status);
+    return status == KERN_SUCCESS ? period : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 5 && argc != 6) {
         fprintf(stderr, "Usage: performance-render-stress output.json seconds paced workers [scratch]\n");
@@ -95,6 +116,16 @@ int main(int argc, char **argv) {
     std::vector<double> timings;
     timings.reserve(blocks);
     float left[block], right[block], cueL[block], cueR[block];
+    const uint32_t callbackPeriod = paced ? enable_callback_schedule(block / rate) : 0;
+    if (paced && !callbackPeriod) {
+        stop.store(true);
+        for (auto &thread : load)
+            thread.join();
+        tdj_engine_destroy(engine);
+        tdj_asset_destroy(asset);
+        return 4;
+    }
+    const uint64_t callbackStart = mach_absolute_time();
     auto started = Clock::now();
     unsigned overruns = 0;
     unsigned cpuOverruns = 0;
@@ -156,11 +187,17 @@ int main(int argc, char **argv) {
                 invalidAudio++;
             peak = std::max(peak, std::max(std::abs(double(left[f])), std::abs(double(right[f]))));
         }
-        if (paced)
-            std::this_thread::sleep_until(started + std::chrono::duration_cast<Clock::duration>(
-                                                        std::chrono::duration<double>((n + 1) * block / rate)));
+        if (paced && mach_wait_until(callbackStart + (n + 1) * uint64_t(callbackPeriod)) != KERN_SUCCESS)
+            clockErrors++;
     }
     double wall = std::chrono::duration<double>(Clock::now() - started).count();
+    if (paced) {
+        thread_standard_policy_data_t standard{};
+        const auto thread = pthread_mach_thread_np(pthread_self());
+        if (thread_policy_set(thread, THREAD_STANDARD_POLICY, reinterpret_cast<thread_policy_t>(&standard),
+                              THREAD_STANDARD_POLICY_COUNT) != KERN_SUCCESS)
+            clockErrors++;
+    }
     stop.store(true);
     for (auto &thread : load)
         thread.join();
@@ -171,6 +208,7 @@ int main(int argc, char **argv) {
     output << "{\n\"scope\":\"C renderer; two keylocked looping decks, six FX, rapid controls and optional "
               "scratch/release traffic; not hardware or iPad UI\",\n";
     output << "\"passed\":" << (passed ? "true" : "false") << ",\n\"paced\":" << (paced ? "true" : "false")
+           << ",\n\"renderThreadPolicy\":\"" << (paced ? "mach-time-constraint" : "standard") << "\""
            << ",\n\"workers\":" << workers << ",\n\"workerPasses\":" << work.load() << ",\n";
     output << "\"scratchTraffic\":" << (scratchTraffic ? "true" : "false") << ",\n";
     output << "\"musicalSeconds\":" << blocks * block / rate << ",\n\"wallSeconds\":" << wall
