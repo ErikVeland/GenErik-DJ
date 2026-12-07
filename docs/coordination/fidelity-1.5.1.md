@@ -192,7 +192,15 @@ R681 ran the archived preview voice setup at `0x179638`, renderer callbacks at `
 
 GenErik source `f04dd340c` auditions the prepared loop from Loop In. It retains the saved cue for parking and uses its existing preview timing rule. The streamed check matches resident audio after preparation and parks at the cold cue while retaining both bounds. Nine core and nine interface tests passed. The iOS ARM64 C syntax check passed with the existing `TDJLoopRecorder.h` conversion warning.
 
-The exploratory Play-then-lift replay confirmed a separate Flux path. In ordinary mode it can exit the prepared loop after Play has taken over the preview. Match that path once its resume phase and launch behavior are established for pending and audible playback. Slicing and paired physical checks remain open.
+#### Flux lift after Play takes over a prepared loop
+
+R682 passed 32 archived Play and lift cases at 120 BPM. The replay uses the saved cue, the native preview routine at `0x180d28` and the native position report at `0x17f3fc`. The report comes from the archived deck's virtual method table. An early exploratory probe used the display report at `0x17f468`. That report writes a larger record and overwrote the release deadline in the fixture. Its synced results are invalid. [ARM replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+Play clears preview intent. With Flux off, lift keeps the prepared loop and sends no replacement request. With Flux on, lift clears the loop and registers an unlooped voice. After the first position report, Sync schedules the first master beat at or after lift. In this one-beat loop, it requests the next source beat at Loop Out. With Sync off, it projects the reported source to a deadline approximately 512 output frames ahead. Eight replacement render checks confirmed that the first read begins 255 frames before the requested source and the reported position then advances past it.
+
+Before the first callback, the fixture has an empty renderer report. The archive still exits the loop with Flux on. Its replacement can request a source beyond the prepared loop or before the file start. These results characterize the empty report. A prior stopped renderer report, mixed audio at the handoff, and different loop spans still need checks. Logs and exploratory probes are in `TestBuilds/r682/`.
+
+GenErik source `ee036097f` consumes the held contact at Play. All 12 host test cases passed. They confirm that a later lift leaves the prepared loop running even with Flux on. App timing and release handling remain open. Slicing and paired physical checks also remain open.
 
 ### Original WAV tracklist
 
