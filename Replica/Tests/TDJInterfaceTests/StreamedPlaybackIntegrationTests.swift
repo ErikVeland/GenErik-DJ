@@ -611,6 +611,48 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func stoppedStreamedSliceIsReadyAtItsQuarterBeat() async throws {
+        let (streamed, reference, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let start = 12 * track.analysis.sampleRate
+        let end = start + 768
+        for playback in [streamed, reference] {
+            try playback.setSync(true, deck: .a)
+            try playback.play(.a)
+            _ = playback.core.renderOffline(frames: 512)
+            try playback.play(.a)
+            let stopped = try #require(playback.core.snapshot())
+            try playback.perform(.touch, deck: .a, value: start, end: end, quantum: 0.25, touchRate: -1)
+            await playback.flushSourcePreparations()
+            let waiting = try #require(playback.core.snapshot())
+            #expect(waiting.a.phase == .paused && waiting.a.sourceFrame == stopped.a.sourceFrame)
+            #expect(waiting.clockRunning && waiting.anyDeckActive && waiting.a.jumpPending)
+            #expect(waiting.a.pendingJumpBeat == 0.25)
+            try playback.core.configureMaximumOutputFrames(8192)
+            try await playback.core.prepareActiveSourcesForOutput()
+            #expect(try playback.core.outputSourcesAreReady())
+        }
+        let wait = 6000 - 512
+        let early = streamed.core.renderOffline(frames: wait)
+        let expectedEarly = reference.core.renderOffline(frames: wait)
+        #expect(early.left == expectedEarly.left && early.right == expectedEarly.right)
+        #expect(early.left.suffix(512).allSatisfy { $0 == 0 })
+        #expect(streamed.core.snapshot()?.a.phase == .paused)
+        let onset = streamed.core.renderOffline(frames: 256)
+        let expectedOnset = reference.core.renderOffline(frames: 256)
+        #expect(onset.left == expectedOnset.left && onset.right == expectedOnset.right)
+        #expect(onset.left.contains { abs($0) > 0.0001 })
+        let started = try #require(streamed.core.snapshot()?.a)
+        #expect(started.phase == .playing && !started.jumpPending && started.performanceRate == -1)
+        #expect(abs(started.sourceFrame - (end - 1 - 256 * 44100.0 / 48000.0)) < 0.00001)
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [(false, false), (true, false), (true, true)])
     @MainActor func streamedStutterPreparesEveryColumnAndWraps(settings: (queued: Bool, keylock: Bool)) async throws {
         let (streamed, reference, root, _, _) = try await fixture()

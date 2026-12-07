@@ -265,6 +265,9 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let generation: UInt64
     public let mixer: DeckMixerSnapshot
     public let phase: PlaybackPhase
+    var needsAudioOutput: Bool {
+        phase.active || (touchActive && !touchWasPlaying && jumpPending && !pendingJumpIsLoop)
+    }
     public let synced: Bool
     public let grooveSync: GrooveSyncState?
     public let keylock: Bool
@@ -362,7 +365,9 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         case .d: d ?? Self.empty
         }
     }
-    public var anyDeckActive: Bool { a.phase.active || b.phase.active || c?.phase.active == true || d?.phase.active == true }
+    public var anyDeckActive: Bool {
+        a.needsAudioOutput || b.needsAudioOutput || c?.needsAudioOutput == true || d?.needsAudioOutput == true
+    }
     public var deckIDs: [DeckID] { c == nil ? DeckID.primary : DeckID.allCases }
     fileprivate init(_ value: tdj_snapshot) {
         pairedFrames = value.paired_frames

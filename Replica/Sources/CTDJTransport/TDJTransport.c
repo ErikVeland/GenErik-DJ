@@ -171,9 +171,13 @@ struct tdj_engine {
 };
 
 static bool deck_active(const deck *d) { return d->state == TDJ_PLAYING || d->state == TDJ_QUEUED; }
+static bool waiting_for_slice(const deck *d) {
+    return d->touch_active && !d->touch_was_playing && d->jump_pending && !d->jump_loop && !deck_active(d);
+}
+static bool deck_needs_output(const deck *d) { return deck_active(d) || waiting_for_slice(d); }
 static bool any_deck_active(const tdj_engine *e) {
-    return deck_active(&e->decks[0]) || deck_active(&e->decks[1]) ||
-           (e->deck_count > 2 && (deck_active(&e->decks[2]) || deck_active(&e->decks[3])));
+    return deck_needs_output(&e->decks[0]) || deck_needs_output(&e->decks[1]) ||
+           (e->deck_count > 2 && (deck_needs_output(&e->decks[2]) || deck_needs_output(&e->decks[3])));
 }
 static bool asset_is_used(const tdj_engine *e, const tdj_asset *asset, int first, int end, int excluding) {
     for (int i = first; i < end; ++i)
@@ -1045,7 +1049,8 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     // remain coupled to the current native path. Unknown captures stay independent.
     unsigned continuing_timeline =
         (d->performance_rate == 1 || d->loop_enabled || d->touch_active) ? timeline : pending_timeline + 4;
-    out[1] = (tdj_stream_future){t, moving ? 2u : 0u, continuing, pending_timeline, continuing_timeline};
+    out[1] = (tdj_stream_future){t, deck_needs_output(d) ? 2u : 0u,
+                                 continuing, pending_timeline, continuing_timeline};
     return 2;
 }
 static int future_capacity(tdj_engine *e, deck *const proposed[TDJ_DECK_COUNT], int decks, double master, uint32_t maximum) {
@@ -1960,7 +1965,7 @@ int32_t tdj_engine_output_sources_ready(tdj_engine *e) {
     int result = TDJ_OK;
     for (int i = 0; i < e->deck_count; i++) {
         deck *d = &e->decks[i];
-        if (!d->asset || !d->asset->stream || (d->state != TDJ_PLAYING && d->state != TDJ_QUEUED))
+        if (!d->asset || !d->asset->stream || !deck_needs_output(d))
             continue;
         tdj_stream_request required;
         if (deck_request(e, d, e->bpm, false, &required) < 0 || !tdj_stream_covers(d->asset, &required)) {
@@ -2668,9 +2673,10 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_ACTIVE_PERFORMANCE;
     bool slicing_park = c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_SLICING;
     if (c.kind == TDJ_CUE_RECALL && !slicing_park) {
-        bool replaces_slice = c.flag == TDJ_CUE_RECALL_PREVIEW && c.value2 > 0 && d->state == TDJ_PLAYING &&
-                              d->touch_active && !d->touch_was_playing;
-        if ((d->state == TDJ_PLAYING && !replaces_slice) || d->state == TDJ_QUEUED)
+        bool waiting = waiting_for_slice(d);
+        bool replaces_slice = c.flag == TDJ_CUE_RECALL_PREVIEW && c.value2 > 0 &&
+                              (d->state == TDJ_PLAYING || waiting) && d->touch_active && !d->touch_was_playing;
+        if (((d->state == TDJ_PLAYING || waiting) && !replaces_slice) || d->state == TDJ_QUEUED)
             return TDJ_UNRESOLVED;
         if ((c.flag != 0 && c.flag != TDJ_CUE_RECALL_PREVIEW) || !isfinite(c.value) || c.value < 0 ||
             c.value >= d->asset->frames || !isfinite(c.value2) ||
@@ -2739,7 +2745,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             }
             return TDJ_OK;
         }
-        if (d->state == TDJ_PLAYING) {
+        if (d->state == TDJ_PLAYING || waiting_for_slice(d)) {
             brake_clear(e, c.deck);
             d->state = TDJ_PAUSED;
             d->touch_active = false;
@@ -3140,9 +3146,11 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.touch_loop_frame = d->position;
             }
             proposed.state = TDJ_PLAYING;
-            bool timed_slice = c.value3 > 0 && d->state == TDJ_PLAYING && d->synced;
+            bool timed_slice = c.value3 > 0 && d->synced;
             double slice_deadline = timed_slice ? ceil(beat_now(e) / c.value3) * c.value3 : 0;
             if (timed_slice) {
+                // Keep a stopped deck at its cue until the first read of the slice.
+                proposed.state = d->state;
                 proposed.position = d->position;
                 proposed.touch_start = d->touch_start;
                 proposed.touch_end = d->touch_end;
@@ -3195,8 +3203,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                     reset_deck_keylock(e, c.deck);
                 transition_request(e, c.deck, 0);
             }
-            // Audition a held slice even from a stopped deck.
-            d->state = TDJ_PLAYING;
+            d->state = proposed.state;
             if (!e->running) {
                 anchor_clock(e, beat_now(e));
                 e->running = true;
@@ -3965,9 +3972,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->state = TDJ_PLAYING;
                 d->last_start = e->frame;
             }
+            bool jump_due = d->jump_pending && beat_now(e) >= d->jump_beat;
+            bool first_slice_read = jump_due && waiting_for_slice(d);
+            if (first_slice_read)
+                d->state = TDJ_PLAYING;
             double volume = ramp_next(&e->mix.decks[i].volume), cue = ramp_next(&e->mix.decks[i].cue);
             dry_transition *transition = &e->transitions[i];
-            if (d->state == TDJ_PLAYING && (!isfinite(d->position) || d->position >= d->asset->frames))
+            if (d->state == TDJ_PLAYING && !first_slice_read && (!isfinite(d->position) || d->position >= d->asset->frames))
                 d->state = TDJ_ENDED;
             if (d->braking && d->state != TDJ_PLAYING)
                 brake_clear(e, i);
@@ -4001,7 +4012,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 cr += zero_r * cue;
                 continue;
             }
-            if (d->jump_pending && beat_now(e) >= d->jump_beat) {
+            if (jump_due) {
                 bool keep_sequence = d->jump_loop && d->touch_active && d->stutter.count;
                 double destination = d->jump_loop ? d->pending_loop_position
                     : d->touch_active ? pending_touch_entry(d) : d->jump_frame;
