@@ -34,6 +34,20 @@ private func mixerPair() throws -> SampleTransport {
     #expect(core.snapshot()?.b.phase == .playing)
 }
 
+@Test func standardCrossfaderMatchesOriginalGainTargets() throws {
+    let core = try mixerPair()
+    let positions: [(position: Double, left: Float, right: Float)] = [
+        (0, 1, 0), (0.01, 1, 0.02), (0.25, 1, 0.5), (0.5, 1, 1),
+        (0.75, 0.5, 1), (0.99, 0.02, 1), (1, 0, 1),
+    ]
+    for (position, left, right) in positions {
+        try core.setMixer(.crossfader, value: position)
+        let audio = core.renderOffline(frames: 512)
+        #expect(abs(audio.left[511] - 0.2 * left) < 1e-6)
+        #expect(abs(audio.right[511] - 0.4 * right) < 1e-6)
+    }
+}
+
 @Test func headphoneCueIsIndependentOfFadersAndNeverEntersRecording() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
