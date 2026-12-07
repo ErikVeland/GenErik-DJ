@@ -332,29 +332,38 @@ import Testing
         #expect(streamed.core.renderOffline(frames: 512).left.allSatisfy { $0 == 0 })
         #expect(streamed.sourcePreparationFailures == 0)
     }
-    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcueReleaseParksWithoutStartingThePreview() async throws {
-        let (streamed, reference, root, _, _) = try await fixture()
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func coldHotcueReleaseParksWithoutStartingThePreview(slicing: Bool) async throws {
+        let (streamed, reference, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
             reference.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
         let frame = 12.0 * 44100 + 123.25
-        let generation = try #require(streamed.generations[.a])
-        try streamed.recallCue(.init(frame: frame), deck: .a, quantum: 1, preview: true)
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.cues[track.id] = [0: .init(frame: frame, loopEnd: slicing ? frame + 11025 : nil)]
+        model.refreshPlayback()
+        if slicing { model.toggleFreeze(deck: .a) }
+        model.pressHotcuePad(slot: 0, deck: .a)
         _ = streamed.snapshotAndMessages()
         #expect(streamed.preparingSourceDecks.contains(.a))
-        try streamed.finishCueContact(
-            deck: .a, generation: generation, cue: frame, continuePlaying: false, previewOnly: true)
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
         await streamed.flushSourcePreparations()
         let state = try #require(streamed.core.snapshot()?.a)
         #expect(state.phase == .paused && !state.touchActive)
         #expect(state.sourceFrame == frame)
+        #expect(state.loopEnabled == slicing)
+        if slicing { #expect(state.loopStart == 12 * 44100 && state.loopEnd == 12.25 * 44100) }
         #expect(streamed.preparingSourceDecks.isEmpty)
         #expect(streamed.core.renderOffline(frames: 512).left.allSatisfy { $0 == 0 })
+        await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcuePlayUsesThePreviewQuantizeSize() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func coldHotcuePlayUsesThePreviewQuantizeSize(slicing: Bool) async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -362,6 +371,7 @@ import Testing
             try? FileManager.default.removeItem(at: root)
         }
         let cue = 12.0 * 44100 + 6400.25
+        let loopEnd = slicing ? cue + 11025 : nil
         let quantum = 0.5
         let silent = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 128000), sampleRate: 44100)
         let core = streamed.core
@@ -372,15 +382,25 @@ import Testing
         let clock = try #require(core.snapshot()?.masterBeat)
         try #require(clock > 1 && clock < 1.5)
 
-        try streamed.recallCue(.init(frame: cue), deck: .a, quantum: quantum, preview: true)
+        try streamed.recallCue(.init(frame: cue, loopEnd: loopEnd), deck: .a, quantum: quantum, preview: true)
         _ = streamed.snapshotAndMessages()
         #expect(streamed.preparingSourceDecks.contains(.a))
-        try streamed.promoteHotcue(deck: .a, generation: a, cue: cue, quantum: quantum)
+        try streamed.promoteHotcue(deck: .a, generation: a, cue: cue, quantum: quantum, loopEnd: loopEnd)
         await streamed.flushSourcePreparations()
 
         let queued = try #require(core.snapshot()?.a)
         #expect(queued.phase == .queued && !queued.touchActive && queued.synced)
         #expect(queued.sourceFrame == 12.25 * 44100 && queued.targetBeat == 1.5)
+        #expect(queued.loopEnabled == slicing)
+        if slicing {
+            #expect(queued.loopStart == 12.25 * 44100 && queued.loopEnd == 12.5 * 44100)
+            for _ in 0..<24 { _ = core.renderOffline(frames: Int(core.sampleRate * 0.01)) }
+            let playing = try #require(core.snapshot()?.a)
+            #expect(playing.phase == .playing && playing.loopEnabled)
+            #expect(playing.lastStartOutputFrame == UInt64(core.sampleRate * 0.75))
+            #expect(abs(playing.sourceFrame - 541989) < 0.00001)
+            #expect(!core.streamingSummary().continuityFailed)
+        }
         #expect(streamed.sourcePreparationFailures == 0)
     }
 

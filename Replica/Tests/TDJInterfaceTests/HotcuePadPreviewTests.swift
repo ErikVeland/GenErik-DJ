@@ -235,3 +235,56 @@ import Testing
     #expect(abs(released.sourceFrame - (10501 + 512.0 * 8000 / 44100)) < 0.00001)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)],
+      [(false, false), (false, true), (true, false), (true, true)])
+@MainActor func stoppedFrozenStoredLoopPadPreviewsSnappedBounds(
+    deck: (preparedLoop: Bool, flux: Bool), gesture: (hasReference: Bool, promote: Bool)
+) async throws {
+    let (preparedLoop, flux) = deck
+    let (hasReference, promote) = gesture
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    if preparedLoop { try playback.perform(.loop, deck: .a, value: 2000, end: 10000) }
+    if flux { try playback.perform(.flux, deck: .a) }
+    if hasReference {
+        let silence = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+        try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: silence, synced: true)
+        try playback.play(.b)
+        _ = playback.core.renderOffline(frames: 4210)
+    }
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.performance.quantize = 1
+    model.performance.cues[track.id] = [0: .init(frame: 17000, loopEnd: 19000)]
+    #expect(model.usesHeldStoredLoopPad(deck: .a, phase: .ready, braking: false))
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+
+    let preview = try #require(model.playbackSnapshot?.a)
+    #expect(preview.phase == (hasReference ? .queued : .playing) && preview.touchActive && preview.loopEnabled)
+    #expect(preview.loopStart == 18000 && preview.loopEnd == 20000 && preview.sourceFrame == 18000)
+    #expect(model.controlDisplay[.a].loopBounds == 18000..<20000)
+    #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
+    _ = playback.core.renderOffline(frames: 123)
+    model.refreshPlayback()
+
+    if promote { model.pressPlay(deck: .a, vinylStop: false) }
+    #expect(model.finishHotcuePad(slot: 0, deck: .a) == !promote)
+    let after = try #require(model.playbackSnapshot?.a)
+    #expect(after.phase == (promote ? preview.phase : .paused) && !after.touchActive)
+    #expect(after.sourceFrame == (promote ? (hasReference ? 18000 : 18123) : 17000))
+    if promote && hasReference {
+        #expect(after.targetBeat == preview.targetBeat)
+        _ = playback.core.renderOffline(frames: 3668)
+        model.refreshPlayback()
+        #expect(model.playbackSnapshot?.a.lastStartOutputFrame == 8000)
+        #expect(model.playbackSnapshot?.a.sourceFrame == 18001)
+    }
+    #expect(after.loopEnabled && after.loopStart == 18000 && after.loopEnd == 20000)
+    #expect(after.synced && after.fluxEnabled == flux && model.frozen.contains(.a))
+    await model.finishForShutdown()
+}

@@ -31,6 +31,7 @@ import TDJCore
     private(set) var keylock: Bool = false
     private(set) var speed: Double = 1
     private(set) var loopEnabled: Bool = false
+    private(set) var loopBounds: Range<Double>?
     private(set) var fluxEnabled: Bool = false
     private(set) var needsAlignment = false
     let mixer = MixerControlDisplay()
@@ -42,6 +43,8 @@ import TDJCore
         if keylock != (state?.keylock ?? false) { keylock = state?.keylock ?? false }
         if speed != (state?.speed ?? 1) { speed = state?.speed ?? 1 }
         if loopEnabled != (state?.loopEnabled ?? false) { loopEnabled = state?.loopEnabled ?? false }
+        let bounds = state.flatMap { $0.loopEnabled && $0.loopEnd > $0.loopStart ? $0.loopStart..<$0.loopEnd : nil }
+        if loopBounds != bounds { loopBounds = bounds }
         if fluxEnabled != (state?.fluxEnabled ?? false) { fluxEnabled = state?.fluxEnabled ?? false }
         if self.needsAlignment != needsAlignment { self.needsAlignment = needsAlignment }
         mixer.update(state?.mixer)

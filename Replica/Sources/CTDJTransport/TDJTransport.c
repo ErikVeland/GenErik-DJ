@@ -1259,17 +1259,43 @@ static bool hotcue_has_audible_reference(tdj_engine *e, int index) {
     return false;
 }
 
+tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue, double end) {
+    const double ticks_per_beat = 4096;
+    double span = fmin(32 * ticks_per_beat, fmax(128, round((end - cue) * ticks_per_beat)));
+    double center = round((cue + end) * 0.5 * ticks_per_beat);
+    double step = fmin(span, ticks_per_beat);
+    double start = floor((center - floor(span / 2)) / step + 0.5) * step;
+    return (tdj_loop_beat_bounds){start / ticks_per_beat, (start + span) / ticks_per_beat};
+}
+
+static void install_slicing_hotcue_loop(deck *d, double cue, double end_cue) {
+    d->loop_enabled = true;
+    d->loop_start = cue;
+    d->loop_end = end_cue;
+    if (d->bpm > 0) {
+        tdj_loop_beat_bounds plan = tdj_slicing_hotcue_loop_plan(deck_beat(d, cue), deck_beat(d, end_cue));
+        double start = deck_frame(d, plan.start_beat);
+        double end = deck_frame(d, plan.end_beat);
+        if (isfinite(start) && isfinite(end) && start >= 0 && end <= d->asset->frames && end - start >= 1) {
+            d->loop_start = start;
+            d->loop_end = end;
+        }
+    }
+}
+
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
     double clock = beat_now(e);
     deck proposed = *d;
-    proposed.position = d->loop_enabled ? d->loop_start : c->value;
+    if (c->value2 > 0)
+        install_slicing_hotcue_loop(&proposed, c->value, c->value2);
+    proposed.position = proposed.loop_enabled ? proposed.loop_start : c->value;
     proposed.target = clock;
     if (d->synced && d->bpm > 0 && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
         double downbeat = active_grid_downbeat(d);
         tdj_synced_play_entry entry = tdj_hotcue_preview_plan(deck_beat(d, c->value) - downbeat, clock, c->value3);
         double frame = deck_frame(d, entry.source_beat + downbeat);
-        if (isfinite(frame) && frame >= 0 && frame < d->asset->frames) {
-            if (!d->loop_enabled)
+        if (proposed.loop_enabled || (isfinite(frame) && frame >= 0 && frame < d->asset->frames)) {
+            if (!proposed.loop_enabled)
                 proposed.position = frame;
             proposed.target = entry.reference_beat;
         }
@@ -2490,7 +2516,8 @@ static int apply(tdj_engine *e, tdj_command c) {
     if (d->braking && !waveform_drop && (c.kind == TDJ_TOUCH || c.kind == TDJ_RATE || c.kind == TDJ_JUMP || c.kind == TDJ_LOOP ||
                        c.kind == TDJ_FLUX || c.kind == TDJ_FREE_RATE || c.kind == TDJ_KEYLOCK || c.kind == TDJ_GRID))
         return TDJ_ACTIVE_PERFORMANCE;
-    if (c.kind == TDJ_CUE_RECALL) {
+    bool slicing_park = c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_SLICING;
+    if (c.kind == TDJ_CUE_RECALL && !slicing_park) {
         if (d->state == TDJ_PLAYING || d->state == TDJ_QUEUED)
             return TDJ_UNRESOLVED;
         if ((c.flag != 0 && c.flag != TDJ_CUE_RECALL_PREVIEW) || !isfinite(c.value) || c.value < 0 ||
@@ -2499,7 +2526,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             !isfinite(c.value3) || c.value3 < 0 || c.value3 > 32)
             return TDJ_INVALID;
         if (c.flag == TDJ_CUE_RECALL_PREVIEW) {
-            if (d->braking || d->touch_active || c.value2 != 0)
+            if (d->braking || d->touch_active)
                 return TDJ_ACTIVE_PERFORMANCE;
             return start_hotcue(e, &c, d, true);
         }
@@ -2533,6 +2560,8 @@ static int apply(tdj_engine *e, tdj_command c) {
     if (c.kind == TDJ_PLAY) {
         if (c.flag == TDJ_PLAY_PROMOTE_HOTCUE) {
             if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames ||
+                !isfinite(c.value2) || c.value2 < 0 || c.value2 > d->asset->frames ||
+                (c.value2 > 0 && c.value2 - c.value < 1) ||
                 !isfinite(c.value3) || c.value3 < 0 || c.value3 > 32)
                 return TDJ_INVALID;
             if (deck_active(d)) {
@@ -2587,11 +2616,13 @@ static int apply(tdj_engine *e, tdj_command c) {
         }
         return start_deck(e, d, c.deck, c.preparation_ticket, c.generation, true);
     }
-    if (waveform_drop || (c.kind == TDJ_TOUCH && c.flag == 0 &&
+    if (slicing_park || waveform_drop || (c.kind == TDJ_TOUCH && c.flag == 0 &&
                           (c.value == TDJ_TOUCH_CUE_PARK || c.value == TDJ_TOUCH_CUE_CONTINUE))) {
-        if (!isfinite(c.value2) || c.value2 < 0 || c.value2 >= d->asset->frames)
+        double cue = slicing_park ? c.value : c.value2;
+        if (!isfinite(cue) || cue < 0 || cue >= d->asset->frames ||
+            (slicing_park && (!isfinite(c.value2) || c.value2 > d->asset->frames || c.value2 - cue < 1)))
             return TDJ_INVALID;
-        if (!waveform_drop && c.value3 == TDJ_TOUCH_CUE_PREVIEW_ONLY && deck_active(d) &&
+        if ((slicing_park || (!waveform_drop && c.value3 == TDJ_TOUCH_CUE_PREVIEW_ONLY)) && deck_active(d) &&
             (!d->touch_active || d->touch_was_playing))
             return TDJ_ACTIVE_PERFORMANCE;
         deck proposed = *d;
@@ -2612,9 +2643,11 @@ static int apply(tdj_engine *e, tdj_command c) {
                 if (status != TDJ_OK)
                     return status;
             }
-        } else if (c.value == TDJ_TOUCH_CUE_PARK) {
+        } else if (slicing_park || c.value == TDJ_TOUCH_CUE_PARK) {
+            if (slicing_park && !deck_active(d))
+                install_slicing_hotcue_loop(&proposed, cue, c.value2);
             proposed.state = TDJ_PAUSED;
-            proposed.position = c.value2;
+            proposed.position = cue;
             proposed.continuing = proposed.position;
         } else if (d->touch_active && d->state == TDJ_PLAYING) {
             if (!align_synced_position(&proposed, beat_now(e)))

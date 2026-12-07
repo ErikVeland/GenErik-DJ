@@ -602,6 +602,14 @@ private struct DeckPanelHorizontalBounds: Shape {
     private var track: Track? { selection == nil ? model.track(deck) : nil }
     private var editing: Bool { selection == nil && model.editing.contains(deck) }
     private var playback: DeckPlaybackSnapshot? { model.playbackSnapshot?[deck] }
+
+    private func fitFrozenLoop(_ bounds: Range<Double>) {
+        guard let loadID = model.loadIdentity(deck), let track else { return }
+        let length = bounds.upperBound - bounds.lowerBound
+        frozenSpan = (loadID, length / track.analysis.sampleRate)
+        model.viewport[deck] = bounds.lowerBound + length / 2
+    }
+
     var body: some View {
         GeometryReader { deckSpace in
             content(size: deckSpace.size)
@@ -609,13 +617,9 @@ private struct DeckPanelHorizontalBounds: Shape {
             panels.setTrackAvailable(track != nil)
             sectionPanel.validate(trackID: track?.id, loadID: model.loadIdentity(deck))
         }.onChange(of: model.frozen.contains(deck)) { _, enabled in
-            guard !editing else { return }
-            if enabled, let loadID = model.loadIdentity(deck), let track, let state = playback, state.loopEnabled {
-                frozenSpan = (loadID, (state.loopEnd - state.loopStart) / track.analysis.sampleRate)
-                model.viewport[deck] = (state.loopStart + state.loopEnd) / 2
-            } else if !enabled {
-                frozenSpan = nil
-            }
+            if !editing && !enabled { frozenSpan = nil }
+        }.onChange(of: model.frozen.contains(deck) ? model.controlDisplay[deck].loopBounds : nil) { _, bounds in
+            if !editing, let bounds { fitFrozenLoop(bounds) }
         }.onChange(of: editing) { _, isEditing in
             if !isEditing && !model.frozen.contains(deck) { frozenSpan = nil }
         }
