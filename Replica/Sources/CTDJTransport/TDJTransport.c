@@ -885,9 +885,9 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
         t.position = d->jump_frame;
         if (d->jump_loop) {
             t.position = d->pending_loop_position;
-            t.loop_start = d->jump_frame;
+            t.loop_start = d->pending_loop_end > 0 ? d->jump_frame : 0;
             t.loop_end = d->pending_loop_end;
-            t.reserve_continuing = d->flux_enabled;
+            t.reserve_continuing = d->flux_enabled && d->pending_loop_end > 0;
             if (!d->loop_enabled && !d->touch_active)
                 t.continuing_position = d->position;
         } else if (d->touch_active) {
@@ -932,9 +932,9 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     t.position = d->jump_frame;
     if (d->jump_loop) {
         t.position = d->pending_loop_position;
-        t.loop_start = d->jump_frame;
+        t.loop_start = d->pending_loop_end > 0 ? d->jump_frame : 0;
         t.loop_end = d->pending_loop_end;
-        t.reserve_continuing = d->flux_enabled;
+        t.reserve_continuing = d->flux_enabled && d->pending_loop_end > 0;
         if (!d->loop_enabled && !d->touch_active)
             t.continuing_position = d->position;
         continuing = moving;
@@ -1305,6 +1305,52 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
     reset_deck_keylock(e, c->deck);
     transition_request(e, c->deck, 0);
     return TDJ_OK;
+}
+
+double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span) {
+    double reported = round(source_beat * 4096) / 4096;
+    return round(loop_span * 4096) > 2456 ? ceil(reported) : floor(reported);
+}
+
+static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, deck *d) {
+    if (!deck_active(d) || d->touch_active || d->braking || d->loop_rolling || d->jump_pending ||
+        !d->flux_enabled || !d->loop_enabled || d->loop_start != c->value || d->loop_end != c->value2)
+        return TDJ_OK;
+
+    const double release_seconds = 512.0 / 44100.0;
+    bool quantized = d->synced && d->bpm > 0;
+    double clock = beat_now(e);
+    double deadline = quantized ? ceil(clock - 1e-9) : clock + release_seconds * e->bpm / 60;
+    double position = d->position;
+    if (d->state == TDJ_PLAYING && e->frame > d->last_start) {
+        if (quantized) {
+            double downbeat = active_grid_downbeat(d);
+            double span = deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start);
+            double beat = tdj_promoted_hotcue_exit_beat(deck_beat(d, position) - downbeat, span);
+            position = deck_frame(d, beat + downbeat);
+        } else {
+            position += release_seconds * d->asset->rate * source_rate(e, d);
+        }
+        if (!isfinite(position) || position < 0 || position >= d->asset->frames)
+            position = d->position;
+    }
+
+    deck proposed = *d;
+    if (d->state == TDJ_QUEUED) {
+        proposed.loop_enabled = false;
+        proposed.position = proposed.continuing = position;
+        proposed.target = deadline;
+    } else {
+        // A pending loop change with no end releases the loop at the jump.
+        proposed.jump_pending = proposed.jump_loop = true;
+        proposed.jump_frame = proposed.pending_loop_position = position;
+        proposed.pending_loop_end = 0;
+        proposed.jump_beat = deadline;
+    }
+    int status = stream_validate(e, c->deck, &proposed, e->bpm, c->preparation_ticket, c->generation);
+    if (status == TDJ_OK)
+        *d = proposed;
+    return status;
 }
 
 static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64_t generation, bool play_pressed) {
@@ -2593,6 +2639,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         transition_request(e, c.deck, 0);
         return TDJ_OK;
     }
+    if (c.kind == TDJ_LOOP && c.flag == TDJ_LOOP_RELEASE_PROMOTED_HOTCUE)
+        return release_promoted_hotcue_loop(e, &c, d);
     if (d->state == TDJ_QUEUED && !(c.kind == TDJ_RATE && c.value == 1))
         return TDJ_UNRESOLVED;
     // Performance policies are explicit development choices pending paired TDJ1 captures.
@@ -3724,14 +3772,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double destination = d->jump_loop ? d->pending_loop_position
                     : d->touch_active ? pending_touch_entry(d) : d->jump_frame;
                 if (d->jump_loop) {
-                    if (!d->loop_enabled && !d->touch_active)
-                        d->continuing = d->position;
-                    if (d->touch_active && (!d->loop_enabled ||
-                        d->touch_loop_frame < d->jump_frame || d->touch_loop_frame >= d->pending_loop_end))
-                        d->touch_loop_frame = destination;
-                    d->loop_start = d->jump_frame;
-                    d->loop_end = d->pending_loop_end;
-                    d->loop_enabled = true;
+                    if (d->pending_loop_end > 0) {
+                        if (!d->loop_enabled && !d->touch_active)
+                            d->continuing = d->position;
+                        if (d->touch_active && (!d->loop_enabled ||
+                            d->touch_loop_frame < d->jump_frame || d->touch_loop_frame >= d->pending_loop_end))
+                            d->touch_loop_frame = destination;
+                        d->loop_start = d->jump_frame;
+                        d->loop_end = d->pending_loop_end;
+                        d->loop_enabled = true;
+                    } else {
+                        d->loop_enabled = false;
+                        d->continuing = destination;
+                    }
                     d->jump_loop = false;
                 }
                 d->position = destination;

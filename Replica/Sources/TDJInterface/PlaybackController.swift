@@ -525,6 +525,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if !offline { try startOutput(userInitiated: true) }
         try finishContact(.promoteHotcue(deck, generation, frame: cue, quantum: quantum), deck: deck)
     }
+    func releasePromotedHotcue(deck: DeckID, generation: UInt64, loop: Range<Double>) throws {
+        try submitSource(.releasePromotedHotcue(deck, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
+        if !outputActive { core.processControlsWhileIdle() }
+    }
     func dropWaveform(at frame: Double, snap: Bool, deck: DeckID) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         try finishContact(.dropWaveform(at: frame, snap: snap, deck: deck, generation: generation), deck: deck)
@@ -1519,6 +1523,7 @@ extension PlaybackController {
                 self = .performance(deck, PerformanceAction.jump.rawValue)
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
+            case .releasePromotedHotcue(let deck, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _):
                 switch (action, enabled) {
                 case (.touch, false): self = .touchRelease(deck)

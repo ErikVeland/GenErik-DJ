@@ -384,7 +384,7 @@ import Testing
         #expect(streamed.sourcePreparationFailures == 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcuePreviewsThePreparedLoopAndParksAtTheCue() async throws {
+    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcuePreviewsParksAndExitsThePreparedLoop() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -420,6 +420,28 @@ import Testing
         let parked = try #require(streamed.core.snapshot()?.a)
         #expect(parked.phase == .paused && !parked.touchActive && parked.sourceFrame == cue)
         #expect(parked.loopEnabled && parked.loopStart == loopStart && parked.loopEnd == loopEnd)
+        let referenceGeneration = try #require(reference.generations[.a])
+        try reference.finishCueContact(
+            deck: .a, generation: referenceGeneration, cue: cue, continuePlaying: false, previewOnly: true)
+        for controller in [streamed, reference] {
+            let generation = try #require(controller.generations[.a])
+            try controller.recallCue(.init(frame: cue), deck: .a, quantum: 1, preview: true)
+            await controller.flushSourcePreparations()
+            _ = controller.core.renderOffline(frames: 512)
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: cue, quantum: 1)
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loopStart..<loopEnd)
+            await controller.flushSourcePreparations()
+            #expect(controller.core.snapshot()?.a.jumpPending == true)
+        }
+        for _ in 0..<45 {
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let released = try #require(streamed.core.snapshot()?.a)
+        #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
+        #expect(released.sourceFrame > 66150 && released.sourceFrame == reference.core.snapshot()?.a.sourceFrame)
         #expect(streamed.sourcePreparationFailures == 0)
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }

@@ -68,6 +68,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_JUMP_HOTCUE 3
 #define TDJ_LOOP 11
 #define TDJ_LOOP_RECALL 2
+#define TDJ_LOOP_RELEASE_PROMOTED_HOTCUE 3
 #define TDJ_FLUX 12
 #define TDJ_TOUCH 13
 // Disabled touch commands can park the deck if release audio is unavailable.
@@ -237,6 +238,7 @@ double tdj_grid_edit_loop_frame(double frame, double start, double end);
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
+double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);

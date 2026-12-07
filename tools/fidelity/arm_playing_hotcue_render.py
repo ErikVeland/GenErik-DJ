@@ -2,6 +2,7 @@
 
 from collections import deque
 from itertools import product
+from math import ceil, floor
 from struct import pack, unpack
 
 from unicorn import UC_HOOK_CODE
@@ -23,6 +24,7 @@ def call(address, *args):
 engine = 0x1010000
 renderer, old_renderer, media, sound = range(0x1020000, 0x1024000, 0x1000)
 resume_renderer = 0x1024000
+prior_renderer = 0x1025000
 pcm = 0x1030000
 arm.mem_map(engine, 0x40000)
 ctx, left, right, output_position, output_clock = range(0x1040000, 0x1045000, 0x1000)
@@ -88,12 +90,21 @@ def check_prepared_preview(calls, reads, record, seek, delay):
     assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
 
 
-def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, callbacks):
+def render_until(renderer_address, start, end, block):
+    for frame in range(start, end, block):
+        put(ctx + 0x20, frame, 0)
+        call(0x194C40, renderer_address, ctx, 0, 0)
+
+
+def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, callbacks, prior_playback, span):
     block = 128
     origin = 430080
     frames_per_beat = sample_rate // 2
     launch = origin + delay
-    launch_beat = 79424
+    launch_beat = 20 * beat if prior_playback and sync else 79424
+    prepared_end = loop_start + round(span * frames_per_beat / beat)
+    position_slot = engine + 0x1C20
+    clock_slot = engine + 0x3C20
     put(engine_clock, launch, 0, launch_beat, 0, 0x42F00000)
     put(engine_clock + 0x24, origin, 0)
     put(voice + 0x1C4, engine_clock, engine)
@@ -109,6 +120,30 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     put(cue_list, cue)
     put(deck + 0x54, cue_list, cue_list + 4)
     arm.mem_write(cue, record)
+    put(ctx + 0x38, position_slot, clock_slot)
+    if prior_playback:
+        start = origin - 4096
+        stop = origin - 1024
+        put(engine_clock + 0x24, start, 0)
+        put(stack, 7 * beat, 0, 0)
+        prior_beat = launch_beat + round((start - launch) * beat / frames_per_beat)
+        call(0x1791E0, voice, engine_clock, prior_beat, 0)
+        arm.mem_write(deck + 0xC1, b"\1")
+        render_until(prior_renderer, start, stop, block)
+        stop_beat = launch_beat + round((stop - launch) * beat / frames_per_beat)
+        put(engine_clock + 0x24, stop, 0)
+        call(0x181928, deck, engine_clock, stop_beat, 0)
+        assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
+        assert arm.mem_read(voice + 0x4C, 1) == b"\0"
+        put(engine_clock + 0x24, origin, 0)
+        reads.clear()
+        calls.clear()
+    prior_position = pair(*get(position_slot, 2))
+    prior_stamp = pair(*get(clock_slot, 2))
+    if prior_playback:
+        assert prior_stamp == stop and prior_position > 7 * frames_per_beat
+
+    put(deck + 0x24, 2 * beat + span, 0)
     write_pair(deck + 0x3C, round(seek * beat / time_per_beat))
     write_pair(deck + 0x44, seek)
     put(stack, 0, 0, 0, 0, 0)
@@ -116,24 +151,21 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     descriptor = calls[0][1]
     assert calls[0][0] == "install" and pair(*descriptor[5:7]) == launch
     assert (pair(*descriptor[9:11]), pair(*descriptor[11:13]), pair(*descriptor[13:15])) == (
-        loop_start, loop_start, loop_end,
+        loop_start, loop_start, prepared_end,
     )
     assert arm.mem_read(deck + 0xC1, 2) == b"\0\1"
     assert arm.mem_read(deck + 0xF1, 1) == b"\0"
     assert arm.mem_read(voice + 0x144, 1) == b"\0"
 
-    for callback in range(callbacks):
-        put(ctx + 0x20, origin + block * callback, 0)
-        call(0x194C40, renderer, ctx, 0, 0)
-    rendered = pair(*get(output_position, 2))
-    last_stamp = pair(*get(output_clock, 2))
-    if callbacks:
-        assert rendered > loop_start and reads[0][0] == loop_start - 255
-    else:
-        assert not reads and rendered == last_stamp == 0
-    write_pair(engine + 0x1C20, rendered)
-    write_pair(engine + 0x3C20, last_stamp)
     now = origin + callbacks * block
+    render_until(renderer, origin, now, block)
+    rendered = pair(*get(position_slot, 2))
+    last_stamp = pair(*get(clock_slot, 2))
+    fresh = last_stamp >= origin
+    if fresh:
+        assert rendered >= loop_start and reads[0][0] == loop_start - 255
+    else:
+        assert not reads and (rendered, last_stamp) == (prior_position, prior_stamp)
     put(engine_clock + 0x24, now, 0)
     release_beat = launch_beat + round((now - launch) * beat / frames_per_beat)
     release_timing = root + 0x8510
@@ -149,7 +181,7 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     release_calls = calls[previous_requests:]
     if not flux:
         assert not release_calls
-        assert get(deck + 0x1C, 4) == (2 * beat, 0, 3 * beat, 0)
+        assert get(deck + 0x1C, 4) == (2 * beat, 0, 2 * beat + span, 0)
         print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=retained")
         return
 
@@ -164,26 +196,31 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     assert abs(source - source_beat * frames_per_beat / beat) <= 1
     if sync:
         assert deadline_beat == ((release_beat + beat - 1) // beat) * beat
-        if callbacks:
-            assert source_beat == 3 * beat and source == loop_end
+        if fresh:
+            reported = rendered / frames_per_beat
+            rounded = round(reported * beat) / beat
+            expected = ceil(rounded) if span > 0x998 else floor(rounded)
+            assert source_beat == expected * beat, (source_beat, expected)
+        elif prior_playback:
+            assert source < 0
     else:
         assert abs(deadline - (now + 512)) <= frames_per_beat / beat, (deadline, now)
-        if callbacks:
+        if fresh or prior_playback:
             expected = rendered + deadline - last_stamp
             assert abs(source - expected) <= 9, (source, expected, rendered, deadline, last_stamp)
-    if callbacks:
+    if fresh:
         assert get(resume_renderer + 0xC, 2) == (source - 255, 0)
         previous_reads = len(reads)
-        for frame in range(now, deadline + 2 * block, block):
-            put(ctx + 0x20, frame, 0)
-            call(0x194C40, resume_renderer, ctx, 0, 0)
+        render_until(resume_renderer, now, deadline + 2 * block, block)
         assert reads[previous_reads][0] == source - 255
-        assert pair(*get(output_position, 2)) > source
+        assert pair(*get(position_slot, 2)) > source
     print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=exited "
-          f"rendered={rendered} stamp={last_stamp} deadline={deadline} source={source}")
+          f"prior={prior_playback} span={span} fresh={fresh} rendered={rendered} stamp={last_stamp} "
+          f"deadline={deadline} source={source}")
 
 
-def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None):
+def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
+           prior_playback=False, span=beat):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -201,6 +238,8 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     put(engine, engine_clock)
     if play_release_callbacks is None:
         put(engine + 0x18, renderer, old_renderer)
+    elif prior_playback:
+        put(engine + 0x18, prior_renderer, renderer, resume_renderer, old_renderer)
     else:
         put(engine + 0x18, renderer, resume_renderer, old_renderer)
     put(engine + 0xC18 + track_id * 4, media)
@@ -293,7 +332,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             calls.append(("resume unlooped", pair(r2, r3), pair(*get(sp, 2))))
             return
         elif address == 0x1947EC:
-            assert r0 in (renderer, resume_renderer)
+            assert r0 in (renderer, resume_renderer, prior_renderer)
             put(r0 + 0x4C, r1)
         elif address == 0x194A3E:
             calls.append(("loop", r1, pair(r2, r3), pair(*get(sp, 2))))
@@ -322,7 +361,9 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     hook = arm.hook_add(UC_HOOK_CODE, bridge)
     try:
         if play_release_callbacks is not None:
-            check_prepared_play_release(calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks)
+            check_prepared_play_release(
+                calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks, prior_playback, span,
+            )
             return
         if preview_cue is not None:
             check_prepared_preview(calls, reads, preview_cue, seek, delay)
@@ -383,3 +424,12 @@ if __name__ == "__main__":
         callbacks = delay // 128 + 6 if audible else 0
         replay(True, seek, sync, flux, preview_cue=record, delay=delay, play_release_callbacks=callbacks)
     print(f"{len(handoffs)} archived prepared-loop Play and lift requests passed")
+    prior_cases = list(product((False, True), (512, 2048), (None, -2, -1, 6), (beat // 2, beat)))
+    record, seek, _ = create_restored_cue(0, 4 * beat, 5 * beat)
+    for sync, delay, callback_offset, span in prior_cases:
+        callbacks = 0 if callback_offset is None else delay // 128 + callback_offset
+        replay(
+            True, seek, sync, True, preview_cue=record, delay=delay, play_release_callbacks=callbacks,
+            prior_playback=True, span=span,
+        )
+    print(f"{len(prior_cases)} archived lift cases after a prior stopped voice passed")

@@ -272,6 +272,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         return tdj_loop_display_position(sourceFrame, loopStart, loopEnd)
     }
     public let sourceBPM: Double
+    let sourceSampleRate: Double?
     public let grid: BeatGrid?
     public let adaptiveMap: BeatGridMap?
     public var timing: BeatTiming? { grid.map { BeatTiming(fixed: $0, adaptive: adaptiveMap) } }
@@ -323,6 +324,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
             downbeatOffset: Int(value.grid_downbeat))
         sourceFrame = value.source_frame
         sourceBPM = value.local_bpm
+        sourceSampleRate = value.source_sample_rate
         speed = value.source_rate
         targetBeat = phase == .queued ? value.target_beat : nil
         leadInSourceFrame = phase == .queued ? value.lead_in_source_frame : nil
