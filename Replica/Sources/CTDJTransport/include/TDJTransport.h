@@ -56,6 +56,8 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TEMPO 3
 #define TDJ_SYNC 4
 #define TDJ_GRID 5
+#define TDJ_GRID_EDIT_PHASE 1
+#define TDJ_GRID_EDIT_TEMPO 2
 #define TDJ_PANIC 6
 #define TDJ_SEEK 7
 #define TDJ_KEYLOCK 8
@@ -219,6 +221,8 @@ typedef struct {
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
 tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
                                                  bool bar_quantized);
+// Beat coordinates are relative to beat one. The end bound is exclusive.
+double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double first_beat, double end_beat);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);

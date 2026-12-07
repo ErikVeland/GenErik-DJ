@@ -120,7 +120,7 @@ extension ReplicaModel {
         guard !gridLocked.contains(deck) else { return }
         selectDownbeat(deck: deck, beat: ((beat % 4) + 4) % 4)
     }
-    /// Sets beat one without moving the playhead.
+    /// Sets beat one through the grid editor.
     public func chooseGridDownbeat(beat: Int, deck: DeckID) {
         guard editing.contains(deck), canEditGrid(deck),
             let timing = gridInspectionTiming(deck)

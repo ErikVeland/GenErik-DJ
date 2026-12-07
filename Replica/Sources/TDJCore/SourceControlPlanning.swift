@@ -6,7 +6,7 @@ extension SourceControl {
         switch self {
         case .tempo: nil
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
-            .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _), .adaptiveMap(_, let deck, _),
+            .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .cueRecall(let deck, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
@@ -17,7 +17,7 @@ extension SourceControl {
         case .tempo: nil
         case .brake(_, _, _, let generation), .play(_, let generation), .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
-            .grid(_, _, let generation), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
+            .grid(_, _, let generation, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .cueRecall(_, let generation, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
@@ -66,11 +66,36 @@ extension SourceControl {
             target.position = position
             target.speed = snapshot.masterBPM / state.sourceBPM
         case .keylock(let enabled, _, _): target.keylock = enabled
-        case .grid(let grid, _, _):
+        case .grid(let grid, _, _, let edit):
             if state.synced { target.speed = snapshot.masterBPM / grid.bpm }
             alignmentTiming = BeatTiming(fixed: grid)
-            if state.phase == .playing, !state.touchActive, !state.braking, state.performanceRate == 1 {
-                alignmentBeat = snapshot.masterBeat
+            if state.synced, state.phase == .playing, !state.touchActive, !state.braking, state.performanceRate == 1 {
+                if let edit, let previous = state.grid, state.adaptiveMap == nil {
+                    if previous != grid {
+                        let offset = Double(grid.downbeatOffset)
+                        var projected = grid.beat(atFrame: state.sourceFrame) - offset
+                        if edit == .phase, previous.bpm == grid.bpm,
+                            !snapshot.deckIDs.contains(where: {
+                                $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].synced
+                                    && snapshot[$0].grid != nil
+                            })
+                        {
+                            projected = previous.beat(atFrame: state.sourceFrame) - Double(previous.downbeatOffset)
+                            if grid.anchorFrame == previous.anchorFrame, grid.downbeatOffset < previous.downbeatOffset {
+                                projected += 4
+                            }
+                        }
+                        let low = state.loopEnabled ? max(0, state.loopStart) : 0
+                        let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
+                        let beat = tdj_grid_edit_beat_plan(
+                            projected, snapshot.masterBeat, grid.beat(atFrame: low) - offset,
+                            grid.beat(atFrame: high) - offset)
+                        let frame = grid.frame(atBeat: beat + offset)
+                        if frame >= low, frame < high { target.position = frame }
+                    }
+                } else {
+                    alignmentBeat = snapshot.masterBeat
+                }
             }
         case .adaptiveMap: break
         case .seek(let position, _, _, _):

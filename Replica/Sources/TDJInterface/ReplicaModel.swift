@@ -2062,7 +2062,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
 
-    public func saveGrid(_ grid: BeatGrid, deck: DeckID) {
+    public func saveGrid(_ grid: BeatGrid, deck: DeckID, edit: BeatGridEdit? = nil) {
         guard let track = track(deck) else { return }
         guard playbackSnapshot?[deck].phase != .queued else {
             gridDraft[deck] = nil
@@ -2096,7 +2096,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         preparation.grid = grid
         preparation.gridIsManual = true
         preparation.gridWasEditedByUser = true
-        do { if !preparingPlayback.contains(deck) { try playback.updateGrid(grid, deck: deck) } } catch {
+        do { if !preparingPlayback.contains(deck) { try playback.updateGrid(grid, deck: deck, edit: edit) } } catch {
             status = error.localizedDescription
             return
         }
@@ -2615,7 +2615,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard var grid = grid(deck) else { return }
         do {
             try grid.setBPM(grid.bpm * factor)
-            saveGrid(grid, deck: deck)
+            saveGrid(grid, deck: deck, edit: .tempoFit)
         } catch { status = error.localizedDescription }
     }
     public func tapTempo(deck: DeckID) {
@@ -2634,7 +2634,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             } else {
                 try changed.setBPM(bpm)
             }
-            saveGrid(changed, deck: deck)
+            saveGrid(changed, deck: deck, edit: .tempoFit)
         } catch { status = error.localizedDescription }
     }
     public func selectDownbeat(deck: DeckID, beat: Int) {
@@ -2650,7 +2650,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         do {
             try changed.selectDownbeat(beat)
-            saveGrid(changed, deck: deck)
+            saveGrid(changed, deck: deck, edit: .phase)
         } catch { status = error.localizedDescription }
     }
 }

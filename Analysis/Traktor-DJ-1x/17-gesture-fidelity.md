@@ -189,8 +189,27 @@ The iPad layout in TDJ1 1.6.8.67 has a stationary four-beat guide. The waveform 
 
 GenErik DJ previews beat spacing during the pinch, applies the edit at first lift and rebases any remaining finger. A stationary pair of contacts leaves the grid as it was. A phase drag applies on release. A numbered beat tap applies the downbeat. Done closes the editor. Locked grids can still scroll and zoom.
 
-The editor issues no seek. The existing Sync engine can realign a playing deck when it accepts a new grid. The exact TDJ1 response while synced playback continues still needs a comparison.
+The editor commits the grid. The playback engine decides whether that edit moves the playhead. [Synced beatgrid edits](#synced-beatgrid-edits--7-december-2026).
 
 GenErik's magnetic fit uses attacks in the cached waveform and requires agreement across at least three beats. This approximates the original analysis fit at `0x5aa10`. It can change the proposed BPM by up to 10%. It keeps the manual fit when the cache lacks sufficient resolution or the hits disagree. Flex Grid keeps its existing map update and safety rules. The original analysis scoring and physical touch and audio response remain open.
 
 Twelve Mac host checks passed for source `015108bf3`. They cover stationary and moving pinches, release, cancellation, the remaining contact, phase and downbeat timing, saved state, and the magnetic fit with consistent, sparse or conflicting attacks.
+
+## Synced beatgrid edits — 7 December 2026
+
+TDJ1 1.6.8.67 schedules one position update when the engine accepts a playing deck's grid edit. The sync clock supplies the target. The playhead can jump forward or backward in source time, and then playback continues from that point. This path has no gradual phase correction.
+
+| Deck state and edit | Observed engine rule |
+| --- | --- |
+| Stopped with Sync on | Accept the grid and retain the source position. |
+| Two linked decks playing, phase or downbeat edit | Match the Sync clock's position within a four-beat bar. Choose the matching bar nearest the old source position on the new grid. |
+| Only one eligible synced deck playing, phase or downbeat edit | Use the scheduled clock beat directly. The edited grid moves the source position for that beat. |
+| Synced deck playing, tempo fit | Use the nearest matching four-beat bar, including with one deck playing. |
+
+The phase and downbeat handler at `0x5b030` checks for a sole eligible deck at `0x43c5c` and passes the edited grid to `0x17ecd0`. The engine projects the existing position to the update time at `0x17edec–0x17ee70`. The paired path selects the new beat at `0x17ef0e–0x17efca`, and the sole-deck path skips that bar selection at `0x17eefa–0x17ef0c`. The tempo-fit path at `0x17e948` selects the beat at `0x17eb82–0x17ec46`. Both paths re-anchor playback through `0x1791e0` or the loop-aware handler `0x179638`. The render handoff at `0x1793be–0x1793e2` passes a source sample position and update time.
+
+GenErik DJ applies this rule to edits of an existing fixed grid. The audio preparation and render paths share the same target calculation. For a solo phase or downbeat edit, the deck's old bar supplies the musical position if the shared clock carries the bar count of a previous track. GenErik keeps the playhead within the file and active loop. If the bounds contain no matching position, it applies the grid at the current frame. Physical transition sound and TDJ1's exact handling at loop edges remain open.
+
+ARMv7 replay matched GenErik's bar selection for 1,049 inputs in each of the two archive routines. The inputs included positions before beat one and ties half a bar away. Nine native playback checks passed on `40db7fb38`. Six of the same checks failed on the previous engine at `879a52577`. The other three cover a stopped deck, playback with Sync off, and a grid update outside the editor.
+
+Ten focused Swift tests passed across 17 cases. They check that audio preparation and playback select the same frame, that the other deck keeps its position and speed, and that the one-beat rule and queued-start cancellation still work. Two older queued-start assertions failed in the wider check. A replay against `879a52577` reproduced both values. The queued position was frame 0 and playback began at output frame 467.
