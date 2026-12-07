@@ -48,6 +48,10 @@ R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler
 
 R654 replayed 120 Stop cases with Sync on and off. The original uses the last rendered source position for an active voice. It parks that position at a resolution of `1/4096` beat and clears the deck and voice transport flags. An inactive voice retains its parked position. The largest shift in these fixed-grid cases was 1.955 samples at 44.1 kHz. GenErik follows the documented exact-frame Stop rule. Its six focused host cases passed on app source `7fcf960f8`. The original queued-start restoration still needs a paired check. Local evidence is in `TestBuilds/r654/`. [ARM replay](../../tools/fidelity/arm_play_stop.py)
 
+R660 replayed 128 Play button states at `0x4ced8`. The original calls Stop at `0x1806ec` when the deck's Play flag is set. With that flag clear, the ordinary route calls the scheduler at `0x181338` even when the voice reports an armed start. A separate internal state routes to `0x1818f8`. The replay supplies mixer and clock values. It isolates the button decision from the audio callback, so the point at which a real queued start changes routes still needs a paired capture. [Play button replay](../../tools/fidelity/arm_play_button.py)
+
+The two offset-grid fixtures extend the original scheduler comparison to 1,462 matching targets. Four host tests passed on app source `3d347d447`. They cover immediate alignment, the Key Lock boundary, the legacy queue and the Beat Lock second press. The revised cancellation test queues frame 500 for beat 3, then confirms the exact selected frame of 345.25 returns and the incoming deck stays silent beyond the original target. Earlier test logs show the legacy timing policy and the expected frame while queued. Evidence is in `TestBuilds/r660/`. [Scheduler replay](../../tools/fidelity/arm_synced_play.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

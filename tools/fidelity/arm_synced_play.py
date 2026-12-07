@@ -18,6 +18,9 @@ def compare_synced_play():
     before_downbeat = [-8 * beat, -4 * beat - 1, -4 * beat, -4 * beat + 1, -beat, -1, 0, 1, beat // 2, beat]
     vectors = list(product(positions + pickups, references))
     vectors += list(product([-4 * beat, -1, 0, 1, beat // 2, beat, beat + 1, 4 * beat], before_downbeat))
+    # Match the offset-grid host fixtures at the reference's fixed-point beat resolution.
+    vectors.extend((round((cue - 500) / 3750 * beat - beat), round(reference * beat))
+                   for cue, reference in ((0, -0.25), (345.25, 1.5)))
     differences = []
     for source, reference in vectors:
         original = schedule_deck(source, reference, True)
