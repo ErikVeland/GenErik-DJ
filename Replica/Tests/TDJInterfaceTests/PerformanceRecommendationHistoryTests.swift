@@ -94,3 +94,36 @@ import Testing
     history.endPerformance()
     #expect(history.recentLoads.isEmpty)
 }
+
+@Test func ipadRecommendationMixRestoresBothPairsAndPrefersTheNewestPartner() throws {
+    var history = IPadRecommendationHistory()
+    let loadTime = Date(timeIntervalSince1970: 1_000)
+    let sampleRate = 48_000.0
+    let requiredFrames: UInt64 = 960_000
+    _ = history.observeLoad(.a, generation: 1, identities: ["seed"], now: loadTime)
+    _ = history.observeLoad(.b, generation: 2, identities: ["first"], now: loadTime)
+
+    func observe(_ starts: (UInt64, UInt64)?, _ frames: UInt64) -> Bool {
+        history.observeMix(starts: starts, centredPairedFrames: frames, sampleRate: sampleRate)
+    }
+
+    #expect(!observe((0, 0), 0))
+    #expect(!observe((0, 0), requiredFrames - 1))
+    #expect(observe((0, 0), requiredFrames))
+    #expect(history.partner(for: ["seed"]) == ["first"])
+
+    _ = history.observeLoad(.b, generation: 3, identities: ["replacement"], now: loadTime.addingTimeInterval(21))
+    #expect(!observe((0, 1), requiredFrames))
+    #expect(!observe(nil, requiredFrames + 100))
+    #expect(!observe((0, 2), requiredFrames + 100))
+    #expect(!observe((0, 2), 2 * requiredFrames + 99))
+    #expect(observe((0, 2), 2 * requiredFrames + 100))
+
+    let saved = try JSONEncoder().encode(history.mixes)
+    var restored = IPadRecommendationHistory()
+    restored.restore(try JSONDecoder().decode([IPadRecommendationHistory.Mix].self, from: saved))
+    #expect(restored.mixes.count == 2)
+    #expect(restored.partner(for: ["seed"]) == ["replacement"])
+    #expect(restored.partner(for: ["replacement"]) == ["seed"])
+    #expect(restored.partner(for: ["first"]) == ["seed"])
+}
