@@ -112,6 +112,14 @@ The baseline host test reported 59 waveform sample differences. The final compil
 
 Against R712, the Mac mixer benchmark measured 46.6 to 32.7 ns per frame with two filters crossing centre and the clean stem paths enabled. With two filters held and the same paths enabled, it measured 29.0 to 27.0 ns per frame. Paired physical touch, audible timing and A10X cost remain open.
 
+### Filter delivery under queue pressure
+
+R714 replayed 48 filter-pane messages through the archived handler at `0x9414C`. Each output contains both axes, enable and hold in one message for filter slot 4. The fixture varies pad and fader contact, lock and position. [ARM replay](../../tools/fidelity/arm_filter_pad_packet.py)
+
+GenErik source `fda9f4a60` sends one render command per pad event. A vertical move preserves the hardware cutoff. While the command queue is full, each deck keeps its latest requested filter fields. A release replaces enable while retaining pending axes. The renderer validates the full command before it applies those fields.
+
+The revised tests reproduced a partial update with one free slot and five retry commands for two decks on the baseline. On the final source, one free slot carried the complete gesture. The two-deck retry delivered two commands with the latest axes and release. Cancellation preserved lock settings and saved resonance. Twelve interface and 12 core tests passed, including the channel filter motion, crossfader and stem regressions. The archived contact and motion checks and iOS ARM64 syntax checks passed. Physical touch and timing under load remain open. Logs are in `TestBuilds/r714/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.

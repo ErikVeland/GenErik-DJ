@@ -104,6 +104,10 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_GRID_METRONOME 29
 #define TDJ_LOOP_RECORDER 30
 #define TDJ_GRID_GROUP 31
+#define TDJ_FILTER_SET 32
+#define TDJ_FILTER_POSITION 1
+#define TDJ_FILTER_RESONANCE 2
+#define TDJ_FILTER_ENABLE 4
 #define TDJ_LOOP_REC_RECORD 0
 #define TDJ_LOOP_REC_PLAY 1
 #define TDJ_LOOP_REC_UNDO 2

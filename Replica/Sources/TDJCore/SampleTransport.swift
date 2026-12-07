@@ -685,6 +685,24 @@ public final class SampleTransport: @unchecked Sendable {
         command.value = value
         try send(command)
     }
+    package func setFilter(deck: DeckID, x: Double?, y: Double?, enabled: Bool?) throws {
+        var command = tdj_command()
+        command.kind = TDJ_FILTER_SET
+        command.deck = index(deck)
+        if let x {
+            command.flag |= TDJ_FILTER_POSITION
+            command.value = x
+        }
+        if let y {
+            command.flag |= TDJ_FILTER_RESONANCE
+            command.value2 = y
+        }
+        if let enabled {
+            command.flag |= TDJ_FILTER_ENABLE
+            command.value3 = enabled ? 1 : 0
+        }
+        try send(command)
+    }
     public func perform(
         _ action: PerformanceAction, deck: DeckID, generation: UInt64, value: Double = 0, end: Double = 0,
         enabled: Bool = true, quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false

@@ -376,13 +376,18 @@ extension ReplicaModel {
         }
     }
     @discardableResult public func filterTouch(x: Double, y: Double, deck: DeckID, updateX: Bool = true) -> Bool {
-        var submitted = false
-        if updateX { submitted = submitMixer(.filterX, value: min(1, max(-1, x * 2 - 1)), deck: deck) }
-        // Submit every axis before polling and publishing the playback state.
-        let submittedY = submitMixer(.filterY, value: min(1, max(0, 1 - y)), deck: deck)
-        let submittedEnable = submitMixer(.filterEnabled, value: 1, deck: deck)
-        if submitted || submittedY || submittedEnable { refreshPlayback() }
-        return (!updateX || submitted) && submittedY && submittedEnable
+        guard (!updateX || x.isFinite), y.isFinite else { return false }
+        let cutoff = updateX ? min(1, max(-1, x * 2 - 1)) : nil
+        let resonance = min(1, max(0, 1 - y))
+        do {
+            try playback.setFilter(deck: deck, x: cutoff, y: resonance, enabled: true)
+            rememberFilterResonance(resonance, deck: deck)
+            refreshPlayback()
+            return true
+        } catch {
+            status = error.localizedDescription
+            return false
+        }
     }
     @discardableResult public func releaseFilter(deck: DeckID, cancelled: Bool = false) -> Bool {
         var submitted = true

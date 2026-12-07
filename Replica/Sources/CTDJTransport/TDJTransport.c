@@ -2354,6 +2354,23 @@ static int apply(tdj_engine *e, tdj_command c) {
         ramp_set(&f->wet, f->enabled ? f->y : 0, e->mix.smoothing);
         return TDJ_OK;
     }
+    if (c.kind == TDJ_FILTER_SET) {
+        int fields = TDJ_FILTER_POSITION | TDJ_FILTER_RESONANCE | TDJ_FILTER_ENABLE;
+        if (!valid_deck_command(e, c.deck) || !c.flag || (c.flag & ~fields) ||
+            ((c.flag & TDJ_FILTER_POSITION) && !(c.value >= -1 && c.value <= 1)) ||
+            ((c.flag & TDJ_FILTER_RESONANCE) && !(c.value2 >= 0 && c.value2 <= 1)) ||
+            ((c.flag & TDJ_FILTER_ENABLE) && c.value3 != 0 && c.value3 != 1))
+            return TDJ_INVALID;
+        mixer_deck *d = &e->mix.decks[c.deck];
+        if (c.flag & TDJ_FILTER_POSITION)
+            d->filter_x = c.value;
+        if (c.flag & TDJ_FILTER_RESONANCE)
+            d->filter_y = c.value2;
+        if (c.flag & TDJ_FILTER_ENABLE)
+            d->filter_enabled = c.value3 != 0;
+        channel_filter_target(&d->filter, d->filter_x, d->filter_y, d->filter_enabled);
+        return TDJ_OK;
+    }
     if (c.kind == TDJ_MIXER) {
         if (!isfinite(c.value) || !valid_deck_command(e, c.deck))
             return TDJ_INVALID;
