@@ -27,6 +27,8 @@ import TDJCore
     private(set) var phase: PlaybackPhase = .empty
     private(set) var braking = false
     private(set) var playAfterStoppedPreview = false
+    private(set) var isLoopSliceAudition = false
+    private(set) var slicePlayPromoted = false
     private(set) var synced: Bool = false
     private(set) var keylock: Bool = false
     private(set) var speed: Double = 1
@@ -39,6 +41,8 @@ import TDJCore
         if phase != (state?.phase ?? .empty) { phase = state?.phase ?? .empty }
         if braking != (state?.braking ?? false) { braking = state?.braking ?? false }
         if self.playAfterStoppedPreview != playAfterStoppedPreview { self.playAfterStoppedPreview = playAfterStoppedPreview }
+        if isLoopSliceAudition != (state?.isLoopSliceAudition == true) { isLoopSliceAudition = state?.isLoopSliceAudition == true }
+        if slicePlayPromoted != (state?.slicePlayPromoted == true) { slicePlayPromoted = state?.slicePlayPromoted == true }
         if synced != (state?.synced ?? false) { synced = state?.synced ?? false }
         if keylock != (state?.keylock ?? false) { keylock = state?.keylock ?? false }
         if speed != (state?.speed ?? 1) { speed = state?.speed ?? 1 }

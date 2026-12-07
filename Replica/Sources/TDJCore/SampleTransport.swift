@@ -247,6 +247,12 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     let stutter: StutterSequence?
     let pendingStutter: StutterSequence?
     let touchLoopFrame: Double?
+    private let promotedSlice: Bool?
+    public var slicePlayPromoted: Bool { touchActive && promotedSlice == true }
+    public var isLoopSliceAudition: Bool {
+        touchActive && !touchWasPlaying && loopEnabled &&
+            (touchEnd > touchStart || (jumpPending && !pendingJumpIsLoop && pendingTouchEnd > pendingJumpFrame))
+    }
     public var heldSliceLoopReturnFrame: Double? {
         guard fluxEnabled, touchWasPlaying,
               touchEnd > touchStart || (jumpPending && !pendingJumpIsLoop && pendingTouchEnd > pendingJumpFrame)
@@ -266,7 +272,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let mixer: DeckMixerSnapshot
     public let phase: PlaybackPhase
     var needsAudioOutput: Bool {
-        phase.active || (touchActive && !touchWasPlaying && jumpPending && !pendingJumpIsLoop)
+        phase.active || (touchActive && (!touchWasPlaying || slicePlayPromoted) && jumpPending && !pendingJumpIsLoop)
     }
     public let synced: Bool
     public let grooveSync: GrooveSyncState?
@@ -311,6 +317,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         touchEnd = value.touch_end
         touchLoopFrame = touchActive && loopEnabled ? value.touch_loop_frame : nil
         touchWasPlaying = value.touch_was_playing != 0
+        promotedSlice = value.slice_play_promoted != 0 ? true : nil
         pendingJumpFrame = value.jump_frame
         pendingJumpBeat = value.jump_beat
         pendingTouchEnd = value.pending_touch_end

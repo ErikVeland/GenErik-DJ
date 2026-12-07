@@ -2496,7 +2496,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             let vinylStop = vinylStop ?? UserDefaults.standard.bool(forKey: DeckToolSettings.vinylStop)
             let state = playback.core.snapshot()?[deck]
-            let wasActive = state?.phase.active == true && !playback.isParkingStoppedTouch(deck, state: state)
+            let playIntent = state?.phase.active == true || state?.slicePlayPromoted == true
+            let wasActive = playIntent && state?.isLoopSliceAudition != true && !playback.isParkingStoppedTouch(deck, state: state)
             if wasActive && source == .controller {
                 storeAccess.beginControllerUse()
             }
