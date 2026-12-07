@@ -501,6 +501,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     public func recallCue(_ cue: PerformanceCue, deck: DeckID, quantum: Double) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
+        if cue.loopEnd != nil {
+            invalidateSource(.performance(deck, PerformanceAction.loop.rawValue))
+            invalidateSource(.performance(deck, PerformanceAction.jump.rawValue))
+        }
         if !offline { try startOutput() }
         try submitSource(.cueRecall(deck, generation, frame: cue.frame, loopEnd: cue.loopEnd, quantum: quantum))
         if !outputActive { core.processControlsWhileIdle() }
@@ -539,6 +543,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     func hasPendingLoop(_ deck: DeckID) -> Bool {
         latestSources[.performance(deck, PerformanceAction.loop.rawValue)] != nil
+            || latestSources[.recall(deck)] != nil
     }
     func hasPendingJump(_ deck: DeckID) -> Bool {
         latestSources[.performance(deck, PerformanceAction.jump.rawValue)] != nil
@@ -557,6 +562,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false
     ) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
+        if action == .loop || action == .jump { invalidateSource(.recall(deck)) }
         if action == .loopRoll {
             if latestSources[.rollRelease(deck)] != nil { return }
             if !enabled { invalidateSource(.performance(deck, action.rawValue)) }

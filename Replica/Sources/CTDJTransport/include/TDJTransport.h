@@ -65,6 +65,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_JUMP 10
 #define TDJ_JUMP_STRIPE_PREVIEW 2
 #define TDJ_LOOP 11
+#define TDJ_LOOP_RECALL 2
 #define TDJ_FLUX 12
 #define TDJ_TOUCH 13
 // Disabled touch commands can park the deck if release audio is unavailable.

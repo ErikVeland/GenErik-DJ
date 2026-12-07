@@ -2352,6 +2352,10 @@ static int apply(tdj_engine *e, tdj_command c) {
         }
         return TDJ_INVALID;
     }
+    if (c.kind == TDJ_CUE_RECALL && c.flag == 0 && c.value2 > 0 && d->state == TDJ_PLAYING) {
+        c.kind = TDJ_LOOP;
+        c.flag = TDJ_LOOP_RECALL;
+    }
     bool waveform_drop = c.kind == TDJ_TOUCH && c.flag == 0 && c.value == TDJ_TOUCH_WAVEFORM_DROP;
     if (d->braking && !waveform_drop && (c.kind == TDJ_TOUCH || c.kind == TDJ_RATE || c.kind == TDJ_JUMP || c.kind == TDJ_LOOP ||
                        c.kind == TDJ_FLUX || c.kind == TDJ_FREE_RATE || c.kind == TDJ_KEYLOCK || c.kind == TDJ_GRID))
@@ -2377,8 +2381,8 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.loop_start = c.value;
             proposed.loop_end = c.value2;
             proposed.loop_enabled = true;
-            if (c.value3 > 0 || proposed.position < c.value || proposed.position >= c.value2)
-                proposed.position = c.value;
+            proposed.position = c.value;
+            proposed.state = TDJ_PAUSED;
         } else {
             proposed.position = c.value;
         }
@@ -2590,7 +2594,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_LOOP) {
-        if ((c.flag != 0 && c.flag != 1) || !isfinite(c.value3) || c.value3 < 0 || c.value3 > 32)
+        bool recall = c.flag == TDJ_LOOP_RECALL;
+        if ((c.flag != 0 && c.flag != 1 && !recall) || !isfinite(c.value3) || c.value3 < 0 || c.value3 > 32)
             return TDJ_INVALID;
         if (c.flag && (!isfinite(c.value) || !isfinite(c.value2) || c.value < 0 || c.value2 > d->asset->frames ||
                        c.value2 - c.value < 1))
@@ -2604,7 +2609,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.loop_end = c.value2;
             if (!d->loop_enabled && !d->touch_active)
                 proposed.continuing = d->position;
-            if (c.value3 > 0 || proposed.position < c.value || proposed.position >= c.value2)
+            if (recall || c.value3 > 0 || proposed.position < c.value || proposed.position >= c.value2)
                 proposed.position = c.value;
             if (d->touch_active && (!d->loop_enabled ||
                 d->touch_loop_frame < c.value || d->touch_loop_frame >= c.value2))
@@ -2627,7 +2632,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         double execution_beat = d->state == TDJ_PLAYING ? beat_now(e) : 0;
         if (c.flag && c.value3 > 0 && d->state == TDJ_PLAYING && d->synced)
             execution_beat = (floor(beat_now(e) / c.value3) + 1) * c.value3;
-        if (c.flag && !align_synced_position(&proposed, execution_beat))
+        if (c.flag && !recall && !align_synced_position(&proposed, execution_beat))
             return TDJ_ALIGNMENT_UNAVAILABLE;
         double destination = proposed.position;
         if (c.flag && c.value3 > 0 && d->state == TDJ_PLAYING && d->synced) {
