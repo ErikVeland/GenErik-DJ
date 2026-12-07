@@ -138,6 +138,13 @@ public enum AudioAnalyzer {
             evidence = .init(grid: nil, refinedTempo: nil)
         }
         let fitted = evidence.grid
+        let guided: GuidedBeatPhase? = try evidence.refinedTempo.flatMap { bpm in
+            let phase = try MusicalRhythmAnalyzer.guidedPhase(
+                frames: pulses.frames, sampleRate: decoded.sampleRate, framesPerBin: Double(pulses.framesPerBin),
+                bpm: bpm, neuralBeats: evidence.refinedBeatTimes, checkCancellation: checkCancellation)
+            guard let phase, (configuration.minimumBPM...configuration.maximumBPM).contains(phase.bpm) else { return nil }
+            return phase
+        }
         try checkUnchanged(url: url, before: before)
         if let fitted {
             if let map = rhythm.adaptiveCandidate {
@@ -155,11 +162,17 @@ public enum AudioAnalyzer {
             rhythm.downbeat = 0
             rhythm.downbeatConfidence = fitted.barAgreement
             rhythm.gridResidualMilliseconds = fitted.residualMilliseconds
-        } else if let tempo = evidence.refinedTempo {
-            rhythm.bpm = tempo
+        } else if let guided {
+            let bar = try MusicalRhythmAnalyzer.detectDownbeat(
+                frames: pulses.frames, binsPerSecond: decoded.sampleRate / Double(pulses.framesPerBin),
+                period: 60 / guided.bpm, anchor: guided.anchorSeconds, harmonicFrames: spectrum.harmonicFrames,
+                checkCancellation: checkCancellation)
+            rhythm.bpm = guided.bpm
+            rhythm.anchorSeconds = guided.anchorSeconds
             rhythm.confidence = min(rhythm.confidence, 0.69)
-            rhythm.downbeat = nil
-            rhythm.downbeatConfidence = nil
+            rhythm.downbeat = bar.offset
+            rhythm.downbeatConfidence = bar.confidence.map { min($0, rhythm.confidence) }
+            rhythm.gridResidualMilliseconds = guided.residualMilliseconds
         } else if requiresOpeningBar {
             rhythm.downbeat = nil
             rhythm.downbeatConfidence = nil
@@ -172,8 +185,8 @@ public enum AudioAnalyzer {
             brightness: brightness)
         var analysis = AudioAnalysis(
             implementation: fitted == nil
-                ? evidence.refinedTempo == nil ? "Beat This small0 with DSP grid fallback"
-                    : "Beat This small0 tempo octave with DSP beat phase"
+                ? guided != nil ? "Beat This small0 tempo octave with guided audio phase"
+                    : "Beat This small0 with DSP grid fallback"
                 : requiresOpeningBar ? "Beat This small0 opening grid" : "Beat This small0 fitted grid",
             configurationID: configurationID, contentSHA256: hash, sampleRate: decoded.sampleRate,
             frameCount: decoded.frameCount, channelCount: decoded.channelCount, waveformFramesPerBin: decoded.binFrames,
@@ -184,7 +197,7 @@ public enum AudioAnalyzer {
             analysis.adaptiveCandidate = map
             analysis.adaptiveConfidence = rhythm.confidence
         }
-        analysis.beatModelVersion = "BeatThis/small0-6074be2c-mel1-fit3"
+        analysis.beatModelVersion = "BeatThis/small0-6074be2c-mel1-fit4"
         analysis.detectedDownbeatOffset = rhythm.downbeat
         analysis.downbeatConfidence = rhythm.downbeatConfidence
         analysis.barAnalysisVersion = BarStartAnalysis.version

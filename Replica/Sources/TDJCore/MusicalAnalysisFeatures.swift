@@ -706,7 +706,7 @@ enum MusicalRhythmAnalyzer {
             occupancy: occupancy, coverage: coverage)
     }
 
-    private static func detectDownbeat(
+    static func detectDownbeat(
         frames: [MusicalPulseFrame], binsPerSecond: Double, period: Double, anchor: Double,
         harmonicFrames: [MusicalHarmonicFrame] = [], checkCancellation: @Sendable () throws -> Void
     ) throws -> (offset: Int?, confidence: Double?) {

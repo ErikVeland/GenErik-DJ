@@ -5,6 +5,7 @@ enum BeatThisAnalyzer {
     struct Evidence {
         let grid: BeatThisGrid?
         let refinedTempo: Double?
+        var refinedBeatTimes: [Double] = []
     }
     private static let window = 1500
     private static let border = 6
@@ -94,13 +95,16 @@ enum BeatThisAnalyzer {
         let grid = try fit(
             beats: beatLogits, downbeats: barLogits, configuration: configuration,
             requireOpeningBar: requireOpeningBar, checkCancellation: checkCancellation)
-        let tempo: Double?
         if grid == nil, !requireOpeningBar, let fallbackBPM {
-            tempo = try BeatThisTempo.refine(
-                fallbackBPM: fallbackBPM, beats: peaks(beatLogits), configuration: configuration,
-                checkCancellation: checkCancellation)
-        } else { tempo = nil }
-        return .init(grid: grid, refinedTempo: tempo)
+            let beats = peaks(beatLogits)
+            if let tempo = try BeatThisTempo.refine(
+                fallbackBPM: fallbackBPM, beats: beats, configuration: configuration,
+                checkCancellation: checkCancellation
+            ) {
+                return .init(grid: nil, refinedTempo: tempo, refinedBeatTimes: beats)
+            }
+        }
+        return .init(grid: grid, refinedTempo: nil)
     }
 
     static func fit(
