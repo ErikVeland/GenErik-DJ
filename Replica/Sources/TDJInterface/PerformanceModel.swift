@@ -163,6 +163,8 @@ extension ReplicaModel {
         releaseWaveformTouch(deck: deck, frozen: wasFrozen)
         frozenOnLoad.remove(deck)
         if wasFrozen {
+            playback.exitFreezeDuringStoppedPreview(deck)
+            slicerWaveformContacts[deck] = nil
             frozen.remove(deck)
             previewing.remove(deck)
         } else {
@@ -186,6 +188,8 @@ extension ReplicaModel {
                 deck, owner: cue.owner, generation: cue.generation, frame: cue.frame, beforeFreeze: true)
         {
             sourceFrame = cue.frame
+        } else if let cue = playback.resumePendingFreezeCue(deck, generation: state.generation) {
+            sourceFrame = cue
         }
         loadedWaveformPresentations[deck] = nil
         releasedStripePreviews.remove(deck)

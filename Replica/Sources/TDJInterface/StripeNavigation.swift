@@ -43,8 +43,11 @@ import TDJCore
             && !model.usesSuperSlicer(deck: deck, enabled: superSlicerEnabled)
             && model.playbackSnapshot?[deck].loopEnabled != true
         let fixedFreezeGrid = ordinaryFreeze && model.track(deck)?.adaptiveMap == nil ? model.grid(deck) : nil
+        let lostStoppedCue = !didPinch && movedPlayhead && stopped.map {
+            model.stoppedStripePlayheads[deck]?.owner != $0.owner
+        } == true
         if active, load != model.loadIdentity(deck) || wasEditing != model.editing.contains(deck)
-            || wasFrozen != model.frozen.contains(deck)
+            || wasFrozen != model.frozen.contains(deck) || lostStoppedCue
             || frozenGrid != fixedFreezeGrid
         {
             if let stopped { model.clearStoppedStripePlayhead(deck, owner: stopped.owner) }

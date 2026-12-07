@@ -469,6 +469,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let frame: Double
         var settled: () -> Void
         var beforeFreeze: Bool
+        var freezeExited = false
         var playAfterSeek = false
         var freezeTouch: SourceControl?
         var freezeTouchLifted = false
@@ -478,9 +479,23 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         Set(stoppedPreviewSeeks.compactMap { $0.value.playAfterSeek ? $0.key : nil })
             .union(slicePreparationPlays.keys)
     }
-    func pendingFreezeCue(_ deck: DeckID, generation: UInt64) -> Double? {
-        guard let seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, seek.generation == generation else { return nil }
-        return seek.frame
+    func pendingFreezeCue(_ deck: DeckID) -> (frame: Double, generation: UInt64)? {
+        guard let seek = stoppedPreviewSeeks[deck], seek.beforeFreeze else { return nil }
+        return (seek.frame, seek.generation)
+    }
+
+    func resumePendingFreezeCue(_ deck: DeckID, generation: UInt64) -> Double? {
+        guard let cue = pendingFreezeCue(deck), cue.generation == generation else { return nil }
+        stoppedPreviewSeeks[deck]?.freezeExited = false
+        return cue.frame
+    }
+
+    func exitFreezeDuringStoppedPreview(_ deck: DeckID) {
+        guard var seek = stoppedPreviewSeeks[deck], seek.beforeFreeze else { return }
+        seek.freezeExited = true
+        seek.freezeTouchLifted = true
+        if !seek.playAfterSeek { seek.freezeTouch = nil }
+        stoppedPreviewSeeks[deck] = seek
     }
 
     func seekStoppedPreview(
@@ -494,6 +509,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             pending.generation == generation, pending.frame == frame
         {
             pending.beforeFreeze = true
+            pending.freezeExited = false
             let previous = pending.settled
             pending.settled = {
                 previous()
@@ -510,8 +526,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
 
     public func play(_ deck: DeckID) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
-        if stoppedPreviewSeeks[deck]?.generation == generation {
-            stoppedPreviewSeeks[deck]?.playAfterSeek.toggle()
+        if var seek = stoppedPreviewSeeks[deck], seek.generation == generation {
+            seek.playAfterSeek.toggle()
+            if seek.freezeTouchLifted && !seek.playAfterSeek { seek.freezeTouch = nil }
+            stoppedPreviewSeeks[deck] = seek
             return
         }
         if try resumeOutputIfNeeded(deck: deck) { return }
@@ -654,7 +672,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             .performance(action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
                          touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
         }
-        if action == .touch, var seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, seek.generation == generation,
+        if action == .touch, var seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, !seek.freezeExited,
+            seek.generation == generation,
             enabled || seek.freezeTouch != nil
         {
             if enabled { seek.freezeTouch = control }

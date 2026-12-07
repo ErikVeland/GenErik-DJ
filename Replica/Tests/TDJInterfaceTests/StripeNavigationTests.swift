@@ -634,3 +634,62 @@ func coldStripeCueSettlesBeforeTheFirstFreezeAudition(action: String) async thro
     #expect(model.playback.playAfterStoppedPreview.isEmpty)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [
+    "park", "old-stripe-lift", "play-after-exit", "play-before-exit", "cancel-and-restart", "reenter", "reenter-held",
+    "reenter-cancel-and-restart"
+])
+@MainActor
+func freezeExitWhileAStoppedStripeCuePrepares(action: String) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let rate = track.analysis.sampleRate
+    let stripe = holdStoppedStripeAtLateCue(model)
+    model.toggleFreeze(deck: .a)
+
+    let waveform = WaveformGestureSession()
+    let contact = SurfacePoint(id: 2, x: 0.02, y: 0.5)
+    func touch(_ phase: SurfaceEvent.Phase, x: Double = 0.02) {
+        let point = SurfacePoint(id: contact.id, x: x, y: contact.y)
+        waveform.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [point.id] : []),
+                        model: model, deck: .a, span: 2.5 * rate, superSlicerEnabled: false)
+    }
+    touch(.began)
+    let reenterThenRestart = action == "reenter-cancel-and-restart"
+    let reenters = action == "reenter" || action == "reenter-held" || reenterThenRestart
+    let lateStripeLift = action == "old-stripe-lift" || reenters
+    if !lateStripeLift { moveHeldStripe(stripe, model: model, phase: .ended, x: 0.6) }
+    let promoted = action == "play-before-exit" || action == "cancel-and-restart" || reenterThenRestart
+    if promoted { model.pressPlay(deck: .a, vinylStop: false) }
+    model.toggleFreeze(deck: .a)
+    #expect(!model.frozen.contains(.a))
+    #expect(model.stripeMarkerFrames(.a).playhead == 15 * rate)
+    if action == "cancel-and-restart" { model.pressPlay(deck: .a, vinylStop: false) }
+    if action == "play-after-exit" || action == "cancel-and-restart" {
+        model.pressPlay(deck: .a, vinylStop: false)
+    }
+    if lateStripeLift { moveHeldStripe(stripe, model: model, phase: .ended, x: 0.6) }
+    if action != "reenter-held" { touch(.ended) }
+    if reenters {
+        model.toggleFreeze(deck: .a)
+        #expect(model.viewport[.a] == 16.125 * rate)
+        if action == "reenter" { touch(.began) }
+        if action == "reenter-held" { touch(.moved, x: 0.3) }
+        if reenterThenRestart {
+            model.pressPlay(deck: .a, vinylStop: false)
+            model.pressPlay(deck: .a, vinylStop: false)
+        }
+    }
+    await model.playback.flushSourcePreparations()
+
+    let state = try #require(model.playback.core.snapshot()?.a)
+    let parked = action == "park" || action == "old-stripe-lift" || action == "reenter-held"
+    #expect(state.phase == (parked ? .ready : .playing))
+    #expect(state.touchActive == (action == "reenter"))
+    let playsSlice = action == "play-before-exit" || action == "reenter"
+    #expect(abs(state.sourceFrame - (playsSlice ? 14.875 : 15) * rate) < 0.01)
+    if reenters { touch(.ended) }
+    await model.finishForShutdown()
+}
