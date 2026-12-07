@@ -7,18 +7,19 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
 from arm_hotcue_launch import arm, beat, deck, entries, get, message, pair, peer, put, regs, root, voice
 from arm_native_stored_loop import create_restored_cue
 from arm_queued_slice_pad_overlap import QueuedOverlap
-from arm_stored_loop_recall import call, clock, controller, output, replay, time_per_beat
+from arm_stored_loop_recall import call, clock, controller, output, replay, time_per_beat, write_pair
 from arm_superslicer_row_ownership import initialize_modes
 
 
 class OrdinaryFreeze(QueuedOverlap):
-    def __init__(self, synced, reference, flux, promote, quantum, interval, column):
+    def __init__(self, synced, reference, flux, promote, quantum, interval, column, *, region_start=2 * beat):
         super().__init__(True, False, False, flux, 0)
         self.synced = synced
         self.reference = reference
         self.promote = promote
         self.quantum = quantum
         self.interval = interval
+        self.region_start = region_start
         self.touch_index = column
         self.preview_requests = []
         self.render_requests = []
@@ -33,6 +34,12 @@ class OrdinaryFreeze(QueuedOverlap):
             put(controller + 0x78, held, held + 8, held + 8)
             put(controller + 0x50, self.interval, 0)
             put(voice + 0x124, 0x3F800000)
+            if self.region_start != 2 * beat:
+                for column in range(16):
+                    record = self.region_records + column * 0x18
+                    start = self.region_start + column % 8 * (beat // 8)
+                    write_pair(record, start * time_per_beat // beat)
+                    write_pair(record + 8, (start + beat // 8) * time_per_beat // beat)
             if self.reference:
                 peer_voice = root + 0x9600
                 put(root + 0x7F8, entries + 8)
@@ -74,10 +81,9 @@ class OrdinaryFreeze(QueuedOverlap):
     def check(self, mode, events):
         assert mode == 6
         assert ("message", 0xA3) in events and get(output)[0] == 0
-        source = 2 * beat + self.touch_index * (beat // 8)
+        source = self.region_start + self.touch_index * (beat // 8)
         if self.interval:
-            subdivision = min(beat, self.interval)
-            source = source // subdivision * subdivision
+            source = source // self.interval * self.interval
         deadline = clock
         if self.synced and self.reference and self.quantum:
             phase = source % self.quantum
@@ -105,8 +111,8 @@ class OrdinaryFreeze(QueuedOverlap):
 
 
 class PlayingFreeze(OrdinaryFreeze):
-    def __init__(self, synced, flux, offset, interval):
-        super().__init__(synced, False, flux, False, beat, interval, 3)
+    def __init__(self, synced, flux, offset, interval, *, region_start=2 * beat):
+        super().__init__(synced, False, flux, False, beat, interval, 3, region_start=region_start)
         self.playing = True
         self.offset = offset
         self.seeks = []
@@ -128,10 +134,9 @@ class PlayingFreeze(OrdinaryFreeze):
 
     def check(self, mode, _events):
         assert mode == 6 and not self.preview_requests
-        source = 2 * beat + self.touch_index * (beat // 8)
+        source = self.region_start + self.touch_index * (beat // 8)
         if self.interval:
-            step = min(self.interval, beat)
-            source = source // step * step
+            source = source // self.interval * self.interval
         assert self.seeks == [source * time_per_beat // beat], self.seeks
         self.touch_event(0xAA)
         assert self.snapshot() == (0, (1, 0))
@@ -172,3 +177,12 @@ if __name__ == "__main__":
         replay(6, True, synced, flux, False, beat, 0, seek, length, 0xAA,
                restored_cue=record, clock_probe=probe, press=0xA9)
     print(f"{len(live_cases)} archived playing-deck ordinary Freeze and Flux return cases passed")
+    wide_cases = list(product((False, True), (False, True), (False, True), (2 * beat, 4 * beat)))
+    for playing, synced, flux, interval in wide_cases:
+        probe = (
+            PlayingFreeze(synced, flux, 0, interval, region_start=5 * beat) if playing else
+            OrdinaryFreeze(synced, False, flux, False, beat, interval, 3, region_start=5 * beat)
+        )
+        replay(6, playing, synced, flux, False, beat, 0, seek, length, 0xAA,
+               restored_cue=record, clock_probe=probe, press=0xA9)
+    print(f"{len(wide_cases)} archived wide-zoom reads used the full region interval.")

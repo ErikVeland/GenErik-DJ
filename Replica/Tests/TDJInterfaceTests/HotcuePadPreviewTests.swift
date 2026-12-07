@@ -886,8 +886,10 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true])
-@MainActor func ordinaryFreezeRoundsDownAtWideZoomEvenWithoutSync(playing: Bool) async throws {
+@Test(arguments: [false, true], [(32000.0, 20000.0), (64000.0, 16000.0)])
+@MainActor func ordinaryFreezeRoundsDownAtWideZoomEvenWithoutSync(
+    playing: Bool, zoom: (span: Double, entry: Double)
+) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, _) = try await hotcueFixture(root: root)
@@ -896,17 +898,19 @@ import Testing
     if playing { try playback.play(.a) }
     model.refreshPlayback()
     model.toggleFreeze(deck: .a)
-    model.viewport[.a] = 18123
+    model.viewport[.a] = 22123
     let session = WaveformGestureSession()
     let point = SurfacePoint(id: 1, x: 0.56, y: 0.5)
     session.handle(.init(phase: .began, points: [point], ending: []),
-                   model: model, deck: .a, span: 64000, superSlicerEnabled: false)
-    #expect(playback.core.snapshot()?.a.sourceFrame == 16000)
+                   model: model, deck: .a, span: zoom.span, superSlicerEnabled: false)
+    let pressedFrame = try #require(playback.core.snapshot()?.a.sourceFrame)
+    #expect(abs(pressedFrame - zoom.entry) < 0.001)
     #expect(playback.core.snapshot()?.a.phase == .playing)
     _ = playback.core.renderOffline(frames: 256)
     session.handle(.init(phase: .ended, points: [point], ending: [1]),
-                   model: model, deck: .a, span: 64000, superSlicerEnabled: false)
-    #expect(playback.core.snapshot()?.a.sourceFrame == 16256)
+                   model: model, deck: .a, span: zoom.span, superSlicerEnabled: false)
+    let releasedFrame = try #require(playback.core.snapshot()?.a.sourceFrame)
+    #expect(abs(releasedFrame - zoom.entry - 256) < 0.001)
     #expect(playback.core.snapshot()?.a.phase == (playing ? .playing : .paused))
     await model.finishForShutdown()
 }
