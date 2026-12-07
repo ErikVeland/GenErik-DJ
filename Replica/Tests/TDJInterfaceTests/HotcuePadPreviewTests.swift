@@ -439,6 +439,62 @@ import Testing
 
 @Test(arguments: [(false, false), (false, true), (true, false), (true, true)],
       [(false, false), (false, true), (true, false), (true, true)])
+@MainActor func waveformSliceSpansHeldColumnsUntilTheFinalLift(
+    deck: (playing: Bool, flux: Bool), contacts: (superSlicer: Bool, firstLifts: Bool)
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    model.performance.slicerQuantize = false
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    if deck.flux { try playback.perform(.flux, deck: .a) }
+    if deck.playing { try playback.play(.a) }
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let y = 0.9
+    func send(_ phase: SurfaceEvent.Phase, first: Double?, second: Double?, ending: Set<Int> = []) {
+        let points = [first.map { SurfacePoint(id: 1, x: $0, y: y) },
+                      second.map { SurfacePoint(id: 2, x: $0, y: y) }].compactMap { $0 }
+        session.handle(.init(phase: phase, points: points, ending: ending), model: model,
+            deck: .a, span: 4000, superSlicerEnabled: contacts.superSlicer)
+    }
+    func expectSlice(_ start: Double, _ end: Double, position: Double? = nil) throws {
+        let state = try #require(playback.core.snapshot()?.a)
+        #expect(state.touchActive && state.touchStart == start && state.touchEnd == end)
+        #expect(state.phase == .playing && state.touchWasPlaying == deck.playing)
+        #expect(state.loopStart == 8000 && state.loopEnd == 12000)
+        #expect(state.sourceFrame == (position ?? start))
+    }
+    send(.began, first: 0.1875, second: nil)
+    try expectSlice(8500, 9000)
+    send(.began, first: 0.1875, second: 0.6875)
+    try expectSlice(8500, 11000)
+    _ = playback.core.renderOffline(frames: 600)
+    send(.moved, first: 0.19, second: 0.69)
+    try expectSlice(8500, 11000, position: 9100)
+    _ = playback.core.renderOffline(frames: 1900)
+    try expectSlice(8500, 11000)
+    send(.moved, first: 0.4375, second: 0.69)
+    try expectSlice(9500, 11000)
+    send(.moved, first: 0.4375, second: 0.0625)
+    try expectSlice(8000, 10000)
+    send(.ended, first: 0.4375, second: 0.0625, ending: contacts.firstLifts ? [1] : [2])
+    if contacts.firstLifts { try expectSlice(8000, 8500) }
+    else { try expectSlice(9500, 10000) }
+    send(.ended, first: contacts.firstLifts ? nil : 0.4375, second: contacts.firstLifts ? 0.0625 : nil,
+        ending: contacts.firstLifts ? [2] : [1])
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(!released.touchActive && !released.jumpPending)
+    #expect(released.phase == (deck.playing ? .playing : .paused))
+    #expect(released.loopEnabled && released.loopStart == 8000 && released.loopEnd == 12000)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)],
+      [(false, false), (false, true), (true, false), (true, true)])
 @MainActor func storedLoopPadAndWaveformSliceKeepTheirOwnLiftOrder(
     deck: (playing: Bool, flux: Bool), contacts: (waveformFirst: Bool, padLiftsFirst: Bool)
 ) async throws {

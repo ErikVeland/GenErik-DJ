@@ -2948,10 +2948,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                 return TDJ_INVALID;
             bool same_pending = with_rate && d->touch_active && d->jump_pending && !d->jump_loop &&
                                 c.value == d->jump_frame && c.value2 == d->pending_touch_end;
-            // A rate-bearing update belongs to the current scratch session. Keep
-            // its sample cursor continuous; re-anchoring it at each finger event
-            // resets the keylock stretcher and produces audible clicks.
-            bool same_active = with_rate && d->touch_active && !d->jump_pending && c.value2 == d->touch_end;
+            // Keep the cursor for Scratch and rate changes within the same slice.
+            bool same_active = with_rate && d->touch_active && !d->jump_pending && c.value2 == d->touch_end &&
+                               (c.value2 == 0 || c.value == d->touch_start);
             if (same_pending || same_active) {
                 deck proposed = *d;
                 if (same_pending) {

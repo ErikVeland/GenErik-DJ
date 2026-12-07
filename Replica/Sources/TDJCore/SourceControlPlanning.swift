@@ -297,6 +297,7 @@ extension SourceControl {
                 if enabled {
                     let keepsPosition = state.touchActive && touchRate != nil && !followsPosition
                         && !state.jumpPending && state.touchEnd == end
+                        && (end == 0 || state.touchStart == value)
                     target.position = keepsPosition ? state.sourceFrame : touchEntry(start: value, end: end, rate: touchRate)
                     target.loopStart = end > value ? value : state.loopEnabled ? state.loopStart : 0
                     target.loopEnd = end > value ? end : state.loopEnabled ? state.loopEnd : 0
