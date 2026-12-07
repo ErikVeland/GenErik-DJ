@@ -147,6 +147,54 @@ private func mixerPair() throws -> SampleTransport {
     for i in dry.left.indices { #expect(abs(dry.left[i] + dry.right[i]) < 1e-6) }
 }
 
+@Test func channelFilterMatchesTheArchivedSteadyResponse() throws {
+    let rate = 44100.0
+    let frequencies = [50.0, 100, 250, 500, 1000, 2500, 5000, 10000]
+    let count = 4410
+    let tones = frequencies.map { frequency in
+        (0..<count).map { sin(2 * .pi * frequency * Double($0) / rate) }
+    }
+    let samples = (0..<count).flatMap { index -> [Float] in
+        let mono = Float(tones.reduce(0) { $0 + $1[index] } * 0.01)
+        return [mono, -mono / 2]
+    }
+    let cases: [(x: Double, y: Double, gains: [Double])] = [
+        (0, 0, [-4.02, -12.40, -35.02, -57.28]),
+        (0.125, 1, [0.15, 0.62, 4.58, -4.91, -25.39, -55.35]),
+        (0.25, 0.5, [0.01, 0.03, 0.20, 0.79, 2.33, -14.26, -35.50]),
+        (0.449, 0, [0, 0, 0, 0, 0, -0.02, -0.09, -0.28]),
+        (0.45, 1, Array(repeating: 0, count: 8)),
+        (0.5, 0, Array(repeating: 0, count: 8)),
+        (0.55, 1, Array(repeating: 0, count: 8)),
+        (0.551, 0.5, [-0.44, -0.10, -0.01, 0, 0, 0, 0, 0]),
+        (0.625, 0, [-28.47, -12.36, -2.67, -0.71, -0.18, -0.03, -0.01, 0]),
+        (0.75, 1, [-61.80, -38.63, -10.89, 6.45, 1.52, 0.22, 0.05, 0.01]),
+        (1, 0.5, [-110.54, -109.58, -99.13, -77.42, -53.90, -24.45, -4.85, 1.69]),
+    ]
+    for (x, y, gains) in cases {
+        let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+        let generation = try core.load(PCMAsset(interleavedStereo: samples + samples, sampleRate: rate),
+                                       deck: .a, grid: nil, synced: false)
+        try core.setMixer(.filterX, value: x * 2 - 1)
+        try core.setMixer(.filterY, value: y)
+        try core.setMixer(.filterEnabled, value: 1)
+        try core.play(deck: .a, generation: generation)
+        _ = core.renderOffline(frames: count)
+        let audio = core.renderOffline(frames: count)
+        for (index, expected) in gains.enumerated() where expected >= -60 {
+            var sine = 0.0, cosine = 0.0
+            for frame in 0..<count {
+                let phase = 2 * .pi * frequencies[index] * Double(frame) / rate
+                sine += Double(audio.left[frame]) * tones[index][frame]
+                cosine += Double(audio.left[frame]) * cos(phase)
+            }
+            let gain = 20 * log10(hypot(sine, cosine) / (Double(count) * 0.005))
+            #expect(abs(gain - expected) < 0.12, "X \(x), Y \(y), \(frequencies[index]) Hz")
+        }
+        #expect(zip(audio.left, audio.right).allSatisfy { abs($0 / 2 + $1) < 1e-7 })
+    }
+}
+
 @Test func onlyAudibleMasterOverlapCountsAsAPair() throws {
     let core = try mixerPair()
     try core.setMixer(.crossfader, value: 0)
