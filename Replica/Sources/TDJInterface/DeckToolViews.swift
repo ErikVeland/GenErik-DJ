@@ -83,12 +83,15 @@ struct HotcuePadRow: View {
     let deck: DeckID
     var body: some View {
         let deleting = model.hotcueDeleting.contains(deck)
+        let control = model.controlDisplay[deck]
+        let playing = control.phase == .playing && !control.braking && !model.frozen.contains(deck)
+            && model.hotcuePreviewContacts[deck] == nil
         HStack(spacing: 6) {
             ForEach(0..<8, id: \.self) { slot in
                 let cue = model.track(deck).flatMap { model.performance.cues[$0.id]?[slot] }
                 let title =
                     "\(deleting ? "Delete" : cue == nil ? "Set" : "Recall") hotcue \(slot + 1) \(cue?.sectionName ?? "") on deck \(deck.rawValue.uppercased())"
-                if let cue, cue.loopEnd == nil, !deleting {
+                if let cue, !deleting, cue.loopEnd == nil || playing {
                     HeldHotcuePad(
                         label: title, begin: { model.pressHotcuePad(slot: slot, deck: deck) },
                         end: { model.finishHotcuePad(slot: slot, deck: deck) }

@@ -3,9 +3,7 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
-@Test @MainActor func occupiedHotcuePadPreviewsUntilItsOwnRelease() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+@MainActor private func hotcueFixture(root: URL) async throws -> (ReplicaModel, Track) {
     let store = try WorkspaceStore(root: root)
     let analysis = AudioAnalysis(
         implementation: "hotcue-fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
@@ -21,6 +19,14 @@ import Testing
     try await playback.load(track: track, store: store, deck: .a, preparedAsset: asset, synced: true)
     model.loaded[.a] = track.id
     model.refreshPlayback()
+    return (model, track)
+}
+
+@Test @MainActor func occupiedHotcuePadPreviewsUntilItsOwnRelease() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
     let cue = track.analysis.sampleRate + 87.25
     let replacement = cue + track.analysis.sampleRate
     model.performance.cues[track.id] = [0: .init(frame: cue), 1: .init(frame: replacement)]
@@ -86,5 +92,40 @@ import Testing
     let looped = try #require(model.playbackSnapshot?.a)
     #expect(looped.phase == .playing && looped.loopEnabled && !looped.jumpPending)
     #expect(looped.sourceFrame == 12000 && looped.loopStart == 12000 && looped.loopEnd == 20000)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func playingStoredLoopPadSeeksWithoutInstallingTheSavedBounds() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let savedStart = 8000.5
+    let savedEnd = 12000.5
+    model.performance.cues[track.id] = [0: .init(frame: savedStart, loopEnd: savedEnd)]
+    model.performance.quantize = 4
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 13300)
+    model.refreshPlayback()
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+    let noLoop = try #require(model.playbackSnapshot?.a)
+    #expect(noLoop.sourceFrame == savedStart && noLoop.synced && noLoop.phase == .playing)
+    #expect(!noLoop.loopEnabled && !noLoop.jumpPending)
+
+    try playback.perform(.loop, deck: .a, value: 10000, end: 15000)
+    _ = playback.core.renderOffline(frames: 600)
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a.loopEnabled == true)
+    model.pressHotcuePad(slot: 0, deck: .a)
+    #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+    let looped = try #require(model.playbackSnapshot?.a)
+    #expect(looped.phase == .playing && looped.loopEnabled && !looped.jumpPending)
+    #expect(looped.sourceFrame == 10000 && looped.loopStart == 10000 && looped.loopEnd == 15000)
+
+    model.cue(slot: 0, deck: .a, quantized: false)
+    let recalled = try #require(model.playbackSnapshot?.a)
+    #expect(recalled.loopEnabled && recalled.loopStart == savedStart && recalled.loopEnd == savedEnd)
     await model.finishForShutdown()
 }

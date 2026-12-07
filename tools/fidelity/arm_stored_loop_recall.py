@@ -32,7 +32,10 @@ def call(address, *args):
     assert arm.reg_read(UC_ARM_REG_PC) == sentinel
 
 
-def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length, release, promotion=None, *, press=0xA4):
+def replay(
+    state, playing, sync, flux, active_loop, quantum, slot, start, length, release, promotion=None,
+    *, press=0xA4, restored_cue=None,
+):
     arm.mem_write(root, bytes(0xA000))
     put(root + 0x7F4, entries, entries + 4)
     write_pair(root + 0x804, clock)
@@ -48,7 +51,11 @@ def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length
     put(deck + 0x54, cue_list, cue_list + 4)
     put(voices, voice)
     put(cue_list, cue)
-    put(cue + 0x14, start, 0, 1, slot, 1, 4 * beat, 0, length, 0)
+    span = round(length * beat / time_per_beat)
+    if restored_cue is None:
+        put(cue + 0x14, start, 0, 1, slot, 1, span, 0, length, 0)
+    else:
+        arm.mem_write(cue, restored_cue)
     arm.mem_write(deck + 0x14, bytes((sync, active_loop, flux)))
     arm.mem_write(deck + 0xBC, bytes((playing,)))
     arm.mem_write(deck + 0xC1, bytes((playing,)))
@@ -211,7 +218,6 @@ def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length
     assert (("loop request", start, start + length) in press_events) == expected_loop, (case, press_events)
     if expected_loop:
         # The fixed grid measures the installed span at the voice boundary.
-        span = round(length * beat / time_per_beat)
         loop_start = pair(*get(deck + 0x1C, 2))
         loop_end = pair(*get(deck + 0x24, 2))
         assert loop_end - loop_start == span, (case, loop_start, loop_end)
@@ -219,7 +225,7 @@ def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length
         assert ("preview loop", clock, loop_start, loop_end) in press_events, (case, press_events)
         short_loop = 0x7D7 <= span <= 0x7D7 + 0xF9C2
         assert (("slice setup", 8) in press_events) == short_loop, (case, press_events)
-        assert state_at_release == (9 if short_loop else state), (case, state_at_release)
+        assert state_at_release == (9 if short_loop else 6), (case, state_at_release)
         outcome = "stopped preview installs loop"
     else:
         assert ("loop notification", start) in press_events, (case, press_events)
