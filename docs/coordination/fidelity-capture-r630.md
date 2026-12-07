@@ -25,7 +25,7 @@ Keep audio gaps, invalid samples, source starvation, recording drops and missed 
 
 The original Pitch bank table at `0x32d2c0` maps bottom, centre and top to modes 14, 1 and 13. The saved NI demonstration identifies these rows as Pitch Down, Slice and Pitch Up. The ARMv7 initializer at `0x17d3fa–0x17d41a` stores the mode 13 and 14 coefficients. The scheduler at `0x17762e–0x177646` reads the coefficient, scales it by 1/4096 and writes it to the slice event. The active-slice path at `0x179e7a–0x179e8e` uses that event value to advance the source position.
 
-GenErik now uses 5468/4096 for Pitch Up and 3072/4096 for Pitch Down at every height in the respective row. The centre row still repeats a slice. The existing Brake curve, Scratch motion, Reverse and release scheduling remain in place. The changed Pitch behaviour awaits the end-of-work test pass.
+GenErik now uses 5468/4096 for Pitch Up and 3072/4096 for Pitch Down at every height in the respective row. The centre row still repeats a slice. The existing Brake curve, Scratch motion, Reverse and release scheduling remain in place. The new rates passed focused host tests and are in signed build 312. [Build record](../testing/builds/312.json)
 
 1. Capture the same height changes within each Pitch row. Use a tone to read pitch and a pulse to read source movement.
 2. Capture Scratch in both directions with a stationary hold. Sweep Brake through its row. Retain the hand motion and raw audio.
@@ -73,4 +73,4 @@ The retained TDJ1 branch replay covers the centred two-deck history gate at `0x2
 
 ## End-of-work verification
 
-Run the focused SuperSlicer geometry and streamed touch/release checks first. Retain the result against the exact consolidated source. Then prepare one signed test build and run the paired capture sequence in the order above. Preserve the existing iPad acceptance limits and the source identity for each result. The new Pitch regression checks and the paired captures are pending.
+The SuperSlicer geometry and streamed touch and release checks passed for signed build 312. The paired captures are pending. Use the ordered capture sequence above. Preserve the existing iPad acceptance limits and the source identity for each result. [Build record](../testing/builds/312.json)
