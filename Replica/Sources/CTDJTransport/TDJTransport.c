@@ -1172,11 +1172,11 @@ double tdj_flux_exit_beat(double continuing, double clock) {
     return fabs(difference) < 0.0125 ? continuing + difference : continuing;
 }
 
-static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edited, bool phase_edit) {
+static bool align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edited, bool phase_edit) {
     if (previous->state != TDJ_PLAYING || !previous->synced || previous->touch_active ||
         previous->braking || previous->performance_rate != 1 ||
         (previous->bpm == edited->bpm && previous->anchor == edited->anchor && previous->downbeat == edited->downbeat))
-        return;
+        return false;
 
     bool phase_only = phase_edit && edited->bpm == previous->bpm;
     // A numbered beat moves beat one forward within the old bar.
@@ -1192,13 +1192,19 @@ static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
     double projected = deck_beat(edited, reference) - edited->downbeat;
     if (phase_only) {
         bool solo = true;
+        bool queued = false;
         for (int i = 0; i < e->deck_count; ++i) {
+            if (i == index)
+                continue;
             const deck *peer = &e->decks[i];
-            if (i != index && peer->state == TDJ_PLAYING && peer->synced && peer->bpm > 0) {
+            queued |= peer->state == TDJ_QUEUED;
+            if (peer->state == TDJ_PLAYING && peer->synced && peer->bpm > 0) {
                 solo = false;
                 break;
             }
         }
+        if (solo && !previous->loop_enabled && !queued)
+            return true;
         if (solo)
             projected = deck_beat(previous, reference) - previous->downbeat + bar_advance;
     }
@@ -1213,6 +1219,7 @@ static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
         else if (position >= low && position < high)
             edited->position = position;
     }
+    return false;
 }
 
 static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64_t generation, bool play_pressed) {
@@ -2887,8 +2894,9 @@ static int apply(tdj_engine *e, tdj_command c) {
         proposed.anchor = c.value2;
         proposed.downbeat = c.flag;
         bool editor = c.value3 == TDJ_GRID_EDIT_PHASE || c.value3 == TDJ_GRID_EDIT_TEMPO;
+        bool reanchor = false;
         if (editor && d->bpm > 0 && !d->map.count)
-            align_grid_edit(e, c.deck, d, &proposed, c.value3 == TDJ_GRID_EDIT_PHASE);
+            reanchor = align_grid_edit(e, c.deck, d, &proposed, c.value3 == TDJ_GRID_EDIT_PHASE);
         else if (d->state == TDJ_PLAYING && !align_synced_position(&proposed, beat_now(e)))
             return TDJ_ALIGNMENT_UNAVAILABLE;
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
@@ -2906,6 +2914,14 @@ static int apply(tdj_engine *e, tdj_command c) {
         d->bpm = c.value;
         d->anchor = c.value2;
         d->downbeat = c.flag;
+        if (reanchor && !groove_clock_in_use(e)) {
+            double clock = beat_now(e);
+            double shift = fmod(deck_beat(d, d->position) - d->downbeat - clock, 4);
+            if (shift < 0)
+                shift += 4;
+            if (shift > 1e-9 && shift < 4 - 1e-9)
+                anchor_clock(e, clock + shift);
+        }
         return TDJ_OK;
     }
     if (c.kind == TDJ_SEEK) {

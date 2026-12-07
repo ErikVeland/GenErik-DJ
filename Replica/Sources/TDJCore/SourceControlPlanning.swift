@@ -89,6 +89,9 @@ extension SourceControl {
                                     && snapshot[$0].grid != nil
                             })
                         {
+                            if !state.loopEnabled && !snapshot.deckIDs.contains(where: { snapshot[$0].phase == .queued }) {
+                                break
+                            }
                             projected = previous.beat(atFrame: state.waveformFrame) - oldOffset + barAdvance
                         }
                         let low = state.loopEnabled ? max(0, state.loopStart) : 0

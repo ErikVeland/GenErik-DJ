@@ -24,19 +24,21 @@ func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     try changed.selectDownbeat(paired ? 1 : 0)
     let edit = SourceControl.grid(changed, .a, first, edit: .phase)
     let planned = try #require(edit.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
-    #expect(abs(planned.position - 24_400) < 0.000001)
+    let expectedPosition: Double = paired ? 24_400 : 20_400
+    #expect(abs(planned.position - expectedPosition) < 0.000001)
     try core.submit(edit)
     core.processControlsWhileIdle()
     let after = try #require(core.snapshot())
     #expect(abs(after.a.sourceFrame - planned.position) < 0.000001)
     #expect(after.a.grid == changed && after.a.synced && after.a.phase == .playing)
     #expect(after.a.lastStartOutputFrame == before.a.lastStartOutputFrame)
-    #expect(after.masterBeat == before.masterBeat && after.outputFrame == before.outputFrame)
+    #expect(abs(after.masterBeat - (before.masterBeat + (paired ? 0 : 3))) < 0.000001)
+    #expect(after.outputFrame == before.outputFrame)
     #expect(after.b.sourceFrame == before.b.sourceFrame && after.b.speed == before.b.speed)
     #expect(after.b.phase == before.b.phase && after.b.synced == before.b.synced)
     #expect(after.b.grid == before.b.grid && after.b.lastStartOutputFrame == before.b.lastStartOutputFrame)
     _ = core.renderOffline(frames: 128)
-    #expect(abs((try #require(core.snapshot()).a.sourceFrame) - 24_528) < 0.000001)
+    #expect(abs((try #require(core.snapshot()).a.sourceFrame) - (expectedPosition + 128)) < 0.000001)
 }
 
 @Test(arguments: [BeatGridEdit.phase, .tempoFit])
@@ -51,10 +53,12 @@ func soloSyncedGridEditDistinguishesPhaseFromTempoFit(kind: BeatGridEdit) throws
     let changed = try BeatGrid(bpm: 120, anchorFrame: 12_000, sampleRate: 8000)
     let edit = SourceControl.grid(changed, .a, deck, edit: kind)
     let target = try #require(edit.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
-    #expect(abs(target.position - (kind == .phase ? 32_400 : 16_400)) < 0.000001)
+    #expect(abs(target.position - (kind == .phase ? 20_400 : 16_400)) < 0.000001)
     try core.submit(edit)
     core.processControlsWhileIdle()
-    #expect(abs((try #require(core.snapshot()).a.sourceFrame) - target.position) < 0.000001)
+    let after = try #require(core.snapshot())
+    #expect(abs(after.a.sourceFrame - target.position) < 0.000001)
+    #expect(abs(after.masterBeat - (before.masterBeat + (kind == .phase ? 1 : 0))) < 0.000001)
 }
 
 private enum MasterGridChange: CaseIterable {
