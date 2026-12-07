@@ -1112,28 +1112,50 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         waveformZoom[deck] = (loadID, seconds)
     }
 
-    /// Runs at every launch and activation. Reads the collection, never writes to its source, and
-    /// reports progress without blocking or asking for input. Overlapping requests join the running pass.
+    /// Refreshes the collection while performance work is idle.
     public func refreshTraktorPreparation(force: Bool = false) async {
-        guard !preparationImportRunning else { return }
+        do {
+            while preparationImportRunning { try await Task.sleep(for: .milliseconds(100)) }
+            try Task.checkCancellation()
+        } catch { return }
         preparationImportRunning = true
         preparationImportGeneration += 1
         let generation = preparationImportGeneration
         defer { preparationImportRunning = false }
-        do {
-            await refreshLinkedCollection()
-            traktorPreparationRecords =
-                try await service.refreshTraktorReferences(force: force)?.document.entryCount ?? 0
-            let report: @Sendable (Int, Int) -> Void = { [weak self] done, total in
-                Task { @MainActor in self?.showPreparationImport(done: done, total: total, generation: generation) }
+        let core = playback.core
+        let check: @Sendable () throws -> Void = { try WaveformWork.check(core) }
+        let report: @Sendable (Int, Int) -> Void = { [weak self] done, total in
+            Task { @MainActor in self?.showPreparationImport(done: done, total: total, generation: generation) }
+        }
+        var needsDiscovery = true
+        while !Task.isCancelled {
+            do {
+                try await WaveformWork.waitUntilIdle(core)
+                if needsDiscovery {
+                    let usedLink = try await refreshLinkedCollection(checkWorkAllowed: check)
+                    let summary = try await service.refreshTraktorReferences(
+                        force: force && !usedLink, checkWorkAllowed: check)
+                    traktorPreparationRecords = summary?.document.entryCount ?? 0
+                    needsDiscovery = false
+                }
+                adoptLibrary(
+                    try await service.reuseTraktorPreparationForExistingTracks(
+                        preservePreparationFor: Set(loaded.values), progress: report, checkWorkAllowed: check))
+                await refreshCollectionHints()
+                refreshSuggestions()
+                finishPreparationImport(message: nil, generation: generation)
+                return
+            } catch is WaveformWorkPaused {
+                continue
+            } catch is CancellationError {
+                preparationImport = nil
+                return
+            } catch {
+                finishPreparationImport(message: error.localizedDescription, generation: generation)
+                return
             }
-            adoptLibrary(
-                try await service.reuseTraktorPreparationForExistingTracks(
-                    preservePreparationFor: Set(loaded.values), progress: report))
-            await refreshCollectionHints()
-            refreshSuggestions()
-            finishPreparationImport(message: nil, generation: generation)
-        } catch { finishPreparationImport(message: error.localizedDescription, generation: generation) }
+        }
+        preparationImport = nil
     }
     private func showPreparationImport(done: Int, total: Int, generation: Int) {
         guard generation == preparationImportGeneration, preparationImportRunning, total > 0 else { return }

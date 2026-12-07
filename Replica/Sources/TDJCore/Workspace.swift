@@ -167,11 +167,15 @@ public actor LibraryService {
         return catalog.summary
     }
 
-    public func refreshTraktorReferences(force: Bool = false) async throws -> TraktorCollectionReferenceSummary? {
+    public func refreshTraktorReferences(
+        force: Bool = false, checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
+    ) async throws -> TraktorCollectionReferenceSummary? {
+        try checkWorkAllowed()
         if traktorDiscoveryAttempted && !force { return traktorCatalog?.summary }
         do {
             let catalog = try await TraktorPreparationStorage.discover(
-                store: store, includeSyncedFolder: discoverSyncedTraktor, automaticSources: automaticTraktorSources)
+                store: store, includeSyncedFolder: discoverSyncedTraktor, automaticSources: automaticTraktorSources,
+                checkWorkAllowed: checkWorkAllowed)
             traktorCatalog = catalog
             traktorDiscoveryAttempted = true
             traktorReferenceWarning = nil
@@ -181,8 +185,20 @@ public actor LibraryService {
             throw error
         }
     }
-    /// Digest of the active collection, for detecting a changed linked file without importing it.
     public func activeCollectionDigest() -> String? { traktorCatalog?.summary.sourceSHA256 }
+
+    public func refreshLinkedTraktorCollection(
+        url: URL, checkWorkAllowed: @escaping @Sendable () throws -> Void
+    ) async throws -> TraktorCollectionReferenceSummary? {
+        let previousDigest = activeCollectionDigest()
+        guard let catalog = try await TraktorPreparationStorage.refreshLinkedCollection(
+            at: url, store: store, previousDigest: previousDigest, checkWorkAllowed: checkWorkAllowed)
+        else { return nil }
+        traktorCatalog = catalog
+        traktorDiscoveryAttempted = true
+        traktorReferenceWarning = nil
+        return catalog.summary
+    }
     /// Collection tempo and key for every Music library item the active collection identifies.
     /// The browser shows these straight away; preparation itself still binds at load.
     public func collectionHints(for catalog: MusicLibraryCatalog) -> [String: BrowserPreparationHint] {
@@ -201,12 +217,13 @@ public actor LibraryService {
     /// interrupted pass resumes from saved state; tracks already holding the same reference are skipped.
     public func reuseTraktorPreparationForExistingTracks(
         preservePreparationFor protectedTracks: Set<String> = [], batchSize: Int = 250,
-        progress: (@Sendable (Int, Int) -> Void)? = nil
+        progress: (@Sendable (Int, Int) -> Void)? = nil, checkWorkAllowed: @Sendable () throws -> Void = {}
     ) throws -> LibrarySnapshot {
         guard let catalog = traktorCatalog else { return library }
         var changed = library
         var pending: [(Int, MusicLibrarySource, TraktorPreparationRecord)] = []
         for index in changed.tracks.indices {
+            try checkWorkAllowed()
             let matches = (changed.tracks[index].musicLibrarySources ?? []).compactMap { source in
                 catalog.match(source).map { (source, $0) }
             }
@@ -218,6 +235,7 @@ public actor LibraryService {
         progress?(0, pending.count)
         var unsaved = 0
         for (done, (index, source, record)) in pending.enumerated() {
+            try checkWorkAllowed()
             var track = changed.tracks[index]
             do {
                 let original = try catalog.bind(record, source: source, analysis: track.analysis)
@@ -228,6 +246,7 @@ public actor LibraryService {
                 }
             } catch { traktorReferenceWarning = error.localizedDescription }
             if unsaved >= max(1, batchSize) {
+                try checkWorkAllowed()
                 changed.revision += 1
                 library = try store.save(changed)
                 changed = library
@@ -236,6 +255,7 @@ public actor LibraryService {
             progress?(done + 1, pending.count)
         }
         guard unsaved > 0 || changed.tracks != library.tracks else { return library }
+        try checkWorkAllowed()
         changed.revision += 1
         library = try store.save(changed)
         return library
