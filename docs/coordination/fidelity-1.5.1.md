@@ -26,7 +26,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
 | Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 and R681 match ordinary stopped preview and lift with and without a prepared loop. R683 matches the rendered Flux lift after Play takeover and uses Loop In for a queued start before any new source report. Early renderer reports, slicing, paired audio and overlapping holds remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
-| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
+| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. R712 matches the channel filter's measured steady response at 44.1 kHz. Paired filter sweeps, effect tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
 | Automatic music analysis | R637 requires phase evidence before the first pass adopts a tempo octave correction. It then estimates the bar origin on that grid. The labelled reference corpus for tempo, key, downbeat and energy remains open. |
 | Next-track suggestions | R638 applies the performer order and tracks audible overlap. The original candidate order, indicators, history and timbre remain open. |
@@ -89,6 +89,18 @@ An optimised host probe matched all 426 original gain targets within the support
 R665 replayed touch, movement and release in the archived XY pad at `0x3c5876`, `0x3c5c38` and `0x3c5d5c`. The newest finger drives both axes. Motion from an older finger updates its stored position. When the newest finger lifts, the survivor takes over at its updated position. Lifting the older finger leaves the newer finger in control. The last lift sends the final update. The replay isolates contact and coordinate handling from sound. [ARM replay](../../tools/fidelity/arm_filter_contacts.py)
 
 GenErik now follows that contact order on app source `ac27d29b4`. It skips mixer writes when only an older finger moves and keeps the existing protection for controller cutoff during a vertical sweep. The previous source failed three handoff assertions. Six focused interface tests passed on the new source, including cancellation, the locked-filter path and the shared effect pad. Logs are in `TestBuilds/r665/`. Physical contact timing and the cutoff and resonance sound still need paired checks.
+
+### Channel filter response
+
+R712 traced the deck filter's mixer slot 4 to effect type 25 and the original renderer at `0x1AAE10`. Its centre leaves the middle 10% of the pad dry. Each side blends into the filter over the next 3.6% of pad width. From centre to the outer edge, the low-pass cutoff falls from about 15.8 kHz to 98 Hz. The high-pass cutoff rises from about 46 Hz to 5.27 kHz. The Y parameter shapes the feedback around four poles. [ARM replay](../../tools/fidelity/arm_channel_filter.py)
+
+The replay runs the original parameter setter and renderer at 44.1 kHz. It supplies the system `exp2f` operation and synthetic stereo PCM. Across 45 renders, 316 points at or above −60 dB matched the compiled GenErik mixer within 0.12 dB. The largest difference against the retained two-decimal reference was 0.092 dB. The silent channel stayed silent in the archived runs.
+
+GenErik source `49a2957ee` applies these curves to the channel filter. It keeps the app's 5 ms ramp and fades through dry when the filter changes sides. Separate histories serve the stereo channels and the clean stem path. The separate Filter effect keeps its existing renderer.
+
+The new transport test reported 40 gain differences on the baseline and passed on the new source. Seventeen core and eight interface tests passed, along with the archived pad and crossfader regressions. Three queue-pressure interface cases reported the same six assertions on both sources. The iOS ARM64 syntax check retained the existing loop recorder conversion warning. Logs are in `TestBuilds/r712/`.
+
+The Mac mixer benchmark measured 13.3 to 19.0 ns per frame for two active filters. With both filters crossing centre and the clean stem paths enabled, it measured 22.7 to 49.1 ns per frame. The original sweep timing, paired listening and A10X cost remain open.
 
 ## Browser, preparation and recording
 
