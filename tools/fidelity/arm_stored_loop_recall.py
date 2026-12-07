@@ -32,7 +32,7 @@ def call(address, *args):
     assert arm.reg_read(UC_ARM_REG_PC) == sentinel
 
 
-def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length, release, promotion=None):
+def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length, release, promotion=None, *, press=0xA4):
     arm.mem_write(root, bytes(0xA000))
     put(root + 0x7F4, entries, entries + 4)
     write_pair(root + 0x804, clock)
@@ -170,9 +170,10 @@ def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length
 
     hook = arm.hook_add(UC_HOOK_CODE, bridge)
     try:
-        put(message, 0xA4)
+        put(message, press)
         call(0x51290, root, message, 0, output)
-        assert get(controller + 0xD8) == (slot,)
+        recalls_occupied_pad = press == 0xA4 and state not in (3, 4, 10, 11)
+        assert get(controller + 0xD8)[0] == (slot if recalls_occupied_pad else 0xFFFFFFFF)
         state_at_release = get(controller + 8)[0]
         press_events = events[:]
         events.clear()
@@ -195,13 +196,14 @@ def replay(state, playing, sync, flux, active_loop, quantum, slot, start, length
         arm.hook_del(hook)
 
     expected_loop = state in (6, 9)
-    case = (state, playing, sync, flux, active_loop, quantum, slot, start, length, release)
+    case = (state, playing, sync, flux, active_loop, quantum, slot, start, length, press, release)
     if playing:
-        assert [event for event in press_events if event[0] != "set local clock"] == [("seek", start)], (
-            case, press_events)
+        expected_press = [("seek", start)] if recalls_occupied_pad else []
+        assert [event for event in press_events if event[0] != "set local clock"] == expected_press, (case, press_events)
         assert tuple(get(deck + offset, 2) for offset in (0x1C, 0x24)) == ((old_start, 0), (old_end, 0))
+        assert state_at_release == state, (case, state_at_release)
         assert not events, (case, events)
-        return "playing exact seek"
+        return "playing exact seek" if recalls_occupied_pad else "playing message leaves loop alone"
 
     assert ("message", 0xA3) in press_events and fields[0x19] == start, (case, press_events)
     expected_quantum = min(1, quantum / beat) if sync else 0
@@ -254,3 +256,13 @@ if __name__ == "__main__":
         for sync, flux, promotion in product((False, True), (False, True), product((False, True), repeat=2))
     )
     print(f"{handoffs.total()} stored-loop Play handoffs passed.")
+    playing_routes = Counter(
+        replay(state, True, sync, flux, active_loop, quantum, slot, 20_000_059, 5_000_000, release, press=press)
+        for state, sync, flux, active_loop, quantum, slot, press, release in product(
+            range(1, 13), (False, True), (False, True), (False, True), (beat // 4, beat // 2, beat, 4 * beat),
+            (0, 7), (0xA4, 0xA5), (0xA6, 0xA7, 0xA8),
+        )
+    )
+    print(f"{playing_routes.total()} playing pad routes passed across all 12 controller states.")
+    for name, count in sorted(playing_routes.items()):
+        print(f"{count:4} {name}")
