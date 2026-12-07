@@ -208,6 +208,14 @@ GenErik source `a828acdad` keeps the held pad through Play and uses the schedule
 
 Ten interface tests and nine core tests passed. The streamed test matched resident audio through the transition and reported no continuity error. The iOS ARM64 syntax check passed with the existing loop recorder conversion warning. The archive also passed the 48 playing seek, 16 preview and park, and 32 original lift checks. Logs, including the initial failing host case and the negative-source probe, are in `TestBuilds/r683/`.
 
+#### Saved-loop pads in Freeze and Loop Slicer
+
+On GenErik source `95a94ec03`, pressing a saved-loop pad during playback uses the existing Hotcue seek when Freeze or Loop Slicer is armed and the waveform is idle. With no loop, the deck seeks to the saved cue. With a loop, playback enters at a frame within its current bounds. Lift sends no second transport command. The first host run failed for both frozen cases. All four cases then passed with Flux on and off. Ten focused interface tests passed, including streamed release and ordinary stopped preview.
+
+R684 replayed 768 stopped cases with restored cue records. The archive snaps the saved start to the nearest multiple of the span below one beat, or to the nearest beat for longer spans. It keeps the saved span and keeps the raw cue separately for parking. The checked spans from 2,007 to 65,945 of TDJ1's 4,096 ticks per beat select state 9. The native region writer produced eight enabled slices at the checked bounds, using the integer span divided by eight as the step. Adjacent spans outside that range selected state 6. The fixture uses a fixed 120 BPM grid and supplies the controller's region arrays. [ARM replay](../../tools/fidelity/arm_slicing_pad_recall.py)
+
+With the voice-loop flag clear, a standard lift parks an unpromoted preview at the raw cue and keeps the installed loop. The alternate `0xa8` message keeps a state 9 preview active. In the replay with the voice playback flag clear, Play retains the pending deadline and both source coordinates. The local clock stays unset in this fixture. The archive also passed 2,048 restored-cue pad and 2,048 Play handoff regression cases. The archive's audible clock behavior, the GenErik stopped slicing recall and simultaneous waveform contacts still need end-to-end checks. Logs are in `TestBuilds/r684/`.
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
