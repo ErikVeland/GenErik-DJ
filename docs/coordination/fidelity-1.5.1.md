@@ -268,9 +268,19 @@ R690 replayed two contacts through the archived tablet controller and mode 1 voi
 
 TDJ1 requests the range from the start of the earliest held slice to the end of the latest. The voice planner emits source entries for every slice in between, in source order. Moving within an unchanged selection sends no new request. Lifting one finger narrows the range to the surviving slice. The final lift ends the audition and preserves the parent loop.
 
-GenErik source `0ec4607e9` repeats this range in Freeze and when all valid SuperSlicer contacts select Slice. Either boundary can move independently. An unchanged range preserves the playback cursor. The app retains its existing priority when fingers select different effects. Early archive probes suggest the oldest held row can govern mixed effects. That path and the rendering of fractional stutter groups need separate checks.
+GenErik source `0ec4607e9` repeats this range in Freeze and when all valid SuperSlicer contacts select Slice. Either boundary can move independently. An unchanged range preserves the playback cursor. R691 follows up on contacts that select different effects.
 
 The new host contact test failed before the change. Its 16 variants pass after the change, including a full wrap, movement with the same end, both lift orders and the Flux setting. The updated legacy release test checks that shrinking to the surviving slice starts at its In point. A file-backed transport test matches resident audio after the start moves and reports no continuity failure. All 40 focused interface tests, nine core tests and 334 archive regression cases passed. The ARM64 transport syntax check passed with the existing loop recorder conversion warning. Native callback timing for a changed range and overlaps during a quantised start remain open. Logs are in `TestBuilds/r690/`.
+
+#### Mixed SuperSlicer rows
+
+R691 replays both lift orders for each pair of different rows in Loop Stutter, Pitch and Turntablism. The archive fixture covers playing and stopped decks with Sync and Flux on and off. It executes the original mode table initializer and reads the entries emitted by the voice planner. [ARM replay](../../tools/fidelity/arm_superslicer_row_ownership.py)
+
+The first held finger selects the row. Moving the second finger to a different row at the same column sends no new request. Either finger can move the range boundary, and the remaining finger takes over the row when the first lifts. The planner visits the columns in descending order for Reverse. Brake plans one source entry at the lowest selected column. Loop Stutter plans a separate half or third within each selected column.
+
+GenErik source `ce969674c` uses the first playable contact to select the row and its highlight. Slice, Pitch and Reverse use the full held range. Scratch follows the same finger until it lifts. The next Scratch contact starts at rest. Brake starts at the lowest held slice. Fractional Stutter currently repeats the first selected slice at the chosen length. Stepping through the later fractional slices and matching the original continuous Scratch and Brake response require more evidence from the native callback or a paired capture.
+
+All 288 archive cases and 112 archive regressions passed. Three host checks reproduced the old priority, and all four focused checks passed after the change. The focused interface suite passed all 41 tests. A concurrent core run reached a five-second stream preparation timeout in the unchanged Key Lock test. All nine core checks passed on the serial run. Logs are in `TestBuilds/r691/`.
 
 ### Original WAV tracklist
 
