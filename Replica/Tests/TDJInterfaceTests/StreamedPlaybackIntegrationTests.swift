@@ -967,6 +967,73 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["old-lift", "new-lift", "play"])
+    @MainActor func coldOrdinaryFreezeRegionReplacesAnEarlierQueue(action: String) async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sampleRate = track.analysis.sampleRate
+        let generation = try #require(reference.generations[.a])
+        let peer = try #require(reference.core.asset(generation: generation))
+        for controller in [streamed, reference] {
+            try await controller.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true)
+            try controller.setSync(true, deck: .a)
+            try controller.play(.b)
+            _ = controller.core.renderOffline(frames: 512)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.quantize = 1
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = 6 * sampleRate
+        let session = WaveformGestureSession()
+        let old = SurfacePoint(id: 1, x: 0.06, y: 0.5)
+        let new = SurfacePoint(id: 2, x: 0.94, y: 0.5)
+        func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], _ id: Int) {
+            let end: Set<Int> = phase == .ended ? [id] : []
+            session.handle(.init(phase: phase, points: points, ending: end, changed: [id]),
+                           model: model, deck: .a, span: 12 * sampleRate, superSlicerEnabled: false)
+        }
+        send(.began, [old], 1)
+        try #require(streamed.core.snapshot()?.a.targetBeat == 1)
+        send(.began, [old, new], 2)
+        _ = streamed.snapshotAndMessages()
+        try #require(streamed.hasPendingTouch(.a))
+        #expect(streamed.core.snapshot()?.a.phase == .paused)
+        if action == "play" { model.pressPlay(deck: .a, vinylStop: false) }
+        let lifted = action == "old-lift" ? old : new
+        let remaining = action == "old-lift" ? new : old
+        send(.ended, [old, new], lifted.id)
+        for _ in 0..<50 {
+            // Cross the old deadline while the main actor still owns this test turn.
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        await streamed.flushSourcePreparations()
+        let result = try #require(streamed.core.snapshot()?.a)
+        let start = 10.5 * sampleRate
+        if action == "new-lift" {
+            #expect(result.phase == .paused && result.sourceFrame == 0 && !result.touchActive)
+        } else {
+            #expect(result.phase == .playing && result.sourceFrame == start)
+            #expect(result.touchActive == (action == "old-lift"))
+            try reference.perform(.touch, deck: .a, value: start, freezeSubdivision: 1)
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        send(.ended, [remaining], remaining.id)
+        #expect(streamed.core.snapshot()?.a.phase == (action == "play" ? .playing : .paused))
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

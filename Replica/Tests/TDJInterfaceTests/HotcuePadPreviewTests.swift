@@ -943,3 +943,84 @@ import Testing
     #expect(released.phase == .playing && !released.touchActive && !released.loopEnabled)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [(1, 5), (5, 1), (3, 3)], [(false, false), (false, true), (true, false), (true, true)])
+@MainActor func ordinaryFreezeLatestRegionOwnsLift(
+    columns: (first: Int, next: Int), options: (latestLiftsFirst: Bool, playing: Bool)
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    if options.playing { try playback.play(.a) }
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let first = SurfacePoint(id: 1, x: (Double(columns.first) + 0.5) / 8, y: 0.5)
+    let newer = SurfacePoint(id: 2, x: (Double(columns.next) + 0.5) / 8, y: 0.5)
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], changed: Set<Int>, ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending, changed: changed),
+                       model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+    send(.began, [first], changed: [1])
+    #expect(playback.core.snapshot()?.a.sourceFrame == 8000 + Double(columns.first) * 500)
+    _ = playback.core.renderOffline(frames: 64)
+    send(.began, [first, newer], changed: [2])
+    let secondStart = 8000 + Double(columns.next) * 500
+    #expect(playback.core.snapshot()?.a.sourceFrame == secondStart)
+    _ = playback.core.renderOffline(frames: 96)
+    let removed = options.latestLiftsFirst ? newer : first
+    let remaining = options.latestLiftsFirst ? first : newer
+    let releasesEarly = options.latestLiftsFirst || columns.first == columns.next
+    send(.ended, [first, newer], changed: [removed.id], ending: [removed.id])
+    #expect(playback.core.snapshot()?.a.sourceFrame == secondStart + 96)
+    #expect(playback.core.snapshot()?.a.touchActive == !releasesEarly)
+    send(.moved, [remaining], changed: [remaining.id])
+    #expect(playback.core.snapshot()?.a.sourceFrame == secondStart + 96)
+    #expect(playback.core.snapshot()?.a.touchActive == !releasesEarly)
+    send(.ended, [remaining], changed: [remaining.id], ending: [remaining.id])
+    #expect(playback.core.snapshot()?.a.sourceFrame == secondStart + 96)
+    #expect(playback.core.snapshot()?.a.phase == (options.playing ? .playing : .paused))
+    #expect(playback.core.snapshot()?.a.touchActive == false)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true])
+@MainActor func ordinaryFreezeSecondRegionReplacesTheQueuedStart(reverse: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: asset, synced: true)
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 1600)
+    model.performance.quantize = 0.25
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let first = SurfacePoint(id: 1, x: reverse ? 0.65 : 0.15, y: 0.5)
+    let second = SurfacePoint(id: 2, x: reverse ? 0.15 : 0.65, y: 0.5)
+    func send(_ phase: SurfaceEvent.Phase, points: [SurfacePoint], changed: Set<Int>, ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending, changed: changed),
+                       model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+    send(.began, points: [first], changed: [1])
+    try #require(playback.core.snapshot()?.a.targetBeat == 0.625)
+    _ = playback.core.renderOffline(frames: 128)
+    send(.began, points: [first, second], changed: [2])
+    let replaced = try #require(playback.core.snapshot()?.a)
+    let start = reverse ? 8500.0 : 10500.0
+    #expect(replaced.phase == .playing && replaced.targetBeat == nil)
+    #expect(replaced.sourceFrame == start)
+    send(.ended, points: [first, second], changed: [1], ending: [1])
+    #expect(playback.core.snapshot()?.a.touchActive == true)
+    _ = playback.core.renderOffline(frames: 1000)
+    #expect(playback.core.snapshot()?.a.sourceFrame == start + 1000)
+    send(.ended, points: [second], changed: [2], ending: [2])
+    #expect(playback.core.snapshot()?.a.phase == .paused)
+    #expect(playback.core.snapshot()?.a.sourceFrame == start + 1000)
+    await model.finishForShutdown()
+}

@@ -318,7 +318,17 @@ GenErik source `1d5198eed` uses an unbounded read for ordinary Freeze with no ac
 
 The final run passed 392 stopped and 60 playing archive cases, 51 interface tests and 13 core tests. Seven file-backed variants covered preparation, lift, Stop, retarget, track replacement and a full control queue. The played variants matched resident audio sample for sample. An earlier interface run caught a missing deck generation in the playing hotcue command. The final run passed after restoring that field. The ARM64 syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r700/`.
 
-An exploratory replay of 24 two-contact cases found that the second region press takes over the first. Lifting the old region leaves the new read in place. Lifting the new region releases the read while the old contact is still down. GenErik still selects the lowest held region in ordinary Freeze. That contact sequence and paired audio output remain open.
+An exploratory replay of 24 two-contact cases found that the second region press takes over the first. Lifting the old region leaves the new read in place. Lifting the new region releases the read while the old contact is still down. Source `1d5198eed` still selected the lowest held region in ordinary Freeze.
+
+#### Two-finger ordinary Freeze
+
+R701 passed 96 archive cases through the original region press and lift handlers. The latest press replaces the held region in either column order. A press on the same region restarts the read, and lifting either touch on that region releases it. On a stopped deck, an initial press can queue against an audible Sync reference. A second press during that audition starts immediately. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)
+
+GenErik source `0b72822dd` starts the new read on press. The earlier touch-up leaves the new read running. Lifting the active region releases it without a new read at the older contact. If the replacement needs file-backed audio, its admission cancels the superseded queued start. The read can still take Play while its audio prepares.
+
+Twelve contact cases, two synced queue replacements and three file-backed cases passed. The file-backed checks crossed the discarded deadline, matched resident output, and covered both lift orders and Play. All 54 focused interface tests and 13 core tests passed. The older release test now expects ordinary Freeze to keep advancing after the superseded touch lifts. Its Loop Slicer case still checks entry at the surviving slice. The ARM64 syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r701/`.
+
+Eight further archive cases checked a region press after Play took over. With the renderer still reporting a stopped deck, the press replaces the queued read at the new region's Quantize Size deadline. Lift keeps that read under Play. With the playing indicator set, the press seeks immediately. Two host cases on `0b72822dd` reproduced the remaining gap. GenErik kept the old source frame and deadline with either Flux setting. Retargeting during that queued Play handoff and paired physical touch and audio remain open.
 
 #### Range between held waveform slices
 
