@@ -63,9 +63,8 @@ private let surface = PerformancePalette.panel
             let presentation = BrowserPresentation.select(isPhone: isPhone, windowWidth: width, windowHeight: height)
             let phonePortrait = isPhone && width < height
             let innerPhone = presentation == .innerPhone
-            let supportsFourDecks = presentation.supportsFourDecks(onPhone: isPhone)
             let usesFullWidth = if #available(iOS 27.1, macOS 27.1, *) {
-                isPhone
+                isPhone && presentation != .standard
             } else {
                 phonePortrait
             }
@@ -78,8 +77,8 @@ private let surface = PerformancePalette.panel
             workspaceRoot(
                 presentation: presentation, innerPortrait: phonePortrait && innerPhone,
                 innerBottomInset: innerPhone ? window.safeAreaInsets.bottom : nil, frontInsets: frontInsets,
-                fourDecks: supportsFourDecks && fourDeckTrial
-            ).environment(\.supportsFourDecks, supportsFourDecks).clippedToDisplay(isPhone)
+                fourDecks: fourDeckTrial
+            ).clippedToDisplay(isPhone)
                 .ignoresSafeArea(.container, edges: horizontalEdges.union(isPhone ? .bottom : []))
         }.lineLimit(1).minimumScaleFactor(0.8)
             .environment(\.touchSurfaceInterruption, touchInterruption).background(
@@ -227,7 +226,7 @@ private let surface = PerformancePalette.panel
                     FrontPerformanceView(
                         model: model, importAudio: { importPresented = true },
                         linkCollection: { traktorImportPresented = true }, outputPresented: $audioSettingsPresented,
-                        bottomInset: frontInsets.bottom)
+                        bottomInset: frontInsets.bottom, fourDecks: fourDecks)
                 } else {
                     let deckInset = isPhone ? 0.0 : 6.0
                     let innerPhone = innerBottomInset != nil
@@ -517,15 +516,6 @@ private let surface = PerformancePalette.panel
                 case .failure(let error): model.status = error.localizedDescription
                 }
             }
-    }
-}
-
-private struct FourDeckSupportKey: EnvironmentKey { static let defaultValue = false }
-
-extension EnvironmentValues {
-    var supportsFourDecks: Bool {
-        get { self[FourDeckSupportKey.self] }
-        set { self[FourDeckSupportKey.self] = newValue }
     }
 }
 

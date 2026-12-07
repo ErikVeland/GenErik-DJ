@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import TDJInterface
@@ -39,23 +40,41 @@ import Testing
 }
 
 @Test(arguments: [320.0, 466, 599, 600, 619, 744, 834])
-func fourDeckAvailabilityFollowsPhoneScreenInBothOrientations(shortEdge: Double) {
-    for (width, height) in [(shortEdge, 900.0), (900.0, shortEdge)] {
-        let phone = BrowserPresentation.select(isPhone: true, windowWidth: width, windowHeight: height)
-        #expect(phone.supportsFourDecks(onPhone: true) == (shortEdge >= 600))
-        #expect((phone == .frontPhone) == (shortEdge < 600))
+func phonePresentationKeepsTheDuoInsideAndShowsTwoDecksInLandscape(shortEdge: Double) {
+    let upright = BrowserPresentation.select(isPhone: true, windowWidth: shortEdge, windowHeight: 900)
+    let sideways = BrowserPresentation.select(isPhone: true, windowWidth: 900, windowHeight: shortEdge)
+    #expect(upright == (shortEdge >= 600 ? .innerPhone : .frontPhone))
+    #expect(sideways == (shortEdge >= 600 ? .innerPhone : .standard))
 
-        let tablet = BrowserPresentation.select(isPhone: false, windowWidth: width, windowHeight: height)
-        #expect(tablet == .standard)
-        #expect(tablet.supportsFourDecks(onPhone: false))
-    }
+    let tablet = BrowserPresentation.select(isPhone: false, windowWidth: shortEdge, windowHeight: 900)
+    #expect(tablet == .standard)
 }
 
 @Test(arguments: [0.0, -1, .infinity, .nan])
-func fourDeckAvailabilityWaitsForValidPhoneGeometry(invalidEdge: Double) {
+func invalidPhoneGeometryUsesTheStandardPresentation(invalidEdge: Double) {
     let phone = BrowserPresentation.select(isPhone: true, windowWidth: 900, windowHeight: invalidEdge)
     #expect(phone == .standard)
-    #expect(!phone.supportsFourDecks(onPhone: true))
+}
+
+@Test func frontDeckSlideCanReachCAndDAndKeepsTheEndsBounded() {
+    var slide = FrontDeckSlideState()
+    for (start, expected) in [(0, 1), (1, 2), (2, 3), (3, 3)] {
+        #expect(slide.begin(selected: start, deckCount: 4, width: 375))
+        slide.update(horizontal: -375, vertical: 0)
+        let settlement = UUID()
+        slide.end(velocity: 0, settlementID: settlement)
+        #expect(slide.complete(settlementID: settlement) == expected)
+    }
+
+    #expect(slide.begin(selected: 2, deckCount: 4, width: 375))
+    slide.update(horizontal: 175, vertical: 0)
+    #expect(slide.offset(deck: 2, width: 375) == 175)
+    let settlement = UUID()
+    slide.end(velocity: 0, settlementID: settlement)
+    slide.reset(selected: 0)
+    #expect(slide.complete(settlementID: settlement) == nil)
+    #expect(slide.position == 0)
+    #expect(!slide.begin(selected: 2, deckCount: 2, width: 375))
 }
 
 @Test(arguments: [50.0, 76, 150, 200]) func duoPreviewStripsShareTheShorterDeckLimit(lower: Double) {

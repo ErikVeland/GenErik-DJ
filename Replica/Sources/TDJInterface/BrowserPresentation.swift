@@ -3,14 +3,13 @@ import Foundation
 enum BrowserPresentation {
     case standard, frontPhone, innerPhone
 
-    /// Use the short edge of the whole phone window so rotation keeps the same presentation.
+    /// Identify the Duo inside display by its short edge before checking orientation.
     static func select(isPhone: Bool, windowWidth: Double, windowHeight: Double) -> Self {
         guard isPhone, windowWidth.isFinite, windowHeight.isFinite, windowWidth > 0, windowHeight > 0
         else { return .standard }
-        return min(windowWidth, windowHeight) < 600 ? .frontPhone : .innerPhone
+        if min(windowWidth, windowHeight) >= 600 { return .innerPhone }
+        return windowWidth <= windowHeight ? .frontPhone : .standard
     }
-
-    func supportsFourDecks(onPhone: Bool) -> Bool { !onPhone || self == .innerPhone }
 }
 
 enum LibraryBrowserPresentation: Equatable {

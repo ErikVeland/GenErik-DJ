@@ -7,10 +7,13 @@ import TDJCore
     var linkCollection: () -> Void
     @Binding var outputPresented: Bool
     let bottomInset: CGFloat
+    let fourDecks: Bool
     @State private var selection = FrontDeckSelection(selected: DeckID.a)
     @State private var deckSlide = FrontDeckSlideState()
     @State private var panelsA = DeckPanelPresentation()
     @State private var panelsB = DeckPanelPresentation()
+    @State private var panelsC = DeckPanelPresentation()
+    @State private var panelsD = DeckPanelPresentation()
     @State private var browser = FrontBrowserPanelState()
     @State private var requestedTab = BrowserListTab.songs
     @State private var browserRequest = UUID()
@@ -22,8 +25,13 @@ import TDJCore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    private var activeDeck: DeckID { selection.selected }
-    private var panels: DeckPanelPresentation { activeDeck == .a ? panelsA : panelsB }
+    private var decks: [DeckID] { fourDecks ? DeckID.allCases : DeckID.primary }
+    private var activeDeck: DeckID { availableDeck(selection.selected) }
+    private var activeDeckIndex: Int { Int(activeDeck.transportIndex) }
+    private var visibleDeckIndices: ClosedRange<Int> {
+        max(0, activeDeckIndex - 1)...min(decks.count - 1, activeDeckIndex + 1)
+    }
+    private var panels: DeckPanelPresentation { panels(for: activeDeck) }
     private var controlsHeight: Double { baseControlsHeight + bottomInset }
 
     var body: some View {
@@ -35,16 +43,18 @@ import TDJCore
             VStack(spacing: 0) {
                 deckSelector.frame(height: layout.selector.height)
                 ZStack {
-                    retainedDeck(.a, panels: panelsA).frame(width: layout.deck.width, height: layout.deck.height)
-                        .offset(x: deckSlide.offset(isB: false, width: layout.deck.width))
-                    retainedDeck(.b, panels: panelsB).frame(width: layout.deck.width, height: layout.deck.height)
-                        .offset(x: deckSlide.offset(isB: true, width: layout.deck.width))
+                    ForEach(visibleDeckIndices, id: \.self) { index in
+                        let deck = decks[index]
+                        retainedDeck(deck, panels: panels(for: deck))
+                            .frame(width: layout.deck.width, height: layout.deck.height)
+                            .offset(x: deckSlide.offset(deck: index, width: layout.deck.width))
+                    }
                 }.environment(\.touchSurfaceInterruption, selection.contactID).frame(height: layout.deck.height)
                     .clipped()
                 browserBar.frame(width: layout.handle.width, height: layout.handle.height)
                 FrontBrowserView(
                     model: model, importAudio: importAudio, linkCollection: linkCollection, requestedTab: requestedTab,
-                    navigationID: browserRequest, destinationDeck: activeDeck
+                    navigationID: browserRequest, destinationDeck: activeDeck, fourDecks: fourDecks
                 ).environment(\.touchSurfaceInterruption, browser.contactID).frame(
                     width: layout.library.width, height: layout.library.height, alignment: .top
                 ).clipped().allowsHitTesting(browser.acceptsContentInput).disabled(!browser.acceptsContentInput)
@@ -73,11 +83,14 @@ import TDJCore
                 browser.configure(
                     width: space.size.width, height: space.size.height, selectorHeight: selectorHeight,
                     controlsHeight: controlsHeight)
-                selection.select(DeckID(rawValue: savedDeck) ?? .a)
-                deckSlide.reset(selectedIsB: activeDeck == .b)
+                selection.select(availableDeck(DeckID(rawValue: savedDeck) ?? .a))
+                deckSlide.reset(selected: activeDeckIndex)
                 previousBrowserVisible = model.browserVisible
                 model.browserVisible = false
-            }.onChange(of: selection.selected) { _, deck in savedDeck = deck.rawValue }.onChange(of: space.size) {
+            }.onChange(of: selection.selected) { _, deck in savedDeck = deck.rawValue }.onChange(of: fourDecks) {
+                selection.select(activeDeck)
+                resetDeckSlide()
+            }.onChange(of: space.size) {
                 _, size in
                 resetDeckSlide()
                 browser.configure(
@@ -117,7 +130,48 @@ import TDJCore
         }
     }
 
-    private var deckSelector: some View {
+    private func availableDeck(_ deck: DeckID) -> DeckID {
+        if fourDecks { return deck }
+        return deck.leftSide ? .a : .b
+    }
+
+    private func panels(for deck: DeckID) -> DeckPanelPresentation {
+        switch deck {
+        case .a: panelsA
+        case .b: panelsB
+        case .c: panelsC
+        case .d: panelsD
+        }
+    }
+
+    @ViewBuilder private var deckSelector: some View {
+        if fourDecks {
+            HStack(spacing: 1) {
+                ForEach(decks, id: \.self) { deck in
+                    let selected = activeDeck == deck
+                    let label = deck.rawValue.uppercased()
+                    Button {
+                        settleDeck(on: deck)
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text(label).font(.headline)
+                            Circle().fill(model.controlDisplay[deck].phase.active ? PerformancePalette.syncGreen : .clear)
+                                .frame(width: 4, height: 4)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .foregroundStyle(selected ? PerformancePalette.cyan : PerformancePalette.text)
+                            .background(selected ? PerformancePalette.sunken : PerformancePalette.panel)
+                            .contentShape(Rectangle())
+                    }.accessibilityLabel("Show deck \(label)")
+                        .accessibilityValue(status(deck))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        } else {
+            twoDeckSelector
+        }
+    }
+
+    private var twoDeckSelector: some View {
         let otherDeck: DeckID = activeDeck == .a ? .b : .a
         let title = model.pendingNativeSelection[otherDeck]?.title ?? model.track(otherDeck)?.title ?? "No track"
         return Button {
@@ -176,7 +230,7 @@ import TDJCore
     private func handleSwipe(_ event: FrontDeckSwipeEvent, width: Double) {
         switch event {
         case .began(let horizontal, let vertical):
-            guard deckSlide.begin(selectedIsB: activeDeck == .b, width: width) else { return }
+            guard deckSlide.begin(selected: activeDeckIndex, deckCount: decks.count, width: width) else { return }
             selection.interrupt()
             deckSlide.update(horizontal: horizontal, vertical: vertical)
         case .changed(let horizontal, let vertical): deckSlide.update(horizontal: horizontal, vertical: vertical)
@@ -195,26 +249,32 @@ import TDJCore
 
     private func settleDeck(on deck: DeckID) {
         guard deckSlide.blocksDeckInput || deck != activeDeck else { return }
+        let index = Int(deck.transportIndex)
+        if abs(index - activeDeckIndex) > 1 {
+            TactileFeedback.selection(whenChanging: activeDeck) { selection.select(deck) }
+            resetDeckSlide()
+            return
+        }
         selection.interrupt()
         let settlementID = UUID()
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.24), completionCriteria: .logicallyComplete) {
-            deckSlide.settle(on: deck == .b, settlementID: settlementID)
+            deckSlide.settle(on: index, settlementID: settlementID)
         } completion: {
             completeDeckSlide(settlementID)
         }
     }
 
     private func completeDeckSlide(_ settlementID: UUID) {
-        guard let isB = deckSlide.complete(settlementID: settlementID) else { return }
+        guard let index = deckSlide.complete(settlementID: settlementID), decks.indices.contains(index) else { return }
         TactileFeedback.selection(whenChanging: activeDeck) {
-            selection.select(isB ? .b : .a)
+            selection.select(decks[index])
         }
     }
 
     private func resetDeckSlide() {
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { deckSlide.reset(selectedIsB: activeDeck == .b) }
+        withTransaction(transaction) { deckSlide.reset(selected: activeDeckIndex) }
     }
 
     private var browserBar: some View {

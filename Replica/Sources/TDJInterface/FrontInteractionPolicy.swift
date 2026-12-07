@@ -21,19 +21,21 @@ struct FrontDeckSlideState {
     private(set) var isDragging = false
     private(set) var isSettling = false
     private(set) var sessionID = UUID()
-    private var originIsB = false
+    private var origin = 0
+    private var deckCount = 2
     private var width = 0.0
     private var horizontal = 0.0
     private var vertical = 0.0
     var blocksDeckInput: Bool { isDragging || isSettling }
 
-    mutating func begin(selectedIsB: Bool, width: Double) -> Bool {
-        guard !blocksDeckInput, width.isFinite, width > 0 else { return false }
-        originIsB = selectedIsB
+    mutating func begin(selected: Int, deckCount: Int, width: Double) -> Bool {
+        guard !blocksDeckInput, width.isFinite, width > 0, selected >= 0, selected < deckCount else { return false }
+        origin = selected
+        self.deckCount = deckCount
         self.width = width
         horizontal = 0
         vertical = 0
-        position = selectedIsB ? 1 : 0
+        position = Double(selected)
         isDragging = true
         return true
     }
@@ -42,39 +44,41 @@ struct FrontDeckSlideState {
         guard isDragging, horizontal.isFinite, vertical.isFinite else { return }
         self.horizontal = horizontal
         self.vertical = vertical
-        position = min(1, max(0, (originIsB ? 1 : 0) - horizontal / width))
+        position = min(Double(neighbour(1)), max(Double(neighbour(-1)), Double(origin) - horizontal / width))
     }
 
     mutating func end(velocity: Double, settlementID: UUID) {
         guard isDragging else { return }
         let direction = FrontDeckSwipePolicy.direction(horizontal: horizontal, vertical: vertical, velocity: velocity)
         let reversed = velocity.isFinite && abs(velocity) >= 600 && velocity * horizontal < 0
-        let target = reversed ? originIsB : direction.map { $0 == .next } ?? originIsB
+        let target = reversed ? origin : direction.map { neighbour($0 == .next ? 1 : -1) } ?? origin
         settle(on: target, settlementID: settlementID)
     }
 
-    mutating func settle(on isB: Bool, settlementID: UUID) {
+    mutating func settle(on deck: Int, settlementID: UUID) {
         sessionID = settlementID
-        position = isB ? 1 : 0
+        position = Double(deck)
         isDragging = false
         isSettling = true
     }
 
-    mutating func complete(settlementID: UUID) -> Bool? {
+    mutating func complete(settlementID: UUID) -> Int? {
         guard sessionID == settlementID, isSettling else { return nil }
         isSettling = false
-        return position == 1
+        return Int(position)
     }
 
-    mutating func reset(selectedIsB: Bool) {
+    mutating func reset(selected: Int) {
         sessionID = UUID()
-        position = selectedIsB ? 1 : 0
+        position = Double(selected)
         isDragging = false
         isSettling = false
     }
 
-    func offset(isB: Bool, width: Double) -> Double {
+    func offset(deck: Int, width: Double) -> Double {
         guard width.isFinite, width > 0 else { return 0 }
-        return ((isB ? 1 : 0) - position) * width
+        return (Double(deck) - position) * width
     }
+
+    private func neighbour(_ step: Int) -> Int { min(deckCount - 1, max(0, origin + step)) }
 }

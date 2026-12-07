@@ -13,6 +13,7 @@ struct FrontBrowserView: View {
     var requestedTab = BrowserListTab.songs
     var navigationID: UUID? = nil
     var destinationDeck: DeckID? = nil
+    var fourDecks = false
     @State private var query = ""
     @State private var suggestionQuery = ""
     @State private var prepQuery = ""
@@ -20,7 +21,12 @@ struct FrontBrowserView: View {
     @State private var sort: CollectionSort? = .title
     @State private var reverseSort = false
     @FocusState private var searchFocused: Bool
-    @Environment(\.loadDeckTargets) private var rowLoadTargets
+    private var loadPair: LoadDeckTargets {
+        if fourDecks && (destinationDeck == .c || destinationDeck == .d) {
+            return LoadDeckTargets(upper: .c, lower: .d)
+        }
+        return LoadDeckTargets()
+    }
 
     private var libraryHeaderSwipe: some Gesture {
         DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { value in
@@ -330,11 +336,10 @@ struct FrontBrowserView: View {
             }
             if displayedSection == .playlists && entry.canLoad && !selecting {
                 Menu {
-                    Button("Load to deck \(rowLoadTargets.upper.rawValue.uppercased())") {
-                        model.loadLibraryEntry(entry, deck: rowLoadTargets.upper)
-                    }
-                    Button("Load to deck \(rowLoadTargets.lower.rawValue.uppercased())") {
-                        model.loadLibraryEntry(entry, deck: rowLoadTargets.lower)
+                    ForEach(fourDecks ? DeckID.allCases : DeckID.primary, id: \.self) { deck in
+                        Button("Load to deck \(deck.rawValue.uppercased())") {
+                            model.loadLibraryEntry(entry, deck: deck)
+                        }
                     }
                 } label: {
                     Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
@@ -769,7 +774,7 @@ extension FrontBrowserView {
                     Spacer(minLength: 0)
                     LoadSlider(tall: true, trackLoaderFeedback: true, phase: { model.controlDisplay[$0].phase }) { deck in
                         if let entry { model.loadLibraryEntry(entry, deck: deck) }
-                    }.id(
+                    }.environment(\.loadDeckTargets, loadPair).id(
                         entry?.id
                     ).disabled(entry?.canLoad != true).padding(.leading, 14).protectsFrontDeckSwipe()
                 }.padding(14).frame(height: TallLoadSliderMetrics.height + 8 + 28)
@@ -869,7 +874,7 @@ extension FrontBrowserView {
                         Text(entry.artist).font(.caption2).foregroundStyle(PerformancePalette.secondaryText).lineLimit(
                             1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(DeckID.primary, id: \.self) { deck in
+                    ForEach(fourDecks ? [destinationDeck ?? .a] : DeckID.primary, id: \.self) { deck in
                         Button {
                             model.loadLibraryEntry(entry, deck: deck)
                         } label: {
@@ -889,7 +894,7 @@ extension FrontBrowserView {
                     }.accessibilityLabel("Actions for \(entry.title)")
                 }.padding(.horizontal, 8).padding(.vertical, 4)
             } else {
-                Text("Select a song to load A or B").font(.subheadline).foregroundStyle(
+                Text(fourDecks ? "Select a song to load" : "Select a song to load A or B").font(.subheadline).foregroundStyle(
                     PerformancePalette.secondaryText
                 ).frame(maxWidth: .infinity, minHeight: 44)
             }
