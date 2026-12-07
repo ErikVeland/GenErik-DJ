@@ -28,7 +28,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Recording, tracklists and export | R639 adds 44.1 kHz, 16-bit stereo WAV export. Live capture uses the requested AIFF master. Original companion XML and long-run recovery remain open. |
 | Preparation, settings, help and lifecycle | R642 makes automatic collection refresh yield to protected playback and resume after it. Original backup conflict rules and the paired lifecycle workflow remain open. |
 
-The 14 of 87 figure describes build 311. The newer source has no measured fidelity percentage. [Request ledger](requests.md) · [Paired capture sequence](fidelity-capture-r630.md)
+The 14 of 87 figure describes build 311. R645 measured newer source with a separate 40-case rubric. It confirmed 33.20 weighted points and left 59.00 open. [Offline benchmark](fidelity-benchmark-r645.md) · [Paired capture sequence](fidelity-capture-r630.md)
 
 ## Same-track grid edits
 
@@ -56,9 +56,17 @@ On a separately authorised 2017 A10X iPad Pro, exercise two playing decks, movin
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
 
+The archived Brake slice uses a source-rate coefficient of `512/4096`. The mode table replay covers one scheduler path. It leaves the audible envelope and release open. GenErik retains the performer-approved reachable Brake stop pending paired listening. [Brake gesture](../../Replica/Gestures.md#superslicer-scratch-and-brake-correction--2-november-2026)
+
 ## Browser, preparation and recording
 
 Use the original's up-for-A and down-for-B gesture as the directional load reference. Check cancellation and playing-deck protection. Compare Hotcue and stored-loop creation, recall and relaunch. Check saved recordings, tracklists, interruption and recovery. Use the existing host fixtures for saved state and recovery preparation. Five host cases passed. They cover the earlier import and grid-save workflow, load-slider cancellation, cue persistence, saved recording loads and retaining audio after an open failure. Capture original touch timing separately. Build 284 feedback covers perceived startup speed. [Workflow evidence](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [Build 284](../testing/builds/284.json).
+
+### Original WAV tracklist
+
+R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
+
+The export path at `0x20cece` subtracts the recording start and divides by 44,100. The XML writer at `0x20c314` writes whole seconds, artist, title, a 64-bit uppercase hexadecimal ID and a resource type. All 27 retained XML files use the `document` and `tracklist` elements. All 1,039 tracks use `restype="local"`. For the local path, the archived catalog lookup supplies the 64-bit ID. Live observation cadence and ID matching across library sources still need a paired run. Local evidence is in `TestBuilds/r649/`. [Saved exports](../../Analysis/Traktor-DJ-1x/06-sources-and-evidence.md#l2-existing-recording-exports)
 
 ## Music analysis and recommendations
 
