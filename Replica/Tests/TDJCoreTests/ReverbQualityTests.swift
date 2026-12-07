@@ -114,6 +114,33 @@ private func reverbImpulse(_ kind: PerformanceEffect, size: Double, polarity: Fl
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
+@Test(arguments: [(PerformanceEffect.reverb, 0.0, 1.0, 0.2),
+                  (PerformanceEffect.iceverb, 1.0, 0.3, 4.5 + 4.603 * 0.3)])
+func reverbReleaseUsesTheArchivedTailLimit(reference: (kind: PerformanceEffect, x: Double, y: Double, seconds: Double))
+    throws
+{
+    let rate = 48000.0
+    let impulse = 4800
+    let lift = 5040
+    let limit = Int(rate * reference.seconds)
+    let frames = lift + limit + 1024
+    var samples = [Float](repeating: 0, count: frames * 2)
+    samples[impulse * 2] = 0.5
+    samples[impulse * 2 + 1] = 0.5
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil, synced: false)
+    try core.setEffect(reference.kind.rawValue, slot: 0, x: reference.x, y: reference.y, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: lift)
+    try core.setEffect(reference.kind.rawValue, slot: 0, x: reference.x, y: reference.y, enabled: false, deck: .a)
+
+    let output = core.renderOffline(frames: frames - lift)
+    #expect(output.left[(limit - 2400)..<(limit - 960)].contains { abs($0) > 0.00000001 })
+    #expect(output.left[limit...].allSatisfy { $0 == 0 })
+    #expect(output.right[limit...].allSatisfy { $0 == 0 })
+}
+
 @Test func delayAddsEchoesToAnUntouchedDryTrack() throws {
     func render(_ position: Double?) throws -> [Float] {
         var samples = [Float](repeating: 0, count: 24000)
