@@ -40,6 +40,8 @@ The archived replay checked six matching-ID cases and six different-ID controls.
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
 
+R654 replayed 120 Stop cases with Sync on and off. The original uses the last rendered source position for an active voice. It parks that position at a resolution of `1/4096` beat and clears the deck and voice transport flags. An inactive voice retains its parked position. The largest shift in these fixed-grid cases was 1.955 samples at 44.1 kHz. GenErik follows the documented exact-frame Stop rule. Its six focused host cases passed on app source `7fcf960f8`. The original queued-start restoration still needs a paired check. Local evidence is in `TestBuilds/r654/`. [ARM replay](../../tools/fidelity/arm_play_stop.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
