@@ -171,6 +171,9 @@ def replay(
             return
         elif address in release_actions:
             events.append((release_actions[address],))
+            if promotion is not None and address == 0x183100 and not arm.mem_read(deck + 0x15, 1)[0]:
+                # Run the ordinary release helper when there is no parent loop to change.
+                return
         elif address not in ui_helpers and address not in (0x179500, 0x17A688, 0x17A906, 0x18FE46):
             return
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
@@ -186,7 +189,7 @@ def replay(
         events.clear()
         if promotion is not None:
             audible, has_local_clock = promotion
-            assert state_at_release == 9
+            assert state_at_release in (2, 6, 9)
             arm.mem_write(voice + 0x4C, bytes((audible,)))
             arm.mem_write(deck + 0xF1, bytes((has_local_clock,)))
             positions = tuple(get(deck + offset, 2) for offset in (0x3C, 0x44, 0xDC))
@@ -195,8 +198,17 @@ def replay(
             assert tuple(get(deck + offset, 2) for offset in (0x3C, 0x44, 0xDC)) == positions
             expected = ("clear local clock",) if has_local_clock else (
                 "set local clock", round(start * beat / time_per_beat))
-            assert events == ([expected] if audible else []), (promotion, events)
-            return "slicing state Play handoff"
+            assert events == ([expected] if audible and state_at_release == 9 else []), (promotion, events)
+            events.clear()
+            put(message, release)
+            call(0x51290, root, message, 0, output)
+            assert tuple(arm.mem_read(deck + 0xC1, 3)) == (1, 0, 0)
+            assert not any(event[0] == "park preview" for event in events), events
+            if state_at_release == 2 and not active_loop:
+                assert events == ([("release loop",)] if flux else []), events
+                assert tuple(get(deck + offset, 2) for offset in (0x3C, 0x44, 0xDC)) == positions
+            return {2: "ordinary Play handoff", 6: "loop state Play handoff", 9: "slicing state Play handoff"}[
+                state_at_release]
         put(message, release)
         call(0x51290, root, message, 0, output)
     finally:

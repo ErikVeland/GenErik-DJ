@@ -115,6 +115,7 @@ def create_restored_cue(slot, loop_start, loop_end):
 
 if __name__ == "__main__":
     counts = Counter()
+    handoffs = Counter()
     for slot, loop_start, duration in product((0, 7), (4 * beat, 5 * beat + 750), (beat, 18 * beat)):
         record, start, length = create_restored_cue(slot, loop_start, loop_start + duration)
         for state, playing, sync, flux, active_loop, quantum in product(
@@ -123,7 +124,16 @@ if __name__ == "__main__":
         ):
             counts[replay(state, playing, sync, flux, active_loop, quantum, slot, start, length, 0xA6,
                           restored_cue=record)] += 1
+        for state, sync, flux, audible, has_clock, quantum in product(
+            (1, 2, 6, 9), (False, True), (False, True), (False, True), (False, True),
+            (beat // 4, beat // 2, beat, 4 * beat),
+        ):
+            handoffs[replay(state, False, sync, flux, False, quantum, slot, start, length, 0xA6,
+                            (audible, has_clock), restored_cue=record)] += 1
     print("8 TDJ1 cue creation and collection round trips passed.")
     print(f"{counts.total()} restored-cue pad sequences passed.")
     for name, count in sorted(counts.items()):
+        print(f"{count:4} {name}")
+    print(f"{handoffs.total()} restored-cue Play handoffs and releases passed.")
+    for name, count in sorted(handoffs.items()):
         print(f"{count:4} {name}")

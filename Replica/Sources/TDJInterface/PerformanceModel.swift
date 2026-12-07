@@ -184,13 +184,21 @@ extension ReplicaModel {
         viewport[deck] = frame
     }
 
+    func usesHeldStoredLoopPad(deck: DeckID, phase: PlaybackPhase, loopEnabled: Bool, braking: Bool) -> Bool {
+        guard phase != .empty, !braking, !frozen.contains(deck) else { return false }
+        let holdingPreview = hotcuePreviewContacts[deck] != nil
+        return (phase == .playing && !holdingPreview) || (!loopEnabled && (!phase.active || holdingPreview))
+    }
+
     func pressHotcuePad(slot: Int, deck: DeckID) {
         guard (0..<8).contains(slot), !preparingTrack.contains(deck), !preparingPlayback.contains(deck),
             !editing.contains(deck), let track = track(deck), let cue = performance.cues[track.id]?[slot],
             let state = playback.core.snapshot()?[deck], state.generation == playback.generations[deck]
         else { return }
-        if cue.loopEnd != nil && (state.phase != .playing || state.touchActive || state.braking || state.loopRolling
-            || frozen.contains(deck) || hotcuePreviewContacts[deck] != nil)
+        let otherTouch = state.touchActive && hotcuePreviewContacts[deck] == nil
+        if cue.loopEnd != nil,
+            otherTouch || state.loopRolling || !usesHeldStoredLoopPad(
+                deck: deck, phase: state.phase, loopEnabled: state.loopEnabled, braking: state.braking)
         {
             self.cue(slot: slot, deck: deck)
             return
