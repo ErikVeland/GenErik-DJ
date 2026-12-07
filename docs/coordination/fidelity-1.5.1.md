@@ -26,7 +26,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
 | Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 and R681 match ordinary stopped preview and lift with and without a prepared loop. R683 matches the rendered Flux lift after Play takeover and uses Loop In for a queued start before any new source report. Early renderer reports, slicing, paired audio and overlapping holds remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
-| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. R712 and R713 match the channel filter's measured response and transitions at 44.1 kHz. R715 preserves Delay repeats on lift. Paired audio, Delay timing and feedback, other effect tails and non-unity Key Lock sound remain open. |
+| Mixer, filter, FX and Key Lock | R636 preserves effect and filter locks through cancellation. R712 and R713 match tested channel filter response and transitions. R715 preserves Delay repeats on lift. R717 matches the measured Delay response in Dotted eighth mode. Paired audio, tempo-change transitions, other effect tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
 | Automatic music analysis | R637 requires phase evidence before the first pass adopts a tempo octave correction. It then estimates the bar origin on that grid. The labelled reference corpus for tempo, key, downbeat and energy remains open. |
 | Next-track suggestions | R638 applies the performer order and tracks audible overlap. The original candidate order, indicators, history and timbre remain open. |
@@ -136,7 +136,13 @@ R716 replayed the tempo calculation at `0x3E6B8` and the archived Delay setters 
 
 The X axis sets feedback from 3276 to 26213 on a Q15 scale. The Y axis sets the return gain. The first repeat comes from the ring directly. A 100 Hz high-pass filter at Q 1 shapes the feedback before it returns to the ring. The replay measures the third repeat above the archived filter's small fixed-point idle offset.
 
-All 47 archived response cases passed, including a change to a longer and a shorter repeat interval. All 64 archived release renders and the full countdown replay still passed. The app source has the variable beat and free-time settings. Applying the original response alongside those settings and verifying the sound on hardware remain open. Logs are in `TestBuilds/r716/`.
+All 47 archived response cases passed, including a change to a longer and a shorter repeat interval. All 64 archived release renders and the full countdown replay still passed. Logs are in `TestBuilds/r716/`.
+
+GenErik source `da7d1edfd` uses the shared master clock in Dotted eighth mode, including on a deck with Sync off. It uses the measured pad axes and filters the feedback before it returns to the ring. Fresh Delay slots use Dotted eighth. Saved slots retain their timing. The Delay timing menu offers Dotted eighth, Sync for the existing beat divisions and Free time for the existing millisecond range.
+
+Thirteen core and 15 interface tests passed. Three impulse cases compared the first repeat, the second repeat and the following sample against the archive. Each compared sample was within 0.00005 of the normalised reference. Twelve release cases covered all three timing choices with Stop and re-engagement. App dispatch, saved state and the inactive pane also passed. The older queue test expected rejection and failed on the baseline and candidate. Its replacement checks that one retry delivers the latest complete request.
+
+The iOS ARM64 syntax checks passed. The transport check retained the existing loop-recorder warning. GenErik keeps its 25 ms tap crossfade on tempo changes to protect continuous audio. The original switches the tap on the next render. Paired comparison of that transition, physical touch timing and A10X cost remain open. Logs are in `TestBuilds/r717/`.
 
 ## Browser, preparation and recording
 
