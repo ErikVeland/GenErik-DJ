@@ -22,17 +22,19 @@ public struct NativeAnalysisHint: Codable, Equatable, Sendable {
     public var beatAnchorSeconds: Double?
     public var downbeatOffset: Int?
     public var key: MusicalKey?
+    public var energyLevel: Int?
     public var isMix: Bool
     public var analysedSeconds: Double
     public var configurationID: String
     public init(
         bpm: Double?, beatAnchorSeconds: Double?, downbeatOffset: Int?, key: MusicalKey?, isMix: Bool,
-        analysedSeconds: Double, configurationID: String
+        analysedSeconds: Double, configurationID: String, energyLevel: Int? = nil
     ) {
         self.bpm = bpm
         self.beatAnchorSeconds = beatAnchorSeconds
         self.downbeatOffset = downbeatOffset
         self.key = key
+        self.energyLevel = energyLevel
         self.isMix = isMix
         self.analysedSeconds = analysedSeconds
         self.configurationID = configurationID
@@ -41,7 +43,8 @@ public struct NativeAnalysisHint: Codable, Equatable, Sendable {
         self.init(
             bpm: analysis.bpm, beatAnchorSeconds: analysis.beatAnchorFrame.map { $0 / analysis.sampleRate },
             downbeatOffset: analysis.detectedDownbeatOffset, key: analysis.key, isMix: isMix,
-            analysedSeconds: analysis.duration, configurationID: analysis.configurationID)
+            analysedSeconds: analysis.duration, configurationID: analysis.configurationID,
+            energyLevel: analysis.musicalEnergy?.level)
     }
 }
 
@@ -61,9 +64,11 @@ public struct BrowserPreparationHint: Equatable, Sendable {
     public var bpm: Double?
     public var key: MusicalKey?
     public var isMix: Bool
-    public init(bpm: Double?, key: MusicalKey?, isMix: Bool) {
+    public var energyLevel: Int?
+    public init(bpm: Double?, key: MusicalKey?, isMix: Bool, energyLevel: Int? = nil) {
         self.bpm = bpm
         self.key = key
         self.isMix = isMix
+        self.energyLevel = energyLevel
     }
 }

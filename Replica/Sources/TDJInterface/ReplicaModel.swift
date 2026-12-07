@@ -843,7 +843,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             && b.generation == committedPreparations[.b]?.generation
         if iPadHistory.observeMix(
             starts: playing ? (a.lastStartOutputFrame, b.lastStartOutputFrame) : nil,
-            outputFrame: snapshot.outputFrame, sampleRate: snapshot.sampleRate, crossfader: snapshot.crossfader
+            outputFrame: snapshot.outputFrame, sampleRate: snapshot.sampleRate, crossfader: snapshot.crossfader,
+            pairedFrames: snapshot.pairedFrames
         ) {
             changed = true
             persistIPadRecommendationHistory()

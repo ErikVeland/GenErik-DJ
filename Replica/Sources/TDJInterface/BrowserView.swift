@@ -961,8 +961,10 @@ extension BrowserView {
         let history = model.usesIPadRecommendationHistory
             ? "\(model.browserVisible):\(model.iPadRecommendationRevision)" : String(model.recommendationPlaybackRevision)
         let catalogue = displayedRequest?.catalogueVersion ?? 0
+        let tempo = model.usesIPadRecommendationHistory
+            ? iPadRecommendationTempo(for: model.recommendationSeedDeck(destination: model.suggestionDestination)) : nil
         return
-            "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(catalogue)|\(history)"
+            "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)"
     }
     fileprivate func refreshRecommendations() async {
         if model.usesIPadRecommendationHistory, !model.browserVisible { return }
@@ -971,14 +973,16 @@ extension BrowserView {
             seedDeck.flatMap { model.recommendationSeed(deck: $0) }
             ?? (model.suggestionDestination == nil ? currentSelection : nil)
         recommendationSeed = seed
-        guard let seed, let entries = projection?.entries else {
+        guard let seed, let projection else {
             recommendations = []
             return
         }
         if model.usesIPadRecommendationHistory {
-            await refreshIPadRecommendations(for: seed, entries: entries)
+            await refreshIPadRecommendations(
+                for: seed, entries: projection.allEntries, performanceTempo: iPadRecommendationTempo(for: seedDeck))
             return
         }
+        let entries = projection.entries
         let playbackRevision = model.recommendationPlaybackRevision
         let excluded = Set(model.loaded.values).union(model.performedRecommendationIDs)
         let matches = await Task.detached(priority: .utility) {
@@ -988,7 +992,14 @@ extension BrowserView {
         recommendations = matches
     }
 
-    private func refreshIPadRecommendations(for seed: LibraryBrowserEntry, entries: [LibraryBrowserEntry]) async {
+    private func iPadRecommendationTempo(for deck: DeckID?) -> Double? {
+        guard let deck, model.controlDisplay[deck].phase == .playing, model.controlDisplay[deck].synced else { return nil }
+        return (10 * model.controlDisplay.masterBPM).rounded() / 10
+    }
+
+    private func refreshIPadRecommendations(
+        for seed: LibraryBrowserEntry, entries: [LibraryBrowserEntry], performanceTempo: Double?
+    ) async {
         let revision = model.iPadRecommendationRevision
         var loaded = Set(model.loaded.values)
         for deck in model.loaded.keys {
@@ -996,7 +1007,7 @@ extension BrowserView {
                 loaded.formUnion(track.musicLibrarySources?.map(\.id) ?? [])
             }
         }
-        let excluded = loaded
+        let loadedIdentities = loaded
         let partner = model.iPadRecommendationPartner(for: seed)
         let recentLoads = model.iPadRecentRecommendationLoads
         let deviceAdditions = model.musicLibraryCatalog?.deviceAdditions ?? [:]
@@ -1004,8 +1015,8 @@ extension BrowserView {
             let now = Date()
             let work = Task.detached(priority: .utility) {
                 BrowserRecommendations.iPadMatches(
-                    for: seed, in: entries, excluding: excluded, partner: partner, recentLoads: recentLoads,
-                    deviceAdditions: deviceAdditions, now: now)
+                    for: seed, in: entries, loaded: loadedIdentities, partner: partner, recentLoads: recentLoads,
+                    deviceAdditions: deviceAdditions, now: now, performanceTempo: performanceTempo)
             }
             let matches = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard !Task.isCancelled, revision == model.iPadRecommendationRevision else { return }

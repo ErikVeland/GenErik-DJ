@@ -52,53 +52,46 @@ public enum BrowserRecommendations {
     }
 
     package static func iPadMatches(
-        for selected: LibraryBrowserEntry, in entries: [LibraryBrowserEntry], excluding loaded: Set<String>,
-        partner: Set<String>, recentLoads: [String: Date], deviceAdditions: [String: Date] = [:], now: Date, limit: Int = 12
+        for selected: LibraryBrowserEntry, in entries: [LibraryBrowserEntry], loaded: Set<String>,
+        partner: Set<String>, recentLoads: [String: Date], deviceAdditions: [String: Date] = [:], now: Date,
+        performanceTempo: Double? = nil, limit: Int = 12
     ) -> [Match] {
-        let skip = loaded.union(identities(of: selected))
-        let tempo = selected.bpm.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-        var scores: [(match: Match, score: Double)] = []
-        for entry in entries {
+        guard limit > 0 else { return [] }
+        let skip = Set(identities(of: selected))
+        let tempo = (performanceTempo ?? selected.bpm).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let energy = selected.energyLevel
+        typealias Priority = (Int, Int, Int, Int, Double, Int)
+        var best: [(match: Match, priority: Priority)] = []
+        for (order, entry) in entries.enumerated() {
             if Task.isCancelled { return [] }
             let ids = identities(of: entry)
             guard skip.isDisjoint(with: ids) else { continue }
-            let key = selected.key.flatMap { reference in entry.key.map { (reference, $0) } }
-            let keyOK = key.map { keysCompatible($0.0, $0.1) } ?? false
-            var tempoScore = 0.0
-            var tempoOK = false
-            if let tempo {
-                guard let bpm = entry.bpm, bpm.isFinite, bpm > 0 else { continue }
-                let distance = abs(bpm - tempo)
-                guard entries.count < 1_000 || distance < 15 else { continue }
-                tempoScore = 1.5 * (5 - distance)
-                tempoOK = distance < 3
-            } else if !keyOK {
-                continue
-            }
+            let key = PerformerSuggestions.keyTier(reference: selected.key, candidate: entry.key)
+            let keyOK = selected.key != nil && entry.key != nil && key <= 1
+            guard tempo != nil || keyOK else { continue }
+            let bpm = PerformerSuggestions.tempoPriority(reference: tempo, candidate: entry.bpm)
+            let energyDistance = energy.map { seed in entry.energyLevel.map { abs($0 - seed) } ?? 11 } ?? 0
             let loadedAt = recentLoads.isEmpty ? nil : ids.compactMap { recentLoads[$0] }.max()
             let recentPenalty = loadedAt.map {
                 let age = max(0, now.timeIntervalSince($0))
                 return 100 * max(0, 1 - age / recentPlayWindow)
             } ?? 0
             let pairBonus = partner.isDisjoint(with: ids) ? 0.0 : 10.0
-            let harmonicScore = key.map { iPadKeyScore($0.0, $0.1) } ?? 0
             let downloadedAt = deviceAdditions.isEmpty ? nil : ids.compactMap { deviceAdditions[$0] }.max()
             let downloadBonus = downloadedAt.map {
                 let age = max(0, now.timeIntervalSince($0))
                 return 4 * max(0, 1 - age / newDownloadWindow)
             } ?? 0
-            scores.append((Match(entry: entry, tempoCompatible: tempoOK, keyCompatible: keyOK),
-                           tempoScore + harmonicScore + pairBonus + downloadBonus - recentPenalty))
+            let loadedPenalty = loaded.isDisjoint(with: ids) ? 0 : 1000
+            let priority: Priority = (loadedPenalty, key, bpm.tier, energyDistance,
+                                      recentPenalty - pairBonus - downloadBonus, order)
+            let index = best.firstIndex { priority < $0.priority } ?? best.endIndex
+            guard index < limit else { continue }
+            best.insert((Match(entry: entry, tempoCompatible: bpm.compatible == true, keyCompatible: keyOK), priority),
+                        at: index)
+            if best.count > limit { best.removeLast() }
         }
-        return scores.sorted { $0.score > $1.score }.prefix(limit).map(\.match)
-    }
-
-    private static func iPadKeyScore(_ reference: MusicalKey, _ candidate: MusicalKey) -> Double {
-        if reference == candidate { return 6 }
-        let distance = abs(openKeyNumber(reference) - openKeyNumber(candidate))
-        if distance == 0 { return 5 }
-        if distance == 1 { return reference.mode == candidate.mode ? 4 : 3 }
-        return -2
+        return best.map(\.match)
     }
 
     /// Tempo within ±6 % (half and double time allowed), ranked compatible key first. A seed without

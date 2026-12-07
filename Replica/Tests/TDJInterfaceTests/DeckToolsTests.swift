@@ -74,14 +74,14 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     let now = Date(timeIntervalSince1970: 10_000)
     func ranked(age: Double? = nil, loaded: Set<String> = []) -> [String] {
         BrowserRecommendations.iPadMatches(
-            for: seed, in: [seed, other, partner], excluding: loaded,
+            for: seed, in: [seed, other, partner], loaded: loaded,
             partner: [partner.id], recentLoads: age.map { [partner.id: now.addingTimeInterval(-$0)] } ?? [:], now: now
         ).map(\.id)
     }
     #expect(ranked() == [partner.id, other.id])
     #expect(ranked(age: 900) == [other.id, partner.id])
     #expect(ranked(age: 1_800) == [partner.id, other.id])
-    #expect(ranked(loaded: [partner.id]) == [other.id])
+    #expect(ranked(loaded: [partner.id]) == [other.id, partner.id])
 }
 
 @Test func ipadRecommendationBoostsNewLocalAudioWithoutChangingItsLibraryDate() throws {
@@ -105,7 +105,7 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     let added = LibraryBrowserEntry(nativeItem: online, hint: .init(bpm: 122, key: key, isMix: false))
     func top(at date: Date, recentLoads: [String: Date] = [:]) -> String? {
         BrowserRecommendations.iPadMatches(
-            for: seed, in: [incumbent, added], excluding: [], partner: [], recentLoads: recentLoads,
+            for: seed, in: [incumbent, added], loaded: [], partner: [], recentLoads: recentLoads,
             deviceAdditions: cached.deviceAdditions, now: date
         ).first?.id
     }

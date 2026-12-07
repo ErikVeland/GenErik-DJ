@@ -11,6 +11,7 @@ public struct LibraryBrowserEntry: Sendable, Identifiable {
     public let genre: String?
     public let key: MusicalKey?
     public let bpm: Double?
+    let energyLevel: Int?
     public let canLoad: Bool
     /// Longer than the mix threshold, shown with a mix icon.
     public let isMix: Bool
@@ -41,6 +42,9 @@ public struct LibraryBrowserEntry: Sendable, Identifiable {
         // Prepared values win; collection or first-minute results fill the rest.
         key = track?.key ?? hint?.key
         bpm = track?.bpm ?? hint?.bpm
+        energyLevel = (track?.analysis.musicalEnergy?.level ?? hint?.energyLevel).flatMap {
+            (0...10).contains($0) ? $0 : nil
+        }
         isMix =
             hint?.isMix == true || NativeAnalysisPlan.isMix(duration: nativeItem?.duration ?? track?.analysis.duration)
         canLoad = (track != nil && track?.nativeLibraryOnly != true) || nativeItem?.isOnDevice == true
