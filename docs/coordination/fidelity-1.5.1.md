@@ -384,6 +384,14 @@ R708 replayed 16 archived cases with playing and stopped decks, both Flux settin
 
 GenErik source `db3897d85` keeps the running read when the view moves or there is movement within the same region. It uses the visible centre and span when the finger enters another region. All eight new host variants reproduced the stale entry before the change and passed with the correction. The 34-test interface run, 116 archive regressions and iOS ARM64 Swift syntax check passed. Paired touch timing and audio remain open. Logs are in `TestBuilds/r708/`.
 
+#### Manual Freeze after stripe inspection
+
+R709 replayed the manual Freeze button through the tablet controller and the native play-position read. A playing deck fits the regions from the running source position, even when the stripe shows another part of the track. On a stopped deck the original stripe path parks the cue, and Freeze fits the regions from that parked position. The replay includes held and released previews, two beat origins and two spans. Toggling out leaves the transport in place when no slice is held. [ARM replay](../../tools/fidelity/arm_manual_freeze_entry.py)
+
+GenErik source `b1c7ebfa6` fits the fixed-grid view from the current deck position on manual Freeze entry and consumes the detached stripe preview. Explicit SuperSlicer family selection keeps its existing view behaviour. The host checks cover a completed stripe gesture and its first frozen read, with resident and streamed audio on playing and stopped decks. The stopped stripe can also show a provisional cue while the finger is still down. That handoff and physical touch remain open.
+
+Four new host variants reproduced the old view and wrong slice before the correction. All 41 focused interface tests, 24 new archive cases, 59 archive regressions and the iOS ARM64 Swift syntax check passed. Logs are in `TestBuilds/r709/`.
+
 #### Range between held waveform slices
 
 R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)
