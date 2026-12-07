@@ -24,7 +24,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
 | Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
-| Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 uses held preview for a saved-loop pad on a stopped deck with no active loop. Prepared loops, the slicing handoff, paired audio and overlapping holds remain open. |
+| Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 and R681 match ordinary stopped preview and lift with and without a prepared loop. The Flux lift after Play takeover, slicing, paired audio and overlapping holds remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
 | Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
@@ -185,6 +185,14 @@ In ordinary mode, the saved pad previews the existing bounds. A Flux lift exits 
 Four additional probes ran the ordinary loop-entry message `0x96` on a stopped deck. It sets deck mode 2 and prepares the loop bounds. The voice-loop flag remains clear immediately after loop entry. Keep this case distinct from the flagged voice in the clock matrix. Test how voice registration changes that flag and where the cue parks after lift. Probe source and logs are in `TestBuilds/r680/`.
 
 Two focused host cases on app source `fe1ce6381` reproduced the current difference. A saved-loop pad on a stopped deck with a prepared loop installs the saved bounds and starts ordinary playback. The Play control changes to Stop. This check used the same cue drawer recall method with Flux on and off. The archive's numeric phase and requests are verified off-device. Actual output timing and the app's prepared-loop preview are open.
+
+#### Stopped audition of a prepared loop
+
+R681 ran the archived preview voice setup at `0x179638`, renderer callbacks at `0x194c40` and ordinary lift at `0x373ec`. The renderer reads start at the prepared Loop In after pre-roll. The voice-loop flag remains clear. The lift stops the preview, parks at the saved cue and retains the prepared bounds. All 16 cases passed with in-loop and out-of-loop saved cues, Sync and Flux on and off, and two launch delays. The 48 playing seek cases also passed. The fixture supplies synthetic PCM, unity rate and a fixed audio clock. Logs, exploratory probes and the incomplete long-wrap run are in `TestBuilds/r681/`. [ARM replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+GenErik source `f04dd340c` auditions the prepared loop from Loop In. It retains the saved cue for parking and uses its existing preview timing rule. The streamed check matches resident audio after preparation and parks at the cold cue while retaining both bounds. Nine core and nine interface tests passed. The iOS ARM64 C syntax check passed with the existing `TDJLoopRecorder.h` conversion warning.
+
+The exploratory Play-then-lift replay confirmed a separate Flux path. In ordinary mode it can exit the prepared loop after Play has taken over the preview. Match that path once its resume phase and launch behavior are established for pending and audible playback. Slicing and paired physical checks remain open.
 
 ### Original WAV tracklist
 
