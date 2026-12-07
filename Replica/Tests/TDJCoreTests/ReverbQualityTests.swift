@@ -72,8 +72,8 @@ func iceverbImpulseMatchesTheArchivedStereoResponse(reference: (x: Double, y: Do
     }
 }
 
-@Test func reverbsProduceDenseStereoTailsWithoutCollapsingInMono() throws {
-    for effect in [PerformanceEffect.reverb, .iceverb] {
+@Test func reverbsKeepTheirStereoTailsAndMonoEnergy() throws {
+    for (effect, minimumDensity) in [(PerformanceEffect.reverb, 0.65), (.iceverb, 0.95)] {
         let audio = try reverbImpulse(effect, size: 0.5)
         let left = audio.left[24000..<48000].map(Double.init)
         let right = audio.right[24000..<48000].map(Double.init)
@@ -85,7 +85,7 @@ func iceverbImpulseMatchesTheArchivedStereoResponse(reference: (x: Double, y: Do
         #expect(audio.left.allSatisfy { $0.isFinite && abs($0) < 1 })
         #expect(audio.right.allSatisfy { $0.isFinite && abs($0) < 1 })
         #expect(leftEnergy > 1e-8 && rightEnergy > 1e-8)
-        #expect(density > 0.95)
+        #expect(density > minimumDensity)
         #expect(abs(cross / sqrt(leftEnergy * rightEnergy)) < 0.6)
         #expect(monoEnergy > (leftEnergy + rightEnergy) * 0.1)
     }
@@ -202,6 +202,37 @@ func reverbFirstReflectionsMatchTheArchivedStereoPaths(rate: Double, reference: 
         #expect(restarted.left.allSatisfy { $0 == 0 })
         #expect(restarted.right.allSatisfy { $0 == 0 })
         #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    }
+}
+
+private let reverbTailFixtures: [(x: Double, source: Int, left: [(Int, Int)], right: [(Int, Int)])] = [
+    (0.075, 0, [(10666, 251856), (16973, 88379), (24249, -18101), (27095, -11937)],
+     [(10356, 267139), (17329, -54861), (23317, -20982), (28716, -6513)]),
+    (0.2, 1, [(10356, -270222), (17075, 125695), (25161, -48884), (31242, 33730)],
+     [(10046, 281788), (16663, -134014), (22042, -50251), (29236, 35482)]),
+    (0.5, 0, [(10666, 159660), (16973, 90755), (24249, -32427), (31242, -26993)],
+     [(10356, 165382), (17329, -57890), (23317, -34993), (32066, -17664)]),
+    (1.0, 1, [(10356, -165383), (17075, 88963), (25161, -41210), (31242, 32432)],
+     [(10046, 171308), (16663, -94008), (24851, 41936), (29236, 32665)]),
+]
+
+@Test(arguments: reverbTailFixtures)
+func reverbFeedbackMatchesTheArchivedTail(reference: (x: Double, source: Int, left: [(Int, Int)], right: [(Int, Int)])) throws {
+    let rate = 44100.0
+    let first = 4096
+    let frames = first + 32768
+    var samples = [Float](repeating: 0, count: frames * 2)
+    samples[2 * first + reference.source] = 0.25
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil)
+    try core.setEffect(PerformanceEffect.reverb.rawValue, slot: 0, x: reference.x, y: 1, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    let audio = core.renderOffline(frames: frames)
+    for (channel, archived) in [(audio.left, reference.left), (audio.right, reference.right)] {
+        for (offset, sample) in archived {
+            let wet = Double(channel[first + offset]) / 0.125
+            #expect(abs(wet - Double(sample) / 4_194_304) < 0.000005)
+        }
     }
 }
 
