@@ -65,7 +65,7 @@ R631 joined the retained TDJ1 NML17 preparation copy from R596 to the local 60-t
 3. Annotate consecutive beats and bars where drift or tempo variation matters. Use performer-labelled energy pairs for similarity and ordering.
 4. Enter the captured labels and source hashes in the existing analysis benchmark manifest. Retain the unlabelled cases and the current limits.
 5. Capture the full visible recommendation list and compatibility indicators for the same seed and library in both apps.
-6. Repeat after each controlled transition event. Include headphone-only preview, centred audible overlap, a second partner, performance restart and recency expiry.
+6. Repeat after each controlled transition event. Include headphone-only preview, centred audible overlap, a second partner, performance restart and recency expiry. Record the original display cadence and the elapsed time of the overlap.
 
 The retained TDJ1 branch replay covers the centred two-deck history gate at `0x22520c`, the recency scoring path at `0x1cc224` and the stored-partner bonus at `0x1cc64e`. Keep the full candidate ordering open. Capture it before selecting changes to candidate scoring, the published GenErik iPad ranking policy or the learned partner history.
 

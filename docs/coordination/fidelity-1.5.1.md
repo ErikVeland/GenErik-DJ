@@ -108,7 +108,11 @@ R648 passed four matching variants and two linked-collection checks. The matchin
 
 R657 passed all 50 synthetic checks on `d355cde07`. The reference gate stayed open. Fresh analysis from the retained decoded audio reproduced the earlier grid and key for two real tracks. “I Like It” returned 68.00043 BPM against 68.00000 in the Traktor collection. “...In The End” returned 160.01822 BPM against 79.98570 in that collection. Both saved entries name `application` as the author. The collection leaves the producing build and the history of individual fields unspecified. Local evidence is in `TestBuilds/r657/`.
 
-R651 bases recent-play history on samples that reached the master bus. The renderer retains that observation through zero-frame control processing. It also counts only centre-range overlap that reached the master bus from both decks. The original 1,200-update cadence and the existing 20-second learning threshold still need a common-clock comparison.
+R651 bases recent-play history on samples that reached the master bus. The renderer retains that observation through zero-frame control processing. It also counts centre-range overlap that reached the master bus from both decks.
+
+R664 traced TDJ1's live display callback through the engine and host-frame updates to the history counter at `0x22520c`. The startup replay checked nine platform classification values. It confirmed display intervals of one, two or three refreshes and timer fallbacks of 1/60, 2/60 or 3/60 seconds. The counter writes both partner IDs on the 1,201st qualifying Deck A update. Off-centre updates keep the count. A playback stop or a replacement clears it. [Display interval replay](../../tools/fidelity/arm_display_interval.py) · [History sequence replay](../../tools/fidelity/arm_history_sequence.py)
+
+At 60, 30 or 20 uninterrupted updates per second, the original threshold spans about 20, 40 or 60 seconds. GenErik keeps its 20 seconds of centred audible overlap. Three host tests passed on `cbd61c204`, including pause reset, two saved pairs and reload order. Record the actual original cadence and audible overlap in a common-clock capture. Logs are in `TestBuilds/r664/`.
 
 Before R638, three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checked the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Full candidate order, event timing and persistence remain open.
 
