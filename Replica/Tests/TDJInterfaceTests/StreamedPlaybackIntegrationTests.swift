@@ -302,6 +302,28 @@ import Testing
         #expect(streamed.core.renderOffline(frames: 512).left.allSatisfy { $0 == 0 })
         #expect(streamed.sourcePreparationFailures == 0)
     }
+    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcueReleaseParksWithoutStartingThePreview() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let frame = 12.0 * 44100 + 123.25
+        let generation = try #require(streamed.generations[.a])
+        try streamed.recallCue(.init(frame: frame), deck: .a, quantum: 1, preview: true)
+        _ = streamed.snapshotAndMessages()
+        #expect(streamed.preparingSourceDecks.contains(.a))
+        try streamed.finishCueContact(
+            deck: .a, generation: generation, cue: frame, continuePlaying: false, previewOnly: true)
+        await streamed.flushSourcePreparations()
+        let state = try #require(streamed.core.snapshot()?.a)
+        #expect(state.phase == .paused && !state.touchActive)
+        #expect(state.sourceFrame == frame)
+        #expect(streamed.preparingSourceDecks.isEmpty)
+        #expect(streamed.core.renderOffline(frames: 512).left.allSatisfy { $0 == 0 })
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

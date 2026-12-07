@@ -1,0 +1,58 @@
+import Foundation
+import Testing
+@testable import TDJCore
+@testable import TDJInterface
+
+@Test @MainActor func occupiedHotcuePadPreviewsUntilItsOwnRelease() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "hotcue-fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 8000, frameCount: 32000, channelCount: 2, waveformFramesPerBin: 80, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Hotcue fixture", mediaFilename: "fixture.wav", analysis: analysis)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let playback = try PlaybackController(offline: true, sampleRate: 8000)
+    let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: store, deck: .a, preparedAsset: asset, synced: true)
+    model.loaded[.a] = track.id
+    model.refreshPlayback()
+    let cue = track.analysis.sampleRate + 87.25
+    let replacement = cue + track.analysis.sampleRate
+    model.performance.cues[track.id] = [0: .init(frame: cue), 1: .init(frame: replacement)]
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a.sourceFrame == cue)
+    #expect(model.playbackSnapshot?.a.touchActive == true)
+    let play = DeckPlaybackButton(model: model, deck: .a).presentation
+    #expect(play.action == .play && !play.highlighted)
+    _ = model.playback.core.renderOffline(frames: 1024)
+    model.refreshPlayback()
+    #expect((model.playbackSnapshot?.a.sourceFrame ?? 0) > cue)
+
+    model.pressHotcuePad(slot: 1, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a.sourceFrame == replacement)
+    #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+    #expect(model.playbackSnapshot?.a.phase == .playing)
+    #expect(model.finishHotcuePad(slot: 1, deck: .a))
+    #expect(model.playbackSnapshot?.a.phase == .paused)
+    #expect(model.playbackSnapshot?.a.touchActive == false)
+    #expect(model.playbackSnapshot?.a.sourceFrame == replacement)
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    model.pressPlay(deck: .a, vinylStop: false)
+    #expect(model.playbackSnapshot?.a.phase == .playing)
+    #expect(model.playbackSnapshot?.a.touchActive == false)
+    #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+    await model.finishForShutdown()
+}

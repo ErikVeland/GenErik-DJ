@@ -145,8 +145,20 @@ typedef struct {
     double left, right;
 } crossfader_attenuation;
 
+static inline crossfader_attenuation mixer_standard_crossfader_response(double cross) {
+    return (crossfader_attenuation){fmax(0, 2 * cross - 1), fmax(0, 1 - 2 * cross)};
+}
+
+static inline crossfader_attenuation mixer_current_crossfader_response(const mixer *m) {
+    crossfader_attenuation attenuation = mixer_standard_crossfader_response(m->crossfader.value);
+    double mix = m->sharp_mix.value;
+    attenuation.left += mix * (m->sharp_left.value - attenuation.left);
+    attenuation.right += mix * (m->sharp_right.value - attenuation.right);
+    return attenuation;
+}
+
 static inline crossfader_attenuation mixer_crossfader_response(mixer *m, double cross, bool sharp) {
-    crossfader_attenuation attenuation = {fmax(0, 2 * cross - 1), fmax(0, 1 - 2 * cross)};
+    crossfader_attenuation attenuation = mixer_standard_crossfader_response(cross);
     if (m->sharp_mix.target != sharp)
         ramp_set(&m->sharp_mix, sharp, m->smoothing);
     if (sharp || m->sharp_mix.remaining) {

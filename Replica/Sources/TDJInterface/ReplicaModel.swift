@@ -30,6 +30,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var controllerJogTouched: Set<DeckID> = []
     @ObservationIgnored var controllerJogTouchCommandDeck: DeckID?
     @ObservationIgnored var controllerCueContacts: [DeckID: ControllerCueContact] = [:]
+    struct HotcuePreviewContact {
+        let slot: Int
+        let generation: UInt64
+        let frame: Double
+    }
+    var hotcuePreviewContacts: [DeckID: HotcuePreviewContact] = [:]
     @ObservationIgnored var controllerPausedJogs: [DeckID: (generation: UInt64, resolution: Double, frame: Double)] = [:]
     @ObservationIgnored var controllerCountJogs: [DeckID: ControllerCountJogMotion] = [:]
     @ObservationIgnored var controllerCountJogTasks: [DeckID: Task<Void, Never>] = [:]
@@ -2474,6 +2480,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             return
         }
         if pendingDeckRecall[deck] != nil, loaded[deck] == nil { return }
+        if finishHotcuePad(deck: deck, continuePlaying: true) {
+            beginProtectedPerformance(controllerInput: source == .controller)
+            return
+        }
         do {
             if try playback.resumeOutputIfNeeded(deck: deck) {
                 refreshPlayback()

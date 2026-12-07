@@ -500,20 +500,25 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         try submitSource(.play(deck, generation), canPrepare: !pending)
         if !outputActive { core.processControlsWhileIdle() }
     }
-    public func recallCue(_ cue: PerformanceCue, deck: DeckID, quantum: Double) throws {
+    public func recallCue(_ cue: PerformanceCue, deck: DeckID, quantum: Double, preview: Bool = false) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if cue.loopEnd != nil {
             invalidateSource(.performance(deck, PerformanceAction.loop.rawValue))
             invalidateSource(.performance(deck, PerformanceAction.jump.rawValue))
         }
         if !offline { try startOutput() }
-        try submitSource(.cueRecall(deck, generation, frame: cue.frame, loopEnd: cue.loopEnd, quantum: quantum))
+        try submitSource(.cueRecall(
+            deck, generation, frame: cue.frame, loopEnd: cue.loopEnd, quantum: quantum, preview: preview))
         if !outputActive { core.processControlsWhileIdle() }
     }
-    func finishCueContact(deck: DeckID, generation: UInt64, cue: Double, continuePlaying: Bool) throws {
+    func finishCueContact(
+        deck: DeckID, generation: UInt64, cue: Double, continuePlaying: Bool, previewOnly: Bool = false
+    ) throws {
         guard generations[deck] == generation else { return }
         if continuePlaying, !offline { try startOutput(userInitiated: true) }
-        try finishContact(.finishCueContact(deck: deck, generation: generation, cue: cue, continuePlaying: continuePlaying), deck: deck)
+        try finishContact(
+            .finishCueContact(deck: deck, generation: generation, cue: cue, continuePlaying: continuePlaying,
+                              previewOnly: previewOnly), deck: deck)
     }
     func dropWaveform(at frame: Double, snap: Bool, deck: DeckID) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
@@ -1500,7 +1505,8 @@ extension PlaybackController {
             case .adaptiveMap(_, let deck, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
             case .stripePreviewJump(_, let deck, _, _): self = .performance(deck, PerformanceAction.jump.rawValue)
-            case .cueRecall(let deck, _, _, _, _): self = .recall(deck)
+            case .cueRecall(let deck, _, _, _, _, let preview):
+                self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _):
                 switch (action, enabled) {
                 case (.touch, false): self = .touchRelease(deck)

@@ -347,3 +347,92 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(restored.loopBeats(for: .a) == 8)
     #expect(restored.loopBeats(for: .b) == 0.5)
 }
+
+@Test(arguments: [0.25, 0.5, 1.0, 4.0])
+func stoppedHotcueUsesQuantizedPreviewAndReturnsToTheSavedFrame(quantum: Double) throws {
+    let (core, a) = try performanceRig()
+    let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    let b = try core.load(reference, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000))
+    try core.setSync(true, deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderOffline(frames: 4210)
+    let cue = 9011.5
+    let control = SourceControl.cueRecall(.a, a, frame: cue, loopEnd: nil, quantum: quantum, preview: true)
+    try core.submit(control)
+    core.processControlsWhileIdle()
+    let roundedCue = [0.25: 9000.0, 0.5: 10000.0][quantum] ?? 8000.0
+    let boundary = quantum == 4 ? 2.0 : 1 + quantum
+    let before = try #require(core.snapshot()?.a)
+    #expect(before.phase == .queued)
+    #expect(before.touchActive && !before.touchWasPlaying)
+    #expect(before.sourceFrame == roundedCue)
+    #expect(before.targetBeat == boundary)
+    let wait = Int(boundary * 4000) - 4210
+    let audio = core.renderOffline(frames: wait + 33)
+    #expect(audio.left.prefix(wait).allSatisfy { abs($0) < 1e-9 })
+    #expect(audio.left.dropFirst(wait).contains { abs($0) > 1e-6 })
+    let after = try #require(core.snapshot()?.a)
+    #expect(after.phase == .playing && after.touchActive)
+    #expect(after.lastStartOutputFrame == UInt64(boundary * 4000))
+    #expect(after.sourceFrame == roundedCue + 33)
+    try core.submit(.finishCueContact(deck: .a, generation: a, cue: cue, continuePlaying: false, previewOnly: true))
+    core.processControlsWhileIdle()
+    let parked = try #require(core.snapshot()?.a)
+    #expect(parked.phase == .paused && !parked.touchActive && parked.synced)
+    #expect(parked.sourceFrame == cue)
+}
+
+@Test(arguments: [false, true], [false, true])
+func stoppedHotcueReleaseCancelsTheQueueOrParksTheImmediatePreview(audibleReference: Bool, synced: Bool) throws {
+    let (core, a) = try performanceRig()
+    // Mixer gain and transport state establish the reference even during a quiet part of a track.
+    let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    let b = try core.load(reference, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000))
+    try core.setSync(synced, deck: .a, generation: a)
+    try core.perform(.flux, deck: .a, generation: a)
+    try core.setMixer(.volume, value: audibleReference ? 1 : 0, deck: .b)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderOffline(frames: 4210)
+    let cue = 9011.5
+    try core.submit(.cueRecall(.a, a, frame: cue, loopEnd: nil, quantum: 1, preview: true))
+    core.processControlsWhileIdle()
+    let preview = try #require(core.snapshot()?.a)
+    let quantized = audibleReference && synced
+    #expect(preview.phase == (quantized ? .queued : .playing))
+    #expect(preview.sourceFrame == (quantized ? 8000 : cue))
+    #expect(preview.touchActive && preview.synced == synced && preview.fluxEnabled)
+    try core.submit(.finishCueContact(deck: .a, generation: a, cue: cue, continuePlaying: false, previewOnly: true))
+    let output = core.renderOffline(frames: 5000)
+    let parked = try #require(core.snapshot()?.a)
+    #expect(parked.phase == .paused && !parked.touchActive && parked.targetBeat == nil)
+    #expect(parked.sourceFrame == cue && parked.fluxEnabled)
+    #expect(output.left.allSatisfy { abs($0) < 1e-9 })
+}
+
+@Test func stoppedHotcueRoundsAnExactPickupTieTowardBeatOne() throws {
+    let (core, a) = try performanceRig()
+    let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    let b = try core.load(reference, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000))
+    try core.updateGrid(BeatGrid(bpm: 120, anchorFrame: 4000, sampleRate: 8000), deck: .a, generation: a)
+    try core.setSync(true, deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderOffline(frames: 4210)
+    let control = SourceControl.cueRecall(.a, a, frame: 2000, loopEnd: nil, quantum: 4, preview: true)
+    let snapshot = try #require(core.snapshot())
+    #expect(Set(control.preparationTargets(snapshot: snapshot, deck: .a, frames: 32000).map(\.position)) == [2000, 4000])
+    try core.submit(control)
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.a.targetBeat == 4)
+    #expect(core.snapshot()?.a.sourceFrame == 4000)
+}
+
+@Test func stoppedHotcueReleaseCannotParkOrdinaryPlayback() throws {
+    let (core, a) = try performanceRig()
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 128)
+    try core.submit(.finishCueContact(deck: .a, generation: a, cue: 2000, continuePlaying: false, previewOnly: true))
+    _ = core.renderOffline(frames: 128)
+    let playing = try #require(core.snapshot()?.a)
+    #expect(playing.phase == .playing)
+    #expect(playing.sourceFrame == 256)
+}

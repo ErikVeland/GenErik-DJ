@@ -7,7 +7,7 @@ extension SourceControl {
         case .tempo: nil
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
-            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .cueRecall(let deck, _, _, _, _),
+            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .cueRecall(let deck, _, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
         }
@@ -18,7 +18,7 @@ extension SourceControl {
         case .brake(_, _, _, let generation), .play(_, let generation), .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
-            .stripePreviewJump(_, _, let generation, _), .cueRecall(_, let generation, _, _, _),
+            .stripePreviewJump(_, _, let generation, _), .cueRecall(_, let generation, _, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
@@ -46,6 +46,7 @@ extension SourceControl {
             continuingPosition: state.continuingFrame, keylock: state.keylock,
             reserveContinuing: (state.fluxEnabled || state.loopRolling) && (state.touchActive || state.loopEnabled))
         var preservePending = state.jumpPending
+        var alternateCuePosition: Double?
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
         switch self {
@@ -130,9 +131,24 @@ extension SourceControl {
                 let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
                 if frame.isFinite, frame >= low, frame < high { target.position = frame }
             }
-        case .cueRecall(_, _, let position, let loopEnd, _):
+        case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             target.position = bounded(position)
             preservePending = false
+            if preview {
+                target.performanceRate = 1
+                target.loopStart = 0
+                target.loopEnd = 0
+                target.reserveContinuing = false
+                if state.synced, quantum > 0, let timing = state.timing {
+                    let downbeat = Double(timing.downbeatOffset)
+                    let plan = tdj_hotcue_preview_plan(timing.beat(atFrame: target.position) - downbeat, 0, quantum)
+                    let frame = timing.frame(atBeat: plan.source_beat + downbeat)
+                    if frame.isFinite, frame >= 0, frame < Double(frames), frame != target.position {
+                        // The render thread decides whether the reference deck is audible.
+                        alternateCuePosition = frame
+                    }
+                }
+            }
             if state.phase == .ended { target.continuingPosition = target.position }
             if let loopEnd {
                 if !heldLoop {
@@ -319,6 +335,11 @@ extension SourceControl {
             target.loopEnd = state.recoveryEnd
         }
         var targets = [target]
+        if let alternateCuePosition {
+            var quantized = target
+            quantized.position = alternateCuePosition
+            targets.append(quantized)
+        }
         if case .play = self, [.ready, .paused, .ended].contains(state.phase), state.synced,
             snapshot.deckIDs.contains(where: { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }),
             let timing = state.timing
