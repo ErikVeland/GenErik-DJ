@@ -9,10 +9,11 @@ import TDJCore
     private(set) var enabled = false
     private(set) var locked = false
     private(set) var delaySync: Bool?
+    private(set) var dottedDelay = true
     private(set) var delayBeatStep = 2
     private(set) var delayMilliseconds = 224
     /// Effect name and grid division, for example "Gater · 1/4 beat". Changes only when the text does.
-    private(set) var padLabel = "Delay · 1 beat"
+    private(set) var padLabel = "Delay · Dotted eighth"
 
     func publish(_ value: EffectControl) {
         if kind != value.kind { kind = value.kind }
@@ -21,7 +22,8 @@ import TDJCore
         if enabled != value.enabled { enabled = value.enabled }
         if locked != value.locked { locked = value.locked }
         if delaySync != value.delaySync { delaySync = value.delaySync }
-        if value.kind == PerformanceEffect.delay.rawValue, value.x.isFinite, (0...1).contains(value.x) {
+        if dottedDelay != (value.dottedDelay == true) { dottedDelay = value.dottedDelay == true }
+        if value.kind == PerformanceEffect.delay.rawValue, !dottedDelay, value.x.isFinite, (0...1).contains(value.x) {
             if value.delaySync ?? true {
                 let step = Int(round(value.x * 4))
                 if delayBeatStep != step { delayBeatStep = step }
@@ -38,6 +40,7 @@ import TDJCore
         if effect == .transposeStretch, let semitones = KeyShift.semitones(for: value.x) {
             return String(format: "Transpose Stretch · %+.1f st", semitones)
         }
+        if effect == .delay, value.dottedDelay == true { return "\(effect.name) · Dotted eighth" }
         if effect == .delay, value.delaySync == false, value.x.isFinite {
             return "\(effect.name) · \(Int((25*pow(80,min(1,max(0,value.x)))).rounded())) ms"
         }
@@ -56,8 +59,8 @@ import TDJCore
     }
     func publish(_ values: [DeckID: [Int: EffectControl]]) {
         for slot in 0..<3 {
-            a[slot].publish(values[.a]?[slot] ?? .init())
-            b[slot].publish(values[.b]?[slot] ?? .init())
+            a[slot].publish(values[.a]?[slot] ?? .fresh)
+            b[slot].publish(values[.b]?[slot] ?? .fresh)
         }
     }
 }
@@ -75,16 +78,20 @@ struct EffectPadDisplayValue: Equatable {
 
 struct EffectDelayDisplayValue: Equatable {
     let delaySync: Bool?
+    let dottedDelay: Bool
     let beatStep: Int
     let milliseconds: Int
-    init(delaySync: Bool? = nil, beatStep: Int = 2, milliseconds: Int = 224) {
+    var timing: DelayTiming { dottedDelay ? .dottedEighth : delaySync == false ? .free : .sync }
+    init(delaySync: Bool? = nil, dottedDelay: Bool = true, beatStep: Int = 2, milliseconds: Int = 224) {
         self.delaySync = delaySync
+        self.dottedDelay = dottedDelay
         self.beatStep = beatStep
         self.milliseconds = milliseconds
     }
     @MainActor init(_ display: EffectSlotDisplay) {
         self.init(
-            delaySync: display.delaySync, beatStep: display.delayBeatStep, milliseconds: display.delayMilliseconds)
+            delaySync: display.delaySync, dottedDelay: display.dottedDelay, beatStep: display.delayBeatStep,
+            milliseconds: display.delayMilliseconds)
     }
 }
 

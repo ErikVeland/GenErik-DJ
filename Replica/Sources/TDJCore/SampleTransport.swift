@@ -723,7 +723,8 @@ public final class SampleTransport: @unchecked Sendable {
         try send(command)
     }
     public func setEffect(
-        _ kind: Int, slot: Int, x: Double, y: Double, enabled: Bool, deck: DeckID, synced: Bool = true
+        _ kind: Int, slot: Int, x: Double, y: Double, enabled: Bool, deck: DeckID, synced: Bool = true,
+        dottedDelay: Bool = false
     ) throws {
         guard (0..<3).contains(slot), (0..<PerformanceEffect.supportedCount).contains(kind) else {
             throw TransportError.invalid
@@ -731,7 +732,9 @@ public final class SampleTransport: @unchecked Sendable {
         var command = tdj_command()
         command.kind = TDJ_FX
         command.deck = index(deck)
-        command.flag = Int32((slot << 8) | kind | (synced ? 0 : 128))
+        command.flag = Int32((slot << 8) | kind)
+        if !synced { command.flag |= TDJ_FX_FREE_DELAY }
+        if dottedDelay { command.flag |= TDJ_FX_DOTTED_DELAY }
         command.value = x
         command.value2 = y
         command.value3 = enabled ? 1 : 0

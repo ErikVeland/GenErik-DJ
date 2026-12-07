@@ -83,19 +83,19 @@
                 setNativeTraktorRoll(deck: deck, held: held, quantized: true, beats: beats)
             case .effectSelect(let deck, let delta):
                 let slot = selectedEffectSlots[deck, default: 0]
-                var effect = effects[deck]?[slot] ?? .init()
+                var effect = effects[deck]?[slot] ?? .fresh
                 let count = PerformanceEffect.supportedCount
                 effect.kind = ((effect.kind + delta) % count + count) % count
                 setEffect(effect, slot: slot, deck: deck)
             case .effectWet(let deck, let wet):
                 let slot = selectedEffectSlots[deck, default: 0]
-                var effect = effects[deck]?[slot] ?? .init()
+                var effect = effects[deck]?[slot] ?? .fresh
                 effect.y = wet
                 setEffect(effect, slot: slot, deck: deck)
             case .instantFX(let deck, let pad, let held):
                 if held {
                     let slot = beatpadInstantFX[deck]?.slot ?? selectedEffectSlots[deck, default: 0]
-                    let effect = effects[deck]?[slot] ?? .init()
+                    let effect = effects[deck]?[slot] ?? .fresh
                     if beatpadInstantFX[deck] == nil { beatpadInstantFX[deck] = (slot, effect) }
                     let presets: [PerformanceEffect] = [.delay, .flanger, .gater, .beatmasher]
                     setEffect(

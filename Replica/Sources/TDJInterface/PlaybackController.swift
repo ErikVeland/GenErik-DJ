@@ -52,7 +52,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private enum ControlValue {
         case mixer(MixerParameter, Double, DeckID)
         case filter(DeckID, x: Double?, y: Double?, enabled: Bool?)
-        case effect(Int, Int, Double, Double, Bool, DeckID, Bool)
+        case effect(Int, Int, Double, Double, Bool, DeckID, synced: Bool, dottedDelay: Bool)
         case gridMetronome(Double?, DeckID, UInt64)
 
         enum Lane: Equatable {
@@ -70,7 +70,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 default: return .mixer(parameter, deck)
                 }
             case .filter(let deck, _, _, _): return .filter(deck)
-            case .effect(_, let slot, _, _, _, let deck, _): return .effect(slot, deck)
+            case .effect(_, let slot, _, _, _, let deck, _, _): return .effect(slot, deck)
             case .gridMetronome(_, let deck, _): return .gridMetronome(deck)
             }
         }
@@ -88,8 +88,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 try core.setMixer(parameter, value: value, deck: deck)
             case .filter(let deck, let x, let y, let enabled):
                 try core.setFilter(deck: deck, x: x, y: y, enabled: enabled)
-            case .effect(let kind, let slot, let x, let y, let enabled, let deck, let synced):
-                try core.setEffect(kind, slot: slot, x: x, y: y, enabled: enabled, deck: deck, synced: synced)
+            case .effect(let kind, let slot, let x, let y, let enabled, let deck, let synced, let dottedDelay):
+                try core.setEffect(
+                    kind, slot: slot, x: x, y: y, enabled: enabled, deck: deck, synced: synced, dottedDelay: dottedDelay)
             case .gridMetronome(let offset, let deck, let generation):
                 guard core.snapshot()?[deck].generation == generation else { return }
                 try core.setGridMetronome(offset: offset, deck: deck, generation: generation)
@@ -718,12 +719,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if !outputActive { core.processControlsWhileIdle() }
     }
     public func setEffect(
-        _ kind: Int, slot: Int, x: Double, y: Double, enabled: Bool, deck: DeckID, synced: Bool = true
+        _ kind: Int, slot: Int, x: Double, y: Double, enabled: Bool, deck: DeckID, synced: Bool = true,
+        dottedDelay: Bool = false
     ) throws {
         guard (0..<3).contains(slot), (0..<PerformanceEffect.supportedCount).contains(kind),
             (0...1).contains(x), (0...1).contains(y)
         else { throw TransportError.invalid }
-        try submitControlValue(.effect(kind, slot, x, y, enabled, deck, synced))
+        try submitControlValue(.effect(kind, slot, x, y, enabled, deck, synced: synced, dottedDelay: dottedDelay))
     }
     public func setMixer(_ parameter: MixerParameter, value: Double, deck: DeckID = .a) throws {
         let valid = switch parameter {

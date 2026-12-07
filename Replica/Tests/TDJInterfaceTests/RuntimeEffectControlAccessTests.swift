@@ -4,7 +4,7 @@ import Testing
 
 @testable import TDJInterface
 
-@Test @MainActor func runtimeModelFXRejectsInvalidRequestsAndReportsProducerQueueFailure() async throws {
+@Test @MainActor func runtimeModelFXRejectsInvalidRequestsAndRetriesTheLatestEffect() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
@@ -17,6 +17,8 @@ import Testing
                 kind: bad.0, slot: bad.1, x: bad.2, y: bad.3, enabled: true, deck: .a, persist: true))
     }
     #expect(model.effects.isEmpty && model.effectDisplay[.a, 0].x == 0.5)
+    model.playback.core.processControlsWhileIdle()
+    _ = model.playback.core.acknowledgements()
     var full = false
     for _ in 0..<4096 {
         do { try model.playback.core.setMixer(.low, value: 1, deck: .a) } catch TransportError.queueFull {
@@ -25,13 +27,15 @@ import Testing
         }
     }
     #expect(full)
-    #expect(!model.applyRuntimeEffectControl(kind: 2, slot: 0, x: 0.2, y: 0.3, enabled: true, deck: .a, persist: true))
-    #expect(model.effects.isEmpty && !model.effectDisplay[.a, 0].enabled)
-    #expect(model.status == TransportError.queueFull.localizedDescription)
-    model.playback.core.processControlsWhileIdle()
-    _ = model.playback.core.acknowledgements()
-    #expect(model.applyRuntimeEffectControl(kind: 2, slot: 0, x: 0.2, y: 0.3, enabled: true, deck: .a, persist: true))
-    #expect(model.effectDisplay[.a, 0].kind == 2 && model.effectDisplay[.a, 0].enabled)
+    #expect(model.setEffectDelayTiming(.free, slot: 0, deck: .a))
+    #expect(model.applyRuntimeEffectControl(kind: 0, slot: 0, x: 0.2, y: 0.3, enabled: true, deck: .a, persist: true))
+    #expect(model.setEffectDelayTiming(.dottedEighth, slot: 0, deck: .a))
+    let display = model.effectDisplay[.a, 0]
+    #expect(display.dottedDelay && display.enabled && display.x == 0.2 && display.y == 0.3)
+    #expect(model.playback.core.acknowledgements().isEmpty)
+    model.playback.maintainControlState()
+    let delivered = model.playback.core.acknowledgements()
+    #expect(delivered.count == 1 && delivered.allSatisfy { $0.error == nil })
     await model.finishForShutdown()
     #expect(await model.runtimeEffectsMatchSavedState())
 }
@@ -88,7 +92,8 @@ import Testing
             for slot in 0..<3 {
                 let kind = (batch + slot) % PerformanceEffect.supportedCount
                 let x = 0.2 + Double(batch % 5) * 0.1
-                try reference.playback.setEffect(kind, slot: slot, x: x, y: 0.3, enabled: true, deck: deck)
+                try reference.playback.setEffect(
+                    kind, slot: slot, x: x, y: 0.3, enabled: true, deck: deck, dottedDelay: kind == 0)
                 #expect(
                     exercised.applyRuntimeEffectControl(
                         kind: kind, slot: slot, x: x, y: 0.3, enabled: true, deck: deck, persist: batch % 5 == 4))

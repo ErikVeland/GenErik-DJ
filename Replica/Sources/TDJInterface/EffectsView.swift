@@ -2,12 +2,35 @@ import SwiftUI
 import TDJCore
 
 struct EffectControl: Codable, Equatable, Sendable {
+    static let fresh = EffectControl(dottedDelay: true)
+
     var kind = 0
     var x = 0.5
     var y = 0.5
     var enabled = false
     var locked = false
     var delaySync: Bool? = nil
+    var dottedDelay: Bool? = nil
+}
+
+enum DelayTiming: CaseIterable, Hashable {
+    case dottedEighth, sync, free
+
+    var title: String {
+        switch self {
+        case .dottedEighth: "Dotted eighth"
+        case .sync: "Sync"
+        case .free: "Free time"
+        }
+    }
+
+    var caption: String {
+        switch self {
+        case .dottedEighth: "DOTTED 1/8"
+        case .sync: "SYNC"
+        case .free: "FREE"
+        }
+    }
 }
 struct EffectsView: View {
     @Bindable var model: ReplicaModel
@@ -53,7 +76,7 @@ struct EffectsView: View {
                 selectSlot: false)
         }
     }
-    private func effect(_ slot: Int) -> EffectControl { model.effects[deck]?[slot] ?? .init() }
+    private func effect(_ slot: Int) -> EffectControl { model.effects[deck]?[slot] ?? .fresh }
 }
 @MainActor private struct TransposeKeyControls: View {
     @Bindable var model: ReplicaModel
@@ -62,7 +85,7 @@ struct EffectsView: View {
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts
 
     private var otherDeck: DeckID { deck == .a ? .b : .a }
-    private var effect: EffectControl { model.effects[deck]?[slot] ?? .init() }
+    private var effect: EffectControl { model.effects[deck]?[slot] ?? .fresh }
     private var matchOffset: Int? {
         guard let source = model.track(deck)?.key, let target = model.track(otherDeck)?.key else { return nil }
         return KeyShift.matchOffset(from: source, to: target)
@@ -132,15 +155,26 @@ struct EffectsView: View {
         Group {
             if kind == PerformanceEffect.delay.rawValue {
                 HStack {
-                    Button((value.delaySync ?? true) ? "SYNC" : "FREE") {
-                        guard panelPresented else { return }
-                        model.toggleEffectDelaySync(slot: slot, deck: deck)
-                    }.foregroundStyle((value.delaySync ?? true) ? Color.orange : Color.gray).disabled(
-                        !acceptsNewContacts)
-                    if value.delaySync ?? true {
+                    Menu(value.timing.caption) {
+                        ForEach(DelayTiming.allCases, id: \.self) { timing in
+                            Button {
+                                guard panelPresented else { return }
+                                model.setEffectDelayTiming(timing, slot: slot, deck: deck)
+                            } label: {
+                                if timing == value.timing {
+                                    Label(timing.title, systemImage: "checkmark")
+                                } else {
+                                    Text(timing.title)
+                                }
+                            }
+                        }
+                    }.foregroundStyle(value.timing == .free ? Color.gray : Color.orange)
+                        .disabled(!acceptsNewContacts).accessibilityLabel("Delay timing")
+                        .accessibilityValue(value.timing.title)
+                    if value.timing == .sync {
                         let beats = 0.25 * pow(2, Double(value.beatStep))
                         Text("\(beats.formatted()) BEAT")
-                    } else {
+                    } else if value.timing == .free {
                         Text("\(value.milliseconds) MS")
                     }
                 }.font(.caption.monospacedDigit())
@@ -178,7 +212,7 @@ struct EffectsView: View {
         }
     }
     private func toggleLock() {
-        var changed = model.effects[deck]?[slot] ?? .init()
+        var changed = model.effects[deck]?[slot] ?? .fresh
         changed.locked.toggle()
         if !changed.locked { changed.enabled = false }
         model.selectedEffectSlots[deck] = slot
@@ -237,7 +271,7 @@ private struct EffectPadGrid: View, Equatable {
 extension ReplicaModel {
     func effectTouch(_ event: SurfaceEvent, slot: Int, deck: DeckID, updateX: Bool = true, selectSlot: Bool = true) {
         if selectSlot && (event.phase == .began || event.phase == .moved) { selectedEffectSlots[deck] = slot }
-        var changed = effects[deck]?[slot] ?? .init()
+        var changed = effects[deck]?[slot] ?? .fresh
         let released = event.phase == .ended && event.remaining.isEmpty
         if event.phase == .cancelled || released {
             if !changed.locked { changed.enabled = false }
@@ -248,21 +282,22 @@ extension ReplicaModel {
         }
         setEffect(changed, slot: slot, deck: deck, persist: released || event.phase == .cancelled)
     }
-    @discardableResult func toggleEffectDelaySync(slot: Int, deck: DeckID) -> Bool {
-        var current = effects[deck]?[slot] ?? .init()
+    @discardableResult func setEffectDelayTiming(_ timing: DelayTiming, slot: Int, deck: DeckID) -> Bool {
+        var current = effects[deck]?[slot] ?? .fresh
         guard current.kind == PerformanceEffect.delay.rawValue else { return false }
-        current.delaySync = !(current.delaySync ?? true)
+        current.dottedDelay = timing == .dottedEighth ? true : nil
+        current.delaySync = timing == .dottedEighth ? nil : timing == .sync
         return setEffect(current, slot: slot, deck: deck, persist: true)
     }
     func setHardwareEffectX(_ x: Double, deck: DeckID) {
         let slot = selectedEffectSlots[deck, default: 0]
-        var effect = effects[deck]?[slot] ?? .init()
+        var effect = effects[deck]?[slot] ?? .fresh
         effect.x = min(1, max(0, x))
         setEffect(effect, slot: slot, deck: deck)
     }
     func toggleHardwareEffect(deck: DeckID) {
         let slot = selectedEffectSlots[deck, default: 0]
-        var effect = effects[deck]?[slot] ?? .init()
+        var effect = effects[deck]?[slot] ?? .fresh
         effect.enabled.toggle()
         setEffect(effect, slot: slot, deck: deck, persist: true)
     }
@@ -270,7 +305,7 @@ extension ReplicaModel {
         do {
             try playback.setEffect(
                 value.kind, slot: slot, x: value.x, y: value.y, enabled: value.enabled, deck: deck,
-                synced: value.delaySync ?? true)
+                synced: value.delaySync ?? true, dottedDelay: value.dottedDelay == true)
             effects[deck, default: [:]][slot] = value
             if persist { saveEffects() }
             return true

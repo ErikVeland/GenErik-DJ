@@ -86,6 +86,8 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_RETARGET_FREEZE 6
 #define TDJ_RATE 14
 #define TDJ_FX 15
+#define TDJ_FX_FREE_DELAY 128
+#define TDJ_FX_DOTTED_DELAY 1024
 #define TDJ_CUE_RECALL 16
 #define TDJ_CUE_RECALL_PREVIEW 1
 #define TDJ_CUE_RECALL_PARK_SLICING 2

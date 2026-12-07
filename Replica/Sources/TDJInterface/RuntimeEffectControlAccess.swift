@@ -9,7 +9,7 @@ extension ReplicaModel {
         guard (0..<3).contains(slot), (0..<PerformanceEffect.supportedCount).contains(kind), x.isFinite, y.isFinite,
             (0...1).contains(x), (0...1).contains(y)
         else { return false }
-        var value = effects[deck]?[slot] ?? .init()
+        var value = effects[deck]?[slot] ?? .fresh
         value.kind = kind
         value.x = x
         value.y = y
@@ -21,7 +21,7 @@ extension ReplicaModel {
         return actual.kind == kind && actual.x == x && actual.y == y && actual.enabled == enabled
             && actual.locked == value.locked && display.kind == kind && display.x == x && display.y == y
             && display.enabled == enabled && display.locked == value.locked && actual.delaySync == value.delaySync
-            && display.delaySync == value.delaySync
+            && display.delaySync == value.delaySync && display.dottedDelay == (value.dottedDelay == true)
     }
 
     /// Check persistence after shutdown, on a utility task.
@@ -37,7 +37,7 @@ extension ReplicaModel {
                     for (slot, value) in slots {
                         guard let saved = saved[slot], saved.kind == value.kind, saved.x == value.x, saved.y == value.y,
                             saved.enabled == value.enabled, saved.locked == value.locked,
-                            saved.delaySync == value.delaySync
+                            saved.delaySync == value.delaySync, saved.dottedDelay == value.dottedDelay
                         else { return false }
                     }
                 }
