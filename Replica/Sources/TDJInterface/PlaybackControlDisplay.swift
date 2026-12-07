@@ -40,7 +40,8 @@ import TDJCore
     func update(_ state: DeckPlaybackSnapshot?, needsAlignment: Bool, playAfterStoppedPreview: Bool) {
         if phase != (state?.phase ?? .empty) { phase = state?.phase ?? .empty }
         if braking != (state?.braking ?? false) { braking = state?.braking ?? false }
-        if self.playAfterStoppedPreview != playAfterStoppedPreview { self.playAfterStoppedPreview = playAfterStoppedPreview }
+        let awaitsPreviewAudio = playAfterStoppedPreview || state?.slicePlayPreparing == true
+        if self.playAfterStoppedPreview != awaitsPreviewAudio { self.playAfterStoppedPreview = awaitsPreviewAudio }
         if isLoopSliceAudition != (state?.isLoopSliceAudition == true) { isLoopSliceAudition = state?.isLoopSliceAudition == true }
         if slicePlayPromoted != (state?.slicePlayPromoted == true) { slicePlayPromoted = state?.slicePlayPromoted == true }
         if synced != (state?.synced ?? false) { synced = state?.synced ?? false }
