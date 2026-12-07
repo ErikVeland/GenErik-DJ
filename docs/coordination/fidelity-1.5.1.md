@@ -344,7 +344,15 @@ The archived startup reader supplies Off by default. The post-load branch reads 
 
 GenErik source `702b519f5` enters ordinary Freeze when the engine accepts the track. The waveform shows ordinary slice columns and the first touch plays an unbounded read, even with SuperSlicer enabled. Selecting an effect family explicitly enables its rows. Each deck applies the current preference at its own load commit.
 
-The first host run reproduced the late Freeze state and the bounded effect read on both decks. The final run passed 31 focused interface tests, with resident and streamed audio in the new cases. The iOS ARM64 Swift syntax check passed. The original viewport alignment after load and the mode retained after a failed replacement still need comparison. Launch recall keeps GenErik's existing behaviour. Paired touch, audio and display checks remain open. Logs are in `TestBuilds/r703/`.
+The first host run reproduced the late Freeze state and the bounded effect read on both decks. The final run passed 31 focused interface tests, with resident and streamed audio in the new cases. The iOS ARM64 Swift syntax check passed. The original viewport alignment after load still needs comparison. Launch recall keeps GenErik's existing behaviour. Paired touch, audio and display checks remain open. Logs are in `TestBuilds/r703/`.
+
+#### Frozen deck after a rejected replacement
+
+R704 replayed the archived library selection handler with a row the original lookup could not resolve. The handler exits before deck setup and retains the controller and parked source. This held in ordinary mode, ordinary Freeze and Loop Slicer. The replay covers lookup rejection. It does not exercise a decoder fault after a file opens. [ARM replay](../../tools/fidelity/arm_unresolved_library_selection.py)
+
+GenErik source `ce087fd59` restores the frozen mode and waveform centre of the retained load. It also restores automatic Freeze when the engine accepted that track while a newer candidate was pending. The failed-load message and Play interlock follow the existing track source recovery rule. [Track source recovery](track-source-recovery.md)
+
+The new host cases reproduced loss of the mode and waveform centre. The corrected run passed 13 focused interface tests across load failure, cancellation and late acceptance. The iOS ARM64 Swift syntax check passed. Logs are in `TestBuilds/r704/`.
 
 #### Range between held waveform slices
 
