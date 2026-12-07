@@ -9,6 +9,14 @@
     "frameSeconds": 18
   },
   {
+    "source": "TestBuilds/r669-four-decks/raw/mac-four-decks-final.png",
+    "capture": "Native GenErik DJ four-deck workspace with audio from Todd Terje, GenErik, Aphex Twin and The Prodigy.",
+    "device": "Mac",
+    "asset": "assets/four-decks-real-music.webp",
+    "width": 1600,
+    "sha256": "0aa567ca94cdbb74e0f117515f33b9613cd58b2927aadf174321f4d08863bbfc"
+  },
+  {
     "source": "docs/app-store/screenshots-r427/ipad-10.5/03-library.png",
     "capture": "Music browser with Christina Milian selected and track suggestions visible.",
     "device": "10.5-inch iPad Pro",
