@@ -208,8 +208,27 @@ TDJ1 1.6.8.67 schedules one position update when the engine accepts a playing de
 
 The phase and downbeat handler at `0x5b030` checks for a sole eligible deck at `0x43c5c` and passes the edited grid to `0x17ecd0`. The engine projects the existing position to the update time at `0x17edec–0x17ee70`. The paired path selects the new beat at `0x17ef0e–0x17efca`, and the sole-deck path skips that bar selection at `0x17eefa–0x17ef0c`. The tempo-fit path at `0x17e948` selects the beat at `0x17eb82–0x17ec46`. Both paths re-anchor playback through `0x1791e0` or the loop-aware handler `0x179638`. The render handoff at `0x1793be–0x1793e2` passes a source sample position and update time.
 
-GenErik DJ applies this rule to edits of an existing fixed grid. The audio preparation and render paths share the same target calculation. For a solo phase or downbeat edit, the deck's old bar supplies the musical position if the shared clock carries the bar count of a previous track. GenErik keeps the playhead within the file and active loop. If the bounds contain no matching position, it applies the grid at the current frame. Physical transition sound and TDJ1's exact handling at loop edges remain open.
+GenErik DJ applies this rule to edits of an existing fixed grid. The audio preparation and render paths share the same target calculation. For a solo phase or downbeat edit, the deck's old bar supplies the musical position if the shared clock carries the bar count of a previous track. R624 refines the [active-loop case](#synced-beatgrid-edits-with-an-active-loop--7-december-2026).
 
 ARMv7 replay matched GenErik's bar selection for 1,049 inputs in each of the two archive routines. The inputs included positions before beat one and ties half a bar away. Nine native playback checks passed on `40db7fb38`. Six of the same checks failed on the previous engine at `879a52577`. The other three cover a stopped deck, playback with Sync off, and a grid update outside the editor.
 
 Ten focused Swift tests passed across 17 cases. They check that audio preparation and playback select the same frame, that the other deck keeps its position and speed, and that the one-beat rule and queued-start cancellation still work. Two older queued-start assertions failed in the wider check. A replay against `879a52577` reproduced both values. The queued position was frame 0 and playback began at output frame 467.
+
+## Synced beatgrid edits with an active loop — 7 December 2026
+
+TDJ1 keeps Loop In and Loop Out anchored to the same source audio. It chooses the synced target and then uses the loop length to handle Loop Out. This also works if a short loop contains no full-bar phase match.
+
+| Target | Playback in the archive |
+| --- | --- |
+| Before Loop In | The scheduler plays the lead-in from the target. The clock projects the equivalent position inside the loop. They meet at Loop In. |
+| At Loop In or inside the loop | Playback starts at the target and repeats at Loop Out. |
+| Exactly at Loop Out | The clock can report the end at the boundary. The next playable sample comes from Loop In. |
+| Past Loop Out | Retain the overshoot modulo the loop length. A target a quarter beat past Loop Out resumes a quarter beat after Loop In. |
+
+The change paths convert both saved loop edges through source time before using the new grid at `0x17ee82–0x17eeb8` and `0x17eaf8–0x17eb2e`. They pass both edges and the selected target to `0x179638`. The voice stores the loop span at `0x17978a–0x1797ac`. The clock normalises the position around the loop at `0x17679e–0x176b78`. The scheduler sets the first interval and advances repeats at `0x17b13e–0x17b236` and `0x17b2d6–0x17b318`. An interval ends at Loop Out. A target before Loop In can start the first interval earlier.
+
+GenErik prepares the audio for the resulting source position and projects the waveform into the loop during a lead-in. It limits a lead-in that would start before the file to the first audio frame. The render position uses Loop In at an exact wrap. The grid edit keeps the loop edges, current Sync intent and Flux return position. Physical transition sound remains open.
+
+The GenErik audio target and loop clock model matched 270 archive replays. Fourteen detailed replays also traced scheduled source offsets at and around both edges. Eleven native playback checks passed on `f18ecb17b`. They include phase, paired downbeat and tempo edits. The streamed lead-in produced zero missing output frames with Key Lock on and off. Four focused edge cases failed on the previous transport at `df2c8297a`.
+
+Eight focused Swift tests passed across 32 cases. They cover both edges with Key Lock on and off, the waveform during a lead-in, source preparation, Flux continuation and stream recovery. The one-beat rule and queued-start cancellation also passed.
