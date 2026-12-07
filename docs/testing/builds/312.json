@@ -1,0 +1,35 @@
+{
+  "notes": "Keep fixed-rate SuperSlicer audio reads active during movement within one slice (R633). Includes the original Pitch rates (R630).",
+  "sourceCommit": "c694da37eb85feedc334ada561792d396831d1d1",
+  "sourceSHA256": "bcbc059f06d7740439633c11ed9ffb526400b90d33856bdb3a6e1275f995b269",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 73.39,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-312.log",
+  "build": 312,
+  "app": "TestBuilds/ipad/312/GenErikDJ.app",
+  "appSHA256": "e7bc42318548d3e57165dbe2e2fb0c7fe33cc69048d72afc1405fb1f001a0324",
+  "state": "ready",
+  "createdUTC": "2026-12-07T09:47:18.661522+00:00",
+  "requestIDs": ["R630", "R633"],
+  "verification": "Nineteen focused host tests passed across 29 cases. The regression reproduced 24 extra preparation requests before the fix. The same moves caused zero extra requests after the fix. The streamed and resident renderers produced identical audio in the fixture. The signed app and embedded framework passed verification.",
+  "verificationLogs": [
+    "TestBuilds/r633/fixed-rate-cold-rows-before.log",
+    "TestBuilds/r633/fixed-rate-gesture-after.log"
+  ],
+  "deviceAttempts": [
+    {
+      "device": "A10X iPad Pro",
+      "installed": false,
+      "launched": false,
+      "recordedUTC": "2026-12-07T09:47:19.247301+00:00",
+      "exitCode": 1,
+      "coreDeviceError": 4016,
+      "log": "TestBuilds/r633/ipad-run.log"
+    }
+  ],
+  "deviceAccessCheck": "The paired iPad had no active CoreDevice tunnel and did not appear in the USB inventory.",
+  "acceptance": "Play two decks. Touch a distant Pitch or Reverse slice and move within it. Change rows and lift before the slice is ready. Check for delayed or missed actions. Listen to both decks for continuous audio."
+}

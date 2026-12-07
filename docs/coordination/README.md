@@ -1,5 +1,7 @@
 # Current work
 
+**Build 312 (R630, R633)** is signed and ready. Movement within a fixed-rate SuperSlicer slice keeps its pending audio read. Nineteen focused host tests passed. The paired A10X iPad was unreachable during installation. Physical audio and touch remain open. [Build record](../testing/builds/312.json).
+
 **R632 Fidelity audit.** Local `main` includes the remaining branch history. Build 311 matches 14 of 87 scoped TDJ1 checks. Five show a difference. Complete A10X evidence remains open in all categories. [Build 311 audit](fidelity-audit-r632.md).
 
 **R566 Community beatgrids** is a developer pilot in source. Seven host cases and the offline moderation command passed. No device build, CloudKit schema change, or public release. [Scope and verification](shared-grid-r566.md).
