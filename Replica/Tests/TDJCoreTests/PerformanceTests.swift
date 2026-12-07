@@ -232,6 +232,72 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.a.sourceFrame == 12001)
 }
 
+@Test(arguments: [false, true], [false, true])
+@MainActor func queuedLoopPreparesTheExactStreamedEntryDuringKeyLockChange(stored: Bool, flux: Bool) async throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pcm")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let frames = 288_000
+    let samples = (0..<(frames * 2)).map { Float(0.2 * sin(Double($0 / 2) * 0.013)) }
+    try samples.withUnsafeBytes { try Data($0).write(to: file) }
+    let asset = try PCMAsset(streamedFile: file, frames: UInt64(frames), sampleRate: 48_000)
+    let core = try SampleTransport()
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid)
+    func prepare(_ targets: [PCMSourceTarget]) async throws -> UInt64 {
+        let deadline = Date().addingTimeInterval(5)
+        return try await asset.prepareSources(targets, generation: generation) {
+            if Date() > deadline { throw TransportError.sourceCold }
+        }
+    }
+    func submit(_ control: SourceControl, targets: [PCMSourceTarget]) async throws {
+        let ticket = try await prepare(targets)
+        let id = try core.submit(control, preparations: [.init(asset: asset, deck: .a, generation: generation, ticket: ticket)])
+        core.processControlsWhileIdle()
+        let receipt = try #require(core.acknowledgements().first { $0.commandID == id })
+        try #require(receipt.error == nil)
+    }
+
+    let loadTicket = try await prepare([.init(position: 0)])
+    try core.submitPreparedLoad(generation: generation, preparationTicket: loadTicket)
+    core.processControlsWhileIdle()
+    try #require(core.acknowledgements().allSatisfy { $0.error == nil })
+    try await submit(.play(.a, generation), targets: [.init(position: 0)])
+    try core.perform(.flux, deck: .a, generation: generation, enabled: flux)
+    for _ in 0..<6 {
+        _ = core.renderOffline(frames: 1_000)
+    }
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing)
+    try #require(before.a.sourceFrame == 6_000)
+
+    let start = 144_400.0
+    let end = 187_000.0
+    let destination = stored ? start : 168_000
+    let loop: SourceControl = stored ? .cueRecall(.a, generation, frame: start, loopEnd: end, quantum: 1)
+        : .performance(.loop, .a, generation, value: start, end: end, enabled: true, quantum: 1)
+    try await submit(loop, targets: loop.preparationTargets(snapshot: before, deck: .a, frames: asset.frames))
+    let pending = try #require(core.snapshot())
+    try #require(pending.a.jumpPending && pending.a.sourceFrame == before.a.sourceFrame)
+
+    let keylock = SourceControl.keylock(true, .a, generation)
+    let targets = keylock.preparationTargets(snapshot: pending, deck: .a, frames: asset.frames)
+    #expect(targets.contains {
+        $0.position == destination && $0.loopStart == start && $0.loopEnd == end
+            && $0.keylock && $0.reserveContinuing == flux
+    })
+    try await submit(keylock, targets: targets)
+    for _ in 0..<18 {
+        _ = core.renderOffline(frames: 1_000)
+    }
+    #expect(core.snapshot()?.a.loopEnabled == false)
+    _ = core.renderOffline(frames: 1)
+    let committed = try #require(core.snapshot())
+    #expect(committed.a.sourceFrame == destination + 1)
+    #expect(committed.a.loopStart == start && committed.a.loopEnd == end)
+    #expect(committed.a.keylock && committed.a.fluxEnabled == flux)
+    #expect(!core.streamingSummary().continuityFailed)
+}
+
 @Test func documentedQuantizeMenuDefaultAndLegacyMigrationPreserveCues() throws {
     #expect(PerformancePreparation.quantizeSizes == [0.25, 0.5, 1, 4])
     #expect(PerformancePreparation().quantize == 0.5)

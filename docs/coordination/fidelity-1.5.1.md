@@ -8,7 +8,7 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Consolidated implementation after build 312
 
-R634–R643 are merged into local `main`. Erik asked to finish implementation before testing. This pass has no build, test or device result. The table follows the audit categories.
+R634–R643 are merged into local `main`. The implementation preceded testing. Focused host results appear below. These changes follow signed build 312 and await physical verification. The table follows the audit categories.
 
 | Category | Source changes and open comparisons |
 | --- | --- |
@@ -43,6 +43,8 @@ Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paire
 R633 starts with streamed SuperSlicer touches. A fixed-rate gesture sends a new command when it enters another slice or action. Movement within the current slice and action keeps the pending audio read. In the reproduction, 24 small moves within Pitch Down caused 24 extra preparation requests. Each request could cancel the previous read. The fix keeps the request active until the audio is ready, the action changes or the contact lifts.
 
 Nineteen focused host tests passed across 29 cases. In the streamed case, those 24 moves now cause zero extra requests. The streamed and resident GenErik renderers agree sample for sample while the slice loads and after the row takes effect. The test also checks release before the read completes. Signed build 312 includes the fix and the R630 Pitch rates. The paired A10X iPad was unreachable during installation. Physical audio and touch remain open. [Build record and logs](../testing/builds/312.json)
+
+R646 passed four file-backed cases across ordinary and stored loops with Flux on and off. A Key Lock change prepared the correct upcoming source frame while the loop was queued. The renderer entered each loop at the beat boundary without a streaming continuity error. Three cases failed with the earlier preparation planner. Nine related cases also passed. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r646/`.
 
 Verified all six reference WAV hashes and their PCM metadata against the fixture manifest. The beat clocks include two distinguishable tracks, one tempo mismatch and one pickup. Keep touch visible in the capture and record master output separately. Use the same tracks, settings and output route for the two apps. Measure the wait from input to audible output separately from the musical wait for a quantised command.
 
