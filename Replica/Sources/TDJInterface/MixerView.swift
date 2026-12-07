@@ -94,10 +94,11 @@ enum MixerPanel: String, CaseIterable {
                     RetainedFilterGrid(size: geometry.size).equatable()
                     RetainedFilterMarker(model: model, deck: deck, active: active, size: geometry.size)
                     TouchSurface(geometryPolicy: .retainContactSpace) { event in
+                        let previous = contact.point
                         let updateX = contact.update(event)
-                        if event.phase == .cancelled || (event.phase == .ended && event.remaining.isEmpty) {
+                        if event.phase == .cancelled || (event.phase == .ended && !contact.isTouching) {
                             model.releaseFilter(deck: deck)
-                        } else if let point = event.remaining.first {
+                        } else if let point = contact.point, event.phase != .moved || point != previous {
                             model.filterTouch(x: point.x, y: point.y, deck: deck, updateX: updateX)
                         }
                     }.accessibilityLabel("Filter cutoff and resonance")
