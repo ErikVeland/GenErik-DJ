@@ -202,9 +202,9 @@ extension ReplicaModel {
                 controllerPausedJogs[deck] = nil
             } else {
                 cancelCloudSyncForPlayback()
-                try playback.recallCue(
-                    .init(frame: cueFrame), deck: deck, quantum: performance.quantize, preview: true)
-                hotcuePreviewContacts[deck] = .init(slot: slot, generation: state.generation, frame: cueFrame)
+                let quantum = performance.quantize
+                try playback.recallCue(.init(frame: cueFrame), deck: deck, quantum: quantum, preview: true)
+                hotcuePreviewContacts[deck] = .init(slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum)
             }
             loadedWaveformPresentations[deck] = nil
             if !frozen.contains(deck) { previewing.remove(deck) }
@@ -219,9 +219,13 @@ extension ReplicaModel {
         hotcuePreviewContacts[deck] = nil
         guard playback.generations[deck] == contact.generation else { return false }
         do {
-            try playback.finishCueContact(
-                deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: continuePlaying,
-                previewOnly: true)
+            if continuePlaying {
+                try playback.promoteHotcue(
+                    deck: deck, generation: contact.generation, cue: contact.frame, quantum: contact.quantum)
+            } else {
+                try playback.finishCueContact(
+                    deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: false, previewOnly: true)
+            }
         } catch {
             if continuePlaying {
                 try? playback.finishCueContact(

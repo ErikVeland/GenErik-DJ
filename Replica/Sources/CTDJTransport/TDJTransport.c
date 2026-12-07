@@ -1255,7 +1255,7 @@ static bool hotcue_has_audible_reference(tdj_engine *e, int index) {
     return false;
 }
 
-static int start_hotcue_preview(tdj_engine *e, const tdj_command *c, deck *d) {
+static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
     double clock = beat_now(e);
     deck proposed = *d;
     proposed.position = c->value;
@@ -1272,7 +1272,7 @@ static int start_hotcue_preview(tdj_engine *e, const tdj_command *c, deck *d) {
     proposed.queued_origin = c->value;
     proposed.continuing = c->value;
     proposed.loop_enabled = false;
-    proposed.touch_active = true;
+    proposed.touch_active = preview;
     proposed.touch_was_playing = false;
     proposed.touch_start = proposed.position;
     proposed.touch_end = 0;
@@ -2451,7 +2451,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (c.flag == TDJ_CUE_RECALL_PREVIEW) {
             if (d->braking || d->touch_active || c.value2 != 0)
                 return TDJ_ACTIVE_PERFORMANCE;
-            return start_hotcue_preview(e, &c, d);
+            return start_hotcue(e, &c, d, true);
         }
         deck proposed = *d;
         proposed.jump_loop = false;
@@ -2481,6 +2481,20 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_PLAY) {
+        if (c.flag == TDJ_PLAY_PROMOTE_HOTCUE) {
+            if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames ||
+                !isfinite(c.value3) || c.value3 < 0 || c.value3 > 32)
+                return TDJ_INVALID;
+            if (deck_active(d)) {
+                if (!d->touch_active || d->touch_was_playing)
+                    return TDJ_ACTIVE_PERFORMANCE;
+                d->touch_active = false;
+                return TDJ_OK;
+            }
+            if (d->braking || d->touch_active)
+                return TDJ_ACTIVE_PERFORMANCE;
+            return start_hotcue(e, &c, d, false);
+        }
         if (d->state == TDJ_QUEUED) {
             d->position = d->queued_origin;
             d->state = TDJ_PAUSED;

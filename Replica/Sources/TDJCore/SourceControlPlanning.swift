@@ -8,7 +8,7 @@ extension SourceControl {
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
-            .cueRecall(let deck, _, _, _, _, _),
+            .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
         }
@@ -20,7 +20,7 @@ extension SourceControl {
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
-            .cueRecall(_, let generation, _, _, _, _),
+            .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
@@ -51,6 +51,23 @@ extension SourceControl {
         var alternateCuePosition: Double?
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
+        func prepareHotcueEntry(at position: Double, quantum: Double) {
+            target.position = bounded(position)
+            target.performanceRate = 1
+            target.loopStart = 0
+            target.loopEnd = 0
+            target.reserveContinuing = false
+            preservePending = false
+            if state.synced, quantum > 0, let timing = state.timing {
+                let downbeat = Double(timing.downbeatOffset)
+                let plan = tdj_hotcue_preview_plan(timing.beat(atFrame: target.position) - downbeat, 0, quantum)
+                let frame = timing.frame(atBeat: plan.source_beat + downbeat)
+                if frame.isFinite, frame >= 0, frame < Double(frames), frame != target.position {
+                    // The render thread decides whether the reference deck is audible.
+                    alternateCuePosition = frame
+                }
+            }
+        }
         switch self {
         case .tempo(let bpm, _, _): if state.synced, state.sourceBPM > 0 { target.speed = bpm / state.sourceBPM }
         case .freeRate(let rate, _, _): if !state.synced { target.speed = rate }
@@ -136,24 +153,13 @@ extension SourceControl {
         case .playingHotcue(let position, _, _):
             target.position = bounded(position)
             preservePending = false
+        case .promoteHotcue(_, _, let position, let quantum):
+            guard state.phase != .playing && state.phase != .queued else { return [] }
+            prepareHotcueEntry(at: position, quantum: quantum)
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             target.position = bounded(position)
             preservePending = false
-            if preview {
-                target.performanceRate = 1
-                target.loopStart = 0
-                target.loopEnd = 0
-                target.reserveContinuing = false
-                if state.synced, quantum > 0, let timing = state.timing {
-                    let downbeat = Double(timing.downbeatOffset)
-                    let plan = tdj_hotcue_preview_plan(timing.beat(atFrame: target.position) - downbeat, 0, quantum)
-                    let frame = timing.frame(atBeat: plan.source_beat + downbeat)
-                    if frame.isFinite, frame >= 0, frame < Double(frames), frame != target.position {
-                        // The render thread decides whether the reference deck is audible.
-                        alternateCuePosition = frame
-                    }
-                }
-            }
+            if preview { prepareHotcueEntry(at: position, quantum: quantum) }
             if state.phase == .ended { target.continuingPosition = target.position }
             if let loopEnd {
                 if !heldLoop {
@@ -407,7 +413,7 @@ extension SourceControl {
         }
         let mayChooseNativeTempo: Bool
         switch self {
-        case .play, .cueRecall: mayChooseNativeTempo = !snapshot.clockRunning && state.synced
+        case .play, .cueRecall, .promoteHotcue: mayChooseNativeTempo = !snapshot.clockRunning && state.synced
         default: mayChooseNativeTempo = cueContinuationPark != nil && !snapshot.clockRunning && state.synced
         }
         if mayChooseNativeTempo {

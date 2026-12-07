@@ -354,6 +354,36 @@ import Testing
         #expect(streamed.core.renderOffline(frames: 512).left.allSatisfy { $0 == 0 })
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcuePlayUsesThePreviewQuantizeSize() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let cue = 12.0 * 44100 + 6400.25
+        let quantum = 0.5
+        let silent = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 128000), sampleRate: 44100)
+        let core = streamed.core
+        let a = try #require(streamed.generations[.a])
+        let b = try core.load(silent, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44100))
+        try core.play(deck: .b, generation: b)
+        for _ in 0..<55 { _ = core.renderOffline(frames: Int(core.sampleRate * 0.01)) }
+        let clock = try #require(core.snapshot()?.masterBeat)
+        try #require(clock > 1 && clock < 1.5)
+
+        try streamed.recallCue(.init(frame: cue), deck: .a, quantum: quantum, preview: true)
+        _ = streamed.snapshotAndMessages()
+        #expect(streamed.preparingSourceDecks.contains(.a))
+        try streamed.promoteHotcue(deck: .a, generation: a, cue: cue, quantum: quantum)
+        await streamed.flushSourcePreparations()
+
+        let queued = try #require(core.snapshot()?.a)
+        #expect(queued.phase == .queued && !queued.touchActive && queued.synced)
+        #expect(queued.sourceFrame == 12.25 * 44100 && queued.targetBeat == 1.5)
+        #expect(streamed.sourcePreparationFailures == 0)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

@@ -409,6 +409,43 @@ func stoppedHotcueReleaseCancelsTheQueueOrParksTheImmediatePreview(audibleRefere
     #expect(output.left.allSatisfy { abs($0) < 1e-9 })
 }
 
+@Test(arguments: [0.25, 0.5, 1.0, 4.0])
+func hotcuePlayRetainsTheQueuedDeadlineAfterPadRelease(quantum: Double) throws {
+    let (core, a) = try performanceRig()
+    let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    let b = try core.load(reference, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000))
+    try core.setSync(true, deck: .a, generation: a)
+    try core.perform(.flux, deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    let elapsed = 4210
+    _ = core.renderOffline(frames: elapsed)
+    let cue = 9011.5
+    try core.submit(.cueRecall(.a, a, frame: cue, loopEnd: nil, quantum: quantum, preview: true))
+    core.processControlsWhileIdle()
+    let preview = try #require(core.snapshot())
+    let boundary = try #require(preview.a.targetBeat)
+    #expect(preview.a.phase == .queued && preview.a.touchActive)
+
+    try core.submit(.promoteHotcue(.a, a, frame: cue, quantum: quantum))
+    try core.submit(.finishCueContact(deck: .a, generation: a, cue: cue, continuePlaying: false, previewOnly: true))
+    core.processControlsWhileIdle()
+    let promoted = try #require(core.snapshot())
+    #expect(promoted.a.phase == .queued && !promoted.a.touchActive)
+    #expect(promoted.a.fluxEnabled && promoted.a.synced)
+    #expect(promoted.a.targetBeat == boundary && promoted.masterBeat == preview.masterBeat)
+    #expect(promoted.a.sourceFrame == preview.a.sourceFrame)
+
+    let deadline = Int(boundary * 4000)
+    let wait = deadline - elapsed
+    let audio = core.renderOffline(frames: wait + 33)
+    #expect(audio.left.prefix(wait).allSatisfy { abs($0) < 1e-9 })
+    #expect(audio.left.dropFirst(wait).contains { abs($0) > 1e-6 })
+    let playing = try #require(core.snapshot()?.a)
+    #expect(playing.phase == .playing && !playing.touchActive)
+    #expect(playing.lastStartOutputFrame == UInt64(deadline))
+    #expect(playing.sourceFrame == preview.a.sourceFrame + 33)
+}
+
 @Test func stoppedHotcueRoundsAnExactPickupTieTowardBeatOne() throws {
     let (core, a) = try performanceRig()
     let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)

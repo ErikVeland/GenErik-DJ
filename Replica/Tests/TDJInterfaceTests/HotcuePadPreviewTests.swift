@@ -50,9 +50,12 @@ import Testing
     await model.playback.flushSourcePreparations()
     _ = model.playback.core.renderOffline(frames: 512)
     model.refreshPlayback()
+    let beforePlay = try #require(model.playbackSnapshot)
     model.pressPlay(deck: .a, vinylStop: false)
     #expect(model.playbackSnapshot?.a.phase == .playing)
     #expect(model.playbackSnapshot?.a.touchActive == false)
+    #expect(model.playbackSnapshot?.a.sourceFrame == beforePlay.a.sourceFrame)
+    #expect(model.playbackSnapshot?.masterBeat == beforePlay.masterBeat)
     #expect(!model.finishHotcuePad(slot: 0, deck: .a))
     let generation = try #require(playback.generations[.a])
     for synced in [false, true] {

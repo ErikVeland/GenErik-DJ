@@ -34,6 +34,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let slot: Int
         let generation: UInt64
         let frame: Double
+        let quantum: Double
     }
     var hotcuePreviewContacts: [DeckID: HotcuePreviewContact] = [:]
     @ObservationIgnored var controllerPausedJogs: [DeckID: (generation: UInt64, resolution: Double, frame: Double)] = [:]
