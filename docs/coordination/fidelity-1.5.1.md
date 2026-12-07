@@ -154,6 +154,12 @@ GenErik uses the same frame rule for stream preparation and the immediate playin
 
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
+#### Saved-loop pad messages while playing
+
+R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)
+
+The original tutorial shows saved-loop activation. The 1.6.8.67 archive confirms that the plain playing route preserves the existing loop, including through the unity-rate callbacks in R676. Keep the current saved-loop recall in GenErik until the activation path is established. The paired comparison needs a saved loop created by TDJ1, with the Play indicator and active waveform loop visible during the contact. [Native Instruments tutorial](https://www.youtube.com/watch?v=i5OZGtHZz_E&t=136s) · [Paired capture case](fidelity-capture-r630.md#3-browser-preparation-and-recording)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
