@@ -26,7 +26,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
 | Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 and R681 match ordinary stopped preview and lift with and without a prepared loop. R683 matches the rendered Flux lift after Play takeover and uses Loop In for a queued start before any new source report. Early renderer reports, slicing, paired audio and overlapping holds remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
-| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. R712 matches the channel filter's measured steady response at 44.1 kHz. Paired filter sweeps, effect tails and non-unity Key Lock sound remain open. |
+| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. R712 and R713 match the channel filter's measured steady response and tested transitions at 44.1 kHz. Paired physical sweeps, effect tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
 | Automatic music analysis | R637 requires phase evidence before the first pass adopts a tempo octave correction. It then estimates the bar origin on that grid. The labelled reference corpus for tempo, key, downbeat and energy remains open. |
 | Next-track suggestions | R638 applies the performer order and tracks audible overlap. The original candidate order, indicators, history and timbre remain open. |
@@ -101,6 +101,16 @@ GenErik source `49a2957ee` applies these curves to the channel filter. It keeps 
 The new transport test reported 40 gain differences on the baseline and passed on the new source. Seventeen core and eight interface tests passed, along with the archived pad and crossfader regressions. Three queue-pressure interface cases reported the same six assertions on both sources. The iOS ARM64 syntax check retained the existing loop recorder conversion warning. Logs are in `TestBuilds/r712/`.
 
 The Mac mixer benchmark measured 13.3 to 19.0 ns per frame for two active filters. With both filters crossing centre and the clean stem paths enabled, it measured 22.7 to 49.1 ns per frame. The original sweep timing, paired listening and A10X cost remain open.
+
+### Channel filter sweeps and release
+
+R713 replayed 18 centre crossings and six engage and release sequences through the archived renderer. At 44.1 kHz it retains 99% of the previous cutoff position, resonance and enable values per sample. A symmetric jump between X 0.2 and X 0.8 switches filter side at sample 69 in both directions. Releasing the effect fades its contribution towards dry. A second release keeps the same fade. [ARM replay](../../tools/fidelity/arm_channel_filter_motion.py)
+
+GenErik source `0a3283d44` follows the same control positions and preserves their timing at other sample rates. It selects one filter side from the smoothed position. The pole history follows the archived low-pass and high-pass response during cutoff changes. The mixer builds the cutoff table at engine creation and interpolates it during playback.
+
+The baseline host test reported 59 waveform sample differences. The final compiled mixer matched the 12,544-sample reference sequence with a peak difference of 0.0000163 on a ±1 scale. The 316 steady gain comparisons still passed. Nineteen core and eight interface tests passed, including release timing checks at 44.1, 48 and 96 kHz. The iOS ARM64 syntax check retained the existing loop recorder conversion warning. Logs are in `TestBuilds/r713/`.
+
+Against R712, the Mac mixer benchmark measured 46.6 to 32.7 ns per frame with two filters crossing centre and the clean stem paths enabled. With two filters held and the same paths enabled, it measured 29.0 to 27.0 ns per frame. Paired physical touch, audible timing and A10X cost remain open.
 
 ## Browser, preparation and recording
 

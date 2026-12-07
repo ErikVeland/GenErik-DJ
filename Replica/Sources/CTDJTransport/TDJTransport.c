@@ -2425,7 +2425,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->filter_y = c.value;
             if (c.flag == TDJ_MIX_FILTER_ENABLED)
                 d->filter_enabled = c.value != 0;
-            channel_filter_target(&d->filter, e->rate, d->filter_x, d->filter_y, d->filter_enabled, m->smoothing);
+            channel_filter_target(&d->filter, d->filter_x, d->filter_y, d->filter_enabled);
         }
         return TDJ_OK;
     }
