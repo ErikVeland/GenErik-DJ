@@ -150,6 +150,14 @@ R718 replayed the Reverb and Iceverb renderers at `0x1A48CA` and `0x1A1C90`. Eac
 
 GenErik source `a9b5e0c58` applies those limits and keeps its 20 ms fade at the end. The existing reverb networks still shape the audible decay. Both new tests reproduced a tail beyond the original limit on the baseline. On the updated source, all 12 core tests passed, including the reverb quality and Delay regressions. The archive passed 64 stereo renders and two full countdowns. The iOS ARM64 syntax check retained the existing loop-recorder warning. Paired sound, the exit fade and A10X cost remain open. Logs are in `TestBuilds/r718/`.
 
+### First Reverb reflections
+
+R719 measured four stereo paths in TDJ1's Reverb. At 44.1 kHz the first reflections arrive after 5,333 frames from left to left, 5,653 from left to right, 5,023 from right to right and 5,987 from right to left. The dry signal arrives immediately. The first wet sample has inverted polarity. Its level changes with size and stays constant from X 0.49 to X 1. [ARM replay](../../tools/fidelity/arm_reverb_reflections.py)
+
+GenErik previously returned a reflection after about 11 ms. Source `85d69f57e` uses the four measured arrival times and interpolates the measured first-sample levels during size changes. The diffuse tail follows those reflections. The renderer allocates the longer delay lines when it creates the effect.
+
+All 480 archived paths passed across ten sizes, two amounts, two inputs, three sample offsets and two callback sizes. Thirteen core tests passed. The new test matches the first sample across all four paths at 44.1 and 48 kHz, with a tolerance of 0.00001 of the dry impulse. The baseline failed 48 assertions. All 64 archived release renders and both countdowns still passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Later reflections, Iceverb response, paired listening and A10X cost remain open. Logs are in `TestBuilds/r719/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
