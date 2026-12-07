@@ -1122,6 +1122,58 @@ static bool bar_aligned_position(deck *d, double reference, double *position) {
     *position = aligned;
     return true;
 }
+
+double tdj_grid_edit_beat_plan(double projected, double clock, double first, double end) {
+    if (!isfinite(projected) || !isfinite(clock) || !isfinite(first) || !isfinite(end) || first >= end)
+        return NAN;
+    double phase = fmod(clock, 4);
+    double earliest = ceil((first - phase) / 4);
+    double latest = ceil((end - phase) / 4) - 1;
+    if (earliest > latest)
+        return NAN;
+    double bar = trunc(projected / 4);
+    double difference = phase - (projected - 4 * bar);
+    if (difference >= 2)
+        --bar;
+    else if (difference <= -2)
+        ++bar;
+    return 4 * fmax(earliest, fmin(latest, bar)) + phase;
+}
+
+static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edited, bool phase_edit) {
+    if (previous->state != TDJ_PLAYING || !previous->synced || previous->touch_active ||
+        previous->braking || previous->performance_rate != 1 ||
+        (previous->bpm == edited->bpm && previous->anchor == edited->anchor && previous->downbeat == edited->downbeat))
+        return;
+
+    double projected = deck_beat(edited, previous->position) - edited->downbeat;
+    if (phase_edit && edited->bpm == previous->bpm) {
+        bool solo = true;
+        for (int i = 0; i < e->deck_count; ++i) {
+            const deck *peer = &e->decks[i];
+            if (i != index && peer->state == TDJ_PLAYING && peer->synced && peer->bpm > 0) {
+                solo = false;
+                break;
+            }
+        }
+        if (solo) {
+            projected = deck_beat(previous, previous->position) - previous->downbeat;
+            // A numbered beat moves beat one forward within the old bar.
+            if (edited->anchor == previous->anchor && edited->downbeat < previous->downbeat)
+                projected += 4;
+        }
+    }
+    double low = edited->loop_enabled ? fmax(0, edited->loop_start) : 0;
+    double high = edited->loop_enabled ? fmin(edited->asset->frames, edited->loop_end) : edited->asset->frames;
+    double beat = tdj_grid_edit_beat_plan(projected, beat_now(e), deck_beat(edited, low) - edited->downbeat,
+                                         deck_beat(edited, high) - edited->downbeat);
+    if (isfinite(beat)) {
+        double position = deck_frame(edited, beat + edited->downbeat);
+        if (position >= low && position < high)
+            edited->position = position;
+    }
+}
+
 static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64_t generation, bool play_pressed) {
     int policy = atomic_load_explicit(&e->sync_entry_policy, memory_order_relaxed);
     double reference = -1;
@@ -2787,7 +2839,10 @@ static int apply(tdj_engine *e, tdj_command c) {
         proposed.map.count = 0;
         proposed.anchor = c.value2;
         proposed.downbeat = c.flag;
-        if (d->state == TDJ_PLAYING && !align_synced_position(&proposed, beat_now(e)))
+        bool editor = c.value3 == TDJ_GRID_EDIT_PHASE || c.value3 == TDJ_GRID_EDIT_TEMPO;
+        if (editor && d->bpm > 0 && !d->map.count)
+            align_grid_edit(e, c.deck, d, &proposed, c.value3 == TDJ_GRID_EDIT_PHASE);
+        else if (d->state == TDJ_PLAYING && !align_synced_position(&proposed, beat_now(e)))
             return TDJ_ALIGNMENT_UNAVAILABLE;
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)

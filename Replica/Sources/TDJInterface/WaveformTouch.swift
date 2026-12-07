@@ -521,7 +521,7 @@ enum WaveformZoom {
                 model.gridGestureDraft[deck] = nil
             }
             if remaining.count < 2 {
-                finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: true)
+                finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: true, edit: .tempoFit)
                 gridPinch = nil
                 initial = remaining
                 initialGrid = model.grid(deck)
@@ -551,7 +551,9 @@ enum WaveformZoom {
         }
     }
 
-    private func finishGridGesture(_ model: ReplicaModel, deck: DeckID, analysis: AudioAnalysis, magnetize: Bool) {
+    private func finishGridGesture(
+        _ model: ReplicaModel, deck: DeckID, analysis: AudioAnalysis, magnetize: Bool, edit: BeatGridEdit = .phase
+    ) {
         guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
             let committed = model.grid(deck), let baseline = initialGrid,
             committed.bpm == baseline.bpm, committed.anchorFrame == baseline.anchorFrame
@@ -564,6 +566,6 @@ enum WaveformZoom {
         } else {
             fit = nil
         }
-        model.saveGrid(fit ?? preview, deck: deck)
+        model.saveGrid(fit ?? preview, deck: deck, edit: fit == nil ? edit : .tempoFit)
     }
 }

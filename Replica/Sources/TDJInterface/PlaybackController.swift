@@ -748,9 +748,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         throw TransportError.cache("The audio renderer did not acknowledge the grid.")
     }
-    public func updateGrid(_ grid: BeatGrid, deck: DeckID) throws {
+    public func updateGrid(_ grid: BeatGrid, deck: DeckID, edit: BeatGridEdit? = nil) throws {
         guard let generation = generations[deck] else { return }
-        try submitSource(.grid(grid, deck, generation))
+        try submitSource(.grid(grid, deck, generation, edit: edit))
         if !outputActive { core.processControlsWhileIdle() }
     }
     func reconcileGrid(_ grid: BeatGrid, deck: DeckID, generation: UInt64, accepted: @escaping () -> Void) throws {
@@ -1484,7 +1484,7 @@ extension PlaybackController {
             case .freeRate(_, let deck, _): self = .freeRate(deck)
             case .sync(_, let deck, _), .restoreSync(let deck, _, _): self = .sync(deck)
             case .keylock(_, let deck, _): self = .keylock(deck)
-            case .grid(_, let deck, _), .adaptiveMap(_, let deck, _): self = .grid(deck)
+            case .grid(_, let deck, _, _), .adaptiveMap(_, let deck, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
             case .stripePreviewJump(_, let deck, _, _): self = .performance(deck, PerformanceAction.jump.rawValue)
             case .cueRecall(let deck, _, _, _, _): self = .recall(deck)

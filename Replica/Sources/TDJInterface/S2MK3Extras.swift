@@ -220,7 +220,7 @@
                 state.generation == contact.generation, !state.phase.active,
                 gridPreparation(deck)?.grid == contact.original
             else { return }
-            saveGrid(contact.preview, deck: deck)
+            saveGrid(contact.preview, deck: deck, edit: .phase)
         }
 
         func toggleS2Mic() {

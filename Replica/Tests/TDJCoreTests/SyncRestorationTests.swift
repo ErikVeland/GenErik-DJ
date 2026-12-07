@@ -3,6 +3,56 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [true, false])
+func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let original = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000, downbeatOffset: paired ? 0 : 3)
+    let first = try core.load(asset, deck: .a, grid: original, sourceFrame: 20_000, synced: true)
+    try core.submit(.play(.a, first))
+    core.processControlsWhileIdle()
+    if paired {
+        let second = try core.load(asset, deck: .b, grid: original, sourceFrame: 36_000, synced: true)
+        try core.play(deck: .b, generation: second)
+    }
+    _ = core.renderOffline(frames: 400)
+    let before = try #require(core.snapshot())
+    #expect(before.a.phase == .playing)
+    if paired { #expect(before.b.phase == .playing) }
+    var changed = original
+    try changed.selectDownbeat(paired ? 1 : 0)
+    let edit = SourceControl.grid(changed, .a, first, edit: .phase)
+    let planned = try #require(edit.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
+    #expect(abs(planned.position - 24_400) < 0.000001)
+    try core.submit(edit)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(abs(after.a.sourceFrame - planned.position) < 0.000001)
+    #expect(after.a.grid == changed && after.a.synced && after.a.phase == .playing)
+    #expect(after.a.lastStartOutputFrame == before.a.lastStartOutputFrame)
+    #expect(after.masterBeat == before.masterBeat && after.outputFrame == before.outputFrame && after.b == before.b)
+    _ = core.renderOffline(frames: 128)
+    #expect(abs((try #require(core.snapshot()).a.sourceFrame) - 24_528) < 0.000001)
+}
+
+@Test(arguments: [BeatGridEdit.phase, .tempoFit])
+func soloSyncedGridEditDistinguishesPhaseFromTempoFit(kind: BeatGridEdit) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let original = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let deck = try core.load(asset, deck: .a, grid: original, sourceFrame: 20_000, synced: true)
+    try core.submit(.play(.a, deck))
+    _ = core.renderOffline(frames: 400)
+    let before = try #require(core.snapshot())
+    let changed = try BeatGrid(bpm: 120, anchorFrame: 12_000, sampleRate: 8000)
+    let edit = SourceControl.grid(changed, .a, deck, edit: kind)
+    let target = try #require(edit.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
+    #expect(abs(target.position - (kind == .phase ? 32_400 : 16_400)) < 0.000001)
+    try core.submit(edit)
+    core.processControlsWhileIdle()
+    #expect(abs((try #require(core.snapshot()).a.sourceFrame) - target.position) < 0.000001)
+}
+
 private func syncRestorationRig(startSecond: Bool = true, alignEntry: Bool = false) throws -> (SampleTransport, UInt64, UInt64) {
     let core = try SampleTransport(sampleRate: 8000)
     var left = [Float](repeating: 0, count: 128000)

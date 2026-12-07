@@ -1,6 +1,11 @@
 import CTDJTransport
 import Foundation
 
+public enum BeatGridEdit: Equatable, Sendable {
+    case phase
+    case tempoFit
+}
+
 public enum SourceControl: Sendable {
     case play(DeckID, UInt64)
     case brake(VinylBrakeAction, Double, DeckID, UInt64)
@@ -9,7 +14,7 @@ public enum SourceControl: Sendable {
     case sync(Bool, DeckID, UInt64)
     case restoreSync(DeckID, UInt64, bar: Bool = false)
     case keylock(Bool, DeckID, UInt64)
-    case grid(BeatGrid, DeckID, UInt64)
+    case grid(BeatGrid, DeckID, UInt64, edit: BeatGridEdit? = nil)
     case adaptiveMap(BeatGridMap?, DeckID, UInt64)
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
     case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool)
@@ -85,12 +90,17 @@ public enum SourceControl: Sendable {
             result.kind = TDJ_KEYLOCK
             deck(id, generation)
             result.flag = enabled ? 1 : 0
-        case .grid(let grid, let id, let generation):
+        case .grid(let grid, let id, let generation, let edit):
             result.kind = TDJ_GRID
             deck(id, generation)
             result.value = grid.bpm
             result.value2 = grid.anchorFrame
             result.flag = Int32(grid.downbeatOffset)
+            switch edit {
+            case .phase: result.value3 = Double(TDJ_GRID_EDIT_PHASE)
+            case .tempoFit: result.value3 = Double(TDJ_GRID_EDIT_TEMPO)
+            case nil: break
+            }
         case .adaptiveMap(let map, let id, let generation):
             result.kind = TDJ_ADAPTIVE_GRID
             deck(id, generation)
