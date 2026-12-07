@@ -5,7 +5,7 @@ import Testing
 @testable import TDJInterface
 
 @Test @MainActor func extraGridContactCannotCommitAnUnrelatedPhaseShift() async throws {
-    let (model, root, track) = try await loadPlayheadFixture()
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
@@ -59,20 +59,21 @@ import Testing
     #expect(model.playbackSnapshot?.a.touchActive == false)
     slices.handle(.init(phase: .ended, points: [blank], ending: [2]), model: model, deck: .a, span: span)
     #expect(model.playbackSnapshot?.a.sourceFrame == heldFrame)
-    await model.flushWaveforms()
     await model.finishForShutdown()
 }
 
 @Test @MainActor func gridPinchFitsBeatSpacingAtTheFingerMidpointOnRelease() async throws {
-    let (model, root, track) = try await loadPlayheadFixture()
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
+    model.setSync(false, deck: .a)
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
     _ = model.playback.core.renderOffline(frames: 128)
     model.refreshPlayback()
     let original = try #require(model.playback.core.snapshot().map(\.a))
+    #expect(original.phase == .playing && !original.synced)
     let grid = try #require(model.grid(.a))
     model.editing.insert(.a)
     model.viewport[.a] = 96000
@@ -126,12 +127,11 @@ import Testing
     #expect(model.grid(.a) == released)
     #expect(model.library.track(id: track.id)?.grid == released)
     #expect(model.playback.core.snapshot()?.a.sourceFrame == original.sourceFrame)
-    await model.flushWaveforms()
     await model.finishForShutdown()
 }
 
 @Test @MainActor func gridEditsTakeEffectBeforeDoneWithoutSeeking() async throws {
-    let (model, root, track) = try await loadPlayheadFixture()
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
@@ -162,10 +162,10 @@ import Testing
 }
 
 @Test func gridZoomUsesTheExistingStripeScaleBounds() {
-    #expect(WaveformZoom.seconds(frameSpan: 1, sampleRate: 48000, duration: 240) == 1)
-    #expect(WaveformZoom.seconds(frameSpan: 48000 * 999, sampleRate: 48000, duration: 240) == 240)
-    #expect(WaveformZoom.seconds(frameSpan: 48000 * 8, sampleRate: 48000, duration: 240) == 8)
-    #expect(WaveformZoom.seconds(frameSpan: 1, sampleRate: 48000, duration: 0.5) == 0.5)
+    #expect(WaveformZoom.frames(1, sampleRate: 48000, frameCount: 240 * 48000) == 48_000)
+    #expect(WaveformZoom.frames(999 * 48000, sampleRate: 48000, frameCount: 240 * 48000) == 240 * 48_000)
+    #expect(WaveformZoom.frames(96_000, sampleRate: 44100, frameCount: 705_600) == 96_000)
+    #expect(WaveformZoom.frames(1, sampleRate: 48000, frameCount: 24000) == 24_000)
 }
 
 @Test @MainActor func deckZoomResetsOnSameTrackReloadAndKeepsTheOtherDecksZoom() async throws {
@@ -203,7 +203,7 @@ import Testing
 }
 
 @Test @MainActor func beatFixCentersDownbeatWithoutSeekingAndRetainsInspection() async throws {
-    let (model, root, track) = try await loadPlayheadFixture()
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value

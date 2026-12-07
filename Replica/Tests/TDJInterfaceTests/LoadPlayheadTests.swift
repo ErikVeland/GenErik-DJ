@@ -1,16 +1,27 @@
 import Foundation
-import TDJCore
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
-@MainActor func loadPlayheadFixture(streaming: Bool = false) async throws -> (ReplicaModel, URL, Track) {
+@MainActor func loadPlayheadFixture(
+    streaming: Bool = false, prepared: Bool = false
+) async throws -> (ReplicaModel, URL, Track) {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = try WorkspaceStore(root: root)
-    var analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
+    var analysis: AudioAnalysis
+    if prepared {
+        analysis = AudioAnalysis(
+            implementation: "Prepared clock fixture", configurationID: "grid-contact-fixture",
+            contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44100, frameCount: 705_600,
+            channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+            bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    } else {
+        analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
+    }
     analysis.musicalAnalysisDeferred = false
     var track = try Track(title: "Offset grid", mediaFilename: "clock.wav", analysis: analysis)
     track.preparation.grid = try BeatGrid(

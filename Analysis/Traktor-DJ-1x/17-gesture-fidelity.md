@@ -187,6 +187,8 @@ The iPad layout in TDJ1 1.6.8.67 has a stationary four-beat guide. The waveform 
 | Phase release | Single-contact release `0x93` at `0xf5b96` becomes grid command `0x37` at `0x33066`. In the engine, `0x58174–0x581a4` compares the absolute phase delta with 15% of a beat. Larger moves can use the four-beat fit at `0x5828a`. Shorter moves use the direct edit path. |
 | Downbeat | Selection event `0xa9` becomes grid command `0x37` with an index from 0 to 3 at `0x335b0–0x3361e`. The engine consumes that selection at `0x586fa–0x5871e`. Done has its own close event `0x9f` at `0xf2618`. |
 
-GenErik DJ previews beat spacing during the pinch, applies the edit at first lift and rebases any remaining finger. It applies a phase drag on release. A numbered beat tap applies the downbeat without requesting a seek. Done closes the editor. Locked grids can still scroll and zoom.
+GenErik DJ previews beat spacing during the pinch, applies the edit at first lift and rebases any remaining finger. A stationary pair of contacts leaves the grid as it was. A phase drag applies on release. A numbered beat tap applies the downbeat. Done closes the editor. Locked grids can still scroll and zoom.
+
+The editor issues no seek. The existing Sync engine can realign a playing deck when it accepts a new grid. The exact TDJ1 response while synced playback continues still needs a comparison.
 
 GenErik's magnetic fit uses attacks in the cached waveform and requires agreement across at least three beats. This approximates the original analysis fit at `0x5aa10`. It can change the proposed BPM by up to 10%. It keeps the manual fit when the cache lacks sufficient resolution or the hits disagree. Flex Grid keeps its existing map update and safety rules. The original analysis scoring and physical touch and audio response remain open.
