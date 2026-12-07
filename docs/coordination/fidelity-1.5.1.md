@@ -78,7 +78,11 @@ The archived Brake slice uses a source-rate coefficient of `512/4096`. The mode 
 
 R661 traced the original crossfader setter at `0x2183bc`, the gain calculation at `0x218414` and the mixer forwarding path at `0x3dce8`. The default curve gives both decks unity gain at the centre. Each deck fades linearly from the centre towards the opposite end. This agrees with GenErik's default. The original also has an optional Sharp XFade mode. It forwards zero when the standard gain falls below 0.02 and unity otherwise. The archived initializer sets the mode off. [ARM replay](../../tools/fidelity/arm_crossfader.py)
 
-All 438 original target checks passed. They include positions on both sides of the cutoff and the direct-through route. Four host tests passed on app source `e69cf774e`. They cover the standard curve, independent assignments, transport and cue isolation. Sharp XFade still needs app support. The replay establishes gain targets. Audible transition timing needs paired audio. Logs are in `TestBuilds/r661/`.
+All 438 original target checks passed. They include positions on both sides of the cutoff and the direct-through route. Four host tests passed on app source `e69cf774e`. They cover the standard curve, independent assignments, transport and cue isolation. Logs are in `TestBuilds/r661/`.
+
+R662 adds Sharp Crossfader to Playback settings on app source `9e36daa23`. It defaults to off and uses GenErik's 5 ms gain ramp. Recording eligibility uses the same crossfader gain as the master. Headphone cue uses its separate gain, and automatic recovery uses the standard blend.
+
+An optimised host probe matched all 426 original gain targets within the supported fader travel. Six core and three interface tests passed. They include both cut points, the gain ramp, cue isolation, preference restore and automatic recovery with both curve choices. The iOS arm64 transport syntax check passed with the existing loop recorder warning. Paired audio is still required to compare transition timing. Logs are in `TestBuilds/r662/`.
 
 ## Browser, preparation and recording
 
