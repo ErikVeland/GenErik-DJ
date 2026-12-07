@@ -99,3 +99,9 @@ R651 bases recent-play history on samples that reached the master bus. The rende
 Before R638, three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checked the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Full candidate order, event timing and persistence remain open.
 
 Prepare identical, labelled real-track pairs for BPM, key, downbeat and energy. Use hashes to bind each annotation to its audio. Compare ranked candidate lists before and after performed transitions and after restart. Keep automatic detection results separate from manual corrections. [Analysis benchmark](../../Analysis/Traktor-DJ-1x/18-music-analysis-fidelity.md#executable-acceptance-benchmark) · [Performer policy](../../Replica/PerformerSuggestions.md) · [Recommendation cases](../../Analysis/Traktor-DJ-1x/16-next-track-suggestion-fidelity.md#reference-comparisons).
+
+### Tempo Detection Range
+
+R658 traced the original iPad picker and startup preferences. The four ranges are 50–99, 68–135, 90–179 and 110–219 BPM. Startup defaults to 68–135 BPM. The settings handler and the startup path both supply the bounds to the song analyzer. The archived fallback doubles or halves the tempo according to those bounds. The replay checked all four range selections on both paths and passed 52 fallback cases. [ARM replay](../../tools/fidelity/arm_tempo_detection_range.py)
+
+GenErik's analyzer on source `d355cde07` measured 79.99234 BPM with the original default bounds on the retained “...In The End” audio. This is 0.00664 BPM from the saved Traktor value. The nearest corresponding bar origins still differ by about 200 ms. The diagnostic set the bounds in the command-line harness. Live preference wiring and paired analysis remain open. The comparison and logs are in `TestBuilds/r658/`.
