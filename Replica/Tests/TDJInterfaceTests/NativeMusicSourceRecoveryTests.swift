@@ -186,9 +186,10 @@ import Testing
     model.playback.loadCheckpoint = { checkpoint in if case .decoded = checkpoint { await decoded.hold() } }
     model.load(trackID: managed, deck: .b)
     for await _ in decoded.entered.stream { break }
-    model.pressPlay(deck: .a)
-    await model.flushTransportRequests()
-    #expect(model.playback.core.snapshot()?.a.phase == .playing)
+    // Start the loaded source while the replacement attempt waits.
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
+    try #require(model.playback.core.snapshot()?.a.phase == .playing)
     let status = NativeProtectedStatusGate(model)
     status.observe()
     let watchdog = Task { @MainActor in
