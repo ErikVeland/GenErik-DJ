@@ -197,18 +197,18 @@ Twelve Mac host checks passed for source `015108bf3`. They cover stationary and 
 
 ## Synced beatgrid edits — 7 December 2026
 
-TDJ1 1.6.8.67 schedules one position update when the engine accepts a playing deck's grid edit. The sync clock supplies the target. The playhead can jump forward or backward in source time, and then playback continues from that point. This path has no gradual phase correction.
+TDJ1 1.6.8.67 applies grid edits at a transport update. Depending on the edit and the active decks, it can move the audio position or move the shared clock to the edited grid.
 
 | Deck state and edit | Observed engine rule |
 | --- | --- |
 | Stopped with Sync on | Accept the grid and retain the source position. |
 | Two linked decks playing, phase or downbeat edit | Match the Sync clock's position within a four-beat bar. Choose the matching bar nearest the old source position on the new grid. |
-| Only one eligible synced deck playing, phase or downbeat edit | Use the scheduled clock beat directly. The edited grid moves the source position for that beat. |
+| Only one eligible synced deck playing outside a loop, phase or downbeat edit | Keep the audio position and align the clock to the edited grid. See the [stopped follower trace](#stopped-synced-deck-after-a-master-grid-edit--7-december-2026). |
 | Synced deck playing, tempo fit | Use the nearest matching four-beat bar, including with one deck playing. |
 
 The phase and downbeat handler at `0x5b030` checks for a sole eligible deck at `0x43c5c` and passes the edited grid to `0x17ecd0`. The engine projects the existing position to the update time at `0x17edec–0x17ee70`. The paired path selects the new beat at `0x17ef0e–0x17efca`, and the sole-deck path skips that bar selection at `0x17eefa–0x17ef0c`. The tempo-fit path at `0x17e948` selects the beat at `0x17eb82–0x17ec46`. Both paths re-anchor playback through `0x1791e0` or the loop-aware handler `0x179638`. The render handoff at `0x1793be–0x1793e2` passes a source sample position and update time.
 
-GenErik DJ applies this rule to edits of an existing fixed grid. The audio preparation and render paths share the same target calculation. For a solo phase or downbeat edit, the deck's old bar supplies the musical position if the shared clock carries the bar count of a previous track. R624 refines the [active-loop case](#synced-beatgrid-edits-with-an-active-loop--7-december-2026).
+GenErik DJ applies these rules to edits of an existing fixed grid. Audio preparation uses the same source target as the render path. R624 covers the [active-loop case](#synced-beatgrid-edits-with-an-active-loop--7-december-2026). R627 corrects the original reading of the solo phase and downbeat path outside a loop.
 
 ARMv7 replay matched GenErik's bar selection for 1,049 inputs in each of the two archive routines. The inputs included positions before beat one and ties half a bar away. Nine native playback checks passed on `40db7fb38`. Six of the same checks failed on the previous engine at `879a52577`. The other three cover a stopped deck, playback with Sync off, and a grid update outside the editor.
 
@@ -251,8 +251,18 @@ When two synced decks play different tracks, a phase, downbeat or tempo edit app
 
 TDJ1 1.6.8.67 sends phase edits and tempo fits through the deck list. The phase handler at `0x17ecd0` and tempo handler at `0x17e948` each compare both words of the loaded track ID with the grid's track ID. A mismatch skips the grid and playhead update. The shared-clock check at `0x43c5c` skips the clock re-anchor when another eligible synced deck is playing. The paired tempo-fit path reads the current shared BPM at `0x05bd40` for the rate update. It uses the edited BPM as the source tempo of the edited track.
 
-The ARMv7 replay passed 16 track-ID routing checks and seven clock eligibility checks. A second voice with the same track ID also reaches the grid update. The replay checked that routing decision. The full playback response with two copies of the same track remains open, as does the response of a stopped follower through the separate clock path.
+The ARMv7 replay passed 16 track-ID routing checks and seven clock eligibility checks. A second voice with the same track ID also reaches the grid update. The replay checked that routing decision. The full playback response with two copies of the same track remains open. R627 covers the [stopped follower on a different track](#stopped-synced-deck-after-a-master-grid-edit--7-december-2026).
 
 GenErik DJ already matches the different-track case on app source `31f74163f`. The Mac render regression compared the follower's output sample for sample over 16 blocks after each edit, including loop wraps with Flux enabled. All six combinations of phase, downbeat and tempo fit with Key Lock on and off produced identical follower audio and transport state to an unedited run.
 
 The 31 focused transport cases and three interface cases passed. The tempo fit checks used A and B in turn to set the shared clock. The existing unsynced copy check now targets only the two decks its fixture loads. The separate `gridEditsPersistWithoutChangingDeckIdentityOrDetectedTempo` test stopped at file import because its library stayed empty.
+
+## Stopped synced deck after a master grid edit · 7 December 2026
+
+TDJ1 keeps the stopped deck on the selected audio frame when the playing deck uses a different track. A phase or downbeat edit on the sole playing synced deck keeps its audio in place outside a loop. The shared clock moves forward to the phase of the edited grid. Synced Play reads that phase when you press Play, so an edit can change the start frame or turn an immediate start into a queued start. A tempo fit uses the edited track's new source BPM and retains the active shared BPM.
+
+At `0x17edf2–0x17ee24`, TDJ1 projects the playing deck's position in source time. At `0x17eeea–0x17ef0c`, it converts that position using the new grid and skips the paired bar selector. The clock update at `0x181ca8` routes a clock offset to the stopped deck at `0x181f90`. This leaves the stopped source beat at deck offset `0x3c` intact. Play reads that beat at `0x181352` and uses the latest shared clock position for the one-beat rule. The tempo-fit route at `0x40bf6` reads the playing voice's effective BPM separately from the grid's source BPM.
+
+GenErik keeps the reference audio in place and updates the clock at the render boundary for this phase and downbeat case. It preserves the shared phase for an existing launch queue, the active loop recorder or a playing pattern. The stopped deck keeps its original frame until Play. A second Play cancels a queue and restores the unrounded frame. Beat Lock off starts there immediately.
+
+The archive replay passed 54 clock, cue and Play comparisons, 12 source position checks and one effective BPM check. The four new phase and downbeat cases failed on `9a2a7eaeb` before the fix. All 50 focused Swift transport cases and three interface cases passed on `058c67f84`. With streamed audio, the test cue stayed at frame 16,500 until Play, queued frame 16,000 and started at output frame 12,500. Both Key Lock settings had zero missing output frames. Same-track copies and physical touch and audio remain open.
