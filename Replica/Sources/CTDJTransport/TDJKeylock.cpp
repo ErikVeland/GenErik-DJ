@@ -33,9 +33,20 @@ struct Input {
     double wrapPosition(double position) const {
         if (loopEnd <= loopStart || !std::isfinite(position) || (loopLeadIn && position < loopStart))
             return position;
-        double length = loopEnd - loopStart;
-        double offset = std::fmod(position - loopStart, length);
-        return loopStart + (offset < 0 ? offset + length : offset);
+        const double length = loopEnd - loopStart;
+        const double offset = position - loopStart;
+        if (offset >= 0 && offset < length)
+            return loopStart + offset;
+        const double wrapped = std::fmod(offset, length);
+        return loopStart + (wrapped < 0 ? wrapped + length : wrapped);
+    }
+    const float *contiguousFrames(uint64_t frame, uint32_t &count) const {
+        if (reader)
+            return spanReader ? spanReader(context, frame, &count) : nullptr;
+        if (!samples || frame >= frames)
+            return nullptr;
+        count = static_cast<uint32_t>(std::min<uint64_t>(frames - frame, UINT32_MAX));
+        return samples + frame * 2;
     }
     void readFrame(uint64_t frame, float &left, float &right) const {
         if (useSpans && spanReader) {
@@ -149,7 +160,7 @@ struct tdj_keylock {
         const bool integralLoop =
             !loop || (input.loopStart >= 0 && input.loopEnd <= input.frames &&
                       input.loopStart == std::floor(input.loopStart) && input.loopEnd == std::floor(input.loopEnd));
-        if (roundToNearest && input.reader && input.spanReader && input.midSide && input.step == 1 && integralLoop &&
+        if (roundToNearest && (!input.reader || input.spanReader) && input.midSide && input.step == 1 && integralLoop &&
             std::isfinite(input.start) && input.start == std::floor(input.start) &&
             std::abs(input.start) + count < 4503599627370496.0 && input.frames < 4503599627370496ULL) {
             int i = 0;
@@ -162,7 +173,7 @@ struct tdj_keylock {
                 if (position >= 0 && position < input.frames && !std::signbit(position)) {
                     const uint64_t at = static_cast<uint64_t>(position);
                     uint32_t available = 0;
-                    const float *data = input.spanReader(input.context, at, &available);
+                    const float *data = input.contiguousFrames(at, available);
                     if (data && available > 1 && available <= input.frames - at) {
                         uint64_t extent = std::min<uint64_t>(available - 1, static_cast<uint64_t>(count - i));
                         if (loop)
@@ -194,7 +205,7 @@ struct tdj_keylock {
             return {left, right};
         }
 
-        if (roundToNearest && count >= 4 && input.reader && input.spanReader && input.midSide && input.step > 0 &&
+        if (roundToNearest && count >= 4 && (!input.reader || input.spanReader) && input.midSide && input.step > 0 &&
             input.step <= 1 && std::isfinite(input.start) && std::abs(input.start) + count < 4503599627370496.0 &&
             input.frames < 4503599627370496ULL && (!loop || (input.loopStart >= 0 && input.loopEnd <= input.frames))) {
             int i = 0;
@@ -220,7 +231,7 @@ struct tdj_keylock {
                     fractions[lane] = position - at[lane];
                 }
                 uint32_t available = 0;
-                const float *data = valid ? input.spanReader(input.context, at[0], &available) : nullptr;
+                const float *data = valid ? input.contiguousFrames(at[0], available) : nullptr;
                 if (data && available >= 5 && available <= input.frames - at[0]) {
                     const uint32x4_t indices = {0, static_cast<uint32_t>(at[1] - at[0]),
                                                 static_cast<uint32_t>(at[2] - at[0]),
