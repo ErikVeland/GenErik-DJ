@@ -8,7 +8,8 @@ public enum BeatGridEdit: Equatable, Sendable {
 
 public enum SourceControl: Sendable {
     case play(DeckID, UInt64)
-    case promoteHotcue(DeckID, UInt64, frame: Double, quantum: Double)
+    case promoteHotcue(DeckID, UInt64, frame: Double, quantum: Double, loopEnd: Double? = nil)
+    case parkSlicingHotcue(DeckID, UInt64, frame: Double, loopEnd: Double)
     case releasePromotedHotcue(DeckID, UInt64, loopStart: Double, loopEnd: Double)
     case brake(VinylBrakeAction, Double, DeckID, UInt64)
     case tempo(Double, reference: DeckID? = nil, generation: UInt64 = 0)
@@ -71,11 +72,18 @@ public enum SourceControl: Sendable {
             result.kind = TDJ_PLAY
             result.flag = TDJ_PLAY_ALIGN_ENTRY
             deck(id, generation)
-        case .promoteHotcue(let id, let generation, let frame, let quantum):
+        case .promoteHotcue(let id, let generation, let frame, let quantum, let loopEnd):
             result.kind = TDJ_PLAY
             result.flag = TDJ_PLAY_PROMOTE_HOTCUE
             result.value = frame
+            result.value2 = loopEnd ?? 0
             result.value3 = quantum
+            deck(id, generation)
+        case .parkSlicingHotcue(let id, let generation, let frame, let loopEnd):
+            result.kind = TDJ_CUE_RECALL
+            result.flag = TDJ_CUE_RECALL_PARK_SLICING
+            result.value = frame
+            result.value2 = loopEnd
             deck(id, generation)
         case .tempo(let bpm, let reference, let generation):
             result.kind = TDJ_TEMPO

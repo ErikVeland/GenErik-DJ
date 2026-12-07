@@ -520,10 +520,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             .finishCueContact(deck: deck, generation: generation, cue: cue, continuePlaying: continuePlaying,
                               previewOnly: previewOnly), deck: deck)
     }
-    func promoteHotcue(deck: DeckID, generation: UInt64, cue: Double, quantum: Double) throws {
+    func promoteHotcue(deck: DeckID, generation: UInt64, cue: Double, quantum: Double, loopEnd: Double? = nil) throws {
         guard generations[deck] == generation else { return }
         if !offline { try startOutput(userInitiated: true) }
-        try finishContact(.promoteHotcue(deck, generation, frame: cue, quantum: quantum), deck: deck)
+        try finishContact(.promoteHotcue(deck, generation, frame: cue, quantum: quantum, loopEnd: loopEnd), deck: deck)
+    }
+    func parkSlicingHotcue(deck: DeckID, generation: UInt64, cue: Double, loopEnd: Double) throws {
+        try finishContact(.parkSlicingHotcue(deck, generation, frame: cue, loopEnd: loopEnd), deck: deck)
     }
     func releasePromotedHotcue(deck: DeckID, generation: UInt64, loop: Range<Double>) throws {
         try submitSource(.releasePromotedHotcue(deck, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
@@ -1510,7 +1513,7 @@ extension PlaybackController {
         init(_ control: SourceControl) {
             switch control {
             case .brake(_, _, let deck, _): self = .performance(deck, 23)
-            case .play(let deck, _), .promoteHotcue(let deck, _, _, _): self = .play(deck)
+            case .play(let deck, _), .promoteHotcue(let deck, _, _, _, _): self = .play(deck)
             case .tempo: self = .tempo
             case .freeRate(_, let deck, _): self = .freeRate(deck)
             case .sync(_, let deck, _), .restoreSync(let deck, _, _): self = .sync(deck)
@@ -1524,6 +1527,7 @@ extension PlaybackController {
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
             case .releasePromotedHotcue(let deck, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
+            case .parkSlicingHotcue(let deck, _, _, _): self = .touchRelease(deck)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _):
                 switch (action, enabled) {
                 case (.touch, false): self = .touchRelease(deck)
@@ -1620,7 +1624,7 @@ extension PlaybackController {
         switch control {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
-        case .performance(.touch, let deck, _, _, _, _, _, _, _):
+        case .performance(.touch, let deck, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)

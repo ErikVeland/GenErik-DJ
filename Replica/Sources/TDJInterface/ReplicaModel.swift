@@ -36,6 +36,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let frame: Double
         let quantum: Double
         let loop: Range<Double>?
+        let slicingLoopEnd: Double?
         var promoted = false
     }
     var hotcuePreviewContacts: [DeckID: HotcuePreviewContact] = [:]

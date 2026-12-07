@@ -185,7 +185,7 @@ extension ReplicaModel {
     }
 
     func usesHeldStoredLoopPad(deck: DeckID, phase: PlaybackPhase, braking: Bool) -> Bool {
-        guard phase != .empty, !braking, phase == .playing || !frozen.contains(deck) else { return false }
+        guard phase != .empty, !braking else { return false }
         return phase != .queued || hotcuePreviewContacts[deck] != nil
     }
 
@@ -215,10 +215,13 @@ extension ReplicaModel {
             } else {
                 cancelCloudSyncForPlayback()
                 let quantum = performance.quantize
-                try playback.recallCue(.init(frame: cueFrame), deck: deck, quantum: quantum, preview: true)
-                let loop = state.loopEnabled ? state.loopStart..<state.loopEnd : nil
+                let slicingLoopEnd = frozen.contains(deck) ? cue.loopEnd : nil
+                try playback.recallCue(
+                    .init(frame: cueFrame, loopEnd: slicingLoopEnd), deck: deck, quantum: quantum, preview: true)
+                let loop = state.loopEnabled && slicingLoopEnd == nil ? state.loopStart..<state.loopEnd : nil
                 hotcuePreviewContacts[deck] = .init(
-                    slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop)
+                    slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop,
+                    slicingLoopEnd: slicingLoopEnd)
             }
             loadedWaveformPresentations[deck] = nil
             if !frozen.contains(deck) { previewing.remove(deck) }
@@ -232,11 +235,20 @@ extension ReplicaModel {
         guard var contact = hotcuePreviewContacts[deck], slot == nil || contact.slot == slot else { return false }
         hotcuePreviewContacts[deck] = nil
         guard playback.generations[deck] == contact.generation else { return false }
+        func park() throws {
+            if let loopEnd = contact.slicingLoopEnd {
+                try playback.parkSlicingHotcue(deck: deck, generation: contact.generation, cue: contact.frame, loopEnd: loopEnd)
+            } else {
+                try playback.finishCueContact(
+                    deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: false, previewOnly: true)
+            }
+        }
         do {
             if continuePlaying {
                 guard !contact.promoted else { return false }
                 try playback.promoteHotcue(
-                    deck: deck, generation: contact.generation, cue: contact.frame, quantum: contact.quantum)
+                    deck: deck, generation: contact.generation, cue: contact.frame, quantum: contact.quantum,
+                    loopEnd: contact.slicingLoopEnd)
                 if contact.loop != nil {
                     contact.promoted = true
                     hotcuePreviewContacts[deck] = contact
@@ -245,15 +257,10 @@ extension ReplicaModel {
                 guard slot != nil, let loop = contact.loop else { return false }
                 try playback.releasePromotedHotcue(deck: deck, generation: contact.generation, loop: loop)
             } else {
-                try playback.finishCueContact(
-                    deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: false, previewOnly: true)
+                try park()
             }
         } catch {
-            if continuePlaying {
-                try? playback.finishCueContact(
-                    deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: false,
-                    previewOnly: true)
-            }
+            if continuePlaying { try? park() }
             status = error.localizedDescription
         }
         refreshPlayback()

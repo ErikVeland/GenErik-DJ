@@ -84,6 +84,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_FX 15
 #define TDJ_CUE_RECALL 16
 #define TDJ_CUE_RECALL_PREVIEW 1
+#define TDJ_CUE_RECALL_PARK_SLICING 2
 #define TDJ_SYNC_RESTORE 17
 #define TDJ_FREE_RATE 18
 #define TDJ_ADAPTIVE_GRID 19
@@ -227,9 +228,13 @@ void tdj_mixer_set_sharp_crossfader(tdj_engine *engine, bool enabled);
 typedef struct {
     double source_beat, reference_beat;
 } tdj_synced_play_entry;
+typedef struct {
+    double start_beat, end_beat;
+} tdj_loop_beat_bounds;
 // Beat coordinates are relative to each grid's downbeat.
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
 tdj_synced_play_entry tdj_hotcue_preview_plan(double cue_beat, double reference_beat, double quantum);
+tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue_beat, double end_beat);
 tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
                                                  bool bar_quantized);
 // Beat coordinates are relative to beat one. The end bound is exclusive.
