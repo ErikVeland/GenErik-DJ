@@ -361,7 +361,7 @@ public enum AudioRuntimeChecks {
         outputDirectory root: URL, seconds: Double, sequential: Bool = false,
         keylockStress: AudioRuntimeKeylockStress = .detectedGrid, fixtureSampleRate: Double = 48000,
         searchCatalogTracks: Int = 115_219, controlConfiguration: AudioRuntimeControlConfiguration = .init(),
-        backgroundAnalysisUsesPlaybackSource: Bool = true,
+        backgroundAnalysisUsesPlaybackSource: Bool = true, accelerateBackgroundAnalysis: Bool = false,
         presentation: AudioRuntimeCheckPresentation? = nil,
         progress: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) async throws -> AudioRuntimeCheckOutcome {
@@ -434,7 +434,9 @@ public enum AudioRuntimeChecks {
                 await model.importMusicLibraryItems([preparationLibrary.item.id])
             } else {
                 await AnalysisExecution.$offlineBatch.withValue(true) {
-                    await model.importFiles([source])
+                    await AnalysisExecution.$foregroundLibrary.withValue(accelerateBackgroundAnalysis) {
+                        await model.importFiles([source])
+                    }
                 }
             }
             try Task.checkCancellation()
@@ -561,7 +563,11 @@ public enum AudioRuntimeChecks {
                         pass: "runtime-background-import", duration: analysisSourceSeconds)
                     do {
                         try await AnalysisMeasurement.$current.withValue(measurement) {
-                            let snapshot = try await analysisService.importAudio(url: analysisSource)
+                            let snapshot = try await AnalysisExecution.$foregroundLibrary.withValue(
+                                accelerateBackgroundAnalysis
+                            ) {
+                                try await analysisService.importAudio(url: analysisSource)
+                            }
                             guard let analyzed = snapshot.tracks.first else {
                                 throw TransportError.cache("Background analysis saved no track.")
                             }
@@ -803,8 +809,6 @@ public enum AudioRuntimeChecks {
             analysis.cancel()
             search.cancel()
             preparationImportTask?.cancel()
-            let analysisResult = await analysis.value
-            let searchRuns = await search.value
             var preparationImportResult = await preparationImportTask?.value
             model.refreshPlayback()
             let phaseA = String(describing: model.playbackSnapshot?.a.phase)
@@ -832,6 +836,9 @@ public enum AudioRuntimeChecks {
             let savedAudio = try await prepare { try inspectRecording(recording) }
             let invalid = savedAudio.nonfiniteSamples
             let peak = savedAudio.peak
+            progress("Finishing the background checks")
+            let analysisResult = await analysis.value
+            let searchRuns = await search.value
             let playbackActivityBalanced =
                 playbackTimingActivityAtControlStart != false && playbackTimingActivityAtControlEnd != false
                 && playbackTimingActivityAfterShutdown != true
