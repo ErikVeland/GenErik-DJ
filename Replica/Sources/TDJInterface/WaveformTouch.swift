@@ -112,7 +112,7 @@ enum WaveformZoom {
     private var originalLoop: ClosedRange<Double>?
     private var fittedLoopSliceFrames: Double?
     private var initialTiming: BeatTiming?
-    private var lastSlice: Double?
+    private var lastSlice: Range<Double>?
     private var lastAction: SuperSlicerAction?
     private var activeTrack: String?
     private var activeLoad: UUID?
@@ -258,7 +258,7 @@ enum WaveformZoom {
             }
         }
         func frame(_ x: Double) -> Double { model.boundedFrame(center + (x - 0.5) * span, deck: deck) }
-        func sliceRegion(_ point: SurfacePoint) -> (target: Double, start: Double, end: Double)? {
+        func sliceRegion(_ point: SurfacePoint) -> Range<Double>? {
             guard let track = model.track(deck) else { return nil }
             let slice = floor(min(0.999, max(0, point.x)) * 8)
             var target = center - span / 2 + slice * span / 8
@@ -275,7 +275,7 @@ enum WaveformZoom {
             let start = max(0, target)
             let end = min(Double(track.analysis.frameCount), sliceEnd)
             guard end - start >= 1 else { return nil }
-            return (target, start, end)
+            return start..<end
         }
         if ignoringContacts {
             if event.remaining.isEmpty { ignoringContacts = false }
@@ -414,23 +414,35 @@ enum WaveformZoom {
             if model.frozen.contains(deck) {
                 if event.phase == .began || event.phase == .moved || (event.phase == .ended && !event.remaining.isEmpty)
                 {
-                    guard let contact = event.remaining.reversed().first(where: { sliceRegion($0) != nil }),
-                        let region = sliceRegion(contact)
-                    else {
+                    let family = superSlicerEnabled ? model.superSlicerFamily(deck: deck) : nil
+                    var selected: (contact: SurfacePoint, region: Range<Double>, action: SuperSlicerAction)?
+                    var group: Range<Double>?
+                    for point in event.remaining.reversed() {
+                        guard let region = sliceRegion(point) else { continue }
+                        let action = family?.action(at: point.y) ?? .slice
+                        if selected == nil {
+                            selected = (point, region, action)
+                            group = action == .slice ? region : nil
+                        } else if let range = group, action == .slice {
+                            let start = min(range.lowerBound, region.lowerBound)
+                            group = start..<max(range.upperBound, region.upperBound)
+                        } else {
+                            group = nil
+                            break
+                        }
+                    }
+                    guard let (contact, singleRegion, action) = selected else {
                         if audition { releaseAudition(model: model, deck: deck) }
                         audition = false
                         lastSlice = nil
                         lastAction = nil
                         return
                     }
+                    let region = group ?? singleRegion
                     if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
-                    let action: SuperSlicerAction
                     if superSlicerEnabled {
                         let row = SuperSlicerFamily.row(at: contact.y)
                         if model.superSlicerRows[deck] != row { model.superSlicerRows[deck] = row }
-                        action = model.superSlicerFamily(deck: deck).action(at: contact.y)
-                    } else {
-                        action = .slice
                     }
                     if action == .scratch {
                         let now = ProcessInfo.processInfo.systemUptime
@@ -445,25 +457,27 @@ enum WaveformZoom {
                         lastScratchX = contact.x
                         lastScratchTime = now
                         scratchContact = contact.id
-                        lastSlice = region.target
+                        lastSlice = nil
                         lastAction = action
                         audition = true
-                    } else if action == .brake || lastSlice != region.target || lastAction != action {
+                    } else if action == .brake || lastSlice != region || lastAction != action {
                         // One compound action also restores native rate when entering the Slice region.
                         let fraction = action.sliceFraction
+                        let start = region.lowerBound
+                        let end = region.upperBound
                         var repeatEnd =
                             fraction == 1
-                            ? region.end
-                            : min(region.end, region.start + max(1, (region.end - region.start) * fraction))
+                            ? end
+                            : min(end, start + max(1, (end - start) * fraction))
                         if fraction != 1, let timing = initialTiming, timing.adaptive != nil {
-                            let beats = timing.beat(atFrame: region.end) - timing.beat(atFrame: region.start)
-                            repeatEnd = min(region.end, region.start + max(1, timing.span(beats: beats * fraction, from: region.start)))
+                            let beats = timing.beat(atFrame: end) - timing.beat(atFrame: start)
+                            repeatEnd = min(end, start + max(1, timing.span(beats: beats * fraction, from: start)))
                         }
                         model.perform(
-                            .touch, deck: deck, value: region.start, end: repeatEnd,
+                            .touch, deck: deck, value: start, end: repeatEnd,
                             quantum: model.performance.slicerQuantize ? model.performance.quantize : 0,
                             touchRate: action.rate(at: contact.y))
-                        lastSlice = region.target
+                        lastSlice = region
                         lastAction = action
                         audition = true
                     }

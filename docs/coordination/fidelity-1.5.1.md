@@ -260,7 +260,17 @@ GenErik source `89fdd4bfe` follows those ownership rules. A ready pad can replac
 
 Sixteen host cases passed across both touch and lift orders. Two streamed cases checked cold preparation with zero continuity errors. The initial integration run found that the gesture kept its audition flag after the final lift. Clearing the flag restored the next touch. All 38 focused interface tests and nine core tests passed. The final generation check passed the overlap, streamed and touch restart tests again. The archive passed all 334 renderer regression cases, and the iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r689/`.
 
-Paired output and touch timing, overlaps during a quantised slice start, and ranges selected by two waveform fingers remain open.
+Paired output and touch timing and pad overlaps during a quantised slice start remain open.
+
+#### Range between held waveform slices
+
+R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)
+
+TDJ1 requests the range from the start of the earliest held slice to the end of the latest. The voice planner emits source entries for every slice in between, in source order. Moving within an unchanged selection sends no new request. Lifting one finger narrows the range to the surviving slice. The final lift ends the audition and preserves the parent loop.
+
+GenErik source `0ec4607e9` repeats this range in Freeze and when all valid SuperSlicer contacts select Slice. Either boundary can move independently. An unchanged range preserves the playback cursor. The app retains its existing priority when fingers select different effects. Early archive probes suggest the oldest held row can govern mixed effects. That path and the rendering of fractional stutter groups need separate checks.
+
+The new host contact test failed before the change. Its 16 variants pass after the change, including a full wrap, movement with the same end, both lift orders and the Flux setting. The updated legacy release test checks that shrinking to the surviving slice starts at its In point. A file-backed transport test matches resident audio after the start moves and reports no continuity failure. All 40 focused interface tests, nine core tests and 334 archive regression cases passed. The ARM64 transport syntax check passed with the existing loop recorder conversion warning. Native callback timing for a changed range and overlaps during a quantised start remain open. Logs are in `TestBuilds/r690/`.
 
 ### Original WAV tracklist
 

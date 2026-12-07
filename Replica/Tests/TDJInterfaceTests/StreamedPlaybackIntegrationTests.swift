@@ -586,6 +586,31 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func streamedSliceMovesItsStartWithTheSameEnd() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let end = 176400.0
+        for start in [44100.0, 132300.0] {
+            for playback in [streamed, reference] {
+                try playback.perform(.touch, deck: .a, value: start, end: end, touchRate: 1)
+                await playback.flushSourcePreparations()
+                let state = try #require(playback.core.snapshot()?.a)
+                #expect(state.touchActive && state.touchStart == start && state.touchEnd == end)
+                #expect(state.sourceFrame == start)
+            }
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            #expect(actual.left.contains { abs($0) > 0.0001 })
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
