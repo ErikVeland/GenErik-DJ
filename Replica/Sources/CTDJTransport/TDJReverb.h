@@ -4,7 +4,13 @@
 #include <limits.h>
 #include <stdint.h>
 
-enum { REVERB_MID_GAIN, REVERB_INJECTION_GAIN, REVERB_BASS_RATIO, REVERB_TREBLE_RATIO, REVERB_COEFFICIENT_COUNT };
+enum {
+    REVERB_MID_GAIN, REVERB_INJECTION_GAIN, REVERB_BASS_RATIO, REVERB_TREBLE_RATIO,
+    REVERB_FIRST_REFLECTION_GAIN, REVERB_COEFFICIENT_COUNT
+};
+
+// Rows are output channels. Columns are input channels. Times refer to 44.1 kHz.
+static const unsigned room_reflection_frames[2][2] = {{5333, 5987}, {5653, 5023}};
 
 typedef struct {
     float *data;
@@ -28,7 +34,7 @@ typedef struct {
     double motion_cos_target[2], motion_sin_target[2];
     double motion_cos_step[2], motion_sin_step[2];
     unsigned motion_remaining;
-    unsigned predelay, early_taps[3];
+    unsigned predelay, early_taps[3], reflections[2][2];
     bool ice, prepared;
 } stereo_reverb;
 
@@ -83,7 +89,7 @@ static bool reverb_init(stereo_reverb *v, double rate) {
             if (!reverb_reserve_line(v, &v->diffuser[ch][i], ceil(rate * diffusion_seconds[ch][i]), true))
                 return false;
         }
-        if (!reverb_reserve_line(v, &v->early[ch], ceil(rate * 0.055) + 1, false))
+        if (!reverb_reserve_line(v, &v->early[ch], ceil(rate * 0.16) + 1, false))
             return false;
     }
     v->storage = calloc(v->storage_samples, sizeof(float));
@@ -129,6 +135,32 @@ static void reverb_reset(stereo_reverb *v) {
     }
 }
 
+static void reverb_prepare_room_reflections(stereo_reverb *v, double size) {
+    // Measured first samples from the archived impulse with an input of 2^22.
+    static const double measured[][5] = {
+        {0, -59496, -33332, -44832, -78184},
+        {0.01, -478936, -346622, -409085, -557420},
+        {0.02, -944652, -744603, -841295, -1055849},
+        {0.04, -1523441, -1285693, -1402863, -1648530},
+        {0.075, -1781790, -1568510, -1674979, -1889923},
+        {0.1, -1747014, -1559103, -1653330, -1841049},
+        {0.2, -1368336, -1248538, -1309085, -1426911},
+        {0.4, -877426, -810189, -844334, -909841},
+        {0.49, -751229, -695224, -723693, -778152},
+    };
+    size = fmin(size, 0.49);
+    int upper = 1;
+    while (size > measured[upper][0])
+        ++upper;
+    const double *below = measured[upper - 1], *above = measured[upper];
+    double progress = (size - below[0]) / (above[0] - below[0]);
+    double normalisation = 4194304 * v->input_hp * v->input_lp;
+    for (int path = 0; path < 4; path++) {
+        double first_sample = below[path + 1] + (above[path + 1] - below[path + 1]) * progress;
+        v->coefficient_target[REVERB_FIRST_REFLECTION_GAIN][path] = first_sample / normalisation;
+    }
+}
+
 static void reverb_prepare(stereo_reverb *v, double x, bool ice, unsigned smoothing) {
     x = isfinite(x) ? fmax(0, fmin(1, x)) : 0.5;
     if (!v->prepared || v->ice != ice) {
@@ -138,7 +170,11 @@ static void reverb_prepare(stereo_reverb *v, double x, bool ice, unsigned smooth
         double treble = tan(M_PI * fmin(v->rate * 0.35, ice ? 9000 : 6500) / v->rate);
         v->bass_pole = bass / (1 + bass);
         v->treble_pole = treble / (1 + treble);
-        v->predelay = (unsigned)fmax(1, round(v->rate * (ice ? 0.019 : 0.011)));
+        v->predelay = (unsigned)fmax(1, round(v->rate * (ice ? 0.019 : 5987.0 / 44100)));
+        for (int destination = 0; destination < 2; destination++)
+            for (int source = 0; source < 2; source++)
+                v->reflections[destination][source] = (unsigned)fmax(
+                    1, round(v->rate * room_reflection_frames[destination][source] / 44100));
         static const double early_seconds[3] = {0.0031, 0.0089, 0.0173};
         for (int i = 0; i < 3; i++) {
             v->early_taps[i] = (unsigned)fmax(1, round(v->rate * early_seconds[i]));
@@ -146,6 +182,8 @@ static void reverb_prepare(stereo_reverb *v, double x, bool ice, unsigned smooth
         v->prepared = true;
     }
     v->ice = ice;
+    if (!ice)
+        reverb_prepare_room_reflections(v, x);
     v->decay_seconds = ice ? 1.5 * pow(12, x) : 0.35 * pow(24, x);
     v->bass_decay_seconds = fmin(ice ? 2.6 : 1.8, v->decay_seconds * (ice ? 0.48 - 0.15 * x : 0.62 - 0.20 * x));
     v->treble_decay_seconds = fmin(ice ? 5.0 : 2.0, v->decay_seconds * (ice ? 0.48 - 0.10 * x : 0.40 - 0.12 * x));
@@ -273,6 +311,14 @@ static void reverb_process(stereo_reverb *v, const double input[2], double outpu
     double diffused[2], early[2], delayed[8], feedback[8];
     reverb_step_coefficients(v);
     reverb_step_motion(v);
+    double reflections[2] = {0};
+    if (!v->ice) {
+        const double *gain = v->coefficient[REVERB_FIRST_REFLECTION_GAIN];
+        for (int destination = 0; destination < 2; destination++)
+            for (int source = 0; source < 2; source++)
+                reflections[destination] += gain[2 * destination + source] *
+                    reverb_read(&v->early[source], v->reflections[destination][source]);
+    }
     for (int ch = 0; ch < 2; ch++) {
         v->input_high[ch] = (1 - v->input_hp) * input[ch] + v->input_hp * v->input_high[ch];
         double high = input[ch] - v->input_high[ch];
@@ -288,7 +334,7 @@ static void reverb_process(stereo_reverb *v, const double input[2], double outpu
             predelayed = reverb_allpass(&v->diffuser[ch][i], predelayed, diffusion[i]);
         }
         diffused[ch] = predelayed;
-        early[ch] = (early[ch] + predelayed * 0.14) * v->early_gain;
+        early[ch] = (early[ch] + (v->ice ? predelayed * 0.14 : 0)) * v->early_gain + reflections[ch];
     }
     for (int i = 0; i < 8; i++) {
         delayed[i] = reverb_read(&v->tank[i], v->tank[i].length);

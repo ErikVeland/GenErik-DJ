@@ -55,10 +55,11 @@ class NativeReverb(FixedDelay):
             return unpack("<i", arm.mem_read(self.effect + 0x4C, 4))[0]
         return pair(*get(self.effect + 0x43B20, 2))
 
-    def render(self, signal):
+    def render(self, signal, right_signal=None):
         count = len(signal)
         arm.mem_write(self.left, pack(f"<{count}i", *signal))
-        arm.mem_write(self.right, bytes(count * 4))
+        right = bytes(count * 4) if right_signal is None else pack(f"<{count}i", *right_signal)
+        arm.mem_write(self.right, right)
         put(stack, self.right, count, 0)
         self.call(0x1A1C90 if self.ice else 0x1A48CA, self.effect, 0, 0, self.left, count=1000 * count)
         return tuple(unpack(f"<{count}i", arm.mem_read(address, count * 4)) for address in (self.left, self.right))
