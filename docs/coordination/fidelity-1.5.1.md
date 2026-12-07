@@ -400,6 +400,14 @@ GenErik source `5377b0aae` takes the selected cue from the held stripe and fits 
 
 Six new host variants reproduced the old handoff. The wider interface run passed 29 tests before the final cue marker change. Seven focused tests passed on the final source. They cover resident and streamed audio, lift during preparation and Play cancellation. All 16 new archive cases, 40 archive regressions and the iOS ARM64 Swift syntax check passed. Paired physical touch and audible timing remain open. Logs are in `TestBuilds/r710/`.
 
+#### Using Play around Freeze exit while a stripe cue prepares
+
+R711 replayed 32 exit sequences through the archived tablet controller. Closing Freeze stops an unpromoted slice and parks at the pre-slice position supplied by the source-position adapter. Play after exit submits a new source request. If Play took over before exit, TDJ1 keeps the existing request. With Flux on, it also enters the return handler. The fixture supplies no live return clock. Lifting either old contact after exit sends no new source request. [ARM replay](../../tools/fidelity/arm_stripe_freeze_exit.py)
+
+GenErik source `0e7750af1` retains the cue and marker while the seek prepares. Freeze exit drops the pending slice unless Play already owns it. Play can then start at the parked cue, or cancel and restart from that cue. Reopening Freeze fits to the pending cue and accepts fresh contacts. Late events from the old contacts leave the cue alone.
+
+The baseline host run reproduced the marker jump and the relaunch of a discarded slice. All 22 focused interface tests passed on the final source, including eight new gesture variants. The scratch test bundle first lacked the beat-analysis assets. Restoring them allowed the import and gesture regression to pass. All 508 archive regressions and the iOS ARM64 syntax check passed. Paired touch and audible Flux return timing remain open. Logs are in `TestBuilds/r711/`.
+
 #### Range between held waveform slices
 
 R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)
