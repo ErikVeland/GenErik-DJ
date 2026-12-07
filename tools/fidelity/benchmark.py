@@ -51,7 +51,8 @@ def export_observations():
 def nml_comparison(tool, collection, output):
     with tempfile.TemporaryDirectory(prefix="fidelity-nml-") as temporary:
         raw = Path(temporary) / "inspect.json"
-        if command([tool, "inspect-traktor", collection, raw], output / "host-nml.log") is None:
+        if command([tool, "inspect-traktor", collection, raw], Path(temporary) / "inspect.log") is None:
+            (output / "host-nml.log").write_text("The host collection inspection failed. No metadata was retained.\n")
             return None
         report = json.loads(raw.read_text())
     document = ET.fromstring(gzip.decompress(collection.read_bytes()) if report["summary"]["encoding"] == "gzip"
@@ -97,7 +98,7 @@ def compare(args, rubric):
         evidence[case] = {"status": "unverified", "evidence": detail}
 
     def passed(name):
-        return re.search(rf"Test {re.escape(name)}\([^\n]*\) passed after", host_log) is not None
+        return re.search(rf"Test {re.escape(name)}\([^\n]*\)(?: with \d+ test cases)? passed after", host_log) is not None
 
     def arm(name):
         log = args.output / f"arm-{name}.log"
