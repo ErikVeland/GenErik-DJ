@@ -2335,7 +2335,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_FX) {
-        int slot = c.flag >> 8, kind = c.flag & 127;
+        int slot = (c.flag & ~TDJ_FX_DOTTED_DELAY) >> 8, kind = c.flag & 127;
         if (!valid_deck_command(e, c.deck) || slot < 0 || slot > 2 || kind < 0 || kind >= TDJ_EFFECT_COUNT ||
             !isfinite(c.value) || c.value < 0 || c.value > 1 || !isfinite(c.value2) || c.value2 < 0 || c.value2 > 1 ||
             (c.value3 != 0 && c.value3 != 1))
@@ -2351,7 +2351,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         f->x = c.value;
         f->y = c.value2;
         f->enabled = enabled;
-        f->free_delay = (c.flag & 128) != 0;
+        f->free_delay = (c.flag & TDJ_FX_FREE_DELAY) != 0;
+        f->dotted_delay = kind == TDJ_EFFECT_DELAY && (c.flag & TDJ_FX_DOTTED_DELAY) != 0;
         if (reengaging && kind == TDJ_EFFECT_REVERSE_GRAIN)
             fx_begin_capture(f);
         if (kind == TDJ_EFFECT_DELAY) {
@@ -4074,8 +4075,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         double bpm, beat;
         effect_clock(e, index, &bpm, &beat);
-        for (int slot = 0; slot < 3; slot++)
-            fx_prepare(&e->effects[index][slot], e->rate, bpm);
+        for (int slot = 0; slot < 3; slot++) {
+            performance_fx *fx = &e->effects[index][slot];
+            fx_prepare(fx, e->rate, fx->dotted_delay ? e->bpm : bpm);
+        }
     }
     uint64_t target_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     for (int i = 0; i < e->deck_count; ++i) {

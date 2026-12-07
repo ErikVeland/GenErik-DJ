@@ -184,13 +184,17 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     }
 }
 
-@Test(arguments: [false, true], [(false, false), (false, true), (true, false), (true, true)])
-func performanceDelayReleaseKeepsOnlyThePreviousFeed(freeTime: Bool, actions: (stop: Bool, restart: Bool)) throws {
+@Test(arguments: [(false, false), (true, false), (false, true)],
+      [(false, false), (false, true), (true, false), (true, true)])
+func performanceDelayReleaseKeepsOnlyThePreviousFeed(
+    timing: (free: Bool, dotted: Bool), actions: (stop: Bool, restart: Bool)
+) throws {
     let rate = 8000
     let first = 256
     let lift = 320
     let later = 400
-    let distance = freeTime ? 200 : 1000
+    let x = timing.dotted ? 0.5 : 0
+    let distance = timing.dotted ? 3000 : timing.free ? 200 : 1000
     let end = later + distance * 2 + 1
     var samples = [Float](repeating: 0, count: end * 2)
     samples[first * 2] = 0.25
@@ -200,16 +204,17 @@ func performanceDelayReleaseKeepsOnlyThePreviousFeed(freeTime: Bool, actions: (s
     let generation = try core.load(
         PCMAsset(interleavedStereo: samples, sampleRate: Double(rate)), deck: .a,
         grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: Double(rate)))
-    try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: true, deck: .a, synced: !freeTime)
+    try core.setEffect(0, slot: 0, x: x, y: 1, enabled: true, deck: .a, synced: !timing.free, dottedDelay: timing.dotted)
     try core.play(deck: .a, generation: generation)
     _ = core.renderOffline(frames: lift)
-    try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: false, deck: .a, synced: !freeTime)
+    try core.setEffect(0, slot: 0, x: x, y: 1, enabled: false, deck: .a, synced: !timing.free, dottedDelay: timing.dotted)
     let reengage = 432
     let bypassed = core.renderOffline(frames: reengage - lift)
     #expect(abs(bypassed.right[later - lift]) > 0.1)
 
     if actions.stop { try core.play(deck: .a, generation: generation) }
-    try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: actions.restart, deck: .a, synced: !freeTime)
+    try core.setEffect(
+        0, slot: 0, x: x, y: 1, enabled: actions.restart, deck: .a, synced: !timing.free, dottedDelay: timing.dotted)
     let output = core.renderOffline(frames: end - reengage)
     #expect(output.right.allSatisfy { abs($0) < 0.000001 })
     if actions.restart {

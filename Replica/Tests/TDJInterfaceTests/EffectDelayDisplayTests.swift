@@ -69,49 +69,55 @@ private final class DelayDisplayChanges: @unchecked Sendable {
     #expect(cache.value(active: false, read: read) == shown && reads == 1)
 }
 
-@Test @MainActor func delaySyncToggleReadsCurrentParametersAndSurvivesPersistence() async throws {
+@Test @MainActor func delayTimingReadsCurrentParametersAndSurvivesPersistence() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
-    #expect(model.toggleEffectDelaySync(slot: 0, deck: .a))
-    #expect(model.effectDisplay[.a, 0].delaySync == false)
+    #expect(EffectDelayDisplayValue(model.effectDisplay[.a, 0]).timing == .dottedEighth)
+    #expect(model.setEffectDelayTiming(.free, slot: 0, deck: .a))
+    #expect(EffectDelayDisplayValue(model.effectDisplay[.a, 0]).timing == .free)
     model.setEffect(.init(kind: 0, x: 0.2, y: 0.3, enabled: true, locked: true), slot: 0, deck: .a)
     model.setHardwareEffectX(0.8, deck: .a)
-    #expect(model.toggleEffectDelaySync(slot: 0, deck: .a))
-    #expect(model.effectDisplay[.a, 0].x == 0.8 && model.effectDisplay[.a, 0].delaySync == false)
+    #expect(model.setEffectDelayTiming(.dottedEighth, slot: 0, deck: .a))
+    #expect(model.effectDisplay[.a, 0].x == 0.8)
+    #expect(model.effectDisplay[.a, 0].padLabel == "Delay · Dotted eighth")
     #expect(model.effectDisplay[.a, 0].enabled && model.effectDisplay[.a, 0].locked)
     await model.flushPerformanceWrites()
     let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
-    #expect(restarted.effectDisplay[.a, 0].delaySync == false)
+    #expect(EffectDelayDisplayValue(restarted.effectDisplay[.a, 0]).timing == .dottedEighth)
     #expect(restarted.effectDisplay[.a, 0].x == 0.8 && !restarted.effectDisplay[.a, 0].enabled)
     model.setEffect(.init(kind: 1, x: 0.6, y: 0.7, enabled: true, locked: false), slot: 0, deck: .a)
-    #expect(!model.toggleEffectDelaySync(slot: 0, deck: .a))
+    #expect(!model.setEffectDelayTiming(.free, slot: 0, deck: .a))
     #expect(model.effectDisplay[.a, 0].kind == 1 && model.effectDisplay[.a, 0].x == 0.6)
     await model.finishForShutdown()
     await restarted.finishForShutdown()
 }
 
-@Test @MainActor func runtimeModelFXForwardsBothDelayModesWithActiveHistory() async throws {
+@Test @MainActor func runtimeModelFXForwardsAllDelayModesWithActiveHistory() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let samples = (0..<16384).flatMap { i -> [Float] in [Float(i % 97) / 200, -Float(i % 71) / 200] }
-    var outputs: [Bool: [UInt32]] = [:]
-    for synced in [false, true] {
+    var outputs: [DelayTiming: [UInt32]] = [:]
+    for timing in DelayTiming.allCases {
         let reference = try ReplicaModel(
-            root: root.appendingPathComponent("Reference-\(synced)"), playback: PlaybackController(offline: true))
+            root: root.appendingPathComponent("Reference-\(timing)"), playback: PlaybackController(offline: true))
         let model = try ReplicaModel(
-            root: root.appendingPathComponent("Model-\(synced)"), playback: PlaybackController(offline: true))
+            root: root.appendingPathComponent("Model-\(timing)"), playback: PlaybackController(offline: true))
         for item in [reference, model] {
             let asset = try PCMAsset(interleavedStereo: samples, sampleRate: 48000)
             let generation = try item.playback.core.load(asset, deck: .a, grid: nil, synced: false)
             item.playback.core.processControlsWhileIdle()
             try item.playback.core.play(deck: .a, generation: generation)
         }
-        model.effects[.a, default: [:]][0] = .init(delaySync: synced)
-        try reference.playback.setEffect(0, slot: 0, x: 0, y: 0.8, enabled: true, deck: .a, synced: synced)
+        if timing != .dottedEighth {
+            model.effects[.a, default: [:]][0] = .init(delaySync: timing == .sync ? nil : false)
+        }
+        try reference.playback.setEffect(
+            0, slot: 0, x: 0, y: 0.8, enabled: true, deck: .a, synced: timing != .free,
+            dottedDelay: timing == .dottedEighth)
         #expect(model.applyRuntimeEffectControl(kind: 0, slot: 0, x: 0, y: 0.8, enabled: true, deck: .a, persist: true))
         var bits: [UInt32] = []
-        for _ in 0..<32 {
+        for _ in 0..<96 {
             let a = reference.playback.core.renderOffline(frames: 256)
             let b = model.playback.core.renderOffline(frames: 256)
             #expect(a.left.map(\.bitPattern) == b.left.map(\.bitPattern))
@@ -120,11 +126,11 @@ private final class DelayDisplayChanges: @unchecked Sendable {
             reference.refreshPlayback()
             model.refreshPlayback()
         }
-        outputs[synced] = bits
-        #expect(model.effectDisplay[.a, 0].delaySync == synced)
+        outputs[timing] = bits
+        #expect(EffectDelayDisplayValue(model.effectDisplay[.a, 0]).timing == timing)
         await reference.finishForShutdown()
         await model.finishForShutdown()
         #expect(await model.runtimeEffectsMatchSavedState())
     }
-    #expect(outputs[false] != outputs[true])
+    #expect(Set(outputs.values).count == 3)
 }

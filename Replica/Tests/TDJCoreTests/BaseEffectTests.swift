@@ -137,3 +137,35 @@ private func effectRMS(_ samples: [Float]) -> Double {
     #expect(abs(output[64800]) > 0.01)
     #expect(abs(output[16801]) < 0.000001)
 }
+
+@Test(arguments: [(0.0, 1.0, 4_194_304, 416_340, -5_976),
+                  (0.5, 0.45, 1_887_360, 843_170, -12_098),
+                  (1.0, 1.0, 4_194_304, 3_331_362, -47_800)])
+func dottedDelayMatchesArchivedImpulse(
+    reference: (x: Double, y: Double, first: Int, second: Int, afterSecond: Int)
+) throws {
+    let rate = 44_100.0
+    let impulse = 1024
+    let distance = 16_537
+    let frames = impulse + distance * 2 + 32
+    var samples = [Float](repeating: 0, count: frames * 2)
+    samples[impulse * 2] = 0.25
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a,
+        grid: BeatGrid(bpm: 90, anchorFrame: 0, sampleRate: rate), synced: false)
+    try core.setMasterBPM(120)
+    try core.setEffect(0, slot: 2, x: reference.x, y: reference.y, enabled: true, deck: .a, dottedDelay: true)
+    try core.play(deck: .a, generation: generation)
+    let output = core.renderOffline(frames: frames)
+    let first = impulse + distance
+    let second = first + distance
+    #expect(output.left[impulse] > 0.1)
+    #expect(output.left[(impulse + 1)..<first].allSatisfy { abs($0) < 0.000001 })
+    #expect(output.left[(first + 1)..<second].allSatisfy { abs($0) < 0.000001 })
+    #expect(output.right.allSatisfy { abs($0) < 0.000001 })
+    for (frame, archived) in [(first, reference.first), (second, reference.second), (second + 1, reference.afterSecond)] {
+        let actual = Double(output.left[frame] / output.left[impulse])
+        #expect(abs(actual - Double(archived) / 4_194_304) < 0.00005)
+    }
+}

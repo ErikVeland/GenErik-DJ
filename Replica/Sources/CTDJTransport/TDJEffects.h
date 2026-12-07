@@ -1,12 +1,13 @@
 #ifndef TDJ_EFFECTS_H
 #define TDJ_EFFECTS_H
 #include "TDJReverb.h"
-// Independent processors; parameter laws do not reproduce proprietary NI algorithms.
+// Independent processors for the deck FX slots.
 typedef struct {
     float *buffer;
     unsigned capacity, cursor, written;
     int kind, cached_kind;
     bool enabled, free_delay, cached_free_delay;
+    bool dotted_delay, cached_dotted_delay;
     double x, y, phase;
     double cached_x, cached_bpm, frames_per_beat, gate_multiplier;
     unsigned distance;
@@ -19,6 +20,7 @@ typedef struct {
     bool reverb_was_enabled, reverb_tail_active;
     ramp delay_feed;
     unsigned delay_tail_frames;
+    double delay_feedback, delay_b0, delay_a1, delay_a2, delay_history[2][2];
     unsigned tap_distance, tap_next, tap_fade, tap_length;
     double gate_envelope;
     state_filter filter;
@@ -57,6 +59,13 @@ static bool fx_init(performance_fx *f, double rate) {
     f->smoothing = (unsigned)fmax(1, rate * 0.005);
     f->reverb_tail_fade = (unsigned)fmax(1, rate * 0.020);
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
+    double delay_angle = 2 * M_PI * 100 / rate;
+    double delay_cosine = cos(delay_angle);
+    double delay_alpha = sin(delay_angle) * 0.5;
+    double delay_a0 = 1 + delay_alpha;
+    f->delay_b0 = (1 + delay_cosine) / (2 * delay_a0);
+    f->delay_a1 = 2 * delay_cosine / delay_a0;
+    f->delay_a2 = -(1 - delay_alpha) / delay_a0;
     filter_parameters(&f->filter, rate, 0, 0, 0);
     f->dormant = true;
     return true;
@@ -90,6 +99,7 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->held[0] = f->held[1] = 0;
     ramp_set(&f->delay_feed, 0, 0);
     f->delay_tail_frames = 0;
+    memset(f->delay_history, 0, sizeof(f->delay_history));
     f->tap_distance = f->tap_next = f->tap_fade = 0;
     f->gate_envelope = 0;
     reverb_reset(&f->reverb);
@@ -120,7 +130,7 @@ static void fx_reset(performance_fx *f) {
 }
 static void fx_prepare(performance_fx *f, double rate, double bpm) {
     if (f->cached_x == f->x && f->cached_bpm == bpm && f->cached_kind == f->kind &&
-        f->cached_free_delay == f->free_delay)
+        f->cached_free_delay == f->free_delay && f->cached_dotted_delay == f->dotted_delay)
         return;
     double previous_x = f->cached_x;
     int previous_kind = f->cached_kind;
@@ -128,6 +138,10 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     f->cached_bpm = bpm;
     f->cached_kind = f->kind;
     f->cached_free_delay = f->free_delay;
+    if (f->cached_dotted_delay != f->dotted_delay) {
+        f->cached_dotted_delay = f->dotted_delay;
+        memset(f->delay_history, 0, sizeof(f->delay_history));
+    }
     if (f->kind == TDJ_EFFECT_REVERB || f->kind == TDJ_EFFECT_ICEVERB) {
         if (previous_x != f->x || previous_kind != f->kind) {
             reverb_prepare(&f->reverb, f->x, f->kind == TDJ_EFFECT_ICEVERB, (unsigned)fmax(1, rate * 0.04));
@@ -145,6 +159,10 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
                    : f->kind == TDJ_EFFECT_BEATMASHER           ? f->frames_per_beat * f->division
                                                                 : f->frames_per_beat * f->gate_multiplier * 0.25;
+    if (f->dotted_delay) {
+        delay = fmin(rate * (65536.0 / 44100), floor(rate * 240 / fmax(1, bpm)) * (3.0 / 16));
+        f->delay_feedback = (int)(3276.0f + (float)f->x * 22937.0f) / 32768.0;
+    }
     unsigned distance = (unsigned)fmax(1, fmin(f->capacity - 1, delay));
     if (distance != f->distance && f->kind == TDJ_EFFECT_BEATMASHER && f->slice_state) {
         f->slice_state = 1;
@@ -335,8 +353,21 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
                 past += (next - past) * t;
             }
             additive = true;
+            double feedback = past * 0.5;
             added = past * 0.6;
-            f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + past * 0.5);
+            if (f->dotted_delay) {
+                // The high-pass shapes the feedback. The first repeat passes through directly.
+                double *history = f->delay_history[ch];
+                double numerator = f->delay_b0 * past;
+                double filtered = numerator + history[0];
+                double next_first = history[1] - 2 * numerator + f->delay_a1 * filtered;
+                double next_second = numerator + f->delay_a2 * filtered;
+                history[0] = fabs(next_first) > 1e-20 ? next_first : 0;
+                history[1] = fabs(next_second) > 1e-20 ? next_second : 0;
+                feedback = filtered * f->delay_feedback;
+                added = past;
+            }
+            f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
         } else if (f->kind == TDJ_EFFECT_FLANGER) {
             past = f->written >= (unsigned)ceil(flanger_back) + 2 ? fx_dlc_delay(f, flanger_back, ch) : 0;
             additive = true;
