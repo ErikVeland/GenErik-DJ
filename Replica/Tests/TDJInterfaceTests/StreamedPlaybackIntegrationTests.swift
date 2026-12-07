@@ -671,6 +671,47 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func playingHotcueKeepsTheQueuedStreamedStutterSequence() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sequence = try #require(StutterSequence([132300..<136710, 441000..<445410]))
+        for playback in [streamed, reference] {
+            try playback.setSync(true, deck: .a)
+            await playback.flushSourcePreparations()
+            try playback.play(.a)
+            _ = playback.core.renderOffline(frames: 512)
+            try playback.perform(.touch, deck: .a, value: 132300, end: 445410, quantum: 0.25,
+                touchRate: 1, stutter: sequence)
+            await playback.flushSourcePreparations()
+            let queued = try #require(playback.core.snapshot()?.a)
+            #expect(queued.jumpPending)
+            try playback.jumpToPlayingHotcue(700000, deck: .a)
+            await playback.flushSourcePreparations()
+            let afterPad = try #require(playback.core.snapshot()?.a)
+            #expect(afterPad.sourceFrame == 132300 && afterPad.jumpPending)
+            #expect(afterPad.pendingJumpBeat == queued.pendingJumpBeat && afterPad.pendingStutter == sequence)
+        }
+        var reachedSecond = false
+        for _ in 0..<32 {
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            let state = try #require(streamed.core.snapshot()?.a)
+            if sequence.slices[1].contains(state.sourceFrame) {
+                reachedSecond = true
+                #expect(!state.jumpPending && state.touchActive)
+                break
+            }
+        }
+        #expect(reachedSecond)
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

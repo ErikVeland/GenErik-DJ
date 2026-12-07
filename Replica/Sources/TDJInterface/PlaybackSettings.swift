@@ -129,7 +129,7 @@ struct QuantizeSettings: View {
             Text("1 bar").tag(4.0)
         }
         Toggle(
-            "Quantise slicer",
+            "Quantise slicer to ¼ beat",
             isOn: Binding(
                 get: { model.performance.slicerQuantize },
                 set: {

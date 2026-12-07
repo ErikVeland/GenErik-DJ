@@ -2842,9 +2842,11 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames || !isfinite(c.value2) || c.value2 < 0 ||
             c.value2 > 32)
             return TDJ_INVALID;
+        bool pending_slice = hotcue && d->touch_active && d->jump_pending && !d->jump_loop &&
+                             d->pending_touch_end > d->jump_frame;
         deck proposed = *d;
         proposed.position = c.value;
-        proposed.jump_pending = false;
+        proposed.jump_pending = pending_slice;
         proposed.jump_loop = false;
         double clock_beat = d->state == TDJ_PLAYING ? beat_now(e) : 0;
         double execution_beat = clock_beat;
@@ -2864,12 +2866,19 @@ static int apply(tdj_engine *e, tdj_command c) {
                 }
             }
         } else if (hotcue) {
-            bool held_slice = d->touch_active && d->touch_end > d->touch_start;
+            if (pending_slice) {
+                // The pad can read the selected slice before its scheduled effect begins.
+                proposed.touch_start = d->jump_frame;
+                proposed.touch_end = d->pending_touch_end;
+                proposed.stutter.count = 0;
+                proposed.performance_rate = 1;
+            }
+            bool held_slice = d->touch_active && proposed.touch_end > proposed.touch_start;
             proposed.position = tdj_playing_hotcue_frame(c.value, held_slice || d->loop_enabled,
-                held_slice ? d->touch_start : d->loop_start, held_slice ? d->touch_end : d->loop_end);
-            if (held_slice && d->stutter.count) {
-                proposed.stutter_index = stutter_slice_at(&d->stutter, proposed.position);
-                tdj_stutter_slice slice = d->stutter.slices[proposed.stutter_index];
+                held_slice ? proposed.touch_start : d->loop_start, held_slice ? proposed.touch_end : d->loop_end);
+            if (held_slice && proposed.stutter.count) {
+                proposed.stutter_index = stutter_slice_at(&proposed.stutter, proposed.position);
+                tdj_stutter_slice slice = proposed.stutter.slices[proposed.stutter_index];
                 if (proposed.position < slice.start || proposed.position >= slice.end)
                     proposed.position = slice.start;
             }
@@ -2893,6 +2902,12 @@ static int apply(tdj_engine *e, tdj_command c) {
             int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
             if (status != TDJ_OK)
                 return status;
+        }
+        if (pending_slice) {
+            *d = proposed;
+            reset_deck_keylock(e, c.deck);
+            transition_request(e, c.deck, 0);
+            return TDJ_OK;
         }
         d->jump_loop = false;
         d->pending_stutter.count = 0;
@@ -3125,7 +3140,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.touch_loop_frame = d->position;
             }
             proposed.state = TDJ_PLAYING;
-            if (c.value3 > 0 && d->state == TDJ_PLAYING && d->synced) {
+            bool timed_slice = c.value3 > 0 && d->state == TDJ_PLAYING && d->synced;
+            double slice_deadline = timed_slice ? ceil(beat_now(e) / c.value3) * c.value3 : 0;
+            if (timed_slice) {
                 proposed.position = d->position;
                 proposed.touch_start = d->touch_start;
                 proposed.touch_end = d->touch_end;
@@ -3133,7 +3150,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.performance_rate = d->performance_rate;
                 proposed.jump_loop = false;
                 proposed.jump_frame = c.value;
-                proposed.jump_beat = (floor(beat_now(e) / c.value3) + 1) * c.value3;
+                proposed.jump_beat = slice_deadline;
                 proposed.jump_pending = true;
                 proposed.pending_touch_end = c.value2;
                 proposed.pending_stutter = c.stutter;
@@ -3151,9 +3168,9 @@ static int apply(tdj_engine *e, tdj_command c) {
             }
             d->touch_active = true;
             d->jump_loop = false;
-            if (c.value3 > 0 && d->state == TDJ_PLAYING && d->synced) {
+            if (timed_slice) {
                 d->jump_frame = c.value;
-                d->jump_beat = (floor(beat_now(e) / c.value3) + 1) * c.value3;
+                d->jump_beat = slice_deadline;
                 d->jump_pending = true;
                 d->pending_touch_end = c.value2;
                 d->pending_stutter = c.stutter;

@@ -567,6 +567,63 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [9123.0, 16123.0], [(false, false), (false, true), (true, false), (true, true)])
+@MainActor func playingSavedLoopPadPreservesTheQueuedWaveformSlice(
+    savedCue: Double, options: (padLiftsFirst: Bool, flux: Bool)
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    model.performance.cues[track.id] = [0: .init(frame: savedCue, loopEnd: savedCue + 4000)]
+    model.performance.quantize = 4
+    model.performance.slicerQuantize = true
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    if options.flux { try playback.perform(.flux, deck: .a) }
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let finger = SurfacePoint(id: 1, x: 0.3, y: 0.5)
+    session.handle(.init(phase: .began, points: [finger], ending: []), model: model,
+        deck: .a, span: 4000, superSlicerEnabled: false)
+    let queued = try #require(playback.core.snapshot()?.a)
+    #expect(queued.jumpPending && queued.pendingJumpFrame == 9000 && queued.pendingTouchEnd == 9500)
+    #expect(queued.pendingJumpBeat == 2.25)
+    _ = playback.core.renderOffline(frames: 32)
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let afterPad = try #require(playback.core.snapshot()?.a)
+    #expect(afterPad.jumpPending && afterPad.pendingJumpBeat == queued.pendingJumpBeat)
+    #expect(afterPad.pendingJumpFrame == 9000 && afterPad.pendingTouchEnd == 9500)
+    #expect(afterPad.sourceFrame == (savedCue < 9500 ? savedCue : 9000))
+    #expect(afterPad.loopStart == 8000 && afterPad.loopEnd == 12000)
+
+    func endWaveform() {
+        session.handle(.init(phase: .ended, points: [finger], ending: [1]), model: model,
+            deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+    if options.padLiftsFirst {
+        _ = model.finishHotcuePad(slot: 0, deck: .a)
+        #expect(playback.core.snapshot()?.a.jumpPending == true)
+        _ = playback.core.renderOffline(frames: 856)
+        let started = try #require(playback.core.snapshot()?.a)
+        #expect(!started.jumpPending && started.touchActive && started.sourceFrame == 9016)
+        endWaveform()
+    } else {
+        endWaveform()
+        _ = model.finishHotcuePad(slot: 0, deck: .a)
+        #expect(playback.core.snapshot()?.a.jumpPending == false)
+        _ = playback.core.renderOffline(frames: 856)
+    }
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(released.phase == .playing && !released.touchActive && !released.jumpPending)
+    #expect(released.loopEnabled && released.loopStart == 8000 && released.loopEnd == 12000)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [(0.5, 4000.0, [256, 512, 768, 1024, 1280]),
                   (0.1, 4000.0, [170, 341, 512, 682, 853]),
                   (0.1, 1000.0, [170, 341, 512, 682, 852])])

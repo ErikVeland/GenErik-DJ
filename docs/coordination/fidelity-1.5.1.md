@@ -260,7 +260,15 @@ GenErik source `89fdd4bfe` follows those ownership rules. A ready pad can replac
 
 Sixteen host cases passed across both touch and lift orders. Two streamed cases checked cold preparation with zero continuity errors. The initial integration run found that the gesture kept its audition flag after the final lift. Clearing the flag restored the next touch. All 38 focused interface tests and nine core tests passed. The final generation check passed the overlap, streamed and touch restart tests again. The archive passed all 334 renderer regression cases, and the iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r689/`.
 
-Paired output and touch timing and pad overlaps during a quantised slice start remain open.
+#### Quantised slice start and saved-loop pads
+
+R694 replays 80 archived overlaps with both touch and lift orders, stopped and playing decks, both Flux settings and four Quantise Size values. On a playing deck, a pad can submit an immediate source read within the selected slice while the scheduled slice start stays in the native queue. The pad lift leaves the queue intact. The waveform lift clears it. When the deck is stopped, a saved-loop pad can replace the pending slice. A waveform contact after a pad preview can schedule its own entry and take over. [ARM replay](../../tools/fidelity/arm_queued_slice_pad_overlap.py)
+
+Another 96 archived cases confirm that Slicer Quantise uses quarter-beat boundaries when Sync is on, including the current boundary if the touch lands on it. This holds across the four general Quantise Size settings and on both playing and stopped decks. The replay records source requests and their deadlines before audio mixing.
+
+GenErik source `968e79bf9` preserves a playing deck's pending slice through an overlapping pad seek. It uses the selected slice bounds for the pad's source read and retains the scheduled effect and any Stutter sequence. Slicer Quantise uses quarter beats and the settings label shows that interval. Eight host variants reproduce the earlier cancellation or wrong seek and pass with the change. The streamed Stutter case reaches the second column with sample-for-sample agreement against resident playback and zero continuity errors. All 45 focused interface tests and nine core tests passed. The ARM64 transport syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r694/`.
+
+GenErik still auditions the first waveform slice immediately on a stopped deck. TDJ1 can queue that audition at the next quarter beat. The audible effect of TDJ1's direct reads before the scheduled entry and the physical touch timing remain open.
 
 #### Range between held waveform slices
 
@@ -270,7 +278,7 @@ TDJ1 requests the range from the start of the earliest held slice to the end of 
 
 GenErik source `0ec4607e9` repeats this range in Freeze and when all valid SuperSlicer contacts select Slice. Either boundary can move independently. An unchanged range preserves the playback cursor. R691 follows up on contacts that select different effects.
 
-The new host contact test failed before the change. Its 16 variants pass after the change, including a full wrap, movement with the same end, both lift orders and the Flux setting. The updated legacy release test checks that shrinking to the surviving slice starts at its In point. A file-backed transport test matches resident audio after the start moves and reports no continuity failure. All 40 focused interface tests, nine core tests and 334 archive regression cases passed. The ARM64 transport syntax check passed with the existing loop recorder conversion warning. Native callback timing for a changed range and overlaps during a quantised start remain open. Logs are in `TestBuilds/r690/`.
+The new host contact test failed before the change. Its 16 variants pass after the change, including a full wrap, movement with the same end, both lift orders and the Flux setting. The updated legacy release test checks that shrinking to the surviving slice starts at its In point. A file-backed transport test matches resident audio after the start moves and reports no continuity failure. All 40 focused interface tests, nine core tests and 334 archive regression cases passed. The ARM64 transport syntax check passed with the existing loop recorder conversion warning. Native callback timing for a changed range remains open. R694 follows up on pad overlaps during a quantised start. Logs are in `TestBuilds/r690/`.
 
 #### Mixed SuperSlicer rows
 
