@@ -5,15 +5,10 @@ import Testing
 @testable import TDJInterface
 
 @Test @MainActor func extraGridContactCannotCommitAnUnrelatedPhaseShift() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }
-    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
-    let fixture = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
-        .appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
-    await model.importFiles([fixture])
-    let track = try #require(model.library.tracks.first)
     model.load(trackID: track.id, deck: .a)
-    await model.flushWrites()
+    await model.playbackLoads?.value
     let grid = try #require(model.grid(.a))
     model.editing.insert(.a)
     model.viewport[.a] = 96000
@@ -23,12 +18,12 @@ import Testing
     let second = SurfacePoint(id: 2, x: 0.75, y: 0.5)
     session.handle(.init(phase: .began, points: [first], ending: []), model: model, deck: .a, span: 96000)
     session.handle(.init(phase: .moved, points: [moved], ending: []), model: model, deck: .a, span: 96000)
-    #expect(model.gridDraft[.a] != nil)
+    #expect(model.gridGestureDraft[.a] != nil)
     session.handle(.init(phase: .began, points: [moved, second], ending: []), model: model, deck: .a, span: 96000)
     session.handle(.init(phase: .moved, points: [moved, second], ending: []), model: model, deck: .a, span: 96000)
     session.handle(.init(phase: .ended, points: [moved, second], ending: [1, 2]), model: model, deck: .a, span: 96000)
     await model.flushWrites()
-    #expect(model.gridDraft[.a] == nil)
+    #expect(model.gridGestureDraft[.a] == nil)
     #expect(model.grid(.a) == grid)
     #expect(model.viewport[.a] == 96000)
     model.editing.remove(.a)
@@ -68,21 +63,16 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func gridPinchChangesOnlyScaleAndRetainsContactOwnership() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+@Test @MainActor func gridPinchFitsBeatSpacingAtTheFingerMidpointOnRelease() async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }
-    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
-    let fixture = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
-        .appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
-    await model.importFiles([fixture])
-    let track = try #require(model.library.tracks.first)
     model.load(trackID: track.id, deck: .a)
-    await model.flushWrites()
+    await model.playbackLoads?.value
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
     _ = model.playback.core.renderOffline(frames: 128)
     model.refreshPlayback()
-    let original = try #require(model.playback.core.snapshot())
+    let original = try #require(model.playback.core.snapshot().map(\.a))
     let grid = try #require(model.grid(.a))
     model.editing.insert(.a)
     model.viewport[.a] = 96000
@@ -98,20 +88,22 @@ import Testing
     }
     send(.began, [point(1, 0.25)])
     send(.moved, [point(1, 0.3)])
-    #expect(model.gridDraft[.a] != nil)
+    #expect(model.gridGestureDraft[.a] != nil)
     send(.began, [point(1, 0.3), point(2, 0.75)])
     send(.moved, [point(2, 0.75), point(1, 0.3)])
-    #expect(zooms.isEmpty && model.gridDraft[.a] == nil && model.viewport[.a] == 96000)
-    send(.moved, [point(2, 0.9), point(1, 0.1)])
-    #expect(abs(span - 54000) < 0.000001)
-    send(.moved, [point(1, 0.3875), point(2, 0.6125)])
-    // Re-rendered spans do not replace the original pinch baseline.
-    #expect(abs(span - 192000) < 0.000001)
+    #expect(zooms.isEmpty && model.gridGestureDraft[.a] == nil && model.viewport[.a] == 96000)
+    send(.moved, [point(2, 0.825), point(1, 0.225)])
+    #expect(abs(span - 72000) < 0.000001)
+    #expect(abs((model.viewport[.a] ?? 0) - 96600) < 0.000001)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    #expect(abs((model.gridInspectionTiming(.a)?.fixed.bpm ?? 0) - grid.bpm * 4 / 3) < 0.000001)
     let count = zooms.count
-    send(.ended, [point(1, 0.3875), point(2, 0.6125)], [2])
-    send(.moved, [point(1, 0.9)])
-    send(.ended, [point(1, 0.9)], [1])
-    #expect(zooms.count == count && model.gridDraft[.a] == nil)
+    send(.ended, [point(1, 0.225), point(2, 0.825)], [2])
+    let released = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(released.bpm > grid.bpm)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == original.sourceFrame)
+    send(.ended, [point(1, 0.225)], [1])
+    #expect(zooms.count == count && model.playback.core.snapshot()?.a.grid == released)
     // A third contact ends zoom ownership until every contact has lifted.
     send(.began, [point(3, 0.25), point(4, 0.75)])
     send(.began, [point(3, 0.25), point(4, 0.75), point(5, 0.5)])
@@ -121,9 +113,9 @@ import Testing
     #expect(zooms.count == count)
     send(.began, [point(6, 0.25), point(7, 0.75)])
     send(.moved, [point(6, 0.1), point(7, 0.9)])
-    let cancelledSpan = span
+    #expect(span < 72000)
     send(.cancelled, [point(6, 0.1), point(7, 0.9)], [6, 7])
-    #expect(span == cancelledSpan && model.gridDraft[.a] == nil)
+    #expect(abs(span - 72000) < 0.000001 && model.grid(.a) == released)
     send(.began, [point(8, 0.25), point(9, 0.75)])
     let beforeModeChange = zooms.count
     model.editing.remove(.a)
@@ -131,10 +123,41 @@ import Testing
     send(.ended, [point(8, 0.1), point(9, 0.9)], [8, 9])
     #expect(zooms.count == beforeModeChange)
     await model.flushWrites()
-    #expect(model.grid(.a) == grid && model.gridDraft[.a] == nil)
-    #expect(model.viewport[.a] == 96000)
-    #expect(model.playback.core.snapshot() == original)
+    #expect(model.grid(.a) == released)
+    #expect(model.library.track(id: track.id)?.grid == released)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == original.sourceFrame)
     await model.flushWaveforms()
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func gridEditsTakeEffectBeforeDoneWithoutSeeking() async throws {
+    let (model, root, track) = try await loadPlayheadFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.jump(12_000, deck: .a, quantized: false)
+    let before = try #require(model.playback.core.snapshot()?.a)
+    let grid = try #require(before.grid)
+    model.toggleGridEditing(deck: .a)
+    let session = WaveformGestureSession()
+    let began = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    let moved = SurfacePoint(id: 1, x: 0.515625, y: 0.5)
+    session.handle(.init(phase: .began, points: [began], ending: []), model: model, deck: .a, span: 64_000)
+    session.handle(.init(phase: .moved, points: [moved], ending: []), model: model, deck: .a, span: 64_000)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .ended, points: [moved], ending: [1]), model: model, deck: .a, span: 64_000)
+    let shifted = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(shifted.anchorFrame == grid.anchorFrame - 1000)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == before.sourceFrame)
+    let downbeat = (grid.downbeatOffset + 1) % 4
+    model.chooseGridDownbeat(beat: downbeat + 4, deck: .a)
+    #expect(model.playback.core.snapshot()?.a.grid?.downbeatOffset == downbeat)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == before.sourceFrame)
+    #expect(model.editing.contains(.a))
+    await model.flushWrites()
+    model.toggleGridEditing(deck: .a)
+    #expect(model.library.track(id: track.id)?.grid?.anchorFrame == shifted.anchorFrame)
+    #expect(model.library.track(id: track.id)?.grid?.downbeatOffset == downbeat)
     await model.finishForShutdown()
 }
 

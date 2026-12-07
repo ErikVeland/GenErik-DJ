@@ -12,8 +12,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Contact arbitration is shared by the waveform, grid editor and slicer.
-/// Thresholds and quantisation choices are development policies, not NI measurements.
+/// Contact arbitration for the waveform, grid editor and slicer.
 struct WaveformTouch: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
@@ -49,7 +48,6 @@ struct WaveformTouch: View {
     }
 }
 
-/// Grid zoom shares the stripe's development bounds. Original limits remain unmeasured.
 enum WaveformZoom {
     static func seconds(frameSpan: Double, sampleRate: Double, duration: Double) -> Double {
         max(min(1, duration), min(duration, frameSpan / sampleRate))
@@ -61,8 +59,9 @@ enum WaveformZoom {
         let first: Int
         let second: Int
         let distance: Double
+        let sourceMidpoint: Double
         let span: Double
-        var lastDistance: Double
+        var lastSpan: Double
     }
     private struct LoopDrag {
         enum Release { case held, oneLifted, finished }
@@ -103,6 +102,7 @@ enum WaveformZoom {
         }
     }
     private var gridPinch: GridPinch?
+    private var gridDragSpan: Double?
     private var loopDrag: LoopDrag?
     private var initial: [SurfacePoint] = []
     private var center: Double = 0
@@ -131,7 +131,10 @@ enum WaveformZoom {
     weak var inputGate: TouchSurfaceInputGate?
 
     func stopMotion(model: ReplicaModel, deck: DeckID) {
-        if model.gridWaveformContacts[deck] == ObjectIdentifier(self) { model.gridWaveformContacts[deck] = nil }
+        if model.gridWaveformContacts[deck] == ObjectIdentifier(self) {
+            model.gridWaveformContacts[deck] = nil
+            model.gridGestureDraft[deck] = nil
+        }
         motionTask?.cancel()
         motionTask = nil
         let frame = motion?.frame
@@ -244,10 +247,7 @@ enum WaveformZoom {
             stopMotion(model: model, deck: deck)
             if activeTrack == model.loaded[deck] && activeLoad == model.loadIdentity(deck) {
                 if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
-                if editingAtStart {
-                    model.gridDraft[deck] = nil
-                    model.viewport[deck] = center
-                }
+                if editingAtStart, model.editing.contains(deck) { model.viewport[deck] = center }
             }
             initial = []
             gridPinch = nil
@@ -284,6 +284,7 @@ enum WaveformZoom {
             initialTiming = model.timing(deck)
             loopDrag = nil
             gridPinch = nil
+            gridDragSpan = nil
             audition = false
             moved = false
             lastSlice = nil
@@ -306,59 +307,13 @@ enum WaveformZoom {
                 if catching { applyMotion(frame: center, velocity: 0, model: model, deck: deck) }
             }
         }
-        if editingAtStart, gridPinch != nil || event.points.count > 1, event.phase != .cancelled {
-            // A second contact cancels phase preview before owning view-only zoom.
-            model.gridDraft[deck] = nil
-            model.viewport[deck] = center
-            if event.points.count != 2 || !span.isFinite || span <= 0 {
-                gridPinch = nil
-                initial = []
-                ignoringContacts = !event.remaining.isEmpty
-                return
-            }
-            if var pinch = gridPinch {
-                guard let first = event.points.first(where: { $0.id == pinch.first }),
-                    let second = event.points.first(where: { $0.id == pinch.second }), first.x.isFinite,
-                    second.x.isFinite
-                else {
-                    gridPinch = nil
-                    initial = []
-                    ignoringContacts = !event.remaining.isEmpty
-                    return
-                }
-                let distance = max(0.01, abs(second.x - first.x))
-                if distance != pinch.lastDistance {
-                    let requested = pinch.span * pinch.distance / distance
-                    if requested.isFinite, requested > 0 { onZoom(requested) }
-                    pinch.lastDistance = distance
-                    gridPinch = pinch
-                }
-            } else {
-                let first = event.points[0]
-                let second = event.points[1]
-                guard first.x.isFinite, second.x.isFinite else {
-                    initial = []
-                    ignoringContacts = !event.remaining.isEmpty
-                    return
-                }
-                let distance = max(0.01, abs(second.x - first.x))
-                gridPinch = GridPinch(
-                    first: first.id, second: second.id, distance: distance, span: span, lastDistance: distance)
-            }
-            if event.remaining.count < 2 {
-                gridPinch = nil
-                initial = []
-                ignoringContacts = !event.remaining.isEmpty
-            }
+        if editingAtStart {
+            handleGrid(event, model: model, deck: deck, span: gridDragSpan ?? span, onZoom: onZoom)
             return
         }
         if event.phase == .cancelled {
             stopMotion(model: model, deck: deck)
             if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
-            if model.editing.contains(deck) {
-                model.gridDraft[deck] = nil
-                model.viewport[deck] = center
-            }
             if let loopDrag, loopDrag.release != .finished {
                 if let originalLoop {
                     model.setLoop(start: originalLoop.lowerBound, end: originalLoop.upperBound, deck: deck)
@@ -419,20 +374,7 @@ enum WaveformZoom {
             let dx = first.x - initial[0].x
             let dy = first.y - initial[0].y
             if abs(dx) > 0.006 || abs(dy) > 0.025 { moved = true }
-            if model.editing.contains(deck) {
-                if (event.phase == .moved || event.phase == .ended), moved {
-                    let translation = max(-1, min(1, dx))
-                    model.viewport[deck] = model.boundedFrame(center - translation * span, deck: deck)
-                    if let grid = initialGrid, !model.gridLocked.contains(deck),
-                        model.gridPreparation(deck)?.gridLocked != true, let track = model.track(deck),
-                        let result = try? GridDrag(grid: grid, viewportFrame: center, framesPerPoint: span)
-                            .inspectionPreview(translationPoints: translation, lastFrame: Double(track.analysis.frameCount - 1))
-                    {
-                        model.viewport[deck] = result.viewportFrame
-                        model.gridDraft[deck] = result.grid
-                    }
-                }
-            } else if model.frozen.contains(deck) {
+            if model.frozen.contains(deck) {
                 if event.phase == .began || event.phase == .moved || (event.phase == .ended && !event.remaining.isEmpty)
                 {
                     guard let contact = event.remaining.reversed().first(where: { sliceRegion($0) != nil }),
@@ -502,9 +444,7 @@ enum WaveformZoom {
             }
         }
         if event.phase == .ended && event.remaining.isEmpty {
-            if model.editing.contains(deck) {
-                drop(at: moved ? center - (first.x - initial[0].x) * span : frame(first.x), model: model, deck: deck)
-            } else if directActive {
+            if directActive {
                 stopMotion(model: model, deck: deck)
             } else if audition {
                 model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart)
@@ -518,5 +458,110 @@ enum WaveformZoom {
             lastScratchX = nil
             lastScratchTime = nil
         }
+    }
+
+    private func handleGrid(
+        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double, onZoom: (Double) -> Void
+    ) {
+        let remaining = event.remaining
+        guard event.phase != .cancelled, event.points.count <= 2, span.isFinite, span > 0,
+            let track = model.track(deck)
+        else {
+            if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
+            model.gridGestureDraft[deck] = nil
+            model.viewport[deck] = center
+            gridPinch = nil
+            initial = []
+            ignoringContacts = event.phase != .cancelled && !remaining.isEmpty
+            return
+        }
+        if event.points.count == 2 || gridPinch != nil {
+            if gridPinch == nil, remaining.count == 2 {
+                let first = remaining[0]
+                let second = remaining[1]
+                guard first.x.isFinite, second.x.isFinite else { return }
+                model.gridGestureDraft[deck] = nil
+                model.viewport[deck] = center
+                gridPinch = GridPinch(
+                    first: first.id, second: second.id, distance: max(0.01, abs(second.x - first.x)),
+                    sourceMidpoint: center + ((first.x + second.x) / 2 - 0.5) * span, span: span, lastSpan: span)
+                return
+            }
+            guard var pinch = gridPinch,
+                let first = event.points.first(where: { $0.id == pinch.first }),
+                let second = event.points.first(where: { $0.id == pinch.second }),
+                first.x.isFinite, second.x.isFinite
+            else { return }
+            let distance = max(0.01, abs(second.x - first.x))
+            let requested = pinch.span * pinch.distance / distance
+            let zoomed = WaveformZoom.seconds(
+                frameSpan: requested, sampleRate: track.analysis.sampleRate, duration: track.analysis.duration
+            ) * track.analysis.sampleRate
+            var scaled = zoomed
+            let editableGrid = model.canEditGrid(deck) ? initialGrid : nil
+            if let grid = editableGrid {
+                // TDJ1 fits four beats inside the guide and limits the fit to 40–250 BPM.
+                scaled = min(pinch.span * max(1, grid.bpm / 40), max(pinch.span * min(1, grid.bpm / 250), scaled))
+            }
+            if scaled != pinch.lastSpan { onZoom(scaled) }
+            pinch.lastSpan = scaled
+            gridPinch = pinch
+            let view = pinch.sourceMidpoint - ((first.x + second.x) / 2 - 0.5) * scaled
+            model.viewport[deck] = model.boundedFrame(view, deck: deck)
+            if let grid = editableGrid, scaled != pinch.span || view != center {
+                let ratio = scaled / pinch.span
+                let anchor = view + (grid.anchorFrame - center) * ratio
+                let proposed = try? BeatGrid(
+                    bpm: grid.bpm / ratio, anchorFrame: anchor, sampleRate: grid.sampleRate,
+                    downbeatOffset: grid.downbeatOffset)
+                if model.gridGestureDraft[deck] != proposed { model.gridGestureDraft[deck] = proposed }
+            } else if model.gridGestureDraft[deck] != nil {
+                model.gridGestureDraft[deck] = nil
+            }
+            if remaining.count < 2 {
+                finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: true)
+                gridPinch = nil
+                initial = remaining
+                initialGrid = model.grid(deck)
+                center = model.viewport[deck] ?? center
+                gridDragSpan = scaled
+                moved = false
+            }
+            return
+        }
+        guard let point = event.points.first, let start = initial.first, point.x.isFinite else { return }
+        let delta = point.x - start.x
+        if abs(delta) > 0.006 { moved = true }
+        if moved, event.phase == .moved || event.phase == .ended {
+            let translation = max(-1, min(1, delta))
+            model.viewport[deck] = model.boundedFrame(center - translation * span, deck: deck)
+            if let grid = initialGrid, model.canEditGrid(deck),
+                let preview = try? GridDrag(grid: grid, viewportFrame: center, framesPerPoint: span)
+                    .preview(translationPoints: translation)
+            {
+                model.gridGestureDraft[deck] = preview.grid
+            }
+        }
+        if event.phase == .ended {
+            let period = initialGrid?.framesPerBeat ?? .infinity
+            finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: abs(delta * span) > 0.15 * period)
+            initial = []
+        }
+    }
+
+    private func finishGridGesture(_ model: ReplicaModel, deck: DeckID, analysis: AudioAnalysis, magnetize: Bool) {
+        guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
+            let committed = model.grid(deck), let baseline = initialGrid,
+            committed.bpm == baseline.bpm, committed.anchorFrame == baseline.anchorFrame
+        else { return }
+        try? preview.selectDownbeat(committed.downbeatOffset)
+        guard preview != committed else { return }
+        let fit: BeatGrid?
+        if magnetize, initialTiming?.adaptive == nil {
+            fit = preview.magneticFit(near: model.viewport[deck] ?? center, analysis: analysis)
+        } else {
+            fit = nil
+        }
+        model.saveGrid(fit ?? preview, deck: deck)
     }
 }
