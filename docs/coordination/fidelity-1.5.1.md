@@ -26,7 +26,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
 | Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 and R681 match ordinary stopped preview and lift with and without a prepared loop. R683 matches the rendered Flux lift after Play takeover and uses Loop In for a queued start before any new source report. Early renderer reports, slicing, paired audio and overlapping holds remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
-| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. R712 and R713 match the channel filter's measured steady response and tested transitions at 44.1 kHz. Paired physical sweeps, effect tails and non-unity Key Lock sound remain open. |
+| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. R712 and R713 match the channel filter's measured response and transitions at 44.1 kHz. R715 preserves Delay repeats on lift. Paired audio, Delay timing and feedback, other effect tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
 | Automatic music analysis | R637 requires phase evidence before the first pass adopts a tempo octave correction. It then estimates the bar origin on that grid. The labelled reference corpus for tempo, key, downbeat and energy remains open. |
 | Next-track suggestions | R638 applies the performer order and tracks audible overlap. The original candidate order, indicators, history and timbre remain open. |
@@ -119,6 +119,16 @@ R714 replayed 48 filter-pane messages through the archived handler at `0x9414C`.
 GenErik source `fda9f4a60` sends one render command per pad event. A vertical move preserves the hardware cutoff. While the command queue is full, each deck keeps its latest requested filter fields. A release replaces enable while retaining pending axes. The renderer validates the full command before it applies those fields.
 
 The revised tests reproduced a partial update with one free slot and five retry commands for two decks on the baseline. On the final source, one free slot carried the complete gesture. The two-deck retry delivered two commands with the latest axes and release. Cancellation preserved lock settings and saved resonance. Twelve interface and 12 core tests passed, including the channel filter motion, crossfader and stem regressions. The archived contact and motion checks and iOS ARM64 syntax checks passed. Physical touch and timing under load remain open. Logs are in `TestBuilds/r714/`.
+
+### Delay release and re-engagement
+
+R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
+
+The archive replay passed 64 stereo renders across two pad positions per axis, two clock periods and two block sizes. A separate render ran the full 20-second countdown. The lift passed a later impulse through dry and preserved two repeats from the earlier impulse. GenErik source `74ea096b3` uses the same feed, return and reset rules with its existing 5 ms smoothing.
+
+The baseline missed the first two repeats on lift in both Delay timing modes. On the updated source, 15 core tests passed. The new cases cover the playing and stopped deck, both Delay timing modes, re-engagement and tail expiry after a second lift message. The iOS ARM64 syntax check passed with the existing loop-recorder warning. Logs are in `TestBuilds/r715/`.
+
+GenErik keeps its current repeat spacing and feedback settings. The original clock and feedback mapping, paired audible timing and A10X cost remain open.
 
 ## Browser, preparation and recording
 
