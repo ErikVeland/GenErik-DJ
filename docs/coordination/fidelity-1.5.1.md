@@ -14,6 +14,10 @@ The archived replay checked six matching-ID cases and six different-ID controls.
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
 
+R633 starts with streamed SuperSlicer touches. A fixed-rate gesture sends a new command when it enters another slice or action. Movement within the current slice and action keeps the pending audio read. In the reproduction, 24 small moves within Pitch Down caused 24 extra preparation requests. Each request could cancel the previous read. The fix keeps the request active until the audio is ready, the action changes or the contact lifts.
+
+Nineteen focused host tests passed across 29 cases. In the streamed case, those 24 moves now cause zero extra requests. Existing audio matches the reference renderer while the slice loads. The test also checks release before the read completes and sample-for-sample playback after the row takes effect. Logs are in `TestBuilds/r633/`. Physical audio and touch remain open.
+
 Verified all six reference WAV hashes and their PCM metadata against the fixture manifest. The beat clocks include two distinguishable tracks, one tempo mismatch and one pickup. Keep touch visible in the capture and record master output separately. Use the same tracks, settings and output route for the two apps. Measure the wait from input to audible output separately from the musical wait for a quantised command.
 
 On a separately authorised 2017 A10X iPad Pro, exercise two playing decks, moving waveforms, simultaneous touches, browser load and a sustained set with recording. Check for missed inputs, frame stalls, dropout, thermal pressure and recording loss. Preserve the existing workload limits. [Fixtures](../../Analysis/Traktor-DJ-1x/fixtures/manifest.json) · [A10X gates](release-gates.md).

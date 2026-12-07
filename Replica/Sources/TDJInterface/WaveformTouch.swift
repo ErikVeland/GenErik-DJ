@@ -410,7 +410,7 @@ enum WaveformZoom {
                         lastSlice = region.target
                         lastAction = action
                         audition = true
-                    } else if !action.isSliceRepeat || lastSlice != region.target || lastAction != action {
+                    } else if action == .brake || lastSlice != region.target || lastAction != action {
                         // One compound action also restores native rate when entering the Slice region.
                         let fraction = action.sliceFraction
                         var repeatEnd =

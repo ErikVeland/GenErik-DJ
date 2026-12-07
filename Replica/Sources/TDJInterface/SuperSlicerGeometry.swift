@@ -39,12 +39,6 @@ public enum SuperSlicerFamily: String, CaseIterable, Sendable, Identifiable {
 
 enum SuperSlicerAction: Equatable {
     case slice, stutterHalf, stutterThird, brake, scratch, reverse, pitchUp, pitchDown
-    var isSliceRepeat: Bool {
-        switch self {
-        case .slice, .stutterHalf, .stutterThird: true
-        default: false
-        }
-    }
     var sliceFraction: Double {
         switch self {
         case .stutterHalf: 0.5
