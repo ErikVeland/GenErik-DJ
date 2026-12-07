@@ -88,6 +88,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var pendingControlValues: [ControlValue] = []
     private var pendingTransport: [SourceLane: TrackedSource] = [:]
     private var touchAfterRelease: [DeckID: SourceControl] = [:]
+    private var preparingSliceSources: [DeckID: UInt64] = [:]
+    private var slicePreparationPlays: [DeckID: UInt64] = [:]
     public private(set) var outputActive = false
     #if os(macOS)
         private var timingActivity: PlaybackTimingActivity?
@@ -465,6 +467,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var stoppedPreviewSeeks: [DeckID: StoppedPreviewSeek] = [:]
     var playAfterStoppedPreview: Set<DeckID> {
         Set(stoppedPreviewSeeks.compactMap { $0.value.playAfterSeek ? $0.key : nil })
+            .union(slicePreparationPlays.keys)
     }
 
     func seekStoppedPreview(to frame: Double, deck: DeckID, generation: UInt64, settled: @escaping () -> Void) throws {
@@ -484,6 +487,20 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             return
         }
         if try resumeOutputIfNeeded(deck: deck) { return }
+        let state = core.snapshot()?[deck]
+        if let state, state.generation == generation, state.loopEnabled, !state.phase.active, !state.touchActive,
+            preparingSliceSources[deck] == generation
+        {
+            let enabled = slicePreparationPlays[deck] == nil
+            try submitSource(.slicePreparationPlay(deck, generation, enabled: enabled, cancelAudition: !enabled),
+                             canPrepare: false)
+            slicePreparationPlays[deck] = enabled ? generation : nil
+            if !enabled {
+                invalidateSource(.performance(deck, PerformanceAction.touch.rawValue), keepingSlicePlay: true)
+            }
+            if !outputActive { core.processControlsWhileIdle() }
+            return
+        }
         let lane = SourceLane.play(deck)
         if pendingTransport[lane] != nil {
             invalidateSource(lane)
@@ -491,7 +508,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         let pending = latestSources[lane] != nil || latestSources[.recall(deck)] != nil
         let warming = preparationTasks[lane] != nil || preparationTasks[.recall(deck)] != nil
-        cancelPerformancePreparations(deck: deck)
+        cancelPerformancePreparations(deck: deck, keepingTouch: state?.isLoopSliceAudition == true)
         if pending {
             invalidateSource(lane)
             if warming { return }
@@ -605,7 +622,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
         if action == .touch, !enabled {
             touchAfterRelease[deck] = nil
-            invalidateSource(.performance(deck, PerformanceAction.touch.rawValue))
+            invalidateSource(.performance(deck, PerformanceAction.touch.rawValue), keepingSlicePlay: true)
+            slicePreparationPlays[deck] = nil
             invalidateSource(.performance(deck, PerformanceAction.rate.rawValue))
             if latestSources[.touchRelease(deck)] != nil { return }
         } else if action == .touch || action == .rate, latestSources[.touchRelease(deck)] != nil {
@@ -661,7 +679,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private func flushPendingControls() {
         guard !pendingTransport.isEmpty || !pendingControlValues.isEmpty else { return }
         let ordered = pendingTransport.values.sorted {
-            if $0.lane.isRelease != $1.lane.isRelease { return $0.lane.isRelease }
+            if $0.lane.prioritizesRelease != $1.lane.prioritizesRelease { return $0.lane.prioritizesRelease }
             return $0.identity < $1.identity
         }
         for action in ordered {
@@ -858,7 +876,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let activeDeck = core.snapshot().map(\.anyDeckActive) ?? true
         let pendingStart = sentSources.values.contains { action in
             switch action.lane {
-            case .play, .recall: return true
+            case .play, .slicePreparationPlay, .recall: return true
             case .performance(_, let kind): return kind == PerformanceAction.touch.rawValue
             default: return false
             }
@@ -1517,11 +1535,13 @@ extension PlaybackController {
         case recall(DeckID)
         case performance(DeckID, Int32)
         case touchRelease(DeckID)
+        case slicePreparationPlay(DeckID)
         case rollRelease(DeckID)
         init(_ control: SourceControl) {
             switch control {
             case .brake(_, _, let deck, _): self = .performance(deck, 23)
             case .play(let deck, _), .promoteHotcue(let deck, _, _, _, _): self = .play(deck)
+            case .slicePreparationPlay(let deck, _, _, _): self = .slicePreparationPlay(deck)
             case .tempo: self = .tempo
             case .freeRate(_, let deck, _): self = .freeRate(deck)
             case .sync(_, let deck, _), .restoreSync(let deck, _, _): self = .sync(deck)
@@ -1544,15 +1564,16 @@ extension PlaybackController {
                 }
             }
         }
-        var isRelease: Bool {
+        var prioritizesRelease: Bool {
             switch self {
-            case .touchRelease, .rollRelease: true
+            // Apply the Play decision before a later lift of the same contact.
+            case .slicePreparationPlay, .touchRelease, .rollRelease: true
             default: false
             }
         }
         var retriesWhenFull: Bool {
             switch self {
-            case .play, .seek, .recall, .sync, .freeRate, .touchRelease, .rollRelease:
+            case .play, .slicePreparationPlay, .seek, .recall, .sync, .freeRate, .touchRelease, .rollRelease:
                 return true
             case .performance(_, let action):
                 switch action {
@@ -1569,7 +1590,7 @@ extension PlaybackController {
         var deck: DeckID? {
             switch self {
             case .tempo, .gridGroup: nil
-            case .play(let deck), .freeRate(let deck), .sync(let deck), .keylock(let deck), .grid(let deck),
+            case .play(let deck), .slicePreparationPlay(let deck), .freeRate(let deck), .sync(let deck), .keylock(let deck), .grid(let deck),
                 .seek(let deck), .recall(let deck), .performance(let deck, _), .touchRelease(let deck), .rollRelease(let deck):
                 deck
             }
@@ -1596,7 +1617,15 @@ extension PlaybackController {
             do { try await Task.sleep(for: .milliseconds(5)) } catch { return }
         }
     }
-    private func invalidateSource(_ lane: SourceLane) {
+    private func cancelSlicePreparationPlay(deck: DeckID) {
+        guard let generation = slicePreparationPlays.removeValue(forKey: deck) else { return }
+        do {
+            try submitSource(.slicePreparationPlay(deck, generation, enabled: false), canPrepare: false)
+        } catch {
+            appendMessage(.init(commandID: 0, generation: generation, error: (error as? TransportError) ?? .invalid))
+        }
+    }
+    private func invalidateSource(_ lane: SourceLane, keepingSlicePlay: Bool = false) {
         pendingTransport[lane] = nil
         if case .seek(let deck) = lane { stoppedPreviewSeeks.removeValue(forKey: deck)?.settled() }
         if case .touchRelease(let deck) = lane {
@@ -1606,6 +1635,10 @@ extension PlaybackController {
         latestSources[lane] = nil
         preparationTasks.removeValue(forKey: lane)?.cancel()
         preparationIdentities[lane] = nil
+        if case .performance(let deck, PerformanceAction.touch.rawValue) = lane {
+            preparingSliceSources[deck] = nil
+            if !keepingSlicePlay { cancelSlicePreparationPlay(deck: deck) }
+        }
     }
     private func cancelSourcePreparations(deck: DeckID? = nil) {
         for lane in Array(latestSources.keys) {
@@ -1616,12 +1649,16 @@ extension PlaybackController {
                     guard lane.deck == deck else { continue }
                 }
             }
-            invalidateSource(lane)
+            invalidateSource(lane, keepingSlicePlay: true)
+        }
+        for entry in Array(slicePreparationPlays.keys) where deck == nil || entry == deck {
+            cancelSlicePreparationPlay(deck: entry)
         }
     }
-    private func cancelPerformancePreparations(deck: DeckID) {
+    private func cancelPerformancePreparations(deck: DeckID, keepingTouch: Bool = false) {
         for lane in Array(latestSources.keys) {
             guard lane.deck == deck else { continue }
+            if keepingTouch, lane == .performance(deck, PerformanceAction.touch.rawValue) { continue }
             switch lane {
             case .performance, .recall: invalidateSource(lane)
             default: break
@@ -1634,11 +1671,20 @@ extension PlaybackController {
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
         case .performance(.touch, let deck, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
-        case .play, .promoteHotcue: invalidateRecovery(submitCancellation: false)
+        case .play, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)
         }
         let lane = SourceLane(control)
-        invalidateSource(lane)
+        let sliceDeck: DeckID?
+        if case .performance(.touch, let deck, _, let start, let end, true, _, _, _, _) = control,
+            end > start || slicePreparationPlays[deck] != nil
+        {
+            sliceDeck = deck
+        } else {
+            sliceDeck = nil
+        }
+        invalidateSource(lane, keepingSlicePlay: sliceDeck != nil)
+        if let sliceDeck { preparingSliceSources[sliceDeck] = control.generation }
         nextSourceIdentity &+= 1
         let tracked = TrackedSource(identity: nextSourceIdentity, control: control, canPrepare: canPrepare)
         latestSources[lane] = tracked.identity
@@ -1653,10 +1699,10 @@ extension PlaybackController {
                 startControlMaintenance()
                 return 0
             }
-            latestSources[lane] = nil
+            invalidateSource(lane)
             throw TransportError.queueFull
         } catch {
-            if latestSources[lane] == tracked.identity { latestSources[lane] = nil }
+            if latestSources[lane] == tracked.identity { invalidateSource(lane) }
             throw error
         }
     }
@@ -1698,7 +1744,7 @@ extension PlaybackController {
         }
         if message.error == .sourceCold {
             pendingKeylock[message.commandID] = nil
-            if tracked.canPrepare { startSourcePreparation(tracked) } else { latestSources[tracked.lane] = nil }
+            if tracked.canPrepare { startSourcePreparation(tracked) } else { invalidateSource(tracked.lane) }
             return true
         }
         if message.error == .stale, case .tempo = tracked.control {
@@ -1706,6 +1752,14 @@ extension PlaybackController {
             return true
         }
         latestSources[tracked.lane] = nil
+        if case .performance(let deck, PerformanceAction.touch.rawValue) = tracked.lane {
+            preparingSliceSources[deck] = nil
+            if message.error == nil {
+                slicePreparationPlays[deck] = nil
+            } else {
+                cancelSlicePreparationPlay(deck: deck)
+            }
+        }
         if case .seek(let deck) = tracked.lane, let seek = stoppedPreviewSeeks.removeValue(forKey: deck) {
             seek.settled()
             if message.error == nil, seek.playAfterSeek, generations[deck] == seek.generation {

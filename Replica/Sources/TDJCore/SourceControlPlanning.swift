@@ -5,7 +5,8 @@ extension SourceControl {
     public var deck: DeckID? {
         switch self {
         case .tempo: nil
-        case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
+        case .brake(_, _, let deck, _), .play(let deck, _), .slicePreparationPlay(let deck, _, _, _),
+            .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
@@ -17,7 +18,8 @@ extension SourceControl {
     public var generation: UInt64? {
         switch self {
         case .tempo: nil
-        case .brake(_, _, _, let generation), .play(_, let generation), .freeRate(_, _, let generation),
+        case .brake(_, _, _, let generation), .play(_, let generation), .slicePreparationPlay(_, let generation, _, _),
+            .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
@@ -321,15 +323,16 @@ extension SourceControl {
                     target.reserveContinuing = state.fluxEnabled && state.loopEnabled
                     let pendingSlice = state.jumpPending && !state.pendingJumpIsLoop
                         && state.pendingTouchEnd > state.pendingJumpFrame
-                    let releasingSlice = state.touchActive && (value == Self.superSlicerReleaseValue
-                        || (value == 0 && (heldLoop || pendingSlice)))
-                    if releasingSlice, state.touchWasPlaying {
+                    let releasingSlice = state.slicePlayPreparing || (state.touchActive && (value == Self.superSlicerReleaseValue
+                        || (value == 0 && (heldLoop || pendingSlice))))
+                    let promoted = state.slicePlayPreparing || state.slicePlayPromoted
+                    if releasingSlice, state.touchWasPlaying || promoted {
                         if state.loopEnabled {
                             var frame = state.sourceFrame
-                            if state.fluxEnabled || state.slicePlayPromoted {
+                            if state.fluxEnabled || promoted {
                                 frame = state.touchLoopFrame ?? frame
                             }
-                            if state.slicePlayPromoted, state.synced, state.adaptiveMap == nil, let grid = state.grid {
+                            if promoted, state.synced, state.adaptiveMap == nil, let grid = state.grid {
                                 let offset = Double(grid.downbeatOffset)
                                 let beat = grid.beat(atFrame: frame) - offset
                                 let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
@@ -393,6 +396,8 @@ extension SourceControl {
                 target.continuingPosition = 0
                 preservePending = false
             }
+        case .slicePreparationPlay:
+            return []
         }
         let proposedSynced: Bool
         switch self {

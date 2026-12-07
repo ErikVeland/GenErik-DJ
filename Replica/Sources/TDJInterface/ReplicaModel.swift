@@ -2496,7 +2496,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             let vinylStop = vinylStop ?? UserDefaults.standard.bool(forKey: DeckToolSettings.vinylStop)
             let state = playback.core.snapshot()?[deck]
-            let playIntent = state?.phase.active == true || state?.slicePlayPromoted == true
+            let playIntent = state?.phase.active == true || state?.slicePlayPromoted == true || state?.slicePlayPreparing == true
             let wasActive = playIntent && state?.isLoopSliceAudition != true && !playback.isParkingStoppedTouch(deck, state: state)
             if wasActive && source == .controller {
                 storeAccess.beginControllerUse()
@@ -2515,7 +2515,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         } catch { status = error.localizedDescription }
     }
     public func endPerformance() {
-        guard let snapshot = playback.core.snapshot(), DeckID.allCases.allSatisfy({ !snapshot[$0].phase.active && !snapshot[$0].touchActive }),
+        guard let snapshot = playback.core.snapshot(), DeckID.allCases.allSatisfy({
+            !snapshot[$0].phase.active && !snapshot[$0].touchActive && !snapshot[$0].slicePlayPreparing
+        }),
             pendingLoadPlay.isEmpty, playback.core.playingPads == 0, !playback.core.loopRecorderState.isActive,
             !playback.isRecording,
             !playback.recordingFinishing

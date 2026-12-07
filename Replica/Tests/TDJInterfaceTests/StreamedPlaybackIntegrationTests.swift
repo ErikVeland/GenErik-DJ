@@ -813,6 +813,98 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["hold", "late", "lift", "busy-lift", "cancel", "busy-cancel", "retarget", "replace"])
+    @MainActor func coldWaveformSliceTakesPlayBeforeAdmission(action: String) async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sampleRate = track.analysis.sampleRate
+        try streamed.setSync(true, deck: .a)
+        try streamed.play(.a)
+        _ = streamed.core.renderOffline(frames: 512)
+        try streamed.play(.a)
+        _ = streamed.core.renderOffline(frames: 512)
+        try streamed.perform(.loop, deck: .a, value: 0, end: 14 * sampleRate)
+        await streamed.flushSourcePreparations()
+        let selection = 12 * sampleRate
+        try streamed.perform(.touch, deck: .a, value: selection, end: selection + 768, quantum: 0.25, touchRate: 1)
+        _ = streamed.snapshotAndMessages()
+        let pending = try #require(streamed.core.snapshot()?.a)
+        try #require(streamed.hasPendingTouch(.a) && !pending.touchActive && pending.phase == .paused)
+        let queueBusy = action.hasPrefix("busy-")
+        if queueBusy {
+            for _ in 0..<127 { try streamed.core.setMixer(.master, value: 0.5) }
+        }
+        try streamed.play(.a)
+        #expect(streamed.playAfterStoppedPreview.contains(.a))
+        let waiting = try #require(streamed.core.snapshot())
+        #expect(!waiting.a.touchActive && waiting.a.sourceFrame == pending.sourceFrame)
+        if !queueBusy {
+            #expect(waiting.a.slicePlayPreparing && waiting.clockRunning && waiting.a.phase == .paused)
+        }
+
+        let elapsed = action == "late" ? 6500 : queueBusy ? 0 : 256
+        for offset in stride(from: 0, to: elapsed, by: 256) {
+            let silent = streamed.core.renderOffline(frames: min(256, elapsed - offset))
+            #expect(silent.left.allSatisfy { $0 == 0 })
+        }
+        let target = action == "retarget" ? selection - 3 * sampleRate : selection
+        switch action {
+        case "lift", "busy-lift":
+            try streamed.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+        case "cancel", "busy-cancel":
+            try streamed.play(.a)
+            #expect(!streamed.playAfterStoppedPreview.contains(.a))
+            #expect(streamed.core.snapshot()?.a.slicePlayPreparing == false)
+            #expect(streamed.core.snapshot()?.a.continuingFrame == pending.sourceFrame)
+        case "retarget":
+            try streamed.perform(.touch, deck: .a, value: target, end: target + 768, quantum: 0.25, touchRate: 1)
+        case "replace":
+            try await streamed.load(track: track, store: store, deck: .a, synced: true)
+        default: break
+        }
+        await streamed.flushSourcePreparations()
+        let settled = try #require(streamed.core.snapshot()?.a)
+        #expect(!streamed.playAfterStoppedPreview.contains(.a) && !settled.slicePlayPreparing)
+        switch action {
+        case "lift", "busy-lift":
+            #expect(settled.phase == .playing && !settled.touchActive && !settled.jumpPending)
+            let returnFrame = pending.sourceFrame + Double(elapsed) * sampleRate / 48000.0
+            #expect(abs(settled.sourceFrame - returnFrame) < 0.00001)
+        case "replace":
+            #expect(settled.phase == .ready && settled.generation != pending.generation)
+            #expect(!settled.touchActive && !settled.jumpPending)
+        case "cancel", "busy-cancel":
+            #expect(settled.phase == .paused && settled.sourceFrame == pending.sourceFrame)
+            #expect(!settled.touchActive && !settled.jumpPending)
+            try streamed.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+            await streamed.flushSourcePreparations()
+            #expect(streamed.core.snapshot()?.a.phase == .paused && streamed.core.snapshot()?.a.jumpPending == false)
+        default:
+            #expect(settled.slicePlayPromoted)
+            #expect(settled.touchActive && settled.jumpPending && settled.sourceFrame == pending.sourceFrame)
+            #expect(settled.pendingJumpFrame == target)
+            #expect(settled.pendingJumpBeat == (action == "late" ? 0.5 : 0.25))
+            let clock = try #require(streamed.core.snapshot())
+            let remaining = settled.pendingJumpBeat - clock.masterBeat
+            let wait = Int((remaining * 60 * clock.sampleRate / clock.masterBPM).rounded())
+            try #require(wait > 0)
+            for offset in stride(from: 0, to: wait, by: 256) {
+                let silent = streamed.core.renderOffline(frames: min(256, wait - offset))
+                #expect(silent.left.allSatisfy { $0 == 0 })
+            }
+            _ = streamed.core.renderOffline(frames: 1)
+            let started = try #require(streamed.core.snapshot()?.a)
+            #expect(started.phase == .playing && !started.jumpPending)
+            #expect(abs(started.sourceFrame - (target + sampleRate / clock.sampleRate)) < 0.00001)
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

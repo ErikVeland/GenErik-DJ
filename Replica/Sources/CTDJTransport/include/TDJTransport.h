@@ -54,6 +54,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_PLAY 2
 #define TDJ_PLAY_ALIGN_ENTRY 1
 #define TDJ_PLAY_PROMOTE_HOTCUE 2
+#define TDJ_PLAY_SLICE_PREPARATION 3
 #define TDJ_TEMPO 3
 #define TDJ_SYNC 4
 #define TDJ_GRID 5
@@ -196,7 +197,7 @@ typedef struct {
     double loop_start, loop_end, continuing_frame, performance_rate;
     double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     double pending_loop_position;
-    int32_t touch_was_playing, jump_loop, slice_play_promoted;
+    int32_t touch_was_playing, jump_loop, slice_play_promoted, slice_play_preparing;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
     tdj_stutter_sequence stutter, pending_stutter;

@@ -79,6 +79,9 @@ class PlayDuringSlice(QueuedOverlap):
         assert not self.replacement
         assert arm.mem_read(deck + 0xF1, 1)[0] == 1
         assert abs(pair(*get(deck + 0xFC, 2)) - self.report_tick) <= 1
+        self.check_after_play(deadline, entry)
+
+    def check_after_play(self, deadline, entry):
         if self.lift:
             self.phase = "lift"
             self.tick += self.lift_delay - 32
@@ -98,6 +101,26 @@ class PlayDuringSlice(QueuedOverlap):
         assert self.dispatch_until(max(deadline, self.tick) + 1) == ([] if self.entered or self.lift else [entry])
 
 
+class StopAfterSlicePlay(PlayDuringSlice):
+    def __init__(self, flux, entered):
+        super().__init__(flux, entered, False)
+
+    def check_after_play(self, deadline, _entry):
+        # Supply the playing indicator consumed by the Play button's Stop route.
+        arm.mem_write(deck + 0xBC, b"\1")
+        self.tick += 32
+        write_pair(root + 0x804, self.tick)
+        call(0x4CED8, root, 1, 0, 0)
+        assert arm.mem_read(deck + 0xC3, 1) == b"\1"
+        # Service the Stop request through the native voice stop handler.
+        call(0x181928, deck, self.master, self.tick, 0)
+        assert self.snapshot() == (1, (0, 0))
+        assert self.dispatch_until(max(deadline, self.tick) + 1) == []
+        self.phase = "lift"
+        self.touch_event(0xC4)
+        assert self.snapshot() == (0, (0, 0)) and not self.replacement
+
+
 if __name__ == "__main__":
     initialize_modes()
     record, seek, length = create_restored_cue(0, 6 * beat, 7 * beat)
@@ -113,3 +136,8 @@ if __name__ == "__main__":
         replay(9, False, True, flux, True, beat, 0, seek, length, 0xC4, restored_cue=record,
                clock_probe=PlayDuringSlice(flux, entered, True, offset, delay), press=0xC2)
     print(f"{len(offsets)} archived projected loop returns and phase corrections passed")
+    stops = list(product((False, True), (False, True), (beat // 4, beat // 2, beat, 4 * beat)))
+    for flux, entered, quantum in stops:
+        replay(9, False, True, flux, True, quantum, 0, seek, length, 0xC4, restored_cue=record,
+               clock_probe=StopAfterSlicePlay(flux, entered), press=0xC2)
+    print(f"{len(stops)} archived Play-to-Stop and lift comparisons passed")
