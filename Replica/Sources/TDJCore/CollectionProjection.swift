@@ -23,17 +23,21 @@ public struct CollectionProjection: Sendable {
     ) async throws -> Self {
         try await worker.run { check in
             try check()
-            let localSources = Set((catalog?.items ?? []).lazy.filter(\.isOnDevice).map(\.source))
-            let visibleTracks = tracks.filter { track in
-                track.nativeLibraryOnly != true
-                    || (track.musicLibrarySources ?? []).contains(where: localSources.contains)
-            }
-            var byTrackID: [String: Track] = [:]
-            var bySourceID: [String: Track] = [:]
-            for track in visibleTracks {
-                if byTrackID[track.id] == nil { byTrackID[track.id] = track }
-                for source in track.musicLibrarySources ?? [] where bySourceID[source.id] == nil {
-                    bySourceID[source.id] = track
+            var visibleTracks = tracks
+            if try tracks.enumerated().contains(where: { index, track in
+                if index.isMultiple(of: 256) { try check() }
+                return track.nativeLibraryOnly == true
+            }) {
+                let localSources = Set((catalog?.items ?? []).lazy.filter(\.isOnDevice).map(\.source))
+                visibleTracks = []
+                visibleTracks.reserveCapacity(tracks.count)
+                for (index, track) in tracks.enumerated() {
+                    if index.isMultiple(of: 256) { try check() }
+                    if track.nativeLibraryOnly != true
+                        || (track.musicLibrarySources ?? []).contains(where: localSources.contains)
+                    {
+                        visibleTracks.append(track)
+                    }
                 }
             }
             let groups: [CollectionGroup]
@@ -52,7 +56,12 @@ public struct CollectionProjection: Sendable {
             let searching = search.contains { !$0.isWhitespace }
             var candidates = visibleTracks
             if !searching, let suggestionIDs {
-                let lookup = Dictionary(visibleTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var lookup: [String: Track] = [:]
+                let requested = Set(suggestionIDs)
+                for (index, track) in visibleTracks.enumerated() {
+                    if index.isMultiple(of: 256) { try check() }
+                    if requested.contains(track.id) && lookup[track.id] == nil { lookup[track.id] = track }
+                }
                 candidates = suggestionIDs.compactMap { lookup[$0] }
             } else if !searching, let group {
                 if category == .playlists {
@@ -60,16 +69,30 @@ public struct CollectionProjection: Sendable {
                         let sources = Set(catalog.songs(playlistID: String(group.dropFirst(6))).map(\.source))
                         candidates = visibleTracks.filter { !sources.isDisjoint(with: $0.musicLibrarySources ?? []) }
                     } else {
-                        candidates = (playlists.playlists.first { $0.id.uuidString == group }?.trackIDs ?? [])
-                            .compactMap { byTrackID[$0] ?? bySourceID[$0] }
+                        let ids = playlists.playlists.first { $0.id.uuidString == group }?.trackIDs ?? []
+                        let requested = Set(ids)
+                        var byTrackID: [String: Track] = [:]
+                        var bySourceID: [String: Track] = [:]
+                        if !requested.isEmpty {
+                            for (index, track) in visibleTracks.enumerated() {
+                                if index.isMultiple(of: 256) { try check() }
+                                if requested.contains(track.id) && byTrackID[track.id] == nil { byTrackID[track.id] = track }
+                                for source in track.musicLibrarySources ?? []
+                                where requested.contains(source.id) && bySourceID[source.id] == nil {
+                                    bySourceID[source.id] = track
+                                }
+                            }
+                        }
+                        candidates = ids.compactMap { byTrackID[$0] ?? bySourceID[$0] }
                     }
                 } else if category != .songs {
                     candidates = visibleTracks.filter { category.value(for: $0) == group }
                 }
             }
             try check()
-            let result = CollectionBrowser.tracks(
-                candidates, search: search, sort: suggestionIDs == nil || searching ? sort : nil)
+            let result = try CollectionBrowser.tracks(
+                candidates, search: search, sort: suggestionIDs == nil || searching ? sort : nil,
+                checkCancellation: check)
             try check()
             return Self(tracks: result, groups: groups)
         }
