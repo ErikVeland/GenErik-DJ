@@ -190,17 +190,22 @@ extension ReplicaModel {
             let state = playback.core.snapshot()?[deck], state.generation == playback.generations[deck]
         else { return }
         let replaced = finishHotcuePad(deck: deck)
-        if !replaced && state.phase.active {
+        if !replaced && (state.phase == .queued || (state.phase == .playing && state.touchActive)) {
             self.cue(slot: slot, deck: deck)
             return
         }
         guard !state.braking, !state.loopRolling, !state.touchActive || replaced else { return }
-        cancelCloudSyncForPlayback()
         let cueFrame = boundedFrame(cue.frame, deck: deck)
         do {
-            try playback.recallCue(
-                .init(frame: cueFrame), deck: deck, quantum: performance.quantize, preview: true)
-            hotcuePreviewContacts[deck] = .init(slot: slot, generation: state.generation, frame: cueFrame)
+            if !replaced && state.phase == .playing {
+                try playback.jumpToPlayingHotcue(cueFrame, deck: deck)
+                controllerPausedJogs[deck] = nil
+            } else {
+                cancelCloudSyncForPlayback()
+                try playback.recallCue(
+                    .init(frame: cueFrame), deck: deck, quantum: performance.quantize, preview: true)
+                hotcuePreviewContacts[deck] = .init(slot: slot, generation: state.generation, frame: cueFrame)
+            }
             loadedWaveformPresentations[deck] = nil
             if !frozen.contains(deck) { previewing.remove(deck) }
             refreshPlayback()

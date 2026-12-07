@@ -54,5 +54,24 @@ import Testing
     #expect(model.playbackSnapshot?.a.phase == .playing)
     #expect(model.playbackSnapshot?.a.touchActive == false)
     #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+    let generation = try #require(playback.generations[.a])
+    for synced in [false, true] {
+        try playback.core.setSync(synced, deck: .a, generation: generation)
+        playback.core.processControlsWhileIdle()
+        for size in [0.25, 0.5, 1, 4] {
+            model.performance.quantize = size
+            _ = playback.core.renderOffline(frames: 73)
+            model.refreshPlayback()
+            let before = try #require(model.playbackSnapshot)
+            model.pressHotcuePad(slot: 1, deck: .a)
+            model.refreshPlayback()
+            let after = try #require(model.playbackSnapshot)
+            #expect(after.a.phase == .playing && after.a.synced == synced)
+            #expect(after.a.sourceFrame == replacement && !after.a.jumpPending)
+            #expect(after.masterBeat == before.masterBeat)
+            #expect(!model.finishHotcuePad(slot: 1, deck: .a))
+            #expect(model.playbackSnapshot?.a.sourceFrame == replacement)
+        }
+    }
     await model.finishForShutdown()
 }
