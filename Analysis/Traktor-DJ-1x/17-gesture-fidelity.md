@@ -192,3 +192,5 @@ GenErik DJ previews beat spacing during the pinch, applies the edit at first lif
 The editor issues no seek. The existing Sync engine can realign a playing deck when it accepts a new grid. The exact TDJ1 response while synced playback continues still needs a comparison.
 
 GenErik's magnetic fit uses attacks in the cached waveform and requires agreement across at least three beats. This approximates the original analysis fit at `0x5aa10`. It can change the proposed BPM by up to 10%. It keeps the manual fit when the cache lacks sufficient resolution or the hits disagree. Flex Grid keeps its existing map update and safety rules. The original analysis scoring and physical touch and audio response remain open.
+
+Twelve Mac host checks passed for source `015108bf3`. They cover stationary and moving pinches, release, cancellation, the remaining contact, phase and downbeat timing, saved state, and the magnetic fit with consistent, sparse or conflicting attacks.
