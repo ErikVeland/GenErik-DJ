@@ -4,6 +4,7 @@
   "developer": "Erik Veland",
   "contact": "erik@veland.au",
   "app_store_url": "https://apps.apple.com/au/app/generik-dj/id6832211854",
+  "mac_app_store_url": "https://apps.apple.com/au/app/generik-dj/id6832211854?platform=mac",
   "testflight_url": "https://testflight.apple.com/join/cuxmXpuU",
   "policy_date": "18 November 2026",
   "platforms": [
@@ -14,7 +15,9 @@
   ],
   "operating_systems": [
     "iOS 17 or later",
-    "iPadOS 17 or later"
+    "iPadOS 17 or later",
+    "macOS 14 or later"
   ],
-  "ios_version": "1.0.1"
+  "ios_version": "1.5",
+  "mac_version": "1.5"
 }
