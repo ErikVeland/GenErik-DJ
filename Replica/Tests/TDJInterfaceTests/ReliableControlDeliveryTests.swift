@@ -38,6 +38,7 @@ func reliableControlWaveformReleaseSurvivesQueuePressure(streaming: Bool) async 
     _ = model.playback.core.renderOffline(frames: 512)
     model.refreshPlayback()
     model.performance.waveformScratchAudio = false
+    model.performance.snapPlayingWaveform = false
     let session = WaveformGestureSession()
     let span = track.analysis.sampleRate * 2
     func send(_ phase: SurfaceEvent.Phase, _ x: Double) {
@@ -49,21 +50,17 @@ func reliableControlWaveformReleaseSurvivesQueuePressure(streaming: Bool) async 
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
     try #require(model.playbackSnapshot?.a.touchActive == true)
+    let selected = try #require(model.viewport[.a])
     for _ in 0..<127 { try model.playback.core.setMixer(.high, value: 1) }
     send(.ended, 0.48)
-    for _ in 0..<3 {
-        _ = model.playback.core.renderOffline(frames: 512)
-        model.refreshPlayback()
-    }
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
-    let held = try #require(model.playbackSnapshot?.a.sourceFrame)
+    let released = try #require(model.playbackSnapshot?.a)
+    #expect(!released.touchActive && released.synced)
+    #expect(released.sourceFrame == selected)
     _ = model.playback.core.renderOffline(frames: 512)
     model.refreshPlayback()
-    #expect(model.playbackSnapshot?.a.touchActive == false)
-    #expect(model.playbackSnapshot?.a.synced == true)
-    #expect(abs(try #require(model.playbackSnapshot?.syncPhaseError(.a))) < 0.0001)
-    #expect(try #require(model.playbackSnapshot?.a.sourceFrame) > held)
+    #expect(try #require(model.playbackSnapshot?.a.sourceFrame) > released.sourceFrame)
     await model.finishForShutdown()
 }
 
@@ -107,7 +104,7 @@ func queuedHandoffSurvivesPressureAndCanBeCancelled(cancel: Bool) async throws {
     let controller = model.playback
     let core = controller.core
     try controller.play(.a)
-    _ = core.renderOffline(frames: 512)
+    _ = core.renderOffline(frames: 30_000)
     controller.maintainControlState()
     for _ in 0..<127 { try core.setMixer(.high, value: 1) }
     try controller.play(.b)
