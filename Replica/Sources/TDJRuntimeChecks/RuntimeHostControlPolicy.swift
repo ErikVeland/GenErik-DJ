@@ -16,7 +16,7 @@ import TDJCore
         let computation = UInt32((2 * ticksPerMillisecond).rounded())
         var policy = thread_time_constraint_policy_data_t(
             period: period, computation: computation, constraint: period, preemptible: 1)
-        let status = apply(THREAD_TIME_CONSTRAINT_POLICY, to: &policy)
+        let status = apply(thread_policy_flavor_t(THREAD_TIME_CONSTRAINT_POLICY), to: &policy)
         guard status == KERN_SUCCESS else {
             throw TransportError.cache("Cannot reserve host control time. Mach error \(status).")
         }
@@ -26,7 +26,7 @@ import TDJCore
     func restore() throws {
         guard active else { return }
         var policy = thread_standard_policy_data_t()
-        let status = apply(THREAD_STANDARD_POLICY, to: &policy)
+        let status = apply(thread_policy_flavor_t(THREAD_STANDARD_POLICY), to: &policy)
         guard status == KERN_SUCCESS else {
             throw TransportError.cache("Cannot restore host control scheduling. Mach error \(status).")
         }
