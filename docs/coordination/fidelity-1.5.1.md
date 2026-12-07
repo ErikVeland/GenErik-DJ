@@ -274,7 +274,15 @@ GenErik source `fab0706b5` leaves the cue and stopped phase in place until the s
 
 Twelve host cases reproduced the early read and passed after the change. They cover hold, early lift and pad replacement with Flux on and off, with and without a running peer. A file-backed Reverse slice matched resident audio sample for sample at onset and reported zero continuity errors. All 47 focused interface tests and nine core tests passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r695/`.
 
-Play during a stopped waveform audition needs its own comparison. Paired audible onset, the effect of TDJ1's direct reads on a playing deck and physical touch timing remain open.
+Paired audible onset, the effect of TDJ1's direct reads on a playing deck and physical touch timing remain open.
+
+#### Play during a stopped waveform audition
+
+R696 passed 32 archived cases through the Play handler and slice dispatcher. The cases cover Play before and after the first slice request, both Flux settings, lift and hold, and four Quantise Size values. Play changes the deck from audition to normal playback. It keeps the source cursor, held contact and existing slice deadline. [ARM replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
+
+A later lift ends the slice and requests playback inside the parent loop at the lift clock, with Flux on or off. An early lift clears the original slice request before its deadline. The native helper retains the local clock with Flux on. The replay supplies a fixed master clock and a sampled position. It captures the parent-loop request before rendering the replacement audio.
+
+All four GenErik host cases on `1aa902e71` reproduced the difference. Play stopped the audition before and after the first source read. The app handoff, streamed preparation and the exact return position during lift remain open. Logs and the host reproduction are in `TestBuilds/r696/`.
 
 #### Range between held waveform slices
 
