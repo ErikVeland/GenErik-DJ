@@ -259,7 +259,7 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     defer { try? FileManager.default.removeItem(at: f.root) }
     await pinTestLoad(f.model, f.a, .a)
     await pinTestLoad(f.model, f.a, .b)
-    for deck in DeckID.allCases {
+    for deck in DeckID.primary {
         try f.model.playback.setSync(false, deck: deck)
         f.model.pressPlay(deck: deck)
     }
@@ -273,6 +273,40 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     #expect(f.model.grid(.b)?.bpm == 110)
     #expect(f.model.playback.core.snapshot()?.b.grid?.bpm == 110)
     #expect(f.model.library.tracks.first { $0.id == f.a.id }?.grid?.bpm == 117)
+    await f.model.finishForShutdown()
+}
+
+@Test(arguments: DeckID.primary)
+@MainActor func preparationPinMasterGridTempoFitKeepsTheOtherSyncedTrackRunning(master: DeckID) async throws {
+    let f = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    let follower = master.opposite
+    f.model.beatLockEnabled = false
+    await pinTestLoad(f.model, f.a, master)
+    let playback = f.model.playback
+    try playback.setSync(true, deck: master)
+    f.model.pressPlay(deck: master)
+    _ = playback.core.renderOffline(frames: 256)
+
+    await pinTestLoad(f.model, f.b, follower)
+    try playback.setSync(true, deck: follower)
+    f.model.pressPlay(deck: follower)
+    _ = playback.core.renderOffline(frames: 256)
+    f.model.refreshPlayback()
+    let before = try #require(playback.core.snapshot())
+    try #require(before[master].phase == .playing && before[master].synced)
+    try #require(before[follower].phase == .playing && before[follower].synced)
+    #expect(before.masterBPM == 110)
+
+    f.model.correctTempo(deck: master, factor: 2)
+    await f.model.preparationWrites?.value
+    let after = try #require(playback.core.snapshot())
+    #expect(after[master].grid?.bpm == 220 && f.model.grid(master)?.bpm == 220)
+    #expect(after[follower].sourceFrame == before[follower].sourceFrame)
+    #expect(after[follower].speed == before[follower].speed)
+    #expect(after[follower].phase == .playing && after[follower].synced)
+    #expect(after[follower].grid == before[follower].grid && f.model.grid(follower)?.bpm == 130)
+    #expect(after.masterBPM == before.masterBPM && after.masterBeat == before.masterBeat)
     await f.model.finishForShutdown()
 }
 

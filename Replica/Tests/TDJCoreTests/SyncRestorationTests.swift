@@ -57,6 +57,69 @@ func soloSyncedGridEditDistinguishesPhaseFromTempoFit(kind: BeatGridEdit) throws
     #expect(abs((try #require(core.snapshot()).a.sourceFrame) - target.position) < 0.000001)
 }
 
+private enum MasterGridChange: CaseIterable {
+    case phase, downbeat, tempo
+}
+
+@Test(arguments: MasterGridChange.allCases, [false, true])
+private func masterGridEditLeavesTheOtherPlayingTrackOnItsClock(change: MasterGridChange, keylock: Bool) throws {
+    let (core, a, b) = try syncRestorationRig()
+    let (reference, _, referenceB) = try syncRestorationRig()
+    for (transport, generation) in [(core, b), (reference, referenceB)] {
+        try transport.setKeylock(keylock, deck: .b, generation: generation)
+        try transport.perform(.jump, deck: .b, generation: generation, value: 20_000)
+        try transport.perform(.flux, deck: .b, generation: generation)
+        try transport.perform(.loop, deck: .b, generation: generation, value: 20_000, end: 23_750)
+        _ = transport.renderOffline(frames: 768)
+        #expect(transport.acknowledgements().allSatisfy { $0.error == nil })
+    }
+    let before = try #require(core.snapshot())
+    #expect(before.a.phase == .playing && before.a.synced)
+    #expect(before.b.phase == .playing && before.b.synced && before.b.keylock == keylock)
+    #expect(before.b.loopEnabled && before.b.fluxEnabled)
+    #expect(before.masterBPM == 120 && before.b.speed == 120.0 / 128)
+
+    var grid = try #require(before.a.grid)
+    let edit: BeatGridEdit
+    switch change {
+    case .phase:
+        grid = try BeatGrid(bpm: grid.bpm, anchorFrame: 1_800, sampleRate: grid.sampleRate)
+        edit = .phase
+    case .downbeat:
+        try grid.selectDownbeat(1)
+        edit = .phase
+    case .tempo:
+        try grid.setBPM(140)
+        edit = .tempoFit
+    }
+    try core.submit(.grid(grid, .a, a, edit: edit))
+    core.processControlsWhileIdle()
+    reference.processControlsWhileIdle()
+
+    let after = try #require(core.snapshot())
+    #expect(core.acknowledgements().last?.error == nil)
+    #expect(after.a.grid == grid && after.a.sourceFrame != before.a.sourceFrame)
+    #expect(after.b == (try #require(reference.snapshot())).b)
+    #expect(after.masterBeat == before.masterBeat && after.masterBPM == before.masterBPM)
+    #expect(after.outputFrame == before.outputFrame)
+
+    var wrapped = false
+    var lastPosition = after.b.sourceFrame
+    for _ in 0..<16 {
+        let actual = core.renderOffline(frames: 512)
+        let expected = reference.renderOffline(frames: 512)
+        #expect(actual.right == expected.right)
+        #expect(actual.right.contains { abs($0) > 0.01 })
+        let state = try #require(core.snapshot())
+        let referenceState = try #require(reference.snapshot())
+        #expect(state.b == referenceState.b)
+        #expect(state.masterBPM == referenceState.masterBPM && state.masterBeat == referenceState.masterBeat)
+        wrapped = wrapped || state.b.sourceFrame < lastPosition
+        lastPosition = state.b.sourceFrame
+    }
+    #expect(wrapped)
+}
+
 @Test(arguments: [-800.0, -400, -399, 600, 3599, 3600, 3601, 8150], [false, true])
 func syncedGridEditKeepsAudioAndWaveformInPhaseAtLoopEdges(offset: Double, keylock: Bool) throws {
     let core = try SampleTransport(sampleRate: 8000)
