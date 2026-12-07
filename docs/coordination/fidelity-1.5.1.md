@@ -6,6 +6,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
 
+## Offline fidelity follow-up
+
+R656 reran the frozen R645 benchmark on app source `d355cde07`. It confirmed **34.60 match points**, **6.40 difference points** and **59.00 unverified points**. Fidelity under this rubric is between 34.60% and 93.60%. The original 72.95% estimate remains inside that interval. The new WAV companion moves 1.40 points from difference to match. The two remaining measured differences are the waveform shaping and the instant A/B edge taps required by the project. The host build and 29 benchmark tests passed. Local evidence is in `TestBuilds/r653/benchmark/`. [Frozen rubric and baseline](fidelity-benchmark-r645.md)
+
+Eleven focused tests passed on `154a2693c`, which contains the same application source. They cover recommendation history and restart, the centre boundaries, the queued loader warning and related streamed audio controls. The first attempt identified a fixture that started playback before the crossfader finished its ramp. The corrected fixture verifies silence before assessing history. Both results are in `TestBuilds/r653/`. Human and device testing remain open.
+
 ## Consolidated implementation after build 312
 
 R634–R643 are merged into local `main`. The implementation preceded testing. Focused host results appear below. These changes follow signed build 312 and await physical verification. The table follows the audit categories.
@@ -66,6 +72,8 @@ The archived Brake slice uses a source-rate coefficient of `512/4096`. The mode 
 
 ## Browser, preparation and recording
 
+R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
+
 Use the original's up-for-A and down-for-B gesture as the directional load reference. Check cancellation and playing-deck protection. Compare Hotcue and stored-loop creation, recall and relaunch. Check saved recordings, tracklists, interruption and recovery. Use the existing host fixtures for saved state and recovery preparation. Five host cases passed. They cover the earlier import and grid-save workflow, load-slider cancellation, cue persistence, saved recording loads and retaining audio after an open failure. Capture original touch timing separately. Build 284 feedback covers perceived startup speed. [Workflow evidence](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [Build 284](../testing/builds/284.json).
 
 ### Original WAV tracklist
@@ -81,6 +89,8 @@ The host run passed 26 core cases and five interface cases. It covered exact-bou
 ## Music analysis and recommendations
 
 R648 passed four matching variants and two linked-collection checks. The matching pass retained validated Traktor tempo and key data. The failure in the later structure pass did not discard that data. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r648/`.
+
+R651 bases recent-play history on samples that reached the master bus. The renderer retains that observation through zero-frame control processing. It also counts only centre-range overlap that reached the master bus from both decks. The original 1,200-update cadence and the existing 20-second learning threshold still need a common-clock comparison.
 
 Before R638, three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checked the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Full candidate order, event timing and persistence remain open.
 

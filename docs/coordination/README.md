@@ -1,5 +1,7 @@
 # Current work
 
+**R650–R656 fidelity follow-up.** The host benchmark confirms 34.60 match points across the eight weighted workflows. New WAV exports carry the XML tracklist. The focused host run covers audible history, centre-range overlap and queued load warnings. Human and device testing remain open. [Verification and remaining comparisons](fidelity-1.5.1.md#offline-fidelity-follow-up).
+
 **R634–R643 fidelity implementation.** Local `main` includes the consolidated source changes made after build 312. Testing is deferred. The fidelity record maps the changes and remaining comparisons to all 15 audit categories. [Implementation record](fidelity-1.5.1.md#consolidated-implementation-after-build-312).
 
 **Build 312 (R630, R633)** is signed and ready. Movement within a fixed-rate SuperSlicer slice keeps its pending audio read. Nineteen focused host tests passed. The paired A10X iPad was unreachable during installation. Physical audio and touch remain open. [Build record](../testing/builds/312.json).
