@@ -882,14 +882,18 @@ func failedReplacementPreservesTheCommittedFreezeView(automaticFreeze: Bool) asy
     let generation = try #require(f.model.playback.generations[.a])
     if !automaticFreeze { f.model.selectSuperSlicerFamily(.pitch, deck: .a) }
     f.model.viewport[.a] = 9600
+    f.model.setWaveformZoomSeconds(1.75, deck: .a, loadID: f.model.loadIdentity(.a))
     try FileManager.default.removeItem(at: f.model.store.mediaDirectory.appendingPathComponent(f.b.mediaFilename))
 
-    await pinTestLoad(f.model, f.b)
+    f.model.load(trackID: f.b.id, deck: .a)
+    f.model.setWaveformZoomSeconds(4, deck: .a, loadID: f.model.loadIdentity(.a))
+    await f.model.playbackLoads?.value
     #expect(f.model.track(.a)?.id == f.a.id)
     #expect(f.model.playback.core.snapshot()?.a.generation == generation)
     #expect(f.model.frozen == [.a])
     #expect(f.model.previewing == [.a])
     #expect(f.model.viewport[.a] == 9600)
+    #expect(f.model.waveformZoomSeconds(deck: .a) == 1.75)
     #expect(f.model.usesSuperSlicer(deck: .a, enabled: true) != automaticFreeze)
     if !automaticFreeze { #expect(f.model.superSlicerFamily(deck: .a) == .pitch) }
     #expect(f.model.trackLoadFailures[.a]?.contains(f.b.title) == true)

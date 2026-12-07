@@ -356,11 +356,19 @@ The new host cases reproduced loss of the mode and waveform centre. The correcte
 
 #### Freeze region placement and wide zoom
 
-R705 replayed 24 archived cases with different parked positions, beat origins and display intervals. The original snaps the parked position to the nearest region boundary and builds the regions forward from that boundary. The first span update snaps the first region again, rebuilds the regions and clears the reflow flag. A second span update changes the touch subdivision and keeps the stored region bounds. The parked transport stays in place during both updates. The paired waveform placement and GenErik's mapping from the region origin to the visible centre remain open. [ARM geometry replay](../../tools/fidelity/arm_freeze_load_geometry.py)
+R705 replayed 24 archived cases with different parked positions, beat origins and display intervals. The original snaps the parked position to the nearest region boundary and builds the regions forward from that boundary. The first span update snaps the first region again, rebuilds the regions and clears the reflow flag. A second span update changes the touch subdivision and keeps the stored region bounds. The parked transport stays in place during both updates. [ARM geometry replay](../../tools/fidelity/arm_freeze_load_geometry.py)
 
 Sixteen archived wide-zoom cases used two- and four-beat intervals on playing and stopped decks with Sync and Flux on and off. The test regions distinguish rounding to the full subdivision from rounding to a single beat. GenErik source `52705afb8` applies the full subdivision to ordinary Freeze in both source preparation and the renderer. [ARM touch replay](../../tools/fidelity/arm_ordinary_freeze.py)
 
 Before the change, the two-beat host cases started a beat late. All 12 focused interface tests, seven core tests and 452 archive touch regressions passed after the change. The iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r705/`.
+
+#### First visible waveform after Freeze on Load
+
+R706 replayed the tablet publisher with the new controller's zero interval, followed by its first span message. The first message expands the initial point to eight regions. The publisher sends each region's source limits and uses the outer limits for the viewport. The centre is their midpoint. The second span message sends no new region limits. The 27 cases cover zero and nonzero parked positions, a delayed beatgrid and three span values. The replay captures the original outgoing view fields. [ARM viewport replay](../../tools/fidelity/arm_freeze_load_viewport.py)
+
+GenErik source `6a4b04169` uses the known span at load acceptance and fits the fixed-grid waveform to the eight regions. The waveform, overview and touch share that centre. On a rejected replacement the retained view restores its span and centre. Flex Grid and tracks with no grid keep their existing initial view. Physical display timing and later overview zoom while frozen remain open.
+
+The offset-grid host fixture reproduced the blank left contact and wrong region at the time of load. The corrected run passed 18 focused interface tests, including both decks, resident and streamed audio, a nonzero parked position, and rejected replacement. The 24 region and 432 contact archive regressions and the iOS ARM64 Swift syntax check passed. Logs are in `TestBuilds/r706/`.
 
 #### Range between held waveform slices
 
