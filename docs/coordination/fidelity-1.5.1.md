@@ -2,6 +2,8 @@
 
 The reference is the original iPad Traktor DJ 1.6.8.67. Follow the single-change iPad loop for implementation. Keep the signed build, its source and its acceptance evidence together.
 
+The [R632 audit](fidelity-audit-r632.md) measures the build 311 gaps by category and records the application changes after that archive.
+
 ## Same-track grid edits
 
 R629 covers explicit fixed-grid phase, downbeat and tempo edits. The render command validates every matching load before it applies the edit. It keeps a stopped copy at its exact cue. The next synced Play reads the edited grid. The different-track R626 and R627 cases remain regression checks. [Archive and app behaviour](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#the-same-track-on-both-decks--7-december-2026).

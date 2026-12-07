@@ -1,5 +1,7 @@
 # Current work
 
+**R632 Fidelity audit.** Local `main` includes the remaining branch history. Build 311 matches 14 of 87 scoped TDJ1 checks. Five show a difference. Complete A10X evidence remains open in all categories. [Build 311 audit](fidelity-audit-r632.md).
+
 **R566 Community beatgrids** is a developer pilot in source. Seven host cases and the offline moderation command passed. No device build, CloudKit schema change, or public release. [Scope and verification](shared-grid-r566.md).
 
 **Build 270 (R565)** installed and launched on the Duo over USB after CoreDevice failed to start. The front and inside layouts use the active display contour. The inner Library handle is gone. Eighteen focused host cases passed. Physical layout, touch and playback checks remain open. [Build record](../testing/builds/270.json).
