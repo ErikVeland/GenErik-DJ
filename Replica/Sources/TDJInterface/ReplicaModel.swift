@@ -418,13 +418,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     func displayedStripePlayhead(_ deck: DeckID) -> Double? {
-        let isFrozen = frozen.contains(deck)
-        let provisional = stoppedStripePlayheads[deck]
-        guard !editing.contains(deck), isFrozen || provisional != nil, let state = waveformPlayback(deck),
-              state.phase == .ready || state.phase == .paused else { return nil }
-        if isFrozen { return playback.pendingFreezeCue(deck, generation: state.generation) }
-        guard let provisional, state.generation == provisional.generation else { return nil }
-        return provisional.frame
+        let provisional = frozen.contains(deck) ? nil : stoppedStripePlayheads[deck]
+        let marker = provisional.map { (frame: $0.frame, generation: $0.generation) }
+        guard !editing.contains(deck),
+            let (frame, generation) = marker ?? playback.pendingFreezeCue(deck),
+            let state = waveformPlayback(deck), state.generation == generation,
+            state.phase == .ready || state.phase == .paused
+        else { return nil }
+        return frame
     }
 
     func clearStoppedStripePlayhead(_ deck: DeckID, owner: UUID) {
@@ -446,6 +447,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             ) { [weak self] in
                 self?.clearStoppedStripePlayhead(deck, owner: owner)
             }
+            if beforeFreeze { clearStoppedStripePlayhead(deck, owner: owner) }
             accepted = true
         } catch {
             clearStoppedStripePlayhead(deck, owner: owner)
