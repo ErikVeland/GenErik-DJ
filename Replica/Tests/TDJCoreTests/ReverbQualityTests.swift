@@ -52,6 +52,34 @@ private func reverbImpulse(_ kind: PerformanceEffect, size: Double, polarity: Fl
     }
 }
 
+@Test(arguments: [44_100.0, 48_000.0],
+      [(0.0, [-59_496, -33_332, -44_832, -78_184]),
+       (0.1, [-1_747_014, -1_559_103, -1_653_330, -1_841_049]),
+       (0.5, [-751_229, -695_224, -723_693, -778_152])])
+func reverbFirstReflectionsMatchTheArchivedStereoPaths(rate: Double, reference: (size: Double, gains: [Int])) throws {
+    let arrivals = [[5333, 5987], [5653, 5023]]
+    let impulse = 4096
+    let frames = impulse + Int(0.15 * rate)
+    for source in 0..<2 {
+        var samples = [Float](repeating: 0, count: frames * 2)
+        samples[impulse * 2 + source] = 0.25
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil)
+        try core.setEffect(PerformanceEffect.reverb.rawValue, slot: 0, x: reference.size, y: 1, enabled: true, deck: .a)
+        try core.play(deck: .a, generation: generation)
+        let rendered = core.renderOffline(frames: frames)
+        let output = [rendered.left, rendered.right]
+        let dry = output[source][impulse]
+        #expect(dry == 0.125 && output[1 - source][impulse] == 0)
+        for destination in 0..<2 {
+            let first = impulse + Int((Double(arrivals[destination][source]) * rate / 44_100).rounded())
+            #expect(output[destination][(impulse + 1)..<first].allSatisfy { $0 == 0 })
+            let target = Double(reference.gains[destination * 2 + source]) / 4_194_304
+            #expect(abs(Double(output[destination][first] / dry) - target) < 0.00001)
+        }
+    }
+}
+
 @Test func reverbReleasePreservesTheTailAndZeroYStopsIt() throws {
     for effect in [PerformanceEffect.reverb, .iceverb] {
         let rate = 48000.0
