@@ -91,6 +91,46 @@ func iceverbImpulseMatchesTheArchivedStereoResponse(reference: (x: Double, y: Do
     }
 }
 
+@Test func iceverbSweepLiftAndReengagementMatchTheArchivedResponse() throws {
+    let rate = 44100.0
+    let first = 4096
+    let frames = first + 16384
+    let offsets = [0, 4, 255, 1000, 2662, 4096, 4100, 4200, 4600, 6758, 8192,
+                   8196, 8300, 8800, 10854, 12288, 12292, 12388, 14950, 15100, 15900]
+    let archived = [
+        [1, 11, -19, -41, -667, 153, 165, -341, -1514, -193, -1346,
+         -589, 2302, -1571, -1305, 146, -1618, 6211, 3640, -2127, 2486],
+        [0, 0, 0, 0, 0, -791, -861, 1396, 447, -2022, -2418,
+         -2169, 3371, -444, 1672, 4680, 4465, -3203, 6476, -590, -298],
+    ]
+    var samples = [Float](repeating: 0, count: frames * 2)
+    for impulse in stride(from: first, to: frames, by: 4096) {
+        samples[2 * impulse] = 0.25
+    }
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil)
+    let effect = PerformanceEffect.iceverb.rawValue
+    try core.setEffect(effect, slot: 0, x: 0.25, y: 0.3, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: first)
+    let initial = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.75, y: 0.45, enabled: true, deck: .a)
+    let sweep = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.75, y: 0.45, enabled: false, deck: .a)
+    let lift = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.75, y: 0.45, enabled: true, deck: .a)
+    let restart = core.renderOffline(frames: 4096)
+    let output = [initial.left + sweep.left + lift.left + restart.left,
+                  initial.right + sweep.right + lift.right + restart.right]
+    for channel in 0..<2 {
+        for (frame, fixedPoint) in zip(offsets, archived[channel]) {
+            let dry = channel == 0 && frame.isMultiple(of: 4096) ? 1.0 : 0.0
+            let wet = Double(output[channel][frame]) / 0.125 - dry
+            #expect(abs(wet - Double(fixedPoint) / 4_194_304) < 0.000005)
+        }
+    }
+}
+
 @Test func reverbSizeExtendsTheTailAndPolarityRemainsLinear() throws {
     for effect in [PerformanceEffect.reverb, .iceverb] {
         let short = try reverbImpulse(effect, size: 0)

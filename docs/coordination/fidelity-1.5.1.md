@@ -170,7 +170,13 @@ R721 recovered the Iceverb wet path from 48 archived stereo renders at 44.1 kHz.
 
 GenErik source `ce59bc73d` uses this filter and delay network. It scales the delays with sample rate and sets the wet level from the measured semitone gains. The amount ceiling and release limit still follow R720 and R718. The compiled host renderer matched 884,736 archived samples across 27 stereo cases. The largest difference was 0.00000132 of the impulse level. The five new transport cases failed 82 assertions on the baseline. All 15 focused core tests passed on the new source. The iOS ARM64 syntax check retained its existing loop-recorder warning.
 
-The two-deck Mac benchmark fell from 57–68 to 15–22 ns per frame. Delay-line storage for two slots increased by 6,976 bytes. Live pad sweeps, release timing, paired listening and A10X cost remain open. Logs are in `TestBuilds/r721/`.
+The two-deck Mac benchmark fell from 57–68 to 15–22 ns per frame. Delay-line storage for two slots increased by 6,976 bytes. Paired listening and A10X cost remain open. Logs are in `TestBuilds/r721/`.
+
+### Iceverb sweep, lift and re-engagement
+
+R722 traced the filter angle, wet level and input feed during simultaneous X and Y changes. Each keeps 99% of its previous value per sample at 44.1 kHz. The renderer updates the filter coefficients from the new angle and keeps the previous input and output samples. Lift fades the feed while the tail continues. Re-engagement opens the feed without clearing that tail. [ARM replay](../../tools/fidelity/arm_iceverb_motion.py)
+
+GenErik source `97ce05012` applies this smoothing, scales it with sample rate and keeps its existing fade at tail expiry. Six archived renders passed across both inputs and three callback sizes. The compiled host path matched 196,608 samples within 0.00000060 of the impulse level. The new transport test reproduced 28 differences on the baseline. All 16 focused core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Paired touch timing, tail expiry and A10X cost remain open. Logs are in `TestBuilds/r722/`.
 
 ## Browser, preparation and recording
 
