@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "reference_build": "1.6.8.67",
+  "reference_sha256": "9d4f0e78c58bc2bff472c2fcf0e7433d9c0d72c950b4b6ff55dec98ae69d2fa7",
+  "categories": [
+    {
+      "name": "Audio and live responsiveness",
+      "weight": 20,
+      "baseline": 65,
+      "cases": [
+        ["A01", "Two-deck PCM continuity across streamed seeks and loop transitions", "Zero unexpected silent frames or discontinuities against matched reference transients"],
+        ["A02", "Immediate and quantised command-to-audio timing", "Within 20 ms of the original after removing the scheduled musical wait"],
+        ["A03", "Live control under queue pressure", "Zero lost final commands or contact releases under the same input burst"],
+        ["A04", "Sustained two-deck performance with recording and background work", "Zero unexpected pauses, starvation or recording gaps in matched workloads"],
+        ["A05", "Audio recovery through interruption", "Same resume decision and first audible source frame within 20 ms"]
+      ]
+    },
+    {
+      "name": "Transport and Sync",
+      "weight": 16,
+      "baseline": 85,
+      "cases": [
+        ["T01", "Fixed-grid phase, downbeat and tempo edit bar selection", "Exact source beat in fixed-point replay"],
+        ["T02", "Loop-edge scheduling after a synced grid edit", "Exact first scheduled source position in fixed-point replay"],
+        ["T03", "Same-track grid propagation and different-track isolation", "Identical target decks, stable master tempo and unchanged non-matching deck"],
+        ["T04", "Ordinary Play, queued cancellation and Stop", "Same target beat, same parked frame and same release state"],
+        ["T05", "Cue and stored-loop recall on a playing or parked deck", "Same first audible source frame and loop bounds within one source frame"]
+      ]
+    },
+    {
+      "name": "Touch, waveform and workspace",
+      "weight": 20,
+      "baseline": 75,
+      "cases": [
+        ["W01", "Stripe preview jump target and execution beat", "Exact target and execution beat across Sync and quantise settings"],
+        ["W02", "Stripe pinch ratio and anchor", "Same centre anchor and inverse spacing ratio in the central pinch"],
+        ["W03", "Waveform signal representation", "Same source waveform representation and processing rules"],
+        ["W04", "Gesture ownership, handoff and cancellation", "Same owner and final state for overlapping touch traces"],
+        ["W05", "Waveform presentation and touch timing", "Same marker alignment within one layout point and equivalently paced updates under load"]
+      ]
+    },
+    {
+      "name": "Browser and session recall",
+      "weight": 12,
+      "baseline": 75,
+      "cases": [
+        ["B01", "Directional loader contact and release", "Exact deck action for both directions and both strict geometry boundaries"],
+        ["B02", "Loader edge taps outside the knob gate", "Same selected deck or no load for identical stationary edge taps"],
+        ["B03", "Queued and playing deck load protection", "Same warn, cancel and commit states"],
+        ["B04", "Session, cue and loop restoration on relaunch", "Same restored tracks, frames and loop state"],
+        ["B05", "Cold startup and library readiness", "Same event order and readiness timing under matched conditions"]
+      ]
+    },
+    {
+      "name": "Mixer, FX and performance modes",
+      "weight": 10,
+      "baseline": 80,
+      "cases": [
+        ["M01", "Fixed SuperSlicer Pitch rates", "Exact recovered fixed-point rates across both Pitch rows"],
+        ["M02", "Synced Flux loop-exit correction", "Exact exit beat including half-beat phase boundaries"],
+        ["M03", "EQ centre-tap reset", "Unity reset inside the documented centre band and no reset at tested points outside it"],
+        ["M04", "Mixer, filter, FX and Key Lock DSP", "Matched gain, spectral response, pitch and effect decay on shared signals"],
+        ["M05", "Freeze, slicing and overlapping FX release", "Same held action and resumed timeline after identical releases"]
+      ]
+    },
+    {
+      "name": "Analysis and preparation",
+      "weight": 8,
+      "baseline": 70,
+      "cases": [
+        ["P01", "Automatic tempo", "Within 0.02 BPM against build-identified automatic results on identical decoded audio"],
+        ["P02", "Automatic key", "Exact tonic and mode on identical decoded audio"],
+        ["P03", "Automatic downbeat and beat-grid drift", "Within 20 ms against matching consecutive reference beats and downbeats"],
+        ["P04", "Automatic energy", "Same ordinal relation across paired, labelled reference tracks"],
+        ["P05", "NML17 preparation compatibility", "Retain the reference identity, tempo, cue and grid fields with verified units"]
+      ]
+    },
+    {
+      "name": "Recommendations",
+      "weight": 7,
+      "baseline": 50,
+      "cases": [
+        ["R01", "Eligible recent-play penalty", "Same isolated coefficient at zero, 900 and 1,800 seconds, plus decay and expiry in the host ranker"],
+        ["R02", "Saved partner bonus", "Same isolated 10-point coefficient and same promotion among equally musical candidates"],
+        ["R03", "Already-loaded candidate adjustment", "Same isolated 1,000-point demotion and lower rank among equally musical candidates"],
+        ["R04", "Overlap learning and restart", "Same threshold under a common clock, paired track IDs and retained partner after restart"],
+        ["R05", "Visible top-ten order and compatibility indicators", "Exact ranked IDs and indicators on the same catalogues and deck contexts"]
+      ]
+    },
+    {
+      "name": "Routing, recording, backup and help",
+      "weight": 7,
+      "baseline": 75,
+      "cases": [
+        ["S01", "Master and headphone routing with reconnect", "Identical channel mapping and reconnect state for the same output route"],
+        ["S02", "WAV export format", "Same WAV container, stereo channels, 44.1 kHz and 16-bit uncompressed PCM as the retained exports"],
+        ["S03", "Exported tracklist companion format", "Same companion format and corresponding artist, track identity and time fields"],
+        ["S04", "Long-recording continuity and recovery", "Zero lost frames and identical access to saved fragments after the same fault"],
+        ["S05", "Backup, conflict handling and contextual help", "Same resolved preparation and help action for the same state"]
+      ]
+    }
+  ]
+}
