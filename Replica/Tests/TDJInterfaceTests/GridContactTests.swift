@@ -123,6 +123,14 @@ import Testing
     send(.moved, [point(8, 0.1), point(9, 0.9)])
     send(.ended, [point(8, 0.1), point(9, 0.9)], [8, 9])
     #expect(zooms.count == beforeModeChange)
+
+    // A view left wider than the track can still receive a stationary pinch.
+    model.editing.insert(.a)
+    span = Double(track.analysis.frameCount) + 1000
+    let stationary = [point(10, 0.25), point(11, 0.75)]
+    send(.began, stationary)
+    send(.ended, stationary, [10, 11])
+    #expect(zooms.count == beforeModeChange)
     await model.flushWrites()
     #expect(model.grid(.a) == released)
     #expect(model.library.track(id: track.id)?.grid == released)
