@@ -49,8 +49,8 @@ struct WaveformTouch: View {
 }
 
 enum WaveformZoom {
-    static func seconds(frameSpan: Double, sampleRate: Double, duration: Double) -> Double {
-        max(min(1, duration), min(duration, frameSpan / sampleRate))
+    static func frames(_ proposed: Double, sampleRate: Double, frameCount: Double) -> Double {
+        max(min(sampleRate, frameCount), min(frameCount, proposed))
     }
 }
 
@@ -59,7 +59,7 @@ enum WaveformZoom {
         let first: Int
         let second: Int
         let distance: Double
-        let sourceMidpoint: Double
+        let midpointOffset: Double
         let span: Double
         var lastSpan: Double
     }
@@ -484,7 +484,7 @@ enum WaveformZoom {
                 model.viewport[deck] = center
                 gridPinch = GridPinch(
                     first: first.id, second: second.id, distance: max(0.01, abs(second.x - first.x)),
-                    sourceMidpoint: center + ((first.x + second.x) / 2 - 0.5) * span, span: span, lastSpan: span)
+                    midpointOffset: (first.x + second.x) / 2 - 0.5, span: span, lastSpan: span)
                 return
             }
             guard var pinch = gridPinch,
@@ -493,10 +493,9 @@ enum WaveformZoom {
                 first.x.isFinite, second.x.isFinite
             else { return }
             let distance = max(0.01, abs(second.x - first.x))
-            let requested = pinch.span * pinch.distance / distance
-            let zoomed = WaveformZoom.seconds(
-                frameSpan: requested, sampleRate: track.analysis.sampleRate, duration: track.analysis.duration
-            ) * track.analysis.sampleRate
+            let requested = pinch.span * (pinch.distance / distance)
+            let zoomed = WaveformZoom.frames(
+                requested, sampleRate: track.analysis.sampleRate, frameCount: Double(track.analysis.frameCount))
             var scaled = zoomed
             let editableGrid = model.canEditGrid(deck) ? initialGrid : nil
             if let grid = editableGrid {
@@ -506,7 +505,8 @@ enum WaveformZoom {
             if scaled != pinch.lastSpan { onZoom(scaled) }
             pinch.lastSpan = scaled
             gridPinch = pinch
-            let view = pinch.sourceMidpoint - ((first.x + second.x) / 2 - 0.5) * scaled
+            let offset = (first.x + second.x) / 2 - 0.5
+            let view = center + (pinch.midpointOffset * pinch.span - offset * scaled)
             model.viewport[deck] = model.boundedFrame(view, deck: deck)
             if let grid = editableGrid, scaled != pinch.span || view != center {
                 let ratio = scaled / pinch.span
