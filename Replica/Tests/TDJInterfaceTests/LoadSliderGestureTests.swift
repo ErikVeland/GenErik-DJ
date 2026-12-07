@@ -84,13 +84,13 @@ import Testing
             == (direction < 0 ? .a : .b))
 }
 
-@Test func loadSliderWarningOnlyUsesArmedPlayingTarget() {
+@Test func loadSliderWarningOnlyUsesArmedProtectedTarget() {
     let targets = LoadDeckTargets(upper: .c, lower: .d)
-    #expect(targets.playingLoadTarget(armedDirection: nil) { _ in .playing } == nil)
-    #expect(targets.playingLoadTarget(armedDirection: .a) { $0 == .c ? .playing : .paused } == .c)
-    #expect(targets.playingLoadTarget(armedDirection: .b) { $0 == .c ? .playing : .paused } == nil)
-    #expect(targets.playingLoadTarget(armedDirection: .b) { $0 == .d ? .playing : .empty } == .d)
-    #expect(targets.playingLoadTarget(armedDirection: .a) { $0 == .a ? .playing : .empty } == nil)
+    #expect(targets.protectedLoadTarget(armedDirection: nil) { _ in .playing } == nil)
+    #expect(targets.protectedLoadTarget(armedDirection: .a) { $0 == .c ? .playing : .paused } == .c)
+    #expect(targets.protectedLoadTarget(armedDirection: .b) { $0 == .c ? .playing : .paused } == nil)
+    #expect(targets.protectedLoadTarget(armedDirection: .b) { $0 == .d ? .queued : .empty } == .d)
+    #expect(targets.protectedLoadTarget(armedDirection: .a) { $0 == .a ? .queued : .empty } == nil)
 }
 
 @Test(arguments: [18.0, TallLoadSliderMetrics.maximumTravel], [-1.0, 1.0])
