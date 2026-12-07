@@ -1247,6 +1247,13 @@ extension EnvironmentValues {
     @Environment(\.touchSurfaceInterruption) private var touchInterruption
     private var maximumTravel: Double { tall ? TallLoadSliderMetrics.maximumTravel : 18 }
     private var springLoaded: Bool { trackLoaderFeedback && TactileFeedback.isEnabled }
+    private var requiresKnobContact: Bool {
+        #if os(iOS)
+            UIDevice.current.userInterfaceIdiom == .pad
+        #else
+            false
+        #endif
+    }
     var body: some View {
         let usesSpringTravel = springLoaded && !reduceMotion
         let seated = springLoaded && gesture.armedDeck != nil
@@ -1340,7 +1347,7 @@ extension EnvironmentValues {
         var nextGesture = gesture
         let deck = nextGesture.handle(
             event, height: contactGeometry.height, maximumTravel: maximumTravel, edgeTapThreshold: tall ? 0.22 : 0.25,
-            edgeTapMovementTolerance: 10)
+            edgeTapMovementTolerance: 10, requiresKnobContact: requiresKnobContact)
         if phase != .ended { gesture = nextGesture }
         if trackLoaderFeedback && isEnabled && TactileFeedback.hasHardwareHaptics {
             if phase == .began { TactileFeedback.prepareLoaderClick() }

@@ -42,7 +42,7 @@ The archived tablet layouts name cutoff and resonance separately and give the fi
 
 TDJ1's tablet browser tutorial opens the browser with an upward swipe. Its contextual loader assigns up to A and down to B. The ARMv7 load slider claims a contact within 20 layout units of the knob centre at `0xa8dce–0xa8df4`. Its drag handler follows only the claimed contact. At `0xa8fc4–0xa9030`, release must come from that contact and cross the end threshold. The handler uses the slider and knob heights to calculate the threshold. At `0xa905a–0xa90d8`, it selects the destination by the release side and dispatches the load. A short release recentres the knob.
 
-GenErik keeps R582's instant A/B edge taps. Its drag commits on release, and its load path protects queued and playing decks. The threshold in GenErik depends on its compact or tall slider travel. Keep the two layouts in the same capture series. Review the original playing-deck warning independently of the load gesture.
+GenErik keeps R582's instant A/B edge taps. R635 gives the iPad drag the archived 20-unit contact gate and a strict release threshold of half the free travel minus 10 units, measured from the slider centre. The compact and tall layouts supply their own travel. The load path protects queued and playing decks. Keep both layouts in the capture series. Review the original playing-deck warning independently of the load gesture.
 
 1. Open the browser by touch. Select the track without loading it. Record the start region and point at which the browser moves.
 2. Start a drag on the knob. Release at each end, below the threshold and after returning to centre. Repeat while the other deck plays.

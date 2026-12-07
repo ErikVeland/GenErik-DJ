@@ -26,6 +26,7 @@ struct LoadSliderDetent {
 struct LoadSliderGestureSession {
     private var owner: Int?
     private var originY = 0.0
+    private var canDrag = false
     private var waitingForRelease = false
     private(set) var offset = 0.0
     private(set) var armedDeck: DeckID?
@@ -43,7 +44,7 @@ struct LoadSliderGestureSession {
 
     mutating func handle(
         _ event: SurfaceEvent, height: Double, maximumTravel: Double = 18, edgeTapThreshold: Double? = nil,
-        edgeTapMovementTolerance: Double = 10
+        edgeTapMovementTolerance: Double = 10, requiresKnobContact: Bool = false
     ) -> DeckID? {
         if event.phase == .cancelled {
             self = Self()
@@ -56,13 +57,23 @@ struct LoadSliderGestureSession {
         if owner == nil, event.phase == .began, let point = event.remaining.first {
             owner = point.id
             originY = point.y
+            canDrag = !requiresKnobContact || abs((point.y - 0.5) * height) < 20
         }
         guard let owner, let point = event.points.first(where: { $0.id == owner }) else { return nil }
         let distance = (point.y - originY) * height
         let travel = max(2, maximumTravel)
-        offset = min(travel, max(-travel, distance))
-        let threshold = travel - 2
-        armedDeck = distance <= -threshold ? .a : distance >= threshold ? .b : nil
+        if canDrag {
+            let position = requiresKnobContact ? (point.y - 0.5) * height : distance
+            offset = min(travel, max(-travel, position))
+            if requiresKnobContact {
+                // The archived release uses the slider centre and half its free travel minus ten units.
+                let threshold = max(0, travel - 10)
+                armedDeck = position < -threshold ? .a : position > threshold ? .b : nil
+            } else {
+                let threshold = travel - 2
+                armedDeck = position <= -threshold ? .a : position >= threshold ? .b : nil
+            }
+        }
         guard event.phase == .ended, event.ending.contains(owner) else { return nil }
         let edgeTap = edgeTapThreshold.flatMap { threshold -> DeckID? in
             guard abs(distance) <= edgeTapMovementTolerance else { return nil }
