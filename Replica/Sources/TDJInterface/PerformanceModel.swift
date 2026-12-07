@@ -186,9 +186,15 @@ extension ReplicaModel {
 
     func pressHotcuePad(slot: Int, deck: DeckID) {
         guard (0..<8).contains(slot), !preparingTrack.contains(deck), !preparingPlayback.contains(deck),
-            !editing.contains(deck), let track = track(deck), let cue = performance.cues[track.id]?[slot], cue.loopEnd == nil,
+            !editing.contains(deck), let track = track(deck), let cue = performance.cues[track.id]?[slot],
             let state = playback.core.snapshot()?[deck], state.generation == playback.generations[deck]
         else { return }
+        if cue.loopEnd != nil && (state.phase != .playing || state.touchActive || state.braking || state.loopRolling
+            || frozen.contains(deck) || hotcuePreviewContacts[deck] != nil)
+        {
+            self.cue(slot: slot, deck: deck)
+            return
+        }
         let replaced = finishHotcuePad(deck: deck)
         if !replaced && (state.phase == .queued || (state.phase == .playing && state.touchActive)) {
             self.cue(slot: slot, deck: deck)
