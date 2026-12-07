@@ -8,7 +8,7 @@ extension SourceControl {
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
-            .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _),
+            .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
         }
@@ -21,6 +21,7 @@ extension SourceControl {
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _),
+            .releasePromotedHotcue(_, let generation, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
@@ -157,6 +158,29 @@ extension SourceControl {
         case .promoteHotcue(_, _, let position, let quantum):
             guard state.phase != .playing && state.phase != .queued else { return [] }
             prepareHotcueEntry(at: position, quantum: quantum)
+        case .releasePromotedHotcue(_, _, let loopStart, let loopEnd):
+            guard state.phase.active, state.fluxEnabled, state.loopEnabled,
+                  state.loopStart == loopStart, state.loopEnd == loopEnd else { return [] }
+            var release = target
+            if state.phase == .playing, snapshot.outputFrame > state.lastStartOutputFrame {
+                var position = state.sourceFrame
+                if state.synced, let timing = state.timing {
+                    let offset = Double(timing.downbeatOffset)
+                    let span = timing.beat(atFrame: loopEnd) - timing.beat(atFrame: loopStart)
+                    let beat = tdj_promoted_hotcue_exit_beat(timing.beat(atFrame: position) - offset, span)
+                    position = timing.frame(atBeat: beat + offset)
+                } else {
+                    position += 512.0 / 44100.0 * (state.sourceSampleRate ?? snapshot.sampleRate) * state.speed
+                }
+                if position.isFinite, position >= 0, position < Double(frames) {
+                    release.position = position
+                }
+            }
+            release.loopStart = 0
+            release.loopEnd = 0
+            release.continuingPosition = release.position
+            release.reserveContinuing = false
+            return state.phase == .playing ? [target, release] : [release]
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             target.position = bounded(position)
             preservePending = false
@@ -373,9 +397,9 @@ extension SourceControl {
             var pending = target
             pending.position = bounded(state.pendingJumpFrame)
             if state.pendingJumpIsLoop {
-                pending.loopStart = state.pendingJumpFrame
+                pending.loopStart = state.pendingLoopEnd > 0 ? state.pendingJumpFrame : 0
                 pending.loopEnd = state.pendingLoopEnd
-                pending.reserveContinuing = state.fluxEnabled
+                pending.reserveContinuing = state.fluxEnabled && state.pendingLoopEnd > 0
                 if !state.loopEnabled && !state.touchActive {
                     pending.continuingPosition = state.sourceFrame
                 }

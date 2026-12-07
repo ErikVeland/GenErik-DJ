@@ -169,10 +169,13 @@ import Testing
     #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
 
     if promote { model.pressPlay(deck: .a, vinylStop: false) }
-    #expect(model.finishHotcuePad(slot: 0, deck: .a) == !promote)
+    let exitsOnLift = promote && preparedLoop && flux
+    #expect(model.finishHotcuePad(slot: 0, deck: .a) == (!promote || preparedLoop))
     let after = try #require(model.playbackSnapshot?.a)
-    #expect(!after.touchActive && after.fluxEnabled == flux && after.loopEnabled == preparedLoop)
-    if preparedLoop { #expect(after.loopStart == 10000 && after.loopEnd == 15000) }
+    #expect(!after.touchActive && after.fluxEnabled == flux)
+    #expect(after.loopEnabled == (preparedLoop && !(exitsOnLift && hasReference)))
+    #expect(after.jumpPending == (exitsOnLift && !hasReference))
+    if preparedLoop && after.loopEnabled { #expect(after.loopStart == 10000 && after.loopEnd == 15000) }
     #expect(after.sourceFrame == (promote ? preview.sourceFrame : cue))
     #expect(after.phase == (promote ? preview.phase : .paused))
     if promote { #expect(after.targetBeat == preview.targetBeat) }
@@ -184,5 +187,43 @@ import Testing
     if hasReference && promote {
         #expect(final.lastStartOutputFrame == 8000 && final.sourceFrame == entry + 32)
     }
+    if exitsOnLift && !hasReference {
+        #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .stop)
+        _ = playback.core.renderOffline(frames: 3933)
+        model.refreshPlayback()
+        #expect(model.playbackSnapshot?.a.loopEnabled == true)
+        _ = playback.core.renderOffline(frames: 1)
+        model.refreshPlayback()
+        #expect(model.playbackSnapshot?.a.loopEnabled == false)
+        #expect(model.playbackSnapshot?.a.sourceFrame == 12001)
+    }
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func promotedUnsyncedHotcueExitsTheLoopAtTheProjectedFrame() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    try playback.setSync(false, deck: .a)
+    try playback.perform(.loop, deck: .a, value: 10000, end: 15000)
+    try playback.perform(.flux, deck: .a)
+    model.performance.cues[track.id] = [0: .init(frame: 18000, loopEnd: 22000)]
+    model.refreshPlayback()
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 500)
+    model.refreshPlayback()
+    model.pressPlay(deck: .a, vinylStop: false)
+    #expect(model.finishHotcuePad(slot: 0, deck: .a))
+    #expect(model.playbackSnapshot?.a.jumpPending == true)
+    _ = playback.core.renderOffline(frames: 93)
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a.loopEnabled == true)
+    _ = playback.core.renderOffline(frames: 1)
+    model.refreshPlayback()
+    let released = try #require(model.playbackSnapshot?.a)
+    #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
+    #expect(abs(released.sourceFrame - (10501 + 512.0 * 8000 / 44100)) < 0.00001)
     await model.finishForShutdown()
 }

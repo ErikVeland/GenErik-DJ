@@ -216,7 +216,9 @@ extension ReplicaModel {
                 cancelCloudSyncForPlayback()
                 let quantum = performance.quantize
                 try playback.recallCue(.init(frame: cueFrame), deck: deck, quantum: quantum, preview: true)
-                hotcuePreviewContacts[deck] = .init(slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum)
+                let loop = state.loopEnabled ? state.loopStart..<state.loopEnd : nil
+                hotcuePreviewContacts[deck] = .init(
+                    slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop)
             }
             loadedWaveformPresentations[deck] = nil
             if !frozen.contains(deck) { previewing.remove(deck) }
@@ -227,13 +229,21 @@ extension ReplicaModel {
     @discardableResult func finishHotcuePad(
         slot: Int? = nil, deck: DeckID, continuePlaying: Bool = false
     ) -> Bool {
-        guard let contact = hotcuePreviewContacts[deck], slot == nil || contact.slot == slot else { return false }
+        guard var contact = hotcuePreviewContacts[deck], slot == nil || contact.slot == slot else { return false }
         hotcuePreviewContacts[deck] = nil
         guard playback.generations[deck] == contact.generation else { return false }
         do {
             if continuePlaying {
+                guard !contact.promoted else { return false }
                 try playback.promoteHotcue(
                     deck: deck, generation: contact.generation, cue: contact.frame, quantum: contact.quantum)
+                if contact.loop != nil {
+                    contact.promoted = true
+                    hotcuePreviewContacts[deck] = contact
+                }
+            } else if contact.promoted {
+                guard slot != nil, let loop = contact.loop else { return false }
+                try playback.releasePromotedHotcue(deck: deck, generation: contact.generation, loop: loop)
             } else {
                 try playback.finishCueContact(
                     deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: false, previewOnly: true)
