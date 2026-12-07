@@ -91,12 +91,16 @@ class MixedRows(SliceRange):
         assert release == ({"end slice voice"} if self.playing else {"stop voice"})
 
 
-if __name__ == "__main__":
+def initialize_modes():
     arm.mem_write(0x814000, archive[0x810000:0x811000])
     # Execute the table initialiser that fills the effect coefficients at launch.
     arm.reg_write(UC_ARM_REG_R8, 6)
     arm.emu_start(0x17D2EA | 1, 0x17D454, count=300)
     assert arm.reg_read(UC_ARM_REG_PC) == 0x17D454
+
+
+if __name__ == "__main__":
+    initialize_modes()
     banks = [(5, 2, 1), (9, 16, 7), (13, 1, 14)]
     for bank, offset in zip(banks, (0x32D2A0, 0x32D2B0, 0x32D2C0)):
         assert tuple(bank) == get(offset + 4, 3)[::-1]
