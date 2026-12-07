@@ -26,20 +26,26 @@ import TDJCore
     private var wasReleased = false
     private var wasEditing = false
     private var wasFrozen = false
+    private var frozenGrid: BeatGrid?
     private var stopped: (owner: UUID, generation: UInt64)?
     private var initialPresentation: LoadedWaveformPresentation?
     private var movedPlayhead = false
 
     func handle(
         _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, visibleSeconds: Double,
-        width: Double, height: Double, onZoom: (Double) -> Void
+        width: Double, height: Double, superSlicerEnabled: Bool = true, onZoom: (Double) -> Void
     ) {
         if ignoring {
             if event.remaining.isEmpty || event.phase == .cancelled { ignoring = false }
             return
         }
+        let ordinaryFreeze = model.frozen.contains(deck) && !model.editing.contains(deck)
+            && !model.usesSuperSlicer(deck: deck, enabled: superSlicerEnabled)
+            && model.playbackSnapshot?[deck].loopEnabled != true
+        let fixedFreezeGrid = ordinaryFreeze && model.track(deck)?.adaptiveMap == nil ? model.grid(deck) : nil
         if active, load != model.loadIdentity(deck) || wasEditing != model.editing.contains(deck)
             || wasFrozen != model.frozen.contains(deck)
+            || frozenGrid != fixedFreezeGrid
         {
             if let stopped { model.clearStoppedStripePlayhead(deck, owner: stopped.owner) }
             if load == model.loadIdentity(deck), let zoomBeforePinch { onZoom(zoomBeforePinch) }
@@ -68,6 +74,7 @@ import TDJCore
             wasReleased = model.releasedStripePreviews.remove(deck) != nil
             wasEditing = model.editing.contains(deck)
             wasFrozen = model.frozen.contains(deck)
+            frozenGrid = fixedFreezeGrid
             if let generation = model.stoppedStripeGeneration(deck) { stopped = (UUID(), generation) }
             initialPresentation = model.loadedWaveformPresentations[deck]
             let layout = StripeMarkerLayout(
@@ -84,10 +91,17 @@ import TDJCore
         }
         if let pinch, event.phase == .ended {
             self.pinch = nil
+            let rate = track.analysis.sampleRate
+            var span = pinch.currentSeconds * rate
+            if let frozenGrid, let scale = FrozenWaveformScale(grid: frozenGrid, span: span) {
+                let anchor = model.viewport[deck] ?? center
+                moveViewport(scale.snappedFrame(near: anchor), model: model, deck: deck)
+                span = scale.span
+                if span / rate != visibleSeconds { onZoom(span / rate) }
+            }
             if let remaining = event.remaining.first {
                 let origin = remaining.id == pinch.first.id ? pinch.first : pinch.second
-                drag = .detail(origin: origin, center: model.viewport[deck] ?? center,
-                               span: pinch.currentSeconds * track.analysis.sampleRate)
+                drag = .detail(origin: origin, center: model.viewport[deck] ?? center, span: span)
                 return
             }
         } else if event.points.count == 2 {
@@ -132,11 +146,12 @@ import TDJCore
             let dy = (first.y - origin.y) * height
             if dx != 0, abs(dx) >= abs(dy) {
                 let frame = model.boundedFrame(center + span * dx / Self.detailPanTravel, deck: deck)
-                moveViewport(frame, model: model, deck: deck)
+                let scale = frozenGrid.flatMap { FrozenWaveformScale(grid: $0, span: span) }
+                moveViewport(scale?.snappedFrame(near: frame) ?? frame, model: model, deck: deck)
             }
         }
         if event.phase == .ended && event.remaining.isEmpty {
-            if didPinch, wasEditing || wasFrozen {
+            if didPinch, wasEditing || (wasFrozen && frozenGrid == nil) {
                 restorePreview(model: model, deck: deck)
             } else if let stopped, !didPinch {
                 if movedPlayhead, let target = model.stoppedStripePlayheads[deck], target.owner == stopped.owner {
@@ -192,6 +207,7 @@ import TDJCore
         didPinch = false
         stopped = nil
         initialPresentation = nil
+        frozenGrid = nil
         movedPlayhead = false
     }
 }

@@ -1130,13 +1130,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let parked = FrozenLoadView(token: token, center: sourceFrame, seconds: seconds, automatic: true)
         guard let grid, track.adaptiveMap == nil else { return parked }
         let span = (seconds ?? WaveformLayers.defaultSeconds(bpm: nil)) * track.analysis.sampleRate
-        let ticksPerBeat = 4096.0
-        let interval = floor(span / grid.framesPerBeat / 8 * ticksPerBeat)
-        guard interval.isFinite, interval > 0 else { return parked }
-        let step = interval / ticksPerBeat
-        let origin = floor(grid.beat(atFrame: sourceFrame) / step + 0.5) * step
-        let center = grid.frame(atBeat: origin + 4 * step)
-        let fittedSeconds = 8 * step * grid.framesPerBeat / track.analysis.sampleRate
+        guard let scale = FrozenWaveformScale(grid: grid, span: span) else { return parked }
+        let center = scale.snappedFrame(near: sourceFrame) + scale.span / 2
+        let fittedSeconds = scale.span / track.analysis.sampleRate
         return .init(token: token, center: center, seconds: fittedSeconds, automatic: true)
     }
 
