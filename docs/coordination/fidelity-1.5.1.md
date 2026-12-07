@@ -338,7 +338,13 @@ If the replacement needs audio, the renderer cancels the old deadline and keeps 
 
 The repeated archive run passed 96 overlap cases and eight after Play. The latter supplies both values of the original renderer's playing indicator. Ten resident cases and six file-backed cases checked lift, Stop, a full control queue, late preparation, a further region change and track replacement. File-backed output matched the resident reference across onset. All 56 focused interface tests and 13 core tests passed. The first host run caught an order-dependent regression in the existing cold audition case. That case passed after the timing correction. The ARM64 syntax check passed with the existing recorder conversion warning. Paired touch and audio remain open. Logs are in `TestBuilds/r702/`.
 
-A preliminary Freeze on Load trace found the original saved preference at root offset `0x894`. The startup reader supplies Off by default. The archived post-load branch sends `0xAF` for the loaded deck when the preference is on. An isolated state sweep moved state 1 to ordinary Freeze state 6. The full load sequence and GenErik comparison remain open. The probes and output are also in `TestBuilds/r702/`.
+#### Freeze on Load
+
+The archived startup reader supplies Off by default. The post-load branch reads the saved preference and sends `0xAF` to the loaded deck when enabled. R703 replayed both preference values and both deck IDs. A separate sweep through 12 controller states confirmed that the new deck enters ordinary Freeze from state 1. The handler clears held regions and leaves the transport position and play state in place. The replay uses a prepared deck fixture. [ARM replay](../../tools/fidelity/arm_freeze_on_load.py)
+
+GenErik source `702b519f5` enters ordinary Freeze when the engine accepts the track. The waveform shows ordinary slice columns and the first touch plays an unbounded read, even with SuperSlicer enabled. Selecting an effect family explicitly enables its rows. Each deck applies the current preference at its own load commit.
+
+The first host run reproduced the late Freeze state and the bounded effect read on both decks. The final run passed 31 focused interface tests, with resident and streamed audio in the new cases. The iOS ARM64 Swift syntax check passed. The original viewport alignment after load and the mode retained after a failed replacement still need comparison. Launch recall keeps GenErik's existing behaviour. Paired touch, audio and display checks remain open. Logs are in `TestBuilds/r703/`.
 
 #### Range between held waveform slices
 

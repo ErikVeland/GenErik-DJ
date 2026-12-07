@@ -329,9 +329,11 @@ enum WaveformZoom {
     }
 
     func handle(
-        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double, superSlicerEnabled: Bool = true,
+        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double,
+        superSlicerEnabled requestedSuperSlicer: Bool = true,
         onZoom: (Double) -> Void = { _ in }
     ) {
+        let superSlicerEnabled = model.usesSuperSlicer(deck: deck, enabled: requestedSuperSlicer)
         let span = gestureSpan.value(for: event, current: span)
         if event.phase == .cancelled {
             cancel(model: model, deck: deck, onZoom: onZoom)

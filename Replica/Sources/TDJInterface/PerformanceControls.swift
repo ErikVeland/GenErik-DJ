@@ -150,6 +150,8 @@ struct SuperSlicerControls: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(SuperSlicerFamily.allCases) { family in
+                let selected = model.usesSuperSlicer(deck: deck, enabled: true)
+                    && model.superSlicerFamily(deck: deck) == family
                 Button {
                     model.selectSuperSlicerFamily(family, deck: deck)
                 } label: {
@@ -157,9 +159,9 @@ struct SuperSlicerControls: View {
                         maxHeight: .infinity
                     ).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(
-                    model.superSlicerFamily(deck: deck) == family ? Color.green : Color.gray
+                    selected ? Color.green : Color.gray
                 ).accessibilityLabel("\(family.title) on deck \(deck.rawValue.uppercased())").accessibilityAddTraits(
-                    model.superSlicerFamily(deck: deck) == family ? [.isSelected] : [])
+                    selected ? [.isSelected] : [])
             }
         }.frame(width: 44).background(.black.opacity(0.3)).disabled(
             model.preparingPlayback.contains(deck) || model.controlDisplay[deck].phase == .queued)

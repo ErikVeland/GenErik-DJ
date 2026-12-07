@@ -18,7 +18,9 @@ import TDJCore
             ? model.track(deck).flatMap { model.performance.cues[$0.id] } ?? [:]
             : [:]
         let isFrozen = model.frozen.contains(deck)
-        let activeRow = isFrozen ? model.superSlicerRows[deck] : nil
+        let showsEffectRows = isFrozen && !model.editing.contains(deck)
+            && model.usesSuperSlicer(deck: deck, enabled: superSlicerEnabled)
+        let activeRow = showsEffectRows ? model.superSlicerRows[deck] : nil
         let centerFrame = center ?? model.viewport[deck] ?? 0
 
         if loop != nil || !cues.isEmpty || isFrozen {
@@ -29,7 +31,7 @@ import TDJCore
                 }
                 if isFrozen {
                     let left = centerFrame - span / 2
-                    if superSlicerEnabled && !model.editing.contains(deck) {
+                    if showsEffectRows {
                         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.green.opacity(0.04)))
                         if activeRow != nil, let state = model.playbackSnapshot?[deck],
                             state.touchActive && state.touchEnd > state.touchStart
@@ -73,6 +75,8 @@ import TDJCore
                         let slice = symbolID - 8
                         Text("\(slice+1)").font(.caption).foregroundStyle(.cyan).tag(symbolID)
                     }
+                }
+                if showsEffectRows {
                     ForEach(16..<19, id: \.self) { symbolID in
                         let row = symbolID - 16
                         if let label = model.superSlicerFamily(deck: deck).label(row: row) {
