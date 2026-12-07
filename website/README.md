@@ -52,7 +52,7 @@ Do not publish a second copy under another host.
 ## Release checks
 
 See `../docs/coordination/website-r291.md` for the feature audit, deployment evidence and remaining release checks.
-The site documents the iOS App Store release. Update the iOS version and App Store link in `site.json` when release details change. Keep dated, source-linked competitor counts in `controller-comparison.json`.
+The site documents the iPhone, iPad and Mac App Store releases. Update the version and store link for each platform in `site.json` when release details change. Keep dated, source-linked competitor counts in `controller-comparison.json`.
 
 ## Publish
 

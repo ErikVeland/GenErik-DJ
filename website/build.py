@@ -21,7 +21,7 @@ PAGES = [
     ('/privacy/choices', 'choices', 'Privacy choices', 'Manage GenErik DJ permissions, local data, iCloud preparation and privacy requests.'),
     ('/accessibility', 'accessibility', 'Accessibility', 'Accessibility information for the GenErik DJ website and the app’s current verification limits.'),
     ('/terms', 'terms', 'Terms of use', 'Application licensing, Apple’s Standard EULA and contact details for GenErik DJ.'),
-    ('/release-notes', 'releases', 'Release notes', 'Release notes for GenErik DJ on iPhone and iPad.'),
+    ('/release-notes', 'releases', 'Release notes', 'What’s new in GenErik DJ for iPhone, iPad and Mac, including global sharing for track analysis.'),
     ('/legal', 'legal', 'Legal', 'GenErik DJ privacy, terms, accessibility, licences and developer contact information.'),
     ('/credits', 'credits', 'Credits & licences', 'Open-source audio, analysis and typography acknowledgements for GenErik DJ.'),
     ('/404', '404', 'Page not found', 'The requested GenErik DJ page does not exist.'),
@@ -138,7 +138,9 @@ def build():
     def links(items, route):
         return ''.join(f'<a href="{url}"' + (' aria-current="page"' if url == route else '') + f'>{label}</a>' for url, label in items)
     app_store_url = html.escape(CONFIG['app_store_url'], quote=True)
-    app_store_link = f'<a class="contact-link" href="{app_store_url}">Download on the App Store</a>'
+    mac_store_url = html.escape(CONFIG['mac_app_store_url'], quote=True)
+    app_store_link = f'<a class="contact-link" href="{app_store_url}">Download for iPhone and iPad</a>'
+    mac_app_store_link = f'<a class="contact-link" href="{mac_store_url}">Download on the Mac App Store</a>'
     model_count, make_count, controller_groups = controller_directory()
     app_store_models = model_count - len(PRIVATE_BUILD_CONTROLLER_IDS)
     comparison = json.loads((ROOT / 'controller-comparison.json').read_text())
@@ -161,8 +163,8 @@ def build():
                 "url": canonical,
                 "applicationCategory": "MultimediaApplication",
                 "operatingSystem": CONFIG["operating_systems"],
-                "availableOnDevice": ["iPhone", "iPad"],
-                "description": "DJ software for iPhone and iPad. Mix by touch or connect a controller.",
+                "availableOnDevice": ["iPhone", "iPad", "Mac"],
+                "description": "DJ software for iPhone, iPad and Mac with global sharing for track analysis.",
                 "softwareVersion": CONFIG["ios_version"],
                 "downloadUrl": CONFIG["app_store_url"],
                 "author": {"@type": "Person", "name": CONFIG["developer"]},
@@ -172,7 +174,9 @@ def build():
             schema.append({"@context":"https://schema.org", "@type":"BreadcrumbList", "itemListElement":[{"@type":"ListItem","position":1,"name":"GenErik DJ","item":origin+'/'},{"@type":"ListItem","position":2,"name":title,"item":canonical}]})
         body = (ROOT / 'content' / (source + '.html')).read_text().replace('{{platforms}}', html.escape(PLATFORMS))
         body = body.replace('{{ios_version}}', html.escape(CONFIG['ios_version']))
+        body = body.replace('{{mac_version}}', html.escape(CONFIG['mac_version']))
         body = body.replace('{{app_store_link}}', app_store_link)
+        body = body.replace('{{mac_app_store_link}}', mac_app_store_link)
         if is_home or source == 'controllers':
             for placeholder, value in controller_stats.items():
                 body = body.replace(placeholder, str(value))
@@ -188,9 +192,9 @@ def build():
                 'source_label': 'Catalogue',
             }, 'ios-hardware-ranking'))
             body = body.replace('{{desktop_comparison}}', comparison_table(comparison['desktop'], {
-                'app': 'GenErik DJ for Mac',
+                'app': f"GenErik DJ {CONFIG['mac_version']} for Mac",
                 'models': app_store_models,
-                'notes': 'Mac 1.0.1 build catalogue. The Mac and iOS builds use the same mapping library.',
+                'notes': 'Mac App Store mappings. The Mac and iOS builds use the same mapping library.',
                 'source': '#mapped-hardware',
                 'source_label': 'Catalogue',
             }, 'desktop-hardware-ranking'))
