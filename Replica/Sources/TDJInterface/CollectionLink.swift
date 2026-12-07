@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import TDJCore
 
@@ -21,23 +20,31 @@ extension ReplicaModel {
         return try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
     }
 
-    func refreshLinkedCollection() async {
-        guard let bookmark = try? Data(contentsOf: collectionLinkURL), let url = Self.resolveCollectionLink(bookmark)
-        else { return }
-        let digest: String? = await nativeMusic.files.run {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
-            return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    func refreshLinkedCollection(checkWorkAllowed: @escaping @Sendable () throws -> Void) async throws -> Bool {
+        try checkWorkAllowed()
+        let link = collectionLinkURL
+        let url: URL? = await nativeMusic.files.run {
+            guard let bookmark = try? Data(contentsOf: link) else { return nil }
+            return Self.resolveCollectionLink(bookmark)
         }
-        guard let digest else { return }
+        guard let url else { return false }
+        try checkWorkAllowed()
         do {
-            guard digest != (try await service.activeCollectionDigest()) else { return }
             let summary = try await importAccess.withAccess(to: url) {
-                try await self.service.importTraktorCollection(url: url)
+                try await self.service.refreshLinkedTraktorCollection(url: url, checkWorkAllowed: checkWorkAllowed)
             }
-            traktorPreparationRecords = summary.document.entryCount
-            logAnalysis("Linked collection updated: \(summary.document.entryCount) records")
-        } catch { logAnalysis("Linked collection not imported: \(error.localizedDescription)") }
+            if let summary {
+                traktorPreparationRecords = summary.document.entryCount
+                logAnalysis("Linked collection updated: \(summary.document.entryCount) records")
+            }
+            return true
+        } catch is WaveformWorkPaused {
+            throw WaveformWorkPaused()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            logAnalysis("Linked collection not imported: \(error.localizedDescription)")
+            return false
+        }
     }
 }

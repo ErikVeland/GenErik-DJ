@@ -466,7 +466,6 @@ private let surface = PerformancePalette.panel
                 async let music: Void = model.openNativeMusicLibrary()
                 guard await model.prepareWorkspaceForUse(), scenePhase != .background else { return }
                 model.startPlaybackMonitor()
-                await model.refreshTraktorPreparation()
                 await music
                 // Launch argument for the clean-room comparison: -reference-benchmark <count>.
                 let arguments = ProcessInfo.processInfo.arguments
@@ -475,6 +474,9 @@ private let surface = PerformancePalette.panel
                 {
                     _ = await model.runReferenceBenchmark(count: count)
                 }
+            }.task(id: scenePhase) {
+                guard scenePhase == .active, await model.prepareWorkspaceForUse(), !Task.isCancelled else { return }
+                await model.refreshTraktorPreparation(force: true)
             }.task(id: model.browserVisible) {
                 if model.browserVisible, model.musicLibraryCatalog == nil, !model.musicLibraryRefreshing {
                     await model.openNativeMusicLibrary()
@@ -497,7 +499,6 @@ private let surface = PerformancePalette.panel
                         async let music: Void = model.openNativeMusicLibrary()
                         guard await model.prepareWorkspaceForUse(), scenePhase == .active else { return }
                         model.startPlaybackMonitor()
-                        await model.refreshTraktorPreparation(force: true)
                         await music
                     }
                 }
