@@ -256,6 +256,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let pendingJumpBeat: Double
     public let pendingTouchEnd: Double
     public let pendingLoopEnd: Double
+    let pendingLoopPosition: Double?
     public let pendingJumpIsLoop: Bool
     public let pendingTouchRate: Double
     public let pendingTouchRateValid: Bool
@@ -306,6 +307,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         pendingTouchEnd = value.pending_touch_end
         pendingLoopEnd = value.pending_loop_end
         pendingJumpIsLoop = value.jump_loop != 0
+        pendingLoopPosition = jumpPending && pendingJumpIsLoop ? value.pending_loop_position : nil
         pendingTouchRate = value.pending_touch_rate
         pendingTouchRateValid = value.pending_touch_rate_valid != 0
         mixer = .init(value)

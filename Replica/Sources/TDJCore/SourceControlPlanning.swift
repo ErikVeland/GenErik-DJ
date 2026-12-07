@@ -342,7 +342,13 @@ extension SourceControl {
             if state.pendingJumpIsLoop {
                 pending.loopStart = state.pendingJumpFrame
                 pending.loopEnd = state.pendingLoopEnd
-                if proposedSynced, let timing = state.timing, pending.loopStart < pending.loopEnd,
+                pending.reserveContinuing = state.fluxEnabled
+                if !state.loopEnabled && !state.touchActive {
+                    pending.continuingPosition = state.sourceFrame
+                }
+                if let position = state.pendingLoopPosition {
+                    pending.position = bounded(position)
+                } else if proposedSynced, let timing = state.timing, pending.loopStart < pending.loopEnd,
                     let aligned = timing.nearestPhaseAlignedFrame(
                         to: pending.position, masterBeat: state.pendingJumpBeat,
                         within: pending.loopStart..<pending.loopEnd)

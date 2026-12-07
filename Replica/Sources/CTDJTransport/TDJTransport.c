@@ -86,6 +86,7 @@ typedef struct {
     _Atomic int32_t loop_enabled, flux_enabled, touch_active, jump_pending, loop_rolling;
     _Atomic double loop_start, loop_end, continuing, performance_rate;
     _Atomic double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
+    _Atomic double pending_loop_position;
     _Atomic int32_t touch_was_playing, jump_loop;
     _Atomic double pending_touch_rate;
     _Atomic int32_t pending_touch_rate_valid;
@@ -1375,6 +1376,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->jump_beat, d->jump_beat);
         atomic_store(&p->pending_touch_end, d->pending_touch_end);
         atomic_store(&p->pending_loop_end, d->pending_loop_end);
+        atomic_store(&p->pending_loop_position, d->pending_loop_position);
         atomic_store(&p->touch_was_playing, d->touch_was_playing);
         atomic_store(&p->jump_loop, d->jump_loop);
         atomic_store(&p->pending_touch_rate, d->pending_touch_rate);
@@ -1520,6 +1522,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->jump_pending, 0);
         atomic_init(&p->loop_start, 0);
         atomic_init(&p->loop_end, 0);
+        atomic_init(&p->pending_loop_position, 0);
         atomic_init(&p->continuing, 0);
         atomic_init(&p->touch_loop_frame, 0);
         atomic_init(&p->performance_rate, 1);
@@ -3975,6 +3978,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .jump_beat = atomic_load(&p->jump_beat),
                                 .pending_touch_end = atomic_load(&p->pending_touch_end),
                                 .pending_loop_end = atomic_load(&p->pending_loop_end),
+                                .pending_loop_position = atomic_load(&p->pending_loop_position),
                                 .touch_was_playing = atomic_load(&p->touch_was_playing),
                                 .jump_loop = atomic_load(&p->jump_loop),
                                 .pending_touch_rate = atomic_load(&p->pending_touch_rate),
