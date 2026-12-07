@@ -218,6 +218,7 @@ void tdj_asset_destroy(tdj_asset *asset);
 
 tdj_engine *tdj_engine_create(double sample_rate, double output_gain);
 void tdj_sync_set_beat_lock(tdj_engine *engine, bool enabled);
+void tdj_mixer_set_sharp_crossfader(tdj_engine *engine, bool enabled);
 typedef struct {
     double source_beat, reference_beat;
 } tdj_synced_play_entry;

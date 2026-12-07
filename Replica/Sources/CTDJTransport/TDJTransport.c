@@ -116,6 +116,7 @@ struct tdj_engine {
     mixer mix;
     bass_assist bass;
     _Atomic int32_t bass_mode, bass_leader;
+    _Atomic bool sharp_crossfader;
     _Atomic uint64_t bass_sequence;
     _Atomic bool bass_available;
     _Atomic double bass_correlation, bass_cancellation, bass_reduction[2];
@@ -1440,6 +1441,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     mixer_init(&e->mix, rate, gain);
     bass_assist_init(&e->bass, rate);
     atomic_init(&e->bass_mode, TDJ_BASS_OFF);
+    atomic_init(&e->sharp_crossfader, false);
     atomic_init(&e->bass_sequence, 0);
     atomic_init(&e->bass_available, false);
     atomic_init(&e->bass_leader, -1);
@@ -3083,6 +3085,10 @@ void tdj_sync_set_beat_lock(tdj_engine *e, bool enabled) {
     atomic_store_explicit(&e->sync_entry_policy, enabled ? SYNC_BAR : SYNC_TEMPO_ONLY, memory_order_relaxed);
 }
 
+void tdj_mixer_set_sharp_crossfader(tdj_engine *e, bool enabled) {
+    atomic_store_explicit(&e->sharp_crossfader, enabled, memory_order_relaxed);
+}
+
 void tdj_bass_assist_set_mode(tdj_engine *e, int32_t mode) {
     if (mode >= TDJ_BASS_OFF && mode <= TDJ_BASS_HANDOVER)
         atomic_store_explicit(&e->bass_mode, mode, memory_order_relaxed);
@@ -3499,6 +3505,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     // Retain a master contribution through control-only drains. Zero means no contribution.
     uint64_t master_audio_frames[TDJ_DECK_COUNT] = {0};
     unsigned centred_frames = 0;
+    bool sharp_crossfader = atomic_load_explicit(&e->sharp_crossfader, memory_order_relaxed);
+    crossfader_attenuation crossfader = {0};
     for (uint32_t f = 0; f < count; ++f) {
         double l = 0, r = 0, cl = 0, cr = 0;
         double bass_samples[2][2], bass_levels[2];
@@ -3527,6 +3535,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         if (s4)
             microphone_next(aux, &mic, live);
         bool audible[TDJ_DECK_COUNT] = {false};
+        bool automatic_crossfade = false;
         for (int i = 0; i < e->deck_count; i++) {
             deck *d = &e->decks[i], *other = &e->decks[(i ^ 1)];
             if (!d->recovery_mix || d->state != TDJ_PLAYING || d->stream_starved)
@@ -3546,13 +3555,16 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     other->state = TDJ_PLAYING;
                     other->last_start = e->frame;
                     d->recovery_mixing = true;
+                    ramp_set(&e->mix.sharp_mix, 0, 0);
                 }
                 double first = deck_beat(d, d->recovery_mix_start), last = deck_beat(d, d->recovery_end);
                 double progress = fmax(0, fmin(1, (deck_beat(d, d->position) - first) / (last - first)));
                 ramp_set(&e->mix.crossfader, (i & 1) == 0 ? progress : 1 - progress, 0);
+                automatic_crossfade = true;
             }
         }
         double cross = ramp_next(&e->mix.crossfader);
+        crossfader = mixer_crossfader_response(&e->mix, cross, sharp_crossfader && !automatic_crossfade);
         double master = ramp_next(&e->mix.master), monitor = ramp_next(&e->mix.monitor),
                blend = ramp_next(&e->mix.cue_mix);
         for (int i = 0; i < mix_decks; ++i) {
@@ -3593,7 +3605,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 effect_clock(e, i, &fx_bpm, &fx_beat);
                 for (int k = 0; k < 3; k++)
                     fx_process(&e->effects[i][k], e->rate, fx_bpm, fx_beat, &zero_l, &zero_r);
-                double level = volume * mixer_crossfader_gain(&e->mix.decks[i], cross);
+                double level = volume * mixer_crossfader_gain(&e->mix.decks[i], crossfader);
                 l += zero_l * level;
                 r += zero_r * level;
                 if (bass_running && i < 2) {
@@ -3742,7 +3754,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 fx_process(&e->effects[i][k], e->rate, fx_bpm, fx_beat, &dl, &dr);
             dl += dry[0];
             dr += dry[1];
-            double level = volume * mixer_crossfader_gain(&e->mix.decks[i], cross);
+            double level = volume * mixer_crossfader_gain(&e->mix.decks[i], crossfader);
             if (pattern_count)
                 level *= duck[i];
             l += dl * level;
@@ -3959,7 +3971,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         for (int i = 0; i < e->deck_count; ++i) {
             deck *d = &e->decks[i];
             mixer_deck *channel = &e->mix.decks[i];
-            double cross_gain = mixer_crossfader_gain_at(channel->crossfader_assignment.value, e->mix.crossfader.value);
+            double cross_gain = mixer_crossfader_gain_at(channel->crossfader_assignment.value, crossfader);
             tracklist.generations[i] = d->asset ? d->generation : 0;
             if (d->state == TDJ_PLAYING && channel->volume.value * cross_gain > 0.005)
                 tracklist.active_decks |= 1u << i;

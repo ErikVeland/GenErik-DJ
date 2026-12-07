@@ -113,6 +113,32 @@ import Testing
     #expect(restarted.playbackSnapshot?.b.mixer.filterY == 0.3)
 }
 
+@Test @MainActor func savedSharpCrossfaderUsesTheCutCurveOnLaunch() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let preferences = """
+        {"filterResonanceA":0,"filterResonanceB":0,"sharpCrossfader":true}
+        """
+    try Data(preferences.utf8).write(to: root.appendingPathComponent("mixer-preferences.json"))
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    let core = model.playback.core
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: Float(0.4), count: 8192), sampleRate: 48000)
+    let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    try core.setMixer(.crossfader, value: 0.75)
+    let beforeCut = core.renderOffline(frames: 512)
+    #expect(abs(beforeCut.left[511] - 0.2) < 1e-6)
+    try core.setMixer(.crossfader, value: 0.99)
+    let afterCut = core.renderOffline(frames: 512)
+    #expect(afterCut.left[511] == 0)
+    #expect(core.snapshot()?.a.phase == .playing)
+    model.sharpCrossfaderEnabled = false
+    await model.flushPreferenceWrites()
+    let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    #expect(!restarted.sharpCrossfaderEnabled)
+}
+
 @Test @MainActor func recordingListRefreshPublishesLatestCompletedFiles() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

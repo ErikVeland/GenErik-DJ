@@ -48,6 +48,31 @@ private func mixerPair() throws -> SampleTransport {
     }
 }
 
+@Test func sharpCrossfaderUsesTheArchivedCutoffAndRampsTheMaster() throws {
+    let core = try mixerPair()
+    core.setSharpCrossfaderEnabled(true)
+    try core.setMixer(.cue, value: 1, deck: .a)
+    try core.setMixer(.crossfader, value: 0.98)
+    let open = core.renderBusesOffline(frames: 512)
+    #expect(abs(open.left[511] - 0.2) < 1e-6)
+    #expect(abs(open.right[511] - 0.4) < 1e-6)
+
+    try core.setMixer(.crossfader, value: 0.99)
+    let cut = core.renderBusesOffline(frames: 512)
+    #expect(cut.left[0] > 0.19 && cut.left[239] == 0)
+    #expect(zip(cut.left, cut.left.dropFirst()).allSatisfy { abs($0 - $1) < 0.001 })
+    #expect(cut.cueLeft.allSatisfy { abs($0 - 0.2) < 1e-6 })
+    #expect(cut.right.allSatisfy { abs($0 - 0.4) < 1e-6 })
+
+    try core.setMixer(.crossfader, value: 0.01)
+    let opposite = core.renderOffline(frames: 512)
+    #expect(abs(opposite.left[511] - 0.2) < 1e-6)
+    #expect(opposite.right[511] == 0)
+    try core.setMixer(.crossfaderAssignment, value: 0, deck: .b)
+    let direct = core.renderOffline(frames: 512)
+    #expect(abs(direct.right[511] - 0.4) < 1e-6)
+}
+
 @Test func headphoneCueIsIndependentOfFadersAndNeverEntersRecording() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
