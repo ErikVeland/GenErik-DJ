@@ -329,8 +329,9 @@ enum WaveformZoom {
             cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
             return
         }
+        let playback = model.playbackSnapshot?[deck]
         guard let first = event.remaining.last ?? event.points.last, model.track(deck) != nil,
-            model.playbackSnapshot?[deck].phase != .queued
+            playback?.phase != .queued || playback?.ordinaryFreezeActive == true
         else {
             if event.remaining.isEmpty { cancel(model: model, deck: deck, onZoom: onZoom) }
             return
@@ -480,7 +481,17 @@ enum WaveformZoom {
                         let row = SuperSlicerFamily.row(at: contact.y)
                         if model.superSlicerRows[deck] != row { model.superSlicerRows[deck] = row }
                     }
-                    if action == .scratch {
+                    if family == nil, originalLoop == nil {
+                        guard lastSlice?.lowerBound != firstSlice.lowerBound else { return }
+                        let subdivision = initialTiming.map {
+                            max(0, $0.beat(atFrame: center + span / 2) - $0.beat(atFrame: center - span / 2)) / 8
+                        } ?? 0
+                        model.perform(.touch, deck: deck, value: firstSlice.lowerBound,
+                                      quantum: model.performance.quantize, freezeSubdivision: subdivision)
+                        lastSlice = firstSlice
+                        lastAction = .slice
+                        audition = true
+                    } else if action == .scratch {
                         let entering = lastAction != .scratch || scratchContact != contact.id
                         let ownerMoved = event.phase == .moved && (event.changed?.contains(contact.id) ?? true)
                         guard entering || ownerMoved else { return }

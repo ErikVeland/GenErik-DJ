@@ -88,7 +88,11 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var pendingControlValues: [ControlValue] = []
     private var pendingTransport: [SourceLane: TrackedSource] = [:]
     private var touchAfterRelease: [DeckID: SourceControl] = [:]
-    private var preparingSliceSources: [DeckID: UInt64] = [:]
+    private struct SliceSource {
+        let generation: UInt64
+        let ordinaryFreeze: Bool
+    }
+    private var preparingSliceSources: [DeckID: SliceSource] = [:]
     private var slicePreparationPlays: [DeckID: UInt64] = [:]
     public private(set) var outputActive = false
     #if os(macOS)
@@ -488,8 +492,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         if try resumeOutputIfNeeded(deck: deck) { return }
         let state = core.snapshot()?[deck]
-        if let state, state.generation == generation, state.loopEnabled, !state.phase.active, !state.touchActive,
-            preparingSliceSources[deck] == generation
+        if let state, state.generation == generation, !state.phase.active, !state.touchActive,
+            let pending = preparingSliceSources[deck], pending.generation == generation,
+            state.loopEnabled || pending.ordinaryFreeze
         {
             let enabled = slicePreparationPlays[deck] == nil
             try submitSource(.slicePreparationPlay(deck, generation, enabled: enabled, cancelAudition: !enabled),
@@ -508,7 +513,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         let pending = latestSources[lane] != nil || latestSources[.recall(deck)] != nil
         let warming = preparationTasks[lane] != nil || preparationTasks[.recall(deck)] != nil
-        cancelPerformancePreparations(deck: deck, keepingTouch: state?.isLoopSliceAudition == true)
+        cancelPerformancePreparations(deck: deck, keepingTouch: state?.isWaveformAudition == true)
         if pending {
             invalidateSource(lane)
             if warming { return }
@@ -608,7 +613,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     public func perform(
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
-        quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil
+        quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil,
+        freezeSubdivision: Double? = nil
     ) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if action == .loop || action == .jump { invalidateSource(.recall(deck)) }
@@ -617,11 +623,16 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             if !enabled { invalidateSource(.performance(deck, action.rawValue)) }
         }
         if action == .touch && enabled && !offline { try startOutput() }
-        let control = SourceControl.performance(
-            action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
-            touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
+        let control: SourceControl = if action == .touch, enabled, let freezeSubdivision {
+            .ordinaryFreeze(value, deck, generation, subdivision: freezeSubdivision, quantum: quantum)
+        } else {
+            .performance(action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
+                         touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
+        }
         if action == .touch, !enabled {
             touchAfterRelease[deck] = nil
+            // Play owns the unbounded read even if lift precedes admission to the renderer.
+            if preparingSliceSources[deck]?.ordinaryFreeze == true, slicePreparationPlays[deck] == generation { return }
             invalidateSource(.performance(deck, PerformanceAction.touch.rawValue), keepingSlicePlay: true)
             slicePreparationPlays[deck] = nil
             invalidateSource(.performance(deck, PerformanceAction.rate.rawValue))
@@ -1552,6 +1563,8 @@ extension PlaybackController {
             case .seek(_, let deck, _, _): self = .seek(deck)
             case .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _):
                 self = .performance(deck, PerformanceAction.jump.rawValue)
+            case .ordinaryFreeze(_, let deck, _, _, _):
+                self = .performance(deck, PerformanceAction.touch.rawValue)
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
@@ -1669,22 +1682,25 @@ extension PlaybackController {
         switch control {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
-        case .performance(.touch, let deck, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _):
+        case .performance(.touch, let deck, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
+             .ordinaryFreeze(_, let deck, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)
         }
         let lane = SourceLane(control)
-        let sliceDeck: DeckID?
-        if case .performance(.touch, let deck, _, let start, let end, true, _, _, _, _) = control,
-            end > start || slicePreparationPlays[deck] != nil
-        {
-            sliceDeck = deck
-        } else {
-            sliceDeck = nil
+        let slice: (deck: DeckID, source: SliceSource)?
+        switch control {
+        case .ordinaryFreeze(_, let deck, let generation, _, _):
+            slice = (deck, .init(generation: generation, ordinaryFreeze: true))
+        case .performance(.touch, let deck, let generation, let start, let end, true, _, _, _, _)
+            where end > start || slicePreparationPlays[deck] != nil:
+            slice = (deck, .init(generation: generation, ordinaryFreeze: false))
+        default:
+            slice = nil
         }
-        invalidateSource(lane, keepingSlicePlay: sliceDeck != nil)
-        if let sliceDeck { preparingSliceSources[sliceDeck] = control.generation }
+        invalidateSource(lane, keepingSlicePlay: slice != nil)
+        if let slice { preparingSliceSources[slice.deck] = slice.source }
         nextSourceIdentity &+= 1
         let tracked = TrackedSource(identity: nextSourceIdentity, control: control, canPrepare: canPrepare)
         latestSources[lane] = tracked.identity

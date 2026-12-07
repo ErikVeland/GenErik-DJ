@@ -9,6 +9,7 @@ extension SourceControl {
             .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
+            .ordinaryFreeze(_, let deck, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _, _):
@@ -23,6 +24,7 @@ extension SourceControl {
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
+            .ordinaryFreeze(_, _, let generation, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _, _):
@@ -185,6 +187,21 @@ extension SourceControl {
             }
             target.position = bounded(tdj_playing_hotcue_frame(
                 position, preservePending || heldLoop || state.loopEnabled, target.loopStart, target.loopEnd))
+        case .ordinaryFreeze(let frame, _, _, let subdivision, _):
+            if let timing = state.timing {
+                let beat = tdj_ordinary_freeze_beat(timing.beat(atFrame: frame), subdivision)
+                target.position = bounded(timing.frame(atBeat: beat))
+            } else { target.position = bounded(frame) }
+            target.loopStart = 0
+            target.loopEnd = 0
+            target.stutter = nil
+            target.performanceRate = 1
+            let playing = state.phase == .playing && (!state.touchActive || state.touchWasPlaying)
+            if !state.ordinaryFreezeActive {
+                target.continuingPosition = playing ? state.sourceFrame : target.position
+            }
+            target.reserveContinuing = playing && state.fluxEnabled
+            preservePending = false
         case .promoteHotcue(_, _, let position, let quantum, let loopEnd):
             guard state.phase != .playing && state.phase != .queued else { return [] }
             prepareHotcueEntry(at: position, quantum: quantum, loopEnd: loopEnd, promoted: true)
@@ -323,7 +340,8 @@ extension SourceControl {
                     target.reserveContinuing = state.fluxEnabled && state.loopEnabled
                     let pendingSlice = state.jumpPending && !state.pendingJumpIsLoop
                         && state.pendingTouchEnd > state.pendingJumpFrame
-                    let releasingSlice = state.slicePlayPreparing || (state.touchActive && (value == Self.superSlicerReleaseValue
+                    let releasingSlice = state.ordinaryFreezeActive || state.slicePlayPreparing
+                        || (state.touchActive && (value == Self.superSlicerReleaseValue
                         || (value == 0 && (heldLoop || pendingSlice))))
                     let promoted = state.slicePlayPreparing || state.slicePlayPromoted
                     if releasingSlice, state.touchWasPlaying || promoted {
@@ -346,8 +364,15 @@ extension SourceControl {
                             }
                         } else {
                             if state.fluxEnabled {
-                                guard state.continuingFrame < Double(frames) else { return [] }
-                                target.position = state.continuingFrame
+                                var frame = state.continuingFrame
+                                if state.ordinaryFreezeActive, state.synced, state.adaptiveMap == nil, let grid = state.grid {
+                                    let offset = Double(grid.downbeatOffset)
+                                    let beat = grid.beat(atFrame: frame) - offset
+                                    let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
+                                    if corrected != beat { frame = max(0, grid.frame(atBeat: corrected + offset)) }
+                                }
+                                guard frame < Double(frames) else { return [] }
+                                target.position = frame
                             }
                             target.continuingPosition = target.position
                         }
@@ -509,7 +534,8 @@ extension SourceControl {
         }
         let mayChooseNativeTempo: Bool
         switch self {
-        case .play, .cueRecall, .promoteHotcue: mayChooseNativeTempo = !snapshot.clockRunning && state.synced
+        case .play, .cueRecall, .promoteHotcue, .ordinaryFreeze:
+            mayChooseNativeTempo = !snapshot.clockRunning && state.synced
         default: mayChooseNativeTempo = cueContinuationPark != nil && !snapshot.clockRunning && state.synced
         }
         if mayChooseNativeTempo {

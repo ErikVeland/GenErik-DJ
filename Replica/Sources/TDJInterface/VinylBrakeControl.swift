@@ -101,7 +101,7 @@ struct DeckPlaybackButton: View {
         let padPreview = model.hotcuePreviewContacts[deck].map {
             !$0.promoted && $0.generation == model.playback.generations[deck]
         } ?? false
-        let preview = padPreview || control.isLoopSliceAudition
+        let preview = padPreview || control.isWaveformAudition
         let playIntent = control.phase.active || control.slicePlayPromoted
         let showsStop = !preview && !preparing && playIntent && !control.braking
         let queued = model.hasPendingPlay(deck) || (!preview && !preparing && control.phase == .queued)

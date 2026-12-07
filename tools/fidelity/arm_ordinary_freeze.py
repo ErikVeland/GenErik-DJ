@@ -1,4 +1,4 @@
-"""Replay a stopped TDJ1 deck's ordinary Freeze press, Play and lift."""
+"""Replay TDJ1's ordinary Freeze press, Play and lift without a loop."""
 
 from itertools import product
 
@@ -7,7 +7,7 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
 from arm_hotcue_launch import arm, beat, deck, entries, get, message, pair, peer, put, regs, root, voice
 from arm_native_stored_loop import create_restored_cue
 from arm_queued_slice_pad_overlap import QueuedOverlap
-from arm_stored_loop_recall import call, clock, controller, output, replay
+from arm_stored_loop_recall import call, clock, controller, output, replay, time_per_beat
 from arm_superslicer_row_ownership import initialize_modes
 
 
@@ -104,6 +104,51 @@ class OrdinaryFreeze(QueuedOverlap):
         assert self.voice_actions == expected_actions, (vars(self), expected_actions)
 
 
+class PlayingFreeze(OrdinaryFreeze):
+    def __init__(self, synced, flux, offset, interval):
+        super().__init__(synced, False, flux, False, beat, interval, 3)
+        self.playing = True
+        self.offset = offset
+        self.seeks = []
+
+    def intercept(self, cpu, address):
+        if address == 0x51290 and not self.begun:
+            handled = super().intercept(cpu, address)
+            # Supply a live Flux clock anchored to the fixture's current output sample.
+            put(deck + 0xF0, 0x100, 320000, 0, clock - 16 * beat + self.offset, 0, 0x42F00000)
+            return handled
+        if address in (0x1806F4, 0x20C160):
+            # Run the ordinary seek and the return clock through the original deck code.
+            return True
+        if address == 0x17B980:
+            self.seeks.append(pair(*(cpu.reg_read(reg) for reg in regs[1:3])))
+            cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+            return True
+        return super().intercept(cpu, address)
+
+    def check(self, mode, _events):
+        assert mode == 6 and not self.preview_requests
+        source = 2 * beat + self.touch_index * (beat // 8)
+        if self.interval:
+            step = min(self.interval, beat)
+            source = source // step * step
+        assert self.seeks == [source * time_per_beat // beat], self.seeks
+        self.touch_event(0xAA)
+        assert self.snapshot() == (0, (1, 0))
+        assert self.seeks == [source * time_per_beat // beat]
+        if not self.flux:
+            assert not self.preview_requests and not self.render_requests and not self.voice_actions
+            return
+        assert self.voice_actions == [0x180558]
+        (tick, source), = self.preview_requests
+        descriptor, = self.render_requests
+        assert tick == self.tick and descriptor[11:15] == (0, 0, 0, 0)
+        projected = self.tick - 16 * beat
+        if not self.synced or abs(self.offset) >= 0.0125 * beat:
+            projected += self.offset
+        assert abs(source - projected) <= 1, (self.synced, self.offset, source, projected)
+
+
 if __name__ == "__main__":
     initialize_modes()
     record, seek, length = create_restored_cue(0, 6 * beat, 7 * beat)
@@ -121,3 +166,9 @@ if __name__ == "__main__":
         replay(6, False, synced, flux, False, quantum, 0, seek, length, 0xAA,
                restored_cue=record, clock_probe=probe, press=0xA9)
     print(f"{len(cases)} archived stopped-deck ordinary Freeze press, Play and lift cases passed")
+    live_cases = list(product((False, True), (False, True), (-96, -28, 0, 28, 96), (0, beat // 4, beat)))
+    for synced, flux, offset, interval in live_cases:
+        probe = PlayingFreeze(synced, flux, offset, interval)
+        replay(6, True, synced, flux, False, beat, 0, seek, length, 0xAA,
+               restored_cue=record, clock_probe=probe, press=0xA9)
+    print(f"{len(live_cases)} archived playing-deck ordinary Freeze and Flux return cases passed")
