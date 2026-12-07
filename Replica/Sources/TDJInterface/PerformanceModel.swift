@@ -154,12 +154,7 @@ extension ReplicaModel {
     public func toggleGridEditing(deck: DeckID) {
         releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
         if editing.contains(deck) {
-            if !gridLocked.contains(deck), let draft = gridDraft[deck], draft != track(deck)?.grid {
-                saveGrid(draft, deck: deck)
-            }
-            if let downbeat = gridDownbeatDraft.removeValue(forKey: deck), !gridLocked.contains(deck) {
-                selectDownbeat(deck: deck, beat: downbeat)
-            }
+            gridGestureDraft[deck] = nil
             editing.remove(deck)
             let previous = gridViewportBeforeInspection.removeValue(forKey: deck)
             if let previous, frozen.contains(deck) || previewing.contains(deck) {
@@ -168,7 +163,6 @@ extension ReplicaModel {
                 viewport[deck] = state.sourceFrame
             }
         } else {
-            gridDownbeatDraft[deck] = nil
             let inspection = GridInspectionViewport.start(
                 current: viewport[deck], playhead: waveformPlayback(deck)?.sourceFrame, timing: timing(deck),
                 frameCount: track(deck)?.analysis.frameCount ?? 0)

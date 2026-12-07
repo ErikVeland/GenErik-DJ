@@ -120,16 +120,18 @@ extension ReplicaModel {
         guard !gridLocked.contains(deck) else { return }
         selectDownbeat(deck: deck, beat: ((beat % 4) + 4) % 4)
     }
-    /// Moves the live playhead to a visible grid beat and stages that beat as the downbeat.
-    public func moveGridPlayhead(toBeat beat: Int, deck: DeckID) {
-        guard editing.contains(deck), !gridLocked.contains(deck), gridPreparation(deck)?.gridLocked != true,
+    /// Sets beat one without moving the playhead.
+    public func chooseGridDownbeat(beat: Int, deck: DeckID) {
+        guard editing.contains(deck), canEditGrid(deck),
             let timing = gridInspectionTiming(deck)
         else { return }
         let frame = timing.frame(atBeat: Double(beat))
         guard let track = track(deck), (0..<Double(track.analysis.frameCount)).contains(frame) else { return }
-        jump(frame, deck: deck, quantized: false)
-        gridDownbeatDraft[deck] = ((beat % 4) + 4) % 4
-        centerGridInspection(on: frame, deck: deck)
+        let downbeat = ((beat % 4) + 4) % 4
+        if downbeat != timing.downbeatOffset { selectDownbeat(deck: deck, beat: downbeat) }
+    }
+    func canEditGrid(_ deck: DeckID) -> Bool {
+        !gridLocked.contains(deck) && gridPreparation(deck)?.gridLocked != true
     }
     public func toggleHotcuePads(deck: DeckID) {
         if hotcuePadsVisible.remove(deck) == nil { hotcuePadsVisible.insert(deck) } else { hotcueDeleting.remove(deck) }

@@ -131,7 +131,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         draft: BeatGrid, basis: BeatGrid, active: BeatGridMap, frames: Int64, shifted: BeatGridMap?
     )] = [:]
     public var gridDraft: [DeckID: BeatGrid] = [:]
-    public internal(set) var gridDownbeatDraft: [DeckID: Int] = [:]
+    var gridGestureDraft: [DeckID: BeatGrid] = [:]
     public var editing: Set<DeckID> = []
     public var browserVisible = false {
         didSet { if oldValue != browserVisible { browserVisibilityID = UUID() } }
@@ -1559,7 +1559,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         stoppedStripePlayheads[deck] = nil
         viewport[deck] = sourceFrame
         gridDraft[deck] = pendingPreparations[trackID]?.value.grid
-        gridDownbeatDraft[deck] = nil
+        gridGestureDraft[deck] = nil
         gridViewportBeforeInspection[deck] = nil
         editing.remove(deck)
         frozen.remove(deck)
@@ -2165,7 +2165,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     stoppedStripePlayheads[deck] = nil
                     viewport[deck] = 0
                     gridDraft[deck] = nil
-                    gridDownbeatDraft[deck] = nil
+                    gridGestureDraft[deck] = nil
                     gridViewportBeforeInspection[deck] = nil
                     editing.remove(deck)
                     frozen.remove(deck)
@@ -2660,9 +2660,9 @@ extension ReplicaModel {
         grid(deck).map { BeatTiming(fixed: $0, adaptive: playbackSnapshot?[deck].adaptiveMap) }
     }
     func gridInspectionTiming(_ deck: DeckID) -> BeatTiming? {
-        guard let fixed = grid(deck) else { return nil }
+        guard let fixed = gridGestureDraft[deck] ?? grid(deck) else { return nil }
         let active = waveformPlayback(deck)?.adaptiveMap
-        guard editing.contains(deck), let draft = gridDraft[deck], let active,
+        guard editing.contains(deck), let draft = gridGestureDraft[deck], let active,
             let track = track(deck), let basis = gridPreparation(deck)?.grid
         else {
             gridInspectionMaps[deck] = nil
@@ -2679,6 +2679,10 @@ extension ReplicaModel {
             frameCount: frames)
         gridInspectionMaps[deck] = (draft, basis, active, frames, shifted)
         return BeatTiming(fixed: fixed, adaptive: shifted ?? active)
+    }
+    func gridInspectionBPM(_ deck: DeckID) -> Double? {
+        guard let timing = gridInspectionTiming(deck) else { return nil }
+        return timing.adaptive?.bpm(atFrame: viewport[deck] ?? 0) ?? timing.fixed.bpm
     }
     public func candidateConfidence(_ deck: DeckID) -> Double? {
         guard let id = loaded[deck] else { return nil }

@@ -2044,9 +2044,7 @@ enum RecordingOutputIndicator {
                     }.contentShape(Rectangle()).overlay {
                         WaveformTouch(model: model, deck: deck, span: visibleSeconds * track.analysis.sampleRate) {
                             frameSpan in
-                            visibleSeconds = WaveformZoom.seconds(
-                                frameSpan: frameSpan, sampleRate: track.analysis.sampleRate,
-                                duration: track.analysis.duration)
+                            visibleSeconds = frameSpan / track.analysis.sampleRate
                         }.id(model.loadIdentity(deck))
                     }.overlay(alignment: .topLeading) {
                         if editing, let grid = model.grid(deck) {
@@ -2129,7 +2127,8 @@ enum RecordingOutputIndicator {
 
     private func stationary(_ playback: DeckPlaybackSnapshot?, _ map: BeatGridMap?, _ bands: BandWaveform?,
                             _ sections: [ArrangementSection], _ center: Double, _ span: Double) -> some View {
-        WaveformView(track: track, grid: model.grid(deck), centerFrame: center, visibleSeconds: visibleSeconds,
+        WaveformView(track: track, grid: model.gridGestureDraft[deck] ?? model.grid(deck),
+                     centerFrame: center, visibleSeconds: visibleSeconds,
                      adaptiveMap: map, playheadFrame: model.displayedStripePlayhead(deck) ?? playback?.sourceFrame ?? 0,
                      leadInFrame: playback?.leadInSourceFrame, band: bands, sections: sections)
             .overlay { ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span) }
@@ -2230,16 +2229,12 @@ enum RecordingOutputIndicator {
     @Bindable var model: ReplicaModel
     let deck: DeckID
     var body: some View {
-        Text(
-            model.grid(deck).map {
-                String(
-                    format: "%.1f",
-                    (model.playbackSnapshot?[deck].adaptiveMap?.bpm(
-                        atFrame: model.editing.contains(deck)
-                            ? model.viewport[deck] ?? 0 : model.playbackSnapshot?[deck].sourceFrame ?? 0) ?? $0.bpm)
-                        * (model.editing.contains(deck) ? 1 : model.controlDisplay[deck].speed))
-            } ?? "—"
-        ).monospacedDigit()
+        let bpm = model.editing.contains(deck) ? model.gridInspectionBPM(deck) : model.grid(deck).map {
+            let state = model.playbackSnapshot?[deck]
+            let sourceBPM = state?.adaptiveMap?.bpm(atFrame: state?.sourceFrame ?? 0) ?? $0.bpm
+            return sourceBPM * model.controlDisplay[deck].speed
+        }
+        Text(bpm.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit()
     }
 }
 
@@ -2300,12 +2295,7 @@ enum RecordingOutputIndicator {
                     text("TAP", active: true) { model.tapTempo(deck: deck) }
                 } else {
                     Text(
-                        model.grid(deck).map {
-                            String(
-                                format: "%.1f",
-                                model.playbackSnapshot?[deck].adaptiveMap?.bpm(atFrame: model.viewport[deck] ?? 0)
-                                    ?? $0.bpm)
-                        } ?? "—"
+                        model.gridInspectionBPM(deck).map { String(format: "%.1f", $0) } ?? "—"
                     ).font(.system(size: 15).monospacedDigit()).foregroundStyle(PerformancePalette.cyan).frame(
                         width: 70, height: 44
                     ).background(PerformancePalette.sunken)
@@ -2331,7 +2321,7 @@ enum RecordingOutputIndicator {
     }
 }
 
-/// Tapping a numbered beat moves the playhead and stages that beat as the downbeat for Done.
+/// Tap a numbered beat to set beat one.
 @MainActor struct GridBeatMarkers: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
@@ -2351,17 +2341,16 @@ enum RecordingOutputIndicator {
                 let frame = timing.frame(atBeat: Double(beat))
                 let x = (frame - left) / perPoint
                 if frame >= 0, frame < endFrame, x >= 0, x <= geometry.size.width {
-                    let downbeatOffset = model.gridDownbeatDraft[deck] ?? timing.downbeatOffset
-                    let beatNumber = ((beat - downbeatOffset) % 4 + 4) % 4 + 1
+                    let beatNumber = ((beat - timing.downbeatOffset) % 4 + 4) % 4 + 1
                     Button {
-                        model.moveGridPlayhead(toBeat: beat, deck: deck)
+                        model.chooseGridDownbeat(beat: beat, deck: deck)
                     } label: {
                         Text("\(beatNumber)").font(.system(size: 14, weight: .bold))
                             .foregroundStyle(beatNumber == 1 ? .orange : PerformancePalette.text)
                             .frame(width: 44, height: 44).bevelPanel(
                                 cornerRadius: 3)
                     }.position(x: x, y: 22).accessibilityLabel(
-                        "Move the playhead to beat \(beatNumber). Done saves it as the downbeat.")
+                        "Set beat \(beatNumber) as the downbeat.")
                 }
             }
         }.disabled(model.gridLocked.contains(deck) || model.gridPreparation(deck)?.gridLocked == true)

@@ -84,9 +84,7 @@ The gig iPad remains untouched. This requirement does not authorise acquisition,
 
 ## Pending gesture evidence review — 28 October 2026
 
-**Grid pinch:** H1 reproduces the publisher's 1.5 App Store notes, which explicitly add grid-editor pinch-to-zoom and magnetic snapping. Presence is therefore established for the 1.5 feature set. The notes support a view-zoom route, but do not specify its anchor, bounds, contact transitions or magnetic snap threshold. They do not document changing BPM by pinching. The grid editor now implements a view-only pinch route. It cancels draft phase preview on second contact and uses the existing stripe bounds as an explicit development policy. Original anchor, bounds and magnetic snapping remain unmatched. The user's target-app clarification is still pending. Source: [H1 and its quoted release notes](https://djworx.com/traktor-dj-1-5-superslicer-beyond/).
-
-The grid-pinch implementation retains the stationary extra-contact regression. A second finger must cancel an uncommitted single-finger phase shift before starting zoom. Pinch tests must also cover staggered contact entry, lifting one finger, an extra third contact, cancellation, track/mode changes and resize. A view-only zoom must not write the beat grid, seek the audio or start an audition. Exact anchor and restoration behaviour still require the original comparison.
+**Grid pinch:** The publisher's 1.5 App Store notes list pinch-to-zoom and magnetic snapping. The 1.6.8 trace below resolves when the pinch changes the grid. [Archived release notes](https://djworx.com/traktor-dj-1-5-superslicer-beyond/).
 
 **Loop dismissal:** the [29 October primary-frame review](sources/loop-dismissal-primary-frames-2026-10-29/review.json) corrects the earlier grouping of S16 and S24. Official S16 narration describes a two-finger tap; its obscured contacts do not establish a downward swipe. Historical S24 shows downward hand motion and the loop indicator changing from green to gray after withdrawal, supporting that motion beyond its narration. Finger count, exact release sequence and recognition thresholds remain obscured. Screenshot compositor lag prevents frame-exact timing conclusions. Neither 2013 demonstration establishes 1.6.8 parity. Keep the current two-contact development route distinct from verified target behaviour; G17 remains open. Sources: [S16 official tutorial](https://www.youtube.com/watch?v=B_8eahCGr1k), [S24 original follow-up](https://www.youtube.com/watch?v=kc99WythujM).
 
@@ -177,3 +175,18 @@ The pane enables the second contact on EQ and Volume. The movement handler saves
 | Lift the first finger first | Keep the second finger in control. Its final value stays on lift. |
 
 A simultaneous lift or cancellation restores the latest primary value in GenErik DJ. The archive processes individual releases. Exact simultaneous event ordering and physical feel remain open. The host checks cover native mixer values, a full command queue, drawer cancellation and the other deck's rendered stereo output.
+
+## Beatgrid pinch, phase and downbeat — 7 December 2026
+
+The iPad layout in TDJ1 1.6.8.67 has a stationary four-beat guide. The waveform pinch maps the midpoint of the two contact positions to the midpoint of their original source frames. The waveform scale follows their horizontal separation. The BPM preview uses the span between the first and last guide lines. The release handler passes those guide endpoints to the grid engine, which uses their distance to fit four beats. When one contact remains, the handler copies its current position into the next gesture's baseline. [Archived TDJ1 1.6.8](https://archive.org/details/Traktor_DJ_1.6.8_ios_8.2).
+
+| Path | ARMv7 evidence |
+| --- | --- |
+| Pinch preview | `0xf6800–0xf69ee`, `0xf7560–0xf773a`. The editor uses the midpoint and separation. Guide bounds correspond to 40–250 BPM in `0xf2304–0xf234e`. |
+| Pinch release | `0xf5980–0xf5a02` sends the guide frames. Event `0x95` becomes `0x3f` at `0x331c6`. The engine derives the period at `0x58590–0x58644` and calls the four-beat fit at `0x586f2`. |
+| Phase release | Single-contact release `0x93` at `0xf5b96` becomes grid command `0x37` at `0x33066`. In the engine, `0x58174–0x581a4` compares the absolute phase delta with 15% of a beat. Larger moves can use the four-beat fit at `0x5828a`. Shorter moves use the direct edit path. |
+| Downbeat | Selection event `0xa9` becomes grid command `0x37` with an index from 0 to 3 at `0x335b0–0x3361e`. The engine consumes that selection at `0x586fa–0x5871e`. Done has its own close event `0x9f` at `0xf2618`. |
+
+GenErik DJ previews beat spacing during the pinch, applies the edit at first lift and rebases any remaining finger. It applies a phase drag on release. A numbered beat tap applies the downbeat without requesting a seek. Done closes the editor. Locked grids can still scroll and zoom.
+
+GenErik's magnetic fit uses attacks in the cached waveform and requires agreement across at least three beats. This approximates the original analysis fit at `0x5aa10`. It can change the proposed BPM by up to 10%. It keeps the manual fit when the cache lacks sufficient resolution or the hits disagree. Flex Grid keeps its existing map update and safety rules. The original analysis scoring and physical touch and audio response remain open.

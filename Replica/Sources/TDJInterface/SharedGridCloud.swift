@@ -64,6 +64,7 @@ extension ReplicaModel {
         guard let prepared = self.track(deck), prepared.id == track.id else { return false }
         return AnalysisAudioIdentity(prepared.analysis) == AnalysisAudioIdentity(track.analysis)
             && (gridDraft[deck] == nil || gridDraft[deck] == track.preparation.grid)
+            && gridGestureDraft[deck] == nil
     }
 
     func applySharedGrid(_ grid: SharedGrid, deck: DeckID, expected: Track) async throws {

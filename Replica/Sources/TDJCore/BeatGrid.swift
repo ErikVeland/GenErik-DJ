@@ -44,6 +44,50 @@ public struct BeatGrid: Codable, Equatable, Sendable {
     public func fourBeatInspection(from frame: Double, direction: Int, endFrame: Double) -> Double {
         min(max(frame + Double(direction.signum()) * 4 * framesPerBeat, 0), max(0, endFrame))
     }
+
+    /// Fit a bar to nearby attacks in the cached waveform. Keep the proposed grid if the attacks disagree.
+    public func magneticFit(near frame: Double, analysis: AudioAnalysis) -> BeatGrid? {
+        let binSize = Double(analysis.waveformFramesPerBin)
+        let period = framesPerBeat
+        let radius = period / 8
+        let bins = analysis.waveform
+        guard (40...250).contains(bpm), frame.isFinite, binSize > 0, binSize <= radius / 2, bins.count > 2,
+            analysis.sampleRate == sampleRate
+        else { return nil }
+
+        let offset = Double(downbeatOffset)
+        let firstBeat = ((beat(atFrame: frame) - offset - 1.5) / 4).rounded() * 4 + offset
+        var attacks: [(beat: Double, frame: Double)] = []
+        for index in 0..<4 {
+            let beat = firstBeat + Double(index)
+            let expected = self.frame(atBeat: beat)
+            let lower = max(1, ceil((expected - radius) / binSize))
+            let upper = min(Double(bins.count - 1), floor((expected + radius) / binSize))
+            guard lower <= upper else { continue }
+            let start = Int(lower)
+            let end = Int(upper)
+            let peak = bins[start...end].lazy.map(\.rms).max() ?? 0
+            var strongestRise = max(0.005, peak * 0.25)
+            var onset: Double?
+            for bin in start...end {
+                let rise = bins[bin].rms - bins[bin - 1].rms
+                if rise > strongestRise {
+                    strongestRise = rise
+                    onset = Double(bin) * binSize
+                }
+            }
+            if let onset { attacks.append((beat, onset)) }
+        }
+        guard attacks.count >= 3, let first = attacks.first, let last = attacks.last else { return nil }
+        let fittedPeriod = (last.frame - first.frame) / (last.beat - first.beat)
+        let fittedAnchor = attacks.reduce(0) { $0 + $1.frame - $1.beat * fittedPeriod } / Double(attacks.count)
+        let fittedBPM = sampleRate * 60 / fittedPeriod
+        guard (0.9...1.1).contains(fittedBPM / bpm), (40...250).contains(fittedBPM),
+            attacks.allSatisfy({ abs($0.frame - (fittedAnchor + $0.beat * fittedPeriod)) <= radius / 2 })
+        else { return nil }
+        return try? BeatGrid(
+            bpm: fittedBPM, anchorFrame: fittedAnchor, sampleRate: sampleRate, downbeatOffset: downbeatOffset)
+    }
 }
 
 public struct TapTempo: Sendable {

@@ -32,6 +32,26 @@ import Testing
     #expect(second.grid.anchorFrame - second.viewportFrame == grid.anchorFrame - 30000)
 }
 
+@Test func gridMagnetUsesConsistentAttacksAndKeepsTheManualFitInSilence() throws {
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 5000, sampleRate: 10_000)
+    func analysis(attacks: [Int]) -> AudioAnalysis {
+        let waveform = (0..<400).map {
+            WaveformBin(minimum: 0, maximum: 0, rms: attacks.contains($0) ? 0.8 : 0)
+        }
+        return AudioAnalysis(
+            implementation: "test", configurationID: "test", contentSHA256: "", sampleRate: 10_000,
+            frameCount: 40_000, channelCount: 1, waveformFramesPerBin: 100, waveform: waveform,
+            bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    }
+    let fitted = try #require(grid.magneticFit(near: 12500, analysis: analysis(attacks: [52, 103, 154, 205])))
+    #expect(fitted.anchorFrame == 5200)
+    #expect(fitted.framesPerBeat == 5100)
+    #expect(fitted.downbeatOffset == grid.downbeatOffset)
+    #expect(grid.magneticFit(near: 12500, analysis: analysis(attacks: [])) == nil)
+    #expect(grid.magneticFit(near: 12500, analysis: analysis(attacks: [52, 103])) == nil)
+    #expect(grid.magneticFit(near: 12500, analysis: analysis(attacks: [55, 95, 155, 195])) == nil)
+}
+
 @Test func invalidGridAndTapInputsDoNotMutateValidState() throws {
     var grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44100)
     #expect(throws: CoreError.invalidGrid) { try grid.setBPM(.nan) }
