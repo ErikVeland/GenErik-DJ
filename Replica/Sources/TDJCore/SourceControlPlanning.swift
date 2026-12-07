@@ -151,7 +151,7 @@ extension SourceControl {
                 if frame.isFinite, frame >= low, frame < high { target.position = frame }
             }
         case .playingHotcue(let position, _, _):
-            target.position = bounded(position)
+            target.position = bounded(tdj_playing_hotcue_frame(position, state.loopEnabled, state.loopStart, state.loopEnd))
             preservePending = false
         case .promoteHotcue(_, _, let position, let quantum):
             guard state.phase != .playing && state.phase != .queued else { return [] }

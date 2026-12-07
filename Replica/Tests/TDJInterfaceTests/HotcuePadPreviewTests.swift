@@ -76,5 +76,15 @@ import Testing
             #expect(model.playbackSnapshot?.a.sourceFrame == replacement)
         }
     }
+    try playback.perform(.loop, deck: .a, value: 12000, end: 20000)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?.a.loopEnabled == true)
+    model.pressHotcuePad(slot: 0, deck: .a)
+    #expect(model.playbackSnapshot?.a.sourceFrame == 12000)
+    #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+    let looped = try #require(model.playbackSnapshot?.a)
+    #expect(looped.phase == .playing && looped.loopEnabled && !looped.jumpPending)
+    #expect(looped.sourceFrame == 12000 && looped.loopStart == 12000 && looped.loopEnd == 20000)
     await model.finishForShutdown()
 }

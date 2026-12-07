@@ -1175,6 +1175,10 @@ double tdj_grid_edit_beat_plan(double projected, double clock, double first, dou
     return 4 * fmax(earliest, fmin(latest, bar)) + phase;
 }
 
+double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end) {
+    return loop_enabled && (frame < loop_start || frame >= loop_end) ? loop_start : frame;
+}
+
 double tdj_grid_edit_loop_frame(double frame, double start, double end) {
     // Keep beat-to-frame roundoff from turning a loop edge into a lead-in.
     double tolerance = 8 * DBL_EPSILON * fmax(1, end);
@@ -2620,7 +2624,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                     queued_jump = execution_beat > clock_beat;
                 }
             }
-        } else if (d->state == TDJ_PLAYING && !hotcue) {
+        } else if (hotcue) {
+            proposed.position = tdj_playing_hotcue_frame(c.value, d->loop_enabled, d->loop_start, d->loop_end);
+        } else if (d->state == TDJ_PLAYING) {
             queued_jump = c.value2 > 0 && d->synced;
             if (queued_jump)
                 execution_beat = (floor(clock_beat / c.value2) + 1) * c.value2;
