@@ -110,3 +110,39 @@ private func sharedDeep(_ analysis: AudioAnalysis) -> DeepBeatAnalysis {
         try SharedAnalysisCatalogue.validatedContribution(JSONSerialization.data(withJSONObject: fields))
     }
 }
+
+@Test func sharedArrangementRoundTripsWithAnIndependentAudioKey() throws {
+    let track = try sharedTrack(1, savedDeep: true)
+    let arrangement = TrackArrangement(
+        sections: [.init(start: 0, end: 441000, role: .intro, name: "Rhythmic intro")],
+        landmarks: [.init(frame: 0, name: "Suggested mix-in", kind: .mixIn)], musicalEnd: 441000,
+        rhythmicEnd: 400000)
+    let data = try SharedTrackArrangement(analysis: track.analysis, arrangement: arrangement).encoded()
+    let decoded = try SharedTrackArrangement.decode(data)
+    #expect(decoded.matches(track))
+    #expect(!decoded.matches(try sharedTrack(2, savedDeep: true)))
+    #expect(decoded.arrangement == arrangement)
+    #expect(decoded.recordName.hasPrefix("structure-v"))
+    #expect(decoded.recordName != SharedAnalysisCatalogue.recordName(for: track.analysis))
+}
+
+@Test func sharedArrangementRejectsManualAndInvalidSections() throws {
+    let track = try sharedTrack(1, savedDeep: true)
+    let arrangements = [
+        TrackArrangement(sections: [.init(start: 0, end: 441000, name: "SECTION A")],
+            landmarks: [], musicalEnd: 441000, rhythmicEnd: nil),
+        TrackArrangement(sections: [.init(start: 0, end: 441001, role: .intro)],
+            landmarks: [], musicalEnd: 441000, rhythmicEnd: nil),
+        TrackArrangement(sections: [.init(start: 0, end: 441000, role: .intro, name: "Private label")],
+            landmarks: [], musicalEnd: 441000, rhythmicEnd: nil),
+        TrackArrangement(sections: [.init(start: 0, end: 441000, role: .intro, locked: true)],
+            landmarks: [], musicalEnd: 441000, rhythmicEnd: nil),
+        TrackArrangement(sections: [.init(start: 0, end: 441000, role: .intro)],
+            landmarks: [.init(frame: 1, name: "Private landmark")], musicalEnd: 441000, rhythmicEnd: nil),
+    ]
+    for arrangement in arrangements {
+        #expect(throws: (any Error).self) {
+            try SharedTrackArrangement(analysis: track.analysis, arrangement: arrangement).encoded()
+        }
+    }
+}

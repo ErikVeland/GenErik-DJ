@@ -9,7 +9,10 @@ public enum SharedAnalysisCatalogue {
     }
 
     public static func targets(
-        tracks: [Track], catalog: MusicLibraryCatalog, excluding: Set<String>, checked: Set<String>
+        tracks: [Track], catalog: MusicLibraryCatalog, excluding: Set<String>, checked: Set<String>,
+        limit: Int = batchSize, recordName: (Track) -> String? = { track in
+            track.analysis.deepBeatAnalysis == nil ? Self.recordName(for: track.analysis) : nil
+        }
     ) -> [String: [Track]] {
         var playlistSources = Set<String>()
         for playlist in catalog.playlists {
@@ -19,13 +22,14 @@ public enum SharedAnalysisCatalogue {
 
         var targets: [String: [Track]] = [:]
         for track in tracks {
-            guard !excluding.contains(track.id), track.analysis.deepBeatAnalysis == nil,
+            guard !excluding.contains(track.id),
                 CloudPreparationArchive.hasAudioIdentity(track),
                 track.musicLibrarySources?.contains(where: { playlistSources.contains($0.id) }) == true
             else { continue }
 
-            let name = recordName(for: track.analysis)
-            guard !checked.contains(name), targets[name] != nil || targets.count < batchSize else { continue }
+            guard let name = recordName(track), !checked.contains(name),
+                targets[name] != nil || targets.count < limit
+            else { continue }
             targets[name, default: []].append(track)
         }
         return targets

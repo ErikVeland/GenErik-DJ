@@ -661,3 +661,38 @@ func structureCancelsForPowerOrHeatAndResumesWithoutRepeatingMatching(heat: Bool
     #expect(provider.preparations == 3)
     await model.finishForShutdown()
 }
+
+@Test @MainActor func sharedArrangementKeepsLockedSectionsAndManualGrid() async throws {
+    let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let store = try WorkspaceStore(root: workspace)
+    let analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture",
+        contentSHA256: String(repeating: "a", count: 64), sampleRate: 44100, frameCount: 441000,
+        channelCount: 2, waveformFramesPerBin: 512, waveform: [], bpm: 120, beatAnchorFrame: 0,
+        tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    var track = try Track(title: "Song", mediaFilename: "fixture.caf", analysis: analysis)
+    track.preparation.gridIsManual = true
+    var snapshot = LibrarySnapshot()
+    snapshot.tracks = [track]
+    try store.save(snapshot)
+    let model = try ReplicaModel(root: workspace, playback: PlaybackController(offline: true))
+    let section = ArrangementSection(start: 0, end: 441000, role: .verse, name: "Saved section", locked: true)
+    let old = ArrangementCache(
+        version: MusicalStructureAnalyzer.version - 1, content: analysis.contentSHA256, configuration: "fixture",
+        arrangement: .init(sections: [section], landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))
+    try old.write(to: model.arrangementURL(track.id))
+
+    let incoming = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256, configuration: "fixture",
+        context: .init(title: track.title),
+        arrangement: .init(sections: [.init(start: 0, end: 441000, role: .intro)], landmarks: [],
+            musicalEnd: 441000, rhythmicEnd: nil))
+    try await model.saveSharedArrangement(incoming, track: track)
+
+    let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: model.arrangementURL(track.id)))
+    #expect(saved.arrangement.sections == [section])
+    #expect(saved.automaticCues?[0]?.sectionName == "Saved section")
+    #expect(model.library.track(id: track.id)?.preparation == track.preparation)
+    await model.finishForShutdown()
+}

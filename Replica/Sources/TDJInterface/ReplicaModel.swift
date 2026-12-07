@@ -179,6 +179,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var sharedAnalysisSubmitted = Set<String>()
     @ObservationIgnored var sharedAnalysisNextSubmission = Date.distantPast
     @ObservationIgnored var sharedAnalysisChecked = Set<String>()
+    @ObservationIgnored var sharedArrangementCurrent = Set<String>()
     @ObservationIgnored var sharedAnalysisRetryAt = Date.distantPast
     @ObservationIgnored var sharedAnalysisNextRefresh = Date.distantPast
     @ObservationIgnored var automaticCloudAccount: URL?

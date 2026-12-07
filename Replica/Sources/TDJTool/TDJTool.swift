@@ -57,6 +57,11 @@ import TDJCore
             try emit(SharedAnalysisValidation(name: validated.name, payload: validated.payload))
             return
         }
+        if command == "validate-shared-arrangement", arguments.count == 2 {
+            let payload = try SharedTrackArrangement.decode(Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+            try emit(SharedAnalysisValidation(name: payload.recordName, payload: try payload.encoded()))
+            return
+        }
         if command == "prepare-shared-analysis", arguments.count == 3 {
             try prepareSharedAnalysisSeed(
                 vault: URL(fileURLWithPath: arguments[1], isDirectory: true),
@@ -220,6 +225,7 @@ import TDJCore
         tdj-tool transport-probe OUTPUT_DIRECTORY
         tdj-tool keylock-probe OUTPUT_DIRECTORY
         tdj-tool validate-shared-analysis <analysis.json>
+        tdj-tool validate-shared-arrangement <arrangement.json>
         tdj-tool prepare-shared-grid-publication <reviewed-timing.json>
         tdj-tool prepare-shared-analysis MAC_OUTBOX REVISION_IDS_JSON
         tdj-tool import --workspace DIRECTORY AUDIO...

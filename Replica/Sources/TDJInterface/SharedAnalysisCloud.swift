@@ -168,25 +168,56 @@ extension ReplicaModel {
 
         if Date() >= sharedAnalysisNextRefresh {
             sharedAnalysisChecked.removeAll()
+            sharedArrangementCurrent.removeAll()
             sharedAnalysisNextRefresh = Date().addingTimeInterval(3600)
         }
         let version = musicLibraryCatalogVersion
         let tracks = library.tracks
         let excluding = Set(loaded.values).union(nativeMusic.activeTrackID.map { [$0] } ?? [])
         let checked = sharedAnalysisChecked
-        let targets = await cloudFiles.run {
-            SharedAnalysisCatalogue.targets(tracks: tracks, catalog: catalog, excluding: excluding, checked: checked)
+        let current = sharedArrangementCurrent
+        let root = store.root
+        let (targets, structures, cached) = await cloudFiles.run {
+            () -> ([String: [Track]], [String: [Track]], Set<String>) in
+            let rhythm = SharedAnalysisCatalogue.targets(
+                tracks: tracks, catalog: catalog, excluding: excluding, checked: checked)
+            guard rhythm.count < SharedAnalysisCatalogue.batchSize else {
+                return (rhythm, [:], Set<String>())
+            }
+            let selected = SharedAnalysisCatalogue.targets(
+                tracks: tracks, catalog: catalog, excluding: excluding.union(current), checked: checked,
+                limit: SharedAnalysisCatalogue.batchSize - rhythm.count
+            ) { SharedTrackArrangement.recordName(for: $0.analysis) }
+
+            var cached = Set<String>()
+            let pending = selected.compactMapValues { candidates -> [Track]? in
+                let missing = candidates.filter { track in
+                    let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
+                    guard let data = try? Data(contentsOf: url),
+                        let existing = try? JSONDecoder().decode(ArrangementCache.self, from: data),
+                        existing.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre)),
+                        existing.automaticCues != nil,
+                        existing.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
+                    else { return true }
+                    cached.insert(track.id)
+                    return false
+                }
+                return missing.isEmpty ? nil : missing
+            }
+            return (rhythm, pending, cached)
         }
         try Task.checkCancellation()
         guard cloudPlaybackIsIdle, version == musicLibraryCatalogVersion else { return }
-        guard !targets.isEmpty else {
-            sharedAnalysisRetryAt = Date().addingTimeInterval(300)
+        sharedArrangementCurrent.formUnion(cached)
+        let names = Array(targets.keys) + Array(structures.keys)
+        guard !names.isEmpty else {
+            if cached.isEmpty { sharedAnalysisRetryAt = Date().addingTimeInterval(300) }
             return
         }
 
         let payloads: [String: Data]
         do {
-            payloads = try await SharedAnalysisCloud.fetch(Array(targets.keys))
+            payloads = try await SharedAnalysisCloud.fetch(names)
         } catch {
             try Task.checkCancellation()
             let retry = (error as? CKError)?.retryAfterSeconds ?? 0
@@ -194,14 +225,19 @@ extension ReplicaModel {
             logAnalysis("Shared catalogue lookup could not finish. \(Self.cloudErrorSummary(error))")
             return
         }
-        let matches = await cloudFiles.run {
+        let (matches, arrangements) = await cloudFiles.run {
             var results: [String: DeepBeatAnalysis] = [:]
+            var arrangements: [String: SharedTrackArrangement] = [:]
             for (name, payload) in payloads {
-                for track in targets[name] ?? [] {
-                    results[track.id] = SharedAnalysisCatalogue.decode(payload, matching: track)
+                if let tracks = targets[name] {
+                    for track in tracks {
+                        results[track.id] = SharedAnalysisCatalogue.decode(payload, matching: track)
+                    }
+                } else if let incoming = try? SharedTrackArrangement.decode(payload), incoming.recordName == name {
+                    arrangements[name] = incoming
                 }
             }
-            return results
+            return (results, arrangements)
         }
         try Task.checkCancellation()
         guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
@@ -215,6 +251,25 @@ extension ReplicaModel {
             if library.revision != oldRevision { logAnalysis("Shared catalogue saved deep analysis for playlist tracks.") }
         }
         for (name, tracks) in targets where !tracks.contains(where: { protected.contains($0.id) }) {
+            sharedAnalysisChecked.insert(name)
+        }
+        for (name, candidates) in structures {
+            guard !candidates.contains(where: { protected.contains($0.id) }) else { continue }
+            if let incoming = arrangements[name] {
+                for candidate in candidates {
+                    try Task.checkCancellation()
+                    guard UserDefaults.standard.bool(forKey: Self.useGlobalAnalysisKey),
+                        cloudPlaybackIsIdle, version == musicLibraryCatalogVersion, nativeMusic.loadOwners.isEmpty,
+                        preparingPlayback.isEmpty, let track = library.track(id: candidate.id), incoming.matches(track)
+                    else { continue }
+                    let cache = ArrangementCache(
+                        version: incoming.version, content: track.analysis.contentSHA256,
+                        configuration: track.analysis.configurationID, context: .init(title: track.title, genre: track.genre),
+                        arrangement: incoming.arrangement, automaticCues: [:],
+                        rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id)
+                    try await saveSharedArrangement(cache, track: track)
+                }
+            }
             sharedAnalysisChecked.insert(name)
         }
     }
