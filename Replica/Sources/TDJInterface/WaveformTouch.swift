@@ -493,14 +493,16 @@ enum WaveformZoom {
                 first.x.isFinite, second.x.isFinite
             else { return }
             let distance = max(0.01, abs(second.x - first.x))
-            let requested = pinch.span * (pinch.distance / distance)
-            let zoomed = WaveformZoom.frames(
-                requested, sampleRate: track.analysis.sampleRate, frameCount: Double(track.analysis.frameCount))
-            var scaled = zoomed
             let editableGrid = model.canEditGrid(deck) ? initialGrid : nil
-            if let grid = editableGrid {
-                // TDJ1 fits four beats inside the guide and limits the fit to 40–250 BPM.
-                scaled = min(pinch.span * max(1, grid.bpm / 40), max(pinch.span * min(1, grid.bpm / 250), scaled))
+            var scaled = pinch.span
+            if distance != pinch.distance {
+                let requested = pinch.span * (pinch.distance / distance)
+                scaled = WaveformZoom.frames(
+                    requested, sampleRate: track.analysis.sampleRate, frameCount: Double(track.analysis.frameCount))
+                if let grid = editableGrid {
+                    // TDJ1 fits four beats inside the guide and limits the fit to 40–250 BPM.
+                    scaled = min(pinch.span * max(1, grid.bpm / 40), max(pinch.span * min(1, grid.bpm / 250), scaled))
+                }
             }
             if scaled != pinch.lastSpan { onZoom(scaled) }
             pinch.lastSpan = scaled
