@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Score the frozen host fidelity rubric using retained or executable reference evidence."""
+import argparse
+import gzip
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import wave
+import xml.etree.ElementTree as ET
+from decimal import Decimal
+from pathlib import Path
+from struct import unpack_from
+
+from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+
+
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def run_command(args, log):
+    try:
+        result = subprocess.run([str(arg) for arg in args], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log.write_text(str(error) + "\n")
+        return None
+    log.write_text(result.stdout + result.stderr)
+    return result
+
+
+def command(args, log):
+    result = run_command(args, log)
+    return result.stdout if result is not None and result.returncode == 0 else None
+
+
+def repository_source(commit, path):
+    return subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT, text=True)
+
+
+def export_observations():
+    return json.loads(repository_source("archive/pre-cleanup-2026-11-04", "Analysis/export-format-observations.json"))
+
+
+def nml_comparison(tool, collection, output):
+    with tempfile.TemporaryDirectory(prefix="fidelity-nml-") as temporary:
+        raw = Path(temporary) / "inspect.json"
+        if command([tool, "inspect-traktor", collection, raw], output / "host-nml.log") is None:
+            return None
+        report = json.loads(raw.read_text())
+    document = ET.fromstring(gzip.decompress(collection.read_bytes()) if report["summary"]["encoding"] == "gzip"
+                             else collection.read_bytes())
+    entries = document.findall("./COLLECTION/ENTRY")
+    errors = []
+    for record in report["exampleReferences"]:
+        entry = entries[record["entryIndex"]]
+        identity = entry.find("ITUNES").attrib
+        known = (
+            int(identity["PERSISTENT_ID"], 16), float(identity["PLAYTIME"]) / 1000,
+            float(entry.find("TEMPO").attrib["BPM"]), float(entry.find("CUE_V2[@TYPE='4']").attrib["START"]),
+            [cue.attrib for cue in entry.findall("CUE_V2")],
+        )
+        actual = (
+            record.get("persistentID"), record.get("durationSeconds"), record.get("bpm"), record.get("gridMilliseconds"),
+            [cue["attributes"] for cue in record["rawEntry"]["children"] if cue["name"] == "CUE_V2"],
+        )
+        if actual != known:
+            errors.append(record["entryIndex"])
+    result = {
+        "source_sha256": digest(collection), "original_entries": len(entries), "read_entries": report["records"],
+        "samples": len(report["exampleReferences"]), "mismatched_entry_indices": errors,
+        "identity_verified_against_audio": report["audioIdentityMatchesChecked"],
+    }
+    (output / "nml-comparison.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def compare(args, rubric):
+    reference = args.reference.read_bytes()
+    if digest(args.reference) != rubric["reference_sha256"]:
+        raise SystemExit("The original executable SHA-256 does not match the rubric.")
+    args.output.mkdir(parents=True, exist_ok=True)
+    evidence = {}
+    reference_logs = {}
+    host_log = (args.output / "host-cases.log").read_text()
+
+    def check(case, result, detail):
+        evidence[case] = {"status": "match" if result else "different", "evidence": detail}
+
+    def open_case(case, detail):
+        evidence[case] = {"status": "unverified", "evidence": detail}
+
+    def passed(name):
+        return re.search(rf"Test {re.escape(name)}\([^\n]*\) passed after", host_log) is not None
+
+    def arm(name):
+        log = args.output / f"arm-{name}.log"
+        result = run_command([sys.executable, HERE / f"arm_{name}.py", args.reference, args.transport], log)
+        status = result.returncode if result is not None else None
+        reference_logs[name] = status in (0, 3)
+        return status
+
+    for case, name, detail in [
+        ("T01", "grid", "2,098 exact archive and host fixed-grid selections"),
+        ("T02", "loop", "270 exact loop scheduling selections"),
+        ("W01", "stripe", "560 exact stripe target and execution-beat pairs"),
+        ("M02", "flux", "1,090 exact synced Flux exit beats"),
+    ]:
+        status = arm(name)
+        if status == 0:
+            check(case, True, detail)
+        elif status == 3:
+            check(case, False, f"Reference and host results differ. See arm-{name}.log.")
+        else:
+            open_case(case, f"Replay did not complete. See arm-{name}.log.")
+
+    if arm("grid_group") == 0:
+        binary = args.output / "grid-group"
+        compiler = command(
+            ["xcrun", "clang", "-I", ROOT / "Replica/Sources/CTDJTransport/include",
+             HERE / "grid_group.c", args.transport, "-o", binary], args.output / "host-grid-group-build.log")
+        if compiler is not None:
+            grouped = command([binary, "--group"], args.output / "host-grid-group.log")
+            controls = command([binary], args.output / "host-grid-unrelated.log")
+            if grouped is not None and controls is not None:
+                check("T03", True, "6 original matching-ID cases and 6 controls. 24 host cases across both edit directions.")
+    if "T03" not in evidence:
+        open_case("T03", "A group propagation probe did not complete. See the reference and host logs.")
+
+    if passed("offlineFidelityLoader") and (args.output / "host-loader.json").exists():
+        expected = json.loads((args.output / "arm-loader.json").read_text())
+        actual = json.loads((args.output / "host-loader.json").read_text())
+        vector = lambda row: (row["start"], row["end"], row["travel"], row.get("edge"))
+        if [vector(row) for row in expected] != [vector(row) for row in actual]:
+            raise SystemExit("Loader traces use different input vectors.")
+        for case, use_edge in [("B01", False), ("B02", True)]:
+            tested = [(old.get("deck"), new.get("deck")) for old, new in zip(expected, actual)
+                      if (old["edge"] is not None) == use_edge]
+            if tested:
+                equal = sum(old == new for old, new in tested)
+                detail = f"{equal}/{len(tested)} deck decisions agree"
+                if equal != len(tested):
+                    detail += f". Original and host decisions that differ {[(a, b) for a, b in tested if a != b]}"
+                check(case, equal == len(tested), detail)
+
+    instructions = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+
+    def disassembly(address, end):
+        return [(item.mnemonic, item.op_str) for item in instructions.disasm(reference[address:end], address)]
+
+    if passed("stripePinchKeepsTheCentreAndHandsOffEitherFinger"):
+        assert ("vdiv.f32", "s0, s2, s0") in disassembly(0xf6138, 0xf6150)
+        assert ("mov.w", "r2, #0x3f000000") in disassembly(0xe04aa, 0xe04b0)
+        check("W02", True, "ARM ratio and 0.5 pivot agree with four host pinch cases. Rendering and cancellation timing are separate.")
+    waveform = repository_source(args.source, "Replica/Sources/TDJInterface/ReplicaView.swift")
+    if disassembly(0xe0fc8, 0xe0fd4) and "BandWaveformColumns(" in waveform:
+        check("W03", False, "Original cached plot tiles at 0xe0fc8. GenErik uses band and stem-aware waveform shaping.")
+    if passed("superSlicerPitchRateFollowsTheRowAndStaysFixedWithinIt"):
+        _, down, neutral, up = unpack_from("<4I", reference, 0x32d2c0)
+        coefficients = unpack_from("<4I", reference, 0x17d568)
+        check("M01", (down, neutral, up, coefficients[0], coefficients[2]) == (14, 1, 13, 3072, 5468),
+              "Archive mode table and literals agree with six host Pitch positions plus the centre row.")
+    if passed("verticalEQTapsCentreButDragsThroughIt"):
+        fader = repository_source(args.source, "Replica/Sources/TDJInterface/FaderGestureSession.swift")
+        band = unpack_from("<d", reference, 0x3b7558)[0]
+        if band == 0.075 and re.search(r"\b0\.075\b", fader):
+            check("M03", True, "The documented ARM track-touch band is ±7.5%. Host source uses the same band and the reset test passed.")
+
+    if args.collection:
+        result = nml_comparison(args.tool, args.collection, args.output)
+        if result and result["samples"]:
+            check("P05", result["original_entries"] == result["read_entries"] and not result["mismatched_entry_indices"],
+                  f"{result['read_entries']} retained entries and {result['samples']} checked for identity, tempo, cue and grid fields.")
+
+    history = arm("history")
+    if history == 0 and passed("ipadRecommendationPartnerBoostAndPlayedWindowChangeOrder"):
+        ranker = repository_source(args.source, "Replica/Sources/TDJCore/BrowserRecommendations.swift")
+        recent = re.search(r"recentPlayWindow:\s*TimeInterval\s*=\s*30\s*\*\s*60", ranker)
+        recent = recent and re.search(r"100\s*\*\s*max\(0,\s*1\s*-\s*age\s*/\s*recentPlayWindow\)", ranker)
+        partner = re.search(r"let pairBonus\s*=.*\?\s*0\.0\s*:\s*10\.0", ranker)
+        loaded = re.search(r"let loadedPenalty\s*=.*\?\s*0\s*:\s*1000", ranker)
+        for case, matches, explanation in [
+            ("R01", recent, "ARM −100/−50/0 at 0/900/1,800 s. Host decay and expiry agree for eligible tracks."),
+            ("R02", partner, "ARM +10 stored-partner coefficient. Host code and rank promotion agree in the fixture."),
+            ("R03", loaded, "ARM −1,000 score and host 1,000-point rank demotion agree in direction and magnitude in isolation. Overall scoring is open."),
+        ]:
+            if matches:
+                check(case, True, explanation)
+            else:
+                open_case(case, "The host coefficient needs review against the emitted ARM result.")
+
+    exports = args.output / "exports" / "wav"
+    wavs = sorted(exports.glob("*.wav"))
+    if len(wavs) == 1:
+        observed = export_observations()
+        with wave.open(str(wavs[0])) as audio:
+            fmt = (audio.getnchannels(), audio.getframerate(), audio.getsampwidth(), audio.getcomptype())
+        formats = observed["verified_wav_format_counts"]
+        reference_formats = {(item["channels"], item["sample_rate"], item["bytes_per_sample"], item["compression"])
+                             for item in formats}
+        check("S02", reference_formats == {fmt},
+              f"Host WAV header {fmt} compared with {sum(item['files'] for item in formats)} original exports.")
+        companions = sorted(file.suffix for file in exports.iterdir() if file != wavs[0])
+        if companions:
+            check("S03", companions == [".xml"], f"Original companion XML. Host WAV companion {', '.join(companions)}.")
+
+    return evidence, reference_logs
+
+
+def score(args, rubric, evidence, reference_logs):
+    categories = []
+    case_count = {"match": 0, "different": 0, "unverified": 0}
+    for row in rubric["categories"]:
+        weight = Decimal(row["weight"])
+        points_per_case = weight / len(row["cases"])
+        points = {status: Decimal(0) for status in case_count}
+        cases = []
+        for case, title, tolerance in row["cases"]:
+            outcome = evidence.get(case, {
+                "status": "unverified", "evidence": "Comparable TDJ1 run or reference output is unavailable."
+            })
+            status = outcome["status"]
+            points[status] += points_per_case
+            case_count[status] += 1
+            cases.append({"id": case, "title": title, "tolerance": tolerance, **outcome})
+        categories.append({"name": row["name"], "weight": weight, "baseline": weight * row["baseline"] / 100,
+                           **points, "cases": cases})
+    totals = {key: sum(row[key] for row in categories) for key in ("weight", "baseline", *case_count)}
+    assert totals["weight"] == sum(totals[status] for status in case_count) == 100
+    lower, upper = totals["match"], totals["match"] + totals["unverified"]
+    return {
+        "app_source": args.source, "reference_build": rubric["reference_build"],
+        "reference_sha256": rubric["reference_sha256"], "rubric_sha256": digest(HERE / "rubric.json"),
+        "totals": totals, "fidelity_interval": [lower, upper],
+        "interval_relative_to_baseline": [lower - totals["baseline"], upper - totals["baseline"]],
+        "case_count": case_count, "arm_probe_completion": reference_logs, "categories": categories,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("reference", "transport", "tool", "output"):
+        parser.add_argument(f"--{key}", type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument("--collection", type=lambda value: Path(value).resolve())
+    parser.add_argument("--source", required=True)
+    args = parser.parse_args()
+    args.source = subprocess.check_output(["git", "rev-parse", f"{args.source}^{{commit}}"], cwd=ROOT, text=True).strip()
+    rubric = json.loads((HERE / "rubric.json").read_text())
+    result = score(args, rubric, *compare(args, rubric))
+    def decimal_number(value):
+        if isinstance(value, Decimal):
+            return float(value)
+        raise TypeError(type(value))
+    encoded = json.dumps(result, indent=2, default=decimal_number)
+    (args.output / "result.json").write_text(encoded + "\n")
+    print(encoded)
+
+
+if __name__ == "__main__":
+    main()

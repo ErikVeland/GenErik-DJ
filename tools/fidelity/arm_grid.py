@@ -32,6 +32,7 @@ blocks = {
     "paired phase and downbeat": (0x17ef0f, 0x17efce, 0x70, 0x60),
     "tempo fit": (0x17eb83, 0x17ec4a, 0x80, 0x70),
 }
+all_errors = []
 for label, block in blocks.items():
     errors = []
     for projected, master in vectors:
@@ -42,4 +43,6 @@ for label, block in blocks.items():
     print(f"{label}: {len(vectors) - len(errors)}/{len(vectors)} matched the ARMv7 bar selector")
     if errors:
         print("First mismatches:", errors[:6])
-    assert not errors
+        all_errors.extend(errors)
+if all_errors:
+    raise SystemExit(3)

@@ -1,3 +1,4 @@
+import ctypes
 from pathlib import Path
 import sys
 from struct import pack, unpack
@@ -97,11 +98,30 @@ def scheduled_segments(target, start, end, ticks_ahead):
     assert arm.reg_read(UC_ARM_REG_PC) == stop
     return [(lo, hi, delta-at) for lo, hi, delta in schedule]
 
-if __name__ == "__main__":
-    start, end = 20000, 24000
-    for target in [start-4001, start-4000, start-3999, start-400, start-1, start, start+1,
-                   end-1, end, end+1, end+400, end+3999, end+4000, end+4001]:
-        actual = original(target, start, end, 0)
-        later = original(target, start, end, 550)
-        segments = scheduled_segments(target, start, end, 2000)
-        print(f"{target}: clock {actual}, after 550 ticks {later}, audio ranges {segments}")
+plan = ctypes.CDLL(sys.argv[2]).tdj_grid_edit_beat_plan
+plan.argtypes = [ctypes.c_double] * 4 + [ctypes.c_bool]
+plan.restype = ctypes.c_double
+checked = 0
+differences = []
+for start in (1200, 20000, 170000):
+    for length in (125, 1024, 4000, 4096, 16384):
+        end = start + length
+        for delta in (-4*length-1, -2*length, -length-1, -length, -length+1, -1, 0, 1,
+                      length//2, length-2, length-1, length, length+1,
+                      2*length-1, 2*length, 2*length+1, 7*length, 7*length+1):
+            target = start + delta
+            horizon = max(4, min(length//2, 2000))
+            active = [-delay for low, high, delay in scheduled_segments(target, start, end, horizon)
+                      if low + delay <= 0 < high + delay]
+            replica = plan(target/4096, target/4096, start/4096, end/4096, True)*4096
+            if active != [replica]:
+                differences.append((start, end, target, active, replica))
+            virtual = start + (target-start) % length
+            if target >= end and virtual == start:
+                virtual = end
+            assert original(target, start, end, 0) == virtual
+            checked += 1
+print(f"{checked - len(differences)}/{checked} archived scheduling selections matched GenErik's playback target.")
+if differences:
+    print(f"First differences (start, end, target, original, GenErik): {differences[:6]}")
+    raise SystemExit(3)
