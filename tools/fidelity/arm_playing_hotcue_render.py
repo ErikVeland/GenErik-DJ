@@ -237,7 +237,14 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
     clock_slot = engine + 0x3C20
     report = pair(*get(position_slot, 2))
     stamp = pair(*get(clock_slot, 2))
-    assert report == loop_start + play - launch + 1 and stamp == play
+    if play >= launch:
+        assert report == loop_start + play - launch + 1 and stamp == play
+    elif stamp >= origin:
+        assert report == loop_start and stamp == play
+    else:
+        assert not reads
+    # Voice registration sets the running flag before the first source report.
+    assert arm.mem_read(voice + 0x4C, 1) == b"\1"
 
     timing = root + 0x8510
 
@@ -255,6 +262,8 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
     anchor = pair(*get(deck + 0xFC, 2))
     assert pair(*get(deck + 0x110, 2)) == play_beat
     assert len(calls) == before_play
+    projected_at_play = report + play - stamp
+    assert abs(anchor - projected_at_play * beat / frames_per_beat) <= 1
 
     lift = play + lift_after * block
     render_until(renderer, play, lift, block)
@@ -269,8 +278,10 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
     assert get(deck + 0x1C, 4) == (2 * beat, 0, 2 * beat + span, 0)
     if not flux:
         assert len(calls) == before_release
-        render_until(renderer, lift, lift + block, block)
-        assert pair(*get(clock_slot, 2)) == lift + block
+        end = max(lift, launch) + block
+        render_until(renderer, lift, end, block)
+        assert pair(*get(clock_slot, 2)) == end
+        assert reads[0][0] == loop_start - 255
         return
 
     install, route = calls[before_release:]
@@ -294,7 +305,8 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
     render_until(resume_renderer, lift, lift + 4 * block, block)
     assert reads[previous_reads][0] == source - 255
     assert loop_start <= pair(*get(position_slot, 2)) <= pair(*descriptor[13:15])
-    print(f"sync={sync} span={span} anchor={anchor}@{play_beat} lift={lift_beat} "
+    print(f"sync={sync} span={span} report={report}@{stamp} anchor={anchor}@{play_beat} "
+          f"play_delta={play - launch} lift_delta={lift - launch} "
           f"before={before_lift} resume={source} deadline_delta={deadline - lift}")
 
 
@@ -535,3 +547,15 @@ if __name__ == "__main__":
             slicing_lift=6, launch_phase=phase,
         )
     print(f"{len(phase_cases)} archived Loop Slicer half-beat correction cases passed")
+
+    pending_cases = list(product(
+        (False, True), (False, True), (False, True), (512, 2048, 17664),
+        ((None, 0), (None, 3), (-2, 0), (-1, 0), (-1, 4)),
+    ))
+    for sync, flux, prior, delay, (play_offset, lift_after) in pending_cases:
+        callbacks = 0 if play_offset is None else delay // 128 + play_offset
+        replay(
+            True, seek, sync, flux, preview_cue=record, delay=delay, play_release_callbacks=callbacks,
+            prior_playback=prior, slicing_lift=lift_after, launch_phase=0,
+        )
+    print(f"{len(pending_cases)} archived pending Loop Slicer Play and lift cases passed")

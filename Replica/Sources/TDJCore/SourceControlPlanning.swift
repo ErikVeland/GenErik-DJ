@@ -53,26 +53,30 @@ extension SourceControl {
         var alternateCuePosition: Double?
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
-        func prepareHotcueEntry(at position: Double, quantum: Double, loopEnd: Double?) {
+        func slicingHotcueBounds(_ start: Double, _ end: Double) -> (start: Double, end: Double) {
+            guard let timing = state.timing else { return (start, end) }
+            let plan = tdj_slicing_hotcue_loop_plan(timing.beat(atFrame: start), timing.beat(atFrame: end))
+            let snappedStart = timing.frame(atBeat: plan.start_beat)
+            let snappedEnd = timing.frame(atBeat: plan.end_beat)
+            guard snappedStart.isFinite, snappedEnd.isFinite, snappedStart >= 0, snappedEnd <= Double(frames),
+                  snappedEnd - snappedStart >= 1 else { return (start, end) }
+            return (snappedStart, snappedEnd)
+        }
+        func prepareHotcueEntry(at position: Double, quantum: Double, loopEnd: Double?, promoted: Bool = false) {
             target.loopStart = state.loopEnabled ? state.loopStart : 0
             target.loopEnd = state.loopEnabled ? state.loopEnd : 0
             if let loopEnd {
-                target.loopStart = position
-                target.loopEnd = loopEnd
-                if let timing = state.timing {
-                    let plan = tdj_slicing_hotcue_loop_plan(timing.beat(atFrame: position), timing.beat(atFrame: loopEnd))
-                    let start = timing.frame(atBeat: plan.start_beat)
-                    let end = timing.frame(atBeat: plan.end_beat)
-                    if start.isFinite, end.isFinite, start >= 0, end <= Double(frames), end - start >= 1 {
-                        target.loopStart = start
-                        target.loopEnd = end
-                    }
-                }
+                (target.loopStart, target.loopEnd) = slicingHotcueBounds(position, loopEnd)
             }
             let looping = target.loopEnd > target.loopStart
             target.position = looping ? target.loopStart : bounded(position)
             target.performanceRate = 1
             target.continuingPosition = bounded(position)
+            if promoted, loopEnd != nil, let timing = state.timing, timing.adaptive == nil,
+               tdj_slicing_hotcue_uses_local_clock((target.loopEnd - target.loopStart) / timing.fixed.framesPerBeat)
+            {
+                target.continuingPosition = target.position
+            }
             target.reserveContinuing = looping && state.fluxEnabled
             preservePending = false
             if !looping, state.synced, quantum > 0, let timing = state.timing {
@@ -172,10 +176,11 @@ extension SourceControl {
             preservePending = false
         case .promoteHotcue(_, _, let position, let quantum, let loopEnd):
             guard state.phase != .playing && state.phase != .queued else { return [] }
-            prepareHotcueEntry(at: position, quantum: quantum, loopEnd: loopEnd)
+            prepareHotcueEntry(at: position, quantum: quantum, loopEnd: loopEnd, promoted: true)
         case .parkSlicingHotcue:
             return []
-        case .releasePromotedHotcue(_, _, let loopStart, let loopEnd, let keepLoop):
+        case .releasePromotedHotcue(_, _, let start, let end, let keepLoop):
+            let (loopStart, loopEnd) = keepLoop ? slicingHotcueBounds(start, end) : (start, end)
             guard state.phase.active, state.fluxEnabled, state.loopEnabled,
                   state.loopStart == loopStart, state.loopEnd == loopEnd else { return [] }
             var release = target
