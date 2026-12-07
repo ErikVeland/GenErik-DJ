@@ -195,6 +195,67 @@ private func mixerPair() throws -> SampleTransport {
     }
 }
 
+@Test func channelFilterFollowsTheArchivedSweepAndRelease() throws {
+    let rate = 44100.0
+    let scale = 16777216.0
+    let lead = 256
+    let count = 2048
+    let indices = [0, 4, 15, 31, 63, 67, 68, 95, 127, 255, 511, 1023]
+    let sequence: [(x: Double, y: Double, enabled: Bool, samples: [Int])] = [
+        (0.2, 0.25, true, [-971834, -691980, 704584, 125485, 902080, 991849,
+                           969122, -759877, -143794, 496718, -355258, 237474]),
+        (0.8, 0.9, true, [-157140, -351241, 365032, -1161729, -42753, -598062,
+                          -709258, 1115563, 112132, -166886, -1367193, 724082]),
+        (0.2, 0.5, true, [-954587, -1244424, -1090174, 822145, -895142, -562908,
+                          -447263, -34287, 980121, -901565, 277939, -29800]),
+        (0.5, 0.5, true, [488409, 565514, -345579, 728414, 173908, 733543,
+                          838987, -1018329, -128295, 341054, 998471, -912623]),
+        (0.6, 0.75, true, [-63211, 482997, 850090, -980892, 395973, -160913,
+                           -302063, 766929, -729687, -955806, -407508, 766319]),
+        (0.6, 0.75, false, [933817, 588450, -802469, 40003, -989843, -917277,
+                            -851491, 332191, 868582, 350910, -833440, 491582]),
+    ]
+    let signal = (0..<(lead + sequence.count * count)).flatMap { frame -> [Float] in
+        let pcm = (1_000_000 * sin(2 * .pi * 997 * Double(frame) / rate)).rounded()
+        return [Float(pcm / scale), 0]
+    }
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    let generation = try core.load(PCMAsset(interleavedStereo: signal, sampleRate: rate),
+                                   deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: lead)
+    for (x, y, enabled, samples) in sequence {
+        try core.setMixer(.filterX, value: x * 2 - 1)
+        try core.setMixer(.filterY, value: y)
+        try core.setMixer(.filterEnabled, value: enabled ? 1 : 0)
+        let output = core.renderOffline(frames: count)
+        for (index, expected) in zip(indices, samples) {
+            #expect(abs(Double(output.left[index]) - Double(expected) / scale) < 0.000035,
+                    "X \(x), enabled \(enabled), frame \(index)")
+        }
+        #expect(output.right.allSatisfy { $0 == 0 })
+    }
+}
+
+@Test(arguments: [44100.0, 48000, 96000])
+func channelFilterReleaseKeepsTheSameTimeAcrossRates(rate: Double) throws {
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    let source = try PCMAsset(interleavedStereo: Array(repeating: 0.125, count: 16384), sampleRate: rate)
+    let generation = try core.load(source, deck: .a, grid: nil, synced: false)
+    try core.setMixer(.filterX, value: 0.8)
+    try core.setMixer(.filterEnabled, value: 1)
+    try core.play(deck: .a, generation: generation)
+    let held = core.renderOffline(frames: 4096)
+    #expect(abs(held.left[4095]) < 0.000001)
+
+    try core.setMixer(.filterEnabled, value: 0)
+    let released = core.renderOffline(frames: 1024)
+    for frame in [1, 32, 64, 128, 256, 512, 1024] {
+        let expected = 0.125 * (1 - pow(0.99, Double(frame) * 44100 / rate))
+        #expect(abs(Double(released.left[frame - 1]) - expected) < 0.000001)
+    }
+}
+
 @Test func onlyAudibleMasterOverlapCountsAsAPair() throws {
     let core = try mixerPair()
     try core.setMixer(.crossfader, value: 0)
