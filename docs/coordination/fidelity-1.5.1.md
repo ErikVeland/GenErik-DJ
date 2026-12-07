@@ -36,6 +36,10 @@ R629 covers explicit fixed-grid phase, downbeat and tempo edits. The render comm
 
 The archived replay checked six matching-ID cases and six different-ID controls. The focused Mac run passed 17 transport cases and 10 interface cases. The native probe passed 12 cases across both edit directions. A streamed fixture exercised cold-source preparation. Local evidence is in `TestBuilds/r629/`. Signed iPad build 311 comes from `7c9c26fa3`. Its log retains two compiler diagnostics. Runtime framework and signing checks passed. No installation or launch ran. Physical timing and sound remain open. [Build record](../testing/builds/311.json).
 
+## Ordinary Synced Play
+
+R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

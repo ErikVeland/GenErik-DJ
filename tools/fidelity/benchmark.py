@@ -121,6 +121,12 @@ def compare(args, rubric):
         else:
             open_case(case, f"Replay did not complete. See arm-{name}.log.")
 
+    play = arm("synced_play")
+    if play == 0:
+        open_case("T04", "The ordinary launch planner matched 1,460 target pairs. Queued cancellation and parked Stop frames remain open.")
+    elif play == 3:
+        check("T04", False, "Ordinary launch target pairs differ. See arm-synced_play.log.")
+
     if arm("grid_group") == 0:
         binary = args.output / "grid-group"
         compiler = command(
