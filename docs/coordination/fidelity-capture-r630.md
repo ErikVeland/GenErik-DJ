@@ -9,7 +9,7 @@ Use the original iPad Traktor DJ 1.6.8.67 and the final signed GenErik DJ candid
 3. Record the hands and display with an external camera. Record the master output with a separate audio input.
 4. Record a common visible and audible marker at the start and end of each take. Use both markers to estimate clock drift.
 5. Start with `clock-a-120.wav` and `clock-b-120.wav`. Their distinct pulse frequencies identify each deck in the master recording.
-6. Capture immediate Play, queued Play, cancellation, waveform drop and stripe jump. Include the same track on both decks for the R629 grid-edit case.
+6. Capture immediate Play, queued Play, Stop, waveform drop and stripe jump. Cancel an identical queued start before its target, then repeat the second press after launch. Include the same track on both decks for the R629 grid-edit case.
 7. Capture held loops, repeated gestures, crossfader movement, two moving waveforms and browser opening during playback.
 8. Repeat with the tempo-mismatch and pickup fixtures. Record the wait for the scheduled beat separately from input-to-audio delay.
 9. Run a representative set with the real library, normal controller and output routes, recording and the permitted background work.
@@ -49,7 +49,7 @@ GenErik keeps R582's instant A/B edge taps. R635 gives the iPad drag the archive
 3. Attempt a load to a queued or playing deck. Record the warning, the load decision and the uninterrupted output of the other deck.
 4. Create an ordinary Hotcue and a stored loop in empty slots. Recall each while stopped and while playing, then after reloading the track.
 5. Repeat cue and loop recall after a normal relaunch. Record the visible playhead, exact source onset and loop bounds.
-6. Record a short mix with an audible overlap, a headphone-only preview and a repeated track. Compare the saved master, tracklist timestamps and export.
+6. Record a short mix with an audible overlap, a headphone-only preview and a repeated track. Include intervals just below and above five continuous seconds. Record a mute before qualification and a second full interval. Compare the saved master and exported XML times and IDs.
 7. Use disposable recordings for interruption or low-space cases. Retain incomplete files and capture what the app offers after relaunch.
 
 Build 284 feedback covers perceived startup speed. Use a timed cold launch for catalogue readiness and first Play. Use local copies for all stored data trials. The retained TDJ1 preparation exports contain no saved loops. A physical loop recall capture or an original saved-loop fixture is necessary for that comparison.
