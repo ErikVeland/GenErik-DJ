@@ -23,12 +23,20 @@ struct Input {
     double start, step;
     bool midSide = false;
     double loopStart = 0, loopEnd = 0;
+    bool loopLeadIn = false;
     void *context = nullptr;
     tdj_source_reader reader = nullptr;
     tdj_source_span_reader spanReader = nullptr;
     bool useSpans = false;
     mutable const float *span = nullptr;
     mutable uint64_t spanStart = 0, spanEnd = 0;
+    double wrapPosition(double position) const {
+        if (loopEnd <= loopStart || !std::isfinite(position) || (loopLeadIn && position < loopStart))
+            return position;
+        double length = loopEnd - loopStart;
+        double offset = std::fmod(position - loopStart, length);
+        return loopStart + (offset < 0 ? offset + length : offset);
+    }
     void readFrame(uint64_t frame, float &left, float &right) const {
         if (useSpans && spanReader) {
             if (!span || frame < spanStart || frame >= spanEnd) {
@@ -52,11 +60,7 @@ struct Input {
     }
     void stereo(int index, float &left, float &right) const {
         double position = start + index * step;
-        if (loopEnd > loopStart && std::isfinite(position)) {
-            double length = loopEnd - loopStart;
-            double offset = std::fmod(position - loopStart, length);
-            position = loopStart + (offset < 0 ? offset + length : offset);
-        }
+        position = wrapPosition(position);
         if (position < 0 || position >= frames || !std::isfinite(position)) {
             left = right = 0;
             return;
@@ -91,11 +95,7 @@ struct Input {
         int channel;
         float operator[](int index) const {
             double position = input.start + index * input.step;
-            if (input.loopEnd > input.loopStart && std::isfinite(position)) {
-                double length = input.loopEnd - input.loopStart;
-                double offset = std::fmod(position - input.loopStart, length);
-                position = input.loopStart + (offset < 0 ? offset + length : offset);
-            }
+            position = input.wrapPosition(position);
             if (position < 0 || position >= input.frames || !std::isfinite(position))
                 return 0;
             uint64_t at = static_cast<uint64_t>(position);
@@ -156,9 +156,7 @@ struct tdj_keylock {
             while (i < count) {
                 double position = input.start + i;
                 if (loop) {
-                    const double length = input.loopEnd - input.loopStart;
-                    const double offset = std::fmod(position - input.loopStart, length);
-                    position = input.loopStart + (offset < 0 ? offset + length : offset);
+                    position = input.wrapPosition(position);
                 }
                 int advanced = 0;
                 if (position >= 0 && position < input.frames && !std::signbit(position)) {
@@ -208,9 +206,7 @@ struct tdj_keylock {
                 for (int lane = 0; valid && lane < 4; ++lane) {
                     double position = input.start + (i + lane) * input.step;
                     if (loop) {
-                        const double length = input.loopEnd - input.loopStart;
-                        const double offset = std::fmod(position - input.loopStart, length);
-                        position = input.loopStart + (offset < 0 ? offset + length : offset);
+                        position = input.wrapPosition(position);
                     }
                     if (!(position >= 0 && position < input.frames)) {
                         valid = false;
@@ -476,6 +472,7 @@ extern "C" void tdj_keylock_sample_loop(tdj_keylock *p, const float *samples, ui
     Input input{samples, frames, position, rate / p->outputRate};
     input.loopStart = loopStart;
     input.loopEnd = loopEnd;
+    input.loopLeadIn = position < loopStart;
     p->sample(input, speed, enabled, *left, *right);
 }
 extern "C" void tdj_keylock_sample_stream(tdj_keylock *p, void *context, tdj_source_reader reader, uint64_t frames,
@@ -486,6 +483,7 @@ extern "C" void tdj_keylock_sample_stream(tdj_keylock *p, void *context, tdj_sou
     input.reader = reader;
     input.loopStart = start;
     input.loopEnd = end;
+    input.loopLeadIn = position < start;
     p->sample(input, speed, enabled, *left, *right);
 }
 
@@ -499,5 +497,6 @@ extern "C" void tdj_keylock_sample_stream_spans(tdj_keylock *p, void *context, t
     input.spanReader = spans;
     input.loopStart = start;
     input.loopEnd = end;
+    input.loopLeadIn = position < start;
     p->sample(input, speed, enabled, *left, *right);
 }

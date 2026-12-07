@@ -2353,7 +2353,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 }
                 guard !editing.contains(deck), !previewing.contains(deck), !frozen.contains(deck),
                     displayedStripePlayhead(deck) == nil else { continue }
-                if viewport[deck] != state.sourceFrame { viewport[deck] = state.sourceFrame }
+                if viewport[deck] != state.waveformFrame { viewport[deck] = state.waveformFrame }
             }
         }
         if let error = messages.compactMap(\.error).last { status = error.localizedDescription }

@@ -2105,7 +2105,7 @@ enum RecordingOutputIndicator {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: model.grid(deck), map: map, band: bands, sections: sections,
-                            generation: playback.generation, initialFrame: playback.sourceFrame, size: geometry.size
+                            generation: playback.generation, initialFrame: playback.waveformFrame, size: geometry.size
                         ).id(playback.generation)
                     }
                 }
@@ -2129,7 +2129,7 @@ enum RecordingOutputIndicator {
                             _ sections: [ArrangementSection], _ center: Double, _ span: Double) -> some View {
         WaveformView(track: track, grid: model.gridGestureDraft[deck] ?? model.grid(deck),
                      centerFrame: center, visibleSeconds: visibleSeconds,
-                     adaptiveMap: map, playheadFrame: model.displayedStripePlayhead(deck) ?? playback?.sourceFrame ?? 0,
+                     adaptiveMap: map, playheadFrame: model.displayedStripePlayhead(deck) ?? playback?.waveformFrame ?? 0,
                      leadInFrame: playback?.leadInSourceFrame, band: bands, sections: sections)
             .overlay { ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span) }
             .overlay { PerformanceOverlay(model: model, deck: deck, span: span, center: center) }

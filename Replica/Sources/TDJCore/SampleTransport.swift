@@ -266,6 +266,10 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let grooveSync: GrooveSyncState?
     public let keylock: Bool
     public let sourceFrame: Double
+    public var waveformFrame: Double {
+        guard phase == .playing, loopEnabled, !touchActive, !braking, performanceRate == 1 else { return sourceFrame }
+        return tdj_loop_display_position(sourceFrame, loopStart, loopEnd)
+    }
     public let sourceBPM: Double
     public let grid: BeatGrid?
     public let adaptiveMap: BeatGridMap?

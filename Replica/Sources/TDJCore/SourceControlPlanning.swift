@@ -73,14 +73,14 @@ extension SourceControl {
                 if let edit, let previous = state.grid, state.adaptiveMap == nil {
                     if previous != grid {
                         let offset = Double(grid.downbeatOffset)
-                        var projected = grid.beat(atFrame: state.sourceFrame) - offset
+                        var projected = grid.beat(atFrame: state.waveformFrame) - offset
                         if edit == .phase, previous.bpm == grid.bpm,
                             !snapshot.deckIDs.contains(where: {
                                 $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].synced
                                     && snapshot[$0].grid != nil
                             })
                         {
-                            projected = previous.beat(atFrame: state.sourceFrame) - Double(previous.downbeatOffset)
+                            projected = previous.beat(atFrame: state.waveformFrame) - Double(previous.downbeatOffset)
                             if grid.anchorFrame == previous.anchorFrame, grid.downbeatOffset < previous.downbeatOffset {
                                 projected += 4
                             }
@@ -89,9 +89,13 @@ extension SourceControl {
                         let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
                         let beat = tdj_grid_edit_beat_plan(
                             projected, snapshot.masterBeat, grid.beat(atFrame: low) - offset,
-                            grid.beat(atFrame: high) - offset)
+                            grid.beat(atFrame: high) - offset, state.loopEnabled)
                         let frame = grid.frame(atBeat: beat + offset)
-                        if frame >= low, frame < high { target.position = frame }
+                        if state.loopEnabled, frame.isFinite {
+                            target.position = tdj_grid_edit_loop_frame(frame, low, high)
+                        } else if frame >= low, frame < high {
+                            target.position = frame
+                        }
                     }
                 } else {
                     alignmentBeat = snapshot.masterBeat
