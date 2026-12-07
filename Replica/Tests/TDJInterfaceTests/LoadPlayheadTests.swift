@@ -151,3 +151,74 @@ func readyDeckRetainsDeliberateWaveformView(mode: String) async throws {
         timing: BeatTiming(fixed: grid, adaptive: map), frameCount: 150_000))
     #expect(flex.center == 56_250)
 }
+
+@Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
+func automaticFreezeLoadStartsInOrdinaryFreeze(deck: DeckID, streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.superSlicerFamilies[deck] = .loopStutter
+    model.performance.freezeOnLoad = true
+    model.performance.slicerQuantize = false
+    var frozenAtAcceptance = false
+    model.playback.loadCheckpoint = { checkpoint in
+        if case .accepted = checkpoint {
+            frozenAtAcceptance = model.frozen.contains(deck)
+        }
+    }
+    model.load(trackID: track.id, deck: deck)
+    await model.playbackLoads?.value
+    model.playback.loadCheckpoint = nil
+    #expect(frozenAtAcceptance)
+    #expect(model.frozen == [deck])
+    #expect(model.previewing.contains(deck))
+    #expect(model.viewport[deck] == 0)
+    #expect(model.playbackSnapshot?[deck].sourceFrame == 0)
+    #expect(model.playbackSnapshot?[deck].phase == .ready)
+
+    let span = track.analysis.sampleRate * 4
+    let point = SurfacePoint(id: 1, x: 0.75, y: 0.5)
+    let session = WaveformGestureSession()
+    session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: deck, span: span)
+    await model.playback.flushSourcePreparations()
+    let pressed = try #require(model.playback.core.snapshot()?[deck])
+    #expect(pressed.touchActive && pressed.touchEnd == 0 && !pressed.loopEnabled)
+    #expect(pressed.sourceFrame == span / 4)
+    _ = model.playback.core.renderOffline(frames: 512)
+    session.handle(.init(phase: .ended, points: [point], ending: [point.id]), model: model, deck: deck, span: span)
+    #expect(model.playback.core.snapshot()?[deck].phase == .paused)
+    let resumedFrame = try #require(model.playback.core.snapshot()?[deck].sourceFrame)
+    let sourceProgress = 512 * track.analysis.sampleRate / model.playback.core.sampleRate
+    #expect(abs(resumedFrame - span / 4 - sourceProgress) < 0.001)
+
+    model.selectSuperSlicerFamily(.loopStutter, deck: deck)
+    session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: deck, span: span)
+    await model.playback.flushSourcePreparations()
+    let affected = try #require(model.playback.core.snapshot()?[deck])
+    #expect(affected.touchActive && affected.touchEnd > affected.touchStart)
+    session.handle(.init(phase: .ended, points: [point], ending: [point.id]), model: model, deck: deck, span: span)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func replacementAppliesFreezePreferenceAtCommit() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.performance.freezeOnLoad = true
+    model.load(trackID: track.id, deck: .a)
+    model.load(trackID: track.id, deck: .b)
+    await model.playbackLoads?.value
+    #expect(model.frozen == [.a, .b])
+
+    model.playback.loadCheckpoint = { checkpoint in
+        if case .decoded = checkpoint { model.performance.freezeOnLoad = false }
+    }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.playback.loadCheckpoint = nil
+    #expect(model.frozen == [.b])
+    #expect(model.previewing == [.b])
+    #expect(model.usesSuperSlicer(deck: .a, enabled: true))
+    #expect(!model.usesSuperSlicer(deck: .b, enabled: true))
+    #expect(model.viewport[.a] == 8 * track.analysis.sampleRate)
+    #expect(model.playbackSnapshot?.a.sourceFrame == 0)
+    await model.finishForShutdown()
+}

@@ -27,6 +27,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     var analysisConfiguration: AnalysisConfiguration { performance.tempoDetectionRange.configuration }
     let recoveryState = RecoveryState()
     public var frozen: Set<DeckID> = []
+    var frozenOnLoad: Set<DeckID> = []
     @ObservationIgnored var controllerJogTouched: Set<DeckID> = []
     @ObservationIgnored var controllerJogTouchCommandDeck: DeckID?
     @ObservationIgnored var controllerCueContacts: [DeckID: ControllerCueContact] = [:]
@@ -1598,6 +1599,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         gridViewportBeforeInspection[deck] = nil
         editing.remove(deck)
         frozen.remove(deck)
+        frozenOnLoad.remove(deck)
         superSlicerRows[deck] = nil
         previewing.remove(deck)
         preparingPlayback.insert(deck)
@@ -1676,6 +1678,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             self.prepareWaveform(preparedSourceTrack)
                             self.warmCuePositions(deck: deck)
                         }
+                        if self.loadTokens[deck] == token, !recalling, self.performance.freezeOnLoad {
+                            self.frozen.insert(deck)
+                            self.frozenOnLoad.insert(deck)
+                            self.previewing.insert(deck)
+                        }
                         if needsLateReconciliation {
                             self.reconcileAcceptedGrid(keyIntent, token: token, deck: deck, generation: generation)
                         }
@@ -1700,10 +1707,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
                     synchronizeGridCue(trackID: trackID, grid: grid)
                 }
-                if !recalling, performance.freezeOnLoad {
-                    frozen.insert(deck)
-                    previewing.insert(deck)
-                } else if recallState == nil, cloneSource == nil, sourceFrame == 0, pendingLoadPlay[deck] == nil,
+                if !frozen.contains(deck), recallState == nil, cloneSource == nil, sourceFrame == 0,
+                    pendingLoadPlay[deck] == nil,
                     let state = playback.core.snapshot()?[deck], state.generation == committed.generation,
                     let grid = currentGrid,
                     let presentation = LoadedWaveformPresentation(
@@ -2237,6 +2242,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     gridViewportBeforeInspection[deck] = nil
                     editing.remove(deck)
                     frozen.remove(deck)
+                    frozenOnLoad.remove(deck)
                     superSlicerRows[deck] = nil
                     previewing.remove(deck)
                     refreshSuggestions()

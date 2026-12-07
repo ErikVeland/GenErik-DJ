@@ -140,6 +140,7 @@ extension ReplicaModel {
     public func toggleFreeze(deck: DeckID) {
         let wasFrozen = frozen.contains(deck)
         releaseWaveformTouch(deck: deck, frozen: wasFrozen)
+        frozenOnLoad.remove(deck)
         if wasFrozen {
             frozen.remove(deck)
             previewing.remove(deck)
@@ -148,9 +149,13 @@ extension ReplicaModel {
             previewing.insert(deck)
         }
     }
+    func usesSuperSlicer(deck: DeckID, enabled: Bool) -> Bool {
+        enabled && !frozenOnLoad.contains(deck)
+    }
     public func superSlicerFamily(deck: DeckID) -> SuperSlicerFamily { superSlicerFamilies[deck] ?? .loopStutter }
     public func selectSuperSlicerFamily(_ family: SuperSlicerFamily, deck: DeckID) {
-        if superSlicerFamily(deck: deck) != family {
+        let wasFrozenOnLoad = frozenOnLoad.remove(deck) != nil
+        if wasFrozenOnLoad || superSlicerFamily(deck: deck) != family {
             releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
             superSlicerFamilies[deck] = family
         }
