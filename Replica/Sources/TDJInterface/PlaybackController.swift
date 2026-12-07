@@ -529,6 +529,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         try submitSource(.stripePreviewJump(frame, deck, generation, barQuantized: barQuantized))
         if !outputActive { core.processControlsWhileIdle() }
     }
+    func jumpToPlayingHotcue(_ frame: Double, deck: DeckID) throws {
+        guard let generation = generations[deck] else { throw TransportError.stale }
+        invalidateSource(.recall(deck))
+        try submitSource(.playingHotcue(frame, deck, generation))
+        if !outputActive { core.processControlsWhileIdle() }
+    }
     private func finishContact(_ control: SourceControl, deck: DeckID) throws {
         invalidateSource(.play(deck))
         cancelPerformancePreparations(deck: deck)
@@ -1504,7 +1510,8 @@ extension PlaybackController {
                 self = peers.isEmpty ? .grid(deck) : .gridGroup(Set(peers.keys).union([deck]))
             case .adaptiveMap(_, let deck, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
-            case .stripePreviewJump(_, let deck, _, _): self = .performance(deck, PerformanceAction.jump.rawValue)
+            case .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _):
+                self = .performance(deck, PerformanceAction.jump.rawValue)
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _):

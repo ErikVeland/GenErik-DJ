@@ -18,6 +18,7 @@ public enum SourceControl: Sendable {
     case adaptiveMap(BeatGridMap?, DeckID, UInt64)
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
     case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool)
+    case playingHotcue(Double, DeckID, UInt64)
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
@@ -118,6 +119,11 @@ public enum SourceControl: Sendable {
             result.flag = TDJ_JUMP_STRIPE_PREVIEW
             result.value = frame
             result.value2 = barQuantized ? 4 : 0
+            deck(id, generation)
+        case .playingHotcue(let frame, let id, let generation):
+            result.kind = TDJ_JUMP
+            result.flag = TDJ_JUMP_HOTCUE
+            result.value = frame
             deck(id, generation)
         case .cueRecall(let id, let generation, let frame, let loopEnd, let quantum, let preview):
             result.kind = TDJ_CUE_RECALL

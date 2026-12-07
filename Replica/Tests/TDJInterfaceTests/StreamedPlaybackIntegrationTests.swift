@@ -163,6 +163,36 @@ import Testing
         #expect(streamed.core.streamingSummary().rejectedColdCommands > 0)
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
+    @Test(.timeLimit(.minutes(1))) @MainActor func coldPlayingHotcueCommitsAtTheExactCueWhenReady() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try streamed.play(.a)
+        try reference.play(.a)
+        let cue = 12.0 * 44100 + 481.25
+        let before = try #require(streamed.core.snapshot()?.a.sourceFrame)
+        try streamed.jumpToPlayingHotcue(cue, deck: .a)
+        _ = streamed.snapshotAndMessages()
+        #expect(streamed.preparingSourceDecks.contains(.a))
+        #expect(streamed.core.snapshot()?.a.sourceFrame == before)
+        let warming = streamed.core.renderOffline(frames: 512)
+        let previous = reference.core.renderOffline(frames: 512)
+        #expect(warming.left == previous.left && warming.right == previous.right)
+
+        await streamed.flushSourcePreparations()
+        try reference.jumpToPlayingHotcue(cue, deck: .a)
+        let jumped = try #require(streamed.core.snapshot()?.a)
+        #expect(jumped.sourceFrame == cue && jumped.synced && !jumped.jumpPending)
+        let actual = streamed.core.renderOffline(frames: 512)
+        let expected = reference.core.renderOffline(frames: 512)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        #expect(streamed.sourcePreparationFailures == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func cancelledColdReverseCannotChangeLiveKeylockAudio() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

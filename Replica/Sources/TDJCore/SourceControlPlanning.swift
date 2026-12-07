@@ -7,7 +7,8 @@ extension SourceControl {
         case .tempo: nil
         case .brake(_, _, let deck, _), .play(let deck, _), .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
-            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .cueRecall(let deck, _, _, _, _, _),
+            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
+            .cueRecall(let deck, _, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
         }
@@ -18,7 +19,8 @@ extension SourceControl {
         case .brake(_, _, _, let generation), .play(_, let generation), .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
-            .stripePreviewJump(_, _, let generation, _), .cueRecall(_, let generation, _, _, _, _),
+            .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
+            .cueRecall(_, let generation, _, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
@@ -131,6 +133,9 @@ extension SourceControl {
                 let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
                 if frame.isFinite, frame >= low, frame < high { target.position = frame }
             }
+        case .playingHotcue(let position, _, _):
+            target.position = bounded(position)
+            preservePending = false
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             target.position = bounded(position)
             preservePending = false

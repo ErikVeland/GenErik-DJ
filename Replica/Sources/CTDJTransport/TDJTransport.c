@@ -2579,6 +2579,9 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_UNRESOLVED;
     // Performance policies are explicit development choices pending paired TDJ1 captures.
     if (c.kind == TDJ_JUMP) {
+        bool hotcue = c.flag == TDJ_JUMP_HOTCUE;
+        if (hotcue && d->state != TDJ_PLAYING)
+            return TDJ_UNRESOLVED;
         if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames || !isfinite(c.value2) || c.value2 < 0 ||
             c.value2 > 32)
             return TDJ_INVALID;
@@ -2603,7 +2606,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                     queued_jump = execution_beat > clock_beat;
                 }
             }
-        } else if (d->state == TDJ_PLAYING) {
+        } else if (d->state == TDJ_PLAYING && !hotcue) {
             queued_jump = c.value2 > 0 && d->synced;
             if (queued_jump)
                 execution_beat = (floor(clock_beat / c.value2) + 1) * c.value2;
