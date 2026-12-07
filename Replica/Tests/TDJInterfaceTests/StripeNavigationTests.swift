@@ -490,3 +490,47 @@ func ordinaryFreezeKeepsItsReadThroughZoomAndRetargetsFromTheNewView(
     #expect(!released.touchActive && abs(released.sourceFrame - expected) < 0.001)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func manualFreezeFitsTheDeckPositionAfterStripeInspection(playing: Bool, streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = track.analysis.sampleRate
+    model.loadPreparedTrack(trackID: track.id, deck: .a, sourceURL: nil, nativeMetadata: nil,
+                            nativeLoadOwner: nil, sourceFrame: 0.875 * rate)
+    await model.playbackLoads?.value
+    try model.playback.setSync(false, deck: .a)
+    if playing { try model.playback.play(.a) }
+    model.refreshPlayback()
+
+    let stripe = StripeGestureSession()
+    let point = SurfacePoint(id: 1, x: 0.21875, y: 0.5)
+    for phase in [SurfaceEvent.Phase.began, .ended] {
+        stripe.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [point.id] : []),
+                      model: model, deck: .a, visibleSeconds: 2.5, width: 400, height: 40) { _ in }
+    }
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let before = try #require(model.playback.core.snapshot())
+    #expect(before.a.sourceFrame == (playing ? 0.875 : 3.5) * rate)
+    #expect(model.viewport[.a] == 3.5 * rate)
+    #expect(model.releasedStripePreviews.contains(.a) == playing)
+
+    model.toggleFreeze(deck: .a)
+    let firstSource = (playing ? 0.8125 : 3.625) * rate
+    #expect(model.viewport[.a] == firstSource + 1.25 * rate)
+    #expect(model.frozen.contains(.a) && model.previewing.contains(.a))
+    #expect(!model.releasedStripePreviews.contains(.a))
+    #expect(model.playback.core.snapshot() == before)
+
+    let waveform = WaveformGestureSession()
+    let first = SurfacePoint(id: 2, x: 0.02, y: 0.5)
+    waveform.handle(.init(phase: .began, points: [first], ending: []), model: model,
+                    deck: .a, span: 2.5 * rate, superSlicerEnabled: false)
+    await model.playback.flushSourcePreparations()
+    let read = try #require(model.playback.core.snapshot()?.a)
+    #expect(read.touchActive && abs(read.sourceFrame - firstSource) < 0.001)
+    waveform.handle(.init(phase: .ended, points: [first], ending: [first.id]), model: model,
+                    deck: .a, span: 2.5 * rate, superSlicerEnabled: false)
+    await model.finishForShutdown()
+}
