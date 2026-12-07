@@ -1510,8 +1510,18 @@ extension PlaybackController {
         }
         var retriesWhenFull: Bool {
             switch self {
-            case .play, .touchRelease, .rollRelease: return true
-            default: return false
+            case .play, .seek, .recall, .sync, .freeRate, .touchRelease, .rollRelease:
+                return true
+            case .performance(_, let action):
+                switch action {
+                case PerformanceAction.touch.rawValue, PerformanceAction.rate.rawValue,
+                    PerformanceAction.jump.rawValue, PerformanceAction.loop.rawValue, PerformanceAction.loopRoll.rawValue:
+                    return true
+                default:
+                    return false
+                }
+            default:
+                return false
             }
         }
         var deck: DeckID? {
