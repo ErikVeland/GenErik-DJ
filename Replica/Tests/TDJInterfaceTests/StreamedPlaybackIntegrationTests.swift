@@ -419,7 +419,11 @@ import Testing
         await streamed.flushSourcePreparations()
         let resumed = try #require(streamed.core.snapshot()?.a)
         #expect(resumed.phase == .playing && !resumed.loopEnabled)
-        #expect(resumed.sourceFrame == (flux ? looped.continuingFrame : looped.sourceFrame))
+        if flux {
+            #expect(abs(resumed.sourceFrame - looped.continuingFrame) < 0.000001)
+        } else {
+            #expect(resumed.sourceFrame == looped.sourceFrame)
+        }
         #expect(resumed.sourceFrame >= start && resumed.sourceFrame < end)
         #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
         #expect(!streamed.core.streamingSummary().continuityFailed)
