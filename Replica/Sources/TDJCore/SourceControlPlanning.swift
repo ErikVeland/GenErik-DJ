@@ -73,17 +73,23 @@ extension SourceControl {
                 if let edit, let previous = state.grid, state.adaptiveMap == nil {
                     if previous != grid {
                         let offset = Double(grid.downbeatOffset)
+                        let oldOffset = Double(previous.downbeatOffset)
+                        let phaseOnly = edit == .phase && previous.bpm == grid.bpm
+                        let barAdvance: Double =
+                            phaseOnly && grid.anchorFrame == previous.anchorFrame && offset < oldOffset ? 4 : 0
+                        if state.loopEnabled, !state.loopRolling, state.fluxEnabled {
+                            let beat = previous.beat(atFrame: state.continuingFrame) - oldOffset + barAdvance
+                            let frame = grid.frame(atBeat: beat + offset)
+                            if frame.isFinite { target.continuingPosition = frame }
+                        }
                         var projected = grid.beat(atFrame: state.waveformFrame) - offset
-                        if edit == .phase, previous.bpm == grid.bpm,
+                        if phaseOnly,
                             !snapshot.deckIDs.contains(where: {
                                 $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].synced
                                     && snapshot[$0].grid != nil
                             })
                         {
-                            projected = previous.beat(atFrame: state.waveformFrame) - Double(previous.downbeatOffset)
-                            if grid.anchorFrame == previous.anchorFrame, grid.downbeatOffset < previous.downbeatOffset {
-                                projected += 4
-                            }
+                            projected = previous.beat(atFrame: state.waveformFrame) - oldOffset + barAdvance
                         }
                         let low = state.loopEnabled ? max(0, state.loopStart) : 0
                         let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
@@ -160,8 +166,15 @@ extension SourceControl {
                     if state.loopEnabled && !state.touchActive {
                         if action == .loop {
                             if state.fluxEnabled {
-                                guard state.continuingFrame < Double(frames) else { return [] }
-                                target.position = state.continuingFrame
+                                var position = state.continuingFrame
+                                if state.synced, state.phase == .playing, state.adaptiveMap == nil, let grid = state.grid {
+                                    let offset = Double(grid.downbeatOffset)
+                                    let beat = grid.beat(atFrame: position) - offset
+                                    let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
+                                    if corrected != beat { position = grid.frame(atBeat: corrected + offset) }
+                                }
+                                guard position < Double(frames) else { return [] }
+                                target.position = max(0, position)
                             }
                             target.continuingPosition = target.position
                         } else if state.fluxEnabled || state.loopRolling {

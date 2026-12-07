@@ -86,7 +86,7 @@ func syncedGridEditKeepsAudioAndWaveformInPhaseAtLoopEdges(offset: Double, keylo
     #expect(abs(moved.a.sourceFrame - expected) < 0.000001)
     #expect(moved.a.loopEnabled && moved.a.synced && moved.a.fluxEnabled && moved.a.keylock == keylock)
     #expect(moved.a.loopStart == 20_000 && moved.a.loopEnd == 24_000)
-    #expect(moved.a.continuingFrame == before.a.continuingFrame && moved.masterBeat == before.masterBeat)
+    #expect(abs(moved.a.continuingFrame - candidate) < 0.000001 && moved.masterBeat == before.masterBeat)
     let waveform = try #require(core.waveformPosition(deck: .a, generation: generation))
     #expect(abs(waveform.frame - (expected < 20_000 ? expected + 4000 : expected)) < 0.000001)
     #expect(waveform.frame == moved.a.waveformFrame)
@@ -97,6 +97,64 @@ func syncedGridEditKeepsAudioAndWaveformInPhaseAtLoopEdges(offset: Double, keylo
         #expect((entered.left.last ?? 0) > 0.05)
         #expect(abs((try #require(core.snapshot())).a.sourceFrame - 20_112) < 0.000001)
     }
+}
+
+private struct GridFluxExitCase: Sendable {
+    let bpm: Double
+    let anchor: Double
+    let oldDownbeat: Int
+    let entryOffset: Double?
+    let continuing: Double
+    let release: Double
+}
+
+@Test(arguments: [
+    GridFluxExitCase(bpm: 120, anchor: 800, oldDownbeat: 0, entryOffset: nil, continuing: 21_200, release: 21_800),
+    GridFluxExitCase(bpm: 180, anchor: 0, oldDownbeat: 0, entryOffset: nil, continuing: 13_600, release: 14_000),
+    GridFluxExitCase(bpm: 120, anchor: 0, oldDownbeat: 3, entryOffset: nil, continuing: 24_400, release: 25_000),
+    GridFluxExitCase(bpm: 120, anchor: 800, oldDownbeat: 0, entryOffset: 20, continuing: 21_220, release: 21_800),
+    GridFluxExitCase(bpm: 120, anchor: 800, oldDownbeat: 0, entryOffset: 60, continuing: 21_260, release: 21_860),
+])
+private func syncedGridEditRestoresFluxAtTheEditedBeat(test: GridFluxExitCase) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(test.entryOffset == nil)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.2, count: 128_000), sampleRate: 8000)
+    let original = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000, downbeatOffset: test.oldDownbeat)
+    if test.entryOffset != nil {
+        let reference = try core.load(asset, deck: .b, grid: original, synced: true)
+        try core.submit(.play(.b, reference))
+        core.processControlsWhileIdle()
+    }
+    let generation = try core.load(
+        asset, deck: .a, grid: original, sourceFrame: 20_000 + (test.entryOffset ?? 0), synced: true)
+    try core.perform(.flux, deck: .a, generation: generation)
+    try core.perform(.loop, deck: .a, generation: generation, value: 20_000, end: 24_000)
+    try core.submit(.play(.a, generation))
+    _ = core.renderOffline(frames: 400)
+
+    let before = try #require(core.snapshot())
+    let grid = try BeatGrid(bpm: test.bpm, anchorFrame: test.anchor, sampleRate: 8000)
+    let edit = SourceControl.grid(grid, .a, generation, edit: test.bpm == 120 ? .phase : .tempoFit)
+    let preparedEdit = try #require(edit.preparationTargets(snapshot: before, deck: .a, frames: asset.frames).first)
+    #expect(preparedEdit.reserveContinuing)
+    #expect(abs(preparedEdit.continuingPosition - test.continuing) < 0.000001)
+    try core.submit(edit)
+    core.processControlsWhileIdle()
+    let edited = try #require(core.snapshot())
+    #expect(abs(edited.a.continuingFrame - test.continuing) < 0.000001)
+    #expect(edited.a.loopEnabled && edited.a.fluxEnabled && edited.a.synced)
+
+    _ = core.renderOffline(frames: 600)
+    let beforeExit = try #require(core.snapshot())
+    let release = SourceControl.performance(.loop, .a, generation, value: 0, end: 0, enabled: false, quantum: 0)
+    let preparedExit = try #require(release.preparationTargets(snapshot: beforeExit, deck: .a, frames: asset.frames).first)
+    #expect(abs(preparedExit.position - test.release) < 0.000001)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let exited = try #require(core.snapshot())
+    #expect(abs(exited.a.sourceFrame - test.release) < 0.000001)
+    #expect(exited.a.phase == .playing && exited.a.synced && exited.a.fluxEnabled && !exited.a.loopEnabled)
+    #expect(exited.b.sourceFrame == beforeExit.b.sourceFrame && exited.masterBeat == beforeExit.masterBeat)
 }
 
 private func syncRestorationRig(startSecond: Bool = true, alignEntry: Bool = false) throws -> (SampleTransport, UInt64, UInt64) {
