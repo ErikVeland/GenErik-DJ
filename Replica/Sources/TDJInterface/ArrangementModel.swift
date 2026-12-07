@@ -362,6 +362,29 @@ extension ReplicaModel {
     }
 }
 
+#if os(macOS)
+public enum OfflineArrangementPreparation {
+    public static func analyze(
+        source: URL, pcm: URL, analysis: AudioAnalysis, context: MusicalStructureContext
+    ) async throws -> TrackArrangement {
+        try await PCMCache.writeStructurePCM(source: source, destination: pcm, matching: analysis)
+        switch await ArrangementPreparationQueue.shared.prepare(pcm: pcm, analysis: analysis, context: context) {
+        case .ready(let arrangement): return arrangement
+        case .cancelled: throw CancellationError()
+        case .failed(let message): throw CoreError.invalidAudio(message)
+        }
+    }
+
+    public static func saved(_ data: Data, matching track: Track) -> TrackArrangement? {
+        guard let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
+            cache.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre)),
+            cache.automaticCues != nil
+        else { return nil }
+        return cache.arrangement
+    }
+}
+#endif
+
 enum ArrangementPreparationResult: Sendable {
     case ready(TrackArrangement)
     case failed(String)
