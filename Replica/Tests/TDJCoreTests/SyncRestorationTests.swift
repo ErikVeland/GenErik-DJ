@@ -6,6 +6,7 @@ import Testing
 @Test(arguments: [true, false])
 func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
     let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8000)
     let original = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000, downbeatOffset: paired ? 0 : 3)
     let first = try core.load(asset, deck: .a, grid: original, sourceFrame: 20_000, synced: true)
@@ -13,7 +14,7 @@ func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     core.processControlsWhileIdle()
     if paired {
         let second = try core.load(asset, deck: .b, grid: original, sourceFrame: 36_000, synced: true)
-        try core.play(deck: .b, generation: second)
+        try core.submit(.play(.b, second))
     }
     _ = core.renderOffline(frames: 400)
     let before = try #require(core.snapshot())
@@ -30,7 +31,10 @@ func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     #expect(abs(after.a.sourceFrame - planned.position) < 0.000001)
     #expect(after.a.grid == changed && after.a.synced && after.a.phase == .playing)
     #expect(after.a.lastStartOutputFrame == before.a.lastStartOutputFrame)
-    #expect(after.masterBeat == before.masterBeat && after.outputFrame == before.outputFrame && after.b == before.b)
+    #expect(after.masterBeat == before.masterBeat && after.outputFrame == before.outputFrame)
+    #expect(after.b.sourceFrame == before.b.sourceFrame && after.b.speed == before.b.speed)
+    #expect(after.b.phase == before.b.phase && after.b.synced == before.b.synced)
+    #expect(after.b.grid == before.b.grid && after.b.lastStartOutputFrame == before.b.lastStartOutputFrame)
     _ = core.renderOffline(frames: 128)
     #expect(abs((try #require(core.snapshot()).a.sourceFrame) - 24_528) < 0.000001)
 }
