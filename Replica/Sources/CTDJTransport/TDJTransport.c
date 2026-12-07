@@ -1491,7 +1491,8 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     if (d->bpm > 0) {
         double source = tdj_ordinary_freeze_beat(deck_beat(d, c->value), c->value2);
         proposed.position = fmax(0, deck_frame(d, source));
-        if (!playing && d->synced && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
+        if (!playing && !(d->ordinary_freeze && d->touch_active) &&
+            d->synced && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
             double phase = fmod(source - active_grid_downbeat(d), c->value3);
             proposed.target = fmax(clock, ceil((clock - phase) / c->value3 - 1e-9) * c->value3 + phase);
         }
@@ -2968,8 +2969,14 @@ static int apply(tdj_engine *e, tdj_command c) {
     if (c.kind == TDJ_LOOP &&
         (c.flag == TDJ_LOOP_RELEASE_PROMOTED_HOTCUE || c.flag == TDJ_LOOP_RELEASE_PROMOTED_SLICER))
         return release_promoted_hotcue_loop(e, &c, d);
-    if (c.kind == TDJ_TOUCH && c.flag == TDJ_TOUCH_ORDINARY_FREEZE)
-        return start_ordinary_freeze(e, &c, d);
+    if (c.kind == TDJ_TOUCH && c.flag == TDJ_TOUCH_ORDINARY_FREEZE) {
+        int status = start_ordinary_freeze(e, &c, d);
+        if (status == TDJ_SOURCE_COLD && d->state == TDJ_QUEUED && d->ordinary_freeze && d->touch_active) {
+            // A replacement may need audio. Cancel the discarded read before its deadline.
+            stop_deck_playback(e, c.deck, d);
+        }
+        return status;
+    }
     if (c.kind == TDJ_TOUCH && c.flag == 0 && d->ordinary_freeze &&
         (c.value == TDJ_TOUCH_SUPERSLICER_RELEASE || c.value == TDJ_TOUCH_PARK_RELEASE || c.value == 0)) {
         // Lift after Play leaves a scheduled or running read under Play's ownership.

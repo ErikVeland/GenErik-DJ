@@ -112,6 +112,8 @@ enum WaveformZoom {
     private var originalLoop: ClosedRange<Double>?
     private var fittedLoopSliceFrames: Double?
     private var initialTiming: BeatTiming?
+    private var ordinaryFreezeRegions: [Int: Int] = [:]
+    private var ordinaryFreezeRegion: Int?
     private var lastSlice: Range<Double>?
     private var lastAction: SuperSlicerAction?
     private var activeTrack: String?
@@ -161,10 +163,60 @@ enum WaveformZoom {
         if model.slicerWaveformContacts[deck] == ObjectIdentifier(self) { model.slicerWaveformContacts[deck] = nil }
         audition = false
         initial = []
+        ordinaryFreezeRegions.removeAll(keepingCapacity: true)
+        ordinaryFreezeRegion = nil
         gridPinch = nil
         gridDragSpan = nil
         loopDrag = nil
         ignoringContacts = untilRelease
+    }
+
+    private func handleOrdinaryFreeze(
+        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double,
+        regionAtColumn: (Int) -> Range<Double>?
+    ) {
+        var entry: (column: Int, frame: Double)?
+        var releasesRegion = false
+        switch event.phase {
+        case .began, .moved:
+            for point in event.points where event.changed?.contains(point.id) != false {
+                let column = point.x.isFinite ? Int(min(0.999, max(0, point.x)) * 8) : nil
+                guard let column, let region = regionAtColumn(column) else {
+                    if let previous = ordinaryFreezeRegions.removeValue(forKey: point.id) {
+                        releasesRegion = releasesRegion || previous == ordinaryFreezeRegion
+                    }
+                    continue
+                }
+                if ordinaryFreezeRegions.updateValue(column, forKey: point.id) != column {
+                    // The last region press owns the read, including a new touch in the same region.
+                    entry = (column, region.lowerBound)
+                }
+            }
+        case .ended:
+            for id in event.ending {
+                if let column = ordinaryFreezeRegions.removeValue(forKey: id) {
+                    releasesRegion = releasesRegion || column == ordinaryFreezeRegion
+                }
+            }
+            if event.remaining.isEmpty { initial = [] }
+        case .cancelled:
+            return
+        }
+
+        if let entry {
+            if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
+            let subdivision = initialTiming.map {
+                max(0, $0.beat(atFrame: center + span / 2) - $0.beat(atFrame: center - span / 2)) / 8
+            } ?? 0
+            model.perform(.touch, deck: deck, value: entry.frame,
+                          quantum: audition ? 0 : model.performance.quantize, freezeSubdivision: subdivision)
+            ordinaryFreezeRegion = entry.column
+            audition = true
+        } else if releasesRegion {
+            releaseAudition(model: model, deck: deck)
+            ordinaryFreezeRegion = nil
+            audition = false
+        }
     }
 
     func stopMotion(model: ReplicaModel, deck: DeckID) {
@@ -398,6 +450,10 @@ enum WaveformZoom {
             handleGrid(event, model: model, deck: deck, span: gridDragSpan ?? span, onZoom: onZoom)
             return
         }
+        if frozenAtStart && !superSlicerEnabledAtStart && originalLoop == nil {
+            handleOrdinaryFreeze(event, model: model, deck: deck, span: span, regionAtColumn: sliceRegion)
+            return
+        }
         if loopDrag == nil, event.points.count >= 2, event.phase != .ended,
             !editingAtStart, !frozenAtStart, let track = model.track(deck)
         {
@@ -481,17 +537,7 @@ enum WaveformZoom {
                         let row = SuperSlicerFamily.row(at: contact.y)
                         if model.superSlicerRows[deck] != row { model.superSlicerRows[deck] = row }
                     }
-                    if family == nil, originalLoop == nil {
-                        guard lastSlice?.lowerBound != firstSlice.lowerBound else { return }
-                        let subdivision = initialTiming.map {
-                            max(0, $0.beat(atFrame: center + span / 2) - $0.beat(atFrame: center - span / 2)) / 8
-                        } ?? 0
-                        model.perform(.touch, deck: deck, value: firstSlice.lowerBound,
-                                      quantum: model.performance.quantize, freezeSubdivision: subdivision)
-                        lastSlice = firstSlice
-                        lastAction = .slice
-                        audition = true
-                    } else if action == .scratch {
+                    if action == .scratch {
                         let entering = lastAction != .scratch || scratchContact != contact.id
                         let ownerMoved = event.phase == .moved && (event.changed?.contains(contact.id) ?? true)
                         guard entering || ownerMoved else { return }

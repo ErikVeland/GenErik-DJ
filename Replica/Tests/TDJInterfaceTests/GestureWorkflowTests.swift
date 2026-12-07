@@ -285,7 +285,9 @@ func freezeSliceReleaseUsesTheSelectedTimeline(looping: Bool, flux: Bool) async 
         .truncatingRemainder(dividingBy: end - start)
     #expect(held.touchActive && held.touchWasPlaying)
     #expect(model.superSlicerRows[.a] == nil)
-    #expect(held.sourceFrame == start + beat * 3)
+    let rightEntry = start + beat * 3
+    let expectedHeld = looping ? rightEntry : rightEntry + 4096 * rate / 48000
+    #expect(abs(held.sourceFrame - expectedHeld) < 0.0001)
     let expected = flux ? (looping ? independentLoopFrame : held.continuingFrame) : held.sourceFrame
     #expect(!flux || abs(expected - held.sourceFrame) > 1)
     send(.ended, [right], ending: [2])
