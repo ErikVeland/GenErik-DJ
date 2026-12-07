@@ -528,8 +528,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func parkSlicingHotcue(deck: DeckID, generation: UInt64, cue: Double, loopEnd: Double) throws {
         try finishContact(.parkSlicingHotcue(deck, generation, frame: cue, loopEnd: loopEnd), deck: deck)
     }
-    func releasePromotedHotcue(deck: DeckID, generation: UInt64, loop: Range<Double>) throws {
-        try submitSource(.releasePromotedHotcue(deck, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
+    func releasePromotedHotcue(deck: DeckID, generation: UInt64, loop: Range<Double>, keepLoop: Bool = false) throws {
+        try submitSource(.releasePromotedHotcue(
+            deck, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound, keepLoop: keepLoop))
         if !outputActive { core.processControlsWhileIdle() }
     }
     func dropWaveform(at frame: Double, snap: Bool, deck: DeckID) throws {
@@ -1526,7 +1527,7 @@ extension PlaybackController {
                 self = .performance(deck, PerformanceAction.jump.rawValue)
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
-            case .releasePromotedHotcue(let deck, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
+            case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .parkSlicingHotcue(let deck, _, _, _): self = .touchRelease(deck)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _):
                 switch (action, enabled) {

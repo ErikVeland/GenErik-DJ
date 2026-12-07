@@ -9,7 +9,7 @@ extension SourceControl {
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
-            .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _),
+            .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _):
             deck
         }
@@ -22,7 +22,7 @@ extension SourceControl {
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
-            .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _),
+            .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _):
             generation
         }
@@ -175,10 +175,24 @@ extension SourceControl {
             prepareHotcueEntry(at: position, quantum: quantum, loopEnd: loopEnd)
         case .parkSlicingHotcue:
             return []
-        case .releasePromotedHotcue(_, _, let loopStart, let loopEnd):
+        case .releasePromotedHotcue(_, _, let loopStart, let loopEnd, let keepLoop):
             guard state.phase.active, state.fluxEnabled, state.loopEnabled,
                   state.loopStart == loopStart, state.loopEnd == loopEnd else { return [] }
             var release = target
+            if keepLoop {
+                guard state.phase == .playing, snapshot.outputFrame > state.lastStartOutputFrame,
+                      state.synced, let timing = state.timing, timing.adaptive == nil,
+                      tdj_slicing_hotcue_uses_local_clock((loopEnd - loopStart) / timing.fixed.framesPerBeat)
+                else { return [] }
+                let offset = Double(timing.downbeatOffset)
+                let beat = timing.beat(atFrame: state.continuingFrame) - offset
+                let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
+                guard corrected != beat else { return [] }
+                release.continuingPosition = timing.frame(atBeat: corrected + offset)
+                let shifted = state.sourceFrame + (release.continuingPosition - state.continuingFrame)
+                release.position = tdj_loop_wrap_position(shifted, loopStart, loopEnd)
+                return [target, release]
+            }
             if state.phase == .playing, snapshot.outputFrame > state.lastStartOutputFrame {
                 var position = state.sourceFrame
                 if state.synced, let timing = state.timing {

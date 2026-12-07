@@ -273,7 +273,7 @@ import Testing
     model.refreshPlayback()
 
     if promote { model.pressPlay(deck: .a, vinylStop: false) }
-    #expect(model.finishHotcuePad(slot: 0, deck: .a) == !promote)
+    #expect(model.finishHotcuePad(slot: 0, deck: .a) == (!promote || !hasReference))
     let after = try #require(model.playbackSnapshot?.a)
     #expect(after.phase == (promote ? preview.phase : .paused) && !after.touchActive)
     #expect(after.sourceFrame == (promote ? (hasReference ? 18000 : 18123) : 17000))
@@ -326,5 +326,47 @@ import Testing
     session.handle(
         .init(phase: .ended, points: [.init(id: 1, x: 0.9999, y: 0.5)], ending: [1]),
         model: model, deck: .a, span: visibleSpan, superSlicerEnabled: false)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(true, true), (true, false), (false, true)], [false, true])
+@MainActor func promotedSlicingHotcueRetainsTheLoopAndAppliesFluxPhase(
+    settings: (sync: Bool, flux: Bool), wrapped: Bool
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    // Eight spans put Loop In 24 ticks past beat four on the fixed 120 BPM grid.
+    let span = 2051.0 * 4000 / 4096
+    let start = 8 * span
+    model.performance.quantize = 1
+    model.performance.cues[track.id] = [0: .init(frame: start + 100, loopEnd: start + 100 + span)]
+    model.toggleFreeze(deck: .a)
+    try playback.setSync(settings.sync, deck: .a)
+    if settings.flux { try playback.perform(.flux, deck: .a) }
+    let silence = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: silence, synced: true)
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 4000)
+    model.refreshPlayback()
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    model.pressPlay(deck: .a, vinylStop: false)
+    _ = playback.core.renderOffline(frames: wrapped ? 2200 : 220)
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot?.a)
+    #expect(before.phase == .playing && !before.touchActive)
+    _ = model.finishHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let after = try #require(model.playbackSnapshot?.a)
+    #expect(after.phase == .playing && after.loopEnabled && !after.jumpPending)
+    #expect(after.loopStart == start && after.loopEnd == start + span)
+    let correction = settings.sync && settings.flux ? 24.0 * 4000 / 4096 : 0
+    #expect(abs(after.sourceFrame - (before.sourceFrame - correction)) < 0.00001)
     await model.finishForShutdown()
 }

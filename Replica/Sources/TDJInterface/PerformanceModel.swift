@@ -246,6 +246,11 @@ extension ReplicaModel {
         do {
             if continuePlaying {
                 guard !contact.promoted else { return false }
+                if contact.slicingLoopEnd != nil, let state = playback.core.snapshot()?[deck],
+                    state.phase == .playing, state.touchActive, state.loopEnabled
+                {
+                    contact.loop = state.loopStart..<state.loopEnd
+                }
                 try playback.promoteHotcue(
                     deck: deck, generation: contact.generation, cue: contact.frame, quantum: contact.quantum,
                     loopEnd: contact.slicingLoopEnd)
@@ -255,7 +260,8 @@ extension ReplicaModel {
                 }
             } else if contact.promoted {
                 guard slot != nil, let loop = contact.loop else { return false }
-                try playback.releasePromotedHotcue(deck: deck, generation: contact.generation, loop: loop)
+                try playback.releasePromotedHotcue(
+                    deck: deck, generation: contact.generation, loop: loop, keepLoop: contact.slicingLoopEnd != nil)
             } else {
                 try park()
             }

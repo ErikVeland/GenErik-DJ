@@ -228,7 +228,17 @@ R686 replayed 432 horizontal contacts across four widths, two origins and two ro
 
 GenErik source `5f6de1e9f` uses whole-tick audio regions when the waveform fits an active loop on a fixed grid. The last audio slice can end before Loop Out. Manual zoom, Flex Grid and the existing right-edge contact rule retain their current behaviour. The host regression checks both sides of the last interior boundary, the far right and a zoomed-out view. The fitted case failed on the previous source and passed with the change. All 33 focused interface tests passed, including Freeze release, both Flux settings, SuperSlicer and streamed playback. Logs are in `TestBuilds/r686/`.
 
-The original widget's right-edge exception and the four-slice path still need input or device evidence. The audible Flux clock handoff after Play takes over a saved-loop preview remains open.
+The original widget's right-edge exception and the four-slice path still need input or device evidence. R687 follows the Flux clock handoff through archived source reads.
+
+#### Flux lift after Play takes over Loop Slicer
+
+R687 corrected the renderer replay to pass the output frame count before its timestamp, as the native caller at `0x190016` does. The previous fixture advanced the source too far on successive callbacks. The corrected replay passed all 128 prior seek, park and ordinary loop release cases. It supersedes the earlier callback position measurements. [Corrected ARM replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+The new replay uses a fixed 120 BPM grid, 128-frame callbacks and synthetic PCM. It starts an audible saved-loop preview with no prior local clock. Play sets a clock from the rendered position and keeps the active voice. With Flux off, lift keeps that voice. With Flux on, lift requests a replacement inside the same loop and its first source read confirms the new range. The 64 render cases check two loop lengths, two start delays, Sync and Flux on and off, and lifts before and after wrap. Another 22 cases confirm that Sync corrects the projected phase only when it lies within 0.0125 beat of a half-beat boundary on the shared clock.
+
+GenErik source `86e3d9400` anchors the playing preview's continuing position at Play. The pad keeps ownership of the saved loop until lift. On a fixed grid with Sync and Flux on, lift can correct the phase within the same loop, even after wrap. GenErik uses its continuous render clock and existing audio transition for that correction. The archive uses tick resolution and registers a replacement voice. Two host cases reproduced the missing correction. All six cases then passed across the Sync and Flux settings and wrap. The streamed and resident outputs matched sample for sample, with zero continuity errors. All 35 focused interface tests and nine core tests passed. The iOS ARM64 C syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r687/`.
+
+Play before the first fresh render report, existing local clock anchors, simultaneous pad and waveform contacts, and paired physical output still need checks.
 
 ### Original WAV tracklist
 
