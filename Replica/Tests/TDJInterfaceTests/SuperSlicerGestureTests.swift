@@ -32,6 +32,17 @@ private func slicerFixtureAudio(_ filename: String) -> URL {
     #expect(SuperSlicerFamily.pitch.action(at: 2.0 / 3) == .pitchDown)
 }
 
+@Test func superSlicerPitchRateFollowsTheRowAndStaysFixedWithinIt() {
+    let pitch = SuperSlicerFamily.pitch
+    for position in [0.0, 0.16, (1.0 / 3.0).nextDown] {
+        #expect(pitch.action(at: position).rate(at: position) == 5468.0 / 4096)
+    }
+    #expect(pitch.action(at: 0.5).isSliceRepeat)
+    for position in [2.0 / 3.0, 0.83, 1.0] {
+        #expect(pitch.action(at: position).rate(at: position) == 3072.0 / 4096)
+    }
+}
+
 @Test(.timeLimit(.minutes(2)), arguments: [false, true], [false, true]) @MainActor
 func superSlicerEffectsReleaseAtTheFluxSelectedPlayhead(looping: Bool, flux: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: true)
@@ -94,7 +105,8 @@ func superSlicerEffectsReleaseAtTheFluxSelectedPlayhead(looping: Bool, flux: Boo
             #expect(active.performanceRate == -1)
             #expect(active.sourceFrame == active.touchEnd - 1)
         } else {
-            #expect(action == .pitchUp ? active.performanceRate > 1 : (0..<1).contains(active.performanceRate))
+            let expectedRate = action == .pitchUp ? 5468.0 / 4096 : 3072.0 / 4096
+            #expect(active.performanceRate == expectedRate)
         }
 
         _ = model.playback.core.renderOffline(frames: 2048)

@@ -1,5 +1,3 @@
-import Foundation
-
 /// Family order follows NI's 1.5 footage. Target-build parity remains open.
 public enum SuperSlicerFamily: String, CaseIterable, Sendable, Identifiable {
     case loopStutter, turntablism, pitch
@@ -55,13 +53,14 @@ enum SuperSlicerAction: Equatable {
         }
     }
     /// Brake reserves the bottom tenth of its region for a reachable stop.
-    /// Pitch retains its provisional full-surface response.
-    func provisionalRate(at y: Double) -> Double {
+    func rate(at y: Double) -> Double {
         switch self {
         case .slice, .stutterHalf, .stutterThird, .scratch: return 1
         case .reverse: return -1
         case .brake: return min(1, max(0, 1 - y / 0.3))
-        case .pitchUp, .pitchDown: return pow(2, (0.5 - y) * 2)
+        // TDJ1 stores the Pitch row rates as Q12 coefficients.
+        case .pitchUp: return 5468.0 / 4096
+        case .pitchDown: return 3072.0 / 4096
         }
     }
 }

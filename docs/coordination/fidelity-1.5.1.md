@@ -10,6 +10,8 @@ The archived replay checked six matching-ID cases and six different-ID controls.
 
 ## Continuous audio and physical touch
 
+Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
+
 Verified all six reference WAV hashes and their PCM metadata against the fixture manifest. The beat clocks include two distinguishable tracks, one tempo mismatch and one pickup. Keep touch visible in the capture and record master output separately. Use the same tracks, settings and output route for the two apps. Measure the wait from input to audible output separately from the musical wait for a quantised command.
 
 On a separately authorised 2017 A10X iPad Pro, exercise two playing decks, moving waveforms, simultaneous touches, browser load and a sustained set with recording. Check for missed inputs, frame stalls, dropout, thermal pressure and recording loss. Preserve the existing workload limits. [Fixtures](../../Analysis/Traktor-DJ-1x/fixtures/manifest.json) · [A10X gates](release-gates.md).

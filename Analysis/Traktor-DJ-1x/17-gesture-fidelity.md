@@ -138,7 +138,7 @@ NI’s iPad Flux tutorial explains that the track keeps its place during a scrat
 | Scratch | Follow the drag in either direction. A stationary touch event sets the scratch speed to zero. Keep the same Flux clock when Scratch takes over from another row. |
 | Brake | Slow forward playback as the finger moves down through the Brake row. The bottom of the row holds the audible playhead still. |
 | Reverse | Enter from the last playable sample of the chosen slice and move backwards. A quantised touch uses that same entry at the scheduled beat. |
-| Pitch | Play faster and higher in the top row and slower and lower in the bottom row. |
+| Pitch | Use the Pitch Up or Pitch Down rate while the row is held. R630 replaces the earlier finger-height curve with the [archived row coefficients](../../docs/coordination/fidelity-capture-r630.md#2-effects-and-overlapping-gestures). |
 
 On lift, all four effects restore forward playback at the deck's ordinary rate. With Flux off, playback continues from the audible frame. With Flux on, it resumes at the track position it would have reached. If a parent loop is still active, Flux resumes at the continuing position inside that loop. Release retains Sync without a second phase jump. The Scratch drag and Brake stop follow the earlier touch acceptance in [the gesture guide](../../Replica/Gestures.md).
 

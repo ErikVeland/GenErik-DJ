@@ -424,7 +424,7 @@ enum WaveformZoom {
                         model.perform(
                             .touch, deck: deck, value: region.start, end: repeatEnd,
                             quantum: model.performance.slicerQuantize ? model.performance.quantize : 0,
-                            touchRate: action.provisionalRate(at: contact.y))
+                            touchRate: action.rate(at: contact.y))
                         lastSlice = region.target
                         lastAction = action
                         audition = true
