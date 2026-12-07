@@ -1,0 +1,22 @@
+{
+  "notes": "Keep on-device mixing free and unlimited. Give controller use and recording 50 minutes each after the preview.",
+  "sourceCommit": "32546a031687327c1250760fd7a34694e0d516ff",
+  "sourceSHA256": "2bc01a6c01d1664aaeb5030fbf41fc3991aa2edf8300374eeec240fa69b6dc48",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 89.92,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-310.log",
+  "build": 310,
+  "app": "TestBuilds/ipad/310/GenErikDJ.app",
+  "appSHA256": "4cf592ba87cf4a03a5b26af6af908e8c4f94ce78911c4d39bd129802c7fec8a2",
+  "state": "ready",
+  "createdUTC": "2026-12-07T01:26:42.028417+00:00",
+  "requestIDs": [
+    "R620"
+  ],
+  "verification": "Five focused StoreAccess checks passed. The two new tests failed before the change. They cover separate 50-minute limits, preview expiry, relaunch and an explicit performance reset. The App Store description and five prepared purchase localisations passed field length checks.",
+  "deviceAccessCheck": "Installation is pending an unlocked connection to the test iPad.",
+  "acceptance": "Physical audio, touch and controller acceptance remain open."
+}
