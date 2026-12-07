@@ -520,6 +520,11 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             .finishCueContact(deck: deck, generation: generation, cue: cue, continuePlaying: continuePlaying,
                               previewOnly: previewOnly), deck: deck)
     }
+    func promoteHotcue(deck: DeckID, generation: UInt64, cue: Double, quantum: Double) throws {
+        guard generations[deck] == generation else { return }
+        if !offline { try startOutput(userInitiated: true) }
+        try finishContact(.promoteHotcue(deck, generation, frame: cue, quantum: quantum), deck: deck)
+    }
     func dropWaveform(at frame: Double, snap: Bool, deck: DeckID) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         try finishContact(.dropWaveform(at: frame, snap: snap, deck: deck, generation: generation), deck: deck)
@@ -1501,7 +1506,7 @@ extension PlaybackController {
         init(_ control: SourceControl) {
             switch control {
             case .brake(_, _, let deck, _): self = .performance(deck, 23)
-            case .play(let deck, _): self = .play(deck)
+            case .play(let deck, _), .promoteHotcue(let deck, _, _, _): self = .play(deck)
             case .tempo: self = .tempo
             case .freeRate(_, let deck, _): self = .freeRate(deck)
             case .sync(_, let deck, _), .restoreSync(let deck, _, _): self = .sync(deck)
@@ -1612,7 +1617,7 @@ extension PlaybackController {
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
         case .performance(.touch, let deck, _, _, _, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
-        case .play: invalidateRecovery(submitCancellation: false)
+        case .play, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)
         }
         let lane = SourceLane(control)

@@ -53,6 +53,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_LOAD_RESET_IDLE_TEMPO 16
 #define TDJ_PLAY 2
 #define TDJ_PLAY_ALIGN_ENTRY 1
+#define TDJ_PLAY_PROMOTE_HOTCUE 2
 #define TDJ_TEMPO 3
 #define TDJ_SYNC 4
 #define TDJ_GRID 5
