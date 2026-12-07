@@ -253,6 +253,9 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public var slicePlayPreparing: Bool { preparingSlicePlay == true }
     public var slicePlayPromoted: Bool { touchActive && promotedSlice == true }
     package var ordinaryFreezeActive: Bool { touchActive && ordinaryFreeze == true }
+    package var ordinaryFreezePlayPending: Bool {
+        ordinaryFreeze == true && !touchActive && (phase == .queued || slicePlayPreparing)
+    }
     package var isWaveformAudition: Bool {
         (ordinaryFreezeActive && !touchWasPlaying) || isLoopSliceAudition
     }
@@ -409,10 +412,15 @@ public struct TransportAcknowledgement: Sendable {
     public let commandID: UInt64
     public let generation: UInt64
     public let error: TransportError?
+    package let retainsFreezePlay: Bool
     public init(commandID: UInt64, generation: UInt64, error: TransportError?) {
+        self.init(commandID: commandID, generation: generation, error: error, retainsFreezePlay: false)
+    }
+    fileprivate init(commandID: UInt64, generation: UInt64, error: TransportError?, retainsFreezePlay: Bool) {
         self.commandID = commandID
         self.generation = generation
         self.error = error
+        self.retainsFreezePlay = retainsFreezePlay
     }
 }
 
@@ -795,13 +803,14 @@ public final class SampleTransport: @unchecked Sendable {
                 case TDJ_UNRESOLVED: .unresolved
                 case TDJ_PROTECTED: .protectedDeck
                 case TDJ_KEYLOCK_RANGE: .keylockRate
-                case TDJ_SOURCE_COLD: .sourceCold
+                case TDJ_SOURCE_COLD, TDJ_FREEZE_PLAY_SOURCE_COLD: .sourceCold
                 case TDJ_SOURCE_CAPACITY: .playbackCapacity
                 case TDJ_ALIGNMENT_UNAVAILABLE: .syncUnavailable
                 case TDJ_ACTIVE_PERFORMANCE: .activePerformance
                 default: .invalid
                 }
-            result.append(.init(commandID: message.command_id, generation: message.generation, error: error))
+            result.append(.init(commandID: message.command_id, generation: message.generation, error: error,
+                                retainsFreezePlay: message.status == TDJ_FREEZE_PLAY_SOURCE_COLD))
         }
         return result
     }

@@ -1024,3 +1024,76 @@ import Testing
     #expect(playback.core.snapshot()?.a.sourceFrame == start + 1000)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true], ["new-lifts", "old-lifts", "separate-press", "stop", "live"])
+@MainActor func ordinaryFreezeNewRegionAfterPlayCanReplaceThePendingRead(flux: Bool, action: String) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: asset, synced: true)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 1600)
+    model.performance.quantize = 0.25
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let first = SurfacePoint(id: 1, x: 0.15, y: 0.5)
+    let second = SurfacePoint(id: 2, x: 0.3, y: 0.5)
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], _ id: Int) {
+        session.handle(.init(phase: phase, points: points, ending: phase == .ended ? [id] : [], changed: [id]),
+                       model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+    send(.began, [first], 1)
+    try #require(playback.core.snapshot()?.a.targetBeat == 0.625)
+    model.pressPlay(deck: .a, vinylStop: false)
+    try #require(playback.core.snapshot()?.a.phase == .queued)
+    let separatePress = action == "separate-press"
+    if separatePress { send(.ended, [first], 1) }
+    if action == "live" {
+        _ = playback.core.renderOffline(frames: 901)
+        model.refreshPlayback()
+        try #require(playback.core.snapshot()?.a.sourceFrame == 8501)
+    }
+    let both = separatePress ? [second] : [first, second]
+    send(.began, both, 2)
+    let retargeted = try #require(playback.core.snapshot()?.a)
+    #expect(retargeted.sourceFrame == 9000)
+    if action == "live" {
+        #expect(retargeted.phase == .playing && retargeted.targetBeat == nil)
+        #expect(retargeted.touchActive && retargeted.touchWasPlaying)
+        send(.ended, both, 2)
+        send(.ended, [first], 1)
+        #expect(playback.core.snapshot()?.a.phase == .playing)
+        #expect(playback.core.snapshot()?.a.sourceFrame == (flux ? 8501 : 9000))
+    } else {
+        #expect(retargeted.phase == .queued && retargeted.targetBeat == 0.5 && !retargeted.touchActive)
+        #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .cancelQueuedPlay)
+        if action == "stop" { model.pressPlay(deck: .a, vinylStop: false) }
+        if separatePress {
+            send(.ended, [second], 2)
+        } else if action == "old-lifts" {
+            send(.ended, both, 1)
+            send(.ended, [second], 2)
+        } else {
+            send(.ended, both, 2)
+            send(.ended, [first], 1)
+        }
+        if action == "stop" {
+            _ = playback.core.renderOffline(frames: 1024)
+            #expect(playback.core.snapshot()?.a.phase == .paused)
+            #expect(playback.core.snapshot()?.a.sourceFrame == 9000)
+        } else {
+            #expect(playback.core.snapshot()?.a.targetBeat == 0.5)
+            _ = playback.core.renderOffline(frames: 400)
+            #expect(playback.core.snapshot()?.a.phase == .queued)
+            _ = playback.core.renderOffline(frames: 1)
+            #expect(playback.core.snapshot()?.a.phase == .playing)
+            #expect(playback.core.snapshot()?.a.sourceFrame == 9001)
+        }
+    }
+    await model.finishForShutdown()
+}

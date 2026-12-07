@@ -209,7 +209,7 @@ enum WaveformZoom {
                 max(0, $0.beat(atFrame: center + span / 2) - $0.beat(atFrame: center - span / 2)) / 8
             } ?? 0
             model.perform(.touch, deck: deck, value: entry.frame,
-                          quantum: audition ? 0 : model.performance.quantize, freezeSubdivision: subdivision)
+                          quantum: model.performance.quantize, freezeSubdivision: subdivision, retargetFreeze: audition)
             ordinaryFreezeRegion = entry.column
             audition = true
         } else if releasesRegion {
@@ -382,8 +382,10 @@ enum WaveformZoom {
             return
         }
         let playback = model.playbackSnapshot?[deck]
+        let queuedFreeze = !superSlicerEnabled && model.frozen.contains(deck)
+            && (playback?.ordinaryFreezeActive == true || playback?.ordinaryFreezePlayPending == true)
         guard let first = event.remaining.last ?? event.points.last, model.track(deck) != nil,
-            playback?.phase != .queued || playback?.ordinaryFreezeActive == true
+            playback?.phase != .queued || queuedFreeze
         else {
             if event.remaining.isEmpty { cancel(model: model, deck: deck, onZoom: onZoom) }
             return

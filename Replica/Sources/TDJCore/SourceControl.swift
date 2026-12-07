@@ -74,7 +74,7 @@ public enum SourceControl: Sendable {
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
     case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool)
     case playingHotcue(Double, DeckID, UInt64)
-    case ordinaryFreeze(Double, DeckID, UInt64, subdivision: Double, quantum: Double)
+    case ordinaryFreeze(Double, DeckID, UInt64, subdivision: Double, quantum: Double, retarget: Bool = false)
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
@@ -200,9 +200,9 @@ public enum SourceControl: Sendable {
             result.flag = TDJ_JUMP_HOTCUE
             result.value = frame
             deck(id, generation)
-        case .ordinaryFreeze(let frame, let id, let generation, let subdivision, let quantum):
+        case .ordinaryFreeze(let frame, let id, let generation, let subdivision, let quantum, let retarget):
             result.kind = TDJ_TOUCH
-            result.flag = TDJ_TOUCH_ORDINARY_FREEZE
+            result.flag = retarget ? TDJ_TOUCH_RETARGET_FREEZE : TDJ_TOUCH_ORDINARY_FREEZE
             deck(id, generation)
             result.value = frame
             result.value2 = subdivision
