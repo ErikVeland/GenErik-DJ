@@ -47,7 +47,7 @@ GenErik keeps R582's instant A/B edge taps. R635 gives the iPad drag the archive
 1. Open the browser by touch. Select the track without loading it. Record the start region and point at which the browser moves.
 2. Start a drag on the knob. Release at each end, below the threshold and after returning to centre. Repeat while the other deck plays.
 3. Attempt a load to a queued or playing deck. Record the warning, the load decision and the uninterrupted output of the other deck.
-4. Create an ordinary Hotcue and a stored loop in empty slots. Recall each while stopped and while playing, then after reloading the track.
+4. Create an ordinary Hotcue and a stored loop in empty slots. Recall each while stopped and while playing, then after reloading the track. For the loop pad, record when the saved bounds appear and when the audio reaches Loop In. Repeat in Freeze and during an existing loop. Use Flux on and off, and capture Play during a held preview.
 5. For ordinary Hotcues, record a tap and a hold on a stopped deck. Time the first sound and where playback goes after lift. Repeat with Flux and Sync on and off.
 6. Recall an ordinary Hotcue on a playing deck. Repeat between beats at each Quantize Size. Record the audible onset and the playhead after lift.
 7. Repeat cue and loop recall after a normal relaunch. Record the visible playhead, exact source onset and loop bounds.
