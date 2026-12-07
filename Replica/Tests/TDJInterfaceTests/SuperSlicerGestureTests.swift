@@ -37,7 +37,7 @@ private func slicerFixtureAudio(_ filename: String) -> URL {
     for position in [0.0, 0.16, (1.0 / 3.0).nextDown] {
         #expect(pitch.action(at: position).rate(at: position) == 5468.0 / 4096)
     }
-    #expect(pitch.action(at: 0.5).isSliceRepeat)
+    #expect(pitch.action(at: 0.5) == .slice)
     for position in [2.0 / 3.0, 0.83, 1.0] {
         #expect(pitch.action(at: position).rate(at: position) == 3072.0 / 4096)
     }
@@ -169,8 +169,8 @@ func superSlicerEffectsReleaseAtTheFluxSelectedPlayhead(looping: Bool, flux: Boo
     defer { try? FileManager.default.removeItem(at: root) }
     let rows: [(SuperSlicerFamily, Double, Double, Double, Double)] = [
         (.turntablism, 0.1, 2.0 / 3, 56000, 64000), (.turntablism, 0.5, 0, 57600, 0),
-        (.turntablism, 0.9, -1, 63999, 64000), (.pitch, 0.1, pow(2, 0.8), 56000, 64000), (.pitch, 0.5, 1, 56000, 64000),
-        (.pitch, 0.9, pow(2, -0.8), 56000, 64000), (.loopStutter, 0.1, 1, 56000, 56000 + 8000.0 / 3),
+        (.turntablism, 0.9, -1, 63999, 64000), (.pitch, 0.1, 5468.0 / 4096, 56000, 64000), (.pitch, 0.5, 1, 56000, 64000),
+        (.pitch, 0.9, 3072.0 / 4096, 56000, 64000), (.loopStutter, 0.1, 1, 56000, 56000 + 8000.0 / 3),
         (.loopStutter, 0.5, 1, 56000, 60000), (.loopStutter, 0.9, 1, 56000, 64000),
     ]
     for (family, y, rate, frame, end) in rows {
@@ -304,7 +304,7 @@ func superSlicerEffectsReleaseAtTheFluxSelectedPlayhead(looping: Bool, flux: Boo
     #expect(model.playbackSnapshot?.a.sourceFrame == position)
     let down = SurfacePoint(id: 2, x: 0.6, y: 0.9)
     session.handle(.init(phase: .began, points: [slice, down], ending: []), model: model, deck: .a, span: 64000)
-    #expect(abs((model.playbackSnapshot?.a.performanceRate ?? 0) - pow(2, -0.8)) < 0.000001)
+    #expect(model.playbackSnapshot?.a.performanceRate == 3072.0 / 4096)
     session.handle(.init(phase: .ended, points: [slice, down], ending: [2]), model: model, deck: .a, span: 64000)
     #expect(model.playbackSnapshot?.a.touchActive == true)
     #expect(model.playbackSnapshot?.a.performanceRate == 1)
@@ -629,18 +629,18 @@ func superSlicerFluxReleaseKeepsOtherDeckSamplesAndClockExact(_ family: SuperSli
     await model.finishForShutdown()
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
-func loopStutterColdRowChangesKeepAudioUntilReadyAndCancelSafely(_ cancel: Bool) async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [false, true], [SuperSlicerFamily.loopStutter, .pitch]) @MainActor
+func fixedRateSlicerColdRowsKeepAudioUntilReadyAndCancelSafely(_ cancel: Bool, family: SuperSlicerFamily) async throws {
     let source = slicerFixtureAudio("clock-a-120.wav")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = try WorkspaceStore(root: root)
     try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("source.wav"))
     let analysis = AudioAnalysis(
-        implementation: "stutter-cold-fixture", configurationID: "fixture",
+        implementation: "slice-cold-fixture", configurationID: "fixture",
         contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44100, frameCount: 705600, channelCount: 2,
         waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil,
         keyConfidence: 0, chroma: [], timbre: [])
-    let track = try Track(title: "Stutter cold fixture", mediaFilename: "source.wav", analysis: analysis)
+    let track = try Track(title: "Slice cold fixture", mediaFilename: "source.wav", analysis: analysis)
     let streamed = try PlaybackController(offline: true, streamingPlayback: true)
     let reference = try PlaybackController(offline: true)
     defer {
@@ -662,21 +662,27 @@ func loopStutterColdRowChangesKeepAudioUntilReadyAndCancelSafely(_ cancel: Bool)
     model.library.tracks = [track]
     model.loaded[.a] = track.id
     model.frozen.insert(.a)
-    model.superSlicerFamilies[.a] = .loopStutter
+    model.superSlicerFamilies[.a] = family
     model.viewport[.a] = 12 * 44100
     model.performance.slicerQuantize = false
     model.refreshPlayback()
     let session = WaveformGestureSession()
-    let half = SurfacePoint(id: 1, x: 0.55, y: 0.5)
-    let third = SurfacePoint(id: 1, x: 0.55, y: 0.1)
-    session.handle(.init(phase: .began, points: [half], ending: []), model: model, deck: .a, span: 8 * 44100)
+    let first = SurfacePoint(id: 1, x: 0.55, y: family == .pitch ? 0.1 : 0.5)
+    let second = SurfacePoint(id: 1, x: 0.55, y: family == .pitch ? 0.9 : 0.1)
+    session.handle(.init(phase: .began, points: [first], ending: []), model: model, deck: .a, span: 8 * 44100)
     #expect(streamed.preparingSourceDecks.contains(.a) && model.playbackSnapshot?.a.touchActive == false)
     let continuing = streamed.core.renderOffline(frames: 512)
     let expected = reference.core.renderOffline(frames: 512)
     #expect(continuing.left == expected.left && continuing.right == expected.right)
-    session.handle(.init(phase: .moved, points: [third], ending: []), model: model, deck: .a, span: 8 * 44100)
+    session.handle(.init(phase: .moved, points: [second], ending: []), model: model, deck: .a, span: 8 * 44100)
+    let requests = streamed.sourcePreparationRequests
+    for offset in 0..<24 {
+        let move = SurfacePoint(id: 1, x: second.x, y: second.y + Double(offset) / 1000)
+        session.handle(.init(phase: .moved, points: [move], ending: []), model: model, deck: .a, span: 8 * 44100)
+    }
+    #expect(streamed.sourcePreparationRequests == requests)
     if cancel {
-        session.handle(.init(phase: .ended, points: [third], ending: [1]), model: model, deck: .a, span: 8 * 44100)
+        session.handle(.init(phase: .ended, points: [second], ending: [1]), model: model, deck: .a, span: 8 * 44100)
     }
     await streamed.flushSourcePreparations()
     model.refreshPlayback()
@@ -684,9 +690,13 @@ func loopStutterColdRowChangesKeepAudioUntilReadyAndCancelSafely(_ cancel: Bool)
         #expect(model.playbackSnapshot?.a.touchActive == false)
     } else {
         #expect(model.playbackSnapshot?.a.touchActive == true)
-        #expect(model.playbackSnapshot?.a.touchStart == 12.0 * 44100)
-        #expect(model.playbackSnapshot?.a.touchEnd == 12 * 44100 + 44100.0 / 3)
-        try reference.perform(.touch, deck: .a, value: 12 * 44100, end: 12 * 44100 + 44100.0 / 3, touchRate: 1)
+        let start = 12.0 * 44100
+        let end = start + (family == .pitch ? 44100 : 44100.0 / 3)
+        let rate = family == .pitch ? 3072.0 / 4096 : 1
+        #expect(model.playbackSnapshot?.a.touchStart == start)
+        #expect(model.playbackSnapshot?.a.touchEnd == end)
+        #expect(model.playbackSnapshot?.a.performanceRate == rate)
+        try reference.perform(.touch, deck: .a, value: start, end: end, touchRate: rate)
     }
     for _ in 0..<32 {
         let actual = streamed.core.renderOffline(frames: 256)
@@ -696,7 +706,7 @@ func loopStutterColdRowChangesKeepAudioUntilReadyAndCancelSafely(_ cancel: Bool)
     }
     #expect(streamed.sourcePreparationFailures == 0 && !streamed.core.streamingSummary().continuityFailed)
     if !cancel {
-        session.handle(.init(phase: .ended, points: [third], ending: [1]), model: model, deck: .a, span: 8 * 44100)
+        session.handle(.init(phase: .ended, points: [second], ending: [1]), model: model, deck: .a, span: 8 * 44100)
     }
     await model.finishForShutdown()
 }
