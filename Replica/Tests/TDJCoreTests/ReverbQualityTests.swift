@@ -3,7 +3,8 @@ import Testing
 
 @testable import TDJCore
 
-private func reverbImpulse(_ kind: PerformanceEffect, size: Double, polarity: Float = 1) throws -> (
+private func reverbImpulse(_ kind: PerformanceEffect, size: Double, polarity: Float = 1, amount: Double = 1,
+                           reengage: Bool = false) throws -> (
     left: [Float], right: [Float]
 ) {
     let rate = 48000.0
@@ -13,11 +14,31 @@ private func reverbImpulse(_ kind: PerformanceEffect, size: Double, polarity: Fl
     let core = try SampleTransport(sampleRate: rate)
     let generation = try core.load(
         PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil, synced: false)
-    try core.setEffect(kind.rawValue, slot: 0, x: size, y: 1, enabled: true, deck: .a)
+    try core.setEffect(kind.rawValue, slot: 0, x: size, y: amount, enabled: true, deck: .a)
     try core.play(deck: .a, generation: generation)
-    let audio = core.renderOffline(frames: 48000 * 4)
+    let end = 48000 * 4
+    if reengage {
+        let first = core.renderOffline(frames: 12000)
+        try core.setEffect(kind.rawValue, slot: 0, x: size, y: amount, enabled: false, deck: .a)
+        let released = core.renderOffline(frames: 2400)
+        try core.setEffect(kind.rawValue, slot: 0, x: size, y: amount, enabled: true, deck: .a)
+        let rest = core.renderOffline(frames: end - 14400)
+        return (first.left + released.left + rest.left, first.right + released.right + rest.right)
+    }
+    let audio = core.renderOffline(frames: end)
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
     return (audio.left, audio.right)
+}
+
+@Test(arguments: [false, true])
+func iceverbAmountStopsIncreasingAtThePadMidpoint(reengage: Bool) throws {
+    let half = try reverbImpulse(.iceverb, size: 0.5, amount: 0.25, reengage: reengage)
+    let midpoint = try reverbImpulse(.iceverb, size: 0.5, amount: 0.5, reengage: reengage)
+    let full = try reverbImpulse(.iceverb, size: 0.5, amount: 1, reengage: reengage)
+    #expect(midpoint.left == full.left && midpoint.right == full.right)
+    #expect(midpoint.right.contains { abs($0) > 0.00001 })
+    #expect(zip(half.left[4801...], midpoint.left[4801...]).allSatisfy { abs(2 * $0 - $1) < 0.000001 })
+    #expect(zip(half.right[4801...], midpoint.right[4801...]).allSatisfy { abs(2 * $0 - $1) < 0.000001 })
 }
 
 @Test func reverbsProduceDenseStereoTailsWithoutCollapsingInMono() throws {

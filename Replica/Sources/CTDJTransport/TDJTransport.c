@@ -2364,8 +2364,10 @@ static int apply(tdj_engine *e, tdj_command c) {
                 ramp_set(&f->delay_feed, 0, f->smoothing);
             }
         }
-        if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind)
-            ramp_set(&f->wet, enabled ? f->y : 0, e->mix.smoothing);
+        if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind) {
+            double amount = kind == TDJ_EFFECT_ICEVERB ? fmin(0.5, f->y) : f->y;
+            ramp_set(&f->wet, enabled ? amount : 0, e->mix.smoothing);
+        }
         return TDJ_OK;
     }
     if (c.kind == TDJ_FILTER_SET) {

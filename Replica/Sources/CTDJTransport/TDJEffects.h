@@ -221,8 +221,9 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
     if (f->enabled != f->reverb_was_enabled) {
         if (f->enabled) {
             if (f->reverb_tail_active) {
+                double amount = f->wet.target;
                 ramp_set(&f->wet, f->reverb_return.value, 0);
-                ramp_set(&f->wet, f->y, f->smoothing);
+                ramp_set(&f->wet, amount, f->smoothing);
             }
             f->reverb_tail_active = false;
             f->reverb_tail_frames = 0;

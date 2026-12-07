@@ -158,6 +158,12 @@ GenErik previously returned a reflection after about 11 ms. Source `85d69f57e` u
 
 All 480 archived paths passed across ten sizes, two amounts, two inputs, three sample offsets and two callback sizes. Thirteen core tests passed. The new test matches the first sample across all four paths at 44.1 and 48 kHz, with a tolerance of 0.00001 of the dry impulse. The baseline failed 48 assertions. All 64 archived release renders and both countdowns still passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Later reflections, Iceverb response, paired listening and A10X cost remain open. Logs are in `TestBuilds/r719/`.
 
+### Iceverb amount ceiling
+
+R720 measured Iceverb at eight Y positions. The wet signal rises linearly to Y 0.5 and stays constant above it. The release countdown still uses the full Y range. All 48 archive cases passed across three X positions and both stereo inputs. [ARM replay](../../tools/fidelity/arm_iceverb_amount.py)
+
+GenErik source `a8b165380` keeps its existing midpoint level and caps the wet amount there. Re-engagement during the tail restores the capped target. The raw Y position still sets the release limit. Both new host cases failed on the baseline and passed with the 12 other core tests. The iOS ARM64 syntax check retained the existing loop-recorder warning. Absolute wet level, spectral response, paired listening and A10X cost remain open. Logs are in `TestBuilds/r720/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
