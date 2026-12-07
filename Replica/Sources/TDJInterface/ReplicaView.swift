@@ -1212,10 +1212,10 @@ struct LoadDeckTargets {
 
     func deck(for direction: DeckID) -> DeckID { direction == .a ? upper : lower }
 
-    func playingLoadTarget(armedDirection: DeckID?, phase: (DeckID) -> PlaybackPhase) -> DeckID? {
+    func protectedLoadTarget(armedDirection: DeckID?, phase: (DeckID) -> PlaybackPhase) -> DeckID? {
         guard let armedDirection else { return nil }
         let target = deck(for: armedDirection)
-        return phase(target) == .playing ? target : nil
+        return phase(target).active ? target : nil
     }
 }
 
@@ -1258,7 +1258,8 @@ extension EnvironmentValues {
     var body: some View {
         let usesSpringTravel = springLoaded && !reduceMotion
         let seated = springLoaded && gesture.armedDeck != nil
-        let warning = displayedTargets.playingLoadTarget(armedDirection: dragging ? gesture.armedDeck : nil, phase: phase)
+        let warning = displayedTargets.protectedLoadTarget(
+            armedDirection: dragging ? gesture.armedDeck : nil, phase: phase)
         VStack(spacing: 0) {
             targetLabel(displayedTargets.upper, direction: .a, warning: warning)
             ZStack {
@@ -1307,7 +1308,10 @@ extension EnvironmentValues {
             }.accessibilityLabel(
                 "Load track. Drag up for deck \(targets.upper.rawValue.uppercased()) or down for deck \(targets.lower.rawValue.uppercased())."
             ).accessibilityValue(
-                warning.map { Text("Deck \($0.rawValue.uppercased()) is playing") } ?? Text("")
+                warning.map { deck in
+                    let name = deck.rawValue.uppercased()
+                    return phase(deck) == .queued ? Text("Deck \(name) is queued to play") : Text("Deck \(name) is playing")
+                } ?? Text("")
             ).accessibilityAction(named: "Load deck \(targets.upper.rawValue.uppercased())") {
                 if panelPresented && acceptsNewContacts { load(targets.upper) }
             }.accessibilityAction(named: "Load deck \(targets.lower.rawValue.uppercased())") {
