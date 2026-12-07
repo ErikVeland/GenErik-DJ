@@ -29,7 +29,7 @@ struct RecordingExportButton: View {
                     ForEach(RecordingExportFormat.allCases) { format in Text(format.label).tag(format) }
                 }.disabled(task != nil)
                 Text(
-                    "Includes the logo, metadata and timed tracklist. A separate text tracklist is shared with the audio."
+                    "Includes the logo, metadata and timed tracklist. WAV shares an XML tracklist when available. Other exports share a text tracklist."
                 )
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
                 if protected {

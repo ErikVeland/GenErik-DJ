@@ -3943,8 +3943,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             memset(c, 0, sizeof(*c));
         }
     }
-    if (recording && count)
-        tdj_recording_push_decks(recording, count, left, right, recorded_generations, recorded_offsets, (unsigned)e->deck_count);
+    if (recording && count && tdj_recording_is_capturing(recording)) {
+        tdj_recording_tracklist_input tracklist = {.eligibility_frames = (uint64_t)(5 * e->rate)};
+        for (int i = 0; i < e->deck_count; ++i) {
+            deck *d = &e->decks[i];
+            mixer_deck *channel = &e->mix.decks[i];
+            double cross_gain = mixer_crossfader_gain_at(channel->crossfader_assignment.value, e->mix.crossfader.value);
+            tracklist.generations[i] = d->asset ? d->generation : 0;
+            if (d->state == TDJ_PLAYING && channel->volume.value * cross_gain > 0.005)
+                tracklist.active_decks |= 1u << i;
+        }
+        tdj_recording_push_capture(recording, count, left, right, recorded_generations, recorded_offsets,
+                                   (unsigned)e->deck_count, &tracklist);
+    }
     for (int i = 0; i < e->deck_count; ++i)
         groove_update(e, &e->decks[i], false, groove_auxiliary_clock);
     publish(e);

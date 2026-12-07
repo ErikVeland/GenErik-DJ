@@ -69,7 +69,12 @@ public final class SetRecorder: @unchecked Sendable {
     private let sampleRate: Double
     private var pendingLocation: String?
     private let namingSuffix: String
-    private var trackMetadata: [String: (String, String)] = [:]
+    private struct TrackMetadata {
+        var artist = ""
+        var title = ""
+        var guid: UInt64?
+    }
+    private var trackMetadata: [String: TrackMetadata] = [:]
 
     public convenience init(directory: URL, sampleRate: Double, buffer ring: RecordingBuffer, location: String = "")
         throws
@@ -194,11 +199,24 @@ public final class SetRecorder: @unchecked Sendable {
 
     /// Close capture immediately. Finish before reusing the recording buffer.
     public func stopCapture() { ring.requestStop() }
-    public func registerTrack(deck: UInt32, generation: UInt64, artist: String, title: String) {
+    public func registerTrack(deck: UInt32, generation: UInt64, artist: String, title: String, guid: UInt64? = nil) {
         writerQueue.async { [self] in
             guard !finished else { return }
-            trackMetadata["\(deck):\(generation)"] = (artist, title)
+            trackMetadata["\(deck):\(generation)"] = .init(artist: artist, title: title, guid: guid)
         }
+    }
+    private func qualifiedTracks() -> [(frame: UInt64, metadata: TrackMetadata, guid: UInt64)]? {
+        let pointer = ring.nativeAudioRenderPointer
+        guard !tdj_recording_tracklist_overflowed(pointer) else { return nil }
+        var tracks: [(frame: UInt64, metadata: TrackMetadata, guid: UInt64)] = []
+        for index in 0..<tdj_recording_tracklist_count(pointer) {
+            var event = tdj_recorded_track()
+            guard tdj_recording_tracklist_entry(pointer, index, &event),
+                let metadata = trackMetadata["\(event.deck):\(event.generation)"], let guid = metadata.guid
+            else { return nil }
+            tracks.append((event.frame, metadata, guid))
+        }
+        return tracks
     }
     private func trackLine(frame: UInt64, artist: String, title: String) -> String {
         let seconds = Int(Double(frame) / sampleRate)
@@ -237,8 +255,8 @@ public final class SetRecorder: @unchecked Sendable {
                     for index in 0..<tdj_recording_track_count(ring.nativeAudioRenderPointer) {
                         var event = tdj_recorded_track()
                         guard tdj_recording_track(ring.nativeAudioRenderPointer, index, &event) else { continue }
-                        let metadata = trackMetadata["\(event.deck):\(event.generation)"] ?? ("", "")
-                        events.append((event.frame, event.deck, metadata.0, metadata.1))
+                        let metadata = trackMetadata["\(event.deck):\(event.generation)"] ?? .init()
+                        events.append((event.frame, event.deck, metadata.artist, metadata.title))
                     }
                     events.sort { $0.frame == $1.frame ? $0.deck < $1.deck : $0.frame < $1.frame }
                     let location = pendingLocation
@@ -266,10 +284,22 @@ public final class SetRecorder: @unchecked Sendable {
                         let timeline = publishedBase.deletingPathExtension().appendingPathExtension("session.txt")
                         try text.write(to: timeline, atomically: true, encoding: .utf8)
                     }
+                    let qualified = qualifiedTracks()
                     for (part, destination) in publishParts {
                         do { try FileManager.default.moveItem(at: part.partial, to: destination) } catch {
                             try? FileManager.default.removeItem(at: destination.deletingPathExtension().appendingPathExtension("txt"))
                             throw error
+                        }
+                        if let qualified {
+                            let start = UInt64(part.start)
+                            let end = start + UInt64(part.frames)
+                            let rows = qualified.filter { $0.frame >= start && $0.frame < end }.map { event in
+                                RecordingTracklist.XMLRow(
+                                    seconds: UInt64(Double(event.frame - start) / sampleRate),
+                                    artist: event.metadata.artist, title: event.metadata.title, guid: event.guid)
+                            }
+                            let xml = destination.deletingPathExtension().appendingPathExtension("xml")
+                            try? RecordingTracklist.xml(rows).write(to: xml, options: .atomic)
                         }
                     }
                     continuation.resume(returning: publishedBase)

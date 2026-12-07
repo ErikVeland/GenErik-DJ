@@ -208,8 +208,25 @@ def compare(args, rubric):
         check("S02", reference_formats == {fmt},
               f"Host WAV header {fmt} compared with {sum(item['files'] for item in formats)} original exports.")
         companions = sorted(file.suffix for file in exports.iterdir() if file != wavs[0])
-        if companions:
-            check("S03", companions == [".xml"], f"Original companion XML. Host WAV companion {', '.join(companions)}.")
+        if companions == [".xml"]:
+            try:
+                root = ET.parse(wavs[0].with_suffix(".xml")).getroot()
+                tracklist = root.find("tracklist")
+                rows = list(tracklist) if tracklist is not None else []
+                root_match = {"tag": root.tag, "attributes": root.attrib} in observed["root_variants"]
+                attributes = observed["attributes_by_tag"]
+                schema_matches = (root_match and tracklist is not None and list(root) == [tracklist] and
+                                  not tracklist.attrib and
+                                  all(row.tag == "track" and set(row.attrib) == set(attributes["track"])
+                                      for row in rows))
+                expected = {"name": 'Track "A" <Live>', "artist": "Björk & Co.", "guid": "000000001234ABCD",
+                            "starttime": "2", "restype": "local"}
+                check("S03", schema_matches and [row.attrib for row in rows] == [expected],
+                      f"WAV companion XML compared with {observed['xml_files']} original schemas and the known interval fixture.")
+            except (OSError, ET.ParseError):
+                check("S03", False, "The WAV companion XML could not be read.")
+        elif companions:
+            check("S03", False, f"Original companion XML. Host WAV companion {', '.join(companions)}.")
 
     return evidence, reference_logs
 

@@ -147,6 +147,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let generation: UInt64
         let artist: String
         let title: String
+        let guid: UInt64?
         var key: String { "\(deck.rawValue):\(generation)" }
     }
     private var latestRecordingTracks: [DeckID: RecordingTrackMetadata] = [:]
@@ -197,8 +198,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         recorder.setLocation(location)
         return true
     }
-    public func registerRecordingTrack(deck: DeckID, generation: UInt64, artist: String, title: String) {
-        let metadata = RecordingTrackMetadata(deck: deck, generation: generation, artist: artist, title: title)
+    public func registerRecordingTrack(deck: DeckID, generation: UInt64, artist: String, title: String, guid: UInt64? = nil) {
+        let metadata = RecordingTrackMetadata(deck: deck, generation: generation, artist: artist, title: title, guid: guid)
         latestRecordingTracks[deck] = metadata
         if recordingStartTask != nil, recorder == nil { startingRecordingTracks[metadata.key] = metadata }
         guard let recorder, !recordingFinishing else { return }
@@ -208,7 +209,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         guard recordingRegisteredGenerations.insert(metadata.key).inserted else { return }
         recorder.registerTrack(
             deck: UInt32(metadata.deck.transportIndex), generation: metadata.generation, artist: metadata.artist,
-            title: metadata.title)
+            title: metadata.title, guid: metadata.guid)
     }
     public func finishRecording() async {
         if let recordingStartTask {

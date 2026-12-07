@@ -25,7 +25,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Automatic music analysis | R637 requires phase evidence before the first pass adopts a tempo octave correction. It then estimates the bar origin on that grid. The labelled reference corpus for tempo, key, downbeat and energy remains open. |
 | Next-track suggestions | R638 applies the performer order and tracks audible overlap. The original candidate order, indicators, history and timbre remain open. |
 | Monitoring, routes and controllers | R636 adds S4 Mk2 MODE recall and Shift+MODE save for one FX group. Paired master and cue routing, controller feedback and reconnect behaviour remain open. |
-| Recording, tracklists and export | R639 adds 44.1 kHz, 16-bit stereo WAV export. Live capture uses the requested AIFF master. Original companion XML and long-run recovery remain open. |
+| Recording, tracklists and export | R639 adds 44.1 kHz, 16-bit stereo WAV export. R650 adds the original XML companion for new recordings. Live capture uses the requested AIFF master. Paired track eligibility and long-run recovery remain open. |
 | Preparation, settings, help and lifecycle | R642 makes automatic collection refresh yield to protected playback and resume after it. Original backup conflict rules and the paired lifecycle workflow remain open. |
 
 The 14 of 87 figure describes build 311. R645 measured newer source with a separate 40-case rubric. It confirmed 33.20 weighted points and left 59.00 open. [Offline benchmark](fidelity-benchmark-r645.md) · [Paired capture sequence](fidelity-capture-r630.md)
@@ -67,6 +67,10 @@ Use the original's up-for-A and down-for-B gesture as the directional load refer
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
 
 The export path at `0x20cece` subtracts the recording start and divides by 44,100. The XML writer at `0x20c314` writes whole seconds, artist, title, a 64-bit uppercase hexadecimal ID and a resource type. All 27 retained XML files use the `document` and `tracklist` elements. All 1,039 tracks use `restype="local"`. For the local path, the archived catalog lookup supplies the 64-bit ID. Live observation cadence and ID matching across library sources still need a paired run. Local evidence is in `TestBuilds/r649/`. [Saved exports](../../Analysis/Traktor-DJ-1x/06-sources-and-evidence.md#l2-existing-recording-exports)
+
+R650 samples the eligibility state once per captured block. The writer saves the XML beside the AIFF. WAV shares the XML when available. Other formats and legacy files still share the timed text. The iOS Music path uses its persistent ID. Files use a stable 64-bit value from the content hash. For a split recording, each XML lists intervals that began in that part.
+
+The host run passed 26 core cases and five interface cases. It covered exact-boundary rejection, restart after a mute, whole-second timing, XML escaping and the legacy export path. Recording drain, rollover, effect tails and saved-set playback also passed. An independent reader checked the new fixture against the 27 retained XML schemas and the 26 retained WAV headers. Paired observation timing, repeated loads and persistent IDs remain open. Local logs and a synthetic export are in `TestBuilds/r650/`.
 
 ## Music analysis and recommendations
 

@@ -39,6 +39,7 @@ public struct RecordingExportMetadata: Sendable {
     public var fields: [String: String]
     public var tracklist: String
     public var artwork: Data
+    var xmlTracklist: Data?
     public init(fields: [String: String], tracklist: String, artwork: Data) {
         self.fields = fields
         self.tracklist = tracklist
@@ -74,7 +75,10 @@ public struct RecordingExportMetadata: Sendable {
                 fields[identifier] = value
             }
         }
-        return Self(fields: fields, tracklist: text, artwork: artwork)
+        var metadata = Self(fields: fields, tracklist: text, artwork: artwork)
+        let xml = tracklist.deletingPathExtension().appendingPathExtension("xml")
+        metadata.xmlTracklist = try? Data(contentsOf: xml)
+        return metadata
     }
 }
 
@@ -102,7 +106,8 @@ public enum RecordingExport {
         defer { if !completed { try? FileManager.default.removeItem(at: folder) } }
         let base = source.deletingPathExtension().lastPathComponent
         let audio = folder.appendingPathComponent(base).appendingPathExtension(format.fileExtension)
-        let list = folder.appendingPathComponent(base).appendingPathExtension("txt")
+        let xml = format == .wav ? metadata.xmlTracklist : nil
+        let list = folder.appendingPathComponent(base).appendingPathExtension(xml == nil ? "txt" : "xml")
         if format == .aiff {
             let input = try FileHandle(forReadingFrom: source)
             defer { try? input.close() }
@@ -136,7 +141,11 @@ public enum RecordingExport {
                 checkpoint: checkpoint, progress: progress)
         }
         try checkpoint()
-        try metadata.tracklist.write(to: list, atomically: true, encoding: .utf8)
+        if let xml {
+            try xml.write(to: list, options: .atomic)
+        } else {
+            try metadata.tracklist.write(to: list, atomically: true, encoding: .utf8)
+        }
         completed = true
         progress(1)
         return .init(audio: audio, tracklist: list)
