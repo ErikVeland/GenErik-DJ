@@ -1,0 +1,27 @@
+{
+  "notes": "Apply fixed-grid edits to both loaded copies of the same track (R629).",
+  "sourceCommit": "7c9c26fa32941720d1c790b8e520e6f472f4e876",
+  "sourceSHA256": "d9ed537bc6eea885652450ac4c30cb22f100e2e430f633731f7d3c9bd082b297",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 111.37,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-311.log",
+  "build": 311,
+  "app": "TestBuilds/ipad/311/GenErikDJ.app",
+  "appSHA256": "469bc5365e0960f0494a947d255e0efeee8b57226e272eaca49e3ea1d2a8a76b",
+  "state": "ready",
+  "createdUTC": "2026-12-07T08:36:27.724758+00:00",
+  "requestIDs": [
+    "R629"
+  ],
+  "verification": "Seventeen focused transport cases, ten focused interface cases and twelve native probe cases passed. The iPad build completed and passed signing and runtime framework checks. The successful build log retains two TDJCore compiler diagnostics.",
+  "acceptance": "Load the same track on both decks. Check phase, downbeat and tempo edits with both decks playing and with one deck stopped. Check that queued Play cancellation restores the exact cue. Listen for continuous audio and check touch response on the A10X.",
+  "deviceActions": "No installation or launch.",
+  "verificationLogs": [
+    "TestBuilds/r629/red-tests.log",
+    "TestBuilds/r629/final-tests.log",
+    "TestBuilds/r629/native/grouped-command.log"
+  ]
+}
