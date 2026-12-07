@@ -418,32 +418,43 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     func displayedStripePlayhead(_ deck: DeckID) -> Double? {
-        guard !editing.contains(deck), !frozen.contains(deck), let position = stoppedStripePlayheads[deck],
-              let state = waveformPlayback(deck), state.generation == position.generation,
+        let isFrozen = frozen.contains(deck)
+        let provisional = stoppedStripePlayheads[deck]
+        guard !editing.contains(deck), isFrozen || provisional != nil, let state = waveformPlayback(deck),
               state.phase == .ready || state.phase == .paused else { return nil }
-        return position.frame
+        if isFrozen { return playback.pendingFreezeCue(deck, generation: state.generation) }
+        guard let provisional, state.generation == provisional.generation else { return nil }
+        return provisional.frame
     }
 
     func clearStoppedStripePlayhead(_ deck: DeckID, owner: UUID) {
         if stoppedStripePlayheads[deck]?.owner == owner { stoppedStripePlayheads[deck] = nil }
     }
 
-    func commitStoppedStripePlayhead(_ deck: DeckID, owner: UUID, generation: UInt64, frame: Double) {
+    @discardableResult func commitStoppedStripePlayhead(
+        _ deck: DeckID, owner: UUID, generation: UInt64, frame: Double, beforeFreeze: Bool = false
+    ) -> Bool {
         guard stoppedStripeGeneration(deck) == generation else {
             clearStoppedStripePlayhead(deck, owner: owner)
             returnToPlayhead(deck: deck)
-            return
+            return false
         }
+        let accepted: Bool
         do {
-            try playback.seekStoppedPreview(to: frame, deck: deck, generation: generation) { [weak self] in
+            try playback.seekStoppedPreview(
+                to: frame, deck: deck, generation: generation, beforeFreeze: beforeFreeze
+            ) { [weak self] in
                 self?.clearStoppedStripePlayhead(deck, owner: owner)
             }
+            accepted = true
         } catch {
             clearStoppedStripePlayhead(deck, owner: owner)
             status = error.localizedDescription
+            accepted = false
         }
         previewing.remove(deck)
         refreshPlayback()
+        return accepted
     }
     func canReturnFromStripePreview(_ deck: DeckID) -> Bool {
         releasedStripePreviews.contains(deck) && previewing.contains(deck) && !editing.contains(deck)

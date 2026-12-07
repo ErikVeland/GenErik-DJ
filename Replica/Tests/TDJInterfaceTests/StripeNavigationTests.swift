@@ -534,3 +534,103 @@ func manualFreezeFitsTheDeckPositionAfterStripeInspection(playing: Bool, streami
                     deck: .a, span: 2.5 * rate, superSlicerEnabled: false)
     await model.finishForShutdown()
 }
+
+@MainActor private func holdStoppedStripeAtLateCue(_ model: ReplicaModel) -> StripeGestureSession {
+    let stripe = StripeGestureSession()
+    moveHeldStripe(stripe, model: model, phase: .began, x: 0.9)
+    moveHeldStripe(stripe, model: model, phase: .moved, x: 0.9375)
+    return stripe
+}
+
+@MainActor private func moveHeldStripe(
+    _ stripe: StripeGestureSession, model: ReplicaModel, phase: SurfaceEvent.Phase, x: Double
+) {
+    let point = SurfacePoint(id: 1, x: x, y: 0.5)
+    stripe.handle(.init(phase: phase, points: [point], ending: phase == .ended ? [point.id] : []),
+                  model: model, deck: .a, visibleSeconds: 2.5, width: 400, height: 40) { _ in }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func manualFreezeTakesTheCueFromAStillHeldStripe(streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let rate = track.analysis.sampleRate
+    let stripe = holdStoppedStripeAtLateCue(model)
+    #expect(model.displayedStripePlayhead(.a) == 15 * rate)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == 0)
+
+    model.toggleFreeze(deck: .a)
+    #expect(model.frozen.contains(.a))
+    #expect(model.viewport[.a] == 16.125 * rate)
+    moveHeldStripe(stripe, model: model, phase: .moved, x: 0.6)
+    moveHeldStripe(stripe, model: model, phase: .ended, x: 0.6)
+    await model.playback.flushSourcePreparations()
+
+    let parked = try #require(model.playback.core.snapshot()?.a)
+    #expect(parked.phase == .ready && !parked.touchActive)
+    #expect(parked.sourceFrame == 15 * rate)
+    #expect(model.viewport[.a] == 16.125 * rate)
+    #expect(model.stoppedStripePlayheads[.a] == nil)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: ["hold", "lift", "play", "cancel-play"]) @MainActor
+func coldStripeCueSettlesBeforeTheFirstFreezeAudition(action: String) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let rate = track.analysis.sampleRate
+    let stripe = holdStoppedStripeAtLateCue(model)
+    model.toggleFreeze(deck: .a)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == 0)
+    #expect(model.stripeMarkerFrames(.a).playhead == 15 * rate)
+
+    let waveform = WaveformGestureSession()
+    let contact = SurfacePoint(id: 2, x: 0.02, y: 0.5)
+    func touch(_ phase: SurfaceEvent.Phase) {
+        waveform.handle(.init(phase: phase, points: [contact], ending: phase == .ended ? [contact.id] : []),
+                        model: model, deck: .a, span: 2.5 * rate, superSlicerEnabled: false)
+    }
+    touch(.began)
+    if action == "play" || action == "cancel-play" { model.pressPlay(deck: .a, vinylStop: false) }
+    if action != "hold" { touch(.ended) }
+    if action == "cancel-play" { model.pressPlay(deck: .a, vinylStop: false) }
+    moveHeldStripe(stripe, model: model, phase: .ended, x: 0.6)
+    #expect(model.stripeMarkerFrames(.a).playhead == 15 * rate)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+
+    let state = try #require(model.playback.core.snapshot()?.a)
+    let startsSlice = action == "hold" || action == "play"
+    #expect(state.phase == (startsSlice ? .playing : .ready))
+    #expect(state.touchActive == (action == "hold"))
+    #expect(abs(state.sourceFrame - (startsSlice ? 14.875 : 15) * rate) < 0.01)
+    #expect(model.displayedStripePlayhead(.a) == nil)
+    #expect(model.viewport[.a] == 16.125 * rate)
+    if action == "hold" { touch(.ended) }
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func manualFreezeKeepsPlayQueuedForAJustReleasedColdStripeCue() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let stripe = holdStoppedStripeAtLateCue(model)
+    moveHeldStripe(stripe, model: model, phase: .ended, x: 0.9375)
+    model.pressPlay(deck: .a, vinylStop: false)
+    #expect(model.playback.playAfterStoppedPreview == [.a])
+    model.toggleFreeze(deck: .a)
+    #expect(model.playback.playAfterStoppedPreview == [.a])
+    #expect(model.viewport[.a] == 16.125 * track.analysis.sampleRate)
+    await model.playback.flushSourcePreparations()
+
+    let started = try #require(model.playback.core.snapshot()?.a)
+    #expect(started.phase == .playing && !started.touchActive)
+    #expect(started.sourceFrame == 15 * track.analysis.sampleRate)
+    #expect(model.playback.playAfterStoppedPreview.isEmpty)
+    await model.finishForShutdown()
+}

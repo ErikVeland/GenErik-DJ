@@ -466,22 +466,45 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     private struct StoppedPreviewSeek {
         let generation: UInt64
-        let settled: () -> Void
+        let frame: Double
+        var settled: () -> Void
+        var beforeFreeze: Bool
         var playAfterSeek = false
+        var freezeTouch: SourceControl?
+        var freezeTouchLifted = false
     }
     private var stoppedPreviewSeeks: [DeckID: StoppedPreviewSeek] = [:]
     var playAfterStoppedPreview: Set<DeckID> {
         Set(stoppedPreviewSeeks.compactMap { $0.value.playAfterSeek ? $0.key : nil })
             .union(slicePreparationPlays.keys)
     }
+    func pendingFreezeCue(_ deck: DeckID, generation: UInt64) -> Double? {
+        guard let seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, seek.generation == generation else { return nil }
+        return seek.frame
+    }
 
-    func seekStoppedPreview(to frame: Double, deck: DeckID, generation: UInt64, settled: @escaping () -> Void) throws {
+    func seekStoppedPreview(
+        to frame: Double, deck: DeckID, generation: UInt64, beforeFreeze: Bool = false, settled: @escaping () -> Void
+    ) throws {
         guard generations[deck] == generation, let state = core.snapshot()?[deck],
               state.generation == generation, state.phase == .ready || state.phase == .paused,
               !state.touchActive, latestSources[.play(deck)] == nil
         else { throw TransportError.stale }
+        if beforeFreeze, var pending = stoppedPreviewSeeks[deck],
+            pending.generation == generation, pending.frame == frame
+        {
+            pending.beforeFreeze = true
+            let previous = pending.settled
+            pending.settled = {
+                previous()
+                settled()
+            }
+            stoppedPreviewSeeks[deck] = pending
+            return
+        }
         try submitSource(.seek(frame, deck, generation, stoppedPreview: true))
-        stoppedPreviewSeeks[deck] = .init(generation: generation, settled: settled)
+        stoppedPreviewSeeks[deck] = .init(
+            generation: generation, frame: frame, settled: settled, beforeFreeze: beforeFreeze)
         if !outputActive { core.processControlsWhileIdle() }
     }
 
@@ -630,6 +653,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         } else {
             .performance(action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
                          touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
+        }
+        if action == .touch, var seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, seek.generation == generation,
+            enabled || seek.freezeTouch != nil
+        {
+            if enabled { seek.freezeTouch = control }
+            seek.freezeTouchLifted = !enabled
+            stoppedPreviewSeeks[deck] = seek
+            return
         }
         if action == .touch, !enabled {
             touchAfterRelease[deck] = nil
@@ -1804,8 +1835,13 @@ extension PlaybackController {
         }
         if case .seek(let deck) = tracked.lane, let seek = stoppedPreviewSeeks.removeValue(forKey: deck) {
             seek.settled()
-            if message.error == nil, seek.playAfterSeek, generations[deck] == seek.generation {
-                do { try play(deck) } catch {
+            if message.error == nil, generations[deck] == seek.generation {
+                do {
+                    if let touch = seek.freezeTouch, !seek.freezeTouchLifted || seek.playAfterSeek {
+                        try submitSource(touch)
+                    }
+                    if seek.playAfterSeek { try play(deck) }
+                } catch {
                     appendMessage(.init(commandID: 0, generation: seek.generation,
                                         error: (error as? TransportError) ?? .invalid))
                 }
