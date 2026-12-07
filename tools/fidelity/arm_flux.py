@@ -1,3 +1,5 @@
+import ctypes
+from random import Random
 from pathlib import Path
 import sys
 from struct import pack, unpack
@@ -102,18 +104,23 @@ def source_sample(beat, new_bpm, anchor_time):
     run(0x1785f0, (deck, beat & 0xffffffff, beat>>32, 0))
     return get_pair(R0,R1)
 
-if __name__ == "__main__":
-    clock_beat = 32_768 + 200
-    aligned = 44_000 + (clock_beat % 2048) - (44_000 % 2048)
-    for delta in (-265, -52, -51, -1, 0, 1, 51, 52, 265):
-        hidden = aligned + delta
-        selected = select_flux(hidden, clock_beat)
-        assert selected == (aligned if abs(delta) <= 51 else hidden), (delta, selected)
-        assert select_flux(hidden, clock_beat, False) == hidden
-        assert deliver_flux(selected, clock_beat) == selected
-        print(f"Flux offset {delta:+d} ticks -> exit offset {selected - aligned:+d} ticks")
-    for grid in [(120, 0), (120, 1_000_000), (180, 0), (120, 5_000_000)]:
-        converted = source_sample(24_576, *grid)
-        expected = round((grid[1]/1_000_0000 + 6*60/grid[0])*44_100)
-        assert converted == expected, (grid, converted, expected)
-        print(f"same Flux beat, grid BPM {grid[0]}, anchor {grid[1]} -> audio frame {converted}")
+plan = ctypes.CDLL(sys.argv[2]).tdj_flux_exit_beat
+plan.argtypes = [ctypes.c_double, ctypes.c_double]
+plan.restype = ctypes.c_double
+random = Random(625)
+cases = [(a, b) for a in (-4096,-2048,-52,-51,0,51,52,2048,4096)
+         for b in (-6144,-4096,-2048,-52,-51,0,51,52,2048,4096)]
+for i in range(1000):
+    ref = random.randrange(-30000, 2_000_000)
+    drift = random.randrange(-400, 401)
+    cases.append((ref + random.randrange(-12, 13)*2048 + drift, ref))
+differences = []
+for projected, reference in cases:
+    original = select_flux(projected, reference)
+    calculated = plan(projected/4096, reference/4096)*4096
+    if calculated != original:
+        differences.append((projected, reference, original, calculated))
+print(f"{len(cases) - len(differences)}/{len(cases)} archived Flux Sync selections matched GenErik.")
+if differences:
+    print(f"First differences (continuing, reference, original, GenErik): {differences[:6]}")
+    raise SystemExit(3)

@@ -114,6 +114,7 @@ plan.restype = Entry
 taps = [0, 1, 2*beat, bar - 1, bar, 32*beat + 3*beat, 32*beat + 3*beat - 1]
 phases = [0, 1, beat // 4, 3 * beat // 4, beat - 1, beat, beat + 1, 2*beat, bar - 1, bar]
 count = 0
+differences = []
 for tapped, phase, quantize, synced in product(taps, phases, [beat // 4, beat // 2, beat, bar], [False, True]):
     ref = 8 * bar + phase
     source = source_bar(tapped, synced)
@@ -121,7 +122,10 @@ for tapped, phase, quantize, synced in product(taps, phases, [beat // 4, beat //
     replica = plan(tapped / beat, ref / beat, synced, quantize == bar)
     expected = (round(replica.source_beat * beat), round(replica.reference_beat * beat))
     if original != expected:
-        print(f"tap={tapped/beat}, clock={ref/beat}, size={quantize/beat}, sync={synced}, archive={original}, GenErik={expected}")
-        raise SystemExit(1)
-    count += 1
+        differences.append((tapped / beat, ref / beat, quantize / beat, synced, original, expected))
+    else:
+        count += 1
 print(f"{count} archive and GenErik timing comparisons matched.")
+if differences:
+    print(f"First differences (tap, clock, size, sync, original, GenErik): {differences[:6]}")
+    raise SystemExit(3)
