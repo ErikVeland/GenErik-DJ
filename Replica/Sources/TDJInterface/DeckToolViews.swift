@@ -84,8 +84,7 @@ struct HotcuePadRow: View {
     var body: some View {
         let deleting = model.hotcueDeleting.contains(deck)
         let control = model.controlDisplay[deck]
-        let heldStoredLoop = model.usesHeldStoredLoopPad(
-            deck: deck, phase: control.phase, loopEnabled: control.loopEnabled, braking: control.braking)
+        let heldStoredLoop = model.usesHeldStoredLoopPad(deck: deck, phase: control.phase, braking: control.braking)
         HStack(spacing: 6) {
             ForEach(0..<8, id: \.self) { slot in
                 let cue = model.track(deck).flatMap { model.performance.cues[$0.id]?[slot] }

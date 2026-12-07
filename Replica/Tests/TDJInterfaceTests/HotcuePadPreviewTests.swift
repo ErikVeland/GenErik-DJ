@@ -130,8 +130,13 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true], [false, true])
-@MainActor func stoppedStoredLoopPadPreviewsAndHonorsPlayHandoff(hasReference: Bool, promote: Bool) async throws {
+@Test(arguments: [(false, true), (true, false), (true, true)],
+      [(false, false), (false, true), (true, false), (true, true)])
+@MainActor func stoppedStoredLoopPadPreviewsAndHonorsPlayHandoff(
+    deck: (preparedLoop: Bool, flux: Bool), gesture: (hasReference: Bool, promote: Bool)
+) async throws {
+    let (preparedLoop, flux) = deck
+    let (hasReference, promote) = gesture
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, track) = try await hotcueFixture(root: root)
@@ -139,7 +144,8 @@ import Testing
     let cue = 9011.5
     model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 4000)]
     model.performance.quantize = 1
-    try playback.perform(.flux, deck: .a)
+    if preparedLoop { try playback.perform(.loop, deck: .a, value: 10000, end: 15000) }
+    if flux { try playback.perform(.flux, deck: .a) }
     if hasReference {
         let silence = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
         try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: silence, synced: true)
@@ -155,16 +161,18 @@ import Testing
         model.refreshPlayback()
     }
     let preview = try #require(model.playbackSnapshot?.a)
+    let entry = preparedLoop ? 10000 : hasReference ? 8000 : cue
     #expect(preview.phase == (hasReference ? .queued : .playing))
-    #expect(preview.sourceFrame == (hasReference ? 8000 : cue + 67))
-    #expect(preview.touchActive && preview.fluxEnabled && !preview.loopEnabled)
-    #expect(model.usesHeldStoredLoopPad(deck: .a, phase: preview.phase, loopEnabled: false, braking: false))
+    #expect(preview.sourceFrame == entry + (hasReference ? 0 : 67))
+    #expect(preview.touchActive && preview.fluxEnabled == flux && preview.loopEnabled == preparedLoop)
+    if preparedLoop { #expect(preview.loopStart == 10000 && preview.loopEnd == 15000) }
     #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
 
     if promote { model.pressPlay(deck: .a, vinylStop: false) }
     #expect(model.finishHotcuePad(slot: 0, deck: .a) == !promote)
     let after = try #require(model.playbackSnapshot?.a)
-    #expect(!after.touchActive && after.fluxEnabled && !after.loopEnabled)
+    #expect(!after.touchActive && after.fluxEnabled == flux && after.loopEnabled == preparedLoop)
+    if preparedLoop { #expect(after.loopStart == 10000 && after.loopEnd == 15000) }
     #expect(after.sourceFrame == (promote ? preview.sourceFrame : cue))
     #expect(after.phase == (promote ? preview.phase : .paused))
     if promote { #expect(after.targetBeat == preview.targetBeat) }
@@ -174,7 +182,7 @@ import Testing
     let final = try #require(model.playbackSnapshot?.a)
     #expect(final.phase == (promote ? .playing : .paused))
     if hasReference && promote {
-        #expect(final.lastStartOutputFrame == 8000 && final.sourceFrame == 8032)
+        #expect(final.lastStartOutputFrame == 8000 && final.sourceFrame == entry + 32)
     }
     await model.finishForShutdown()
 }
