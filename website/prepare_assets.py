@@ -18,14 +18,24 @@ def prepare_assets():
             raise ValueError(f"Capture checksum differs for {source}")
         target = ROOT / entry['asset']
         rotation = entry.get('rotation')
-        if target.suffix == '.png' and rotation is None:
+        frame = entry.get('frameSeconds')
+        if target.suffix == '.png' and rotation is None and frame is None:
             target.write_bytes(source.read_bytes())
         else:
+            input_path = str(source)
+            input_data = None
+            if frame is not None:
+                input_path = 'png:-'
+                input_data = subprocess.run(
+                    ['ffmpeg', '-v', 'error', '-ss', str(frame), '-i', str(source),
+                     '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', '-'],
+                    check=True, capture_output=True,
+                ).stdout
             orientation = ['-rotate', str(rotation)] if rotation is not None else []
             subprocess.run(
-                ['magick', str(source), *orientation, '-resize', str(entry['width']), '-strip',
+                ['magick', input_path, *orientation, '-resize', str(entry['width']), '-strip',
                  '-quality', '88', str(target)],
-                check=True,
+                check=True, input=input_data,
             )
 
 
