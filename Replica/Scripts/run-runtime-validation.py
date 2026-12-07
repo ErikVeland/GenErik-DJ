@@ -25,6 +25,8 @@ def main():
     parser.add_argument("output", type=Path, help="A new validation directory")
     parser.add_argument("seconds", type=float, help="Duration from 5 to 3600 seconds")
     parser.add_argument("--sequential", action="store_true", help="Play a real source longer than the PCM pool without short-loop recalls")
+    parser.add_argument("--full-source-analysis", action="store_true", help="Analyse the entire playback fixture in the background")
+    parser.add_argument("--async-control", action="store_true", help="Dispatch controls through the original async timer driver")
     args = parser.parse_args()
     if not 5 <= args.seconds <= 3600:
         parser.error("Duration must be from 5 to 3600 seconds.")
@@ -48,6 +50,10 @@ def main():
     command = [str(binary), str(output), str(args.seconds)]
     if args.sequential:
         command.append("sequential")
+    if args.full_source_analysis:
+        command.append("--full-source-analysis")
+    if args.async_control:
+        command.append("--async-control")
     result = subprocess.run(command, cwd=root)
     after = hashes(root)
     changed = sorted(name for name in before.keys() | after.keys()
