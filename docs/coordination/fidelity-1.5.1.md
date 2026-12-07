@@ -1,8 +1,34 @@
 # GenErik DJ 1.5.1 fidelity
 
-The reference is the original iPad Traktor DJ 1.6.8.67. Follow the single-change iPad loop for implementation. Keep the signed build, its source and its acceptance evidence together.
+The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, its source and its acceptance evidence together.
 
-The [R632 audit](fidelity-audit-r632.md) measures the build 311 gaps by category and records the application changes after that archive.
+## Signed build baseline
+
+The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
+
+## Consolidated implementation after build 312
+
+R634–R643 are merged into local `main`. Erik asked to finish implementation before testing. This pass has no build, test or device result. The table follows the audit categories.
+
+| Category | Source changes and open comparisons |
+| --- | --- |
+| Continuous audio | R634 keeps live controls eligible for retry when the command queue fills. R643 gives stream preparation the renderer's exact pending loop destination. Paired audio capture, sustained performance and route recovery remain open. |
+| Physical touch and frame pacing | R634 releases held waveform actions when a surface cancels or the app goes inactive. Paired input latency, simultaneous contact and frame pacing remain open. |
+| Workspace and waveform rendering | The existing three-layer workspace and stem-aware waveform shaping follow the product direction. Paired waveform readability remains open. |
+| Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
+| Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
+| Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
+| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In, including when the playhead is already inside it. R643 keeps preparation on that frame during concurrent controls. Paired dismissal, overlapping holds and saved-loop recall after reload remain open. |
+| Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
+| Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
+| Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
+| Automatic music analysis | R637 requires phase evidence before the first pass adopts a tempo octave correction. It then estimates the bar origin on that grid. The labelled reference corpus for tempo, key, downbeat and energy remains open. |
+| Next-track suggestions | R638 applies the performer order and tracks audible overlap. The original candidate order, indicators, history and timbre remain open. |
+| Monitoring, routes and controllers | R636 adds S4 Mk2 MODE recall and Shift+MODE save for one FX group. Paired master and cue routing, controller feedback and reconnect behaviour remain open. |
+| Recording, tracklists and export | R639 adds 44.1 kHz, 16-bit stereo WAV export. Live capture uses the requested AIFF master. Original companion XML and long-run recovery remain open. |
+| Preparation, settings, help and lifecycle | R642 makes automatic collection refresh yield to protected playback and resume after it. Original backup conflict rules and the paired lifecycle workflow remain open. |
+
+The 14 of 87 figure describes build 311. The newer source has no measured fidelity percentage. [Request ledger](requests.md) · [Paired capture sequence](fidelity-capture-r630.md)
 
 ## Same-track grid edits
 
@@ -32,6 +58,6 @@ Use the original's up-for-A and down-for-B gesture as the directional load refer
 
 ## Music analysis and recommendations
 
-Three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checks the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Those checks exercise isolated routines. They leave full candidate order, event timing and persistence open. The iPad implementation and the documented performer policy both remain comparison inputs.
+Before R638, three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checked the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Full candidate order, event timing and persistence remain open.
 
 Prepare identical, labelled real-track pairs for BPM, key, downbeat and energy. Use hashes to bind each annotation to its audio. Compare ranked candidate lists before and after performed transitions and after restart. Keep automatic detection results separate from manual corrections. [Analysis benchmark](../../Analysis/Traktor-DJ-1x/18-music-analysis-fidelity.md#executable-acceptance-benchmark) · [Performer policy](../../Replica/PerformerSuggestions.md) · [Recommendation cases](../../Analysis/Traktor-DJ-1x/16-next-track-suggestion-fidelity.md#reference-comparisons).

@@ -1,5 +1,7 @@
 # Current work
 
+**R634–R643 fidelity implementation.** Local `main` includes the consolidated source changes made after build 312. Testing is deferred. The fidelity record maps the changes and remaining comparisons to all 15 audit categories. [Implementation record](fidelity-1.5.1.md#consolidated-implementation-after-build-312).
+
 **Build 312 (R630, R633)** is signed and ready. Movement within a fixed-rate SuperSlicer slice keeps its pending audio read. Nineteen focused host tests passed. The paired A10X iPad was unreachable during installation. Physical audio and touch remain open. [Build record](../testing/builds/312.json).
 
 **R632 Fidelity audit.** Local `main` includes the remaining branch history. Build 311 matches 14 of 87 scoped TDJ1 checks. Five show a difference. Complete A10X evidence remains open in all categories. [Build 311 audit](fidelity-audit-r632.md).
