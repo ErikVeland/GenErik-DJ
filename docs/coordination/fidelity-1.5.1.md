@@ -388,9 +388,17 @@ GenErik source `db3897d85` keeps the running read when the view moves or there i
 
 R709 replayed the manual Freeze button through the tablet controller and the native play-position read. A playing deck fits the regions from the running source position, even when the stripe shows another part of the track. On a stopped deck the original stripe path parks the cue, and Freeze fits the regions from that parked position. The replay includes held and released previews, two beat origins and two spans. Toggling out leaves the transport in place when no slice is held. [ARM replay](../../tools/fidelity/arm_manual_freeze_entry.py)
 
-GenErik source `b1c7ebfa6` fits the fixed-grid view from the current deck position on manual Freeze entry and consumes the detached stripe preview. Explicit SuperSlicer family selection keeps its existing view behaviour. The host checks cover a completed stripe gesture and its first frozen read, with resident and streamed audio on playing and stopped decks. The stopped stripe can also show a provisional cue while the finger is still down. That handoff and physical touch remain open.
+GenErik source `b1c7ebfa6` fits the fixed-grid view from the current deck position on manual Freeze entry and consumes the detached stripe preview. Explicit SuperSlicer family selection keeps its existing view behaviour. The host checks cover a completed stripe gesture and its first frozen read, with resident and streamed audio on playing and stopped decks. R710 covers Freeze entry while the stopped stripe contact remains down.
 
 Four new host variants reproduced the old view and wrong slice before the correction. All 41 focused interface tests, 24 new archive cases, 59 archive regressions and the iOS ARM64 Swift syntax check passed. Logs are in `TestBuilds/r709/`.
+
+#### Manual Freeze during a held stripe drag
+
+R710 replays the stopped stripe park (`0x9B`), manual Freeze entry (`0x9D`) and lift of the old stripe contact (`0x9C`). TDJ1 uses the parked cue to fit the frozen view. The old contact can lift before or after the first slice touch. Its lift neither moves the cue nor interrupts the new audition. The 16 archive cases cover two grid origins, two spans, both event orders and Play takeover. The replay observes the native controller and voice state. [ARM replay](../../tools/fidelity/arm_held_stripe_freeze.py)
+
+GenErik source `5377b0aae` takes the selected cue from the held stripe and fits the frozen view immediately. If the audio read is pending, the cue marker stays visible while the engine prepares the seek. The first slice waits for that seek. Early lift parks the cue unless Play has taken over, and a second Play cancels that takeover. Freeze can also reuse a seek already submitted by stripe lift and keep its queued Play.
+
+Six new host variants reproduced the old handoff. The wider interface run passed 29 tests before the final cue marker change. Seven focused tests passed on the final source. They cover resident and streamed audio, lift during preparation and Play cancellation. All 16 new archive cases, 40 archive regressions and the iOS ARM64 Swift syntax check passed. Paired physical touch and audible timing remain open. Logs are in `TestBuilds/r710/`.
 
 #### Range between held waveform slices
 

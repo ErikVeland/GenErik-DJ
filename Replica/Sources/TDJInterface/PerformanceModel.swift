@@ -180,9 +180,16 @@ extension ReplicaModel {
         let rate = track.analysis.sampleRate
         let span = waveformZoomSeconds(deck: deck) * rate
         guard let scale = FrozenWaveformScale(grid: grid, span: span) else { return }
+        var sourceFrame = state.sourceFrame
+        if let cue = stoppedStripePlayheads[deck],
+            commitStoppedStripePlayhead(
+                deck, owner: cue.owner, generation: cue.generation, frame: cue.frame, beforeFreeze: true)
+        {
+            sourceFrame = cue.frame
+        }
         loadedWaveformPresentations[deck] = nil
         releasedStripePreviews.remove(deck)
-        viewport[deck] = scale.snappedFrame(near: state.sourceFrame) + scale.span / 2
+        viewport[deck] = scale.snappedFrame(near: sourceFrame) + scale.span / 2
         setWaveformZoomSeconds(scale.span / rate, deck: deck, loadID: load)
     }
     func usesSuperSlicer(deck: DeckID, enabled: Bool) -> Bool {
