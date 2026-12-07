@@ -140,7 +140,7 @@ With the Play flag set, the dispatcher sends the exact saved Loop In to the seek
 
 With Play clear, the dispatcher sends a held preview. In controller states 1 and 2, it emits both saved bounds in a loop notification. The voice preview uses the existing loop state. In states 6 and 9, the loop setter installs a span before the preview. The one-beat fixture selects state 9 and requests eight slices. The longer fixture skips slice setup. A normal release can park at the exact saved cue even with Flux enabled. With an existing voice loop, release takes a Flux branch or leaves the voice alone. The alternate `0xa8` release skips the normal backend request in state 9.
 
-Sixteen state 9 Play handoffs keep the saved source coordinates and preview deadline. A pending voice skips the local clock call. An active voice sets a local clock when there is none and clears it when one exists. The replay supplies the position for a clock snapshot. Audible continuity and the source phase from the actual clock still need paired evidence.
+Sixteen state 9 Play handoffs keep the saved source coordinates and preview deadline. A pending voice skips the local clock call. An active voice sets a local clock when there is none and clears its expiry when one exists. R680 confirms that clearing expiry leaves the clock valid. The initial replay supplied the position for a clock snapshot. Audible continuity still needs paired evidence.
 
 Three core tests and two interface tests passed across nine cases on GenErik source `75c9d2524`. On that source, playing recall installed the saved bounds at the next quantize boundary with Sync enabled. Stopped recall started playback and activated the saved loop. Tests also covered file-backed wrapping and Flux on restart. The recorded original dispatch differed from this workflow. Local logs are in `TestBuilds/r675/`.
 
@@ -175,6 +175,16 @@ R679 replayed 2,048 Play presses and subsequent pad lifts with restored TDJ1 rec
 GenErik source `8a38c7f61` routes an ordinary stopped saved-loop pad to held preview while no loop is active. Lift parks the exact saved cue frame, including before a queued start. Pressing Play first keeps the scheduled launch or the current audible position. The cue drawer keeps the held touch surface during the preview. Six focused interface tests passed across nine cases. The archive also passed the previous creation, dispatch and release checks. Logs are in `TestBuilds/r679/`.
 
 The next comparison needs a stopped deck with a loop already prepared. Check when recall installs the new bounds and enters slicing, and when lift or Play changes the loop and local clock. Keep explicit saved-loop activation available for that workflow. Physical audio and touch remain open.
+
+#### Prepared loop and Flux clock
+
+R680 passed 1,536 restored-cue sequences with a prepared deck loop and the voice-loop flag set. The archive reads the supplied renderer position through `0x18f176`. The test runs the native clock set, expiry and release calculations. It records the resulting requests at the renderer boundary. Quantize Size stays at one beat. The fixture varies the preview mode, Sync, Flux, voice readiness, clock presence, Play, two release messages and three source positions. [ARM replay](../../tools/fidelity/arm_prepared_loop_clock.py)
+
+In ordinary mode, the saved pad previews the existing bounds. A Flux lift exits that loop. In loop and slicing modes, the pad installs the saved bounds. A normal Flux lift with a usable clock can resume inside those bounds. The expiring clock can still supply that final position before its validity flag clears. Play in slicing mode can anchor a new clock to the renderer position. If a clock is already valid, Play clears its expiry and retains its existing anchor. With Flux off, or on the alternate slicing release, lift sends no new renderer request in this fixture.
+
+Four additional probes ran the ordinary loop-entry message `0x96` on a stopped deck. It sets deck mode 2 and prepares the loop bounds. The voice-loop flag remains clear immediately after loop entry. Keep this case distinct from the flagged voice in the clock matrix. Test how voice registration changes that flag and where the cue parks after lift. Probe source and logs are in `TestBuilds/r680/`.
+
+Two focused host cases on app source `fe1ce6381` reproduced the current difference. A saved-loop pad on a stopped deck with a prepared loop installs the saved bounds and starts ordinary playback. The Play control changes to Stop. This check used the same cue drawer recall method with Flux on and off. The archive's numeric phase and requests are verified off-device. Actual output timing and the app's prepared-loop preview are open.
 
 ### Original WAV tracklist
 
