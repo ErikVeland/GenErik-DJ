@@ -354,6 +354,14 @@ GenErik source `ce087fd59` restores the frozen mode and waveform centre of the r
 
 The new host cases reproduced loss of the mode and waveform centre. The corrected run passed 13 focused interface tests across load failure, cancellation and late acceptance. The iOS ARM64 Swift syntax check passed. Logs are in `TestBuilds/r704/`.
 
+#### Freeze region placement and wide zoom
+
+R705 replayed 24 archived cases with different parked positions, beat origins and display intervals. The original snaps the parked position to the nearest region boundary and builds the regions forward from that boundary. The first span update snaps the first region again, rebuilds the regions and clears the reflow flag. A second span update changes the touch subdivision and keeps the stored region bounds. The parked transport stays in place during both updates. The paired waveform placement and GenErik's mapping from the region origin to the visible centre remain open. [ARM geometry replay](../../tools/fidelity/arm_freeze_load_geometry.py)
+
+Sixteen archived wide-zoom cases used two- and four-beat intervals on playing and stopped decks with Sync and Flux on and off. The test regions distinguish rounding to the full subdivision from rounding to a single beat. GenErik source `52705afb8` applies the full subdivision to ordinary Freeze in both source preparation and the renderer. [ARM touch replay](../../tools/fidelity/arm_ordinary_freeze.py)
+
+Before the change, the two-beat host cases started a beat late. All 12 focused interface tests, seven core tests and 452 archive touch regressions passed after the change. The iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r705/`.
+
 #### Range between held waveform slices
 
 R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)
