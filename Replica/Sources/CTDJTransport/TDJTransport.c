@@ -1231,8 +1231,9 @@ tdj_synced_play_entry tdj_hotcue_preview_plan(double cue_beat, double reference_
 }
 
 double tdj_ordinary_freeze_beat(double region_beat, double subdivision) {
-    double step = fmin(subdivision, 1);
-    return step > 0 ? floor(region_beat / step + 1e-9) * step : region_beat;
+    return isfinite(subdivision) && subdivision > 0
+        ? floor(region_beat / subdivision + 1e-9) * subdivision
+        : region_beat;
 }
 
 static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference) {
