@@ -24,7 +24,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
 | Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
-| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R675 identifies state-dependent differences in stored-loop recall and a clock change during Play in the slicing state. Paired audio, overlapping holds and recall after reload remain open. |
+| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R675 identifies state-dependent differences in stored-loop recall and a clock change during Play in the slicing state. R676 matches the playable entry for an ordinary Hotcue during an active loop. Paired audio, overlapping holds and recall after reload remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
 | Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
@@ -143,6 +143,16 @@ With Play clear, the dispatcher sends a held preview. In controller states 1 and
 Sixteen state 9 Play handoffs keep the saved source coordinates and preview deadline. A pending voice skips the local clock call. An active voice sets a local clock when there is none and clears it when one exists. The replay supplies the position for a clock snapshot. Audible continuity and the source phase from the actual clock still need paired evidence.
 
 Three core tests and two interface tests passed across nine cases on GenErik source `75c9d2524`. GenErik's current playing recall installs the saved bounds at the next quantize boundary with Sync enabled. Its stopped recall starts playback and activates the saved loop. Tests also cover file-backed wrapping and Flux on restart. The recorded original dispatch differs from this workflow. App behavior awaits mapping the original state through the complete input and audio sequence. Local logs are in `TestBuilds/r675/`.
+
+#### Playing Hotcue inside an active loop
+
+R676 runs the archived `0x1806f4` seek through voice replacement and five callbacks at `0x194c40`. The fixture supplies a 120 BPM grid, unity playback rate, synthetic PCM and platform adapters. All 48 cases passed. They cover Sync and Flux on and off, with and without an existing loop. [ARM replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+TDJ1 uses the exact cue sample without a loop. With a loop active, it installs the existing bounds and starts at the cue inside those bounds. A cue before Loop In or beyond Loop Out starts at Loop In. TDJ1 uses Loop Out for pre-roll when the cue lands exactly on that frame. The callback then wraps to Loop In at playback entry. The separate renderer queue retains the requested cue in the unity-rate fixture. The queue read count stayed at zero over the five callbacks.
+
+GenErik uses the same frame rule for stream preparation and the immediate playing Hotcue. A cue at Loop Out starts directly at Loop In. Nine core tests and four interface tests passed on `c26d93f33`. The checks cover the exact playable frame, continued playback after pad release and preserved loop, Sync and Flux state. The iOS ARM64 C syntax check passed with the existing `TDJLoopRecorder.h` conversion warning. Logs and failed boundary probes are in `TestBuilds/r676/`.
+
+The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 ### Original WAV tracklist
 
