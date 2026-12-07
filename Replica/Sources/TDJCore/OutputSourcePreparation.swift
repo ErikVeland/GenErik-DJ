@@ -10,7 +10,7 @@ private struct OutputSourceGeometry: Equatable {
 extension SampleTransport {
     @MainActor private func outputSourceGeometry(_ state: PlaybackSnapshot) throws -> [DeckID: OutputSourceGeometry] {
         var result: [DeckID: OutputSourceGeometry] = [:]
-        for deck in state.deckIDs where state[deck].phase.active {
+        for deck in state.deckIDs where state[deck].needsAudioOutput {
             let generation = state[deck].generation
             guard let asset = asset(generation: generation) else { throw TransportError.stale }
             guard asset.isStreamed else { continue }

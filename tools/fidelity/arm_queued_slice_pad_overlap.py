@@ -98,6 +98,32 @@ class QuantiseBoundary(QueuedOverlap):
             assert not self.direct_reads
 
 
+class StoppedSlice(QueuedOverlap):
+    def __init__(self, flux, early_lift):
+        super().__init__(True, False, False, flux, 0)
+        self.early_lift = early_lift
+
+    def check(self, mode, _press_events):
+        assert mode == 9
+        quarter = beat // 4
+        deadline = (clock + quarter - 1) // quarter * quarter
+        assert self.tick < deadline
+        assert self.launches == [deadline] and not self.direct_reads
+        assert self.snapshot() == (1, (0, 1))
+        assert pair(*get(voice + 0x84, 2)) == deadline
+        if self.early_lift:
+            self.touch_event(0xC4)
+            assert self.tick < deadline
+            assert self.snapshot() == (0, (0, 0))
+        self.dispatching = True
+        start = (2 * beat + quarter) * 22050 // beat
+        for end in (deadline - 1, deadline, deadline + 1):
+            put(stack, 0)
+            call(0x17B118, voice, self.master, end, 0)
+            expected = [(deadline, start, 22050 // 8)] if end > deadline and not self.early_lift else []
+            assert self.commands == expected, (self.early_lift, end, self.commands)
+
+
 if __name__ == "__main__":
     initialize_modes()
     saved_ticks = (6 * beat, 2 * beat + 5 * beat // 16)
@@ -120,3 +146,8 @@ if __name__ == "__main__":
         replay(9, playing, synced, False, True, quantum, 0, seek, length, 0xA6,
                restored_cue=record, clock_probe=QuantiseBoundary(tick, playing, synced, quantise), press=0xC2)
     print(f"{len(cases)} archived Slicer Quantise boundary cases passed")
+    stopped_cases = list(product((False, True), (False, True), quanta))
+    for flux, early_lift, quantum in stopped_cases:
+        replay(9, False, True, flux, True, quantum, 0, seek, length, 0xC4,
+               restored_cue=record, clock_probe=StoppedSlice(flux, early_lift), press=0xC2)
+    print(f"{len(stopped_cases)} archived stopped-deck Slice onset and lift cases passed")

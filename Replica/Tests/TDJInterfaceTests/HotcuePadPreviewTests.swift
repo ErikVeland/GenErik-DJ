@@ -567,6 +567,79 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)],
+      ["hold", "lift", "pad"])
+@MainActor func stoppedWaveformSliceWaitsForItsQuarterBeat(
+    options: (hasReference: Bool, flux: Bool), action: String
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let silence = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: silence, synced: true)
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 128)
+    if !options.hasReference { try playback.play(.b) }
+
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    if options.flux { try playback.perform(.flux, deck: .a) }
+    model.performance.cues[track.id] = [0: .init(frame: 16123, loopEnd: 20123)]
+    model.performance.quantize = 4
+    model.performance.slicerQuantize = true
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let before = try #require(playback.core.snapshot())
+    let deadline = ceil(before.masterBeat * 4) / 4
+    let wait = Int(((deadline - before.masterBeat) * 4000).rounded())
+    try #require(wait > 128)
+    let session = WaveformGestureSession()
+    let finger = SurfacePoint(id: 1, x: 0.3, y: 0.5)
+    session.handle(.init(phase: .began, points: [finger], ending: []), model: model,
+        deck: .a, span: 4000, superSlicerEnabled: false)
+    let pending = try #require(playback.core.snapshot()?.a)
+    #expect(pending.phase == before.a.phase && pending.sourceFrame == before.a.sourceFrame)
+    #expect(pending.touchActive && !pending.touchWasPlaying && pending.jumpPending)
+    #expect(pending.pendingJumpBeat == deadline)
+    #expect(pending.pendingJumpFrame == 9000 && pending.pendingTouchEnd == 9500)
+
+    func lift() {
+        session.handle(.init(phase: .ended, points: [finger], ending: [1]), model: model,
+            deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+    let early = playback.core.renderOffline(frames: action == "hold" ? wait : 64)
+    #expect(early.left.allSatisfy { $0 == 0 })
+    #expect(playback.core.snapshot()?.a.sourceFrame == before.a.sourceFrame)
+    if action == "hold" {
+        let onset = playback.core.renderOffline(frames: 16)
+        let started = try #require(playback.core.snapshot()?.a)
+        #expect(started.phase == .playing && started.touchActive && !started.jumpPending)
+        #expect(started.sourceFrame == 9016)
+        #expect(onset.left.contains { abs($0) > 0.001 })
+        lift()
+    } else {
+        if action == "pad" {
+            model.pressHotcuePad(slot: 0, deck: .a)
+            await playback.flushSourcePreparations()
+            #expect(model.hotcuePreviewContacts[.a] != nil)
+            #expect(playback.core.snapshot()?.a.jumpPending == false)
+            lift()
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        } else {
+            lift()
+        }
+        let pastDeadline = playback.core.renderOffline(frames: wait)
+        #expect(pastDeadline.left.allSatisfy { $0 == 0 })
+    }
+    let released = try #require(playback.core.snapshot())
+    #expect(released.a.phase == .paused && !released.a.touchActive && !released.a.jumpPending)
+    #expect(released.a.sourceFrame == (action == "hold" ? 9016 : action == "pad" ? 16123 : before.a.sourceFrame))
+    #expect(released.b.phase == before.b.phase)
+    #expect(released.b.sourceFrame == before.b.sourceFrame + Double(options.hasReference ? wait + (action == "hold" ? 16 : 64) : 0))
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [9123.0, 16123.0], [(false, false), (false, true), (true, false), (true, true)])
 @MainActor func playingSavedLoopPadPreservesTheQueuedWaveformSlice(
     savedCue: Double, options: (padLiftsFirst: Bool, flux: Bool)
