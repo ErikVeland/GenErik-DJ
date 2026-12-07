@@ -436,3 +436,77 @@ import Testing
     }
     await model.finishForShutdown()
 }
+
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)],
+      [(false, false), (false, true), (true, false), (true, true)])
+@MainActor func storedLoopPadAndWaveformSliceKeepTheirOwnLiftOrder(
+    deck: (playing: Bool, flux: Bool), contacts: (waveformFirst: Bool, padLiftsFirst: Bool)
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let savedCue = 16123.0
+    model.performance.cues[track.id] = [0: .init(frame: savedCue, loopEnd: savedCue + 4000)]
+    model.performance.slicerQuantize = false
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    if deck.flux { try playback.perform(.flux, deck: .a) }
+    if deck.playing {
+        try playback.play(.a)
+        _ = playback.core.renderOffline(frames: 128)
+    }
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    func waveform(_ phase: SurfaceEvent.Phase, at x: Double) {
+        session.handle(
+            .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : []),
+            model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+
+    if contacts.waveformFirst { waveform(.began, at: 0.3) }
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let afterPad = try #require(playback.core.snapshot()?.a)
+    let loopStart = deck.playing ? 8000.0 : 16000.0
+    #expect(afterPad.loopEnabled && afterPad.loopStart == loopStart && afterPad.loopEnd == loopStart + 4000)
+    if contacts.waveformFirst && deck.playing {
+        #expect(afterPad.touchActive && afterPad.touchStart == 9000 && afterPad.touchEnd == 9500)
+        #expect(afterPad.sourceFrame == 9000)
+    }
+    if !contacts.waveformFirst {
+        model.viewport[.a] = loopStart + 2000
+        waveform(.began, at: 0.3)
+    }
+    waveform(.moved, at: 0.55)
+    let waveformOwnsVoice = !contacts.waveformFirst || deck.playing
+    let held = try #require(playback.core.snapshot()?.a)
+    #expect(held.touchActive)
+    #expect(held.touchEnd == (waveformOwnsVoice ? loopStart + 2500 : 0))
+    _ = playback.core.renderOffline(frames: 63)
+    let beforeLift = try #require(playback.core.snapshot()?.a)
+    if contacts.padLiftsFirst {
+        _ = model.finishHotcuePad(slot: 0, deck: .a)
+        let afterFirstLift = try #require(playback.core.snapshot()?.a)
+        #expect(afterFirstLift.touchActive == waveformOwnsVoice)
+        if waveformOwnsVoice { #expect(afterFirstLift.sourceFrame == beforeLift.sourceFrame) }
+        if !waveformOwnsVoice {
+            waveform(.moved, at: 0.65)
+            #expect(playback.core.snapshot()?.a.sourceFrame == savedCue)
+        }
+        waveform(.ended, at: 0.55)
+    } else {
+        waveform(.ended, at: 0.55)
+        #expect(playback.core.snapshot()?.a.touchActive == !waveformOwnsVoice)
+        _ = model.finishHotcuePad(slot: 0, deck: .a)
+    }
+    await playback.flushSourcePreparations()
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(released.phase == (deck.playing ? .playing : .paused) && !released.touchActive && !released.jumpPending)
+    #expect(released.loopEnabled && released.loopStart == loopStart && released.loopEnd == loopStart + 4000)
+    if !deck.playing {
+        #expect(released.sourceFrame == (waveformOwnsVoice ? beforeLift.sourceFrame : savedCue))
+    }
+    await model.finishForShutdown()
+}

@@ -40,6 +40,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         var promoted = false
     }
     var hotcuePreviewContacts: [DeckID: HotcuePreviewContact] = [:]
+    @ObservationIgnored var slicerWaveformContacts: [DeckID: ObjectIdentifier] = [:]
     @ObservationIgnored var controllerPausedJogs: [DeckID: (generation: UInt64, resolution: Double, frame: Double)] = [:]
     @ObservationIgnored var controllerCountJogs: [DeckID: ControllerCountJogMotion] = [:]
     @ObservationIgnored var controllerCountJogTasks: [DeckID: Task<Void, Never>] = [:]

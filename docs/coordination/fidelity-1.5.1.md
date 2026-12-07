@@ -250,6 +250,18 @@ GenErik source `473307d8f` keeps the pad contact when Play takes over a queued o
 
 The late lift failed on the earlier source. All three queued cases passed after the change. The streamed and resident outputs matched sample for sample in both preparation cases. All 36 focused interface tests and nine core tests passed. The iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r688/`.
 
+#### Saved-loop pad and waveform overlap
+
+R689 sent native waveform contacts and saved-loop pad messages through the tablet dispatcher. The 64 cases cover both touch and lift orders on playing and stopped decks, Sync and Flux on and off, and both archived pad release messages. The fixture uses a fixed 120 BPM grid and supplies renderer state at the voice boundary. [ARM replay](../../tools/fidelity/arm_slicer_pad_contacts.py)
+
+When the deck is already playing, a pad press forwards the saved cue and retains the existing loop and slice contact. The native seek reads the held slice's audio bounds. The test's out-of-range cue registers playback at the slice start. On a stopped deck, a pad press can replace a held slice with the saved-loop preview. Movement and lift from the replaced finger issue no new request. If the pad came first, the waveform takes over the stopped audition. The standard pad lift retains the slice. With Flux on, it calls the release helper. The waveform's final lift stops the audition.
+
+GenErik source `89fdd4bfe` follows those ownership rules. A ready pad can replace a stopped slice in one transport command. A cold pad keeps the current audio until its preview can start. The waveform can cancel an unprepared pad preview. While the deck plays, a pad seek uses the held slice's bounds and leaves the parent loop available for release.
+
+Sixteen host cases passed across both touch and lift orders. Two streamed cases checked cold preparation with zero continuity errors. The initial integration run found that the gesture kept its audition flag after the final lift. Clearing the flag restored the next touch. All 38 focused interface tests and nine core tests passed. The final generation check passed the overlap, streamed and touch restart tests again. The archive passed all 334 renderer regression cases, and the iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r689/`.
+
+Paired output and touch timing, overlaps during a quantised slice start, and ranges selected by two waveform fingers remain open.
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

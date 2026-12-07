@@ -528,6 +528,64 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func coldSavedLoopPadAndWaveformTransferWithoutStalePlayback(waveformFirst: Bool) async throws {
+        let (streamed, reference, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        let frame = 12.0 * 44100 + 123
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.slicerQuantize = false
+        model.performance.cues[track.id] = [0: .init(frame: frame, loopEnd: frame + 22050)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = 22050
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, at x: Double) {
+            session.handle(
+                .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : []),
+                model: model, deck: .a, span: 44100, superSlicerEnabled: false)
+        }
+
+        if waveformFirst {
+            waveform(.began, at: 0.3)
+            await streamed.flushSourcePreparations()
+            try #require(streamed.core.snapshot()?.a.touchEnd == 16537.5)
+        }
+        model.pressHotcuePad(slot: 0, deck: .a)
+        _ = streamed.snapshotAndMessages()
+        try #require(streamed.preparingSourceDecks.contains(.a))
+
+        if waveformFirst {
+            waveform(.moved, at: 0.55)
+            waveform(.ended, at: 0.55)
+            #expect(streamed.core.snapshot()?.a.touchEnd == 16537.5)
+            await streamed.flushSourcePreparations()
+            let pad = try #require(streamed.core.snapshot()?.a)
+            #expect(pad.phase == .playing && pad.touchActive && pad.sourceFrame == 12 * 44100)
+            #expect(pad.loopEnabled && pad.touchEnd == 0)
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+            #expect(streamed.core.snapshot()?.a.sourceFrame == frame)
+        } else {
+            waveform(.began, at: 0.3)
+            #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+            await streamed.flushSourcePreparations()
+            let slice = try #require(streamed.core.snapshot()?.a)
+            #expect(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == 16537.5 && !slice.loopEnabled)
+            waveform(.ended, at: 0.3)
+        }
+        await streamed.flushSourcePreparations()
+        #expect(streamed.core.snapshot()?.a.phase == .paused)
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

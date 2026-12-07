@@ -189,27 +189,39 @@ extension ReplicaModel {
         return phase != .queued || hotcuePreviewContacts[deck] != nil
     }
 
+    func takeSlicerWaveformContact(_ owner: ObjectIdentifier, deck: DeckID) {
+        slicerWaveformContacts[deck] = owner
+        if let contact = hotcuePreviewContacts[deck], contact.slicingLoopEnd != nil {
+            hotcuePreviewContacts[deck] = nil
+            if contact.generation == playback.generations[deck] { playback.cancelHotcuePreparation(deck: deck) }
+        }
+    }
+
     func pressHotcuePad(slot: Int, deck: DeckID) {
         guard (0..<8).contains(slot), !preparingTrack.contains(deck), !preparingPlayback.contains(deck),
             !editing.contains(deck), let track = track(deck), let cue = performance.cues[track.id]?[slot],
             let state = playback.core.snapshot()?[deck], state.generation == playback.generations[deck]
         else { return }
+        let heldSlicer = cue.loopEnd != nil && frozen.contains(deck) && slicerWaveformContacts[deck] != nil
+        let waveformWasPlaying = state.touchActive ? state.touchWasPlaying : state.phase == .playing
+        let replacesSlice = heldSlicer && !waveformWasPlaying
         let otherTouch = state.touchActive && hotcuePreviewContacts[deck] == nil
         if cue.loopEnd != nil,
-            otherTouch || state.loopRolling || !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking)
+            (otherTouch && !heldSlicer) || state.loopRolling
+                || !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking)
         {
             self.cue(slot: slot, deck: deck)
             return
         }
         let replaced = finishHotcuePad(deck: deck)
-        if !replaced && (state.phase == .queued || (state.phase == .playing && state.touchActive)) {
+        if !replaced && (state.phase == .queued || (state.phase == .playing && state.touchActive && !heldSlicer)) {
             self.cue(slot: slot, deck: deck)
             return
         }
-        guard !state.braking, !state.loopRolling, !state.touchActive || replaced else { return }
+        guard !state.braking, !state.loopRolling, !state.touchActive || replaced || heldSlicer else { return }
         let cueFrame = boundedFrame(cue.frame, deck: deck)
         do {
-            if !replaced && state.phase == .playing {
+            if !replaced && state.phase == .playing && !replacesSlice {
                 try playback.jumpToPlayingHotcue(cueFrame, deck: deck)
                 controllerPausedJogs[deck] = nil
             } else {
@@ -218,6 +230,10 @@ extension ReplicaModel {
                 let slicingLoopEnd = frozen.contains(deck) ? cue.loopEnd : nil
                 try playback.recallCue(
                     .init(frame: cueFrame, loopEnd: slicingLoopEnd), deck: deck, quantum: quantum, preview: true)
+                if replacesSlice {
+                    slicerWaveformContacts[deck] = nil
+                    superSlicerRows[deck] = nil
+                }
                 let loop = state.loopEnabled && slicingLoopEnd == nil ? state.loopStart..<state.loopEnd : nil
                 hotcuePreviewContacts[deck] = .init(
                     slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop,
