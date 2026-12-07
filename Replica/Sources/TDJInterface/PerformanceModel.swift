@@ -185,7 +185,7 @@ extension ReplicaModel {
     }
 
     func usesHeldStoredLoopPad(deck: DeckID, phase: PlaybackPhase, braking: Bool) -> Bool {
-        guard phase != .empty, !braking, !frozen.contains(deck) else { return false }
+        guard phase != .empty, !braking, phase == .playing || !frozen.contains(deck) else { return false }
         return phase != .queued || hotcuePreviewContacts[deck] != nil
     }
 

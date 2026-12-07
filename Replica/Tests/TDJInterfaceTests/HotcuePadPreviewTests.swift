@@ -95,7 +95,8 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func playingStoredLoopPadSeeksWithoutInstallingTheSavedBounds() async throws {
+@Test(arguments: [false, true], [false, true])
+@MainActor func playingStoredLoopPadSeeksWithoutInstallingTheSavedBounds(frozen: Bool, flux: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, track) = try await hotcueFixture(root: root)
@@ -104,25 +105,32 @@ import Testing
     let savedEnd = 12000.5
     model.performance.cues[track.id] = [0: .init(frame: savedStart, loopEnd: savedEnd)]
     model.performance.quantize = 4
+    if flux { try playback.perform(.flux, deck: .a) }
     try playback.play(.a)
     _ = playback.core.renderOffline(frames: 13300)
     model.refreshPlayback()
+    if frozen { model.toggleFreeze(deck: .a) }
+    #expect(model.usesHeldStoredLoopPad(deck: .a, phase: .playing, braking: false))
 
     model.pressHotcuePad(slot: 0, deck: .a)
     #expect(!model.finishHotcuePad(slot: 0, deck: .a))
     let noLoop = try #require(model.playbackSnapshot?.a)
     #expect(noLoop.sourceFrame == savedStart && noLoop.synced && noLoop.phase == .playing)
     #expect(!noLoop.loopEnabled && !noLoop.jumpPending)
+    #expect(model.frozen.contains(.a) == frozen && noLoop.fluxEnabled == flux)
 
+    if frozen { model.toggleFreeze(deck: .a) }
     try playback.perform(.loop, deck: .a, value: 10000, end: 15000)
     _ = playback.core.renderOffline(frames: 600)
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.loopEnabled == true)
+    if frozen { model.toggleFreeze(deck: .a) }
     model.pressHotcuePad(slot: 0, deck: .a)
     #expect(!model.finishHotcuePad(slot: 0, deck: .a))
     let looped = try #require(model.playbackSnapshot?.a)
     #expect(looped.phase == .playing && looped.loopEnabled && !looped.jumpPending)
     #expect(looped.sourceFrame == 10000 && looped.loopStart == 10000 && looped.loopEnd == 15000)
+    #expect(model.frozen.contains(.a) == frozen && looped.fluxEnabled == flux)
 
     model.cue(slot: 0, deck: .a, quantized: false)
     let recalled = try #require(model.playbackSnapshot?.a)
