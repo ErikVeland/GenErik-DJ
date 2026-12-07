@@ -753,11 +753,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         try submitSource(.grid(grid, deck, generation, edit: edit))
         if !outputActive { core.processControlsWhileIdle() }
     }
-    func reconcileGrid(_ grid: BeatGrid, deck: DeckID, generation: UInt64, accepted: @escaping () -> Void) throws {
+    func reconcileGrid(
+        _ grid: BeatGrid, deck: DeckID, generation: UInt64, edit: BeatGridEdit? = nil,
+        peers: [DeckID: UInt64] = [:], accepted: @escaping () -> Void
+    ) throws {
         guard generations[deck] == generation, core.snapshot()?[deck].generation == generation else {
             throw TransportError.stale
         }
-        let identifier = try submitSource(.grid(grid, deck, generation))
+        let identifier = try submitSource(.grid(grid, deck, generation, edit: edit, peers: peers))
         gridCommits[identifier] = .init(deck: deck, generation: generation, grid: grid, accepted: accepted)
         if !outputActive {
             core.processControlsWhileIdle()
@@ -1471,6 +1474,7 @@ extension PlaybackController {
         case sync(DeckID)
         case keylock(DeckID)
         case grid(DeckID)
+        case gridGroup(Set<DeckID>)
         case seek(DeckID)
         case recall(DeckID)
         case performance(DeckID, Int32)
@@ -1484,7 +1488,9 @@ extension PlaybackController {
             case .freeRate(_, let deck, _): self = .freeRate(deck)
             case .sync(_, let deck, _), .restoreSync(let deck, _, _): self = .sync(deck)
             case .keylock(_, let deck, _): self = .keylock(deck)
-            case .grid(_, let deck, _, _), .adaptiveMap(_, let deck, _): self = .grid(deck)
+            case .grid(_, let deck, _, _, let peers):
+                self = peers.isEmpty ? .grid(deck) : .gridGroup(Set(peers.keys).union([deck]))
+            case .adaptiveMap(_, let deck, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
             case .stripePreviewJump(_, let deck, _, _): self = .performance(deck, PerformanceAction.jump.rawValue)
             case .cueRecall(let deck, _, _, _, _): self = .recall(deck)
@@ -1510,7 +1516,7 @@ extension PlaybackController {
         }
         var deck: DeckID? {
             switch self {
-            case .tempo: nil
+            case .tempo, .gridGroup: nil
             case .play(let deck), .freeRate(let deck), .sync(let deck), .keylock(let deck), .grid(let deck),
                 .seek(let deck), .recall(let deck), .performance(let deck, _), .touchRelease(let deck), .rollRelease(let deck):
                 deck
@@ -1524,7 +1530,10 @@ extension PlaybackController {
         var lane: SourceLane { .init(control) }
     }
     public var preparingSourceDecks: Set<DeckID> {
-        Set(preparationTasks.keys.flatMap { lane in lane.deck.map { [$0] } ?? Array(generations.keys) })
+        Set(preparationTasks.keys.flatMap { lane in
+            if case .gridGroup(let decks) = lane { return Array(decks) }
+            return lane.deck.map { [$0] } ?? Array(generations.keys)
+        })
     }
     public func flushSourcePreparations() async {
         while !preparationTasks.isEmpty || !sentSources.isEmpty || !pendingTransport.isEmpty || outputStartTask != nil {
@@ -1547,7 +1556,16 @@ extension PlaybackController {
         preparationIdentities[lane] = nil
     }
     private func cancelSourcePreparations(deck: DeckID? = nil) {
-        for lane in Array(latestSources.keys) where deck == nil || lane.deck == deck { invalidateSource(lane) }
+        for lane in Array(latestSources.keys) {
+            if let deck {
+                if case .gridGroup(let decks) = lane {
+                    guard decks.contains(deck) else { continue }
+                } else {
+                    guard lane.deck == deck else { continue }
+                }
+            }
+            invalidateSource(lane)
+        }
     }
     private func cancelPerformancePreparations(deck: DeckID) {
         for lane in Array(latestSources.keys) {
@@ -1561,6 +1579,7 @@ extension PlaybackController {
     @discardableResult private func submitSource(_ control: SourceControl, canPrepare: Bool = true) throws -> UInt64 {
         switch control {
         case .tempo, .keylock: break
+        case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
         case .performance(.touch, let deck, _, _, _, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play: invalidateRecovery(submitCancellation: false)
@@ -1605,8 +1624,11 @@ extension PlaybackController {
         guard let tracked = sentSources.removeValue(forKey: message.commandID) else { return false }
         if let commit = gridCommits.removeValue(forKey: message.commandID) {
             if message.error == nil {
-                if let state = core.snapshot()?[commit.deck], state.generation == commit.generation,
-                    state.grid == commit.grid
+                if let snapshot = core.snapshot(), snapshot[commit.deck].generation == commit.generation,
+                    snapshot[commit.deck].grid == commit.grid,
+                    tracked.control.gridPeers.allSatisfy({
+                        snapshot[$0.key].generation == $0.value && snapshot[$0.key].grid == commit.grid
+                    })
                 {
                     commit.accepted()
                 }
@@ -1687,7 +1709,10 @@ extension PlaybackController {
                 if let deck = tracked.control.deck, snapshot[deck].generation != tracked.control.generation {
                     throw TransportError.stale
                 }
-                for deck in snapshot.deckIDs where tracked.control.deck == nil || tracked.control.deck == deck {
+                let peers = tracked.control.gridPeers
+                guard peers.allSatisfy({ snapshot[$0.key].generation == $0.value }) else { throw TransportError.stale }
+                for deck in snapshot.deckIDs
+                where tracked.control.deck == nil || tracked.control.deck == deck || peers[deck] != nil {
                     let generation = snapshot[deck].generation
                     guard let asset = core.asset(generation: generation), asset.isStreamed else { continue }
                     let targets = tracked.control.preparationTargets(

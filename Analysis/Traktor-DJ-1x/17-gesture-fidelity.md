@@ -266,3 +266,11 @@ At `0x17edf2–0x17ee24`, TDJ1 projects the playing deck's position in source ti
 GenErik keeps the reference audio in place and updates the clock at the render boundary for this phase and downbeat case. It preserves the shared phase for an existing launch queue, the active loop recorder or a playing pattern. The stopped deck keeps its original frame until Play. A second Play cancels a queue and restores the unrounded frame. Beat Lock off starts there immediately.
 
 The archive replay passed 54 clock, cue and Play comparisons, 12 source position checks and one effective BPM check. The four new phase and downbeat cases failed on `9a2a7eaeb` before the fix. All 50 focused Swift transport cases and three interface cases passed on `058c67f84`. With streamed audio, the test cue stayed at frame 16,500 until Play, queued frame 16,000 and started at output frame 12,500. Both Key Lock settings had zero missing output frames. Same-track copies and physical touch and audio remain open.
+
+## The same track on both decks · 7 December 2026
+
+TDJ1 applies a fixed-grid phase, downbeat or tempo change to each voice with the edited track ID. The ARMv7 replay covered a playing copy and a stopped copy for each edit. Six different-ID controls left the other voice alone. A 150 BPM fit gave the second playing voice a rate of 0.8 with the reference clock at 120 BPM. In the parked cue case with a saved source timestamp, a phase change kept the cue within one fixture sample. The next Play used the edited grid and queued the new launch. The replay stops before sound output.
+
+GenErik DJ sends one command for an explicit fixed-grid edit when the same track is already loaded more than once. The renderer checks each load generation and prepares each change before it updates any deck. It checks the combined streaming capacity when the copies share a source. Once the renderer accepts the edit, the app updates the live copies' preparation and saves the track's grid. The stopped copy retains its exact source frame. Its next Play uses the new grid. A separate load or unrelated track keeps its own playback state.
+
+Actual touch-to-audio timing, listening and extended A10X performance remain open. See the [fidelity work record](../../docs/coordination/fidelity-1.5.1.md).

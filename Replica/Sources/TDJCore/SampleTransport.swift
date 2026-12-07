@@ -532,24 +532,25 @@ public final class SampleTransport: @unchecked Sendable {
                 decks.insert(preparation.deck).inserted,
                 command.kind == TDJ_TEMPO
                     || (command.deck == index(preparation.deck) && command.generation == preparation.generation)
+                    || control.gridPeers[preparation.deck] == preparation.generation
             else {
                 Self.release(preparations)
                 throw TransportError.stale
             }
-            if command.kind == TDJ_TEMPO {
+            if command.kind == TDJ_TEMPO || command.kind == TDJ_GRID_GROUP {
                 switch preparation.deck {
                 case .a:
                     command.preparation_ticket = preparation.ticket
-                    command.generation = preparation.generation
+                    if command.kind == TDJ_TEMPO { command.generation = preparation.generation }
                 case .b:
                     command.preparation_ticket_b = preparation.ticket
-                    command.preparation_generation_b = preparation.generation
+                    if command.kind == TDJ_TEMPO { command.preparation_generation_b = preparation.generation }
                 case .c:
                     command.preparation_ticket_c = preparation.ticket
-                    command.preparation_generation_c = preparation.generation
+                    if command.kind == TDJ_TEMPO { command.preparation_generation_c = preparation.generation }
                 case .d:
                     command.preparation_ticket_d = preparation.ticket
-                    command.preparation_generation_d = preparation.generation
+                    if command.kind == TDJ_TEMPO { command.preparation_generation_d = preparation.generation }
                 }
             } else {
                 command.preparation_ticket = preparation.ticket

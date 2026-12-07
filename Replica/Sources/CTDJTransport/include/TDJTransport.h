@@ -92,6 +92,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_EJECT 28
 #define TDJ_GRID_METRONOME 29
 #define TDJ_LOOP_RECORDER 30
+#define TDJ_GRID_GROUP 31
 #define TDJ_LOOP_REC_RECORD 0
 #define TDJ_LOOP_REC_PLAY 1
 #define TDJ_LOOP_REC_UNDO 2
@@ -165,6 +166,7 @@ typedef struct {
     tdj_beatgrid_map beatgrid;
     uint64_t preparation_ticket, preparation_ticket_b, preparation_generation_b;
     uint64_t preparation_ticket_c, preparation_generation_c, preparation_ticket_d, preparation_generation_d;
+    uint64_t grid_peer_generations[TDJ_DECK_COUNT];
 } tdj_command;
 
 typedef struct {

@@ -198,6 +198,92 @@ func stoppedSyncedDeckUsesTheEditedReferenceOnItsNextPlay(downbeat: Bool, beatLo
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
+@Test(arguments: [false, true], [false, true])
+func sameTrackGridEditKeepsTheCueAndUpdatesItsNextPlay(downbeat: Bool, keylock: Bool) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let a = try core.load(asset, deck: .a, grid: grid, sourceFrame: 20_000, synced: true, keylock: keylock)
+    let b = try core.load(asset, deck: .b, grid: grid, sourceFrame: 16_500, synced: true, keylock: keylock)
+    try core.submit(.play(.a, a))
+    _ = core.renderOffline(frames: 500)
+
+    let changed = try BeatGrid(bpm: 120, anchorFrame: downbeat ? 0 : 800, sampleRate: 8000,
+                               downbeatOffset: downbeat ? 1 : 0)
+    try core.submit(.grid(changed, .a, a, edit: .phase, peers: [.b: b]))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.a.sourceFrame == 20_500 && after.masterBPM == 120)
+    #expect(abs(after.masterBeat - (downbeat ? 8.125 : 8.925)) < 1e-9)
+    #expect(after.a.grid == changed && after.b.grid == changed)
+    #expect(after.b.phase == .ready && after.b.sourceFrame == 16_500)
+
+    let play = SourceControl.play(.b, b)
+    let startFrame = downbeat ? 16_000.0 : 16_800.0
+    let outputFrame = downbeat ? 12_000 : 12_800
+    try core.submit(play)
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.b.phase == .queued)
+    #expect(core.snapshot()?.b.sourceFrame == startFrame)
+    try core.submit(play)
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.b.phase == .paused && core.snapshot()?.b.sourceFrame == 16_500)
+    try core.submit(play)
+    _ = core.renderOffline(frames: outputFrame - 500)
+    #expect(core.snapshot()?.b.phase == .queued)
+    _ = core.renderOffline(frames: 1)
+    #expect(core.snapshot()?.b.lastStartOutputFrame == UInt64(outputFrame))
+    #expect(core.snapshot()?.b.sourceFrame == startFrame + 1)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test func sameTrackGridEditKeepsAnExistingQueueAndItsCancellationCue() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let a = try core.load(asset, deck: .a, grid: grid, sourceFrame: 20_000, synced: true)
+    let b = try core.load(asset, deck: .b, grid: grid, sourceFrame: 16_500, synced: true)
+    try core.submit(.play(.a, a))
+    _ = core.renderOffline(frames: 500)
+    try core.submit(.play(.b, b))
+    core.processControlsWhileIdle()
+    let queued = try #require(core.snapshot())
+    try #require(queued.b.phase == .queued)
+
+    let changed = try BeatGrid(bpm: 120, anchorFrame: 800, sampleRate: 8000)
+    try core.submit(.grid(changed, .a, a, edit: .phase, peers: [.b: b]))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.masterBeat == queued.masterBeat)
+    #expect(after.b.grid == changed && after.b.phase == .queued)
+    #expect(after.b.sourceFrame == queued.b.sourceFrame && after.b.targetBeat == queued.b.targetBeat)
+
+    try core.submit(.play(.b, b))
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.b.sourceFrame == 16_500 && core.snapshot()?.b.phase == .paused)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test func sameTrackGridEditRejectsAReplacedPeerWithoutChangingEitherGrid() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let a = try core.load(asset, deck: .a, grid: grid, synced: true)
+    let b = try core.load(asset, deck: .b, grid: grid, synced: true)
+    core.processControlsWhileIdle()
+    let changed = try BeatGrid(bpm: 150, anchorFrame: 0, sampleRate: 8000)
+    let replacementGrid = try BeatGrid(bpm: 130, anchorFrame: 0, sampleRate: 8000)
+    let replacement = try core.load(asset, deck: .b, grid: replacementGrid, synced: true)
+    let id = try core.submit(.grid(changed, .a, a, edit: .tempoFit, peers: [.b: b]))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(core.acknowledgements().first { $0.commandID == id }?.error == .stale)
+    #expect(after.a.grid == grid)
+    #expect(after.b.generation == replacement && after.b.grid == replacementGrid)
+}
+
 @Test(arguments: [90.0, 120.0])
 func beatLockKeepsTheSelectionWhenTheReferenceEndsBeforeTheQueuedBeat(referenceBPM: Double) throws {
     let core = try SampleTransport(sampleRate: 8000)

@@ -955,12 +955,11 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     out[1] = (tdj_stream_future){t, moving ? 2u : 0u, continuing, pending_timeline, continuing_timeline};
     return 2;
 }
-static int future_capacity(tdj_engine *e, int replacement, deck *proposed, double master, uint32_t maximum) {
-    int decks = replacement >= e->deck_count ? TDJ_DECK_COUNT : e->deck_count;
+static int future_capacity(tdj_engine *e, deck *const proposed[TDJ_DECK_COUNT], int decks, double master, uint32_t maximum) {
     tdj_asset *checked[TDJ_DECK_COUNT] = {0};
     unsigned unique = 0;
     for (int i = 0; i < decks; i++) {
-        deck *candidate = i == replacement ? proposed : &e->decks[i];
+        deck *candidate = proposed && proposed[i] ? proposed[i] : &e->decks[i];
         tdj_asset *asset = candidate->asset;
         if (!asset || !asset->stream)
             continue;
@@ -973,7 +972,7 @@ static int future_capacity(tdj_engine *e, int replacement, deck *proposed, doubl
         tdj_stream_future targets[2 * TDJ_DECK_COUNT];
         unsigned count = 0;
         for (int j = 0; j < decks; j++) {
-            deck *d = j == replacement ? proposed : &e->decks[j];
+            deck *d = proposed && proposed[j] ? proposed[j] : &e->decks[j];
             if (d->asset == asset)
                 count += future_targets(d, master, d->state == TDJ_QUEUED ? (unsigned)j + 1 : 0,
                                         (unsigned)j + TDJ_DECK_COUNT + 1, targets + count);
@@ -984,7 +983,8 @@ static int future_capacity(tdj_engine *e, int replacement, deck *proposed, doubl
     }
     return TDJ_OK;
 }
-static int stream_validate(tdj_engine *e, int index, deck *d, double master, uint64_t ticket, uint64_t generation) {
+static int stream_validate_change(tdj_engine *e, int index, deck *d, double master, uint64_t ticket,
+                                  uint64_t generation, bool check_capacity) {
     if (!d->asset || !d->asset->stream)
         return ticket ? TDJ_STALE : TDJ_OK;
     int status = tdj_stream_check_ticket(d->asset, ticket, generation);
@@ -993,9 +993,14 @@ static int stream_validate(tdj_engine *e, int index, deck *d, double master, uin
     tdj_stream_request r;
     if (deck_request(e, d, master, false, &r) < 0)
         return TDJ_INVALID;
-    int capacity = future_capacity(e, index, d, master, 0);
-    if (capacity != TDJ_OK)
-        return capacity;
+    if (check_capacity) {
+        deck *proposed[TDJ_DECK_COUNT] = {0};
+        proposed[index] = d;
+        int decks = index >= e->deck_count ? TDJ_DECK_COUNT : e->deck_count;
+        int capacity = future_capacity(e, proposed, decks, master, 0);
+        if (capacity != TDJ_OK)
+            return capacity;
+    }
     if (status != TDJ_OK)
         return status;
     if (!tdj_stream_covers(d->asset, &r)) {
@@ -1003,6 +1008,9 @@ static int stream_validate(tdj_engine *e, int index, deck *d, double master, uin
         return TDJ_SOURCE_COLD;
     }
     return TDJ_OK;
+}
+static int stream_validate(tdj_engine *e, int index, deck *d, double master, uint64_t ticket, uint64_t generation) {
+    return stream_validate_change(e, index, d, master, ticket, generation, true);
 }
 static void release_deck_claims(tdj_engine *e, unsigned deck_index) {
     for (unsigned n = 0; n < TDJ_STREAM_MAX_TICKETS * (unsigned)e->deck_count; n++) {
@@ -1627,7 +1635,7 @@ int32_t tdj_engine_configure_maximum_output_frames(tdj_engine *e, uint32_t frame
         return TDJ_INVALID;
     if (atomic_flag_test_and_set_explicit(&e->render_busy, memory_order_acquire))
         return TDJ_PROTECTED;
-    int capacity = future_capacity(e, -1, NULL, e->bpm, frames);
+    int capacity = future_capacity(e, NULL, e->deck_count, e->bpm, frames);
     if (capacity != TDJ_OK) {
         atomic_flag_clear_explicit(&e->render_busy, memory_order_release);
         return capacity;
@@ -1782,12 +1790,12 @@ static void cancel_recovery(tdj_engine *e, int index) {
     }
 }
 
-static uint64_t tempo_ticket(tdj_command c, int i) {
+static uint64_t deck_ticket(const tdj_command *c, int i) {
     switch (i) {
-    case 0: return c.preparation_ticket;
-    case 1: return c.preparation_ticket_b;
-    case 2: return c.preparation_ticket_c;
-    default: return c.preparation_ticket_d;
+    case 0: return c->preparation_ticket;
+    case 1: return c->preparation_ticket_b;
+    case 2: return c->preparation_ticket_c;
+    default: return c->preparation_ticket_d;
     }
 }
 static uint64_t tempo_generation(tdj_command c, int i) {
@@ -1798,6 +1806,86 @@ static uint64_t tempo_generation(tdj_command c, int i) {
     default: return c.preparation_generation_d;
     }
 }
+static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, deck *proposed, bool *reanchor) {
+    deck *d = &e->decks[index];
+    if (!isfinite(c->value) || c->value <= 0 || !isfinite(c->value2) || c->flag < 0 || c->flag > 3)
+        return TDJ_INVALID;
+    if (d->keylock && d->synced && !supported_keylock_rate(e->bpm / c->value))
+        return TDJ_KEYLOCK_RANGE;
+    *proposed = *d;
+    proposed->bpm = c->value;
+    proposed->map.count = 0;
+    proposed->anchor = c->value2;
+    proposed->downbeat = c->flag;
+    bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO;
+    *reanchor = false;
+    if (editor && d->bpm > 0 && !d->map.count)
+        *reanchor = align_grid_edit(e, index, d, proposed, c->value3 == TDJ_GRID_EDIT_PHASE);
+    else if (d->state == TDJ_PLAYING && !align_synced_position(proposed, beat_now(e)))
+        return TDJ_ALIGNMENT_UNAVAILABLE;
+    return TDJ_OK;
+}
+
+static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, bool reanchor) {
+    deck *d = &e->decks[index];
+    if (d->position != proposed->position) {
+        d->position = proposed->position;
+        reset_deck_keylock(e, index);
+        transition_request(e, index, 0);
+    }
+    d->continuing = proposed->continuing;
+    d->grid_click_position_valid = false;
+    d->map.count = 0;
+    d->map_dirty = true;
+    d->bpm = proposed->bpm;
+    d->anchor = proposed->anchor;
+    d->downbeat = proposed->downbeat;
+    if (reanchor && !groove_clock_in_use(e)) {
+        double clock = beat_now(e);
+        double shift = fmod(deck_beat(d, d->position) - d->downbeat - clock, 4);
+        if (shift < 0)
+            shift += 4;
+        if (shift > 1e-9 && shift < 4 - 1e-9)
+            anchor_clock(e, clock + shift);
+    }
+}
+
+static int apply_grid_group(tdj_engine *e, const tdj_command *c) {
+    deck proposals[TDJ_DECK_COUNT];
+    deck *proposed[TDJ_DECK_COUNT] = {0};
+    bool reanchor[TDJ_DECK_COUNT] = {0}, streamed = false;
+    for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
+        uint64_t generation = i == c->deck ? c->generation : c->grid_peer_generations[i];
+        if (generation && (i >= e->deck_count || !e->decks[i].asset || e->decks[i].generation != generation))
+            return TDJ_STALE;
+    }
+    for (int i = 0; i < e->deck_count; ++i) {
+        if (i != c->deck && !c->grid_peer_generations[i])
+            continue;
+        proposed[i] = &proposals[i];
+        int status = prepare_grid_edit(e, c, i, proposed[i], &reanchor[i]);
+        if (status != TDJ_OK)
+            return status;
+        streamed |= proposed[i]->asset->stream != NULL;
+        status = stream_validate_change(e, i, proposed[i], e->bpm, deck_ticket(c, i), proposed[i]->generation, false);
+        if (status != TDJ_OK)
+            return status;
+    }
+    if (streamed) {
+        int status = future_capacity(e, proposed, e->deck_count, e->bpm, 0);
+        if (status != TDJ_OK)
+            return status;
+    }
+    for (int i = 0; i < e->deck_count; ++i) {
+        if (!proposed[i])
+            continue;
+        commit_grid_edit(e, i, proposed[i], reanchor[i]);
+        cancel_recovery(e, i);
+        add_claim(e, e->decks[i].asset, deck_ticket(c, i), (unsigned)i, false);
+    }
+    return TDJ_OK;
+}
+
 static int apply(tdj_engine *e, tdj_command c) {
     if (c.kind == TDJ_PAD_GAIN) {
         if (!isfinite(c.value) || c.value < 0 || c.value > 1)
@@ -1948,7 +2036,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         }
         for (int i = 0; i < e->deck_count; i++)
             if (e->decks[i].asset) {
-                uint64_t ticket = tempo_ticket(c, i);
+                uint64_t ticket = deck_ticket(&c, i);
                 uint64_t generation = tempo_generation(c, i);
                 if (ticket && generation != e->decks[i].generation)
                     return TDJ_STALE;
@@ -2883,45 +2971,18 @@ static int apply(tdj_engine *e, tdj_command c) {
         d->map_dirty = true;
         return TDJ_OK;
     }
+    if (c.kind == TDJ_GRID_GROUP)
+        return apply_grid_group(e, &c);
     if (c.kind == TDJ_GRID) {
-        if (!isfinite(c.value) || c.value <= 0 || !isfinite(c.value2) || c.flag < 0 || c.flag > 3)
-            return TDJ_INVALID;
-        if (d->keylock && d->synced && !supported_keylock_rate(e->bpm / c.value))
-            return TDJ_KEYLOCK_RANGE;
-        deck proposed = *d;
-        proposed.bpm = c.value;
-        proposed.map.count = 0;
-        proposed.anchor = c.value2;
-        proposed.downbeat = c.flag;
-        bool editor = c.value3 == TDJ_GRID_EDIT_PHASE || c.value3 == TDJ_GRID_EDIT_TEMPO;
-        bool reanchor = false;
-        if (editor && d->bpm > 0 && !d->map.count)
-            reanchor = align_grid_edit(e, c.deck, d, &proposed, c.value3 == TDJ_GRID_EDIT_PHASE);
-        else if (d->state == TDJ_PLAYING && !align_synced_position(&proposed, beat_now(e)))
-            return TDJ_ALIGNMENT_UNAVAILABLE;
-        int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+        deck proposed;
+        bool reanchor;
+        int status = prepare_grid_edit(e, &c, c.deck, &proposed, &reanchor);
         if (status != TDJ_OK)
             return status;
-        if (d->position != proposed.position) {
-            d->position = proposed.position;
-            reset_deck_keylock(e, c.deck);
-            transition_request(e, c.deck, 0);
-        }
-        d->continuing = proposed.continuing;
-        d->grid_click_position_valid = false;
-        d->map.count = 0;
-        d->map_dirty = true;
-        d->bpm = c.value;
-        d->anchor = c.value2;
-        d->downbeat = c.flag;
-        if (reanchor && !groove_clock_in_use(e)) {
-            double clock = beat_now(e);
-            double shift = fmod(deck_beat(d, d->position) - d->downbeat - clock, 4);
-            if (shift < 0)
-                shift += 4;
-            if (shift > 1e-9 && shift < 4 - 1e-9)
-                anchor_clock(e, clock + shift);
-        }
+        status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+        if (status != TDJ_OK)
+            return status;
+        commit_grid_edit(e, c.deck, &proposed, reanchor);
         return TDJ_OK;
     }
     if (c.kind == TDJ_SEEK) {
@@ -2987,8 +3048,8 @@ static void controls(tdj_engine *e) {
                 add_claim(e, e->decks[(c.deck ^ 1)].asset, c.preparation_ticket_b, (unsigned)((c.deck ^ 1)), false);
             if (c.kind == TDJ_TEMPO) {
                 for (int i = 0; i < e->deck_count; ++i)
-                    add_claim(e, e->decks[i].asset, tempo_ticket(c, i), (unsigned)i, false);
-            } else if (valid_deck_command(e, c.deck)) {
+                    add_claim(e, e->decks[i].asset, deck_ticket(&c, i), (unsigned)i, false);
+            } else if (c.kind != TDJ_GRID_GROUP && valid_deck_command(e, c.deck)) {
                 bool source_action = c.kind == TDJ_JUMP || c.kind == TDJ_LOOP || c.kind == TDJ_LOOP_ROLL ||
                                      c.kind == TDJ_TOUCH ||
                                      c.kind == TDJ_SEEK || c.kind == TDJ_CUE_RECALL || c.kind == TDJ_SYNC_RESTORE;

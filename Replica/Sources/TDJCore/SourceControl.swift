@@ -14,7 +14,7 @@ public enum SourceControl: Sendable {
     case sync(Bool, DeckID, UInt64)
     case restoreSync(DeckID, UInt64, bar: Bool = false)
     case keylock(Bool, DeckID, UInt64)
-    case grid(BeatGrid, DeckID, UInt64, edit: BeatGridEdit? = nil)
+    case grid(BeatGrid, DeckID, UInt64, edit: BeatGridEdit? = nil, peers: [DeckID: UInt64] = [:])
     case adaptiveMap(BeatGridMap?, DeckID, UInt64)
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
     case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool)
@@ -90,9 +90,10 @@ public enum SourceControl: Sendable {
             result.kind = TDJ_KEYLOCK
             deck(id, generation)
             result.flag = enabled ? 1 : 0
-        case .grid(let grid, let id, let generation, let edit):
-            result.kind = TDJ_GRID
+        case .grid(let grid, let id, let generation, let edit, let peers):
+            result.kind = peers.isEmpty ? TDJ_GRID : TDJ_GRID_GROUP
             deck(id, generation)
+            result.grid_peer_generations = (peers[.a] ?? 0, peers[.b] ?? 0, peers[.c] ?? 0, peers[.d] ?? 0)
             result.value = grid.bpm
             result.value2 = grid.anchorFrame
             result.flag = Int32(grid.downbeatOffset)
