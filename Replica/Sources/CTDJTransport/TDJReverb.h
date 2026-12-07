@@ -19,12 +19,18 @@ typedef struct {
 } reverb_line;
 
 typedef struct {
+    double input[2], output[2];
+} iceverb_filter;
+
+typedef struct {
     float *storage;
     size_t storage_samples;
     reverb_line tank[8], diffuser[2][4], early[2];
     unsigned room_lengths[8], iceverb_lengths[7];
-    ramp iceverb_band, iceverb_pole, iceverb_second_pole, iceverb_level;
-    double iceverb_history[2][2], iceverb_feedback;
+    double iceverb_angle, iceverb_angle_target, iceverb_color_gain, iceverb_blend;
+    double iceverb_band, iceverb_pole, iceverb_second_pole, iceverb_level, iceverb_feed;
+    iceverb_filter iceverb_history[2];
+    double iceverb_feedback;
     double coefficient[REVERB_COEFFICIENT_COUNT][8];
     double coefficient_target[REVERB_COEFFICIENT_COUNT][8];
     double coefficient_step[REVERB_COEFFICIENT_COUNT][8];
@@ -39,7 +45,7 @@ typedef struct {
     double motion_cos_step[2], motion_sin_step[2];
     unsigned motion_remaining;
     unsigned predelay, early_taps[3], reflections[2][2];
-    bool ice, prepared;
+    bool prepared;
 } stereo_reverb;
 
 static unsigned reverb_prime(unsigned n) {
@@ -80,6 +86,7 @@ static bool reverb_init(stereo_reverb *v, double rate) {
     if (!v || !isfinite(rate) || rate <= 0)
         return false;
     v->rate = rate;
+    v->iceverb_blend = 1 - pow(0.99, 44100 / rate);
     v->storage_samples = 0;
     for (int i = 0; i < 8; i++) {
         double requested = ceil(rate * tank_seconds[i]);
@@ -143,6 +150,8 @@ static bool reverb_init(stereo_reverb *v, double rate) {
 static void reverb_reset(stereo_reverb *v) {
     memset(v->iceverb_history, 0, sizeof(v->iceverb_history));
     v->iceverb_feedback = 0;
+    v->iceverb_feed = 0;
+    v->iceverb_level = 0;
     for (int i = 0; i < 8; i++) {
         v->tank[i].cursor = v->tank[i].valid = 0;
         v->damping[i] = v->bass_state[i] = 0;
@@ -182,7 +191,7 @@ static void reverb_prepare_room_reflections(stereo_reverb *v, double size) {
     }
 }
 
-static void reverb_prepare_iceverb(stereo_reverb *v, double x, unsigned smoothing) {
+static void reverb_prepare_iceverb(stereo_reverb *v, double x) {
     // Wet gains measured at semitone steps from MIDI note 39 through 116.
     static const double levels[] = {
         0.6855618, 0.6956767, 0.7063074, 0.7174539, 0.7291203, 0.7413106, 0.7540261, 0.7672707,
@@ -200,24 +209,28 @@ static void reverb_prepare_iceverb(stereo_reverb *v, double x, unsigned smoothin
     unsigned lower = (unsigned)fmin(76, note_offset);
     double level = levels[lower] + (note_offset - lower) * (levels[lower + 1] - levels[lower]);
     double frequency = 440 * exp2((note_offset - 30) / 12);
-    double angle = 2 * M_PI * fmin(0.45, frequency / v->rate);
+    v->iceverb_angle_target = 2 * M_PI * fmin(0.45, frequency / v->rate);
+    v->iceverb_color_gain = 2 * level;
+}
+
+static void reverb_iceverb_coefficients(stereo_reverb *v) {
+    double angle = v->iceverb_angle;
     double squared = angle * angle;
-    double alpha = 0.132 * sin(angle);
-    double a0 = 1 + alpha;
-    // Use the measured cosine approximation in the reference's normal range.
+    // Use polynomial approximations in the reference's frequency range.
+    double sine = angle <= 1 ? angle * (1 + squared * (-0.166667 + squared * (0.00833333 + squared *
+        (-0.000198409 + squared * (0.0000027525 - squared * 0.0000000239))))) : sin(angle);
     double cosine = angle <= 1 ? 1 + squared * (-0.49992299 + squared * (0.04166660 + squared *
         (-0.00138884 + squared * (0.0000247609 - squared * 0.0000002605)))) : cos(angle);
-    ramp_set(&v->iceverb_band, alpha / a0, smoothing);
-    ramp_set(&v->iceverb_pole, 2 * cosine / a0, smoothing);
-    ramp_set(&v->iceverb_second_pole, (alpha - 1) / a0, smoothing);
-    ramp_set(&v->iceverb_level, 2 * level, smoothing);
+    double alpha = 0.132 * sine, inverse_a0 = 1 / (1 + alpha);
+    v->iceverb_band = alpha * inverse_a0;
+    v->iceverb_pole = 2 * cosine * inverse_a0;
+    v->iceverb_second_pole = (alpha - 1) * inverse_a0;
 }
 
 static void reverb_prepare(stereo_reverb *v, double x, bool ice, unsigned smoothing) {
     x = isfinite(x) ? fmax(0, fmin(1, x)) : 0.5;
     if (ice) {
-        v->ice = true;
-        reverb_prepare_iceverb(v, x, smoothing);
+        reverb_prepare_iceverb(v, x);
         return;
     }
     if (!v->prepared) {
@@ -238,7 +251,6 @@ static void reverb_prepare(stereo_reverb *v, double x, bool ice, unsigned smooth
         }
         v->prepared = true;
     }
-    v->ice = false;
     reverb_prepare_room_reflections(v, x);
     v->decay_seconds = 0.35 * pow(24, x);
     v->bass_decay_seconds = fmin(1.8, v->decay_seconds * (0.62 - 0.20 * x));
@@ -336,7 +348,7 @@ static void reverb_step_motion(stereo_reverb *v) {
             }
             v->motion_phase[i] = phase;
             double position = phase * (1.5 - 0.5 * phase * phase);
-            double angle = position * (v->ice ? 0.09 : 0.055);
+            double angle = position * 0.055;
             double square = angle * angle;
             double scale = 1 / (1 + square);
             v->motion_cos_target[i] = (1 - square) * scale;
@@ -359,37 +371,43 @@ static void reverb_step_motion(stereo_reverb *v) {
     }
 }
 
-static void reverb_process_iceverb(stereo_reverb *v, const double input[2], double output[2]) {
-    double b = ramp_next(&v->iceverb_band);
-    double a1 = ramp_next(&v->iceverb_pole);
-    double a2 = ramp_next(&v->iceverb_second_pole);
-    double level = ramp_next(&v->iceverb_level);
-    double value = (input[0] + input[1]) * 0.509994924;
+static double reverb_iceverb_follow(double current, double target, double blend) {
+    double difference = target - current;
+    return fabs(difference) < 1e-10 ? target : current + blend * difference;
+}
+
+static void reverb_process_iceverb(stereo_reverb *v, const double input[2], double output[2], bool enabled, double amount) {
+    double blend = v->iceverb_blend;
+    if (v->iceverb_angle != v->iceverb_angle_target) {
+        v->iceverb_angle = reverb_iceverb_follow(v->iceverb_angle, v->iceverb_angle_target, blend);
+        reverb_iceverb_coefficients(v);
+    }
+    v->iceverb_feed = reverb_iceverb_follow(v->iceverb_feed, enabled ? 0.509994924 : 0, blend);
+    v->iceverb_level = reverb_iceverb_follow(v->iceverb_level, amount * v->iceverb_color_gain, blend);
+    double b = v->iceverb_band, a1 = v->iceverb_pole, a2 = v->iceverb_second_pole;
+    double value = (input[0] + input[1]) * v->iceverb_feed;
     for (int stage = 0; stage < 2; stage++) {
-        double *state = v->iceverb_history[stage];
-        double forward = b * value;
-        value = forward + state[0];
-        double first = a1 * value + state[1], second = a2 * value - forward;
-        state[0] = fabs(first) > 1e-24 ? first : 0;
-        state[1] = fabs(second) > 1e-24 ? second : 0;
+        iceverb_filter *history = &v->iceverb_history[stage];
+        double filtered = b * (value - history->input[1]) + a1 * history->output[0] + a2 * history->output[1];
+        history->input[1] = history->input[0];
+        history->input[0] = value;
+        history->output[1] = history->output[0];
+        value = fabs(filtered) > 1e-24 ? filtered : 0;
+        history->output[0] = value;
     }
     for (int stage = 0; stage < 2; stage++)
         value = reverb_allpass(&v->tank[stage], v->iceverb_lengths[stage], value, -0.5);
     value += 0.858944 * v->iceverb_feedback;
     for (int stage = 2; stage < 5; stage++)
         value = reverb_allpass(&v->tank[stage], v->iceverb_lengths[stage], value, -0.5);
-    output[0] = level * value;
+    output[0] = v->iceverb_level * value;
     value = reverb_allpass(&v->tank[5], v->iceverb_lengths[5], value, -0.5);
     v->iceverb_feedback = reverb_read(&v->tank[6], v->iceverb_lengths[6]);
     reverb_write(&v->tank[6], value);
-    output[1] = level * 1.2 * v->iceverb_feedback;
+    output[1] = v->iceverb_level * 1.2 * v->iceverb_feedback;
 }
 
 static void reverb_process(stereo_reverb *v, const double input[2], double output[2]) {
-    if (v->ice) {
-        reverb_process_iceverb(v, input, output);
-        return;
-    }
     static const double diffusion[4] = {0.62, 0.60, 0.57, 0.53};
     static const double early_weight[3] = {0.065, 0.045, 0.035};
     static const double left_sign[8] = {1, 1, -1, -1, 1, -1, 1, -1};

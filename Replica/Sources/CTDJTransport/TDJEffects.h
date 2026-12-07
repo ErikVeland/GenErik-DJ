@@ -217,22 +217,25 @@ static double fx_slice_read(const performance_fx *f, double position, int channe
     return a + (b - a) * t;
 }
 static void fx_process_reverb(performance_fx *f, double *l, double *r) {
+    bool iceverb = f->kind == TDJ_EFFECT_ICEVERB;
     double previous_wet = f->wet.value;
     if (f->enabled != f->reverb_was_enabled) {
         if (f->enabled) {
-            if (f->reverb_tail_active) {
+            if (f->reverb_tail_active && !iceverb) {
                 double amount = f->wet.target;
                 ramp_set(&f->wet, f->reverb_return.value, 0);
                 ramp_set(&f->wet, amount, f->smoothing);
             }
             f->reverb_tail_active = false;
             f->reverb_tail_frames = 0;
-            ramp_set(&f->reverb_feed, 1, f->smoothing);
+            if (!iceverb)
+                ramp_set(&f->reverb_feed, 1, f->smoothing);
         } else {
-            ramp_set(&f->reverb_feed, 0, f->smoothing);
+            if (!iceverb)
+                ramp_set(&f->reverb_feed, 0, f->smoothing);
             if (previous_wet > 0 && f->y > 0) {
-                ramp_set(&f->reverb_return, previous_wet, 0);
-                double seconds = f->kind == TDJ_EFFECT_ICEVERB ? 4.5 + 4.603 * f->y : fmin(10, 0.2 + 20 * f->x);
+                ramp_set(&f->reverb_return, iceverb ? 1 : previous_wet, 0);
+                double seconds = iceverb ? 4.5 + 4.603 * f->y : fmin(10, 0.2 + 20 * f->x);
                 f->reverb_tail_frames = (unsigned)(f->reverb.rate * seconds);
                 f->reverb_tail_active = f->reverb_tail_frames > 0;
             }
@@ -247,7 +250,7 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
         return;
     }
     f->dormant = false;
-    double amount = wet;
+    double amount = iceverb ? 1 : wet;
     if (f->reverb_tail_active) {
         if (f->y <= 0 && f->reverb_return.target > 0) {
             ramp_set(&f->reverb_return, 0, f->smoothing);
@@ -256,9 +259,15 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
         }
         amount = ramp_next(&f->reverb_return);
     }
-    double feed = ramp_next(&f->reverb_feed);
-    double input[2] = {*l * feed, *r * feed}, reverberated[2];
-    reverb_process(&f->reverb, input, reverberated);
+    double reverberated[2];
+    if (iceverb) {
+        double input[2] = {*l, *r};
+        reverb_process_iceverb(&f->reverb, input, reverberated, f->enabled, fmin(0.5, f->y));
+    } else {
+        double feed = ramp_next(&f->reverb_feed);
+        double input[2] = {*l * feed, *r * feed};
+        reverb_process(&f->reverb, input, reverberated);
+    }
     *l += amount * reverberated[0];
     *r += amount * reverberated[1];
     fx_finish_output(f, l, r);
