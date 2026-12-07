@@ -172,7 +172,7 @@ enum WaveformZoom {
     }
 
     private func handleOrdinaryFreeze(
-        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double,
+        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, center: Double, span: Double,
         regionAtColumn: (Int) -> Range<Double>?
     ) {
         var entry: (column: Int, frame: Double)?
@@ -181,16 +181,16 @@ enum WaveformZoom {
         case .began, .moved:
             for point in event.points where event.changed?.contains(point.id) != false {
                 let column = point.x.isFinite ? Int(min(0.999, max(0, point.x)) * 8) : nil
+                if let column, ordinaryFreezeRegions[point.id] == column { continue }
                 guard let column, let region = regionAtColumn(column) else {
                     if let previous = ordinaryFreezeRegions.removeValue(forKey: point.id) {
                         releasesRegion = releasesRegion || previous == ordinaryFreezeRegion
                     }
                     continue
                 }
-                if ordinaryFreezeRegions.updateValue(column, forKey: point.id) != column {
-                    // The last region press owns the read, including a new touch in the same region.
-                    entry = (column, region.lowerBound)
-                }
+                // The last region press owns the read, including a new touch in the same region.
+                ordinaryFreezeRegions[point.id] = column
+                entry = (column, region.lowerBound)
             }
         case .ended:
             for id in event.ending {
@@ -329,12 +329,12 @@ enum WaveformZoom {
     }
 
     func handle(
-        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double,
+        _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span currentSpan: Double,
         superSlicerEnabled requestedSuperSlicer: Bool = true,
         onZoom: (Double) -> Void = { _ in }
     ) {
         let superSlicerEnabled = model.usesSuperSlicer(deck: deck, enabled: requestedSuperSlicer)
-        let span = gestureSpan.value(for: event, current: span)
+        let span = gestureSpan.value(for: event, current: currentSpan)
         if event.phase == .cancelled {
             cancel(model: model, deck: deck, onZoom: onZoom)
             return
@@ -346,7 +346,7 @@ enum WaveformZoom {
             }
         }
         func frame(_ x: Double) -> Double { model.boundedFrame(center + (x - 0.5) * span, deck: deck) }
-        func sliceRegion(_ column: Int) -> Range<Double>? {
+        func sliceRegion(_ column: Int, center: Double, span: Double) -> Range<Double>? {
             guard let track = model.track(deck) else { return nil }
             let slice = Double(column)
             var target = center - span / 2 + slice * span / 8
@@ -455,7 +455,11 @@ enum WaveformZoom {
             return
         }
         if frozenAtStart && !superSlicerEnabledAtStart && originalLoop == nil {
-            handleOrdinaryFreeze(event, model: model, deck: deck, span: span, regionAtColumn: sliceRegion)
+            let visibleCenter = model.viewport[deck] ?? center
+            let visibleSpan = currentSpan.isFinite && currentSpan > 0 ? currentSpan : span
+            handleOrdinaryFreeze(event, model: model, deck: deck, center: visibleCenter, span: visibleSpan) {
+                sliceRegion($0, center: visibleCenter, span: visibleSpan)
+            }
             return
         }
         if loopDrag == nil, event.points.count >= 2, event.phase != .ended,
@@ -510,6 +514,9 @@ enum WaveformZoom {
                 if event.phase == .began || event.phase == .moved || (event.phase == .ended && !event.remaining.isEmpty)
                 {
                     let family = superSlicerEnabled ? model.superSlicerFamily(deck: deck) : nil
+                    func regionAtColumn(_ column: Int) -> Range<Double>? {
+                        sliceRegion(column, center: center, span: span)
+                    }
                     var owner: SurfacePoint?
                     var firstSlice: Range<Double>?
                     var rangeEnd = 0.0
@@ -519,7 +526,7 @@ enum WaveformZoom {
                     for point in event.remaining {
                         guard point.x.isFinite else { continue }
                         let column = Int(min(0.999, max(0, point.x)) * 8)
-                        guard let region = sliceRegion(column) else { continue }
+                        guard let region = regionAtColumn(column) else { continue }
                         if owner == nil { owner = point }
                         if region.lowerBound < (firstSlice?.lowerBound ?? .infinity) { firstSlice = region }
                         rangeEnd = max(rangeEnd, region.upperBound)
@@ -575,7 +582,7 @@ enum WaveformZoom {
                         var sequence: StutterSequence?
                         if fraction != 1, let analysis = model.track(deck)?.analysis,
                             firstColumn != lastColumn || repeatEnd - start < 650 * analysis.sampleRate / 44100 {
-                            let repeats = fractionalRepeats((firstColumn...lastColumn).compactMap(sliceRegion),
+                            let repeats = fractionalRepeats((firstColumn...lastColumn).compactMap(regionAtColumn),
                                 fraction: fraction, sampleRate: analysis.sampleRate, frameCount: Double(analysis.frameCount))
                             sequence = StutterSequence(repeats)
                             repeatEnd = sequence?.bounds.upperBound ?? repeats.first?.upperBound ?? repeatEnd
