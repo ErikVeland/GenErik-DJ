@@ -800,3 +800,146 @@ import Testing
     #expect(playback.core.snapshot()?.a.phase == .paused && playback.core.snapshot()?.a.loopEnabled == true)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true], [false, true])
+@MainActor func ordinaryFreezePointContinuesPastTheRegionAndCanKeepPlaying(flux: Bool, promote: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    if flux { try playback.perform(.flux, deck: .a) }
+    model.performance.slicerQuantize = false
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let point = SurfacePoint(id: 1, x: 0.3, y: 0.5)
+    session.handle(.init(phase: .began, points: [point], ending: []),
+                   model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    let pressed = try #require(playback.core.snapshot()?.a)
+    #expect(pressed.touchActive && !pressed.loopEnabled && pressed.touchEnd == 0)
+    #expect(pressed.sourceFrame == 9000)
+    _ = playback.core.renderOffline(frames: 640)
+    model.refreshPlayback()
+    let advanced = try #require(playback.core.snapshot()?.a)
+    #expect(advanced.sourceFrame == pressed.sourceFrame + 640)
+    if promote {
+        #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
+        model.pressPlay(deck: .a, vinylStop: true)
+        #expect(playback.core.snapshot()?.a.phase == .playing)
+    }
+    session.handle(.init(phase: .ended, points: [point], ending: [1]),
+                   model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(released.phase == (promote ? .playing : .paused))
+    #expect(!released.touchActive && !released.loopEnabled)
+    #expect(released.sourceFrame == advanced.sourceFrame)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(0.25, 0.625), (0.5, 0.875), (1.0, 1.375), (4.0, 2.375)],
+                 ["lift", "play", "stop", "unsynced", "hidden-reference"])
+@MainActor func ordinaryFreezeLaunchUsesSourcePhaseAndGlobalQuantize(
+    size: (quantize: Double, deadline: Double), action: String
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: asset, synced: true)
+    if action == "unsynced" { try playback.setSync(false, deck: .a) }
+    if action == "hidden-reference" { try playback.setMixer(.crossfader, value: 0) }
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 1600)
+    model.performance.quantize = size.quantize
+    model.performance.slicerQuantize = false
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let point = SurfacePoint(id: 1, x: 0.4, y: 0.5)
+    session.handle(.init(phase: .began, points: [point], ending: []),
+                   model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    let press = try #require(playback.core.snapshot())
+    let immediate = action == "unsynced" || action == "hidden-reference"
+    #expect(press.a.sourceFrame == 9500 && !press.a.loopEnabled)
+    #expect(press.a.phase == (immediate ? .playing : .queued))
+    #expect(press.a.targetBeat == (immediate ? nil : size.deadline))
+    #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
+    let promote = action == "play" || action == "stop"
+    if promote {
+        model.pressPlay(deck: .a, vinylStop: false)
+        #expect(playback.core.snapshot()?.a.targetBeat == size.deadline)
+        #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .cancelQueuedPlay)
+        if action == "stop" { model.pressPlay(deck: .a, vinylStop: false) }
+    }
+    session.handle(.init(phase: .ended, points: [point], ending: [1]),
+                   model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    #expect(playback.core.snapshot()?.a.phase == (action == "play" ? .queued : .paused))
+    let wait = Int(((size.deadline - press.masterBeat) * 4000).rounded())
+    try #require(wait > 0)
+    _ = playback.core.renderOffline(frames: wait)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 9500)
+    _ = playback.core.renderOffline(frames: 1)
+    #expect(playback.core.snapshot()?.a.phase == (action == "play" ? .playing : .paused))
+    #expect(playback.core.snapshot()?.a.sourceFrame == (action == "play" ? 9501 : 9500))
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true])
+@MainActor func ordinaryFreezeRoundsDownAtWideZoomEvenWithoutSync(playing: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    try playback.setSync(false, deck: .a)
+    if playing { try playback.play(.a) }
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 18123
+    let session = WaveformGestureSession()
+    let point = SurfacePoint(id: 1, x: 0.56, y: 0.5)
+    session.handle(.init(phase: .began, points: [point], ending: []),
+                   model: model, deck: .a, span: 64000, superSlicerEnabled: false)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 16000)
+    #expect(playback.core.snapshot()?.a.phase == .playing)
+    _ = playback.core.renderOffline(frames: 256)
+    session.handle(.init(phase: .ended, points: [point], ending: [1]),
+                   model: model, deck: .a, span: 64000, superSlicerEnabled: false)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 16256)
+    #expect(playback.core.snapshot()?.a.phase == (playing ? .playing : .paused))
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)], [-96, -28, 0, 28, 96])
+@MainActor func ordinaryFreezePlayingLiftUsesTheFluxReturnClock(
+    settings: (synced: Bool, flux: Bool), offset: Int
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    try playback.setSync(settings.synced, deck: .a)
+    try playback.play(.a)
+    let original = 4000 + Double(offset) * 4000 / 4096
+    try playback.dropWaveform(at: original, snap: false, deck: .a)
+    if settings.flux { try playback.perform(.flux, deck: .a) }
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let point = SurfacePoint(id: 1, x: 0.4, y: 0.5)
+    session.handle(.init(phase: .began, points: [point], ending: []),
+                   model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 9500)
+    #expect(playback.core.snapshot()?.a.targetBeat == nil)
+    _ = playback.core.renderOffline(frames: 256)
+    session.handle(.init(phase: .ended, points: [point], ending: [1]),
+                   model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    let released = try #require(playback.core.snapshot()?.a)
+    let corrected = settings.synced && abs(offset) < 52
+    let expected = settings.flux ? (corrected ? 4256 : original + 256) : 9756
+    #expect(abs(released.sourceFrame - expected) < 0.000001)
+    #expect(released.phase == .playing && !released.touchActive && !released.loopEnabled)
+    await model.finishForShutdown()
+}

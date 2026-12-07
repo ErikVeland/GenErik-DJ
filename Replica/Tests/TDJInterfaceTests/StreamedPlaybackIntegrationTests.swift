@@ -905,6 +905,68 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["hold", "lift", "busy-lift", "cancel", "busy-cancel", "retarget", "replace"])
+    @MainActor func coldOrdinaryFreezeKeepsPlayWithThePreparedSource(action: String) async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sampleRate = track.analysis.sampleRate
+        for controller in [streamed, reference] {
+            try controller.play(.a)
+            _ = controller.core.renderOffline(frames: 512)
+            try controller.play(.a)
+            _ = controller.core.renderOffline(frames: 512)
+        }
+        let initial = try #require(streamed.core.snapshot()?.a)
+        let selection = 12 * sampleRate
+        try streamed.perform(.touch, deck: .a, value: selection + 4, quantum: 1, freezeSubdivision: 0.25)
+        _ = streamed.snapshotAndMessages()
+        try #require(streamed.hasPendingTouch(.a) && streamed.core.snapshot()?.a.touchActive == false)
+        if action.hasPrefix("busy-") {
+            for _ in 0..<127 { try streamed.core.setMixer(.master, value: 0.5) }
+        }
+        try streamed.play(.a)
+        #expect(streamed.playAfterStoppedPreview.contains(.a))
+        switch action {
+        case "lift", "busy-lift":
+            try streamed.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+        case "cancel", "busy-cancel":
+            try streamed.play(.a)
+        case "retarget":
+            try streamed.perform(.touch, deck: .a, value: 13 * sampleRate + 4, quantum: 1, freezeSubdivision: 0.25)
+        case "replace":
+            try await streamed.load(track: track, store: store, deck: .a, synced: true)
+        default: break
+        }
+        await streamed.flushSourcePreparations()
+        let settled = try #require(streamed.core.snapshot()?.a)
+        #expect(!streamed.playAfterStoppedPreview.contains(.a) && !settled.slicePlayPreparing)
+        #expect(!settled.touchActive && !settled.loopEnabled && !settled.jumpPending)
+        switch action {
+        case "replace":
+            #expect(settled.phase == .ready && settled.generation != initial.generation)
+        case "cancel", "busy-cancel":
+            #expect(settled.phase == .paused && settled.sourceFrame == initial.sourceFrame)
+        default:
+            let start = action == "retarget" ? 13 * sampleRate : selection
+            #expect(settled.phase == .playing && settled.sourceFrame == start)
+            if action == "busy-lift" { try reference.setMixer(.master, value: 0.5) }
+            try reference.perform(.touch, deck: .a, value: start, quantum: 1, freezeSubdivision: 0.25)
+            try reference.play(.a)
+            for _ in 0..<16 {
+                let output = streamed.core.renderOffline(frames: 512)
+                let expected = reference.core.renderOffline(frames: 512)
+                #expect(output.left == expected.left && output.right == expected.right)
+                #expect(streamed.core.snapshot()?.a.sourceFrame == reference.core.snapshot()?.a.sourceFrame)
+            }
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

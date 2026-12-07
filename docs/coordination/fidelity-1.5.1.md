@@ -312,6 +312,14 @@ Play takes over the registered preview without a second source request, even bef
 
 Four host cases on `17a45d5d5` reproduced the GenErik gap. After 640 output frames, the cursor wrapped from frame 9000 to 9140 through a 500-frame region. An unbounded read would reach frame 9640. The Play control showed Stop and stopped the audition with either Flux setting. Logs and the host reproduction are in `TestBuilds/r699/`. The app change, exact release position on a deck that was already playing, and paired audio output remain open.
 
+R700 added 60 archived cases with the deck already playing. The press seeks immediately to the same zoom-dependent source position. With Flux off, lift leaves the read in place. With Flux on, a supplied return clock gives the continuing position. Sync corrects a mismatch smaller than 0.0125 beat at the matching half-beat phase. The replay matched the projected return within one native tick.
+
+GenErik source `1d5198eed` uses an unbounded read for ordinary Freeze with no active loop. The SuperSlicer setting still selects the separate effects surface. Ordinary Freeze uses the beat length of a visible region as the zoom interval. A stopped deck with an audible Sync reference starts at the matching phase of the global Quantize Size. Play takes over the same read, including when lift comes before its deadline or its first file-backed read. A second Play cancels it. On a playing deck, Flux returns to the continuing position with the fixed-grid Sync correction.
+
+The final run passed 392 stopped and 60 playing archive cases, 51 interface tests and 13 core tests. Seven file-backed variants covered preparation, lift, Stop, retarget, track replacement and a full control queue. The played variants matched resident audio sample for sample. An earlier interface run caught a missing deck generation in the playing hotcue command. The final run passed after restoring that field. The ARM64 syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r700/`.
+
+An exploratory replay of 24 two-contact cases found that the second region press takes over the first. Lifting the old region leaves the new read in place. Lifting the new region releases the read while the old contact is still down. GenErik still selects the lowest held region in ordinary Freeze. That contact sequence and paired audio output remain open.
+
 #### Range between held waveform slices
 
 R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)

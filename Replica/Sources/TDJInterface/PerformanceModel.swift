@@ -66,7 +66,8 @@ extension ReplicaModel {
     }
     public func perform(
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
-        quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil
+        quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil,
+        freezeSubdivision: Double? = nil
     ) {
         guard !preparingPlayback.contains(deck) else { return }
         if (action == .touch && enabled) || action == .jump || action == .loop {
@@ -75,7 +76,7 @@ extension ReplicaModel {
         do {
             try playback.perform(
                 action, deck: deck, value: value, end: end, enabled: enabled, quantum: quantum, touchRate: touchRate,
-                followsPosition: followsPosition, stutter: stutter)
+                followsPosition: followsPosition, stutter: stutter, freezeSubdivision: freezeSubdivision)
             if action == .jump { loadedWaveformPresentations[deck] = nil }
             controllerPausedJogs[deck] = nil
             if action == .touch || (action == .rate && controllerPitchBendCommandDeck != deck) {

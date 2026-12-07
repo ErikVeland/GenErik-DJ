@@ -249,8 +249,13 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     let touchLoopFrame: Double?
     private let promotedSlice: Bool?
     private let preparingSlicePlay: Bool?
+    private let ordinaryFreeze: Bool?
     public var slicePlayPreparing: Bool { preparingSlicePlay == true }
     public var slicePlayPromoted: Bool { touchActive && promotedSlice == true }
+    package var ordinaryFreezeActive: Bool { touchActive && ordinaryFreeze == true }
+    package var isWaveformAudition: Bool {
+        (ordinaryFreezeActive && !touchWasPlaying) || isLoopSliceAudition
+    }
     public var isLoopSliceAudition: Bool {
         touchActive && !touchWasPlaying && loopEnabled &&
             (touchEnd > touchStart || (jumpPending && !pendingJumpIsLoop && pendingTouchEnd > pendingJumpFrame))
@@ -322,6 +327,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         touchLoopFrame = (touchActive || preparingSlicePlay == true) && loopEnabled ? value.touch_loop_frame : nil
         touchWasPlaying = value.touch_was_playing != 0
         promotedSlice = value.slice_play_promoted != 0 ? true : nil
+        ordinaryFreeze = value.ordinary_freeze != 0 ? true : nil
         pendingJumpFrame = value.jump_frame
         pendingJumpBeat = value.jump_beat
         pendingTouchEnd = value.pending_touch_end

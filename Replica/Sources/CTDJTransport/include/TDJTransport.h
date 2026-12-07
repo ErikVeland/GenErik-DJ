@@ -82,6 +82,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_SUPERSLICER_RELEASE -5
 #define TDJ_TOUCH_WITH_RATE 3
 #define TDJ_TOUCH_FOLLOWS_POSITION 4
+#define TDJ_TOUCH_ORDINARY_FREEZE 5
 #define TDJ_RATE 14
 #define TDJ_FX 15
 #define TDJ_CUE_RECALL 16
@@ -197,7 +198,7 @@ typedef struct {
     double loop_start, loop_end, continuing_frame, performance_rate;
     double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     double pending_loop_position;
-    int32_t touch_was_playing, jump_loop, slice_play_promoted, slice_play_preparing;
+    int32_t touch_was_playing, jump_loop, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
     tdj_stutter_sequence stutter, pending_stutter;
@@ -238,6 +239,7 @@ typedef struct {
 // Beat coordinates are relative to each grid's downbeat.
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
 tdj_synced_play_entry tdj_hotcue_preview_plan(double cue_beat, double reference_beat, double quantum);
+double tdj_ordinary_freeze_beat(double region_beat, double subdivision);
 tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue_beat, double end_beat);
 bool tdj_slicing_hotcue_uses_local_clock(double span_beats);
 tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
