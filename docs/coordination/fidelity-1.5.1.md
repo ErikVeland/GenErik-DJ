@@ -158,6 +158,14 @@ GenErik previously returned a reflection after about 11 ms. Source `85d69f57e` u
 
 All 480 archived paths passed across ten sizes, two amounts, two inputs, three sample offsets and two callback sizes. Thirteen core tests passed. The new test matches the first sample across all four paths at 44.1 and 48 kHz, with a tolerance of 0.00001 of the dry impulse. The baseline failed 48 assertions. All 64 archived release renders and both countdowns still passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Later reflections, Iceverb response, paired listening and A10X cost remain open. Logs are in `TestBuilds/r719/`.
 
+### Reverb feedback network
+
+R723 recovered the eight feedback delays, the signed input matrix and the stereo return filter. The size control sets the decay and return gains. The renderer reaches its maximum modeled size just below X 0.5. Ten isolated matrix paths and 20 stereo wet renders passed across five sizes, two amounts and both inputs. [ARM replay](../../tools/fidelity/arm_room_response.py)
+
+GenErik source `679201221` uses the measured delay times and feedback network for the whole tail. It preserves the first reflections at 44.1 and 48 kHz. The compiled host renderer matched 1,310,720 archived samples at fixed pad positions within 0.00000230 of the impulse level. The later tail fixtures reproduced 32 differences on the baseline. The measured ordinary Reverb tail has more gaps than the earlier approximation. The updated density check uses that response and keeps the existing stereo and mono energy checks. All 17 focused core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning.
+
+The two-deck Mac benchmark fell from 62–69 to 22–33 ns per frame. Delay-line storage for two slots increased by 147,024 bytes. Live pad changes, paired listening and A10X cost remain open. Logs are in `TestBuilds/r723/`.
+
 ### Iceverb amount ceiling
 
 R720 measured Iceverb at eight Y positions. The wet signal rises linearly to Y 0.5 and stays constant above it. The release countdown still uses the full Y range. All 48 archive cases passed across three X positions and both stereo inputs. [ARM replay](../../tools/fidelity/arm_iceverb_amount.py)
