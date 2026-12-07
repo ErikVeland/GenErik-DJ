@@ -317,6 +317,9 @@ struct S4MK2Controls {
         for unit in 0..<2 {
             let buttons = unit == 0 ? 0x12 : 0x10
             let mask: UInt8 = unit == 0 ? 0x80 : 8
+            if pressed(0x11, unit == 0 ? 0x08 : 0x04) {
+                events.append(.fxMode(unit, snapshot: shifts.contains(layers[unit])))
+            }
             if pressed(buttons, mask) { events.append(.fxEnable(unit, nil)) }
             for slot in 0..<3 where pressed(buttons, mask >> (slot + 1)) { events.append(.fxEnable(unit, slot)) }
             for knob in 0..<4 {

@@ -1,7 +1,7 @@
 import SwiftUI
 import TDJCore
 
-struct EffectControl: Codable, Sendable {
+struct EffectControl: Codable, Equatable, Sendable {
     var kind = 0
     var x = 0.5
     var y = 0.5
@@ -240,7 +240,7 @@ extension ReplicaModel {
         var changed = effects[deck]?[slot] ?? .init()
         let released = event.phase == .ended && event.remaining.isEmpty
         if event.phase == .cancelled || released {
-            if event.phase == .cancelled || !changed.locked { changed.enabled = false }
+            if !changed.locked { changed.enabled = false }
         } else if let point = event.remaining.first {
             if updateX { changed.x = min(1, max(0, point.x)) }
             changed.y = min(1, max(0, 1 - point.y))

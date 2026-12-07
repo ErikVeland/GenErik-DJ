@@ -95,9 +95,7 @@ enum MixerPanel: String, CaseIterable {
                     RetainedFilterMarker(model: model, deck: deck, active: active, size: geometry.size)
                     TouchSurface(geometryPolicy: .retainContactSpace) { event in
                         let updateX = contact.update(event)
-                        if event.phase == .cancelled {
-                            model.releaseFilter(deck: deck, cancelled: true)
-                        } else if event.phase == .ended && event.remaining.isEmpty {
+                        if event.phase == .cancelled || (event.phase == .ended && event.remaining.isEmpty) {
                             model.releaseFilter(deck: deck)
                         } else if let point = event.remaining.first {
                             model.filterTouch(x: point.x, y: point.y, deck: deck, updateX: updateX)
@@ -111,7 +109,7 @@ enum MixerPanel: String, CaseIterable {
         }
     }
     private func cancelFilterContact() {
-        if contact.isTouching { model.releaseFilter(deck: deck, cancelled: true) }
+        if contact.isTouching { model.releaseFilter(deck: deck) }
         contact.reset()
     }
 }

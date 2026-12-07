@@ -10,6 +10,7 @@
             var slots: Set<Int> = []
             var knobs = [0.5, 0.5, 0.5, 0.5]
             var mk1: S4MK1FX?
+            var recalledEffects: [EffectControl]?
         }
 
         var sliceCount = 8
@@ -242,11 +243,23 @@
                     self[keyPath: stateKey].fx[unit].mk1?.singleParameters[knob - 1] = value
                 } else {
                     self[keyPath: stateKey].fx[unit].knobs[knob] = value
+                    if var group = self[keyPath: stateKey].fx[unit].recalledEffects {
+                        if knob == 0 {
+                            for slot in group.indices { group[slot].y = value }
+                        } else {
+                            group[knob - 1].x = value
+                        }
+                        self[keyPath: stateKey].fx[unit].recalledEffects = group
+                    }
                 }
                 for deck in self[keyPath: stateKey].fx[unit].decks {
                     applyS4FX(deck, slot: knob == 0 || single ? nil : knob - 1, stateKey: stateKey)
                 }
             case .fxMode(let unit, let snapshot):
+                if stateKey == \.s4Performance {
+                    handleS4EffectGroup(unit: unit, save: snapshot)
+                    return
+                }
                 guard var mk1 = self[keyPath: stateKey].fx[unit].mk1 else { return }
                 if snapshot {
                     if !mk1.group { mk1.defaults[mk1.single] = mk1.singleParameters }
@@ -333,6 +346,44 @@
             }
         }
 
+        private var s4EffectGroupURL: URL { store.root.appendingPathComponent("s4-effect-group.json") }
+
+        func loadS4EffectGroup() {
+            guard let file = try? FileHandle(forReadingFrom: s4EffectGroupURL) else { return }
+            defer { try? file.close() }
+            guard let data = try? file.read(upToCount: 4097), data.count <= 4096,
+                let group = try? JSONDecoder().decode([EffectControl].self, from: data), group.count == 3,
+                group.allSatisfy({ (0..<PerformanceEffect.supportedCount).contains($0.kind)
+                    && (0...1).contains($0.x) && (0...1).contains($0.y) })
+            else { return }
+            storedS4EffectGroup = group
+        }
+
+        private func handleS4EffectGroup(unit: Int, save: Bool) {
+            guard s4Performance.fx.indices.contains(unit) else { return }
+            let assigned = s4Performance.fx[unit].decks
+            let layer = s4Controls.layers[unit]
+            if save {
+                let deck = assigned.contains(layer) ? layer : assigned.min { $0.transportIndex < $1.transportIndex } ?? layer
+                let group = (0..<3).map { effects[deck]?[$0] ?? .init(kind: $0) }
+                storedS4EffectGroup = group
+                let url = s4EffectGroupURL
+                s4EffectGroupWriter.enqueue(
+                    group, write: { try JSONEncoder().encode($0).write(to: url, options: .atomic) },
+                    reportError: { [weak self] in self?.status = $0 })
+                return
+            }
+            guard let group = storedS4EffectGroup else { return }
+            s4Performance.fx[unit].recalledEffects = group
+            s4Performance.fx[unit].enabled = true
+            s4Performance.fx[unit].slots = Set(group.indices.filter { group[$0].enabled })
+            if assigned.isEmpty {
+                for (slot, effect) in group.enumerated() { setEffect(effect, slot: slot, deck: layer) }
+            } else {
+                for deck in assigned { applyS4FX(deck) }
+            }
+        }
+
         private func applyS4FX(
             _ deck: DeckID, slot changed: Int? = nil,
             stateKey: ReferenceWritableKeyPath<ReplicaModel, S4MK2Performance> = \.s4Performance
@@ -352,7 +403,7 @@
                 }
             self[keyPath: stateKey].previousFX[deck] = previous
             for slot in 0..<3 where changed == nil || changed == slot {
-                var effect = previous[slot]
+                var effect = assigned.lazy.compactMap { $0.element.recalledEffects?[slot] }.first ?? previous[slot]
                 effect.enabled = false
                 for (index, unit) in assigned {
                     if let mk1 = unit.mk1 {
@@ -364,16 +415,19 @@
                             break
                         }
                     } else if unit.enabled && unit.slots.contains(slot) {
-                        effect.x = unit.knobs[slot + 1]
-                        effect.y = unit.knobs[0]
+                        if let recalled = unit.recalledEffects {
+                            effect = recalled[slot]
+                        } else {
+                            effect = previous[slot]
+                            effect.x = unit.knobs[slot + 1]
+                            effect.y = unit.knobs[0]
+                        }
                         effect.enabled = true
                         break
                     }
                 }
                 let current = effects[deck]?[slot]
-                if current?.enabled != effect.enabled || current?.x != effect.x || current?.y != effect.y
-                    || current?.kind != effect.kind
-                {
+                if current != effect {
                     setEffect(effect, slot: slot, deck: deck)
                 }
             }
