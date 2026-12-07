@@ -387,7 +387,7 @@ struct SettingsBrowser: View {
                 Text("The performance report could not be saved. \(model.performanceReportError)")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            SettingsPageLink("Unlock features", detail: "Controller support, recording and Open Format") {
+            SettingsPageLink("Unlock features", detail: "Controller support, recording and DJ branding") {
                 SettingsDetailPage("Feature access") { StoreAccessSettings(model: model) }
             }
             SettingsGroup("Learn the controls") {

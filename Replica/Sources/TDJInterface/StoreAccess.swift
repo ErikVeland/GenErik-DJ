@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import StoreKit
-import TDJCore
 
 public enum StoreAccessFeature: String, CaseIterable, Identifiable, Sendable {
     case controllerSupport
@@ -56,14 +55,13 @@ private enum StoreAccessProductID: String, CaseIterable {
 @MainActor @Observable public final class StoreAccess {
     public static let customDJNameKey = "org.generikdj.replica.custom-dj-name"
     public static let previewDuration: TimeInterval = 14 * 24 * 60 * 60
-    public static let controllerLimit: TimeInterval = 20 * 60
-    public static let recordingLimit: TimeInterval = 20 * 60
-    public static let performanceLimit: TimeInterval = 70 * 60
+    public static let controllerLimit: TimeInterval = 50 * 60
+    public static let recordingLimit: TimeInterval = 50 * 60
 
     public private(set) var products: [Product] = []
     public private(set) var purchaseMessage = ""
     public private(set) var loading = false
-    public private(set) var clockNow = Date()
+    public private(set) var clockNow: Date
     public let previewStartedAt: Date
     public let developerAccess: Bool
 
@@ -81,6 +79,7 @@ private enum StoreAccessProductID: String, CaseIterable {
         developerAccess: Bool = Bundle.main.object(forInfoDictionaryKey: "GenErikDeveloperAccess") as? String == "YES"
     ) {
         self.developerAccess = developerAccess
+        clockNow = now
         performanceURL = root.appendingPathComponent("access-performance.json")
         let previewURL = root.appendingPathComponent("access-preview-start.json")
         if let data = try? Data(contentsOf: previewURL),
@@ -108,20 +107,15 @@ private enum StoreAccessProductID: String, CaseIterable {
         developerAccess || previewIsActive
             || activeProductIDs.contains { StoreAccessProductID(rawValue: $0)?.isLifetime == true }
     }
-    public var performanceElapsed: TimeInterval {
-        guard let performanceStartedAt else { return 0 }
-        return max(0, clockNow.timeIntervalSince(performanceStartedAt))
-    }
     public var controllerElapsed: TimeInterval {
-        guard let controllerStartedAt else { return 0 }
-        return max(0, clockNow.timeIntervalSince(controllerStartedAt))
+        elapsedAfterPreview(since: controllerStartedAt)
     }
     public var recordingElapsed: TimeInterval {
-        guard let recordingStartedAt else { return 0 }
-        return max(0, clockNow.timeIntervalSince(recordingStartedAt))
+        elapsedAfterPreview(since: recordingStartedAt)
     }
-    public var performanceRemaining: TimeInterval {
-        max(0, Self.performanceLimit - performanceElapsed)
+    private func elapsedAfterPreview(since startedAt: Date?) -> TimeInterval {
+        guard let startedAt else { return 0 }
+        return max(0, clockNow.timeIntervalSince(max(startedAt, previewEndsAt)))
     }
     public var controllerRemaining: TimeInterval {
         max(0, Self.controllerLimit - controllerElapsed)
@@ -129,14 +123,18 @@ private enum StoreAccessProductID: String, CaseIterable {
     public var recordingRemaining: TimeInterval {
         max(0, Self.recordingLimit - recordingElapsed)
     }
-    public var performanceLimitReached: Bool {
-        !isUnlocked(.openFormat) && performanceElapsed >= Self.performanceLimit
-    }
     public var controllerLimitReached: Bool {
-        !isUnlocked(.controllerSupport) && controllerStartedAt != nil && controllerElapsed >= Self.controllerLimit
+        !isUnlocked(.controllerSupport, now: clockNow) && controllerElapsed >= Self.controllerLimit
     }
     public var recordingLimitReached: Bool {
-        !isUnlocked(.recording) && recordingStartedAt != nil && recordingElapsed >= Self.recordingLimit
+        recordingLimitReached(at: clockNow)
+    }
+    var freeRecordingDeadline: Date? {
+        recordingStartedAt.map { max($0, previewEndsAt).addingTimeInterval(Self.recordingLimit) }
+    }
+    func recordingLimitReached(at now: Date) -> Bool {
+        guard let deadline = freeRecordingDeadline else { return false }
+        return now >= deadline && !isUnlocked(.recording, now: now)
     }
     public private(set) var hasActivePerformance = false
     var hasPerformanceTiming: Bool { performanceStartedAt != nil }
@@ -253,7 +251,8 @@ private enum StoreAccessProductID: String, CaseIterable {
         loading = true
         defer { loading = false }
         do {
-            products = try await Product.products(for: StoreAccessProductID.allCases.map(\.rawValue))
+            let offeredProducts = StoreAccessProductID.allCases.filter { $0.feature != .openFormat }
+            products = try await Product.products(for: offeredProducts.map(\.rawValue))
         } catch {
             purchaseMessage = "Purchase options are not available. Try again when the App Store is available."
         }

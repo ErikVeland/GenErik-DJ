@@ -3,8 +3,8 @@
 The current compliance readiness review is in [compliance-readiness.md](compliance-readiness.md). It records the account states checked on 20 November 2026 and the remaining final-build and Account Holder decisions.
 
 `en-AU.json` holds the prepared English (Australia) metadata for app `6832211854`.
-The text reflects the current interface, local music requirements, private preparation sharing and R175 purchase design.
-It includes seven purchase localisations. Prices are not inferred or changed.
+The next description covers free unlimited on-device mixing, the two 50-minute allowances and lifetime DJ branding. The five prepared purchase localisations cover Controller Support, Recording and All-in-One.
+The shipped 1.5 listing uses its approved description. Publish the prepared description with a build that includes the updated access rules.
 
 The name, subtitle, promotional text, description and keywords pass the current Apple field limits.
 Purchase names and descriptions also pass their limits. The STE linter is not installed, so the text received manual review.
