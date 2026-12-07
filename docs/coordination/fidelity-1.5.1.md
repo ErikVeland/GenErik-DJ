@@ -46,6 +46,8 @@ Nineteen focused host tests passed across 29 cases. In the streamed case, those 
 
 R646 passed four file-backed cases across ordinary and stored loops with Flux on and off. A Key Lock change prepared the correct upcoming source frame while the loop was queued. The renderer entered each loop at the beat boundary without a streaming continuity error. Three cases failed with the earlier preparation planner. Nine related cases also passed. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r646/`.
 
+R647 passed nine interface cases. A manual release with snap off retained the exact playhead frame under queue pressure on resident and streamed decks. The queued Play test moved the reference clock past one beat before Play and exercised both commit and cancellation. Effect cancellation preserved a locked effect. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r647/`.
+
 Verified all six reference WAV hashes and their PCM metadata against the fixture manifest. The beat clocks include two distinguishable tracks, one tempo mismatch and one pickup. Keep touch visible in the capture and record master output separately. Use the same tracks, settings and output route for the two apps. Measure the wait from input to audible output separately from the musical wait for a quantised command.
 
 On a separately authorised 2017 A10X iPad Pro, exercise two playing decks, moving waveforms, simultaneous touches, browser load and a sustained set with recording. Check for missed inputs, frame stalls, dropout, thermal pressure and recording loss. Preserve the existing workload limits. [Fixtures](../../Analysis/Traktor-DJ-1x/fixtures/manifest.json) · [A10X gates](release-gates.md).

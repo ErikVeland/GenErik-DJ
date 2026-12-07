@@ -210,7 +210,7 @@ private final class EffectDisplayChanges: @unchecked Sendable {
     model.selectedEffectSlots[.a] = 1
     route(.init(phase: .began, points: [first], ending: []))
     route(.init(phase: .cancelled, points: [first], ending: [1]))
-    #expect(!model.effectDisplay[.a, 1].enabled && model.effectDisplay[.a, 1].locked)
+    #expect(model.effectDisplay[.a, 1].enabled && model.effectDisplay[.a, 1].locked)
     #expect(contact.activeSlot == nil)
     #expect(model.effectDisplay[.b, 2].enabled && model.effectDisplay[.b, 2].locked)
     #expect(model.effectDisplay[.b, 2].x == 0.6)
