@@ -24,7 +24,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
 | Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
-| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R670 applies the original stopped Hotcue preview rule to the cue drawer. Paired launch audio, overlapping holds and saved-loop recall after reload remain open. |
+| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R670 applies the original stopped Hotcue preview rule. R673 applies the original playing Hotcue seek to the cue drawer. Paired audio, overlapping holds and saved-loop recall after reload remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
 | Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
@@ -112,9 +112,17 @@ The replay matched 7,680 stopped Hotcue launches at the audio voice boundary. Wi
 
 R670 adds a held preview to occupied ordinary Hotcue pads on stopped decks. The Play indicator stays off. Release parks at the exact saved frame, even if the quantised preview used a different frame. A release before launch cancels the queued preview or pending audio preparation. The pad's slot and track generation determine which release can park it. A further 160 archive cases establish that pickup ties round toward the later subdivision.
 
-Pressing Play during the hold uses GenErik's existing cue-to-Play handoff. Playing ordinary Hotcues use GenErik's quantised jump. Paired release audio and the original Play handoff remain open. Local evidence is in `TestBuilds/r670/`.
+Pressing Play during the hold uses GenErik's existing cue-to-Play handoff. Paired release audio and the original Play handoff remain open. Local evidence is in `TestBuilds/r670/`.
 
 Eight core tests and five interface tests passed on app source `71729f218`. The rendered output stays silent before the tested launch boundaries. Releasing a cold or queued preview leaves the deck on the saved cue. The pad test verifies slot replacement, the Play indicator and the handoff to ordinary playback. The changed transport source passed iOS arm64 syntax checks. The initial pad fixture runs and the corrected tests are retained in `TestBuilds/r670/`.
+
+#### Playing Hotcue timing
+
+R673 replayed 4,096 playing Hotcue sequences from the tablet dispatcher at `0x51290` to the renderer command queue at `0x197b6a`. Each press queues the saved source position immediately, rounded to the archive's 44.1 kHz sample grid. The replay varies Quantize Size, Sync, Flux, the cue and the clock phase. Release sends no second renderer command. A further 2,048 cases exercise the same voice path from the deck dispatcher. The replay supplies the voice registration and stops at the command queue. [ARM replay](../../tools/fidelity/arm_hotcue_recall.py)
+
+GenErik now seeks to the saved frame on an ordinary cue drawer press while playing. Its streamed path keeps current audio running until it can admit the exact destination. The deck retains Sync and the shared clock continues from its current position. Paired audio after a seek through an active loop, other held deck contacts and the original preview-to-Play handoff remain open. Local evidence is in `TestBuilds/r673/`.
+
+Four focused host tests passed on `1611afb57`. The pad cases verify all four Quantize Size values with Sync on and off. The cold playing cue emits the same audio as the resident cue after the seek. The host run also covers a general jump during playback and a cold stopped cue release. The transport passed iOS arm64 syntax checks.
 
 ### Original WAV tracklist
 
