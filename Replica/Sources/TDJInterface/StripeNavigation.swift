@@ -16,6 +16,7 @@ import TDJCore
     private static let detailPanTravel = 200.0
     private var drag: Drag?
     private var pinch: Pinch?
+    private var zoomBeforePinch: Double?
     private var didPinch = false
     private var active = false
     private var ignoring = false
@@ -41,20 +42,19 @@ import TDJCore
             || wasFrozen != model.frozen.contains(deck)
         {
             if let stopped { model.clearStoppedStripePlayhead(deck, owner: stopped.owner) }
+            if load == model.loadIdentity(deck), let zoomBeforePinch { onZoom(zoomBeforePinch) }
             reset()
             ignoring = !event.remaining.isEmpty && event.phase != .cancelled
             return
         }
         if event.phase == .cancelled {
-            if active { restorePreview(model: model, deck: deck) }
-            reset()
+            if active { cancel(model: model, deck: deck, onZoom: onZoom) }
             return
         }
         guard let track = model.track(deck), track.analysis.frameCount > 0,
             event.points.allSatisfy({ $0.x.isFinite }), let first = event.points.first else {
             if active, event.phase == .ended && event.remaining.isEmpty {
-                restorePreview(model: model, deck: deck)
-                reset()
+                cancel(model: model, deck: deck, onZoom: onZoom)
             }
             return
         }
@@ -78,8 +78,7 @@ import TDJCore
             model.previewing.insert(deck)
         }
         if event.points.count > 2 {
-            restorePreview(model: model, deck: deck)
-            reset()
+            cancel(model: model, deck: deck, onZoom: onZoom)
             ignoring = !event.remaining.isEmpty
             return
         }
@@ -108,6 +107,7 @@ import TDJCore
                 pinch = Pinch(
                     first: first, second: event.points[1], distance: max(0.01, abs(event.points[1].x - first.x)),
                     initialSeconds: visibleSeconds, currentSeconds: next)
+                if zoomBeforePinch == nil { zoomBeforePinch = visibleSeconds }
                 didPinch = true
                 drag = nil
                 if let stopped { model.clearStoppedStripePlayhead(deck, owner: stopped.owner) }
@@ -178,10 +178,17 @@ import TDJCore
         }
     }
 
+    private func cancel(model: ReplicaModel, deck: DeckID, onZoom: (Double) -> Void) {
+        if let zoomBeforePinch { onZoom(zoomBeforePinch) }
+        restorePreview(model: model, deck: deck)
+        reset()
+    }
+
     private func reset() {
         active = false
         drag = nil
         pinch = nil
+        zoomBeforePinch = nil
         didPinch = false
         stopped = nil
         initialPresentation = nil
