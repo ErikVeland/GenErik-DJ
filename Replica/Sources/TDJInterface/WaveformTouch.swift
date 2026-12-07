@@ -521,7 +521,7 @@ enum WaveformZoom {
                         }
                         model.perform(
                             .touch, deck: deck, value: start, end: repeatEnd,
-                            quantum: model.performance.slicerQuantize ? model.performance.quantize : 0,
+                            quantum: model.performance.slicerQuantize ? 0.25 : 0,
                             touchRate: action.rate(at: contact.y), stutter: sequence)
                         lastSlice = region
                         lastAction = action
