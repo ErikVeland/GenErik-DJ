@@ -78,9 +78,10 @@ struct SurfaceEvent {
     /// Includes ending contacts for the final event, allowing release-position inspection.
     let points: [SurfacePoint]
     let ending: Set<Int>
+    var changed: Set<Int>? = nil
     var remaining: [SurfacePoint] { points.filter { !ending.contains($0.id) } }
     static func owned(phase: Phase, points: [SurfacePoint], changed: Set<Int>, ending: Set<Int> = []) -> SurfaceEvent? {
         guard !points.isEmpty, !changed.isDisjoint(with: points.lazy.map(\.id)) else { return nil }
-        return .init(phase: phase, points: points, ending: ending.intersection(points.lazy.map(\.id)))
+        return .init(phase: phase, points: points, ending: ending.intersection(points.lazy.map(\.id)), changed: changed)
     }
 }
