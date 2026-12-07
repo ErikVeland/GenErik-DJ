@@ -1262,20 +1262,20 @@ static bool hotcue_has_audible_reference(tdj_engine *e, int index) {
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
     double clock = beat_now(e);
     deck proposed = *d;
-    proposed.position = c->value;
+    proposed.position = d->loop_enabled ? d->loop_start : c->value;
     proposed.target = clock;
     if (d->synced && d->bpm > 0 && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
         double downbeat = active_grid_downbeat(d);
         tdj_synced_play_entry entry = tdj_hotcue_preview_plan(deck_beat(d, c->value) - downbeat, clock, c->value3);
         double frame = deck_frame(d, entry.source_beat + downbeat);
         if (isfinite(frame) && frame >= 0 && frame < d->asset->frames) {
-            proposed.position = frame;
+            if (!d->loop_enabled)
+                proposed.position = frame;
             proposed.target = entry.reference_beat;
         }
     }
     proposed.queued_origin = c->value;
     proposed.continuing = c->value;
-    proposed.loop_enabled = false;
     proposed.touch_active = preview;
     proposed.touch_was_playing = false;
     proposed.touch_start = proposed.position;

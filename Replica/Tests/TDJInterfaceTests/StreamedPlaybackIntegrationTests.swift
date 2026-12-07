@@ -384,6 +384,46 @@ import Testing
         #expect(streamed.sourcePreparationFailures == 0)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcuePreviewsThePreparedLoopAndParksAtTheCue() async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let loopStart = 44100.0
+        let loopEnd = 2 * loopStart
+        let cue = 12 * 44100.0 + 481.25
+        for controller in [streamed, reference] {
+            try controller.perform(.loop, deck: .a, value: loopStart, end: loopEnd)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+        }
+        try streamed.recallCue(.init(frame: cue), deck: .a, quantum: 1, preview: true)
+        _ = streamed.snapshotAndMessages()
+        #expect(streamed.preparingSourceDecks.contains(.a))
+        let waiting = try #require(streamed.core.snapshot()?.a)
+        #expect(waiting.phase == .ready && waiting.loopEnabled && !waiting.touchActive)
+
+        await streamed.flushSourcePreparations()
+        try reference.recallCue(.init(frame: cue), deck: .a, quantum: 1, preview: true)
+        let preview = try #require(streamed.core.snapshot()?.a)
+        #expect(preview.touchActive && preview.loopEnabled && preview.sourceFrame == loopStart)
+        let actual = streamed.core.renderOffline(frames: 512)
+        let expected = reference.core.renderOffline(frames: 512)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+
+        let generation = try #require(streamed.generations[.a])
+        try streamed.finishCueContact(
+            deck: .a, generation: generation, cue: cue, continuePlaying: false, previewOnly: true)
+        await streamed.flushSourcePreparations()
+        let parked = try #require(streamed.core.snapshot()?.a)
+        #expect(parked.phase == .paused && !parked.touchActive && parked.sourceFrame == cue)
+        #expect(parked.loopEnabled && parked.loopStart == loopStart && parked.loopEnd == loopEnd)
+        #expect(streamed.sourcePreparationFailures == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

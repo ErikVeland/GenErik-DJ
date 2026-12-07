@@ -52,13 +52,14 @@ extension SourceControl {
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
         func prepareHotcueEntry(at position: Double, quantum: Double) {
-            target.position = bounded(position)
+            target.position = state.loopEnabled ? state.loopStart : bounded(position)
             target.performanceRate = 1
-            target.loopStart = 0
-            target.loopEnd = 0
-            target.reserveContinuing = false
+            target.loopStart = state.loopEnabled ? state.loopStart : 0
+            target.loopEnd = state.loopEnabled ? state.loopEnd : 0
+            target.continuingPosition = bounded(position)
+            target.reserveContinuing = state.loopEnabled && state.fluxEnabled
             preservePending = false
-            if state.synced, quantum > 0, let timing = state.timing {
+            if !state.loopEnabled, state.synced, quantum > 0, let timing = state.timing {
                 let downbeat = Double(timing.downbeatOffset)
                 let plan = tdj_hotcue_preview_plan(timing.beat(atFrame: target.position) - downbeat, 0, quantum)
                 let frame = timing.frame(atBeat: plan.source_beat + downbeat)

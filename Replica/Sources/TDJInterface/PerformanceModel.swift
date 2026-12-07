@@ -184,10 +184,9 @@ extension ReplicaModel {
         viewport[deck] = frame
     }
 
-    func usesHeldStoredLoopPad(deck: DeckID, phase: PlaybackPhase, loopEnabled: Bool, braking: Bool) -> Bool {
+    func usesHeldStoredLoopPad(deck: DeckID, phase: PlaybackPhase, braking: Bool) -> Bool {
         guard phase != .empty, !braking, !frozen.contains(deck) else { return false }
-        let holdingPreview = hotcuePreviewContacts[deck] != nil
-        return (phase == .playing && !holdingPreview) || (!loopEnabled && (!phase.active || holdingPreview))
+        return phase != .queued || hotcuePreviewContacts[deck] != nil
     }
 
     func pressHotcuePad(slot: Int, deck: DeckID) {
@@ -197,8 +196,7 @@ extension ReplicaModel {
         else { return }
         let otherTouch = state.touchActive && hotcuePreviewContacts[deck] == nil
         if cue.loopEnd != nil,
-            otherTouch || state.loopRolling || !usesHeldStoredLoopPad(
-                deck: deck, phase: state.phase, loopEnabled: state.loopEnabled, braking: state.braking)
+            otherTouch || state.loopRolling || !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking)
         {
             self.cue(slot: slot, deck: deck)
             return

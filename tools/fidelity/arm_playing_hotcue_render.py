@@ -1,4 +1,4 @@
-"""Replay TDJ1 playing Hotcue voice replacement and unity-rate source reads."""
+"""Replay TDJ1 playing Hotcue seeks and prepared-loop previews at unity rate."""
 
 from collections import deque
 from itertools import product
@@ -7,8 +7,8 @@ from struct import pack, unpack
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R8, UC_ARM_REG_SP
 
-from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, root, sentinel, stack, voice, voices
-from arm_stored_loop_recall import write_pair
+from arm_hotcue_launch import arm, beat, deck, get, message, pair, put, regs, root, sentinel, stack, voice, voices
+from arm_stored_loop_recall import controller, cue, cue_list, write_pair
 
 
 def call(address, *args):
@@ -33,27 +33,72 @@ time_per_beat = 5_000_000
 sample_rate = 44100
 loop_start, loop_end = 44100, 66150
 adapter_addresses = {
-    0x173830, 0x176C00, 0x186E1A, 0x186E5E, 0x186EF0, 0x187FD0, 0x18DC7E, 0x18F24A,
+    0x173830, 0x176C00, 0x179524, 0x17A688, 0x17DC78, 0x186E1A, 0x186E5E, 0x186EF0, 0x187FD0,
+    0x18DC7E, 0x18F24A, 0x18F5BE,
     0x190F88, 0x191480, 0x191574, 0x19158A, 0x1947EC, 0x194A3E, 0x1954C4, 0x19592E,
     0x197D3E, 0x197DA6, 0x20BE78, 0x20C0BA, 0x20C160, 0x290A60, 0x290B82, 0x291178,
-    0x292BA2, 0x32C02C, 0x33129C, 0x3312FE, 0x33164A, 0x5D050C, 0x5D051C, 0x5D054C,
+    0x292BA2, 0x32C02C, 0x32D996, 0x33129C, 0x3312FE, 0x33164A, 0x5D050C, 0x5D051C, 0x5D054C,
     0x5D055C, 0x5D05CC, 0x5D0F9C,
 }
 
 
-def replay(loop, seek, sync, flux):
+def check_prepared_preview(calls, reads, record, seek, delay):
+    launch_beat = 79424
+    put(engine_clock, delay, 0, launch_beat, 0, 0x42F00000)
+    put(voice + 0x1C4, engine_clock, engine)
+    put(voice + 0x124, 0x3F800000)
+    put(stack, 2 * beat, 0, 3 * beat, 0, -100 * beat, -1)
+    call(0x179638, voice, engine_clock, launch_beat, 0)
+    assert calls[0][0] == "install"
+    assert pair(*calls[0][1][9:11]) == loop_start
+    assert (pair(*calls[0][1][11:13]), pair(*calls[0][1][13:15])) == (loop_start, loop_end)
+    assert get(renderer + 0xC, 2) == (loop_start - 255, 0)
+    assert arm.mem_read(voice + 0x144, 1) == b"\0"
+
+    for callback in range(10):
+        put(ctx + 0x20, 128 * callback, 0)
+        call(0x194C40, renderer, ctx, 0, 0)
+        if callback == 0 and delay:
+            assert not reads
+    assert reads and reads[0][0] == loop_start - 255, (delay, reads)
+    assert pair(*get(output_position, 2)) > loop_start
+    assert arm.mem_read(voice + 0x144, 1) == b"\0"
+
+    put(controller, deck, 0, 2)
+    put(controller + 0xD8, 0)
+    put(deck, deck + 0x200)
+    put(deck + 0x20C, 0x17F275, 0x181929)
+    put(cue_list, cue)
+    put(deck + 0x54, cue_list, cue_list + 4)
+    arm.mem_write(cue, record)
+    arm.mem_write(deck + 0xC2, b"\1")
+    put(message, 0xA6)
+    release_timing = root + 0x8510
+    put(release_timing, engine_clock, launch_beat, 0)
+    write_pair(engine + 0x1C20, pair(*get(output_position, 2)))
+    call(0x373EC, controller, message, release_timing)
+    assert get(controller + 0xD8) == (0xFFFFFFFF,)
+    assert pair(*get(deck + 0x44, 2)) == seek
+    assert get(deck + 0x1C, 4) == (2 * beat, 0, 3 * beat, 0)
+    assert arm.mem_read(deck + 0x15, 1) == b"\1"
+    assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
+
+
+def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
     put(voices, voice)
     put(voice + 4, track_id, source_id)
     put(voice + 0x1C8, engine)
-    put(voice + 0x100, 1, 1)
+    if preview_cue is None:
+        put(voice + 0x100, 1, 1)
     arm.mem_write(deck + 0x14, bytes((sync, loop, flux)))
     if loop:
         put(deck + 0x1C, 2 * beat, 0, 3 * beat, 0)
         put(voice + 0x1B4, 2 * beat, 0, 3 * beat, 0)
-        arm.mem_write(voice + 0x144, b'\1')
+        if preview_cue is None:
+            arm.mem_write(voice + 0x144, b"\1")
     put(engine, engine_clock)
     put(engine + 0x18, renderer, old_renderer)
     put(engine + 0xC18 + track_id * 4, media)
@@ -141,15 +186,25 @@ def replay(loop, seek, sync, flux):
             return
         elif address == 0x32C02C:
             put(r0, get(r0)[0] + 1)
+        elif address == 0x32D996:
+            assert r1 == 0x27
+            put(r2, 0)
+            cpu.reg_write(regs[0], 1)
         elif address == 0x20C160:
             put(r2, r2 + 8, 0)
             write_pair(r3, 0)
-        elif address not in (0x197D3E, 0x187FD0, 0x290A60, 0x291178, 0x290B82, 0x190F88, 0x20C0BA, 0x186E1A, 0x3312FE):
+        elif address not in (
+            0x179524, 0x17A688, 0x17DC78, 0x186E1A, 0x187FD0, 0x18F5BE, 0x190F88, 0x197D3E,
+            0x20C0BA, 0x290A60, 0x290B82, 0x291178, 0x3312FE,
+        ):
             return
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     hook = arm.hook_add(UC_HOOK_CODE, bridge)
     try:
+        if preview_cue is not None:
+            check_prepared_preview(calls, reads, preview_cue, seek, delay)
+            return
         requested = round(seek * sample_rate / 10_000_000)
         entry = loop_start if loop and not loop_start <= requested <= loop_end else requested
         put(stack, 0, 0)
@@ -188,8 +243,15 @@ def replay(loop, seek, sync, flux):
 
 
 if __name__ == "__main__":
+    from arm_native_stored_loop import create_restored_cue
+
     seeks = (5_000_059, 10_000_000, 12_500_059, 14_990_000, 15_000_000, 20_000_059)
     cases = list(product((False, True), seeks, (False, True), (False, True)))
     for loop, seek, sync, flux in cases:
         replay(loop, seek, sync, flux)
     print(f"{len(cases)} archived playing seek and source-read cases passed")
+    previews = list(product((2 * beat + beat // 4, 4 * beat), (False, True), (False, True), (0, 512)))
+    for cue_start, sync, flux, delay in previews:
+        record, seek, _ = create_restored_cue(0, cue_start, cue_start + beat)
+        replay(True, seek, sync, flux, preview_cue=record, delay=delay)
+    print(f"{len(previews)} archived stopped prepared-loop preview and park cases passed")
