@@ -366,9 +366,17 @@ Before the change, the two-beat host cases started a beat late. All 12 focused i
 
 R706 replayed the tablet publisher with the new controller's zero interval, followed by its first span message. The first message expands the initial point to eight regions. The publisher sends each region's source limits and uses the outer limits for the viewport. The centre is their midpoint. The second span message sends no new region limits. The 27 cases cover zero and nonzero parked positions, a delayed beatgrid and three span values. The replay captures the original outgoing view fields. [ARM viewport replay](../../tools/fidelity/arm_freeze_load_viewport.py)
 
-GenErik source `6a4b04169` uses the known span at load acceptance and fits the fixed-grid waveform to the eight regions. The waveform, overview and touch share that centre. On a rejected replacement the retained view restores its span and centre. Flex Grid and tracks with no grid keep their existing initial view. Physical display timing and later overview zoom while frozen remain open.
+GenErik source `6a4b04169` uses the known span at load acceptance and fits the fixed-grid waveform to the eight regions. The waveform, overview and touch share that centre. On a rejected replacement the retained view restores its span and centre. Flex Grid and tracks with no grid keep their existing initial view. Physical display timing remains open.
 
 The offset-grid host fixture reproduced the blank left contact and wrong region at the time of load. The corrected run passed 18 focused interface tests, including both decks, resident and streamed audio, a nonzero parked position, and rejected replacement. The 24 region and 432 contact archive regressions and the iOS ARM64 Swift syntax check passed. Logs are in `TestBuilds/r706/`.
+
+#### Overview pinch and first lift during ordinary Freeze
+
+R707 replayed 12 tablet-controller cases. The pinch message sends the scale ratio and builds regions around the previous middle boundary. On the first lift, the deck uses the updated interval and publishes the snapped range. A move by the surviving contact snaps its requested centre to the new region interval. The source position and deck state stay in place. The replay supplies the updated span message between pinch movement and lift. [ARM replay](../../tools/fidelity/arm_frozen_stripe_pinch.py)
+
+GenErik source `4b1241607` uses the fixed-grid region scale on first lift and for the surviving contact's movement. Final release retains the panned view. Cancellation restores the original span and centre. The host tests cover both fingers lifting first, manual and automatic ordinary Freeze, and normal release and cancellation.
+
+The first run reproduced the unsnapped centre and lost pan. The corrected run passed 24 focused interface tests. A final five-test run included eight variants of the new gesture case. All 51 archive regressions and the iOS ARM64 Swift syntax check passed. The moment-to-moment view feedback during pinch, pinch during a held audition and paired touch remain open. Logs are in `TestBuilds/r707/`.
 
 #### Range between held waveform slices
 
