@@ -697,6 +697,64 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)], ["lift", "hold", "stop"])
+@MainActor func playTakesOverStoppedWaveformSlice(
+    options: (entered: Bool, flux: Bool), action: String
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 128)
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 128)
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    if options.flux { try playback.perform(.flux, deck: .a) }
+    model.performance.slicerQuantize = true
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let finger = SurfacePoint(id: 1, x: 0.3, y: 0.5)
+    session.handle(.init(phase: .began, points: [finger], ending: []), model: model,
+        deck: .a, span: 4000, superSlicerEnabled: false)
+    let wait = 872
+    if options.entered { _ = playback.core.renderOffline(frames: wait + 64) }
+    let before = try #require(playback.core.snapshot()?.a)
+    try #require(before.touchActive && before.jumpPending != options.entered)
+    model.refreshPlayback()
+    #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
+
+    model.pressPlay(deck: .a, vinylStop: true)
+    let promoted = try #require(playback.core.snapshot()?.a)
+    #expect(promoted.touchActive && promoted.slicePlayPromoted && promoted.touchWasPlaying)
+    #expect(promoted.jumpPending == before.jumpPending && promoted.sourceFrame == before.sourceFrame)
+    if !options.entered { #expect(promoted.pendingJumpBeat == before.pendingJumpBeat) }
+    #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .stop)
+
+    let lead = action == "hold" && !options.entered ? wait : 0
+    let elapsed = action == "hold" ? lead + 656 : 64
+    let rendered = playback.core.renderOffline(frames: elapsed)
+    if !options.entered {
+        #expect(rendered.left.prefix(lead > 0 ? lead : elapsed).allSatisfy { $0 == 0 })
+    }
+    if action == "hold" {
+        #expect(rendered.left.suffix(32).contains { abs($0) > 0.001 })
+        #expect(playback.core.snapshot()?.a.jumpPending == false)
+    }
+    let beforeLift = try #require(playback.core.snapshot()?.a)
+    if action == "stop" { model.pressPlay(deck: .a, vinylStop: false) }
+    session.handle(.init(phase: .ended, points: [finger], ending: [1]), model: model,
+        deck: .a, span: 4000, superSlicerEnabled: false)
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(released.phase == (action == "stop" ? .paused : .playing))
+    #expect(!released.slicePlayPromoted && !released.touchActive && !released.jumpPending)
+    #expect(released.loopEnabled && released.loopStart == 8000 && released.loopEnd == 12000)
+    #expect(abs(released.sourceFrame - (action == "stop" ? beforeLift.sourceFrame : before.sourceFrame + Double(elapsed))) < 0.00001)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [(0.5, 4000.0, [256, 512, 768, 1024, 1280]),
                   (0.1, 4000.0, [170, 341, 512, 682, 853]),
                   (0.1, 1000.0, [170, 341, 512, 682, 852])])

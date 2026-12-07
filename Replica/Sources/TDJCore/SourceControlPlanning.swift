@@ -325,7 +325,16 @@ extension SourceControl {
                         || (value == 0 && (heldLoop || pendingSlice)))
                     if releasingSlice, state.touchWasPlaying {
                         if state.loopEnabled {
-                            let frame = state.fluxEnabled ? state.touchLoopFrame ?? state.sourceFrame : state.sourceFrame
+                            var frame = state.sourceFrame
+                            if state.fluxEnabled || state.slicePlayPromoted {
+                                frame = state.touchLoopFrame ?? frame
+                            }
+                            if state.slicePlayPromoted, state.synced, state.adaptiveMap == nil, let grid = state.grid {
+                                let offset = Double(grid.downbeatOffset)
+                                let beat = grid.beat(atFrame: frame) - offset
+                                let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
+                                if corrected != beat { frame = grid.frame(atBeat: corrected + offset) }
+                            }
                             target.position = frame
                             if frame < state.loopStart || frame >= state.loopEnd {
                                 let length = state.loopEnd - state.loopStart

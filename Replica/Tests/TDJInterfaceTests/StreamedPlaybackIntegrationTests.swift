@@ -713,6 +713,65 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [(false, false), (false, true), (true, false), (true, true)])
+    @MainActor func playTakesOverStoppedStreamedSliceOnItsOriginalDeadline(
+        options: (liftEarly: Bool, flux: Bool)
+    ) async throws {
+        let (streamed, reference, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sampleRate = track.analysis.sampleRate
+        let loopStart = 12 * sampleRate
+        let start = loopStart + sampleRate / 2
+        let wait = 6000 - 512
+        for playback in [streamed, reference] {
+            try playback.setSync(true, deck: .a)
+            try playback.play(.a)
+            _ = playback.core.renderOffline(frames: 512)
+            try playback.play(.a)
+            _ = playback.core.renderOffline(frames: 512)
+            try playback.perform(.loop, deck: .a, value: loopStart, end: loopStart + sampleRate)
+            if options.flux { try playback.perform(.flux, deck: .a) }
+            await playback.flushSourcePreparations()
+            try playback.dropWaveform(at: loopStart + 450, snap: false, deck: .a)
+            await playback.flushSourcePreparations()
+            try playback.perform(.touch, deck: .a, value: start, end: start + 768, quantum: 0.25, touchRate: -1)
+            await playback.flushSourcePreparations()
+            let pending = try #require(playback.core.snapshot()?.a)
+            try #require(pending.jumpPending && pending.pendingJumpBeat == 0.25)
+            try playback.play(.a)
+            let promoted = try #require(playback.core.snapshot()?.a)
+            #expect(promoted.slicePlayPromoted && promoted.jumpPending && promoted.pendingJumpBeat == pending.pendingJumpBeat)
+        }
+        let elapsed = options.liftEarly ? 256 : wait + 1024
+        for offset in stride(from: 0, to: elapsed, by: 256) {
+            let frames = min(256, elapsed - offset)
+            let actual = streamed.core.renderOffline(frames: frames)
+            let expected = reference.core.renderOffline(frames: frames)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            let silent = min(frames, max(0, wait - offset))
+            #expect(actual.left.prefix(silent).allSatisfy { $0 == 0 })
+        }
+        for playback in [streamed, reference] {
+            try playback.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+            await playback.flushSourcePreparations()
+            let released = try #require(playback.core.snapshot()?.a)
+            #expect(released.phase == .playing && !released.touchActive && !released.jumpPending)
+            let corrected = loopStart + Double(512 + elapsed) * sampleRate / 48000.0
+            #expect(abs(released.sourceFrame - corrected) < 0.00001)
+        }
+        for _ in 0..<12 {
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func playingHotcueKeepsTheQueuedStreamedStutterSequence() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
