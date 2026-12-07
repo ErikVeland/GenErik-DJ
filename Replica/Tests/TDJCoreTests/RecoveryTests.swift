@@ -80,11 +80,13 @@ private func recoveryTransport() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.a.phase == .paused)
 }
 
-@Test(arguments: [8, 16]) func recoveryAutoMixStartsAtTheSelectedLeadAndFinishesAtEnd(bars: Int) throws {
+@Test(arguments: [8, 16], [false, true])
+func recoveryAutoMixStartsAtTheSelectedLeadAndFinishesAtEnd(bars: Int, sharpCrossfader: Bool) throws {
     let leadFrames = bars * 16000
     let ending = 32000 + leadFrames
     let sampleCount = (ending + 40000) * 2
     let core = try SampleTransport(sampleRate: 8000)
+    core.setSharpCrossfaderEnabled(sharpCrossfader)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
     let a = try core.load(
         PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: sampleCount), sampleRate: 8000), deck: .a, grid: grid
@@ -102,10 +104,12 @@ private func recoveryTransport() throws -> (SampleTransport, UInt64) {
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
     _ = core.renderOffline(frames: 31999)
     #expect(core.snapshot()?.b.phase == .ready)
-    _ = core.renderOffline(frames: 2)
+    let start = core.renderOffline(frames: 2)
+    #expect(abs(start.left[1] - 0.1) < 1e-6)
     #expect(core.snapshot()?.b.phase == .playing)
     #expect(core.snapshot()?.b.lastStartOutputFrame == 32000)
-    _ = core.renderOffline(frames: leadFrames - 1)
+    let mix = core.renderOffline(frames: leadFrames - 1)
+    #expect(abs(mix.left[leadFrames / 4 - 1] - 0.125) < 1e-5)
     #expect(core.snapshot()?.a.phase == .ended)
     #expect(core.snapshot()?.a.recoveryActive == false)
     #expect(core.snapshot()?.crossfader == 1)

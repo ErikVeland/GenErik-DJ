@@ -1021,6 +1021,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         mixerPreferences = try MixerPreferences.load(from: root.appendingPathComponent("mixer-preferences.json"))
         self.playback.core.setBassAssistance(mixerPreferences.bassAssistance ?? .off)
         self.playback.core.setBeatLockEnabled(mixerPreferences.beatLock ?? true)
+        self.playback.core.setSharpCrossfaderEnabled(mixerPreferences.sharpCrossfader ?? false)
         self.playback.setMainCompressorEnabled(mixerPreferences.mainCompressor ?? true)
         self.playback.setPrimaryKeylockDefault(mixerPreferences.primaryKeylock ?? true)
         try self.playback.setMixer(.filterY, value: mixerPreferences.filterResonanceA, deck: .a)
@@ -2639,6 +2640,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             guard newValue != primaryKeylockEnabled else { return }
             mixerPreferences.primaryKeylock = newValue
             playback.setPrimaryKeylockDefault(newValue)
+            persistMixerPreferences()
+        }
+    }
+    var sharpCrossfaderEnabled: Bool {
+        get { mixerPreferences.sharpCrossfader ?? false }
+        set {
+            guard newValue != sharpCrossfaderEnabled else { return }
+            mixerPreferences.sharpCrossfader = newValue
+            playback.core.setSharpCrossfaderEnabled(newValue)
             persistMixerPreferences()
         }
     }

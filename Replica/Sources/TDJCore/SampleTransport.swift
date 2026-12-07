@@ -942,6 +942,10 @@ public final class SampleTransport: @unchecked Sendable {
         tdj_sync_set_beat_lock(pointer, enabled)
     }
 
+    public func setSharpCrossfaderEnabled(_ enabled: Bool) {
+        tdj_mixer_set_sharp_crossfader(pointer, enabled)
+    }
+
     public func setBassAssistance(_ mode: BassAssistanceMode) {
         tdj_bass_assist_set_mode(pointer, mode.rawValue)
     }

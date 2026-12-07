@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 
-// Development response curves. NI's gain laws and filter sound remain unmeasured.
+// Mixer ramps and independent EQ and filter processing.
 typedef struct {
     double value, target, step;
     unsigned remaining;
@@ -73,6 +73,7 @@ typedef struct {
 typedef struct {
     mixer_deck decks[TDJ_DECK_COUNT];
     ramp crossfader, master, monitor, cue_mix;
+    ramp sharp_mix, sharp_left, sharp_right;
     double low_coefficient, high_coefficient;
     unsigned smoothing;
 } mixer;
@@ -81,6 +82,9 @@ static void mixer_init(mixer *m, double rate, double gain) {
     m->low_coefficient = 1 - exp(-2 * M_PI * 250 / rate);
     m->high_coefficient = 1 - exp(-2 * M_PI * 2500 / rate);
     ramp_set(&m->crossfader, 0.5, 0);
+    ramp_set(&m->sharp_mix, 0, 0);
+    ramp_set(&m->sharp_left, 0, 0);
+    ramp_set(&m->sharp_right, 0, 0);
     ramp_set(&m->master, gain, 0);
     ramp_set(&m->monitor, 0.5, 0);
     ramp_set(&m->cue_mix, 0, 0);
@@ -137,11 +141,35 @@ static void mixer_process_deck(mixer *m, int index, double *l, double *r) {
     mixer_process_split(m, index, l, r, NULL);
 }
 
-static inline double mixer_crossfader_gain_at(double assignment, double cross) {
-    double attenuation = assignment < 0 ? fmax(0, 2 * cross - 1) : fmax(0, 1 - 2 * cross);
+typedef struct {
+    double left, right;
+} crossfader_attenuation;
+
+static inline crossfader_attenuation mixer_crossfader_response(mixer *m, double cross, bool sharp) {
+    crossfader_attenuation attenuation = {fmax(0, 2 * cross - 1), fmax(0, 1 - 2 * cross)};
+    if (m->sharp_mix.target != sharp)
+        ramp_set(&m->sharp_mix, sharp, m->smoothing);
+    if (sharp || m->sharp_mix.remaining) {
+        // The original compares its single-precision gain with a 0.02 cutoff.
+        float position = (float)(2 * m->crossfader.target - 1);
+        double left = (float)(1 - position) < 0.02, right = (float)(1 + position) < 0.02;
+        unsigned smoothing = m->sharp_mix.value > 0 ? m->smoothing : 0;
+        if (left != m->sharp_left.target || (!smoothing && m->sharp_left.remaining))
+            ramp_set(&m->sharp_left, left, smoothing);
+        if (right != m->sharp_right.target || (!smoothing && m->sharp_right.remaining))
+            ramp_set(&m->sharp_right, right, smoothing);
+        double mix = ramp_next(&m->sharp_mix);
+        attenuation.left += mix * (ramp_next(&m->sharp_left) - attenuation.left);
+        attenuation.right += mix * (ramp_next(&m->sharp_right) - attenuation.right);
+    }
+    return attenuation;
+}
+
+static inline double mixer_crossfader_gain_at(double assignment, crossfader_attenuation crossfader) {
+    double attenuation = assignment < 0 ? crossfader.left : crossfader.right;
     return 1 - fabs(assignment) * attenuation;
 }
-static inline double mixer_crossfader_gain(mixer_deck *d, double cross) {
-    return mixer_crossfader_gain_at(ramp_next(&d->crossfader_assignment), cross);
+static inline double mixer_crossfader_gain(mixer_deck *d, crossfader_attenuation crossfader) {
+    return mixer_crossfader_gain_at(ramp_next(&d->crossfader_assignment), crossfader);
 }
 #endif

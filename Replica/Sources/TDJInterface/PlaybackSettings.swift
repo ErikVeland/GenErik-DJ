@@ -72,6 +72,11 @@ struct PlaybackSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             SettingsGroup("Timing · all decks") { QuantizeSettings(model: model) }
+            SettingsGroup("Crossfader") {
+                Toggle("Sharp Crossfader", isOn: $model.sharpCrossfaderEnabled)
+                Text("Cuts each side near the opposite end of the fader. Both sides stay at full level in the centre.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             SettingsGroup("Bass assistance · A/B") {
                 Picker("Bass assistance", selection: $model.bassAssistanceMode) {
                     ForEach(BassAssistanceMode.allCases, id: \.self) { mode in

@@ -8,6 +8,8 @@ The shared renderer now supplies stereo master and headphone buses. Touch, recor
 
 The vertical crossfader places A at the top and B at the bottom. Each deck's mixer button opens volume, Low/Mid/High EQ and an XY filter. X selects low-pass or high-pass cutoff, and Y controls resonance. Reset EQ resets the three bands and preserves volume. Filter Y is retained through bypass and saved in the workspace across restart.
 
+Sharp Crossfader in Playback settings keeps each assigned side at full level until the fader reaches about 1% from the opposite end. The cut uses a 5 ms gain ramp. The setting is off by default. Headphone cue uses its own gain, and automatic recovery uses the standard blend.
+
 The audio-output button selects stereo master or Master 1–2 / Headphones 3–4. Four-channel mode checks the device channel count before starting. It does not intentionally downmix headphones into a stereo output. Headphone cue buttons, cue/master blend and headphone gain use the separate bus. Recordings always capture the master bus. Routing changes require recording to be stopped and pause playback.
 
 Physical four-channel output and disconnect behaviour remain unverified. SDK compilation and offline bus tests are not a hardware test.
