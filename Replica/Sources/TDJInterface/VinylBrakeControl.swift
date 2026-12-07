@@ -98,8 +98,9 @@ struct DeckPlaybackButton: View {
     var presentation: Presentation {
         let control = model.controlDisplay[deck]
         let preparing = model.preparingTrack.contains(deck)
-        let showsStop = !preparing && control.phase.active && !control.braking
-        let queued = model.hasPendingPlay(deck) || (!preparing && control.phase == .queued)
+        let preview = model.hotcuePreviewContacts[deck].map { $0.generation == model.playback.generations[deck] } ?? false
+        let showsStop = !preview && !preparing && control.phase.active && !control.braking
+        let queued = model.hasPendingPlay(deck) || (!preview && !preparing && control.phase == .queued)
         let action: Presentation.Action = if queued {
             .cancelQueuedPlay
         } else if showsStop {
@@ -107,7 +108,7 @@ struct DeckPlaybackButton: View {
         } else {
             .play
         }
-        return .init(action: action, highlighted: queued || control.phase.active, showsStopOutsideIPad: showsStop)
+        return .init(action: action, highlighted: queued || (!preview && control.phase.active), showsStopOutsideIPad: showsStop)
     }
 
     var body: some View {

@@ -86,33 +86,22 @@ struct HotcuePadRow: View {
         HStack(spacing: 6) {
             ForEach(0..<8, id: \.self) { slot in
                 let cue = model.track(deck).flatMap { model.performance.cues[$0.id]?[slot] }
-                Button {
-                    model.cue(slot: slot, deck: deck, delete: deleting)
-                } label: {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 3).fill(
-                            cue?.sectionColour.map { Color(arrangementHex: $0) }
-                                ?? (cue == nil
-                                    ? PerformancePalette.raised
-                                    : cue?.category == .loop
-                                        ? PerformancePalette.syncGreen.opacity(0.75)
-                                        : PerformancePalette.cyan.opacity(0.85)))
-                        if cue == nil {
-                            Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(
-                                PerformancePalette.text)
-                        } else {
-                            VStack(spacing: 1) {
-                                Text("\(slot + 1)").font(.system(size: 15, weight: .bold))
-                                if let name = cue?.sectionName {
-                                    Text(name).font(.system(size: 8, weight: .bold)).lineLimit(1).minimumScaleFactor(
-                                        0.7)
-                                }
-                            }.foregroundStyle(Color.black.opacity(0.85))
-                        }
-                    }
-                }.accessibilityLabel(
+                let title =
                     "\(deleting ? "Delete" : cue == nil ? "Set" : "Recall") hotcue \(slot + 1) \(cue?.sectionName ?? "") on deck \(deck.rawValue.uppercased())"
-                )
+                if let cue, cue.loopEnd == nil, !deleting {
+                    HeldHotcuePad(
+                        label: title, begin: { model.pressHotcuePad(slot: slot, deck: deck) },
+                        end: { model.finishHotcuePad(slot: slot, deck: deck) }
+                    ) {
+                        padLabel(cue, slot: slot)
+                    }
+                } else {
+                    Button {
+                        model.cue(slot: slot, deck: deck, delete: deleting)
+                    } label: {
+                        padLabel(cue, slot: slot)
+                    }.accessibilityLabel(title)
+                }
             }
             Button {
                 if model.hotcueDeleting.remove(deck) == nil { model.hotcueDeleting.insert(deck) }
@@ -124,5 +113,60 @@ struct HotcuePadRow: View {
                         deleting ? PerformancePalette.red.opacity(0.25) : PerformancePalette.raised))
             }.accessibilityLabel("Delete hotcues on deck \(deck.rawValue.uppercased())")
         }.tactilePadButtons().padding(.horizontal, 8).padding(.vertical, 4).frame(height: 56)
+    }
+
+    private func padLabel(_ cue: PerformanceCue?, slot: Int) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3).fill(
+                cue?.sectionColour.map { Color(arrangementHex: $0) }
+                    ?? (cue == nil
+                        ? PerformancePalette.raised
+                        : cue?.category == .loop
+                            ? PerformancePalette.syncGreen.opacity(0.75)
+                            : PerformancePalette.cyan.opacity(0.85)))
+            if cue == nil {
+                Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(
+                    PerformancePalette.text)
+            } else {
+                VStack(spacing: 1) {
+                    Text("\(slot + 1)").font(.system(size: 15, weight: .bold))
+                    if let name = cue?.sectionName {
+                        Text(name).font(.system(size: 8, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }.foregroundStyle(Color.black.opacity(0.85))
+            }
+        }
+    }
+}
+
+private struct HeldHotcuePad<Content: View>: View {
+    let label: String
+    let begin: () -> Void
+    let end: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var owner: Int?
+
+    var body: some View {
+        content().tactilePress(owner != nil).opacity(owner == nil ? 1 : 0.78)
+            .overlay {
+                TouchSurface(capturesDrag: true, action: handle)
+            }.accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                begin()
+                end()
+            }
+    }
+
+    private func handle(_ event: SurfaceEvent) {
+        if let owner {
+            guard event.ending.contains(owner) || event.phase == .cancelled else { return }
+            self.owner = nil
+            end()
+        } else if event.phase == .began, let point = event.remaining.first {
+            owner = point.id
+            begin()
+        }
     }
 }

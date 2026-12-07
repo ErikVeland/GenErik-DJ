@@ -39,7 +39,7 @@ def pair(low, high):
     return unpack("<q", pack("<II", low, high))[0]
 
 
-def run(position, clock, quantum, synced, reference, flux, clock_quantum):
+def run(position, clock, quantum, synced, reference, flux, clock_quantum, grid_anchor=0):
     arm.mem_write(root, bytes(0x8000))
     put(root + 0x7F4, entries, entries + 8)
     put(root + 0x804, clock, 0)
@@ -90,9 +90,10 @@ def run(position, clock, quantum, synced, reference, flux, clock_quantum):
             cpu.reg_write(UC_ARM_REG_R0, value & 0xFFFFFFFF)
             cpu.reg_write(UC_ARM_REG_R1, value >> 32)
         elif address == 0x5D04CC:
-            assert pair(r0, r1) >= 0 and pair(r2, r3) > 0
-            cpu.reg_write(UC_ARM_REG_R0, pair(r0, r1) // pair(r2, r3))
-            cpu.reg_write(UC_ARM_REG_R1, 0)
+            number, divisor = pair(r0, r1), pair(r2, r3)
+            quotient = abs(number) // divisor * (-1 if number < 0 else 1)
+            cpu.reg_write(UC_ARM_REG_R0, quotient & 0xFFFFFFFF)
+            cpu.reg_write(UC_ARM_REG_R1, (quotient >> 32) & 0xFFFFFFFF)
         elif address == 0x7F0000:
             cpu.reg_write(UC_ARM_REG_R0, int(reference and r0 == peer))
         elif address == 0x40A58:
@@ -100,7 +101,9 @@ def run(position, clock, quantum, synced, reference, flux, clock_quantum):
         elif address == 0x43C5C:
             cpu.reg_write(UC_ARM_REG_R0, 0)
         elif address in (0x176C00, 0x176368):
-            put(r0, r2, r3)
+            shift = grid_anchor if address == 0x176368 else -grid_anchor
+            projected = pair(r2, r3) + shift
+            put(r0, projected, projected >> 32)
         elif address == 0x173830:
             cpu.reg_write(UC_ARM_REG_R0, 0)
         elif address == 0x4CDD0:
@@ -155,3 +158,16 @@ if __name__ == "__main__":
         )
         count += 1
     print(f"{count} stopped Hotcue clock, cue source and preview-state comparisons passed.")
+
+    pickups = (-8192, -6144, -4097, -4096, -4095, -2048, -1536, -1024, -512, -1)
+    count = 0
+    for quantum, offset, pickup in product(sizes, (0, 1, 3072, 4095), pickups):
+        anchor, clock = 90000, 23 * beat + offset
+        step = min(beat, quantum)
+        source = ((pickup + step // 2) // step) * step
+        phase = source % quantum if quantum == 4 * beat else 0
+        target = ((clock - phase + quantum - 1) // quantum) * quantum + phase
+        actual = run(anchor + pickup, clock, quantum, True, True, False, quantum, anchor)
+        assert actual == (target, source), (quantum, offset, pickup, actual, (target, source))
+        count += 1
+    print(f"{count} stopped Hotcue comparisons for pickups before beat one passed.")

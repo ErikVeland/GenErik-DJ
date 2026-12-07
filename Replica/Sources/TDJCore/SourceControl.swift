@@ -18,7 +18,7 @@ public enum SourceControl: Sendable {
     case adaptiveMap(BeatGridMap?, DeckID, UInt64)
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
     case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool)
-    case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double)
+    case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
         touchRate: Double? = nil, followsPosition: Bool = false)
@@ -36,18 +36,20 @@ public enum SourceControl: Sendable {
     }
 
     public static func finishCueContact(
-        deck: DeckID, generation: UInt64, cue: Double, continuePlaying: Bool
+        deck: DeckID, generation: UInt64, cue: Double, continuePlaying: Bool, previewOnly: Bool = false
     ) -> Self {
         .performance(
             .touch, deck, generation, value: Double(continuePlaying ? TDJ_TOUCH_CUE_CONTINUE : TDJ_TOUCH_CUE_PARK),
-            end: cue, enabled: false, quantum: 0)
+            end: cue, enabled: false, quantum: previewOnly ? Double(TDJ_TOUCH_CUE_PREVIEW_ONLY) : 0)
     }
 
     public var cueContinuationPark: Self? {
-        guard case .performance(.touch, let deck, let generation, let value, let end, false, _, _, _) = self,
+        guard case .performance(.touch, let deck, let generation, let value, let end, false, let option, _, _) = self,
             value == Double(TDJ_TOUCH_CUE_CONTINUE)
         else { return nil }
-        return .finishCueContact(deck: deck, generation: generation, cue: end, continuePlaying: false)
+        return .finishCueContact(
+            deck: deck, generation: generation, cue: end, continuePlaying: false,
+            previewOnly: option == Double(TDJ_TOUCH_CUE_PREVIEW_ONLY))
     }
 
     var command: tdj_command {
@@ -117,8 +119,9 @@ public enum SourceControl: Sendable {
             result.value = frame
             result.value2 = barQuantized ? 4 : 0
             deck(id, generation)
-        case .cueRecall(let id, let generation, let frame, let loopEnd, let quantum):
+        case .cueRecall(let id, let generation, let frame, let loopEnd, let quantum, let preview):
             result.kind = TDJ_CUE_RECALL
+            result.flag = preview ? TDJ_CUE_RECALL_PREVIEW : 0
             deck(id, generation)
             result.value = frame
             result.value2 = loopEnd ?? 0

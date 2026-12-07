@@ -69,6 +69,9 @@ extension ReplicaModel {
         quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false
     ) {
         guard !preparingPlayback.contains(deck) else { return }
+        if (action == .touch && enabled) || action == .jump || action == .loop {
+            finishHotcuePad(deck: deck)
+        }
         do {
             try playback.perform(
                 action, deck: deck, value: value, end: end, enabled: enabled, quantum: quantum, touchRate: touchRate,
@@ -179,6 +182,51 @@ extension ReplicaModel {
             gridViewportBeforeInspection[deck] = viewport[deck] ?? 0
         }
         viewport[deck] = frame
+    }
+
+    func pressHotcuePad(slot: Int, deck: DeckID) {
+        guard (0..<8).contains(slot), !preparingTrack.contains(deck), !preparingPlayback.contains(deck),
+            !editing.contains(deck), let track = track(deck), let cue = performance.cues[track.id]?[slot], cue.loopEnd == nil,
+            let state = playback.core.snapshot()?[deck], state.generation == playback.generations[deck]
+        else { return }
+        let replaced = finishHotcuePad(deck: deck)
+        if !replaced && state.phase.active {
+            self.cue(slot: slot, deck: deck)
+            return
+        }
+        guard !state.braking, !state.loopRolling, !state.touchActive || replaced else { return }
+        cancelCloudSyncForPlayback()
+        let cueFrame = boundedFrame(cue.frame, deck: deck)
+        do {
+            try playback.recallCue(
+                .init(frame: cueFrame), deck: deck, quantum: performance.quantize, preview: true)
+            hotcuePreviewContacts[deck] = .init(slot: slot, generation: state.generation, frame: cueFrame)
+            loadedWaveformPresentations[deck] = nil
+            if !frozen.contains(deck) { previewing.remove(deck) }
+            refreshPlayback()
+        } catch { status = error.localizedDescription }
+    }
+
+    @discardableResult func finishHotcuePad(
+        slot: Int? = nil, deck: DeckID, continuePlaying: Bool = false
+    ) -> Bool {
+        guard let contact = hotcuePreviewContacts[deck], slot == nil || contact.slot == slot else { return false }
+        hotcuePreviewContacts[deck] = nil
+        guard playback.generations[deck] == contact.generation else { return false }
+        do {
+            try playback.finishCueContact(
+                deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: continuePlaying,
+                previewOnly: true)
+        } catch {
+            if continuePlaying {
+                try? playback.finishCueContact(
+                    deck: deck, generation: contact.generation, cue: contact.frame, continuePlaying: false,
+                    previewOnly: true)
+            }
+            status = error.localizedDescription
+        }
+        refreshPlayback()
+        return true
     }
 
     public func cue(slot: Int, deck: DeckID, delete: Bool = false, quantized: Bool = true) {
