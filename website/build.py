@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / 'site.json').read_text())
 OUT = ROOT / 'dist'
 PLATFORMS = ', '.join(CONFIG['platforms'][:-1]) + ' and ' + CONFIG['platforms'][-1]
+SOCIAL_IMAGE = '/assets/social-live-mix.jpg'
 PAGES = [
-    ('/', 'home', 'GenErik DJ — Native DJ software', f'DJ software for {PLATFORMS}. Choose the controls you need, hide the rest and mix by touch.'),
+    ('/', 'home', 'GenErik DJ — Native DJ software', f'DJ software for {PLATFORMS}. The next update makes on-screen mixing free forever, with unlimited playback and optional in-app purchases.'),
     ('/controllers', 'controllers', 'Supported Controllers', 'Search and filter the GenErik DJ hardware controller compatibility directory.'),
     ('/manual', 'manual', 'Manual', 'Task-based help for the GenErik DJ iOS release covering the library, decks, grids, Sync, mixing and recording.'),
     ('/support', 'support', 'Support', 'Get help with GenErik DJ. Troubleshooting, bug reports, feature requests and contact details for Erik Veland.'),
@@ -105,15 +106,6 @@ def comparison_table(entries, generik, heading):
     )
 
 
-def beta_link():
-    url = CONFIG.get('testflight_url')
-    if not url:
-        return ''
-    import re
-    if not re.fullmatch(r'https://testflight\.apple\.com/join/[A-Za-z0-9]+', url):
-        raise ValueError('Expected a public TestFlight invitation URL')
-    return f'<a class="contact-link" href="{html.escape(url, quote=True)}">Join the iOS TestFlight beta</a>'
-
 def fingerprint_asset(name):
     original = OUT / 'assets' / name
     fingerprint = hashlib.sha256(original.read_bytes()).hexdigest()[:12]
@@ -164,11 +156,11 @@ def build():
                 "applicationCategory": "MultimediaApplication",
                 "operatingSystem": CONFIG["operating_systems"],
                 "availableOnDevice": ["iPhone", "iPad", "Mac"],
-                "description": "DJ software for iPhone, iPad and Mac with global sharing for track analysis.",
+                "description": description,
                 "softwareVersion": CONFIG["ios_version"],
                 "downloadUrl": CONFIG["app_store_url"],
                 "author": {"@type": "Person", "name": CONFIG["developer"]},
-                "image": origin + '/assets/social-309.jpg',
+                "image": origin + SOCIAL_IMAGE,
             })
         elif source not in ('404', '503'):
             schema.append({"@context":"https://schema.org", "@type":"BreadcrumbList", "itemListElement":[{"@type":"ListItem","position":1,"name":"GenErik DJ","item":origin+'/'},{"@type":"ListItem","position":2,"name":title,"item":canonical}]})
@@ -198,8 +190,6 @@ def build():
                 'source': '#mapped-hardware',
                 'source_label': 'Catalogue',
             }, 'desktop-hardware-ranking'))
-        if is_home:
-            body = body.replace('{{testflight_link}}', beta_link())
         page_script = f'<script src="{page_scripts[source]}" defer></script>' if source in page_scripts else ''
         if not is_home:
             body = f'<div class="document-heading"><h1>{html.escape(title)}</h1><a href="/">GenErik DJ</a></div><div class="document-body">{body}</div>'
@@ -211,7 +201,7 @@ def build():
 <link rel="canonical" href="{canonical}">{robots}
 <meta property="og:type" content="website"><meta property="og:site_name" content="GenErik DJ"><meta property="og:locale" content="en_AU">
 <meta property="og:title" content="{html.escape(title_full, quote=True)}"><meta property="og:description" content="{html.escape(description, quote=True)}"><meta property="og:url" content="{canonical}">
-<meta property="og:image" content="{origin}/assets/social-309.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="900"><meta property="og:image:alt" content="GenErik DJ on iPad with two tracks loaded and layered waveforms.">
+<meta property="og:image" content="{origin}{SOCIAL_IMAGE}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="900"><meta property="og:image:alt" content="GenErik DJ mixing two tracks on iPad, with both waveforms visible.">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0b0d0e">
 <link rel="icon" href="/assets/favicon.png" type="image/png"><link rel="preload" href="/assets/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{css}">
 <script type="application/ld+json">{json.dumps(schema,ensure_ascii=False).replace('<', chr(92)+'u003c')}</script>
