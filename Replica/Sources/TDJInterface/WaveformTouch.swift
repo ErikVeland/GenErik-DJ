@@ -37,11 +37,11 @@ struct WaveformTouch: View {
             case .moved: break
             }
         }.accessibilityLabel("Deck \(deck.rawValue) waveform").onDisappear {
-            session.stopMotion(model: model, deck: deck)
+            session.cancel(model: model, deck: deck, onZoom: onZoom)
             contactChanged?(deck, false)
         }.onChange(of: scenePhase) { _, phase in
             if phase != .active {
-                session.stopMotion(model: model, deck: deck)
+                session.cancel(model: model, deck: deck, onZoom: onZoom)
                 contactChanged?(deck, false)
             }
         }
@@ -130,6 +130,33 @@ enum WaveformZoom {
     private var beganStopped = false
     weak var inputGate: TouchSurfaceInputGate?
 
+    func cancel(
+        model: ReplicaModel, deck: DeckID, onZoom: (Double) -> Void, untilRelease: Bool = false
+    ) {
+        let ownsGrid = model.gridWaveformContacts[deck] == ObjectIdentifier(self)
+        stopMotion(model: model, deck: deck)
+        if !initial.isEmpty, activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
+            if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
+            if ownsGrid, model.editing.contains(deck) {
+                if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
+                model.viewport[deck] = center
+            }
+            if let loopDrag, loopDrag.release != .finished {
+                if let originalLoop {
+                    model.setLoop(start: originalLoop.lowerBound, end: originalLoop.upperBound, deck: deck)
+                } else {
+                    model.perform(.loop, deck: deck, enabled: false)
+                }
+            }
+        }
+        audition = false
+        initial = []
+        gridPinch = nil
+        gridDragSpan = nil
+        loopDrag = nil
+        ignoringContacts = untilRelease
+    }
+
     func stopMotion(model: ReplicaModel, deck: DeckID) {
         if model.gridWaveformContacts[deck] == ObjectIdentifier(self) {
             model.gridWaveformContacts[deck] = nil
@@ -210,8 +237,12 @@ enum WaveformZoom {
         onZoom: (Double) -> Void = { _ in }
     ) {
         let span = gestureSpan.value(for: event, current: span)
+        if event.phase == .cancelled {
+            cancel(model: model, deck: deck, onZoom: onZoom)
+            return
+        }
         defer {
-            if event.remaining.isEmpty || event.phase == .cancelled,
+            if event.remaining.isEmpty,
                 model.gridWaveformContacts[deck] == ObjectIdentifier(self) {
                 model.gridWaveformContacts[deck] = nil
             }
@@ -234,7 +265,7 @@ enum WaveformZoom {
             return (target, start, end)
         }
         if ignoringContacts {
-            if event.remaining.isEmpty || event.phase == .cancelled { ignoringContacts = false }
+            if event.remaining.isEmpty { ignoringContacts = false }
             return
         }
         if !initial.isEmpty
@@ -244,24 +275,17 @@ enum WaveformZoom {
                     || familyAtStart != model.superSlicerFamily(deck: deck))))
         {
             // A held contact cannot become an unrelated gesture when the deck mode changes.
-            stopMotion(model: model, deck: deck)
-            if activeTrack == model.loaded[deck] && activeLoad == model.loadIdentity(deck) {
-                if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
-                if editingAtStart, model.editing.contains(deck) { model.viewport[deck] = center }
-            }
-            initial = []
-            gridPinch = nil
-            audition = false
-            loopDrag = nil
-            lastSlice = nil
-            lastAction = nil
-            ignoringContacts = !event.remaining.isEmpty && event.phase != .cancelled
+            cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
             return
         }
         guard let first = event.remaining.last ?? event.points.last, model.track(deck) != nil,
             model.playbackSnapshot?[deck].phase != .queued
-        else { return }
+        else {
+            if event.remaining.isEmpty { cancel(model: model, deck: deck, onZoom: onZoom) }
+            return
+        }
         if initial.isEmpty {
+            guard event.phase == .began else { return }
             let catching = directActive
             stopMotion(model: model, deck: deck)
             if event.phase == .began, event.points.count == 1, first.x.isFinite, span.isFinite, span > 0,
@@ -309,21 +333,6 @@ enum WaveformZoom {
         }
         if editingAtStart {
             handleGrid(event, model: model, deck: deck, span: gridDragSpan ?? span, onZoom: onZoom)
-            return
-        }
-        if event.phase == .cancelled {
-            stopMotion(model: model, deck: deck)
-            if audition { model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart) }
-            if let loopDrag, loopDrag.release != .finished {
-                if let originalLoop {
-                    model.setLoop(start: originalLoop.lowerBound, end: originalLoop.upperBound, deck: deck)
-                } else {
-                    model.perform(.loop, deck: deck, enabled: false)
-                }
-            }
-            initial = []
-            gridPinch = nil
-            loopDrag = nil
             return
         }
         if loopDrag == nil, event.points.count >= 2, event.phase != .ended,
@@ -464,7 +473,7 @@ enum WaveformZoom {
         _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double, onZoom: (Double) -> Void
     ) {
         let remaining = event.remaining
-        guard event.phase != .cancelled, event.points.count <= 2, span.isFinite, span > 0,
+        guard event.points.count <= 2, span.isFinite, span > 0,
             let track = model.track(deck)
         else {
             if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
@@ -472,7 +481,7 @@ enum WaveformZoom {
             model.viewport[deck] = center
             gridPinch = nil
             initial = []
-            ignoringContacts = event.phase != .cancelled && !remaining.isEmpty
+            ignoringContacts = !remaining.isEmpty
             return
         }
         if event.points.count == 2 || gridPinch != nil {
