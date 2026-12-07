@@ -124,10 +124,11 @@ enum MusicalRhythmAnalyzer {
 
     static func guidedPhase(
         frames: [MusicalPulseFrame], sampleRate: Double, framesPerBin: Double, bpm: Double, neuralBeats: [Double] = [],
+        tempoRange: ClosedRange<Double> = 60...200,
         checkCancellation: @Sendable () throws -> Void
     ) throws -> GuidedBeatPhase? {
         try checkCancellation()
-        guard bpm.isFinite, (60...200).contains(bpm), sampleRate.isFinite, sampleRate > 0,
+        guard tempoRange.contains(bpm), sampleRate.isFinite, sampleRate > 0,
             framesPerBin.isFinite, framesPerBin > 0, !frames.isEmpty else { return nil }
         let duration = Double(frames.count) * framesPerBin / sampleRate
         var fits: [Fit] = []

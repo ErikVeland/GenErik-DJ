@@ -230,8 +230,10 @@ public struct DeepBeatAnalysis: Codable, Equatable, Sendable {
             factors = [1]
         } else { return nil }
         guard let factor = factors.first(where: { abs(tempo / (previous.bpm * $0) - 1) <= 0.01 }) else { return nil }
+        let bpm = guidedPhase?.bpm ?? previous.bpm * factor
+        guard AnalysisConfiguration.allowsTempo(bpm, for: track.analysis) else { return nil }
         return try? BeatGrid(
-            bpm: guidedPhase?.bpm ?? previous.bpm * factor,
+            bpm: bpm,
             anchorFrame: guidedPhase.map { $0.anchorSeconds * previous.sampleRate } ?? previous.anchorFrame,
             sampleRate: previous.sampleRate, downbeatOffset: 0)
     }
@@ -333,7 +335,6 @@ extension AudioAnalysis {
         guard AnalysisAudioIdentity(self) == AnalysisAudioIdentity(previous) else { return self }
         var copy = self
         copy.deepBeatAnalysis = previous.deepBeatAnalysis
-        copy.acceptedDeepBeatAnalysis = previous.acceptedDeepBeatAnalysis
         copy.acceptedLearnedKey = previous.acceptedLearnedKey
             ?? previous.deepBeatAnalysis?.learnedKey.flatMap {
                 $0.mayReplaceAutomaticKey && previous.key == $0.key ? $0 : nil
@@ -350,7 +351,10 @@ extension AudioAnalysis {
             copy.adaptiveCandidate = candidate
             copy.adaptiveConfidence = previous.deepBeatAnalysis?.rhythmConfidence?.probability
         }
-        if previous.acceptedDeepBeatAnalysis != nil {
+        if let accepted = previous.acceptedDeepBeatAnalysis,
+            bpm == nil || (previous.bpm.map { AnalysisConfiguration.allowsTempo($0, for: self) } ?? true)
+        {
+            copy.acceptedDeepBeatAnalysis = accepted
             copy.implementation = previous.implementation
             copy.bpm = previous.bpm
             copy.beatAnchorFrame = previous.beatAnchorFrame

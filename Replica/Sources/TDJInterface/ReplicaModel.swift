@@ -24,6 +24,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var arrangementTasks: [String: Task<ArrangementPreparationResult, Never>] = [:]
     @ObservationIgnored var arrangementWriters: [String: CoalescingFileWriter<ArrangementCache>] = [:]
     public var performance = PerformancePreparation()
+    var analysisConfiguration: AnalysisConfiguration { performance.tempoDetectionRange.configuration }
     let recoveryState = RecoveryState()
     public var frozen: Set<DeckID> = []
     @ObservationIgnored var controllerJogTouched: Set<DeckID> = []
@@ -240,7 +241,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         importing = true
         defer { importing = false }
         do {
-            adoptLibrary(try await service.importAudio(url: url))
+            adoptLibrary(try await service.importAudio(url: url, configuration: analysisConfiguration))
             let identity = try await Task.detached(priority: .utility) { try AudioAnalyzer.sha256(url: url) }.value
             load(trackID: identity, deck: deck)
             await flushWrites()
@@ -1201,7 +1202,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             status = "Analysing \(index + 1) of \(urls.count): \(url.lastPathComponent)"
             do {
                 let imported = try await importAccess.withAccess(to: url) {
-                    try await self.service.importAudio(url: url)
+                    try await self.service.importAudio(url: url, configuration: self.analysisConfiguration)
                 }
                 adoptLibrary(imported)
             } catch {
@@ -1463,7 +1464,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 try await importAccess.withAccess(to: prepared.url) {
                     try await self.service.importAudio(
                         url: prepared.url, musicLibrary: prepared.metadata,
-                        preservePreparationFor: Set(self.loaded.values))
+                        preservePreparationFor: Set(self.loaded.values), configuration: self.analysisConfiguration)
                 })
         } catch { outcome = .failure(error) }
         if prepared.temporary,
@@ -1844,13 +1845,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     snapshot = try await self.withNativeAudio(item) { prepared in
                         try await self.service.analyzeNativeMusic(
                             url: prepared.url, musicLibrary: prepared.metadata,
-                            preservePreparationFor: Set(self.loaded.values).subtracting([id]))
+                            preservePreparationFor: Set(self.loaded.values).subtracting([id]),
+                            configuration: self.analysisConfiguration)
                     }
                 } else {
                     snapshot = try await self.service.importAudio(
                         url: self.store.mediaDirectory.appendingPathComponent(pin.track.mediaFilename),
                         preservePreparationFor: Set(self.loaded.values).subtracting([id]), copyMedia: false,
-                        forceFullAnalysis: true)
+                        forceFullAnalysis: true, configuration: self.analysisConfiguration)
                 }
                 try Task.checkCancellation()
                 self.adoptLibrary(snapshot)
@@ -2058,6 +2060,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         let pcm = BandWaveforms.cacheURL(track: track, store: store)
         let generation = state.generation
+        let configuration = analysisConfiguration
         detectingGrids.insert(deck)
         status = "Detecting the beat grid from audio."
         gridDetectionTasks[deck] = Task {
@@ -2066,7 +2069,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 gridDetectionTasks[deck] = nil
             }
             do {
-                let result = try await AnalysisWorker.shared.detectBeatGrid(pcm: pcm, matching: track.analysis)
+                let result = try await AnalysisWorker.shared.detectBeatGrid(
+                    pcm: pcm, matching: track.analysis, configuration: configuration)
                 try Task.checkCancellation()
                 guard loaded[deck] == track.id, playbackSnapshot?[deck].generation == generation,
                     !arrangementPlaybackActive, !preparingPlayback.contains(deck), !applyingGrids.contains(deck),

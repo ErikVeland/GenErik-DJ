@@ -537,7 +537,7 @@ extension ReplicaModel {
                 AnalysisMeasurement.current?.cacheHit("savedMatching")
                 return (current, .init(reusing: current))
             }
-            let snapshot = try await service.reanalyze(trackID: track.id)
+            let snapshot = try await service.reanalyze(trackID: track.id, configuration: analysisConfiguration)
             adoptLibrary(snapshot)
             guard let updated = snapshot.track(id: track.id) else { throw CoreError.staleContext }
             return (updated, .fresh)
@@ -552,7 +552,8 @@ extension ReplicaModel {
             let needsFullSource = track.map { !CloudPreparationArchive.hasAudioIdentity($0) } ?? false
             return try await withNativeAudio(item) { prepared in
                 let (snapshot, reusedTraktor) = try await self.service.prepareNativeLibraryMatching(
-                    url: prepared.url, musicLibrary: prepared.metadata, sourceChanged: needsFullSource)
+                    url: prepared.url, musicLibrary: prepared.metadata, sourceChanged: needsFullSource,
+                    configuration: self.analysisConfiguration)
                 self.adoptLibrary(snapshot)
                 guard let updated = await self.preparedNativeTrack(item) else { throw MusicLibraryError.missingAudio }
                 return (updated, reusedTraktor ? .init(reusing: updated) : .fresh)

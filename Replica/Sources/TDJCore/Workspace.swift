@@ -379,34 +379,36 @@ public actor LibraryService {
 
     public func analyzeNativeMusic(
         url: URL, musicLibrary: MusicLibraryImportMetadata, preservePreparationFor protectedTracks: Set<String> = [],
-        quickLoad: Bool = false
+        quickLoad: Bool = false, configuration: AnalysisConfiguration = .init()
     ) async throws -> LibrarySnapshot {
         try await importAudio(
             url: url, musicLibrary: musicLibrary, preservePreparationFor: protectedTracks, copyMedia: false,
-            forceFullAnalysis: !quickLoad, quickLoad: quickLoad)
+            forceFullAnalysis: !quickLoad, quickLoad: quickLoad, configuration: configuration)
     }
     public func importAudio(
         url: URL, musicLibrary: MusicLibraryImportMetadata? = nil,
         preservePreparationFor protectedTracks: Set<String> = [], copyMedia: Bool = true,
-        forceFullAnalysis: Bool = false, quickLoad: Bool = false
+        forceFullAnalysis: Bool = false, quickLoad: Bool = false, configuration: AnalysisConfiguration = .init()
     ) async throws -> LibrarySnapshot {
         try await importAudioReportingReuse(
             url: url, musicLibrary: musicLibrary, preservePreparationFor: protectedTracks,
-            copyMedia: copyMedia, forceFullAnalysis: forceFullAnalysis, quickLoad: quickLoad
+            copyMedia: copyMedia, forceFullAnalysis: forceFullAnalysis, quickLoad: quickLoad,
+            configuration: configuration
         ).snapshot
     }
 
     public func prepareNativeLibraryMatching(
-        url: URL, musicLibrary: MusicLibraryImportMetadata, sourceChanged: Bool
+        url: URL, musicLibrary: MusicLibraryImportMetadata, sourceChanged: Bool,
+        configuration: AnalysisConfiguration = .init()
     ) async throws -> (snapshot: LibrarySnapshot, reusedTraktor: Bool) {
         try await importAudioReportingReuse(
             url: url, musicLibrary: musicLibrary, preservePreparationFor: [], copyMedia: false,
-            forceFullAnalysis: sourceChanged, quickLoad: false)
+            forceFullAnalysis: sourceChanged, quickLoad: false, configuration: configuration)
     }
 
     private func importAudioReportingReuse(
         url: URL, musicLibrary: MusicLibraryImportMetadata?, preservePreparationFor protectedTracks: Set<String>,
-        copyMedia: Bool, forceFullAnalysis: Bool, quickLoad: Bool
+        copyMedia: Bool, forceFullAnalysis: Bool, quickLoad: Bool, configuration: AnalysisConfiguration
     ) async throws -> (snapshot: LibrarySnapshot, reusedTraktor: Bool) {
         try Task.checkCancellation()
         let lookup = AnalysisMeasurement.begin("traktorReferenceLookup")
@@ -423,7 +425,8 @@ public actor LibraryService {
         let waveformWorker = quickLoad ? Self.nativeQuickWorker : AnalysisWorker.shared
         var analysis =
             quickLoad || (!forceFullAnalysis && record?.canReuseMusicalPreparation == true)
-            ? try await waveformWorker.waveformOnly(url: url) : try await AnalysisWorker.shared.analyze(url: url)
+            ? try await waveformWorker.waveformOnly(url: url)
+            : try await AnalysisWorker.shared.analyze(url: url, configuration: configuration)
         var original: ImportedTraktorPreparation?
         if let catalog, let record, let musicLibrary {
             do {
@@ -433,7 +436,7 @@ public actor LibraryService {
             } catch {
                 traktorReferenceWarning = error.localizedDescription
                 if analysis.musicalAnalysisDeferred == true && !quickLoad {
-                    analysis = try await AnalysisWorker.shared.analyze(url: url)
+                    analysis = try await AnalysisWorker.shared.analyze(url: url, configuration: configuration)
                 }
             }
         }
@@ -585,10 +588,10 @@ public actor LibraryService {
         return library
     }
 
-    public func reanalyze(trackID: String) async throws -> LibrarySnapshot {
+    public func reanalyze(trackID: String, configuration: AnalysisConfiguration = .init()) async throws -> LibrarySnapshot {
         guard let source = library.tracks.first(where: { $0.id == trackID }) else { throw CoreError.staleContext }
         let analysis = try await AnalysisWorker.shared.analyze(
-            url: store.mediaDirectory.appendingPathComponent(source.mediaFilename))
+            url: store.mediaDirectory.appendingPathComponent(source.mediaFilename), configuration: configuration)
         try Task.checkCancellation()
         guard analysis.contentSHA256 == source.analysis.contentSHA256,
             let index = library.tracks.firstIndex(where: { $0.id == trackID })

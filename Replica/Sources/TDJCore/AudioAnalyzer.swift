@@ -2,8 +2,37 @@ import AVFoundation
 import CryptoKit
 import Foundation
 
+public enum TempoDetectionRange: Int, Codable, CaseIterable, Sendable {
+    case bpm50 = 50
+    case bpm68 = 68
+    case bpm90 = 90
+    case bpm110 = 110
+    case wide = 0
+
+    public var bounds: ClosedRange<Double> {
+        if self == .wide { return 60...200 }
+        return Double(rawValue)...Double(2 * rawValue - 1)
+    }
+
+    public var configuration: AnalysisConfiguration {
+        var config = AnalysisConfiguration()
+        config.minimumBPM = bounds.lowerBound
+        config.maximumBPM = bounds.upperBound
+        return config
+    }
+}
+
 public struct AnalysisConfiguration: Sendable {
     static let mixOpeningSuffix = "-mix-opening-1"
+    private static let currentRanges: [String: ClosedRange<Double>] = {
+        var ranges: [String: ClosedRange<Double>] = [:]
+        for preset in TempoDetectionRange.allCases {
+            let id = preset.configuration.id
+            ranges[id] = preset.bounds
+            ranges[id + mixOpeningSuffix] = preset.bounds
+        }
+        return ranges
+    }()
 
     public var id: String {
         "beat-this-small0-grid-4-tuned-hpcp-2-\(minimumBPM)-\(maximumBPM)"
@@ -14,6 +43,21 @@ public struct AnalysisConfiguration: Sendable {
 
     func id(for duration: Double) -> String {
         NativeAnalysisPlan.isMix(duration: duration) ? id + Self.mixOpeningSuffix : id
+    }
+
+    static func isCurrent(for analysis: AudioAnalysis) -> Bool {
+        currentRanges[analysis.configurationID] != nil
+            && analysis.configurationID.hasSuffix(mixOpeningSuffix) == NativeAnalysisPlan.isMix(duration: analysis.duration)
+    }
+
+    static func allowsTempo(_ bpm: Double, for analysis: AudioAnalysis) -> Bool {
+        currentRanges[analysis.configurationID]?.contains(bpm) ?? true
+    }
+
+    func validate() throws {
+        guard minimumBPM.isFinite, maximumBPM.isFinite, minimumBPM > 0, (60 / minimumBPM).isFinite,
+            maximumBPM >= minimumBPM, maximumBPM <= 1000
+        else { throw CoreError.invalidAudio("Invalid analysis tempo range.") }
     }
 }
 
@@ -27,8 +71,10 @@ public enum AudioAnalyzer {
     /// Read the prepared stereo cache without changing the saved source analysis or imported preparation.
     public static func detectBeatGrid(
         pcm: URL, matching analysis: AudioAnalysis,
+        configuration: AnalysisConfiguration = .init(),
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> BeatGridDetection? {
+        try configuration.validate()
         try checkCancellation()
         let before = try pcm.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         guard analysis.sampleRate.isFinite, analysis.sampleRate > 0, analysis.frameCount > 0,
@@ -86,7 +132,7 @@ public enum AudioAnalyzer {
         let activity = spectrum.activity
         let rhythm = try MusicalRhythmAnalyzer.analyze(
             frames: pulses.frames, sampleRate: analysis.sampleRate, framesPerBin: pulses.framesPerBin,
-            spectralActivity: activity, configuration: .init(), harmonicFrames: spectrum.harmonicFrames,
+            spectralActivity: activity, configuration: configuration, harmonicFrames: spectrum.harmonicFrames,
             checkCancellation: checkCancellation)
         guard let bpm = rhythm.bpm, let anchor = rhythm.anchorSeconds, rhythm.confidence >= 0.72 else { return nil }
         return BeatGridDetection(
@@ -100,10 +146,7 @@ public enum AudioAnalyzer {
         url: URL, configuration: AnalysisConfiguration = .init(),
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
     ) throws -> AudioAnalysis {
-        guard configuration.minimumBPM.isFinite, configuration.maximumBPM.isFinite, configuration.minimumBPM > 0,
-            (60 / configuration.minimumBPM).isFinite, configuration.maximumBPM >= configuration.minimumBPM,
-            configuration.maximumBPM <= 1000
-        else { throw CoreError.invalidAudio("Invalid analysis tempo range.") }
+        try configuration.validate()
         let before = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         AnalysisMeasurement.current?.update { $0.sourceSizeBytes = before.fileSize }
         try checkCancellation()
@@ -138,11 +181,13 @@ public enum AudioAnalyzer {
             evidence = .init(grid: nil, refinedTempo: nil)
         }
         let fitted = evidence.grid
+        let tempoRange = configuration.minimumBPM...configuration.maximumBPM
         let guided: GuidedBeatPhase? = try evidence.refinedTempo.flatMap { bpm in
             let phase = try MusicalRhythmAnalyzer.guidedPhase(
                 frames: pulses.frames, sampleRate: decoded.sampleRate, framesPerBin: Double(pulses.framesPerBin),
-                bpm: bpm, neuralBeats: evidence.refinedBeatTimes, checkCancellation: checkCancellation)
-            guard let phase, (configuration.minimumBPM...configuration.maximumBPM).contains(phase.bpm) else { return nil }
+                bpm: bpm, neuralBeats: evidence.refinedBeatTimes, tempoRange: tempoRange,
+                checkCancellation: checkCancellation)
+            guard let phase, tempoRange.contains(phase.bpm) else { return nil }
             return phase
         }
         try checkUnchanged(url: url, before: before)

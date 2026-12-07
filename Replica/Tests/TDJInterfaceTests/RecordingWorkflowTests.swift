@@ -87,6 +87,7 @@ import Testing
     await model.loadRecording(recording, deck: .b)
     await model.flushWaveforms()
     #expect(model.library.tracks.count == 1)
+    #expect(model.library.tracks.first?.analysis.configurationID.hasSuffix("-68.0-135.0") == true)
     #expect(model.loaded[.b] == model.library.tracks.first?.id)
     #expect(model.playbackSnapshot?.b.phase == .ready)
     #expect(model.library.tracks.first?.analysis.waveform.isEmpty == true)
