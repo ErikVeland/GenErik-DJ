@@ -222,6 +222,14 @@ Sixteen host cases checked stopped preview, lift and Play with and without a pre
 
 The archive's controller writes the deck's loop-return flag when it enters state 6 or 9. The Flux release helper consults that flag when it selects the replacement voice. Paired audio through that clock handoff and simultaneous contacts remain open. The archive's exact slice step and span limits still need validation in GenErik's waveform interaction.
 
+#### Fitted Loop Slicer regions
+
+R686 replayed 432 horizontal contacts across four widths, two origins and two row ratios. The archive builds eight equal columns across the overlay width minus one coordinate unit at `0xe6f18`. The lookup at `0xe7ce4` selects the next column at each interior boundary. The exact right boundary returns column one. A position beyond that boundary selects column eight. The deck reads the selected column's audio range from its separate region table. The expanded audio region replay passed 864 saved-loop cases, including a span of 4,103 ticks. [Contact replay](../../tools/fidelity/arm_slicer_columns.py) · [Region replay](../../tools/fidelity/arm_slicing_pad_recall.py)
+
+GenErik source `5f6de1e9f` uses whole-tick audio regions when the waveform fits an active loop on a fixed grid. The last audio slice can end before Loop Out. Manual zoom, Flex Grid and the existing right-edge contact rule retain their current behaviour. The host regression checks both sides of the last interior boundary, the far right and a zoomed-out view. The fitted case failed on the previous source and passed with the change. All 33 focused interface tests passed, including Freeze release, both Flux settings, SuperSlicer and streamed playback. Logs are in `TestBuilds/r686/`.
+
+The original widget's right-edge exception and the four-slice path still need input or device evidence. The audible Flux clock handoff after Play takes over a saved-loop preview remains open.
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

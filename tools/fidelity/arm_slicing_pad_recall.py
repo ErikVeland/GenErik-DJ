@@ -86,7 +86,7 @@ class SlicingPadRecall:
 if __name__ == "__main__":
     count = 0
     for anchor, span in product((4 * beat, 4 * beat + beat // 4, 5 * beat - beat // 8),
-                                (2006, 2007, 2008, 2048, 4096, 65944, 65945, 65946)):
+                                (2006, 2007, 2008, 2048, 4096, 4103, 65944, 65945, 65946)):
         record, time, length = create_restored_cue(0, anchor, anchor + span)
         for mode, sync, flux, release, promote in product(
             (6, 9), (False, True), (False, True), (0xA6, 0xA8), (False, True),
