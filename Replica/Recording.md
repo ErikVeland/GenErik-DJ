@@ -26,6 +26,8 @@ The capture point follows the transport's stereo summing and output gain, includ
 
 The default output is 48 kHz, 24-bit signed, big-endian stereo PCM in an AIFF container. A transport constructed at another sample rate records at that rate. These are development choices. The user requires AIFF, but has not specified bit depth or sample rate. Existing original exports are WAV files.
 
+The export picker includes the reference WAV format. It converts a saved recording to 44.1 kHz, 16-bit stereo PCM and shares it with the timed text tracklist. The WAV file also contains the existing export tags. Format and playback checks for this export are deferred. [Reference recordings](../Analysis/Traktor-DJ-1x/06-sources-and-evidence.md#l2-existing-recording-exports)
+
 The audio callback copies into a preallocated 480,000-frame C buffer. It performs no file writes, allocation, locks or waits. A serial file queue drains the buffer every 20 ms. Stop closes capture, drains accepted frames, finalises the header and renames the temporary file. The temporary filename ends in `.incomplete.aiff` and is excluded from the saved-set list.
 
 The recording controller now closes the capture gate synchronously when handling Stop. This atomic request does not wait for a callback that already owns the gate. The serial recording writer joins that accepted copy before its final drain and file close; later callbacks are excluded. The recording buffer now also retains bounded track events for the accepted audio frames. [Focused handoff checks](../docs/history.md#local-validation) retain the gate model, sanitizer checks, sample/file tests and executor scope. The earlier async finish already ran off the main actor; this is not a claim that it previously blocked the UI.

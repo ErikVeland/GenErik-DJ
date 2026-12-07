@@ -2,8 +2,8 @@ import Foundation
 
 /// Standard ID3 and iTunes fields keep the tracklist and artwork inside the audio file.
 enum RecordingExportTags {
-    static func number(_ value: UInt32) -> Data {
-        var value = value.bigEndian
+    static func number(_ value: UInt32, littleEndian: Bool = false) -> Data {
+        var value = littleEndian ? value.littleEndian : value.bigEndian
         return withUnsafeBytes(of: &value) { Data($0) }
     }
     static func integer(_ data: Data) -> UInt32 {
@@ -62,18 +62,30 @@ enum RecordingExportTags {
         return atom("udta", atom("meta", number(0) + handler + atom("ilst", list)))
     }
     static func attachAIFF(_ url: URL, metadata: RecordingExportMetadata) throws {
+        try attachID3(url, metadata: metadata, wave: false)
+    }
+
+    static func attachWAV(_ url: URL, metadata: RecordingExportMetadata) throws {
+        try attachID3(url, metadata: metadata, wave: true)
+    }
+
+    private static func attachID3(_ url: URL, metadata: RecordingExportMetadata, wave: Bool) throws {
         let file = try FileHandle(forUpdating: url)
         defer { try? file.close() }
+        let header = try file.read(upToCount: 12) ?? Data()
+        guard header.count == 12, header.prefix(4) == Data((wave ? "RIFF" : "FORM").utf8),
+            header.suffix(4) == Data((wave ? "WAVE" : "AIFF").utf8) else { throw RecordingExportError.invalidContainer }
         let size = try file.seekToEnd()
-        var chunk = atom("ID3 ", id3(metadata))
-        // AIFF chunk lengths exclude their eight-byte header.
-        chunk.replaceSubrange(0..<4, with: Data("ID3 ".utf8))
-        chunk.replaceSubrange(4..<8, with: number(UInt32(chunk.count - 8)))
-        if chunk.count % 2 != 0 { chunk.append(0) }
-        guard size + UInt64(chunk.count) - 8 <= UInt32.max else { throw RecordingExportError.fileTooLarge }
+        let payload = id3(metadata)
+        let regionSize = size + UInt64(payload.count) + UInt64(payload.count % 2)
+        guard regionSize <= UInt32.max else { throw RecordingExportError.fileTooLarge }
+        var chunk = Data((wave ? "id3 " : "ID3 ").utf8)
+        chunk += number(UInt32(payload.count), littleEndian: wave)
+        chunk += payload
+        if payload.count % 2 != 0 { chunk.append(0) }
         try file.write(contentsOf: chunk)
         try file.seek(toOffset: 4)
-        try file.write(contentsOf: number(UInt32(size + UInt64(chunk.count) - 8)))
+        try file.write(contentsOf: number(UInt32(regionSize), littleEndian: wave))
     }
     private static func merge(_ existing: Data, _ incoming: Data) throws -> Data {
         func children(_ bytes: Data) throws -> [(String, Data)] {
