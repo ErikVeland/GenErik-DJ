@@ -55,25 +55,18 @@ import Testing
         #expect(try String(contentsOf: result.tracklist, encoding: .utf8) == tracklist)
         let output = try AVAudioFile(forReading: result.audio)
         #expect(abs(Double(output.length) / output.processingFormat.sampleRate - 2) < 0.05)
-        let asset = AVURLAsset(url: result.audio)
-        let common = try await asset.load(.commonMetadata)
-        var title: String?
-        var artwork: Data?
-        for item in common {
-            if item.commonKey == .commonKeyTitle { title = try await item.load(.stringValue) }
-            if item.commonKey == .commonKeyArtwork { artwork = try await item.load(.dataValue) }
+        if format == .wav {
+            #expect(output.fileFormat.sampleRate == 44100)
+            #expect(output.fileFormat.channelCount == 2)
+            #expect(output.fileFormat.streamDescription.pointee.mBitsPerChannel == 16)
+            let bytes = try Data(contentsOf: result.audio)
+            let payload = RecordingExportTags.id3(tags)
+            let tag = Data("id3 ".utf8) + RecordingExportTags.number(UInt32(payload.count), littleEndian: true)
+                + payload + Data(repeating: 0, count: payload.count % 2)
+            #expect(bytes.suffix(tag.count) == tag)
+        } else {
+            try await verifyCommonTags(result.audio, tags: tags)
         }
-        #expect(title == "Live at café")
-        #expect(artwork == tags.artwork)
-        var lyrics: String?
-        for metadataFormat in try await asset.load(.availableMetadataFormats) {
-            for item in try await asset.loadMetadata(for: metadataFormat) {
-                if item.identifier == .id3MetadataUnsynchronizedLyric || item.identifier == .iTunesMetadataLyrics {
-                    lyrics = try await item.load(.stringValue)
-                }
-            }
-        }
-        #expect(lyrics == tracklist)
         if format == .aiff || format == .alac {
             let input = try AVAudioFile(forReading: source)
             #expect(output.length == input.length)
@@ -96,6 +89,28 @@ import Testing
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.copyItem(at: url, to: dest)
         }
+    }
+
+    private func verifyCommonTags(_ audio: URL, tags: RecordingExportMetadata) async throws {
+        let asset = AVURLAsset(url: audio)
+        let common = try await asset.load(.commonMetadata)
+        var title: String?
+        var artwork: Data?
+        for item in common {
+            if item.commonKey == .commonKeyTitle { title = try await item.load(.stringValue) }
+            if item.commonKey == .commonKeyArtwork { artwork = try await item.load(.dataValue) }
+        }
+        #expect(title == "Live at café")
+        #expect(artwork == tags.artwork)
+        var lyrics: String?
+        for metadataFormat in try await asset.load(.availableMetadataFormats) {
+            for item in try await asset.loadMetadata(for: metadataFormat) {
+                if item.identifier == .id3MetadataUnsynchronizedLyric || item.identifier == .iTunesMetadataLyrics {
+                    lyrics = try await item.load(.stringValue)
+                }
+            }
+        }
+        #expect(lyrics == tracklist)
     }
     @Test func performanceProtectionRetainsSource() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

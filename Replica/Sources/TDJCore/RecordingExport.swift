@@ -4,11 +4,12 @@ import CLame
 import Foundation
 
 public enum RecordingExportFormat: String, CaseIterable, Identifiable, Sendable {
-    case aiff, alac, mp3, m4a
+    case aiff, wav, alac, mp3, m4a
     public var id: String { rawValue }
     public var label: String {
         switch self {
         case .aiff: "AIFF · Lossless"
+        case .wav: "WAV · 44.1 kHz, 16-bit"
         case .alac: "ALAC · Lossless"
         case .mp3: "MP3 · 320 kbps"
         case .m4a: "M4A · AAC 256 kbps"
@@ -26,7 +27,7 @@ public enum RecordingExportError: Error, LocalizedError {
         case .performanceActive: "Export stopped to protect playback. End the performance, then export again."
         case .invalidContainer: "The recording format could not be read. The original recording is unchanged."
         case .fileTooLarge:
-            "The AIFF export exceeds its size limit. Choose ALAC to keep lossless audio. The original recording is unchanged."
+            "The recording is too large for this format. Choose ALAC for lossless export."
         case .encoder(let code): "Audio export failed (\(code)). The original recording is unchanged."
         case .missingArtwork: "The recording artwork could not be loaded. Try the export again."
         case .missingTracklist: "The saved tracklist could not be found. The original recording is unchanged."
@@ -159,12 +160,27 @@ public enum RecordingExport {
         var description = AudioStreamBasicDescription()
         description.mSampleRate = input.processingFormat.sampleRate
         description.mChannelsPerFrame = 2
-        description.mFormatID = format == .alac ? kAudioFormatAppleLossless : kAudioFormatMPEG4AAC
-        description.mFormatFlags = format == .alac ? kAppleLosslessFormatFlag_24BitSourceData : 0
-        var size = UInt32(MemoryLayout.size(ofValue: description))
-        try check(AudioFormatGetProperty(kAudioFormatProperty_FormatInfo, 0, nil, &size, &description))
+        let fileType: AudioFileTypeID
+        if format == .wav {
+            let waveFrames = (Double(input.length) * 44100 / description.mSampleRate).rounded(.up)
+            guard waveFrames <= Double((UInt32.max - 64) / 4) else { throw RecordingExportError.fileTooLarge }
+            description.mSampleRate = 44100
+            description.mFormatID = kAudioFormatLinearPCM
+            description.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+            description.mBytesPerPacket = 4
+            description.mFramesPerPacket = 1
+            description.mBytesPerFrame = 4
+            description.mBitsPerChannel = 16
+            fileType = kAudioFileWAVEType
+        } else {
+            description.mFormatID = format == .alac ? kAudioFormatAppleLossless : kAudioFormatMPEG4AAC
+            description.mFormatFlags = format == .alac ? kAppleLosslessFormatFlag_24BitSourceData : 0
+            var size = UInt32(MemoryLayout.size(ofValue: description))
+            try check(AudioFormatGetProperty(kAudioFormatProperty_FormatInfo, 0, nil, &size, &description))
+            fileType = kAudioFileM4AType
+        }
         var output: ExtAudioFileRef?
-        try check(ExtAudioFileCreateWithURL(destination as CFURL, kAudioFileM4AType, &description, nil, 0, &output))
+        try check(ExtAudioFileCreateWithURL(destination as CFURL, fileType, &description, nil, 0, &output))
         guard let output else { throw RecordingExportError.invalidContainer }
         var closed = false
         defer { if !closed { ExtAudioFileDispose(output) } }
@@ -195,7 +211,8 @@ public enum RecordingExport {
         closed = true
         try check(status)
         try checkpoint()
-        try RecordingExportTags.attachM4A(destination, metadata: metadata)
+        if format == .wav { try RecordingExportTags.attachWAV(destination, metadata: metadata) }
+        else { try RecordingExportTags.attachM4A(destination, metadata: metadata) }
     }
 
     private static func encodeMP3(
