@@ -4,7 +4,7 @@ import Testing
 
 @testable import TDJInterface
 
-@Test @MainActor func runtimeModelFilterRejectsInvalidInputAndProducerFailures() async throws {
+@Test @MainActor func runtimeModelFilterRejectsInvalidInputAndRetriesAFullQueue() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
@@ -15,31 +15,24 @@ import Testing
     #expect(session.cancelAll(model: model) == 0)
     model.playback.core.processControlsWhileIdle()
     _ = model.playback.core.acknowledgements()
-    var full = false
-    for _ in 0..<4096 {
-        do { try model.playback.core.setMixer(.low, value: 1, deck: .a) } catch TransportError.queueFull {
-            full = true
-            break
-        }
-    }
-    #expect(full && !session.apply(model: model, deck: .a, x: 0.2, y: 0.3))
-    #expect(model.status == TransportError.queueFull.localizedDescription)
-    model.playback.core.processControlsWhileIdle()
-    _ = model.playback.core.acknowledgements()
-    #expect(session.cancelAll(model: model) == 1)
+    try fillFilterTestQueue(model.playback.core)
     #expect(session.apply(model: model, deck: .a, x: 0.2, y: 0.3))
-    #expect(model.playbackSnapshot?.a.mixer.filterEnabled == true)
-    _ = session.cancelAll(model: model)
+    model.refreshPlayback()
+    let applied = try #require(model.playbackSnapshot?.a.mixer)
+    #expect(applied.filterX == -0.6 && applied.filterY == 0.7 && applied.filterEnabled)
+    #expect(model.playback.rejectedCommandCount == 0)
+    #expect(session.cancelAll(model: model) == 1)
+    #expect(session.filtersAreDisabled(model: model))
     await model.finishForShutdown()
 }
 
-@Test @MainActor func runtimeModelFilterReportsAPartiallyAcceptedAxisBatchAsFailure() async throws {
+@Test @MainActor func runtimeModelFilterAppliesBothAxesAndEnableWithOneFreeSlot() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     model.playback.core.processControlsWhileIdle()
     _ = model.playback.core.acknowledgements()
-    // Fill acknowledgements so idle polling cannot drain the producer queue after the first accepted axis.
+    // Fill the acknowledgement ring so idle polling cannot free more command slots during submission.
     for _ in 0..<4 {
         for _ in 0..<127 { try model.playback.core.setMixer(.low, value: 1, deck: .a) }
         model.playback.core.processControlsWhileIdle()
@@ -47,13 +40,39 @@ import Testing
     for _ in 0..<2 { try model.playback.core.setMixer(.low, value: 1, deck: .a) }
     model.playback.core.processControlsWhileIdle()
     for _ in 0..<126 { try model.playback.core.setMixer(.low, value: 1, deck: .a) }
-    #expect(!model.filterTouch(x: 0.2, y: 0.3, deck: .a))
+    #expect(model.filterTouch(x: 0.2, y: 0.3, deck: .a))
     model.playback.core.processControlsWhileIdle()
-    _ = model.playback.core.acknowledgements()
-    model.refreshPlayback()
-    #expect(abs((model.playbackSnapshot?.a.mixer.filterX ?? 0) + 0.6) < 0.000001)
-    #expect(model.playbackSnapshot?.a.mixer.filterY == 0 && model.playbackSnapshot?.a.mixer.filterEnabled == false)
+    let applied = try #require(model.playback.core.snapshot()?.a.mixer)
+    #expect(applied.filterX == -0.6 && applied.filterY == 0.7 && applied.filterEnabled)
     await model.finishForShutdown()
+}
+
+@Test @MainActor func queuedFilterUpdatesKeepTheLatestAxisAndReleaseForEachDeck() throws {
+    let playback = try PlaybackController(offline: true)
+    let core = playback.core
+    try playback.setMixer(.filterX, value: 0.8, deck: .a)
+    try playback.setMixer(.filterEnabled, value: 1, deck: .a)
+    _ = core.acknowledgements()
+    try fillFilterTestQueue(core)
+
+    try playback.setMixer(.filterX, value: -0.3, deck: .a)
+    try playback.setMixer(.filterY, value: 0.6, deck: .a)
+    try playback.setMixer(.filterEnabled, value: 1, deck: .a)
+    try playback.setMixer(.filterY, value: 0.75, deck: .b)
+    try playback.setMixer(.filterEnabled, value: 1, deck: .b)
+    try playback.setMixer(.filterEnabled, value: 0, deck: .a)
+    try playback.setMixer(.filterX, value: 0.4, deck: .a)
+
+    let before = try #require(core.snapshot())
+    #expect(before.a.mixer.filterEnabled && before.a.mixer.filterX == 0.8)
+    #expect(!before.b.mixer.filterEnabled)
+    playback.maintainControlState()
+    let applied = try #require(core.snapshot())
+    #expect(applied.a.mixer.filterX == 0.4 && applied.a.mixer.filterY == 0.6 && !applied.a.mixer.filterEnabled)
+    #expect(applied.b.mixer.filterX == 0 && applied.b.mixer.filterY == 0.75 && applied.b.mixer.filterEnabled)
+    let delivered = core.acknowledgements()
+    #expect(delivered.count == 2 && delivered.allSatisfy { $0.error == nil })
+    playback.stopAudio()
 }
 
 @Test @MainActor func runtimeModelFilterKeepsHardwareXAndVerifiesBothSavedResonanceValues() async throws {
@@ -125,22 +144,21 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test @MainActor func runtimeModelFilterReportsFailedCancellationEvenIfShutdownLaterStopsPlayback() async throws {
+@Test @MainActor func runtimeModelFilterCancelsBothContactsAndSavesResonanceUnderQueuePressure() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     let session = RuntimeFilterContactSession()
     for deck in DeckID.primary { #expect(session.apply(model: model, deck: deck, x: 0.3, y: 0.4)) }
-    var full = false
-    for _ in 0..<4096 {
-        do { try model.playback.core.setMixer(.low, value: 1, deck: .a) } catch TransportError.queueFull {
-            full = true
-            break
-        }
-    }
-    #expect(full && session.cancelAll(model: model) == 2 && session.cancellationFailures == 2)
-    model.playback.core.processControlsWhileIdle()
-    _ = model.playback.core.acknowledgements()
+    try fillFilterTestQueue(model.playback.core)
+    #expect(session.cancelAll(model: model) == 2 && session.cancellationFailures == 0)
+    #expect(session.cancelAll(model: model) == 0)
     await model.finishForShutdown()
-    #expect(session.cancellationFailures == 2)
+    #expect(session.filtersAreDisabled(model: model))
+    #expect(await session.preferencesMatchSavedState(model: model))
+}
+
+private func fillFilterTestQueue(_ core: SampleTransport) throws {
+    for _ in 0..<127 { try core.setMixer(.low, value: 1, deck: .a) }
+    #expect(throws: TransportError.queueFull) { try core.setMixer(.low, value: 1, deck: .a) }
 }

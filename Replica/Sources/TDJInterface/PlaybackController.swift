@@ -51,11 +51,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var latestKeylock: [DeckID: UInt64] = [:]
     private enum ControlValue {
         case mixer(MixerParameter, Double, DeckID)
+        case filter(DeckID, x: Double?, y: Double?, enabled: Bool?)
         case effect(Int, Int, Double, Double, Bool, DeckID, Bool)
         case gridMetronome(Double?, DeckID, UInt64)
 
         enum Lane: Equatable {
             case mixer(MixerParameter, DeckID?)
+            case filter(DeckID)
             case effect(Int, DeckID)
             case gridMetronome(DeckID)
         }
@@ -67,15 +69,25 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 case .crossfader, .master, .monitor, .cueBlend: return .mixer(parameter, nil)
                 default: return .mixer(parameter, deck)
                 }
+            case .filter(let deck, _, _, _): return .filter(deck)
             case .effect(_, let slot, _, _, _, let deck, _): return .effect(slot, deck)
             case .gridMetronome(_, let deck, _): return .gridMetronome(deck)
             }
+        }
+
+        func replacing(_ earlier: ControlValue) -> ControlValue {
+            guard case .filter(let deck, let x, let y, let enabled) = self,
+                case .filter(_, let previousX, let previousY, let previousEnabled) = earlier
+            else { return self }
+            return .filter(deck, x: x ?? previousX, y: y ?? previousY, enabled: enabled ?? previousEnabled)
         }
 
         func submit(to core: SampleTransport) throws {
             switch self {
             case .mixer(let parameter, let value, let deck):
                 try core.setMixer(parameter, value: value, deck: deck)
+            case .filter(let deck, let x, let y, let enabled):
+                try core.setFilter(deck: deck, x: x, y: y, enabled: enabled)
             case .effect(let kind, let slot, let x, let y, let enabled, let deck, let synced):
                 try core.setEffect(kind, slot: slot, x: x, y: y, enabled: enabled, deck: deck, synced: synced)
             case .gridMetronome(let offset, let deck, let generation):
@@ -726,10 +738,21 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if parameter == .crossfader || parameter == .crossfaderAssignment || parameter == .volume {
             invalidateRecovery(submitCancellation: false)
         }
-        try submitControlValue(.mixer(parameter, value, deck))
+        switch parameter {
+        case .filterX: try setFilter(deck: deck, x: value)
+        case .filterY: try setFilter(deck: deck, y: value)
+        case .filterEnabled: try setFilter(deck: deck, enabled: value != 0)
+        default: try submitControlValue(.mixer(parameter, value, deck))
+        }
         if parameter == .crossfaderAssignment {
             crossfaderAssignments[deck] = CrossfaderAssignment(rawValue: Int32(value))
         }
+    }
+    func setFilter(deck: DeckID, x: Double? = nil, y: Double? = nil, enabled: Bool? = nil) throws {
+        guard (-1...1).contains(x ?? 0), (0...1).contains(y ?? 0), x != nil || y != nil || enabled != nil else {
+            throw TransportError.invalid
+        }
+        try submitControlValue(.filter(deck, x: x, y: y, enabled: enabled))
     }
     func toggleCrossfaderAssignment(_ side: CrossfaderAssignment, deck: DeckID) throws {
         let current = crossfaderAssignments[deck] ?? core.snapshot()?[deck].mixer.crossfaderAssignment
@@ -744,8 +767,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 return
             } catch TransportError.queueFull {}
         }
-        pendingControlValues.removeAll { $0.lane == value.lane }
-        pendingControlValues.append(value)
+        if let index = pendingControlValues.firstIndex(where: { $0.lane == value.lane }) {
+            let earlier = pendingControlValues.remove(at: index)
+            pendingControlValues.append(value.replacing(earlier))
+        } else {
+            pendingControlValues.append(value)
+        }
         startControlMaintenance()
     }
     private func flushPendingControls() {

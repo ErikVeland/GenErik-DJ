@@ -2639,17 +2639,18 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         do {
             try playback.setMixer(parameter, value: value, deck: deck)
             mixerFaderInputs.accept(parameter, value: value, deck: deck)
-            if parameter == .filterY, value.isFinite, (0...1).contains(value) {
-                if deck == .a {
-                    mixerPreferences.filterResonanceA = value
-                } else if deck == .b {
-                    mixerPreferences.filterResonanceB = value
-                }
-            }
+            if parameter == .filterY { rememberFilterResonance(value, deck: deck) }
             return true
         } catch {
             status = error.localizedDescription
             return false
+        }
+    }
+    func rememberFilterResonance(_ value: Double, deck: DeckID) {
+        if deck == .a {
+            mixerPreferences.filterResonanceA = value
+        } else if deck == .b {
+            mixerPreferences.filterResonanceB = value
         }
     }
     public func resetEQ(deck: DeckID) {
