@@ -137,9 +137,11 @@ static void mixer_process_deck(mixer *m, int index, double *l, double *r) {
     mixer_process_split(m, index, l, r, NULL);
 }
 
-static inline double mixer_crossfader_gain(mixer_deck *d, double cross) {
-    double assignment = ramp_next(&d->crossfader_assignment);
+static inline double mixer_crossfader_gain_at(double assignment, double cross) {
     double attenuation = assignment < 0 ? fmax(0, 2 * cross - 1) : fmax(0, 1 - 2 * cross);
     return 1 - fabs(assignment) * attenuation;
+}
+static inline double mixer_crossfader_gain(mixer_deck *d, double cross) {
+    return mixer_crossfader_gain_at(ramp_next(&d->crossfader_assignment), cross);
 }
 #endif

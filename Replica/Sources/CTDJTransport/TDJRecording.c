@@ -3,6 +3,12 @@
 #include <stdlib.h>
 #include <sched.h>
 
+enum { track_capacity = 4096 };
+typedef struct {
+    uint64_t generation, start;
+    bool active, qualified;
+} tracklist_interval;
+
 struct tdj_recording {
     float *samples;
     uint32_t capacity;
@@ -10,10 +16,12 @@ struct tdj_recording {
     // Bit 0 permits capture; bit 1 identifies a callback already copying.
     _Atomic unsigned gate;
     _Atomic bool failed;
-    tdj_recorded_track tracks[4096];
+    tdj_recorded_track tracks[track_capacity], tracklist[track_capacity];
     uint32_t track_count;
+    uint32_t tracklist_count;
+    tracklist_interval intervals[4];
     uint64_t last_generation[4];
-    bool tracks_overflowed;
+    bool tracks_overflowed, tracklist_overflowed;
 };
 static void prepare_storage_pages(tdj_recording *r) {
     // Touch all capture storage before enabling the audio producer.
@@ -21,8 +29,11 @@ static void prepare_storage_pages(tdj_recording *r) {
     for (size_t i = 0; i < (size_t)r->capacity * 2; i += 256)
         samples[i] = 0;
     volatile tdj_recorded_track *tracks = r->tracks;
-    for (uint32_t i = 0; i < 4096; ++i)
+    volatile tdj_recorded_track *tracklist = r->tracklist;
+    for (uint32_t i = 0; i < track_capacity; ++i) {
         tracks[i].generation = 0;
+        tracklist[i].generation = 0;
+    }
 }
 tdj_recording *tdj_recording_create(uint32_t capacity) {
     if (!capacity)
@@ -57,9 +68,13 @@ void tdj_recording_start(tdj_recording *r) {
     atomic_store(&r->dropped, 0);
     atomic_store(&r->failed, false);
     r->track_count = 0;
-    for (unsigned i = 0; i < 4; ++i)
+    r->tracklist_count = 0;
+    for (unsigned i = 0; i < 4; ++i) {
         r->last_generation[i] = 0;
+        r->intervals[i] = (tracklist_interval){0};
+    }
     r->tracks_overflowed = false;
+    r->tracklist_overflowed = false;
     atomic_store_explicit(&r->gate, 1, memory_order_release);
 }
 void tdj_recording_request_stop(tdj_recording *r) {
@@ -70,6 +85,9 @@ void tdj_recording_stop(tdj_recording *r) {
     while (atomic_load_explicit(&r->gate, memory_order_acquire) & 2u)
         sched_yield();
 }
+bool tdj_recording_is_capturing(const tdj_recording *r) {
+    return (atomic_load_explicit(&r->gate, memory_order_relaxed) & 1u) != 0;
+}
 void tdj_recording_push(tdj_recording *r, uint32_t frames, const float *left, const float *right) {
     tdj_recording_push_tracks(r, frames, left, right, NULL, NULL);
 }
@@ -79,6 +97,37 @@ void tdj_recording_push_tracks(tdj_recording *r, uint32_t frames, const float *l
 }
 void tdj_recording_push_decks(tdj_recording *r, uint32_t frames, const float *left, const float *right,
                               const uint64_t *generations, const uint32_t *offsets, unsigned decks) {
+    tdj_recording_push_capture(r, frames, left, right, generations, offsets, decks, NULL);
+}
+static void update_tracklist(tdj_recording *r, const tdj_recording_tracklist_input *input, uint64_t frame, unsigned decks) {
+    for (unsigned i = 0; i < decks && i < 4; ++i) {
+        tracklist_interval *interval = &r->intervals[i];
+        uint64_t generation = input->generations[i];
+        if (generation != interval->generation)
+            *interval = (tracklist_interval){.generation = generation};
+        if (!generation || interval->qualified)
+            continue;
+        if (!(input->active_decks & (1u << i))) {
+            interval->active = false;
+            continue;
+        }
+        if (!interval->active) {
+            interval->active = true;
+            interval->start = frame;
+        }
+        if (frame - interval->start <= input->eligibility_frames)
+            continue;
+        interval->qualified = true;
+        if (r->tracklist_count == track_capacity) {
+            r->tracklist_overflowed = true;
+            continue;
+        }
+        r->tracklist[r->tracklist_count++] = (tdj_recorded_track){generation, interval->start, i};
+    }
+}
+void tdj_recording_push_capture(tdj_recording *r, uint32_t frames, const float *left, const float *right,
+                                const uint64_t *generations, const uint32_t *offsets, unsigned decks,
+                                const tdj_recording_tracklist_input *tracklist) {
     unsigned expected = 1;
     if (!frames ||
         !atomic_compare_exchange_strong_explicit(&r->gate, &expected, 3, memory_order_acquire, memory_order_relaxed))
@@ -103,13 +152,15 @@ void tdj_recording_push_decks(tdj_recording *r, uint32_t frames, const float *le
                 if (!generations[i] || offsets[i] >= frames || r->last_generation[i] == generations[i])
                     continue;
                 r->last_generation[i] = generations[i];
-                if (r->track_count == 4096) {
+                if (r->track_count == track_capacity) {
                     r->tracks_overflowed = true;
                     continue;
                 }
                 r->tracks[r->track_count++] = (tdj_recorded_track){generations[i], w + offsets[i], i};
             }
         }
+        if (tracklist)
+            update_tracklist(r, tracklist, w, decks);
         atomic_store_explicit(&r->write, w + frames, memory_order_release);
     }
     atomic_fetch_and_explicit(&r->gate, ~2u, memory_order_release);
@@ -125,6 +176,18 @@ bool tdj_recording_track(const tdj_recording *r, uint32_t index, tdj_recorded_tr
 }
 bool tdj_recording_tracks_overflowed(const tdj_recording *r) {
     return r->tracks_overflowed;
+}
+uint32_t tdj_recording_tracklist_count(const tdj_recording *r) {
+    return r->tracklist_count;
+}
+bool tdj_recording_tracklist_entry(const tdj_recording *r, uint32_t index, tdj_recorded_track *out) {
+    if (!out || index >= r->tracklist_count)
+        return false;
+    *out = r->tracklist[index];
+    return true;
+}
+bool tdj_recording_tracklist_overflowed(const tdj_recording *r) {
+    return r->tracklist_overflowed;
 }
 uint32_t tdj_recording_read(tdj_recording *r, uint32_t capacity, float *left, float *right) {
     uint64_t rd = atomic_load_explicit(&r->read, memory_order_relaxed);

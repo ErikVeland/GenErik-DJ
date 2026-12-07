@@ -2,6 +2,10 @@ import AVFoundation
 import Foundation
 import Testing
 
+#if canImport(FoundationXML)
+    import FoundationXML
+#endif
+
 @testable import TDJCore
 
 @Suite struct RecordingExportTests {
@@ -43,6 +47,73 @@ import Testing
                 "comment": "Brisbane", "date": "2026-11-20", "custom venue": "Café",
             ], tracklist: tracklist, artwork: try! Data(contentsOf: logo))
     }
+
+    @Test func wavSharesTheSavedOriginalTracklistCompanion() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try fixture(root)
+        let savedText = source.deletingPathExtension().appendingPathExtension("txt")
+        let savedXML = source.deletingPathExtension().appendingPathExtension("xml")
+        let xml = """
+            <document vendor="Native Instruments" type="tracklist"><tracklist>
+              <track name="Jóga" artist="Björk" guid="0000000000001234" starttime="1" restype="local"/>
+            </tracklist></document>
+            """
+        try tracklist.write(to: savedText, atomically: true, encoding: .utf8)
+        try xml.write(to: savedXML, atomically: true, encoding: .utf8)
+        let tags = try await RecordingExportMetadata.read(recording: source, tracklist: savedText, artwork: metadata().artwork)
+        let result = try RecordingExport.run(source: source, format: .wav, metadata: tags, directory: root)
+        #expect(result.tracklist.pathExtension == "xml")
+        #expect(try String(contentsOf: result.tracklist, encoding: .utf8) == xml)
+        #expect(tags.tracklist == tracklist)
+
+        let aiff = try RecordingExport.run(source: source, format: .aiff, metadata: tags, directory: root)
+        #expect(aiff.tracklist.pathExtension == "txt")
+        #expect(try String(contentsOf: aiff.tracklist, encoding: .utf8) == tracklist)
+    }
+
+    @Test(arguments: [false, true])
+    func wavTracklistKeepsOnlyTheQualifyingPlayInterval(passesThreshold: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rate = 8192.0
+        let core = try SampleTransport(sampleRate: rate)
+        let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: Int(rate) * 12 * 2), sampleRate: rate)
+        let a = try core.load(asset, deck: .a, grid: nil, synced: false)
+        let b = try core.load(asset, deck: .b, grid: nil, synced: false)
+        let recorder = try SetRecorder(directory: root, sampleRate: rate, buffer: core.recording)
+        recorder.registerTrack(deck: 0, generation: a, artist: "Björk & Co.", title: "Track \"A\" <Live>", guid: 0x1234ABCD)
+        recorder.registerTrack(deck: 1, generation: b, artist: "Short", title: "Track B", guid: 0x5678)
+        func render(_ blocks: Int) {
+            for _ in 0..<blocks { _ = core.renderOffline(frames: 1024) }
+        }
+        try core.play(deck: .a, generation: a)
+        render(8)
+        try core.setMixer(.crossfader, value: 1)
+        render(8)
+        try core.setMixer(.crossfader, value: 0)
+        render(passesThreshold ? 42 : 41)
+        try core.setMixer(.crossfader, value: 1)
+        try core.play(deck: .b, generation: b)
+        render(12)
+
+        let recording = try await recorder.finish()
+        let text = recording.deletingPathExtension().appendingPathExtension("txt")
+        let timed = try String(contentsOf: text, encoding: .utf8)
+        #expect(timed == "00:00:00 - Björk & Co. - Track \"A\" <Live>\n00:00:07 - Short - Track B\n")
+        let tags = try await RecordingExportMetadata.read(recording: recording, tracklist: text, artwork: metadata().artwork)
+        let result = try RecordingExport.run(source: recording, format: .wav, metadata: tags, directory: root)
+        #expect(result.tracklist.pathExtension == "xml")
+        let xml = try Data(contentsOf: result.tracklist)
+        #expect(XMLParser(data: xml).parse())
+        let document = try #require(String(data: xml, encoding: .utf8))
+        #expect(document.contains("<document vendor=\"Native Instruments\" type=\"tracklist\">"))
+        let qualifiedRow = "<track name=\"Track &quot;A&quot; &lt;Live&gt;\" artist=\"Björk &amp; Co.\" guid=\"000000001234ABCD\" starttime=\"2\" restype=\"local\"/>"
+        #expect(document.contains(qualifiedRow) == passesThreshold)
+        #expect(!document.contains("Track B"))
+        if passesThreshold { try retainEvidence(result, format: .wav) }
+    }
+
     @Test(arguments: RecordingExportFormat.allCases)
     func audioTagsAndSidecar(_ format: RecordingExportFormat) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("r510-\(format.rawValue)-\(UUID())")
@@ -80,7 +151,10 @@ import Testing
                         == Array(UnsafeBufferPointer(start: b.floatChannelData![channel], count: Int(b.frameLength))))
             }
         }
-        // Retain a small output set for independent codec and tag checks.
+        if format != .wav { try retainEvidence(result, format: format) }
+    }
+
+    private func retainEvidence(_ result: RecordingExportResult, format: RecordingExportFormat) throws {
         guard let evidenceRoot = ProcessInfo.processInfo.environment["GENERIK_EXPORT_EVIDENCE"] else { return }
         let evidence = URL(fileURLWithPath: evidenceRoot).appendingPathComponent(format.rawValue)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)

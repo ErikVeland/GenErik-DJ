@@ -26,7 +26,7 @@ The capture point follows the transport's stereo summing and output gain, includ
 
 The default output is 48 kHz, 24-bit signed, big-endian stereo PCM in an AIFF container. A transport constructed at another sample rate records at that rate. These are development choices. The user requires AIFF, but has not specified bit depth or sample rate. Existing original exports are WAV files.
 
-The export picker includes the reference WAV format. It converts a saved recording to 44.1 kHz, 16-bit stereo PCM and shares it with the timed text tracklist. The WAV file also contains the existing export tags. Format and playback checks for this export are deferred. [Reference recordings](../Analysis/Traktor-DJ-1x/06-sources-and-evidence.md#l2-existing-recording-exports)
+The export picker converts a saved recording to 44.1 kHz, 16-bit stereo WAV. New recordings include an XML tracklist for WAV export. The recorder qualifies a playing track after more than five continuous seconds above the channel gain threshold. The XML timestamp gives the start of that interval in whole seconds. The text tracklist and embedded export tags still record the first audible frame. Earlier recordings share their saved text when XML is unavailable. [Reference evidence](../docs/coordination/fidelity-1.5.1.md#original-wav-tracklist)
 
 The audio callback copies into a preallocated 480,000-frame C buffer. It performs no file writes, allocation, locks or waits. A serial file queue drains the buffer every 20 ms. Stop closes capture, drains accepted frames, finalises the header and renames the temporary file. The temporary filename ends in `.incomplete.aiff` and is excluded from the saved-set list.
 

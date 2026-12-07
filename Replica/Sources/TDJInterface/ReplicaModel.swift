@@ -1656,9 +1656,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                                 }
                             }
                         #endif
+                        let nativeSource = preparedSourceTrack.musicLibrarySources?.first { $0.platform == .iosMusic }
+                        let nativeID = nativeSource.flatMap { UInt64($0.persistentID) }
                         self.playback.registerRecordingTrack(
                             deck: deck, generation: generation, artist: preparedSourceTrack.artist,
-                            title: preparedSourceTrack.title)
+                            title: preparedSourceTrack.title,
+                            guid: nativeID ?? UInt64(preparedSourceTrack.id.prefix(16), radix: 16))
                         let needsLateReconciliation =
                             !self.preparingPlayback.contains(deck) || self.loadTokens[deck] != token
                         if !self.preparingPlayback.contains(deck) {

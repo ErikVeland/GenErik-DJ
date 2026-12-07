@@ -71,4 +71,39 @@ public enum RecordingTracklist {
                 title: parts.dropFirst(2).joined(separator: " - "))
         }
     }
+
+    struct XMLRow {
+        let seconds: UInt64
+        let artist: String
+        let title: String
+        let guid: UInt64
+    }
+
+    static func xml(_ rows: [XMLRow]) -> Data {
+        var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        xml += "<document vendor=\"Native Instruments\" type=\"tracklist\">\n  <tracklist>\n"
+        for row in rows {
+            let guid = String(format: "%016llX", row.guid)
+            xml += "    <track name=\"\(attribute(row.title))\" artist=\"\(attribute(row.artist))\""
+            xml += " guid=\"\(guid)\" starttime=\"\(row.seconds)\" restype=\"local\"/>\n"
+        }
+        xml += "  </tracklist>\n</document>\n"
+        return Data(xml.utf8)
+    }
+
+    private static func attribute(_ value: String) -> String {
+        var escaped = ""
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 0x09, 0x0a, 0x0d: escaped += "&#\(scalar.value);"
+            case 0x22: escaped += "&quot;"
+            case 0x26: escaped += "&amp;"
+            case 0x3c: escaped += "&lt;"
+            case 0x3e: escaped += "&gt;"
+            case 0x20...0xd7ff, 0xe000...0xfffd, 0x10000...0x10ffff: escaped.unicodeScalars.append(scalar)
+            default: escaped += "\u{fffd}"
+            }
+        }
+        return escaped
+    }
 }
