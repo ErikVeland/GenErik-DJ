@@ -268,7 +268,13 @@ Another 96 archived cases confirm that Slicer Quantise uses quarter-beat boundar
 
 GenErik source `968e79bf9` preserves a playing deck's pending slice through an overlapping pad seek. It uses the selected slice bounds for the pad's source read and retains the scheduled effect and any Stutter sequence. Slicer Quantise uses quarter beats and the settings label shows that interval. Eight host variants reproduce the earlier cancellation or wrong seek and pass with the change. The streamed Stutter case reaches the second column with sample-for-sample agreement against resident playback and zero continuity errors. All 45 focused interface tests and nine core tests passed. The ARM64 transport syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r694/`.
 
-GenErik still auditions the first waveform slice immediately on a stopped deck. TDJ1 can queue that audition at the next quarter beat. The audible effect of TDJ1's direct reads before the scheduled entry and the physical touch timing remain open.
+R695 replays the first waveform slice on a stopped deck through TDJ1's event dispatcher. All 16 new archive cases passed across both Flux settings and four Quantise Size values. The deck registers the held contact while stopped and makes its first source request at the quarter-beat deadline. A lift before that deadline clears the request. The replay supplies a 120 BPM master clock and captures source reads before mixing.
+
+GenErik source `fab0706b5` leaves the cue and stopped phase in place until the scheduled read. A lift cancels the read. An overlapping saved-loop pad can replace the pending slice and retain its own lift. The clock stays active while the slice waits, even without a playing peer. Output restart prepares the pending source range before playback resumes.
+
+Twelve host cases reproduced the early read and passed after the change. They cover hold, early lift and pad replacement with Flux on and off, with and without a running peer. A file-backed Reverse slice matched resident audio sample for sample at onset and reported zero continuity errors. All 47 focused interface tests and nine core tests passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r695/`.
+
+Play during a stopped waveform audition needs its own comparison. Paired audible onset, the effect of TDJ1's direct reads on a playing deck and physical touch timing remain open.
 
 #### Range between held waveform slices
 
