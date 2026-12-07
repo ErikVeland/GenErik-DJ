@@ -225,8 +225,10 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     var needsTempoOctaveUpgrade: Bool {
         mayRefreshAutomaticGrid && traktorPreparation?.normalized.grid == nil
             && !NativeAnalysisPlan.isMix(duration: analysis.duration)
-            && analysis.beatModelVersion == "BeatThis/small0-6074be2c-mel1-fit1"
-            && analysis.implementation == "Beat This small0 with DSP grid fallback"
+            && ((analysis.beatModelVersion == "BeatThis/small0-6074be2c-mel1-fit1"
+                    && analysis.implementation == "Beat This small0 with DSP grid fallback")
+                || (analysis.beatModelVersion == "BeatThis/small0-6074be2c-mel1-fit3"
+                    && analysis.implementation == "Beat This small0 tempo octave with DSP beat phase"))
     }
     var needsAdaptiveCandidateUpgrade: Bool {
         mayRefreshAutomaticGrid && traktorPreparation?.normalized.grid == nil
