@@ -984,6 +984,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         didSet { loadedTrackCache.removeAll(keepingCapacity: true) }
     }
     @ObservationIgnored private var committedPreparations: [DeckID: LoadPreparation] = [:]
+    private struct FrozenLoadView {
+        let token: UUID
+        let center: Double
+        let automatic: Bool
+    }
+    @ObservationIgnored private var committedFrozenViews: [DeckID: FrozenLoadView] = [:]
     private var waveformZoom: [DeckID: (loadID: UUID, seconds: Double)] = [:]
     private var playbackMonitor: Task<Void, Never>?
     private var pendingLoadPlay: [DeckID: UUID] = [:]
@@ -1589,6 +1595,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let sourceFrame = recallState.map {
             $0.sourceFrame.isFinite ? max(0, min($0.sourceFrame, Double(track.analysis.frameCount).nextDown)) : 0
         } ?? sourceFrame
+        if let committed = committedPreparations[deck], loadPreparations[deck]?.token == committed.token {
+            committedFrozenViews[deck] = frozen.contains(deck)
+                ? .init(token: committed.token, center: viewport[deck] ?? 0, automatic: frozenOnLoad.contains(deck))
+                : nil
+        }
         loadPreparations[deck] = .init(token: token, track: track)
         loaded[deck] = trackID
         loadedWaveformPresentations[deck] = nil
@@ -1636,6 +1647,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         }
                         let actual = LoadPreparation(token: token, track: acceptedTrack, generation: generation)
                         self.committedPreparations[deck] = actual
+                        let freezeAtCommit = !recalling && self.performance.freezeOnLoad
+                        self.committedFrozenViews[deck] = freezeAtCommit
+                            ? .init(token: token, center: sourceFrame, automatic: true)
+                            : nil
                         self.committedTrackIDs[deck] = trackID
                         self.recordDeckRecall(deck: deck, track: acceptedTrack, state: recallState)
                         self.trackLoadFailures[deck] = nil
@@ -1673,12 +1688,17 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             self.loaded[deck] = trackID
                             self.loadTokens[deck] = token
                             self.loadPreparations[deck] = actual
+                            self.viewport[deck] = sourceFrame
+                            self.frozen.remove(deck)
+                            self.frozenOnLoad.remove(deck)
+                            self.previewing.remove(deck)
+                            self.superSlicerRows[deck] = nil
                             self.gridDraft[deck] =
                                 keyIntent.grid == nil ? self.pendingPreparations[trackID]?.value.grid : nil
                             self.prepareWaveform(preparedSourceTrack)
                             self.warmCuePositions(deck: deck)
                         }
-                        if self.loadTokens[deck] == token, !recalling, self.performance.freezeOnLoad {
+                        if self.loadTokens[deck] == token, freezeAtCommit {
                             self.frozen.insert(deck)
                             self.frozenOnLoad.insert(deck)
                             self.previewing.insert(deck)
@@ -1753,6 +1773,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     loaded[deck] = committedTrackIDs[deck]
                     loadPreparations[deck] = committedPreparations[deck]
                     gridDraft[deck] = committedTrackIDs[deck].flatMap { pendingPreparations[$0]?.value.grid }
+                    if let view = committedFrozenViews[deck], view.token == committedPreparations[deck]?.token {
+                        viewport[deck] = view.center
+                        frozen.insert(deck)
+                        previewing.insert(deck)
+                        if view.automatic { frozenOnLoad.insert(deck) }
+                    }
                 }
                 if let actual = committedPreparations[deck], actual.token == token, let generation = actual.generation {
                     if loadPreparations[deck]?.token == token, keyIntent.grid != nil { gridDraft[deck] = nil }
@@ -2226,6 +2252,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     loadTokens[deck] = nil
                     loadPreparations[deck] = nil
                     committedPreparations[deck] = nil
+                    committedFrozenViews[deck] = nil
                     committedTrackIDs[deck] = nil
                     recordDeckRecall(deck: deck, track: nil)
                     pendingLoadPlay.removeValue(forKey: deck)

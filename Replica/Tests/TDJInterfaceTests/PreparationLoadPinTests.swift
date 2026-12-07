@@ -221,8 +221,10 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     await f.model.finishForShutdown()
 }
 
-@Test @MainActor func preparationPinObsoleteAcceptedLoadIsRestoredWhenLatestReplacementFails() async throws {
+@Test(arguments: [false, true]) @MainActor
+func preparationPinObsoleteAcceptedLoadIsRestoredWhenLatestReplacementFails(freezeOnLoad: Bool) async throws {
     let f = try pinTestFixture()
+    f.model.performance.freezeOnLoad = freezeOnLoad
     let gate = PinTestBarrier()
     let watchdog = gate.watchdog()
     defer {
@@ -251,6 +253,9 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     #expect(f.model.grid(.a)?.bpm == 110)
     #expect(f.model.playback.core.snapshot()?.a.grid?.bpm == 110)
     #expect(!f.model.preparingPlayback.contains(.a))
+    #expect(f.model.frozen.contains(.a) == freezeOnLoad)
+    #expect(f.model.usesSuperSlicer(deck: .a, enabled: true) != freezeOnLoad)
+    #expect(f.model.trackLoadFailures[.a]?.contains(f.b.title) == true)
     await f.model.finishForShutdown()
 }
 
@@ -866,4 +871,30 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(text.contains(f.b.title))
     #expect(!text.contains("Unknown Track"))
     #expect(!barrier.timedOut)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func failedReplacementPreservesTheCommittedFreezeView(automaticFreeze: Bool) async throws {
+    let f = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    f.model.performance.freezeOnLoad = automaticFreeze
+    await pinTestLoad(f.model, f.a)
+    let generation = try #require(f.model.playback.generations[.a])
+    if !automaticFreeze { f.model.selectSuperSlicerFamily(.pitch, deck: .a) }
+    f.model.viewport[.a] = 9600
+    try FileManager.default.removeItem(at: f.model.store.mediaDirectory.appendingPathComponent(f.b.mediaFilename))
+
+    await pinTestLoad(f.model, f.b)
+    #expect(f.model.track(.a)?.id == f.a.id)
+    #expect(f.model.playback.core.snapshot()?.a.generation == generation)
+    #expect(f.model.frozen == [.a])
+    #expect(f.model.previewing == [.a])
+    #expect(f.model.viewport[.a] == 9600)
+    #expect(f.model.usesSuperSlicer(deck: .a, enabled: true) != automaticFreeze)
+    if !automaticFreeze { #expect(f.model.superSlicerFamily(deck: .a) == .pitch) }
+    #expect(f.model.trackLoadFailures[.a]?.contains(f.b.title) == true)
+    f.model.pressPlay(deck: .a)
+    await f.model.flushTransportRequests()
+    #expect(f.model.playback.core.snapshot()?.a.phase == .ready)
+    await f.model.finishForShutdown()
 }
