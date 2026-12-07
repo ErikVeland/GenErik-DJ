@@ -1273,19 +1273,28 @@ bool tdj_slicing_hotcue_uses_local_clock(double span_beats) {
     return ticks >= 2007 && ticks <= 65945;
 }
 
-static void install_slicing_hotcue_loop(deck *d, double cue, double end_cue) {
-    d->loop_enabled = true;
-    d->loop_start = cue;
-    d->loop_end = end_cue;
+static void slicing_hotcue_loop_bounds(deck *d, double cue, double end_cue, double *loop_in, double *loop_out) {
+    *loop_in = cue;
+    *loop_out = end_cue;
     if (d->bpm > 0) {
         tdj_loop_beat_bounds plan = tdj_slicing_hotcue_loop_plan(deck_beat(d, cue), deck_beat(d, end_cue));
         double start = deck_frame(d, plan.start_beat);
         double end = deck_frame(d, plan.end_beat);
         if (isfinite(start) && isfinite(end) && start >= 0 && end <= d->asset->frames && end - start >= 1) {
-            d->loop_start = start;
-            d->loop_end = end;
+            *loop_in = start;
+            *loop_out = end;
         }
     }
+}
+
+static void install_slicing_hotcue_loop(deck *d, double cue, double end_cue) {
+    d->loop_enabled = true;
+    slicing_hotcue_loop_bounds(d, cue, end_cue, &d->loop_start, &d->loop_end);
+}
+
+static bool slicing_hotcue_tracks_phase(deck *d) {
+    return d->loop_enabled && d->bpm > 0 && !d->map.count &&
+           tdj_slicing_hotcue_uses_local_clock(deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start));
 }
 
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
@@ -1307,6 +1316,8 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
     }
     proposed.queued_origin = c->value;
     proposed.continuing = c->value;
+    if (!preview && c->value2 > 0 && slicing_hotcue_tracks_phase(&proposed))
+        proposed.continuing = proposed.position;
     proposed.touch_active = preview;
     proposed.touch_was_playing = false;
     proposed.touch_start = proposed.position;
@@ -1345,15 +1356,26 @@ double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span) {
 
 static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, deck *d) {
     if (!deck_active(d) || d->touch_active || d->braking || d->loop_rolling || d->jump_pending ||
-        !d->flux_enabled || !d->loop_enabled || d->loop_start != c->value || d->loop_end != c->value2)
+        !d->flux_enabled || !d->loop_enabled)
+        return TDJ_OK;
+    bool keep_loop = c->flag == TDJ_LOOP_RELEASE_PROMOTED_SLICER;
+    double loop_start = c->value;
+    double loop_end = c->value2;
+    // A slicer release carries the stored cue so it can identify a loop that loaded after Play.
+    if (keep_loop) {
+        if (!isfinite(loop_start) || !isfinite(loop_end) || loop_start < 0 || loop_end > d->asset->frames ||
+            loop_end - loop_start < 1)
+            return TDJ_INVALID;
+        slicing_hotcue_loop_bounds(d, c->value, c->value2, &loop_start, &loop_end);
+    }
+    if (d->loop_start != loop_start || d->loop_end != loop_end)
         return TDJ_OK;
 
     const double release_seconds = 512.0 / 44100.0;
     bool quantized = d->synced && d->bpm > 0;
     double clock = beat_now(e);
-    if (c->flag == TDJ_LOOP_RELEASE_PROMOTED_SLICER) {
-        if (d->state != TDJ_PLAYING || e->frame <= d->last_start || !quantized || d->map.count ||
-            !tdj_slicing_hotcue_uses_local_clock(deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start)))
+    if (keep_loop) {
+        if (d->state != TDJ_PLAYING || e->frame <= d->last_start || !quantized || !slicing_hotcue_tracks_phase(d))
             return TDJ_OK;
         double beat = deck_beat(d, d->continuing) - d->downbeat;
         double corrected = tdj_flux_exit_beat(beat, clock);
@@ -2591,8 +2613,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (deck_active(d)) {
                 if (!d->touch_active || d->touch_was_playing)
                     return TDJ_ACTIVE_PERFORMANCE;
-                if (c.value2 > 0 && d->state == TDJ_PLAYING && d->bpm > 0 && !d->map.count && d->loop_enabled &&
-                    tdj_slicing_hotcue_uses_local_clock(deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start)))
+                if (c.value2 > 0 && slicing_hotcue_tracks_phase(d))
                     d->continuing = d->position;
                 d->touch_active = false;
                 return TDJ_OK;

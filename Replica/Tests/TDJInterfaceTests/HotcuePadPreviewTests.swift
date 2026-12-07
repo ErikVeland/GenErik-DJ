@@ -273,7 +273,7 @@ import Testing
     model.refreshPlayback()
 
     if promote { model.pressPlay(deck: .a, vinylStop: false) }
-    #expect(model.finishHotcuePad(slot: 0, deck: .a) == (!promote || !hasReference))
+    #expect(model.finishHotcuePad(slot: 0, deck: .a))
     let after = try #require(model.playbackSnapshot?.a)
     #expect(after.phase == (promote ? preview.phase : .paused) && !after.touchActive)
     #expect(after.sourceFrame == (promote ? (hasReference ? 18000 : 18123) : 17000))
@@ -368,5 +368,71 @@ import Testing
     #expect(after.loopStart == start && after.loopEnd == start + span)
     let correction = settings.sync && settings.flux ? 24.0 * 4000 / 4096 : 0
     #expect(abs(after.sourceFrame - (before.sourceFrame - correction)) < 0.00001)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(false, false), (true, false), (false, true)])
+@MainActor func queuedSlicerPromotionKeepsItsEntryAndUsesItsPhaseAfterLaunch(
+    release: (liftAfterLaunch: Bool, cancel: Bool)
+) async throws {
+    let (liftAfterLaunch, cancel) = release
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let span = 2051.0 * 4000 / 4096
+    let start = 8 * span
+    let cue = start + 100
+    model.performance.quantize = 1
+    model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + span)]
+    model.toggleFreeze(deck: .a)
+    try playback.perform(.flux, deck: .a)
+    let silence = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: silence, synced: true)
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 4200)
+    model.refreshPlayback()
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let preview = try #require(playback.core.snapshot()?.a)
+    try #require(preview.phase == .queued && preview.touchActive && preview.targetBeat == 2)
+    model.pressPlay(deck: .a, vinylStop: false)
+    let promoted = try #require(playback.core.snapshot()?.a)
+    #expect(promoted.phase == .queued && !promoted.touchActive && promoted.targetBeat == preview.targetBeat)
+    if !liftAfterLaunch {
+        _ = model.finishHotcuePad(slot: 0, deck: .a)
+        await playback.flushSourcePreparations()
+        let lifted = try #require(playback.core.snapshot()?.a)
+        #expect(lifted.phase == .queued && lifted.targetBeat == preview.targetBeat)
+        #expect(lifted.sourceFrame == start && lifted.loopEnabled)
+    }
+    if cancel {
+        model.pressPlay(deck: .a, vinylStop: false)
+        for frames in [3800, 512] {
+            let audio = playback.core.renderOffline(frames: frames)
+            #expect(audio.left.allSatisfy { $0 == 0 } && audio.right.allSatisfy { $0 == 0 })
+        }
+        let stopped = try #require(playback.core.snapshot())
+        #expect(stopped.outputFrame == 8512)
+        #expect(stopped.a.phase == .paused && stopped.a.sourceFrame == cue && stopped.a.loopEnabled)
+        await model.finishForShutdown()
+        return
+    }
+    let beforeLaunch = playback.core.renderOffline(frames: 3800)
+    #expect(beforeLaunch.left.allSatisfy { $0 == 0 } && beforeLaunch.right.allSatisfy { $0 == 0 })
+    let onset = playback.core.renderOffline(frames: 512)
+    #expect(onset.left.contains { abs($0) > 0.001 })
+    let playing = try #require(playback.core.snapshot()?.a)
+    #expect(playing.phase == .playing && playing.lastStartOutputFrame == 8000)
+    #expect(playing.loopStart == start && playing.loopEnd == start + span)
+    #expect(abs(playing.sourceFrame - (start + 512)) < 0.00001)
+    if liftAfterLaunch {
+        _ = model.finishHotcuePad(slot: 0, deck: .a)
+        await playback.flushSourcePreparations()
+        let lifted = try #require(playback.core.snapshot()?.a)
+        #expect(lifted.phase == .playing && lifted.loopEnabled && !lifted.jumpPending)
+        #expect(abs(lifted.sourceFrame - (16000 + 512)) < 0.00001)
+    }
     await model.finishForShutdown()
 }

@@ -238,7 +238,17 @@ The new replay uses a fixed 120 BPM grid, 128-frame callbacks and synthetic PCM.
 
 GenErik source `86e3d9400` anchors the playing preview's continuing position at Play. The pad keeps ownership of the saved loop until lift. On a fixed grid with Sync and Flux on, lift can correct the phase within the same loop, even after wrap. GenErik uses its continuous render clock and existing audio transition for that correction. The archive uses tick resolution and registers a replacement voice. Two host cases reproduced the missing correction. All six cases then passed across the Sync and Flux settings and wrap. The streamed and resident outputs matched sample for sample, with zero continuity errors. All 35 focused interface tests and nine core tests passed. The iOS ARM64 C syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r687/`.
 
-Play before the first fresh render report, existing local clock anchors, simultaneous pad and waveform contacts, and paired physical output still need checks.
+R688 covers the handoff before the first fresh report. Existing local clock anchors, simultaneous pad and waveform contacts, and paired physical output still need checks.
+
+#### Play takes over a queued Loop Slicer preview
+
+R688 ran 120 archive cases at 120 BPM with three original launch delays from 512 to 17,664 frames at 44.1 kHz. The fixture checks Play and lift before the first report, during pre-roll and after onset. It uses both an empty report and a report left by a voice that had played and stopped. The voice running flag is already set at registration. Play retains the scheduled voice and can anchor the local clock to either report. [ARM replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+With Flux off, lift retains the preview deadline and the Loop In source read. With Flux on, lift can register a replacement inside the same loop with a deadline at the lift time, including before the scheduled launch. The new source differs between the empty and previous-voice reports. In the 512-frame fixture, a lift immediately after Play requested frames 55,233 and 47,944 respectively for a loop that starts at frame 44,100. The native callbacks confirmed those replacement source reads with pre-roll. Mixed output timing on iPad remains open.
+
+GenErik source `473307d8f` keeps the pad contact when Play takes over a queued or cold preview. The snapped Loop In supplies the phase for a lift after onset. GenErik preserves the scheduled entry and stays silent through a lift before onset. This keeps the selected beat and source when the renderer lacks a current report. A second Play cancels the queue and parks the exact saved cue. The lift verifies that the active loop still matches the saved pad before applying the phase correction.
+
+The late lift failed on the earlier source. All three queued cases passed after the change. The streamed and resident outputs matched sample for sample in both preparation cases. All 36 focused interface tests and nine core tests passed. The iOS ARM64 transport syntax check passed with the existing loop recorder conversion warning. Logs are in `TestBuilds/r688/`.
 
 ### Original WAV tracklist
 
