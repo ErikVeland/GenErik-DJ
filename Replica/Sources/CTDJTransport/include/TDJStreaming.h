@@ -13,6 +13,16 @@ typedef struct tdj_asset tdj_asset;
 #define TDJ_STREAM_MAX_RANGES 64u
 #define TDJ_STREAM_MAX_TICKETS 16u
 #define TDJ_STREAM_GLOBAL_PCM_BYTES (128ull * 1024ull * 1024ull)
+#define TDJ_STUTTER_MAX_SLICES 8u
+
+typedef struct {
+    double start, end;
+} tdj_stutter_slice;
+
+typedef struct {
+    uint32_t count;
+    tdj_stutter_slice slices[TDJ_STUTTER_MAX_SLICES];
+} tdj_stutter_sequence;
 
 typedef struct {
     uint64_t first, end;
@@ -26,6 +36,7 @@ typedef struct {
 typedef struct {
     double position, source_speed, performance_rate, loop_start, loop_end, continuing_position;
     uint32_t keylock, reserve_continuing;
+    tdj_stutter_sequence stutter;
 } tdj_stream_target;
 typedef struct {
     double output_rate, forward_seconds, backward_seconds;

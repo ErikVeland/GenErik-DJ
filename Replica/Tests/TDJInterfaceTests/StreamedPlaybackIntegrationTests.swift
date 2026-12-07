@@ -611,6 +611,66 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [(false, false), (true, false), (true, true)])
+    @MainActor func streamedStutterPreparesEveryColumnAndWraps(settings: (queued: Bool, keylock: Bool)) async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sequence = try #require(StutterSequence([44100..<48510, 352800..<357210, 617400..<621810]))
+        for playback in [streamed, reference] {
+            try playback.setKeylock(settings.keylock, deck: .a)
+            if settings.queued {
+                try playback.setSync(true, deck: .a)
+                if settings.keylock { try playback.setMasterBPM(132) }
+                await playback.flushSourcePreparations()
+                try playback.play(.a)
+                _ = playback.core.renderOffline(frames: 512)
+            }
+            try playback.perform(.touch, deck: .a, value: 44100, end: 621810, quantum: settings.queued ? 0.5 : 0,
+                touchRate: 1, stutter: sequence)
+            await playback.flushSourcePreparations()
+            #expect(playback.core.snapshot()?.a.jumpPending == settings.queued)
+            #expect(playback.core.snapshot()?.a.keylock == settings.keylock)
+            if settings.keylock {
+                let speed = try #require(playback.core.snapshot()?.a.speed)
+                #expect(abs(speed - 1.1) < 0.000001)
+            }
+            if settings.queued {
+                let position = try #require(playback.core.snapshot()?.a.sourceFrame)
+                try playback.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+                await playback.flushSourcePreparations()
+                let cancelled = try #require(playback.core.snapshot()?.a)
+                #expect(!cancelled.jumpPending && !cancelled.touchActive && cancelled.sourceFrame == position)
+                try playback.perform(.touch, deck: .a, value: 44100, end: 621810, quantum: 0.5,
+                    touchRate: 1, stutter: sequence)
+                await playback.flushSourcePreparations()
+            }
+        }
+        var entered = Set<Int>()
+        var signal = false
+        var wrapped = false
+        for _ in 0..<64 {
+            let actual = streamed.core.renderOffline(frames: 512)
+            let expected = reference.core.renderOffline(frames: 512)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            signal = signal || actual.left.contains { abs($0) > 0.0001 }
+            let state = try #require(streamed.core.snapshot()?.a)
+            guard state.touchActive && !state.jumpPending else { continue }
+            let column = try #require(sequence.slices.firstIndex { $0.contains(state.sourceFrame) })
+            if column == 0 && entered.count == 3 {
+                wrapped = true
+                break
+            }
+            entered.insert(column)
+        }
+        #expect(wrapped && signal)
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

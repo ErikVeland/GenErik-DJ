@@ -242,6 +242,40 @@ enum WaveformZoom {
             }
         }
     }
+    private func fractionalRepeats(
+        _ columns: [Range<Double>], fraction: Double, sampleRate: Double, frameCount: Double
+    ) -> [Range<Double>] {
+        guard let first = columns.first, let last = columns.last else { return [] }
+        let count = Double(columns.count)
+        let minimum = 650 * sampleRate / 44100
+        func expansion(_ length: Double, minimum: Double) -> Double {
+            exp2(max(0, ceil(log2(minimum / max(length, 1e-9)))))
+        }
+        guard let timing = initialTiming else {
+            return columns.map { column in
+                let length = (column.upperBound - column.lowerBound) * fraction
+                let end = min(frameCount, column.lowerBound + max(1, length * expansion(length, minimum: minimum)))
+                return column.lowerBound..<end
+            }
+        }
+        let ticksPerBeat = 4096.0
+        let beats = timing.beat(atFrame: last.upperBound) - timing.beat(atFrame: first.lowerBound)
+        let length = (beats * ticksPerBeat).rounded() * fraction / count
+        let framesPerTick = (last.upperBound - first.lowerBound) / (beats * ticksPerBeat)
+        guard length > 0, framesPerTick.isFinite, framesPerTick > 0 else { return [] }
+        // The native voice rounds the group period and the column deadlines separately.
+        let cadence = length * expansion(length * framesPerTick, minimum: minimum)
+        let nominalPeriod = max(1, floor(length * count))
+        let period = nominalPeriod * expansion(nominalPeriod * framesPerTick, minimum: minimum * count)
+        return columns.enumerated().map { index, column in
+            let entry = floor(Double(index) * cadence)
+            let next = index + 1 == columns.count ? period : floor(Double(index + 1) * cadence)
+            let span = timing.span(beats: max(1, next - entry) / ticksPerBeat, from: column.lowerBound)
+            let end = min(frameCount, column.lowerBound + max(1, span))
+            return column.lowerBound..<end
+        }
+    }
+
     func handle(
         _ event: SurfaceEvent, model: ReplicaModel, deck: DeckID, span: Double, superSlicerEnabled: Bool = true,
         onZoom: (Double) -> Void = { _ in }
@@ -258,9 +292,9 @@ enum WaveformZoom {
             }
         }
         func frame(_ x: Double) -> Double { model.boundedFrame(center + (x - 0.5) * span, deck: deck) }
-        func sliceRegion(_ point: SurfacePoint) -> Range<Double>? {
+        func sliceRegion(_ column: Int) -> Range<Double>? {
             guard let track = model.track(deck) else { return nil }
-            let slice = floor(min(0.999, max(0, point.x)) * 8)
+            let slice = Double(column)
             var target = center - span / 2 + slice * span / 8
             var sliceEnd = target + span / 8
             if let loop = originalLoop, let step = fittedLoopSliceFrames {
@@ -418,12 +452,18 @@ enum WaveformZoom {
                     var owner: SurfacePoint?
                     var firstSlice: Range<Double>?
                     var rangeEnd = 0.0
+                    var firstColumn = 7
+                    var lastColumn = 0
                     // TouchSurface supplies contacts in the order they arrived.
                     for point in event.remaining {
-                        guard let region = sliceRegion(point) else { continue }
+                        guard point.x.isFinite else { continue }
+                        let column = Int(min(0.999, max(0, point.x)) * 8)
+                        guard let region = sliceRegion(column) else { continue }
                         if owner == nil { owner = point }
                         if region.lowerBound < (firstSlice?.lowerBound ?? .infinity) { firstSlice = region }
                         rangeEnd = max(rangeEnd, region.upperBound)
+                        firstColumn = min(firstColumn, column)
+                        lastColumn = max(lastColumn, column)
                     }
                     guard let contact = owner, let firstSlice else {
                         if audition { releaseAudition(model: model, deck: deck) }
@@ -434,7 +474,7 @@ enum WaveformZoom {
                     }
                     let action = family?.action(at: contact.y) ?? .slice
                     let fraction = action.sliceFraction
-                    let region = action == .brake || fraction != 1 ? firstSlice : firstSlice.lowerBound..<rangeEnd
+                    let region = action == .brake ? firstSlice : firstSlice.lowerBound..<rangeEnd
                     if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
                     if superSlicerEnabled {
                         let row = SuperSlicerFamily.row(at: contact.y)
@@ -462,18 +502,27 @@ enum WaveformZoom {
                         // One compound action also restores native rate when entering the Slice region.
                         let start = region.lowerBound
                         let end = region.upperBound
+                        let singleEnd = fraction == 1 ? end : firstSlice.upperBound
                         var repeatEnd =
                             fraction == 1
                             ? end
-                            : min(end, start + max(1, (end - start) * fraction))
+                            : min(singleEnd, start + max(1, (singleEnd - start) * fraction))
                         if fraction != 1, let timing = initialTiming, timing.adaptive != nil {
-                            let beats = timing.beat(atFrame: end) - timing.beat(atFrame: start)
-                            repeatEnd = min(end, start + max(1, timing.span(beats: beats * fraction, from: start)))
+                            let beats = timing.beat(atFrame: singleEnd) - timing.beat(atFrame: start)
+                            repeatEnd = min(singleEnd, start + max(1, timing.span(beats: beats * fraction, from: start)))
+                        }
+                        var sequence: StutterSequence?
+                        if fraction != 1, let analysis = model.track(deck)?.analysis,
+                            firstColumn != lastColumn || repeatEnd - start < 650 * analysis.sampleRate / 44100 {
+                            let repeats = fractionalRepeats((firstColumn...lastColumn).compactMap(sliceRegion),
+                                fraction: fraction, sampleRate: analysis.sampleRate, frameCount: Double(analysis.frameCount))
+                            sequence = StutterSequence(repeats)
+                            repeatEnd = sequence?.bounds.upperBound ?? repeats.first?.upperBound ?? repeatEnd
                         }
                         model.perform(
                             .touch, deck: deck, value: start, end: repeatEnd,
                             quantum: model.performance.slicerQuantize ? model.performance.quantize : 0,
-                            touchRate: action.rate(at: contact.y))
+                            touchRate: action.rate(at: contact.y), stutter: sequence)
                         lastSlice = region
                         lastAction = action
                         audition = true
