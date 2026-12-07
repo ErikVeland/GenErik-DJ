@@ -74,6 +74,12 @@ Host checks passed for filter attenuation, a recorded FX tail and the Key Lock u
 
 The archived Brake slice uses a source-rate coefficient of `512/4096`. The mode table replay covers one scheduler path. It leaves the audible envelope and release open. GenErik retains the performer-approved reachable Brake stop pending paired listening. [Brake gesture](../../Replica/Gestures.md#superslicer-scratch-and-brake-correction--2-november-2026)
 
+### Crossfader response
+
+R661 traced the original crossfader setter at `0x2183bc`, the gain calculation at `0x218414` and the mixer forwarding path at `0x3dce8`. The default curve gives both decks unity gain at the centre. Each deck fades linearly from the centre towards the opposite end. This agrees with GenErik's default. The original also has an optional Sharp XFade mode. It forwards zero when the standard gain falls below 0.02 and unity otherwise. The archived initializer sets the mode off. [ARM replay](../../tools/fidelity/arm_crossfader.py)
+
+All 438 original target checks passed. They include positions on both sides of the cutoff and the direct-through route. Four host tests passed on app source `e69cf774e`. They cover the standard curve, independent assignments, transport and cue isolation. Sharp XFade still needs app support. The replay establishes gain targets. Audible transition timing needs paired audio. Logs are in `TestBuilds/r661/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
