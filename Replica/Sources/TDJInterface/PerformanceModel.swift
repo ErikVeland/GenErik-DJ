@@ -156,6 +156,9 @@ extension ReplicaModel {
         perform(.touch, deck: deck, value: frozen ? SourceControl.superSlicerReleaseValue : 0, enabled: false)
     }
     public func toggleFreeze(deck: DeckID) {
+        toggleFreeze(deck: deck, fitWaveform: true)
+    }
+    private func toggleFreeze(deck: DeckID, fitWaveform: Bool) {
         let wasFrozen = frozen.contains(deck)
         releaseWaveformTouch(deck: deck, frozen: wasFrozen)
         frozenOnLoad.remove(deck)
@@ -163,9 +166,24 @@ extension ReplicaModel {
             frozen.remove(deck)
             previewing.remove(deck)
         } else {
+            if fitWaveform { fitManualFreezeWaveform(deck: deck) }
             frozen.insert(deck)
             previewing.insert(deck)
         }
+    }
+    private func fitManualFreezeWaveform(deck: DeckID) {
+        guard !editing.contains(deck), !preparingTrack.contains(deck),
+            let track = track(deck), track.adaptiveMap == nil, let grid = grid(deck),
+            let load = loadIdentity(deck), let state = playback.core.snapshot()?[deck],
+            state.phase != .empty, !state.loopEnabled, state.generation == playback.generations[deck]
+        else { return }
+        let rate = track.analysis.sampleRate
+        let span = waveformZoomSeconds(deck: deck) * rate
+        guard let scale = FrozenWaveformScale(grid: grid, span: span) else { return }
+        loadedWaveformPresentations[deck] = nil
+        releasedStripePreviews.remove(deck)
+        viewport[deck] = scale.snappedFrame(near: state.sourceFrame) + scale.span / 2
+        setWaveformZoomSeconds(scale.span / rate, deck: deck, loadID: load)
     }
     func usesSuperSlicer(deck: DeckID, enabled: Bool) -> Bool {
         enabled && !frozenOnLoad.contains(deck)
@@ -177,7 +195,7 @@ extension ReplicaModel {
             releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
             superSlicerFamilies[deck] = family
         }
-        if !frozen.contains(deck) { toggleFreeze(deck: deck) }
+        if !frozen.contains(deck) { toggleFreeze(deck: deck, fitWaveform: false) }
     }
     public func toggleGridEditing(deck: DeckID) {
         releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
