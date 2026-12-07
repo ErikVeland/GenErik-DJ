@@ -24,7 +24,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
 | Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
-| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R670 applies the original stopped Hotcue preview rule. R673 applies the original playing Hotcue seek to the cue drawer. Paired audio, overlapping holds and saved-loop recall after reload remain open. |
+| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R670 applies the original stopped Hotcue preview rule. R673 applies the original playing Hotcue seek to the cue drawer. R674 preserves the preview position and deadline when Play takes over. Paired audio, overlapping holds and saved-loop recall after reload remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
 | Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
@@ -112,7 +112,7 @@ The replay matched 7,680 stopped Hotcue launches at the audio voice boundary. Wi
 
 R670 adds a held preview to occupied ordinary Hotcue pads on stopped decks. The Play indicator stays off. Release parks at the exact saved frame, even if the quantised preview used a different frame. A release before launch cancels the queued preview or pending audio preparation. The pad's slot and track generation determine which release can park it. A further 160 archive cases establish that pickup ties round toward the later subdivision.
 
-Pressing Play during the hold uses GenErik's existing cue-to-Play handoff. Paired release audio and the original Play handoff remain open. Local evidence is in `TestBuilds/r670/`.
+R670 used GenErik's existing controller cue-to-Play handoff for this gesture. Local evidence is in `TestBuilds/r670/`.
 
 Eight core tests and five interface tests passed on app source `71729f218`. The rendered output stays silent before the tested launch boundaries. Releasing a cold or queued preview leaves the deck on the saved cue. The pad test verifies slot replacement, the Play indicator and the handoff to ordinary playback. The changed transport source passed iOS arm64 syntax checks. The initial pad fixture runs and the corrected tests are retained in `TestBuilds/r670/`.
 
@@ -120,9 +120,17 @@ Eight core tests and five interface tests passed on app source `71729f218`. The 
 
 R673 replayed 4,096 playing Hotcue sequences from the tablet dispatcher at `0x51290` to the renderer command queue at `0x197b6a`. Each press queues the saved source position immediately, rounded to the archive's 44.1 kHz sample grid. The replay varies Quantize Size, Sync, Flux, the cue and the clock phase. Release sends no second renderer command. A further 2,048 cases exercise the same voice path from the deck dispatcher. The replay supplies the voice registration and stops at the command queue. [ARM replay](../../tools/fidelity/arm_hotcue_recall.py)
 
-GenErik now seeks to the saved frame on an ordinary cue drawer press while playing. Its streamed path keeps current audio running until it can admit the exact destination. The deck retains Sync and the shared clock continues from its current position. Paired audio after a seek through an active loop, other held deck contacts and the original preview-to-Play handoff remain open. Local evidence is in `TestBuilds/r673/`.
+GenErik now seeks to the saved frame on an ordinary cue drawer press while playing. Its streamed path keeps current audio running until it can admit the exact destination. The deck retains Sync and the shared clock continues from its current position. Paired audio after a seek through an active loop and other held deck contacts remains open. Local evidence is in `TestBuilds/r673/`.
 
 Four focused host tests passed on `1611afb57`. The pad cases verify all four Quantize Size values with Sync on and off. The cold playing cue emits the same audio as the resident cue after the seek. The host run also covers a general jump during playback and a cold stopped cue release. The transport passed iOS arm64 syntax checks.
+
+#### Hotcue preview to Play
+
+R674 replayed 512 cases from the stopped Hotcue preview through Play and pad release. The archived Play handler at `0x4ced8` reads the preview flag and calls `0x1818f8` through `0x36ebc`. For the ordinary controller states tested, it sets Play intent and clears the preview flag. It keeps both source coordinates and the existing launch time. The later pad release at `0x373ec` clears the selected slot. These cases cover Sync, Flux, four Quantize Size values and cached and live clock inputs. The fixture supplies the pending or active voice state. The separate controller state 9 can restore a clock and remains open. [ARM replay](../../tools/fidelity/arm_hotcue_handoff.py)
+
+The previous app moved from source frame 8599.25 to 9536 at Play in the 8 kHz pad fixture. The new handoff leaves admitted previews at their current source frame and keeps any queued deadline. When Play arrives before the stream admits the preview, GenErik prepares playback with the cue and Quantize Size from the initial press. It schedules from the first available reference boundary after preparation. Paired audible transitions and overlapping deck gestures remain open. Local evidence is in `TestBuilds/r674/`.
+
+Seven focused core tests passed across 17 cases on app source `a661e315a`. They cover release before launch, retained deadlines and audible onset at all four Quantize Size settings. The interface checks cover the cue drawer, cold Play and release, exact cold seeks during playback and pending recall cancellation. The first streamed fixture used an oversized render block. The corrected fixture advances the engine in 10 ms blocks and verifies the reference beat before Play. The iOS arm64 syntax check passed with the existing loop recorder warning.
 
 ### Original WAV tracklist
 
