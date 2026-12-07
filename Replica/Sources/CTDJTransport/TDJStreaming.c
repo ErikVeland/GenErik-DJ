@@ -347,15 +347,22 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
     double lo = t->loop_start, hi = t->loop_end, length = hi - lo;
     if (!wrap || length <= 0)
         return add_range(a, r, first, end);
+    if (position < lo && t->performance_rate == 1) {
+        if (!add_range(a, r, first, fmin(end, lo + 1)))
+            return false;
+        if (end <= lo)
+            return true;
+        first = lo;
+    }
     if (t->performance_rate != 1 && (position < lo || position >= hi) && !add_range(a, r, position, position + 2))
         return false;
     if (end - first >= length)
         return add_range(a, r, lo, hi + 1);
+    double remaining = end - first;
     double offset = fmod(first - lo, length);
     if (offset < 0)
         offset += length;
     first = lo + offset;
-    double remaining = end - (position - back);
     if (first + remaining <= hi)
         return add_range(a, r, first, first + remaining + 1);
     return add_range(a, r, first, hi) && add_range(a, r, lo, lo + first + remaining - hi + 1);
@@ -479,7 +486,10 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
         envelope = clipped_blocks(a, target->loop_start, target->loop_end + 1);
         uint64_t width = span_blocks(a, back + ahead + 3, 2);
         r.maximum = fmin(width, envelope.end - envelope.first);
-        if (target->performance_rate != 1 && (position < target->loop_start || position >= target->loop_end)) {
+        if (position < target->loop_start && target->performance_rate == 1) {
+            envelope = clipped_blocks(a, position - back, target->loop_end + 1);
+            r.maximum = fmin(width + 1, envelope.end - envelope.first);
+        } else if (target->performance_rate != 1 && (position < target->loop_start || position >= target->loop_end)) {
             r.maximum += 2;
             envelope = clipped_blocks(a, fmin(target->loop_start, position), fmax(target->loop_end + 1, position + 2));
         }

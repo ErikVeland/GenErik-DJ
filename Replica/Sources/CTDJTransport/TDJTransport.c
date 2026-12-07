@@ -2,6 +2,7 @@
 #include "TDJKeylock.h"
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <float.h>
 #include <math.h>
 #include <string.h>
 #include <fcntl.h>
@@ -805,12 +806,20 @@ static double pending_touch_entry(const deck *d) {
     return touch_entry(d->jump_frame, d->pending_touch_end, rate);
 }
 
-static double frame_in_loop(const deck *d, double frame) {
-    if (frame >= d->loop_start && frame < d->loop_end)
+static double wrap_loop_position(double frame, double start, double end) {
+    if (frame >= start && frame < end)
         return frame;
-    double length = d->loop_end - d->loop_start;
-    double offset = fmod(frame - d->loop_start, length);
-    return d->loop_start + (offset < 0 ? offset + length : offset);
+    double length = end - start;
+    double offset = fmod(frame - start, length);
+    return start + (offset < 0 ? offset + length : offset);
+}
+
+static double frame_in_loop(const deck *d, double frame) {
+    return wrap_loop_position(frame, d->loop_start, d->loop_end);
+}
+
+double tdj_loop_display_position(double frame, double start, double end) {
+    return frame < start && start < end ? wrap_loop_position(frame, start, end) : frame;
 }
 
 static tdj_stream_target stream_target(deck *d, double master) {
@@ -1123,21 +1132,35 @@ static bool bar_aligned_position(deck *d, double reference, double *position) {
     return true;
 }
 
-double tdj_grid_edit_beat_plan(double projected, double clock, double first, double end) {
+double tdj_grid_edit_beat_plan(double projected, double clock, double first, double end, bool looping) {
     if (!isfinite(projected) || !isfinite(clock) || !isfinite(first) || !isfinite(end) || first >= end)
         return NAN;
     double phase = fmod(clock, 4);
-    double earliest = ceil((first - phase) / 4);
-    double latest = ceil((end - phase) / 4) - 1;
-    if (earliest > latest)
-        return NAN;
     double bar = trunc(projected / 4);
     double difference = phase - (projected - 4 * bar);
     if (difference >= 2)
         --bar;
     else if (difference <= -2)
         ++bar;
+    if (looping) {
+        double beat = 4 * bar + phase;
+        if (beat >= end)
+            return first + fmod(beat - end, end - first);
+        return beat;
+    }
+    double earliest = ceil((first - phase) / 4);
+    double latest = ceil((end - phase) / 4) - 1;
+    if (earliest > latest)
+        return NAN;
     return 4 * fmax(earliest, fmin(latest, bar)) + phase;
+}
+
+double tdj_grid_edit_loop_frame(double frame, double start, double end) {
+    // Keep beat-to-frame roundoff from turning a loop edge into a lead-in.
+    double tolerance = 8 * DBL_EPSILON * fmax(1, end);
+    if (frame >= end - tolerance || fabs(frame - start) <= tolerance)
+        return start;
+    return fmax(0, frame);
 }
 
 static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edited, bool phase_edit) {
@@ -1146,7 +1169,9 @@ static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
         (previous->bpm == edited->bpm && previous->anchor == edited->anchor && previous->downbeat == edited->downbeat))
         return;
 
-    double projected = deck_beat(edited, previous->position) - edited->downbeat;
+    double reference = previous->loop_enabled ? tdj_loop_display_position(previous->position, previous->loop_start,
+                                                                          previous->loop_end) : previous->position;
+    double projected = deck_beat(edited, reference) - edited->downbeat;
     if (phase_edit && edited->bpm == previous->bpm) {
         bool solo = true;
         for (int i = 0; i < e->deck_count; ++i) {
@@ -1157,7 +1182,7 @@ static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
             }
         }
         if (solo) {
-            projected = deck_beat(previous, previous->position) - previous->downbeat;
+            projected = deck_beat(previous, reference) - previous->downbeat;
             // A numbered beat moves beat one forward within the old bar.
             if (edited->anchor == previous->anchor && edited->downbeat < previous->downbeat)
                 projected += 4;
@@ -1166,10 +1191,12 @@ static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
     double low = edited->loop_enabled ? fmax(0, edited->loop_start) : 0;
     double high = edited->loop_enabled ? fmin(edited->asset->frames, edited->loop_end) : edited->asset->frames;
     double beat = tdj_grid_edit_beat_plan(projected, beat_now(e), deck_beat(edited, low) - edited->downbeat,
-                                         deck_beat(edited, high) - edited->downbeat);
+                                         deck_beat(edited, high) - edited->downbeat, edited->loop_enabled);
     if (isfinite(beat)) {
         double position = deck_frame(edited, beat + edited->downbeat);
-        if (position >= low && position < high)
+        if (edited->loop_enabled && isfinite(position))
+            edited->position = tdj_grid_edit_loop_frame(position, low, high);
+        else if (position >= low && position < high)
             edited->position = position;
     }
 }
@@ -3641,6 +3668,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 cr += tick;
             } else if (d->grid_click)
                 d->grid_click_position_valid = false;
+            bool loop_lead_in = d->loop_enabled && d->position < d->loop_start && d->performance_rate == 1;
             d->position += step * d->performance_rate * (d->braking ? d->brake_rate : 1);
             if (d->braking) {
                 double smoothing = fmin(1, 1 / (e->rate * 0.01));
@@ -3656,7 +3684,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double length = d->touch_end - d->touch_start;
                 double offset = fmod(d->position - d->touch_start, length);
                 d->position = d->touch_start + (offset < 0 ? offset + length : offset);
-            } else if (d->loop_enabled) {
+            } else if (d->loop_enabled && (!loop_lead_in || d->position >= d->loop_end)) {
                 double length = d->loop_end - d->loop_start;
                 bool wrapped = d->position < d->loop_start || d->position >= d->loop_end;
                 d->position = frame_in_loop(d, d->position);
@@ -3898,9 +3926,13 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
         bool follows = atomic_load(&p->generation) == generation && atomic_load(&p->state) == TDJ_PLAYING &&
                        !atomic_load(&p->touch_active);
         double frame = atomic_load(&p->position);
-        double rate = atomic_load(&p->source_sample_rate) * atomic_load(&p->rate) * atomic_load(&p->performance_rate);
-        if (atomic_load(&p->braking))
+        double performance_rate = atomic_load(&p->performance_rate);
+        double rate = atomic_load(&p->source_sample_rate) * atomic_load(&p->rate) * performance_rate;
+        bool braking = atomic_load(&p->braking);
+        if (braking)
             rate *= atomic_load(&p->brake_rate);
+        if (follows && !braking && performance_rate == 1 && atomic_load(&p->loop_enabled))
+            frame = tdj_loop_display_position(frame, atomic_load(&p->loop_start), atomic_load(&p->loop_end));
         if (before == atomic_load(&e->snapshot_sequence)) {
             *position = frame;
             *frames_per_second = rate;

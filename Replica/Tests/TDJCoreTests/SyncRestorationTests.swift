@@ -57,6 +57,48 @@ func soloSyncedGridEditDistinguishesPhaseFromTempoFit(kind: BeatGridEdit) throws
     #expect(abs((try #require(core.snapshot()).a.sourceFrame) - target.position) < 0.000001)
 }
 
+@Test(arguments: [-800.0, -400, -399, 600, 3599, 3600, 3601, 8150], [false, true])
+func syncedGridEditKeepsAudioAndWaveformInPhaseAtLoopEdges(offset: Double, keylock: Bool) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let samples = (0..<64_000).flatMap { frame in
+        let value: Float = frame < 20_000 ? -0.2 : 0.2
+        return [value, value]
+    }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: 8000)
+    let original = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let generation = try core.load(asset, deck: .a, grid: original, sourceFrame: 20_000, synced: true, keylock: keylock)
+    try core.perform(.flux, deck: .a, generation: generation)
+    try core.perform(.loop, deck: .a, generation: generation, value: 20_000, end: 24_000)
+    try core.submit(.play(.a, generation))
+    _ = core.renderOffline(frames: 400)
+    let before = try #require(core.snapshot())
+    #expect(before.a.sourceFrame == 20_400)
+    let changed = try BeatGrid(bpm: 120, anchorFrame: offset, sampleRate: 8000)
+    let command = SourceControl.grid(changed, .a, generation, edit: .phase)
+    let planned = try #require(command.preparationTargets(snapshot: before, deck: .a, frames: asset.frames).first)
+    let candidate = 20_400 + offset
+    let expected = candidate < 24_000 ? candidate : 20_000 + (candidate - 24_000).truncatingRemainder(dividingBy: 4000)
+    #expect(abs(planned.position - expected) < 0.000001)
+    try core.submit(command)
+    core.processControlsWhileIdle()
+    let moved = try #require(core.snapshot())
+    #expect(abs(moved.a.sourceFrame - expected) < 0.000001)
+    #expect(moved.a.loopEnabled && moved.a.synced && moved.a.fluxEnabled && moved.a.keylock == keylock)
+    #expect(moved.a.loopStart == 20_000 && moved.a.loopEnd == 24_000)
+    #expect(moved.a.continuingFrame == before.a.continuingFrame && moved.masterBeat == before.masterBeat)
+    let waveform = try #require(core.waveformPosition(deck: .a, generation: generation))
+    #expect(abs(waveform.frame - (expected < 20_000 ? expected + 4000 : expected)) < 0.000001)
+    #expect(waveform.frame == moved.a.waveformFrame)
+    if expected < 20_000 {
+        let leadIn = core.renderOffline(frames: 128)
+        #expect((leadIn.left.last ?? 0) < -0.05)
+        let entered = core.renderOffline(frames: 384)
+        #expect((entered.left.last ?? 0) > 0.05)
+        #expect(abs((try #require(core.snapshot())).a.sourceFrame - 20_112) < 0.000001)
+    }
+}
+
 private func syncRestorationRig(startSecond: Bool = true, alignEntry: Bool = false) throws -> (SampleTransport, UInt64, UInt64) {
     let core = try SampleTransport(sampleRate: 8000)
     var left = [Float](repeating: 0, count: 128000)

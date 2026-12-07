@@ -222,7 +222,9 @@ tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_
 tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double reference_beat, bool synced,
                                                  bool bar_quantized);
 // Beat coordinates are relative to beat one. The end bound is exclusive.
-double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double first_beat, double end_beat);
+double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double first_beat, double end_beat, bool looping);
+double tdj_grid_edit_loop_frame(double frame, double start, double end);
+double tdj_loop_display_position(double frame, double start, double end);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);
