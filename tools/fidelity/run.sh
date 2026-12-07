@@ -73,6 +73,9 @@ host_cases=(
     performanceCuesAndPreferencesSurviveRestart
     twoFingerLoopRetainsTouchUpWhileMixing
     dismissingAStreamedLoopResumesTheFluxSelectedPlayhead
+    queuedLoopPreparesTheExactStreamedEntryDuringKeyLockChange
+    reliableControlWaveformReleaseSurvivesQueuePressure
+    effectDisplayKeepsHardwareXLockAndCancellationAcrossSlotChanges
 )
 filter="$(IFS='|'; printf '%s' "${host_cases[*]}")"
 host_status=0
