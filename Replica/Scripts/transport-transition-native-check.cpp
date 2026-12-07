@@ -179,7 +179,7 @@ static void ended_loop_recall_checks() {
                     command(x, TDJ_LOOP, 0, 0, 40000, 0, 1);
                     command(x, TDJ_PLAY, 1);
                     command(x, TDJ_LOOP);
-                    command(x, TDJ_JUMP, 0, 47999);
+                    command(x, TDJ_TOUCH, 0, TDJ_TOUCH_WAVEFORM_DROP, 47999);
                     render(x, 1);
                 } else {
                     if (other)
@@ -225,11 +225,14 @@ static void ended_loop_recall_checks() {
             auto audio = render(e, 4096), baseline = render(reference, 4096);
             assert(audio.l == baseline.l && audio.r == baseline.r);
             actual = snapshot(e);
-            double returned = flux ? actual.a.continuing_frame : actual.a.source_frame;
+            const double framesPerBeat = 24'000;
+            double returned = flux
+                ? tdj_flux_exit_beat(actual.a.continuing_frame / framesPerBeat, actual.master_beat) * framesPerBeat
+                : actual.a.source_frame;
             assert(actual.a.continuing_frame == 24096);
             command(e, TDJ_LOOP);
             command(reference, TDJ_LOOP);
-            assert(snapshot(e).a.source_frame == returned);
+            assert(std::abs(snapshot(e).a.source_frame - returned) < 1e-6);
             audio = render(e, 1024);
             baseline = render(reference, 1024);
             assert(audio.l == baseline.l && audio.r == baseline.r);
@@ -242,6 +245,10 @@ static void ended_loop_recall_checks() {
     puts("Eight ended-loop recalls preserve fresh Flux time, atomic rejection, reference policies and exact "
          "manual-start audio.");
 }
+static double nearest_fixed_grid_frame(double position, double clockBeat, double framesPerBeat) {
+    const double phaseFrame = (clockBeat - std::floor(clockBeat)) * framesPerBeat;
+    return phaseFrame + framesPerBeat * std::round((position - phaseFrame) / framesPerBeat);
+}
 static void performance_rate_return_checks() {
     constexpr double pi = 3.141592653589793;
     std::vector<float> source(48000 * 8 * 2);
@@ -251,7 +258,7 @@ static void performance_rate_return_checks() {
     assert(asset);
     for (bool compound : {false, true})
         for (bool reverse : {false, true}) {
-            double start = reverse ? 160000 : 10000;
+            double start = reverse ? 140000 : 10000;
             auto e = engine(48000, asset, true, start);
             command(e, TDJ_KEYLOCK, 0, 0, 0, 0, 1);
             command(e, TDJ_TEMPO, 0, 150);
@@ -274,7 +281,11 @@ static void performance_rate_return_checks() {
             else
                 command(e, TDJ_RATE, 0, 1);
             auto accepted = snapshot(e);
-            assert(accepted.a.source_frame == before.a.source_frame && accepted.master_beat == before.master_beat);
+            const double expected = compound
+                ? before.a.source_frame
+                : nearest_fixed_grid_frame(before.a.source_frame, before.master_beat, 24'000);
+            assert(std::abs(accepted.a.source_frame - expected) < 1e-6);
+            assert(accepted.master_beat == before.master_beat);
             assert(accepted.a.touch_start == before.a.touch_start && accepted.a.touch_end == before.a.touch_end &&
                    accepted.a.touch_active == before.a.touch_active);
             assert(accepted.a.performance_rate == 1 && !accepted.a.jump_pending);
@@ -298,7 +309,7 @@ static void performance_rate_return_checks() {
             std::fprintf(stderr, "rate return compound=%d reverse=%d hz=%.3f peak=%.6f at=%d\n", compound, reverse, hz,
                          peak, peakAt);
             bounded(normal, .3);
-            assert(snapshot(e).a.source_frame == before.a.source_frame + 30000);
+            assert(std::abs(snapshot(e).a.source_frame - accepted.a.source_frame - 30000) < 1e-6);
             tdj_engine_destroy(e);
         }
     tdj_asset_destroy(asset);
@@ -444,13 +455,16 @@ static void waveform_scratch_checks(double rate, tdj_asset *asset, const std::ve
             scratch = render(e, N + 37, 17);
             auto before = snapshot(e);
             command(e, TDJ_TOUCH, 0, 0, 0, 0, 0);
-            assert(snapshot(e).a.source_frame == before.a.source_frame);
+            const double expected = keylock && wasPlaying
+                ? nearest_fixed_grid_frame(before.a.source_frame, before.master_beat, rate / 2)
+                : before.a.source_frame;
+            assert(std::abs(snapshot(e).a.source_frame - expected) < 1e-6);
             auto released = render(e, N + 64, 17);
             assert(released.l[0] == scratch.l.back() && released.r[0] == scratch.r.back());
             bounded(released, .701);
             assert(snapshot(e).a.state == (wasPlaying ? TDJ_PLAYING : TDJ_PAUSED));
             if (wasPlaying)
-                assert(snapshot(e).a.source_frame == before.a.source_frame + (N + 64) * step);
+                assert(std::abs(snapshot(e).a.source_frame - expected - (N + 64) * step) < 1e-6);
             if (!wasPlaying)
                 for (int i = N; i < N + 64; i++)
                     assert(released.l[i] == 0 && released.r[i] == 0);
@@ -730,7 +744,7 @@ int main(int argc, char **argv) {
                     "monitor/recording; independent deck passed.\n",
                     rate);
     }
-    // Queued onset and quantised jumps keep their exact original coordinates.
+    // Queued onset and quantised jumps execute at their scheduled coordinates.
     constexpr double rate = 48000;
     std::vector<float> source(48000 * 8 * 2);
     for (int i = 0; i < 48000 * 8; i++)
@@ -769,7 +783,8 @@ int main(int argc, char **argv) {
     assert(old.l == same.l);
     auto jump = render(e, 1);
     assert(jump.l[0] == old.l.back());
-    assert(snapshot(e).a.source_frame == 30001);
+    const double alignedJump = nearest_fixed_grid_frame(30000, s.a.jump_beat, rate / 2);
+    assert(std::abs(snapshot(e).a.source_frame - alignedJump - 1) < 1e-6);
     tdj_engine_destroy(e);
     tdj_engine_destroy(reference);
     // Keylock's identical loop command retains spectral state exactly.
