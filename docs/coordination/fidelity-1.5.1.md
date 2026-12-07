@@ -290,7 +290,17 @@ GenErik source `7aff62f80` keeps the admitted contact, cursor and deadline when 
 
 Twelve resident cases checked onset, lift and Stop. Four file-backed cases matched resident samples through onset and return, with zero continuity failures. The first focused run failed to import one gesture fixture. The import and all 49 interface tests passed on rerun, along with nine core tests. The ARM64 check retained the existing recorder conversion warning. The optimized renderer keeps timeline advancement inline. Logs are in `TestBuilds/r697/`.
 
-A separate file-backed case reproduced a remaining gap on the same source. Play cancels the pending touch preparation if the first slice still needs PCM, then starts normal playback. The Play intent must survive that preparation. Play while no parent loop is active and paired physical output also remain open.
+A separate file-backed case reproduced a gap on the same source. Play cancelled the pending touch preparation if the first slice still needed PCM, then started normal playback.
+
+#### Play while a waveform read prepares
+
+GenErik source `31d9f75ca` retains Play while the file-backed slice prepares. The parent-loop cursor advances from the parked cue while the audio stays silent. If the samples arrive before the original quarter beat, the slice starts there. If preparation runs late, it waits for the next quarter beat.
+
+A lift before the read returns to the parent loop. A second Play cancels the read and retains the cue. A retarget keeps Play with the latest slice. Track replacement clears the Play request with the old source. The command queue preserves Play and lift order under pressure.
+
+The archive passed 16 new Stop and lift cases with the playing indicator set. The native Stop handler clears the slice events before the next dispatch. The transition of that indicator during a real queued start still needs a paired capture. [ARM replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
+
+Eight file-backed cases passed, including exact onset after preparation. All 50 focused interface tests and 13 core tests passed. The ARM64 check retained the existing recorder conversion warning. Logs are in `TestBuilds/r698/`. Play when no parent loop is active and paired physical output remain open.
 
 #### Range between held waveform slices
 
