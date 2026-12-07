@@ -10,7 +10,8 @@ extension ReplicaModel {
             let existing = merged[id]
             merged[id] = .init(
                 bpm: existing?.bpm ?? hint.bpm, key: existing?.key ?? hint.key,
-                isMix: existing?.isMix == true || hint.isMix)
+                isMix: existing?.isMix == true || hint.isMix,
+                energyLevel: existing?.energyLevel ?? hint.energyLevel)
         }
         return merged
     }

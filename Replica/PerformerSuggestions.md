@@ -21,11 +21,11 @@ For a playing synced reference, the BPM target is the shared master tempo. Other
 
 New analyses use musical energy features: onset activity contributes 50%, rhythmic confidence 25%, normalized spectral activity 20% and brightness 5%. Absolute recording level is excluded from this formula. The result is rounded into levels 0–10. Candidates with the smallest level difference come first. Legacy analyses without musical energy metadata retain the older waveform/cached fallback, which includes loudness; reanalysis is required to replace that estimate. Silence and unavailable analysis do not receive fabricated energy values. The synthetic gain and intensity comparisons pass, but real-music and NI equivalence remain unverified. See [current analysis status](Analysis.md).
 
-Prior pairing is a boolean from saved transition events, in either direction. Repetition does not add an unrequested popularity weight. Stable collection order breaks complete ties. Loaded tracks and the reference itself are excluded.
+The iPad scans the full available catalogue and retains only the best results. It uses the same key, BPM and energy tiers. The latest saved partner, recent master playback and new downloads affect the order within those tiers. The iPad demotes loaded identities as a separate tier, using the recovered 1,000-point penalty. All ranking paths exclude the reference track itself. The CLI excludes loaded tracks.
 
 ## Recording real pair history
 
-The audio renderer counts frames where both decks contribute non-silent audio to the master mix. The model saves one transition event per loaded generation pair after observing this counter. File loading, queued silence and headphone-only playback do not qualify. The journal survives restart.
+The audio renderer counts frames where both decks contribute non-silent audio to the master mix. The model saves one transition event per loaded generation pair after observing this counter. The iPad uses it to require 20 seconds of audible overlap while the crossfader is centred. File loading, queued silence and headphone-only playback do not qualify. The journal survives restart.
 
 This is the current definition of a performed pair. Exact original minimum overlap duration and transition direction remain unmeasured. Historical XML exports are not silently treated as trained state.
 

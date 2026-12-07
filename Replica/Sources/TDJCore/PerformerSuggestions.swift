@@ -55,6 +55,14 @@ public enum PerformerSuggestions {
         return 2
     }
 
+    static func tempoPriority(reference: Double?, candidate: Double?) -> (tier: Int, compatible: Bool?) {
+        guard let reference, reference.isFinite, reference > 0 else { return (0, nil) }
+        guard let candidate, candidate.isFinite, candidate > 0 else { return (Int.max, nil) }
+        let distance = abs(candidate - reference) / reference
+        if distance <= tempoTolerance + 1e-12 { return (0, true) }
+        return (1 + Int(min(10000, floor((distance - tempoTolerance) * 100))), false)
+    }
+
     public static func rank(
         library: LibrarySnapshot, context: SuggestionContext, referenceOverride: Track? = nil,
         checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
@@ -86,18 +94,7 @@ public enum PerformerSuggestions {
             else { continue }
             let track = storedTrack.resolvingTraktorPreparation()
             let key = keyTier(reference: reference.key, candidate: track.key)
-            var tempoTier = 0
-            var tempoMatch: Bool?
-            if let tempo, tempo.isFinite, tempo > 0 {
-                if let bpm = track.bpm, bpm.isFinite, bpm > 0 {
-                    let distance = abs(bpm - tempo) / tempo
-                    tempoMatch = distance <= tempoTolerance + 1e-12
-                    // All candidates in the requested range share the same tempo priority.
-                    tempoTier = tempoMatch == true ? 0 : 1 + Int(min(10000, floor((distance - tempoTolerance) * 100)))
-                } else {
-                    tempoTier = Int.max
-                }
-            }
+            let tempoPriority = Self.tempoPriority(reference: tempo, candidate: track.bpm)
             let energyTier: Int
             if let energy {
                 energyTier = energyLevel(track.analysis).map { abs($0 - energy) } ?? 11
@@ -107,7 +104,8 @@ public enum PerformerSuggestions {
             candidates.append(
                 .init(
                     track: track, order: index,
-                    priorities: [key, tempoTier, energyTier, paired.contains(track.id) ? 0 : 1], tempoMatch: tempoMatch,
+                    priorities: [key, tempoPriority.tier, energyTier, paired.contains(track.id) ? 0 : 1],
+                    tempoMatch: tempoPriority.compatible,
                     keyMatch: reference.key == nil || track.key == nil ? nil : key <= 1))
         }
         candidates.sort {

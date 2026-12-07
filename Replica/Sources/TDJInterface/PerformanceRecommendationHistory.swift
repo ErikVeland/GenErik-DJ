@@ -65,7 +65,7 @@ struct IPadRecommendationHistory {
     }
 
     func partner(for seed: Set<String>) -> Set<String> {
-        for mix in mixes {
+        for mix in mixes.reversed() {
             if !seed.isDisjoint(with: mix.first) { return mix.second }
             if !seed.isDisjoint(with: mix.second) { return mix.first }
         }
@@ -108,21 +108,22 @@ struct IPadRecommendationHistory {
     }
 
     mutating func observeMix(
-        starts: (UInt64, UInt64)?, outputFrame: UInt64, sampleRate: Double, crossfader: Double
+        starts: (UInt64, UInt64)?, outputFrame: UInt64, sampleRate: Double, crossfader: Double, pairedFrames: UInt64? = nil
     ) -> Bool {
         guard let starts, !learnedThisLoad else {
             progress = nil
             return false
         }
         let centred = crossfader > 0.25 && crossfader < 0.75
+        let frame = pairedFrames ?? outputFrame
         guard var previous = progress, previous.startA == starts.0, previous.startB == starts.1,
-            previous.previousFrame <= outputFrame
+            previous.previousFrame <= frame
         else {
-            progress = .init(startA: starts.0, startB: starts.1, previousFrame: outputFrame, centred: centred)
+            progress = .init(startA: starts.0, startB: starts.1, previousFrame: frame, centred: centred)
             return false
         }
-        if previous.centred && centred { previous.centredFrames += outputFrame - previous.previousFrame }
-        previous.previousFrame = outputFrame
+        if previous.centred && centred { previous.centredFrames += frame - previous.previousFrame }
+        previous.previousFrame = frame
         previous.centred = centred
         progress = previous
         guard sampleRate.isFinite, sampleRate > 0, Double(previous.centredFrames) >= 20 * sampleRate,
