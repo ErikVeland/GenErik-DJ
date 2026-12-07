@@ -2341,17 +2341,30 @@ static int apply(tdj_engine *e, tdj_command c) {
             (c.value3 != 0 && c.value3 != 1))
             return TDJ_INVALID;
         performance_fx *f = &e->effects[c.deck][slot];
-        bool reengaging = c.value3 != 0 && (!f->enabled || f->kind != kind);
-        if (f->kind != kind)
+        bool enabled = c.value3 != 0;
+        bool changed_kind = f->kind != kind;
+        bool was_enabled = !changed_kind && f->enabled;
+        bool reengaging = enabled && !was_enabled;
+        if (changed_kind || (kind == TDJ_EFFECT_DELAY && reengaging && !f->dormant))
             fx_reset(f);
         f->kind = kind;
         f->x = c.value;
         f->y = c.value2;
-        f->enabled = c.value3 != 0;
+        f->enabled = enabled;
         f->free_delay = (c.flag & 128) != 0;
         if (reengaging && kind == TDJ_EFFECT_REVERSE_GRAIN)
             fx_begin_capture(f);
-        ramp_set(&f->wet, f->enabled ? f->y : 0, e->mix.smoothing);
+        if (kind == TDJ_EFFECT_DELAY) {
+            if (reengaging)
+                ramp_set(&f->delay_feed, 1, f->smoothing);
+            else if (!enabled && was_enabled) {
+                // Close the feed on lift. Return the repeats already in the ring.
+                f->delay_tail_frames = (unsigned)(20 * e->rate);
+                ramp_set(&f->delay_feed, 0, f->smoothing);
+            }
+        }
+        if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind)
+            ramp_set(&f->wet, enabled ? f->y : 0, e->mix.smoothing);
         return TDJ_OK;
     }
     if (c.kind == TDJ_FILTER_SET) {

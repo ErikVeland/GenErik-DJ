@@ -17,6 +17,8 @@ typedef struct {
     ramp reverb_feed, reverb_return;
     unsigned reverb_tail_frames, reverb_tail_limit, reverb_tail_fade;
     bool reverb_was_enabled, reverb_tail_active;
+    ramp delay_feed;
+    unsigned delay_tail_frames;
     unsigned tap_distance, tap_next, tap_fade, tap_length;
     double gate_envelope;
     state_filter filter;
@@ -86,6 +88,8 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->hold_remaining = 0;
     f->dormant = true;
     f->held[0] = f->held[1] = 0;
+    ramp_set(&f->delay_feed, 0, 0);
+    f->delay_tail_frames = 0;
     f->tap_distance = f->tap_next = f->tap_fade = 0;
     f->gate_envelope = 0;
     reverb_reset(&f->reverb);
@@ -270,7 +274,9 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
     if (f->kind >= TDJ_EFFECT_ICEVERB)
         fx_dlc_process(f, rate, samples, dlc);
     unsigned distance = f->distance;
+    double delay_feed = 0;
     if (f->kind == TDJ_EFFECT_DELAY) {
+        delay_feed = ramp_next(&f->delay_feed);
         if (!f->tap_distance)
             f->tap_distance = distance;
         if (!f->tap_fade && f->tap_distance != distance) {
@@ -330,7 +336,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
             }
             additive = true;
             added = past * 0.6;
-            f->buffer[2 * f->cursor + ch] = (float)(dry + past * 0.5);
+            f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + past * 0.5);
         } else if (f->kind == TDJ_EFFECT_FLANGER) {
             past = f->written >= (unsigned)ceil(flanger_back) + 2 ? fx_dlc_delay(f, flanger_back, ch) : 0;
             additive = true;
@@ -365,6 +371,8 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
     *l = samples[0];
     *r = samples[1];
     fx_finish_output(f, l, r);
+    if (f->delay_tail_frames && !--f->delay_tail_frames)
+        ramp_set(&f->wet, 0, f->smoothing);
     if (f->tap_fade && !--f->tap_fade)
         f->tap_distance = f->tap_next;
     if (f->kind == TDJ_EFFECT_BEATMASHER && f->slice_state == 2 && ++f->captured >= f->capture_frames) {

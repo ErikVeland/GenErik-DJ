@@ -184,6 +184,65 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     }
 }
 
+@Test(arguments: [false, true], [(false, false), (false, true), (true, false), (true, true)])
+func performanceDelayReleaseKeepsOnlyThePreviousFeed(freeTime: Bool, actions: (stop: Bool, restart: Bool)) throws {
+    let rate = 8000
+    let first = 256
+    let lift = 320
+    let later = 400
+    let distance = freeTime ? 200 : 1000
+    let end = later + distance * 2 + 1
+    var samples = [Float](repeating: 0, count: end * 2)
+    samples[first * 2] = 0.25
+    samples[later * 2 + 1] = 0.25
+
+    let core = try SampleTransport(sampleRate: Double(rate))
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: samples, sampleRate: Double(rate)), deck: .a,
+        grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: Double(rate)))
+    try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: true, deck: .a, synced: !freeTime)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: lift)
+    try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: false, deck: .a, synced: !freeTime)
+    let reengage = 432
+    let bypassed = core.renderOffline(frames: reengage - lift)
+    #expect(abs(bypassed.right[later - lift]) > 0.1)
+
+    if actions.stop { try core.play(deck: .a, generation: generation) }
+    try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: actions.restart, deck: .a, synced: !freeTime)
+    let output = core.renderOffline(frames: end - reengage)
+    #expect(output.right.allSatisfy { abs($0) < 0.000001 })
+    if actions.restart {
+        #expect(output.left.allSatisfy { abs($0) < 0.000001 })
+    } else {
+        #expect(abs(output.left[first + distance - reengage]) > 0.05)
+        #expect(abs(output.left[first + 2 * distance - reengage]) > 0.025)
+    }
+}
+
+@Test func performanceDelayTailExpiresAfterRelease() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    let impulse = 256
+    let distance = 32000
+    var samples = [Float](repeating: 0, count: (impulse + 6 * distance + 1) * 2)
+    samples[impulse * 2] = 0.25
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: samples, sampleRate: 8000), deck: .a,
+        grid: BeatGrid(bpm: 60, anchorFrame: 0, sampleRate: 8000))
+    try core.setMasterBPM(60)
+    try core.setEffect(0, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    let lift = 1920
+    _ = core.renderOffline(frames: lift)
+    try core.setEffect(0, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
+    _ = core.renderOffline(frames: 3 * distance - lift)
+    try core.setEffect(0, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
+
+    let end = core.renderOffline(frames: impulse + 3 * distance + 1).left
+    #expect(abs(end[impulse + 2 * distance]) > 0.001)
+    #expect(abs(end[impulse + 3 * distance]) < 0.000001)
+}
+
 @Test func performanceEffectChangesCannotReplayInvalidatedHistory() throws {
     let (core, g) = try performanceRig()
     try core.setEffect(0, slot: 0, x: 0, y: 1, enabled: true, deck: .a)
