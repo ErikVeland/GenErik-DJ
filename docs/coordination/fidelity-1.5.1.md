@@ -164,6 +164,14 @@ R720 measured Iceverb at eight Y positions. The wet signal rises linearly to Y 0
 
 GenErik source `a8b165380` keeps its existing midpoint level and caps the wet amount there. Re-engagement during the tail restores the capped target. The raw Y position still sets the release limit. Both new host cases failed on the baseline and passed with the 12 other core tests. The iOS ARM64 syntax check retained the existing loop-recorder warning. Absolute wet level, spectral response, paired listening and A10X cost remain open. Logs are in `TestBuilds/r720/`.
 
+### Iceverb filter and delay network
+
+R721 recovered the Iceverb wet path from 48 archived stereo renders at 44.1 kHz. X sweeps two successive band-pass filters from MIDI note 39 to 116, about 78 Hz to 6.6 kHz. Six all-pass stages diffuse the result. The right channel uses the return from a separate 2,662-frame delay. The dry signal keeps its original timing. [ARM replay](../../tools/fidelity/arm_iceverb_response.py)
+
+GenErik source `ce59bc73d` uses this filter and delay network. It scales the delays with sample rate and sets the wet level from the measured semitone gains. The amount ceiling and release limit still follow R720 and R718. The compiled host renderer matched 884,736 archived samples across 27 stereo cases. The largest difference was 0.00000132 of the impulse level. The five new transport cases failed 82 assertions on the baseline. All 15 focused core tests passed on the new source. The iOS ARM64 syntax check retained its existing loop-recorder warning.
+
+The two-deck Mac benchmark fell from 57–68 to 15–22 ns per frame. Delay-line storage for two slots increased by 6,976 bytes. Live pad sweeps, release timing, paired listening and A10X cost remain open. Logs are in `TestBuilds/r721/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
