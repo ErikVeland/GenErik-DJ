@@ -330,6 +330,16 @@ Twelve contact cases, two synced queue replacements and three file-backed cases 
 
 Eight further archive cases checked a region press after Play took over. With the renderer still reporting a stopped deck, the press replaces the queued read at the new region's Quantize Size deadline. Lift keeps that read under Play. With the playing indicator set, the press seeks immediately. Two host cases on `0b72822dd` reproduced the remaining gap. GenErik kept the old source frame and deadline with either Flux setting. Retargeting during that queued Play handoff and paired physical touch and audio remain open.
 
+#### Retarget after Play takes over ordinary Freeze
+
+GenErik source `2697c6a4c` matches the new region's phase when Play already owns the queued read. Either lift order keeps the replacement queued. A second Play cancels the replacement. A region press that arrives once playback has started seeks immediately and lifts through the normal Flux path.
+
+If the replacement needs audio, the renderer cancels the old deadline and keeps the Play request. The new read uses the next matching phase once its audio is ready. If Play arrives after an immediate retarget has already been requested, Play preserves that immediate start even while the audio prepares.
+
+The repeated archive run passed 96 overlap cases and eight after Play. The latter supplies both values of the original renderer's playing indicator. Ten resident cases and six file-backed cases checked lift, Stop, a full control queue, late preparation, a further region change and track replacement. File-backed output matched the resident reference across onset. All 56 focused interface tests and 13 core tests passed. The first host run caught an order-dependent regression in the existing cold audition case. That case passed after the timing correction. The ARM64 syntax check passed with the existing recorder conversion warning. Paired touch and audio remain open. Logs are in `TestBuilds/r702/`.
+
+A preliminary Freeze on Load trace found the original saved preference at root offset `0x894`. The startup reader supplies Off by default. The archived post-load branch sends `0xAF` for the loaded deck when the preference is on. An isolated state sweep moved state 1 to ordinary Freeze state 6. The full load sequence and GenErik comparison remain open. The probes and output are also in `TestBuilds/r702/`.
+
 #### Range between held waveform slices
 
 R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)

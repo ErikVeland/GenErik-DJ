@@ -83,6 +83,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_WITH_RATE 3
 #define TDJ_TOUCH_FOLLOWS_POSITION 4
 #define TDJ_TOUCH_ORDINARY_FREEZE 5
+#define TDJ_TOUCH_RETARGET_FREEZE 6
 #define TDJ_RATE 14
 #define TDJ_FX 15
 #define TDJ_CUE_RECALL 16
@@ -154,6 +155,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_SOURCE_CAPACITY 8
 #define TDJ_ALIGNMENT_UNAVAILABLE 9
 #define TDJ_ACTIVE_PERFORMANCE 10
+#define TDJ_FREEZE_PLAY_SOURCE_COLD 11
 
 #define TDJ_MAX_GRID_ANCHORS 256
 typedef struct {

@@ -9,7 +9,7 @@ extension SourceControl {
             .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
-            .ordinaryFreeze(_, let deck, _, _, _),
+            .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
             .performance(_, let deck, _, _, _, _, _, _, _, _):
@@ -24,7 +24,7 @@ extension SourceControl {
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
-            .ordinaryFreeze(_, _, let generation, _, _),
+            .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
             .performance(_, _, let generation, _, _, _, _, _, _, _):
@@ -187,7 +187,7 @@ extension SourceControl {
             }
             target.position = bounded(tdj_playing_hotcue_frame(
                 position, preservePending || heldLoop || state.loopEnabled, target.loopStart, target.loopEnd))
-        case .ordinaryFreeze(let frame, _, _, let subdivision, _):
+        case .ordinaryFreeze(let frame, _, _, let subdivision, _, _):
             if let timing = state.timing {
                 let beat = tdj_ordinary_freeze_beat(timing.beat(atFrame: frame), subdivision)
                 target.position = bounded(timing.frame(atBeat: beat))

@@ -1034,6 +1034,89 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["lift", "late", "retarget", "stop", "busy-stop", "replace"])
+    @MainActor func coldOrdinaryFreezeRetargetRetainsQueuedPlay(action: String) async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sampleRate = track.analysis.sampleRate
+        let generation = try #require(reference.generations[.a])
+        let peer = try #require(reference.core.asset(generation: generation))
+        for controller in [streamed, reference] {
+            try await controller.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true)
+            try controller.setSync(true, deck: .a)
+            try controller.play(.b)
+            _ = controller.core.renderOffline(frames: 512)
+        }
+        let originalGeneration = try #require(streamed.generations[.a])
+        try streamed.perform(.touch, deck: .a, value: 0, quantum: 4, freezeSubdivision: 1)
+        try #require(streamed.core.snapshot()?.a.targetBeat == 4)
+        try streamed.play(.a)
+        try #require(streamed.core.snapshot()?.a.ordinaryFreezePlayPending == true)
+
+        var selection = 10.5 * sampleRate
+        try streamed.perform(.touch, deck: .a, value: selection, quantum: 4, freezeSubdivision: 1,
+                             retargetFreeze: true)
+        let waiting = try #require(streamed.core.snapshot()?.a)
+        try #require(waiting.phase == .paused && waiting.slicePlayPreparing && waiting.ordinaryFreezePlayPending)
+        #expect(waiting.targetBeat == nil && waiting.sourceFrame == 0)
+        try streamed.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+        #expect(streamed.hasPendingTouch(.a))
+        #expect(streamed.core.snapshot()?.a.slicePlayPreparing == true)
+
+        func compareAudio(frames: Int) {
+            for offset in stride(from: 0, to: frames, by: 512) {
+                let count = min(512, frames - offset)
+                let actual = streamed.core.renderOffline(frames: count)
+                let expected = reference.core.renderOffline(frames: count)
+                #expect(actual.left == expected.left && actual.right == expected.right)
+            }
+        }
+        if action == "stop" || action == "busy-stop" {
+            if action == "busy-stop" {
+                for _ in 0..<127 { try streamed.core.setMixer(.master, value: 0.5) }
+                try reference.setMixer(.master, value: 0.5)
+            }
+            try streamed.play(.a)
+        } else if action == "replace" {
+            try await streamed.load(track: track, store: store, deck: .a, synced: true)
+        } else if action == "retarget" {
+            selection = 12 * sampleRate
+            try streamed.perform(.touch, deck: .a, value: selection, quantum: 4, freezeSubdivision: 1)
+        } else if action == "late" {
+            // Wait past both the discarded start and the replacement's first matching phase.
+            compareAudio(frames: 98_304)
+        }
+        await streamed.flushSourcePreparations()
+        let settled = try #require(streamed.core.snapshot())
+        #expect(!settled.a.slicePlayPreparing && !settled.a.touchActive && !settled.a.jumpPending)
+        #expect(streamed.playAfterStoppedPreview.isEmpty)
+        if action == "replace" {
+            #expect(settled.a.phase == .ready && settled.a.generation != originalGeneration)
+        } else if action == "stop" || action == "busy-stop" {
+            #expect(settled.a.phase == .paused && settled.a.sourceFrame == 0)
+            compareAudio(frames: 98_304)
+        } else {
+            let target = action == "late" ? 5.0 : action == "retarget" ? 4.0 : 1.0
+            #expect(settled.a.phase == .queued && settled.a.sourceFrame == selection)
+            #expect(settled.a.targetBeat == target)
+            try reference.perform(.touch, deck: .a, value: selection, quantum: 4, freezeSubdivision: 1)
+            try reference.play(.a)
+            let wait = Int(((target - settled.masterBeat) * 24_000).rounded())
+            try #require(wait > 0)
+            compareAudio(frames: wait)
+            #expect(streamed.core.snapshot()?.a.phase == .queued)
+            compareAudio(frames: 512)
+            #expect(streamed.core.snapshot()?.a.phase == .playing)
+            #expect(streamed.core.snapshot()?.a.sourceFrame == reference.core.snapshot()?.a.sourceFrame)
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldSavedLoopRecallMatchesLegacyAcrossItsWrap() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

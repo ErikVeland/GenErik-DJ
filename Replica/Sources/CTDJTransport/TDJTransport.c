@@ -172,6 +172,10 @@ struct tdj_engine {
 };
 
 static bool deck_active(const deck *d) { return d->state == TDJ_PLAYING || d->state == TDJ_QUEUED; }
+static bool ordinary_freeze_play_pending(const deck *d) {
+    return d->ordinary_freeze && !d->touch_active &&
+           (d->slice_play_preparing || (d->state == TDJ_QUEUED && d->slice_play_promoted));
+}
 static bool waiting_for_slice(const deck *d) {
     return d->touch_active && (!d->touch_was_playing || d->slice_play_promoted) &&
            d->jump_pending && !d->jump_loop && !deck_active(d);
@@ -1479,20 +1483,22 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     if (!isfinite(c->value) || c->value < 0 || c->value >= d->asset->frames ||
         !isfinite(c->value2) || c->value2 < 0 || !isfinite(c->value3) || c->value3 < 0 || c->value3 > 32)
         return TDJ_INVALID;
-    if (d->loop_enabled || (d->state == TDJ_QUEUED && (!d->touch_active || !d->ordinary_freeze)))
+    if (d->loop_enabled || (d->state == TDJ_QUEUED && !d->ordinary_freeze))
         return TDJ_ACTIVE_PERFORMANCE;
 
     double clock = beat_now(e);
     bool playing = d->state == TDJ_PLAYING && (!d->touch_active || d->touch_was_playing);
-    bool promoted = d->slice_play_preparing;
+    bool queued_play = ordinary_freeze_play_pending(d);
+    bool promoted = d->slice_play_preparing || queued_play;
+    bool retargets_audition = !queued_play &&
+                             ((d->ordinary_freeze && d->touch_active) || c->flag == TDJ_TOUCH_RETARGET_FREEZE);
     deck proposed = *d;
     proposed.position = c->value;
     proposed.target = clock;
     if (d->bpm > 0) {
         double source = tdj_ordinary_freeze_beat(deck_beat(d, c->value), c->value2);
         proposed.position = fmax(0, deck_frame(d, source));
-        if (!playing && !(d->ordinary_freeze && d->touch_active) &&
-            d->synced && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
+        if (!playing && !retargets_audition && d->synced && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
             double phase = fmod(source - active_grid_downbeat(d), c->value3);
             proposed.target = fmax(clock, ceil((clock - phase) / c->value3 - 1e-9) * c->value3 + phase);
         }
@@ -1749,7 +1755,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->pending_loop_end, d->pending_loop_end);
         atomic_store(&p->pending_loop_position, d->pending_loop_position);
         atomic_store(&p->touch_was_playing, d->touch_was_playing);
-        atomic_store(&p->ordinary_freeze, d->touch_active && d->ordinary_freeze);
+        atomic_store(&p->ordinary_freeze, d->ordinary_freeze && (d->touch_active || ordinary_freeze_play_pending(d)));
         atomic_store(&p->slice_play_promoted, d->touch_active && d->slice_play_promoted);
         atomic_store(&p->slice_play_preparing, d->slice_play_preparing);
         atomic_store(&p->jump_loop, d->jump_loop);
@@ -2969,12 +2975,20 @@ static int apply(tdj_engine *e, tdj_command c) {
     if (c.kind == TDJ_LOOP &&
         (c.flag == TDJ_LOOP_RELEASE_PROMOTED_HOTCUE || c.flag == TDJ_LOOP_RELEASE_PROMOTED_SLICER))
         return release_promoted_hotcue_loop(e, &c, d);
-    if (c.kind == TDJ_TOUCH && c.flag == TDJ_TOUCH_ORDINARY_FREEZE) {
+    if (c.kind == TDJ_TOUCH && (c.flag == TDJ_TOUCH_ORDINARY_FREEZE || c.flag == TDJ_TOUCH_RETARGET_FREEZE)) {
         int status = start_ordinary_freeze(e, &c, d);
-        if (status == TDJ_SOURCE_COLD && d->state == TDJ_QUEUED && d->ordinary_freeze && d->touch_active) {
+        if (status == TDJ_SOURCE_COLD && d->state == TDJ_QUEUED && d->ordinary_freeze) {
             // A replacement may need audio. Cancel the discarded read before its deadline.
-            stop_deck_playback(e, c.deck, d);
+            if (ordinary_freeze_play_pending(d)) {
+                d->state = TDJ_PAUSED;
+                d->target = 0;
+                d->slice_play_preparing = true;
+            } else {
+                stop_deck_playback(e, c.deck, d);
+            }
         }
+        if (status == TDJ_SOURCE_COLD && ordinary_freeze_play_pending(d))
+            return TDJ_FREEZE_PLAY_SOURCE_COLD;
         return status;
     }
     if (c.kind == TDJ_TOUCH && c.flag == 0 && d->ordinary_freeze &&
