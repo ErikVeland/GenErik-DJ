@@ -987,6 +987,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private struct FrozenLoadView {
         let token: UUID
         let center: Double
+        let seconds: Double?
         let automatic: Bool
     }
     @ObservationIgnored private var committedFrozenViews: [DeckID: FrozenLoadView] = [:]
@@ -1120,6 +1121,31 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     func setWaveformZoomSeconds(_ seconds: Double, deck: DeckID, loadID: UUID?) {
         guard let loadID, loadID == loadIdentity(deck), pendingNativeSelection[deck] == nil else { return }
         waveformZoom[deck] = (loadID, seconds)
+    }
+
+    private func automaticFreezeView(
+        deck: DeckID, token: UUID, track: Track, grid: BeatGrid?, sourceFrame: Double
+    ) -> FrozenLoadView {
+        let seconds = waveformZoom[deck].flatMap { $0.loadID == token ? $0.seconds : nil }
+        let parked = FrozenLoadView(token: token, center: sourceFrame, seconds: seconds, automatic: true)
+        guard let grid, track.adaptiveMap == nil else { return parked }
+        let span = (seconds ?? WaveformLayers.defaultSeconds(bpm: nil)) * track.analysis.sampleRate
+        let ticksPerBeat = 4096.0
+        let interval = floor(span / grid.framesPerBeat / 8 * ticksPerBeat)
+        guard interval.isFinite, interval > 0 else { return parked }
+        let step = interval / ticksPerBeat
+        let origin = floor(grid.beat(atFrame: sourceFrame) / step + 0.5) * step
+        let center = grid.frame(atBeat: origin + 4 * step)
+        let fittedSeconds = 8 * step * grid.framesPerBeat / track.analysis.sampleRate
+        return .init(token: token, center: center, seconds: fittedSeconds, automatic: true)
+    }
+
+    private func presentFrozenLoad(_ view: FrozenLoadView, deck: DeckID) {
+        viewport[deck] = view.center
+        waveformZoom[deck] = view.seconds.map { (view.token, $0) }
+        frozen.insert(deck)
+        previewing.insert(deck)
+        if view.automatic { frozenOnLoad.insert(deck) }
     }
 
     /// Refreshes the collection while performance work is idle.
@@ -1596,8 +1622,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             $0.sourceFrame.isFinite ? max(0, min($0.sourceFrame, Double(track.analysis.frameCount).nextDown)) : 0
         } ?? sourceFrame
         if let committed = committedPreparations[deck], loadPreparations[deck]?.token == committed.token {
+            let zoom = waveformZoom[deck].flatMap { $0.loadID == committed.token ? $0.seconds : nil }
             committedFrozenViews[deck] = frozen.contains(deck)
-                ? .init(token: committed.token, center: viewport[deck] ?? 0, automatic: frozenOnLoad.contains(deck))
+                ? .init(token: committed.token, center: viewport[deck] ?? 0, seconds: zoom,
+                        automatic: frozenOnLoad.contains(deck))
                 : nil
         }
         loadPreparations[deck] = .init(token: token, track: track)
@@ -1647,10 +1675,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         }
                         let actual = LoadPreparation(token: token, track: acceptedTrack, generation: generation)
                         self.committedPreparations[deck] = actual
-                        let freezeAtCommit = !recalling && self.performance.freezeOnLoad
-                        self.committedFrozenViews[deck] = freezeAtCommit
-                            ? .init(token: token, center: sourceFrame, automatic: true)
+                        let frozenView = !recalling && self.performance.freezeOnLoad
+                            ? self.automaticFreezeView(
+                                deck: deck, token: token, track: acceptedTrack,
+                                grid: keyIntent.grid ?? acceptedTrack.grid, sourceFrame: sourceFrame)
                             : nil
+                        self.committedFrozenViews[deck] = frozenView
                         self.committedTrackIDs[deck] = trackID
                         self.recordDeckRecall(deck: deck, track: acceptedTrack, state: recallState)
                         self.trackLoadFailures[deck] = nil
@@ -1698,10 +1728,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             self.prepareWaveform(preparedSourceTrack)
                             self.warmCuePositions(deck: deck)
                         }
-                        if self.loadTokens[deck] == token, freezeAtCommit {
-                            self.frozen.insert(deck)
-                            self.frozenOnLoad.insert(deck)
-                            self.previewing.insert(deck)
+                        if self.loadTokens[deck] == token, let frozenView {
+                            self.presentFrozenLoad(frozenView, deck: deck)
                         }
                         if needsLateReconciliation {
                             self.reconcileAcceptedGrid(keyIntent, token: token, deck: deck, generation: generation)
@@ -1774,10 +1802,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     loadPreparations[deck] = committedPreparations[deck]
                     gridDraft[deck] = committedTrackIDs[deck].flatMap { pendingPreparations[$0]?.value.grid }
                     if let view = committedFrozenViews[deck], view.token == committedPreparations[deck]?.token {
-                        viewport[deck] = view.center
-                        frozen.insert(deck)
-                        previewing.insert(deck)
-                        if view.automatic { frozenOnLoad.insert(deck) }
+                        presentFrozenLoad(view, deck: deck)
                     }
                 }
                 if let actual = committedPreparations[deck], actual.token == token, let generation = actual.generation {

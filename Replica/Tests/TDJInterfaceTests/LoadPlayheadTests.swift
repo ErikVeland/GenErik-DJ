@@ -171,24 +171,31 @@ func automaticFreezeLoadStartsInOrdinaryFreeze(deck: DeckID, streaming: Bool) as
     #expect(frozenAtAcceptance)
     #expect(model.frozen == [deck])
     #expect(model.previewing.contains(deck))
-    #expect(model.viewport[deck] == 0)
+    #expect(model.viewport[deck] == 1.125 * track.analysis.sampleRate)
     #expect(model.playbackSnapshot?[deck].sourceFrame == 0)
     #expect(model.playbackSnapshot?[deck].phase == .ready)
 
-    let span = track.analysis.sampleRate * 4
-    let point = SurfacePoint(id: 1, x: 0.75, y: 0.5)
+    let span = track.analysis.sampleRate * model.waveformZoomSeconds(deck: deck)
+    let first = SurfacePoint(id: 1, x: 0.02, y: 0.5)
+    let point = SurfacePoint(id: 2, x: 0.76, y: 0.5)
     let session = WaveformGestureSession()
+    session.handle(.init(phase: .began, points: [first], ending: []), model: model, deck: deck, span: span)
+    await model.playback.flushSourcePreparations()
+    let edge = try #require(model.playback.core.snapshot()?[deck])
+    #expect(edge.touchActive && edge.sourceFrame == 0)
+    session.handle(.init(phase: .ended, points: [first], ending: [first.id]), model: model, deck: deck, span: span)
     session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: deck, span: span)
     await model.playback.flushSourcePreparations()
     let pressed = try #require(model.playback.core.snapshot()?[deck])
     #expect(pressed.touchActive && pressed.touchEnd == 0 && !pressed.loopEnabled)
-    #expect(pressed.sourceFrame == span / 4)
+    let entry = 1.75 * track.analysis.sampleRate
+    #expect(abs(pressed.sourceFrame - entry) < 0.001)
     _ = model.playback.core.renderOffline(frames: 512)
     session.handle(.init(phase: .ended, points: [point], ending: [point.id]), model: model, deck: deck, span: span)
     #expect(model.playback.core.snapshot()?[deck].phase == .paused)
     let resumedFrame = try #require(model.playback.core.snapshot()?[deck].sourceFrame)
     let sourceProgress = 512 * track.analysis.sampleRate / model.playback.core.sampleRate
-    #expect(abs(resumedFrame - span / 4 - sourceProgress) < 0.001)
+    #expect(abs(resumedFrame - entry - sourceProgress) < 0.001)
 
     model.selectSuperSlicerFamily(.loopStutter, deck: deck)
     session.handle(.init(phase: .began, points: [point], ending: []), model: model, deck: deck, span: span)
@@ -220,5 +227,33 @@ func automaticFreezeLoadStartsInOrdinaryFreeze(deck: DeckID, streaming: Bool) as
     #expect(!model.usesSuperSlicer(deck: .b, enabled: true))
     #expect(model.viewport[.a] == 8 * track.analysis.sampleRate)
     #expect(model.playbackSnapshot?.a.sourceFrame == 0)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func automaticFreezeUsesTheSpanKnownAtAcceptance() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.performance.freezeOnLoad = true
+    let sourceFrame = 0.375 * track.analysis.sampleRate
+    var centerAtAcceptance: Double?
+    model.playback.loadCheckpoint = { checkpoint in
+        switch checkpoint {
+        case .decoded:
+            model.setWaveformZoomSeconds(4, deck: .a, loadID: model.loadIdentity(.a))
+        case .accepted:
+            centerAtAcceptance = model.viewport[.a]
+        case .submitted:
+            break
+        }
+    }
+    model.loadPreparedTrack(trackID: track.id, deck: .a, sourceURL: nil, nativeMetadata: nil,
+                            nativeLoadOwner: nil, sourceFrame: sourceFrame)
+    await model.playbackLoads?.value
+    model.playback.loadCheckpoint = nil
+    #expect(model.waveformZoomSeconds(deck: .a) == 4)
+    #expect(centerAtAcceptance == 2.5 * track.analysis.sampleRate)
+    #expect(model.viewport[.a] == centerAtAcceptance)
+    #expect(model.playbackSnapshot?.a.sourceFrame == sourceFrame)
+    #expect(model.playbackSnapshot?.a.phase == .ready)
     await model.finishForShutdown()
 }
