@@ -48,9 +48,11 @@ GenErik keeps R582's instant A/B edge taps. R635 gives the iPad drag the archive
 2. Start a drag on the knob. Release at each end, below the threshold and after returning to centre. Repeat while the other deck plays.
 3. Attempt a load to a queued or playing deck. Record the warning, the load decision and the uninterrupted output of the other deck.
 4. Create an ordinary Hotcue and a stored loop in empty slots. Recall each while stopped and while playing, then after reloading the track.
-5. Repeat cue and loop recall after a normal relaunch. Record the visible playhead, exact source onset and loop bounds.
-6. Record a short mix with an audible overlap, a headphone-only preview and a repeated track. Include intervals just below and above five continuous seconds. Record a mute before qualification and a second full interval. Compare the saved master and exported XML times and IDs.
-7. Use disposable recordings for interruption or low-space cases. Retain incomplete files and capture what the app offers after relaunch.
+5. For ordinary Hotcues, record a tap and a hold on a stopped deck. Time the first sound and where playback goes after lift. Repeat with Flux and Sync on and off.
+6. Recall an ordinary Hotcue on a playing deck. Repeat between beats at each Quantize Size. Record the audible onset and the playhead after lift.
+7. Repeat cue and loop recall after a normal relaunch. Record the visible playhead, exact source onset and loop bounds.
+8. Record a short mix with an audible overlap, a headphone-only preview and a repeated track. Include intervals just below and above five continuous seconds. Record a mute before qualification and a second full interval. Compare the saved master and exported XML times and IDs.
+9. Use disposable recordings for interruption or low-space cases. Retain incomplete files and capture what the app offers after relaunch.
 
 Build 284 feedback covers perceived startup speed. Use a timed cold launch for catalogue readiness and first Play. Use local copies for all stored data trials. The retained TDJ1 preparation exports contain no saved loops. A physical loop recall capture or an original saved-loop fixture is necessary for that comparison.
 

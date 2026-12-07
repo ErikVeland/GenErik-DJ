@@ -24,7 +24,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
 | Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
-| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In, including when the playhead is already inside it. R643 keeps preparation on that frame during concurrent controls. Paired dismissal, overlapping holds and saved-loop recall after reload remain open. |
+| Hotcues and ordinary loops | R640 recalls a stored loop at Loop In. R643 keeps preparation on that frame during concurrent controls. R666 isolates the original ordinary Hotcue press and release routes. Physical input mapping, launch timing, overlapping holds and saved-loop recall after reload remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
 | Mixer, filter, FX and Key Lock | R636 preserves a filter or effect lock through cancellation. The original response curves, tails and non-unity Key Lock sound remain open. |
 | Browser, loading and startup | R635 applies the archived iPad loader contact gate and release threshold. The app also supports direct A/B edge taps. Paired startup and loader operation remain open. |
@@ -95,6 +95,16 @@ GenErik now follows that contact order on app source `ac27d29b4`. It skips mixer
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
 
 Use the original's up-for-A and down-for-B gesture as the directional load reference. Check cancellation and playing-deck protection. Compare Hotcue and stored-loop creation, recall and relaunch. Check saved recordings, tracklists, interruption and recovery. Use the existing host fixtures for saved state and recovery preparation. Five host cases passed. They cover the earlier import and grid-save workflow, load-slider cancellation, cue persistence, saved recording loads and retaining audio after an open failure. Capture original touch timing separately. Build 284 feedback covers perceived startup speed. [Workflow evidence](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [Build 284](../testing/builds/284.json).
+
+### Ordinary Hotcue recall
+
+R666 replayed 12,288 occupied Hotcue sequences in TDJ1 1.6.8.67. The replay covers all eight slots, both Play flag states, four Quantize Size values, Sync, Flux and matching or mismatched release slots. It supplies the incoming messages and a shared clock, then runs the original dispatcher at `0x34780` and the cue lookup at `0x1821d4`. [ARM replay](../../tools/fidelity/arm_hotcue_recall.py)
+
+With the Play flag set, `0x36ed0` sends the exact saved position to the seek path at `0x1806f4`. The release handler at `0x373ec` ignores release in that state. With Play clear, the press message retains the exact cue position in field `0x19`. Field `0x1b` carries zero with Sync off. With Sync on, it carries the selected beat fraction, with the four-beat input encoded as one. These are values at the handler boundary. The replay does not measure the audible launch time.
+
+With Play clear and a matching slot, release can clear the slot selection, request the Flux release path, or park the deck at the stored cue. The park branch requires the preview flag at `+0xc2` and an idle voice response. The replay sets those inputs independently. The original iPad touch mapping and audio callback still need verification.
+
+GenErik's on-screen cue buttons invoke recall on activation and have no separate release command. A ready or stopped deck can start playback after source preparation. A playing deck uses the general quantised jump path for an ordinary Hotcue. Four streamed interface tests and two core tests passed on `0b69488da`. They cover cold recall, preparation while playing, cancel before preparation completes, Sync and stored-loop recall. The app transport comparison remains open until the original timing and preview state are resolved. Local evidence is in `TestBuilds/r666/`.
 
 ### Original WAV tracklist
 
