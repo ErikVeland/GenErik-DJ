@@ -16,7 +16,7 @@ typedef struct {
     ramp wet;
     stereo_reverb reverb;
     ramp reverb_feed, reverb_return;
-    unsigned reverb_tail_frames, reverb_tail_limit, reverb_tail_fade;
+    unsigned reverb_tail_frames, reverb_tail_fade;
     bool reverb_was_enabled, reverb_tail_active;
     ramp delay_feed;
     unsigned delay_tail_frames;
@@ -143,10 +143,8 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         memset(f->delay_history, 0, sizeof(f->delay_history));
     }
     if (f->kind == TDJ_EFFECT_REVERB || f->kind == TDJ_EFFECT_ICEVERB) {
-        if (previous_x != f->x || previous_kind != f->kind) {
+        if (previous_x != f->x || previous_kind != f->kind)
             reverb_prepare(&f->reverb, f->x, f->kind == TDJ_EFFECT_ICEVERB, (unsigned)fmax(1, rate * 0.04));
-            f->reverb_tail_limit = (unsigned)ceil(rate * fmin(30, 1.5 * f->reverb.decay_seconds + 0.12));
-        }
         return;
     }
     f->frames_per_beat = rate * 60 / fmax(30, bpm);
@@ -233,7 +231,8 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
             ramp_set(&f->reverb_feed, 0, f->smoothing);
             if (previous_wet > 0 && f->y > 0) {
                 ramp_set(&f->reverb_return, previous_wet, 0);
-                f->reverb_tail_frames = f->reverb_tail_limit;
+                double seconds = f->kind == TDJ_EFFECT_ICEVERB ? 4.5 + 4.603 * f->y : fmin(10, 0.2 + 20 * f->x);
+                f->reverb_tail_frames = (unsigned)(f->reverb.rate * seconds);
                 f->reverb_tail_active = f->reverb_tail_frames > 0;
             }
         }
