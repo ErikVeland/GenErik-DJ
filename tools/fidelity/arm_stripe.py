@@ -108,24 +108,31 @@ class Entry(ctypes.Structure):
     _fields_ = [("source_beat", ctypes.c_double), ("reference_beat", ctypes.c_double)]
 
 lib = ctypes.CDLL(sys.argv[2])
-plan = lib.tdj_stripe_preview_jump_plan
-plan.argtypes = [ctypes.c_double, ctypes.c_double, ctypes.c_bool, ctypes.c_bool]
-plan.restype = Entry
-taps = [0, 1, 2*beat, bar - 1, bar, 32*beat + 3*beat, 32*beat + 3*beat - 1]
-phases = [0, 1, beat // 4, 3 * beat // 4, beat - 1, beat, beat + 1, 2*beat, bar - 1, bar]
-count = 0
-differences = []
-for tapped, phase, quantize, synced in product(taps, phases, [beat // 4, beat // 2, beat, bar], [False, True]):
-    ref = 8 * bar + phase
-    source = source_bar(tapped, synced)
-    original = schedule_deck(source, choose_clock(source, ref, quantize, synced), synced)
-    replica = plan(tapped / beat, ref / beat, synced, quantize == bar)
-    expected = (round(replica.source_beat * beat), round(replica.reference_beat * beat))
-    if original != expected:
-        differences.append((tapped / beat, ref / beat, quantize / beat, synced, original, expected))
-    else:
-        count += 1
-print(f"{count} archive and GenErik timing comparisons matched.")
-if differences:
-    print(f"First differences (tap, clock, size, sync, original, GenErik): {differences[:6]}")
-    raise SystemExit(3)
+
+
+def compare_stripe():
+    plan = lib.tdj_stripe_preview_jump_plan
+    plan.argtypes = [ctypes.c_double, ctypes.c_double, ctypes.c_bool, ctypes.c_bool]
+    plan.restype = Entry
+    taps = [0, 1, 2*beat, bar - 1, bar, 32*beat + 3*beat, 32*beat + 3*beat - 1]
+    phases = [0, 1, beat // 4, 3 * beat // 4, beat - 1, beat, beat + 1, 2*beat, bar - 1, bar]
+    count = 0
+    differences = []
+    for tapped, phase, quantize, synced in product(taps, phases, [beat // 4, beat // 2, beat, bar], [False, True]):
+        ref = 8 * bar + phase
+        source = source_bar(tapped, synced)
+        original = schedule_deck(source, choose_clock(source, ref, quantize, synced), synced)
+        replica = plan(tapped / beat, ref / beat, synced, quantize == bar)
+        expected = (round(replica.source_beat * beat), round(replica.reference_beat * beat))
+        if original != expected:
+            differences.append((tapped / beat, ref / beat, quantize / beat, synced, original, expected))
+        else:
+            count += 1
+    print(f"{count} archive and GenErik timing comparisons matched.")
+    if differences:
+        print(f"First differences (tap, clock, size, sync, original, GenErik): {differences[:6]}")
+        raise SystemExit(3)
+
+
+if __name__ == "__main__":
+    compare_stripe()
