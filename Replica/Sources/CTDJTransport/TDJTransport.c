@@ -1163,16 +1163,34 @@ double tdj_grid_edit_loop_frame(double frame, double start, double end) {
     return fmax(0, frame);
 }
 
+double tdj_flux_exit_beat(double continuing, double clock) {
+    double difference = fmod(clock, 0.5) - fmod(continuing, 0.5);
+    if (difference >= 0.25)
+        difference -= 0.5;
+    else if (difference <= -0.25)
+        difference += 0.5;
+    return fabs(difference) < 0.0125 ? continuing + difference : continuing;
+}
+
 static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edited, bool phase_edit) {
     if (previous->state != TDJ_PLAYING || !previous->synced || previous->touch_active ||
         previous->braking || previous->performance_rate != 1 ||
         (previous->bpm == edited->bpm && previous->anchor == edited->anchor && previous->downbeat == edited->downbeat))
         return;
 
+    bool phase_only = phase_edit && edited->bpm == previous->bpm;
+    // A numbered beat moves beat one forward within the old bar.
+    double bar_advance = phase_only && edited->anchor == previous->anchor && edited->downbeat < previous->downbeat ? 4 : 0;
+    if (previous->loop_enabled && !previous->loop_rolling && previous->flux_enabled) {
+        double beat = deck_beat(previous, previous->continuing) - previous->downbeat + bar_advance;
+        double frame = deck_frame(edited, beat + edited->downbeat);
+        if (isfinite(frame))
+            edited->continuing = frame;
+    }
     double reference = previous->loop_enabled ? tdj_loop_display_position(previous->position, previous->loop_start,
                                                                           previous->loop_end) : previous->position;
     double projected = deck_beat(edited, reference) - edited->downbeat;
-    if (phase_edit && edited->bpm == previous->bpm) {
+    if (phase_only) {
         bool solo = true;
         for (int i = 0; i < e->deck_count; ++i) {
             const deck *peer = &e->decks[i];
@@ -1181,12 +1199,8 @@ static void align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
                 break;
             }
         }
-        if (solo) {
-            projected = deck_beat(previous, reference) - previous->downbeat;
-            // A numbered beat moves beat one forward within the old bar.
-            if (edited->anchor == previous->anchor && edited->downbeat < previous->downbeat)
-                projected += 4;
-        }
+        if (solo)
+            projected = deck_beat(previous, reference) - previous->downbeat + bar_advance;
     }
     double low = edited->loop_enabled ? fmax(0, edited->loop_start) : 0;
     double high = edited->loop_enabled ? fmin(edited->asset->frames, edited->loop_end) : edited->asset->frames;
@@ -2501,9 +2515,15 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->touch_loop_frame < c.value || d->touch_loop_frame >= c.value2))
                 proposed.touch_loop_frame = c.value;
         } else if (d->loop_enabled && !d->touch_active) {
-            // Flux resumes the continuing playhead. With Flux off, keep the audible playhead.
             if (d->flux_enabled) {
-                proposed.position = fmin(d->asset->frames, d->continuing);
+                double position = d->continuing;
+                if (d->state == TDJ_PLAYING && d->synced && d->bpm > 0 && !d->map.count) {
+                    double beat = deck_beat(d, position) - d->downbeat;
+                    double corrected = tdj_flux_exit_beat(beat, beat_now(e));
+                    if (corrected != beat)
+                        position = deck_frame(d, corrected + d->downbeat);
+                }
+                proposed.position = fmax(0, fmin(d->asset->frames, position));
                 if (proposed.position >= d->asset->frames)
                     proposed.state = TDJ_ENDED;
             }
@@ -2879,6 +2899,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             reset_deck_keylock(e, c.deck);
             transition_request(e, c.deck, 0);
         }
+        d->continuing = proposed.continuing;
         d->grid_click_position_valid = false;
         d->map.count = 0;
         d->map_dirty = true;
