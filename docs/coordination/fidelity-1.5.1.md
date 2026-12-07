@@ -302,6 +302,16 @@ The archive passed 16 new Stop and lift cases with the playing indicator set. Th
 
 Eight file-backed cases passed, including exact onset after preparation. All 50 focused interface tests and 13 core tests passed. The ARM64 check retained the existing recorder conversion warning. Logs are in `TestBuilds/r698/`. Play when no parent loop is active and paired physical output remain open.
 
+#### Ordinary Freeze without a parent loop
+
+R699 passed 392 ordinary Freeze press, Play and lift cases through tablet state 6. The press dispatches a cue preview at `0x1791E0`. The source request carries no loop bounds and the deck keeps its loop flag clear. State 9 uses a different press message for Loop Slicer. That path enabled the loop on the staged bounds in the fixture. [ARM replay](../../tools/fidelity/arm_ordinary_freeze.py)
+
+On the fixed grid, the ordinary Freeze press rounds the region start down using the zoom interval, capped at one beat. A zero interval preserves the region start. This source rounding also happens with Sync off. With Sync on and an audible reference, the launch waits for the next point in the global Quantize Size interval that matches the source phase. At clock tick 79424, a source at tick 8704 and a quarter-beat setting yielded deadline 80384. One beat is 4096 ticks. With no audible reference, Sync off or a zero Quantize Size, the deadline is the current clock tick.
+
+Play takes over the registered preview without a second source request, even before mixer output. Lift stops the preview if Play did not take over. With Play engaged, the deck keeps running with either Flux setting. Flux enters its return handler, but the fixture has no local return clock and the handler makes no replacement request. These checks observe native source requests before mixing.
+
+Four host cases on `17a45d5d5` reproduced the GenErik gap. After 640 output frames, the cursor wrapped from frame 9000 to 9140 through a 500-frame region. An unbounded read would reach frame 9640. The Play control showed Stop and stopped the audition with either Flux setting. Logs and the host reproduction are in `TestBuilds/r699/`. The app change, exact release position on a deck that was already playing, and paired audio output remain open.
+
 #### Range between held waveform slices
 
 R690 replayed two contacts through the archived tablet controller and mode 1 voice planner. The 48 cases cover both column and lift orders, a shared column, movement by either finger, and playing and stopped decks with Sync and Flux on and off. The fixture uses a fixed 120 BPM grid with Slicer Quantize off and bypasses audio output. [ARM replay](../../tools/fidelity/arm_slicer_contact_range.py)
