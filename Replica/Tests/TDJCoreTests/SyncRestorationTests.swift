@@ -224,7 +224,9 @@ private func syncedGridEditRestoresFluxAtTheEditedBeat(test: GridFluxExitCase) t
     #expect(exited.b.sourceFrame == beforeExit.b.sourceFrame && exited.masterBeat == beforeExit.masterBeat)
 }
 
-private func syncRestorationRig(startSecond: Bool = true, alignEntry: Bool = false) throws -> (SampleTransport, UInt64, UInt64) {
+private func syncRestorationRig(
+    startSecond: Bool = true, secondCue: Double = 0
+) throws -> (SampleTransport, UInt64, UInt64) {
     let core = try SampleTransport(sampleRate: 8000)
     var left = [Float](repeating: 0, count: 128000)
     var right = left
@@ -237,16 +239,12 @@ private func syncRestorationRig(startSecond: Bool = true, alignEntry: Bool = fal
         grid: BeatGrid(bpm: 120, anchorFrame: 1000, sampleRate: 8000))
     let b = try core.load(
         PCMAsset(interleavedStereo: right, sampleRate: 8000), deck: .b,
-        grid: BeatGrid(bpm: 128, anchorFrame: 500, sampleRate: 8000, downbeatOffset: 1))
+        grid: BeatGrid(bpm: 128, anchorFrame: 500, sampleRate: 8000, downbeatOffset: 1), sourceFrame: secondCue)
     core.processControlsWhileIdle()
     try core.play(deck: .a, generation: a)
     core.processControlsWhileIdle()
     if startSecond {
-        if alignEntry {
-            try core.submit(.play(.b, b))
-        } else {
-            try core.play(deck: .b, generation: b)
-        }
+        try core.play(deck: .b, generation: b)
         _ = core.renderOffline(frames: 1001)
         _ = core.acknowledgements()
         #expect(core.snapshot()?.b.phase == .playing)
@@ -255,24 +253,39 @@ private func syncRestorationRig(startSecond: Bool = true, alignEntry: Bool = fal
 }
 
 @Test func syncedSecondDeckStartsOnBeatWithAnOffsetGrid() throws {
-    let (core, _, _) = try syncRestorationRig(alignEntry: true)
+    let (core, _, b) = try syncRestorationRig(startSecond: false)
+    core.setBeatLockEnabled(true)
+    try core.submit(.play(.b, b))
+    core.processControlsWhileIdle()
     let started = try #require(core.snapshot())
-    #expect(started.b.lastStartOutputFrame == 1000)
+    #expect(started.b.phase == .playing)
+    #expect(started.b.lastStartOutputFrame == 0)
+    #expect(started.b.sourceFrame == 3312.5)
     #expect(started.b.synced && !started.syncNeedsAlignment(.b))
     #expect(abs(try #require(started.syncPhaseError(.b))) < 0.001)
 }
 
 @Test func cancellingAnAlignedEntryRetainsTheOriginalCuePosition() throws {
-    let (core, _, b) = try syncRestorationRig(startSecond: false)
+    let cue = 345.25
+    let (core, _, b) = try syncRestorationRig(startSecond: false, secondCue: cue)
+    core.setBeatLockEnabled(true)
+    _ = core.renderOffline(frames: 7_000)
     try core.submit(.play(.b, b))
     core.processControlsWhileIdle()
-    #expect(core.snapshot()?.b.phase == .queued)
-    #expect(core.snapshot()?.b.sourceFrame == 500)
+    let queued = try #require(core.snapshot())
+    #expect(queued.b.phase == .queued)
+    #expect(queued.b.sourceFrame == 500)
+    #expect(queued.masterBeat == 1.5)
+    #expect(queued.b.targetBeat == 3)
     try core.submit(.play(.b, b))
     core.processControlsWhileIdle()
-    #expect(core.snapshot()?.b.sourceFrame == 0)
-    #expect(core.snapshot()?.b.phase == .paused)
-    #expect(core.snapshot()?.a.phase == .playing)
+    let cancelled = try #require(core.snapshot())
+    #expect(cancelled.b.sourceFrame == cue)
+    #expect(cancelled.b.phase == .paused)
+    #expect(cancelled.a.phase == .playing)
+    let afterTarget = core.renderOffline(frames: 16_000)
+    #expect(afterTarget.right.allSatisfy { $0 == 0 })
+    #expect(core.snapshot()?.b.sourceFrame == cue)
 }
 
 @Test func nearestSyncCoordinatesRespectFileAndLoopBounds() throws {
