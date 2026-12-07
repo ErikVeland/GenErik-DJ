@@ -192,6 +192,7 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     model.enqueue(track.id)
     model.setMixer(.crossfader, value: 1, deck: .a)
     model.pressPlay(deck: .a, vinylStop: false)
+    await model.playback.flushSourcePreparations()
     for _ in 0..<8 {
         _ = model.playback.core.renderOffline(frames: 4096)
         model.refreshPlayback()
@@ -199,6 +200,7 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     #expect(model.performedRecommendationIDs.isEmpty)
 
     model.setMixer(.crossfader, value: 0, deck: .a)
+    #expect(model.performedRecommendationIDs.isEmpty)
     for _ in 0..<8 {
         _ = model.playback.core.renderOffline(frames: 4096)
         model.refreshPlayback()
