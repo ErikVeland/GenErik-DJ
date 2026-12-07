@@ -8,7 +8,7 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
-R656 reran the frozen R645 benchmark on app source `d355cde07`. It confirmed **34.60 match points**, **6.40 difference points** and **59.00 unverified points**. Fidelity under this rubric is between 34.60% and 93.60%. The original 72.95% estimate remains inside that interval. The new WAV companion moves 1.40 points from difference to match. The two remaining measured differences are the waveform shaping and the instant A/B edge taps required by the project. The host build and 29 benchmark tests passed. Local evidence is in `TestBuilds/r653/benchmark/`. [Frozen rubric and baseline](fidelity-benchmark-r645.md)
+R656 reran the frozen R645 benchmark on app source `d355cde07`. It confirmed **34.60 match points**, **6.40 difference points** and **59.00 unverified points**. Fidelity under this rubric is between 34.60% and 93.60%. The original 72.95% estimate remains inside that interval. The new WAV companion moves 1.40 points from difference to match. The rubric scores waveform shaping and the instant A/B edge taps as differences. The project retains both behaviours. The host build and 29 benchmark tests passed. Local evidence is in `TestBuilds/r653/benchmark/`. [Frozen rubric and baseline](fidelity-benchmark-r645.md)
 
 Eleven focused tests passed on `154a2693c`, which contains the same application source. They cover recommendation history and restart, the centre boundaries, the queued loader warning and related streamed audio controls. The first attempt identified a fixture that started playback before the crossfader finished its ramp. The corrected fixture verifies silence before assessing history. Both results are in `TestBuilds/r653/`. Human and device testing remain open.
 
@@ -86,9 +86,13 @@ R650 samples the eligibility state once per captured block. The writer saves the
 
 The host run passed 26 core cases and five interface cases. It covered exact-boundary rejection, restart after a mute, whole-second timing, XML escaping and the legacy export path. Recording drain, rollover, effect tails and saved-set playback also passed. An independent reader checked the new fixture against the 27 retained XML schemas and the 26 retained WAV headers. Paired observation timing, repeated loads and persistent IDs remain open. Local logs and a synthetic export are in `TestBuilds/r650/`.
 
+R657 cross-checked the retained XML and the saved NML collection. Of 1,039 recorded entries, 781 have a GUID that also appears as a Music persistent ID in the collection. Of those, 780 also have the same title and artist after case and whitespace normalisation. This confirms the native-ID format in the matched rows. ID differences and tracks absent from the collection still need a paired run.
+
 ## Music analysis and recommendations
 
 R648 passed four matching variants and two linked-collection checks. The matching pass retained validated Traktor tempo and key data. The failure in the later structure pass did not discard that data. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r648/`.
+
+R657 passed all 50 synthetic checks on `d355cde07`. The reference gate stayed open. Fresh analysis from the retained decoded audio reproduced the earlier grid and key for two real tracks. “I Like It” returned 68.00043 BPM against 68.00000 in the Traktor collection. “...In The End” returned 160.01822 BPM against 79.98570 in that collection. Both saved entries name `application` as the author. The collection leaves the producing build and the history of individual fields unspecified. Local evidence is in `TestBuilds/r657/`.
 
 R651 bases recent-play history on samples that reached the master bus. The renderer retains that observation through zero-frame control processing. It also counts only centre-range overlap that reached the master bus from both decks. The original 1,200-update cadence and the existing 20-second learning threshold still need a common-clock comparison.
 
