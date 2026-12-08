@@ -667,6 +667,14 @@ GenErik source `fda9f4a60` sends one render command per pad event. A vertical mo
 
 The revised tests reproduced a partial update with one free slot and five retry commands for two decks on the baseline. On the final source, one free slot carried the complete gesture. The two-deck retry delivered two commands with the latest axes and release. Cancellation preserved lock settings and saved resonance. Twelve interface and 12 core tests passed, including the channel filter motion, crossfader and stem regressions. The archived contact and motion checks and iOS ARM64 syntax checks passed. Physical touch and timing under load remain open. Logs are in `TestBuilds/r714/`.
 
+### Deck EQ audio response
+
+R863 traced EQ slot 3 to TDJ1 effect type 18. The archive applies a quadratic curve over the travel from centre. The targets reach −20 dB at full cut and +12 dB at full boost. The raw X, Y and Z fields control Low, High and Mid, respectively. The renderer uses second-order crossovers at 300 Hz and 4 kHz. The Mid path passes through both crossovers. Exact centre on all three faders passes samples through unchanged.
+
+The archived renderer passed 27 stereo cases at 44.1 kHz. An independent crossover model agreed within 0.011 dB across the active settings and eight test frequencies. The host comparison used the same 216 points. The largest difference was 6.920 dB at 2.5 kHz with Mid fully boosted. TDJ1 measured +10.914 dB and GenErik measured +3.994 dB. [ARM replay](../../tools/fidelity/arm_deck_eq.py)
+
+The app still uses its existing EQ. The next change must preserve exact centre, the mixer control positions and the separate stem paths. Measure simultaneous cuts, return to centre and active render cost before qualifying the change. Paired listening and A10X timing remain open. The archive and host comparison logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r863/final/`.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
