@@ -296,7 +296,7 @@ extension SourceControl {
             guard let entry, state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
                 state.touchActive, state.touchWasPlaying, !state.loopEnabled,
                 !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
-                rate.isFinite, abs(rate) <= 3, entry.isFinite, synced || entry >= 0
+                rate.isFinite, abs(rate) <= 3, entry.isFinite
             else {
                 return Self.performance(.touch, deck, generation, value: Self.controllerScratchReleaseValue,
                                         end: rate, enabled: false, quantum: 0)

@@ -760,7 +760,7 @@ static void capture_playing_press(float *pcm, unsigned block, double rate, bool 
 }
 
 static void capture_press_at_file_start(float *pcm, unsigned position, unsigned block, double rate, bool streamed,
-                                        unsigned lift, unsigned delay, double entry) {
+                                        unsigned lift, unsigned delay, double entry, unsigned window) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
                                 .max_output_frames = block > 128 ? block : 128, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
@@ -791,7 +791,7 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_CONTACT, .value = position,
                                  .touch_rate = rate, .scratch_encoder_position_valid = true});
     assert(snapshot(engine).a.touch_active && snapshot(engine).a.touch_was_playing);
-    unsigned callbacks = lift < 8 ? lift + (640 + block - 1) / block : 8;
+    unsigned callbacks = delay ? lift + (window + block - 1) / block : 8;
     for (unsigned callback = 0; callback < callbacks; ++callback) {
         if (callback == lift) {
             uint64_t deadline = snapshot(engine).output_frame + delay;
@@ -816,14 +816,15 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
-    if (argc == 9 && !strcmp(argv[1], "--scratch-release-file-start")) {
+    if ((argc == 9 || argc == 10) && !strcmp(argv[1], "--scratch-release-file-start")) {
         for (unsigned i = 0; i < source_frames * 2; ++i)
             samples[i] = 61728.0f / 16777216;
         unsigned block = (unsigned)atoi(argv[3]);
         assert(block > 0 && block <= 512);
         puts("position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[8]) != 0,
-                                    (unsigned)atoi(argv[5]), (unsigned)atoi(argv[6]), atof(argv[7]));
+                                    (unsigned)atoi(argv[5]), (unsigned)atoi(argv[6]), atof(argv[7]),
+                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640);
         free(samples);
         return 0;
     }
@@ -838,7 +839,7 @@ int main(int argc, char **argv) {
             for (unsigned b = 0; b < sizeof(blocks) / sizeof(*blocks); ++b)
                 for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
                     for (unsigned stream = 0; stream < 2; ++stream)
-                        capture_press_at_file_start(samples, positions[p], blocks[b], rates[r], stream, 8, 0, 0);
+                        capture_press_at_file_start(samples, positions[p], blocks[b], rates[r], stream, 8, 0, 0, 0);
         free(samples);
         return 0;
     }
