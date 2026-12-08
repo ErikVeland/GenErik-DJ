@@ -338,7 +338,7 @@ R741 traced both sample readers at `0x1a8110` in the archived renderer. Each rea
 
 GenErik source `96b8c81fe` follows those rules. It uses a fixed per-frame overlap coefficient based on the archived 64-frame ramp. This keeps grain timing stable across callback sizes. It keeps reads within the valid history and uses the existing complementary fade back to live audio.
 
-Seven tagged replays ran for 84,000 samples after capture. Six had mean source-position errors of 3.09 to 14.67 frames. One 512-frame callback case at X = 0.75 had a mean of 283.88 frames and a median of 21.44. The archive changes its overlap ramp with callback size. The earlier GenErik renderer had a mean error above 190 frames in every replay.
+Seven tagged replays ran for 84,000 samples after capture. Six had mean source-position errors of 3.09 to 14.67 frames. One 512-frame callback case at X = 0.75 had a mean of 283.88 frames and a median of 21.44. The archive changes its overlap ramp with callback size. The earlier GenErik renderer had mean errors of 187.27 to 4,778.98 frames on the same inputs.
 
 All 17 window checks, 20 paired capture and lift runs, three warm retouches and 42 focused Swift tests passed. The first implementation failed the stopped-deck playback check. Correcting the repeat wrap cleared it. The old speed assertion assumed one reader at a fractional rate. The replacement test checks the first grain at reverse unity speed and confirms that X changes the source position after the first overlap.
 
