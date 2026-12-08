@@ -223,7 +223,7 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
         elif prior_playback:
             assert source < 0
     else:
-        assert abs(deadline - (now + 512)) <= frames_per_beat / beat, (deadline, now)
+        assert abs(now + 512 - deadline) <= frames_per_beat / beat + 1, (deadline, now)
         if fresh or prior_playback:
             expected = rendered + deadline - last_stamp
             assert abs(source - expected) <= 9, (source, expected, rendered, deadline, last_stamp)

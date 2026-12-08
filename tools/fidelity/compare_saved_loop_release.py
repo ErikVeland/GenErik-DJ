@@ -14,7 +14,8 @@ from compare_transport_timing import FRAMES_PER_BEAT, ONSET_LEVEL
 
 
 def host_release(probe, flux, delay, cue, lift, constant, block=128):
-    press = FRAMES_PER_BEAT - delay if delay else 4096
+    # Match the archive's clock phase at preview launch, including when Sync is off.
+    press = FRAMES_PER_BEAT - delay
     renders = []
     for streamed in (0, 1):
         args = [str(value) for value in (6 if flux else 5, 1, int(delay > 0), press, cue, streamed, lift)]
@@ -35,10 +36,10 @@ def host_release(probe, flux, delay, cue, lift, constant, block=128):
 def compare(probe, block=128):
     rows = []
     if block == 128:
-        cases = ((0, 4), (0, 8), (0, 21), (512, 0), (512, 3), (512, 4), (512, 8),
+        cases = ((0, 1), (0, 2), (0, 4), (0, 5), (0, 8), (0, 21), (512, 0), (512, 3), (512, 4), (512, 8),
                  (2048, 12), (2048, 15), (2048, 16), (2048, 24))
     else:
-        cases = ((0, 768 // block), (384, 0), (384, 384 // block - 1), (384, 384 // block),
+        cases = ((0, 1), (0, 2), (0, 768 // block), (384, 0), (384, 384 // block - 1), (384, 384 // block),
                  (384, 768 // block))
     record, seek, _ = create_restored_cue(0, 4 * beat, 5 * beat)
     cue = round(seek * sample_rate / 10_000_000)

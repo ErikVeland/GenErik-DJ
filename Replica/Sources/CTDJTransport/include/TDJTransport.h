@@ -233,6 +233,7 @@ typedef struct {
 
 typedef struct {
     uint64_t output_frame, paired_frames, centred_paired_frames;
+    uint64_t clock_anchor_frame;
     double sample_rate, master_bpm, master_beat;
     double crossfader, master_gain, monitor_gain, cue_blend;
     int32_t clock_running;
@@ -287,6 +288,9 @@ double tdj_loop_wrap_position(double frame, double start, double end);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);
+double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double output_rate);
+double tdj_promoted_hotcue_unsynced_frame(double position, double loop_start, double source_rate, double speed,
+                                         double source_bpm, double anchor, double delay, double output_rate);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);

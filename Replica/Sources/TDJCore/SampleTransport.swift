@@ -373,6 +373,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     public let pairedFrames: UInt64
     public let centredPairedFrames: UInt64?
     public let outputFrame: UInt64
+    let clockAnchorFrame: UInt64?
     public let sampleRate: Double
     public let masterBPM: Double
     public let masterBeat: Double
@@ -406,6 +407,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         monitorGain = value.monitor_gain
         cueBlend = value.cue_blend
         outputFrame = value.output_frame
+        clockAnchorFrame = value.clock_anchor_frame
         sampleRate = value.sample_rate
         masterBPM = value.master_bpm
         masterBeat = value.master_beat
