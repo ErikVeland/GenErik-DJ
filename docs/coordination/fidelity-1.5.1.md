@@ -699,6 +699,12 @@ The audio callback reserves space for the full block and writes directly into th
 
 The archived replay passed 125 settings and four moves. The new Mac regression reproduced missed audio and a late track event on the baseline. All 28 selected Mac tests passed, including the recording and WAV tracklist exports, rollover, cue isolation and auxiliary input. The native fixture passed 1,000 stop races and 1,000 overflow and restart checks with address and undefined behaviour sanitizers. The iOS ARM64 syntax check reported the existing loop recorder conversion warning. Paired recording and A10X timing remain open. Logs and the native fixture are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r869/`.
 
+### Recording peaks above full scale
+
+R870 traced the archived WAV writer at `0x18A9D8` through the stereo PCM16 conversion at `0x2922A2`. The writer saturates positive overflow to 32,767. It saturates negative overflow to −32,768 in groups of four frames and to −32,767 for leftover frames. The fixture matched 54,986 samples at and beyond full scale. The output stage passed the same overloaded PCM to the recorder at zero, half and full speaker gain. [ARM replay](../../tools/fidelity/arm_recording_pcm.py)
+
+GenErik's 24-bit AIFF export passed with two overlapping decks at ±1.5. It saturated the peaks at the 24-bit limits, kept the polarity and preserved the quieter samples that followed. The speaker output remained within full scale at half gain. All three focused Mac tests passed. Paired recording and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r870/`.
+
 ### Deck EQ audio response
 
 R863 traced EQ slot 3 to TDJ1 effect type 18. The archive applies a quadratic curve over the travel from centre. The targets reach −20 dB at full cut and +12 dB at full boost. The raw X, Y and Z fields control Low, High and Mid, respectively. The renderer uses second-order crossovers at 300 Hz and 4 kHz. The Mid path passes through both crossovers. Exact centre on all three faders passes samples through unchanged.

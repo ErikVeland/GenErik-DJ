@@ -84,6 +84,42 @@ import Testing
     #expect(track.generation == a && track.frame == 0)
 }
 
+@Test func setRecordingSaturatesOverlappingPeaksInTheExport() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = try SampleTransport()
+    let pcm = (0..<4096).flatMap { frame -> [Float] in
+        switch frame % 4 {
+        case 0: [0.75, -0.75]
+        case 1: [0.125, -0.25]
+        case 2: [-0.75, 0.75]
+        default: [0, 0]
+        }
+    }
+    let asset = try PCMAsset(interleavedStereo: pcm, sampleRate: core.sampleRate)
+    let a = try core.load(asset, deck: .a, grid: nil, synced: false)
+    let b = try core.load(asset, deck: .b, grid: nil, synced: false)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderOffline(frames: 512)
+    let recorder = try SetRecorder(directory: root, sampleRate: core.sampleRate, buffer: core.recording)
+    let speaker = core.renderOffline(frames: 129)
+    #expect(speaker.left[0] == 0.75 && speaker.right[0] == -0.75)
+    let url = try await recorder.finish()
+    let file = try AVAudioFile(forReading: url)
+    #expect(file.length == 129)
+    #expect(file.fileFormat.streamDescription.pointee.mBitsPerChannel == 24)
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 129))
+    try file.read(into: buffer)
+    let channels = try #require(buffer.floatChannelData)
+    let left: [Float] = [1, 0.25, -1, 0]
+    let right: [Float] = [-1, -0.5, 1, 0]
+    for frame in 0..<129 {
+        #expect(abs(channels[0][frame] - left[frame % 4]) < 0.000001)
+        #expect(abs(channels[1][frame] - right[frame % 4]) < 0.000001)
+    }
+}
+
 @Test func recordingOverflowRetainsIncompleteFileAndRejectsSuccess() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

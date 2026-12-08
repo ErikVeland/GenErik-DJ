@@ -36,9 +36,9 @@ class OutputBuses(ChannelVolume):
         else:
             right, frames, upper = get(stack, 3)
             assert not upper and (r1, r2) == (0, 0)
-            self.recording = (
-                get(r3, frames),
-                get(right, frames),
+            self.recording = tuple(
+                unpack(f"<{frames}i", arm.mem_read(buffer, frames * 4))
+                for buffer in (r3, right)
             )
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
@@ -51,9 +51,8 @@ class OutputBuses(ChannelVolume):
             put(self.command, float_word(position))
             self.call(address, self.engine, self.command)
 
-    def render_output(self, frames):
+    def render_output(self, frames, levels=(1 << 19, 1 << 18, 1 << 17, 1 << 16)):
         assert 0 < frames <= 1024
-        levels = (1 << 19, 1 << 18, 1 << 17, 1 << 16)
         for buffer, level in zip((self.dry_left, self.dry_right, self.cue_left, self.cue_right), levels):
             put(buffer, *([level] * frames))
         for buffer in (self.main_left, self.main_right, self.phones_left, self.phones_right):
