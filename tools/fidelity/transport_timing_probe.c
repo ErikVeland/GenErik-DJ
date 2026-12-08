@@ -124,6 +124,9 @@ int main(int argc, char **argv) {
     int operation = atoi(argv[1]);
     bool prepared_preview = operation == prepared_loop_preview || operation == prepared_loop_preview_flux;
     bool promoted_preview = operation == promoted_loop_preview || operation == promoted_loop_preview_flux;
+    const char *promoted_rate = getenv("GENERIK_FIDELITY_PROMOTED_RATE");
+    if (promoted_preview && promoted_rate)
+        free_rate = atof(promoted_rate);
     bool flux = operation == prepared_loop_preview_flux || operation == promoted_loop_preview_flux;
     bool playing = operation == playing_hotcue || operation == stop;
     bool loop = atoi(argv[2]) != 0;
@@ -169,6 +172,9 @@ int main(int argc, char **argv) {
     free(input);
     tdj_engine *engine = tdj_engine_create(rate, 1);
     require(source && peer && engine, "Cannot build the two-deck engine.");
+    double master = promoted_preview && synced ? 120 * free_rate : 120;
+    if (master != 120)
+        submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = master});
 
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = source, .flag = synced,
                                  .value = operation == playing_hotcue ? 46300 : 0, .value2 = 120,
@@ -176,7 +182,7 @@ int main(int argc, char **argv) {
                                  .preparation_ticket = ticket});
     if (ticket)
         tdj_asset_release_preparation(source, ticket);
-    submit(engine, (tdj_command){.kind = TDJ_LOAD, .deck = 1, .asset = peer, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .deck = 1, .asset = peer, .value2 = master});
     submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
     if (free_rate != 1)
         submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = free_rate});
@@ -202,7 +208,7 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
                                      .value = 44100, .value2 = loop_end});
         require(tdj_read_snapshot(engine, &release), "Cannot read the promoted release request.");
-        render(engine, synced ? rate / 2 + 1024 : 1536, true);
+        render(engine, synced ? (unsigned)(rate * 60 / master) + 1025 : 1536, true);
     } else {
         render(engine, capture, true);
     }

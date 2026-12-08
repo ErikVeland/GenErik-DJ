@@ -106,9 +106,11 @@ def render_until(renderer_address, start, end, block):
 
 
 def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, callbacks, prior_playback, span,
-                                slicing_lift, launch_phase, audio, outgoing_audio, block):
+                                slicing_lift, launch_phase, audio, outgoing_audio, block, voice_rate):
     origin = 430080
     frames_per_beat = sample_rate // 2
+    clock_bpm, = unpack("<f", pack("<f", 120 * voice_rate if sync else 120))
+    clock_frames_per_beat = sample_rate * 60 / clock_bpm
     launch = origin + delay
     launch_beat = 20 * beat if prior_playback and sync else 79424
     if launch_phase is not None:
@@ -116,10 +118,14 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     prepared_end = loop_start + round(span * frames_per_beat / beat)
     position_slot = engine + 0x1C20
     clock_slot = engine + 0x3C20
-    put(engine_clock, launch, 0, launch_beat, 0, 0x42F00000)
+    clock_word, = unpack("<I", pack("<f", clock_bpm))
+    put(engine_clock, launch, 0, launch_beat, 0, clock_word)
     put(engine_clock + 0x24, origin, 0)
     put(voice + 0x1C4, engine_clock, engine)
-    put(voice + 0x124, 0x3F800000)
+    rate_word, = unpack("<I", pack("<f", voice_rate))
+    put(voice + 0x124, rate_word)
+    voice_rate, = unpack("<f", pack("<I", rate_word))
+    source_lead = int(unpack("<f", pack("<f", 255 / voice_rate))[0])
 
     # Use the actual table: its +0x18 release report writes two 64-bit values.
     # The larger display report at 0x17f468 has a different layout.
@@ -137,11 +143,11 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
         stop = origin - 1024
         put(engine_clock + 0x24, start, 0)
         put(stack, 7 * beat, 0, 0)
-        prior_beat = launch_beat + round((start - launch) * beat / frames_per_beat)
+        prior_beat = launch_beat + round((start - launch) * beat / clock_frames_per_beat)
         call(0x1791E0, voice, engine_clock, prior_beat, 0)
         arm.mem_write(deck + 0xC1, b"\1")
         render_until(prior_renderer, start, stop, block)
-        stop_beat = launch_beat + round((stop - launch) * beat / frames_per_beat)
+        stop_beat = launch_beat + round((stop - launch) * beat / clock_frames_per_beat)
         put(engine_clock + 0x24, stop, 0)
         call(0x181928, deck, engine_clock, stop_beat, 0)
         assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
@@ -178,11 +184,11 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     last_stamp = pair(*get(clock_slot, 2))
     fresh = last_stamp >= origin
     if fresh:
-        assert rendered >= loop_start and reads[0][0] == loop_start - 255
+        assert rendered >= loop_start - source_lead and reads[0][0] == loop_start - source_lead, (rendered, reads[:1])
     else:
         assert not reads and (rendered, last_stamp) == (prior_position, prior_stamp)
     put(engine_clock + 0x24, now, 0)
-    release_beat = launch_beat + round((now - launch) * beat / frames_per_beat)
+    release_beat = launch_beat + round((now - launch) * beat / clock_frames_per_beat)
     release_timing = root + 0x8510
     put(release_timing, engine_clock, release_beat, 0)
     put(message, 0xA6)
@@ -211,7 +217,7 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     descriptor = install[1]
     deadline = pair(*descriptor[5:7])
     source = pair(*descriptor[9:11])
-    assert abs(deadline - (launch + (deadline_beat - launch_beat) * frames_per_beat / beat)) <= 1
+    assert abs(deadline - (launch + (deadline_beat - launch_beat) * clock_frames_per_beat / beat)) <= 1
     assert abs(source - source_beat * frames_per_beat / beat) <= 1
     if sync:
         assert deadline_beat == ((release_beat + beat - 1) // beat) * beat
@@ -225,21 +231,29 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     else:
         assert abs(now + 512 - deadline) <= frames_per_beat / beat + 1, (deadline, now)
         if fresh or prior_playback:
-            expected = rendered + deadline - last_stamp
+            expected = rendered + (deadline - last_stamp) * voice_rate
             assert abs(source - expected) <= 9, (source, expected, rendered, deadline, last_stamp)
     if audio is not None:
-        assert pair(*get(resume_renderer + 0xC, 2)) == source - 255
+        assert pair(*get(resume_renderer + 0xC, 2)) == source - source_lead
+        settled_cursor = None
+        settled_at = 0
         if source >= 0:
             for frame in range(now, max(now, deadline) + 1024, block):
                 capture_audio_block(outgoing_audio, frame, renderer, block)
                 capture_audio_block(audio, frame, resume_renderer, block, add=True)
-        return {"lift": now - origin, "source": source, "deadline": deadline - origin, "fresh_report": fresh,
-                "report_frame": rendered, "report_clock": last_stamp - origin if last_stamp else None}
+                if settled_cursor is None and frame >= deadline + 384:
+                    settled_cursor = pair(*get(resume_renderer + 0xC, 2))
+                    settled_at = frame
+        result = {"lift": now - origin, "source": source, "deadline": deadline - origin, "fresh_report": fresh,
+                  "report_frame": rendered, "report_clock": last_stamp - origin if last_stamp else None}
+        if settled_cursor is not None and frame > settled_at:
+            result["replacement_rate"] = (pair(*get(resume_renderer + 0xC, 2)) - settled_cursor) / (frame - settled_at)
+        return result
     if fresh:
-        assert get(resume_renderer + 0xC, 2) == (source - 255, 0)
+        assert get(resume_renderer + 0xC, 2) == (source - source_lead, 0)
         previous_reads = len(reads)
         render_until(resume_renderer, now, deadline + 2 * block, block)
-        assert reads[previous_reads][0] == source - 255
+        assert reads[previous_reads][0] == source - source_lead
         assert pair(*get(position_slot, 2)) > source
     print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=exited "
           f"prior={prior_playback} span={span} fresh={fresh} rendered={rendered} stamp={last_stamp} "
@@ -333,7 +347,7 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
 def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
            prior_playback=False, span=beat, slicing_lift=None, launch_phase=None, audio=None,
            preview_launch=None, capture_frames=512, source_frames=1_000_000, pcm_sample=None,
-           playback_rate=1.0, outgoing_audio=None, block_frames=128, playing_callbacks=5):
+           playback_rate=1.0, prepared_rate=1.0, outgoing_audio=None, block_frames=128, playing_callbacks=5):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -523,7 +537,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         if play_release_callbacks is not None:
             return check_prepared_play_release(
                 calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks, prior_playback, span,
-                slicing_lift, launch_phase, audio, outgoing_audio, block_frames,
+                slicing_lift, launch_phase, audio, outgoing_audio, block_frames, prepared_rate,
             )
         if preview_cue is not None:
             return check_prepared_preview(calls, reads, preview_cue, seek, delay, audio, block_frames)
