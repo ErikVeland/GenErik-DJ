@@ -274,6 +274,16 @@ The Mac matched the centre, scale and preview tempo in all 2,160 comparisons acr
 
 Paired iPad display, touch and audio checks remain open. [Archive pinch preview replay](../../tools/fidelity/arm_grid_pinch_preview.py)
 
+### Second contact during a Beat Fix drag
+
+R780 runs the join path at `0xF51B6–0xF5360` with a held contact and a supplied viewport. It stores the incoming contact's source position and leaves the original contact's touch-down timestamp in place. The preview at `0xF7560` uses those two timestamps. The replay supplies the displayed position after the one-finger motion.
+
+GenErik keeps the displayed viewport when the second finger lands. It uses the first contact's touch-down timestamp and maps the new contact against the visible waveform. The earlier GenErik viewport jumped to the first finger's starting centre. The host fixtures cover both pinch directions and either finger lifting. They check the saved grid and stopped cue through the final lift.
+
+The Mac matched all 432 contact and preview comparisons across 72 archive joins, both contact orders and three source rates. The 2,160 pinch-scale comparisons passed again. All 88 focused host tests and the iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r780` on the iTunes evidence volume.
+
+The first-lift handler at `0xF5C50` promotes the second contact when the first lifts. The promoted contact's start and current point both come from its current point. If the second contact lifts, TDJ1 retains the first contact's stored start and current points. The next one-finger move and release still need an end-to-end comparison for each contact order. Paired iPad touch, display and audio checks remain open. [Archive join and first lift replay](../../tools/fidelity/arm_grid_pinch_handoff.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)

@@ -820,6 +820,55 @@ func fixedGridPinchKeepsTheArchivedLimitsAtEachStartingZoom(
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func fixedGridPinchKeepsTheFirstContactAndTheDisplayedViewport(mirrored: Bool, liftFirst: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let cue = 12_000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    model.viewport[.a] = 9.000000025 * grid.sampleRate
+    var span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let width = 800.0
+    let session = WaveformGestureSession()
+    func point(_ id: Int, _ coordinate: Double) -> SurfacePoint {
+        SurfacePoint(id: id, x: mirrored ? 1 - coordinate : coordinate, y: 0.5)
+    }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending, referenceWidth: width),
+            model: model, deck: .a, span: span) { span = $0 }
+    }
+    let advanced = point(1, 0.3971)
+    let second = point(2, 0.7)
+    send(.began, [point(1, 0.2475)])
+    send(.moved, [advanced])
+    let displayed = try #require(model.viewport[.a])
+    send(.began, [advanced, second])
+    send(.moved, [advanced, second])
+    #expect(model.viewport[.a] == displayed)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+
+    let pinched = [point(1, 0.3471), point(2, 0.77)]
+    send(.moved, pinched)
+    let expectedCenter = (mirrored ? 94_289_575.0 : 85_710_425.0) / 10_000_000 * grid.sampleRate
+    let expectedSpan = 26_859.0 * width / 10_000_000 * grid.sampleRate
+    #expect(abs((model.viewport[.a] ?? 0) - expectedCenter) < 0.000001)
+    #expect(abs(span - expectedSpan) < 0.000001)
+    #expect(model.gridGestureDraft[.a]?.bpm == 167.54161071777344)
+    let lifting = liftFirst ? pinched[0] : pinched[1]
+    let survivor = liftFirst ? pinched[1] : pinched[0]
+    send(.ended, pinched, ending: [lifting.id])
+    #expect(model.pendingMagneticGridFits[.a] != nil)
+    #expect(abs((model.viewport[.a] ?? 0) - expectedCenter) < 0.000001)
+    await model.flushWrites()
+    let fitted = model.playback.core.snapshot()?.a.grid
+    send(.ended, [survivor], ending: [survivor.id])
+    #expect(model.playback.core.snapshot()?.a.grid == fitted)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func gridEditsTakeEffectBeforeDoneWithoutSeeking() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
