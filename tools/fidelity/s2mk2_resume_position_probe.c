@@ -546,9 +546,41 @@ static void measure_scratch_filter(float *pcm, bool streamed, int direction, uns
     tdj_asset_destroy(asset);
 }
 
+static void capture_held_motion(tdj_asset *asset, unsigned block) {
+    const double rates[] = {0.5, 0.5, 1, 2, 0.029, 0.031, 0, -0.5, 1, -1, -2, -0.03, -0.031, 1,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, -0.5, -0.75, 0.75, 1};
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(engine);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48000, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[512], right[512];
+    assert(tdj_render(engine, block, left, right));
+    double origin = snapshot(engine).a.source_frame;
+    for (unsigned i = 0; i < sizeof(rates) / sizeof(*rates); ++i) {
+        submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE,
+                                     .value = snapshot(engine).a.source_frame, .touch_rate = rates[i]});
+        assert(tdj_render(engine, block, left, right));
+        printf("%u,%u,%.3f,%.12f\n", block, i, rates[i], snapshot(engine).a.source_frame - origin);
+    }
+    tdj_engine_destroy(engine);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--held-motion")) {
+        for (unsigned i = 0; i < 2 * source_frames; ++i)
+            samples[i] = 0.25f;
+        tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
+        assert(asset);
+        const unsigned blocks[] = {64, 96, 128, 256, 512};
+        puts("block,index,rate,cursor");
+        for (unsigned i = 0; i < sizeof(blocks) / sizeof(*blocks); ++i)
+            capture_held_motion(asset, blocks[i]);
+        tdj_asset_destroy(asset);
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--scratch-filter")) {
         for (unsigned streamed = 0; streamed < 2; ++streamed)
             for (int direction = -1; direction <= 1; direction += 2) {
