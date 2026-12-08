@@ -7,7 +7,7 @@
 
 enum { sample_rate = 44100, block_frames = 128, source_frames = 300000, fade_capture_frames = 384 };
 
-static void submit(tdj_engine *engine, tdj_command command) {
+static int apply_status(tdj_engine *engine, tdj_command command) {
     static uint64_t id;
     command.id = ++id;
     command.generation = 1;
@@ -15,12 +15,14 @@ static void submit(tdj_engine *engine, tdj_command command) {
     assert(tdj_render(engine, 0, NULL, NULL));
     tdj_message reply;
     while (tdj_read_message(engine, &reply)) {
-        if (reply.command_id == command.id) {
-            assert(reply.status == TDJ_OK);
-            return;
-        }
+        if (reply.command_id == command.id)
+            return reply.status;
     }
     abort();
+}
+
+static void submit(tdj_engine *engine, tdj_command command) {
+    assert(apply_status(engine, command) == TDJ_OK);
 }
 
 static tdj_snapshot snapshot(tdj_engine *engine) {
@@ -29,7 +31,8 @@ static tdj_snapshot snapshot(tdj_engine *engine) {
     return state;
 }
 
-static void measure(tdj_asset *asset, double speed, bool sync, bool flux, bool lock, unsigned command_frame) {
+static void measure(tdj_asset *asset, double speed, bool sync, bool flux, bool lock, unsigned command_frame,
+                    double scratch_source, bool projected) {
     tdj_engine *engine = tdj_engine_create(sample_rate, 1);
     assert(engine);
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value2 = sync ? 120 / speed : 120,
@@ -47,17 +50,25 @@ static void measure(tdj_asset *asset, double speed, bool sync, bool flux, bool l
         rendered += count;
     }
     submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = flux});
-    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 50000, .touch_rate = 1.5 / speed});
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = scratch_source,
+                                 .touch_rate = 1.5 / speed});
     tdj_snapshot before = snapshot(engine);
-    assert(before.output_frame == command_frame && before.a.source_frame == 50000 && before.a.touch_was_playing);
-    submit(engine, (tdj_command){.kind = TDJ_TOUCH});
+    assert(before.output_frame == command_frame && before.a.source_frame == scratch_source && before.a.touch_was_playing);
+    double entry = tdj_controller_scratch_resume_frame(scratch_source, sample_rate, speed, lock);
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = projected ? TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME : 0,
+                                 .value2 = -0.5, .value3 = projected ? entry : 0});
     tdj_snapshot release = snapshot(engine);
     assert(release.output_frame == command_frame && release.a.state == TDJ_PLAYING && !release.a.touch_active);
     assert(tdj_render(engine, block_frames, left, right));
     tdj_snapshot after = snapshot(engine);
-    assert(fabs(after.a.source_frame - release.a.source_frame - block_frames * speed) < 1e-6);
-    if (!sync && !flux)
-        assert(release.a.source_frame == 50000);
+    if (release.a.source_frame + block_frames * speed < source_frames)
+        assert(fabs(after.a.source_frame - release.a.source_frame - block_frames * speed) < 1e-6);
+    if (projected && !sync) {
+        assert(release.a.source_frame == (entry < source_frames ? entry : scratch_source));
+        assert(release.a.continuing_frame == release.a.source_frame);
+    } else if (!sync && !flux) {
+        assert(release.a.source_frame == scratch_source);
+    }
     printf("{\"sync\":%s,\"flux\":%s,\"key_lock\":%s,\"rate\":%.2f,\"output_frame\":%u,"
            "\"master_beat\":%.9f,\"scratch_source\":%.9f,\"continuing_source\":%.9f,\"resume_source\":%.9f}\n",
            sync ? "true" : "false", flux ? "true" : "false", lock ? "true" : "false", speed, command_frame,
@@ -143,6 +154,51 @@ static void measure_fade(float *pcm) {
     puts("Streamed fade matches the resident fade.");
 }
 
+static void measure_projected_stream(float *pcm) {
+    tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                .max_output_frames = block_frames, .reserved = TDJ_STREAM_COMPACT_POOL};
+    int32_t status;
+    tdj_asset *asset = tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, pcm, &status);
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(engine && asset);
+    tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                  .ranges = {{.first = 42000, .end = 62000, .priority = 1}}};
+    uint64_t ticket = tdj_asset_request_prepare(asset, &request);
+    assert(ticket && tdj_asset_service(asset, 64) >= 0);
+    assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 50000, .value2 = 120, .preparation_ticket = ticket});
+    tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 50000, .touch_rate = 0.5});
+
+    double entry = tdj_controller_scratch_resume_frame(130000, sample_rate, 1, false);
+    tdj_command release = {.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME, .value2 = -0.5, .value3 = entry};
+    assert(apply_status(engine, release) == TDJ_SOURCE_COLD);
+    assert(snapshot(engine).a.touch_active);
+    float left[block_frames], right[block_frames];
+    assert(tdj_render(engine, block_frames, left, right));
+    assert(snapshot(engine).a.source_frame == 50000 + block_frames * 0.5);
+
+    request.request_id = 2;
+    request.count = 2;
+    request.ranges[1] = (tdj_stream_range){.first = 125000, .end = 140000, .priority = 1};
+    ticket = tdj_asset_request_prepare(asset, &request);
+    assert(ticket && tdj_asset_service(asset, 64) >= 0);
+    assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    release.preparation_ticket = ticket;
+    submit(engine, release);
+    tdj_asset_release_preparation(asset, ticket);
+    tdj_snapshot after = snapshot(engine);
+    assert(!after.a.touch_active && after.a.source_frame == entry && after.a.continuing_frame == entry);
+    assert(tdj_render(engine, block_frames, left, right));
+    tdj_stream_telemetry telemetry;
+    tdj_asset_stream_telemetry(asset, &telemetry);
+    assert(telemetry.missing_output_frames == 0);
+    printf("Retried the cold release at %.0f with continuous output.\n", entry);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
@@ -151,17 +207,27 @@ int main(int argc, char **argv) {
         free(samples);
         return 0;
     }
-    assert(argc == 1);
     for (unsigned i = 0; i < source_frames; ++i)
         samples[2 * i] = samples[2 * i + 1] = (float)(0.1 * sin(2 * M_PI * 440 * i / sample_rate));
     tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
-    free(samples);
     assert(asset);
     const double speeds[] = {0.8, 1, 1.25};
     const unsigned frames[] = {88100, 88400, 92000};
+    const bool projected = argc == 2 && !strcmp(argv[1], "--projected");
+    assert(argc == 1 || projected);
     for (unsigned s = 0; s < sizeof(speeds) / sizeof(*speeds); ++s)
         for (unsigned f = 0; f < sizeof(frames) / sizeof(*frames); ++f)
             for (unsigned flags = 0; flags < 8; ++flags)
-                measure(asset, speeds[s], flags & 1, flags & 2, flags & 4, frames[f]);
+                measure(asset, speeds[s], flags & 1, flags & 2, flags & 4, frames[f], 50000, projected);
+    if (projected) {
+        for (unsigned s = 0; s < sizeof(speeds) / sizeof(*speeds); ++s)
+            for (unsigned flags = 0; flags < 4; ++flags) {
+                measure(asset, speeds[s], false, flags & 1, flags & 2, 88400, 0, true);
+                measure(asset, speeds[s], false, flags & 1, flags & 2, 88400, source_frames - 100, true);
+            }
+    }
     tdj_asset_destroy(asset);
+    if (projected)
+        measure_projected_stream(samples);
+    free(samples);
 }

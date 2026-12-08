@@ -964,6 +964,16 @@ The native host captures checked forward, reverse and stationary outgoing motion
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r801/`. [Callback replay](../../tools/fidelity/arm_s2mk2_resume_callback.py) · [Host fade probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Unsynced S2 MK2 resume position
+
+R802 uses the latest audio snapshot when the native S2 MK2 platter slows after lift. The archive projects forward by 512 frames at 44.1 kHz and starts the fade from an earlier read. GenErik scales this interval to the track's sample rate. It accounts for the separate Key Lock cache coordinates when it computes the source entry.
+
+The release command keeps that source entry through preparation and retry. It prepares the destination and the moving outgoing scratch together. With Sync off, an ordinary S2 MK2 scratch resumes at that entry with either Flux setting, as in the archived controller release. If the entry exceeds the file's playable bounds, the deck resumes at its current scratch position. Synced releases and loop, slice and waveform gestures continue through their own release paths.
+
+The 36 unsynced pairs put GenErik within 0.75 source frames of the archived cache entry after conversion to source coordinates. All 96 native projection cases passed. The cold-stream fixture verified that the scratch kept moving during preparation and the release retried at its original entry with zero missing output frames. The 72 baseline resume cases, moving fade checks, 13 app tests and four transport cases also passed. The transport fixture initially used the default Sync setting. It passed after the fixture explicitly disabled Sync.
+
+The scheduled output boundary, synced launch, and paired hardware playback remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r802/`. [Archive and host entry comparison](../../tools/fidelity/arm_s2mk2_resume_position.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

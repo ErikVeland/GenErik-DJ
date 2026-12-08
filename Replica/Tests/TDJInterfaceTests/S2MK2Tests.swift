@@ -231,6 +231,10 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     let sourceFrames = 128 * track.analysis.sampleRate / model.playback.core.sampleRate
     #expect(abs(later.sourceFrame - coasting.sourceFrame - 1.5 * sourceFrames) < 1e-8)
     model.refreshPlayback()
+    if !synced {
+        try model.playback.setKeylock(false, deck: .a)
+        model.perform(.flux, deck: .a)
+    }
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, -1, coasting: true), now: now))
     #expect(model.playbackSnapshot?.a.touchActive == false)
     #expect(model.playbackSnapshot?.a.phase == .playing)
@@ -238,6 +242,10 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(model.s2MK2ScratchTasks[.a] == nil)
     _ = model.handleS2MK2Scratch(.scratchRate(.a, 0.5, coasting: true), now: now)
     let released = try #require(model.playback.core.snapshot()).a
+    if !synced {
+        #expect(released.fluxEnabled)
+        #expect(abs(released.sourceFrame - later.sourceFrame - 308) < 1e-8)
+    }
     _ = model.playback.core.renderOffline(frames: 128)
     let resumed = try #require(model.playback.core.snapshot()).a
     #expect(abs(resumed.sourceFrame - released.sourceFrame - 1.25 * sourceFrames) < 1e-8)

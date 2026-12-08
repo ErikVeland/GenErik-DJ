@@ -38,18 +38,26 @@ def measure(replay, handler, key_lock, timing):
             "target_source_frame": target, "first_cache_frame": entry, "voice_output_frame": start}
 
 
-def compare_host(replay, path):
-    rows = [json.loads(line) for line in path.read_text().splitlines()]
+def compare_host(replay, path, verify_projected=False):
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.startswith("{")]
     comparisons = []
     for host in rows:
         # At non-unity synced rates the host fixture varies the source BPM.
         if host["sync"] and host["rate"] != 1:
             continue
-        assert host["scratch_source"] == 50_000
+        if host["scratch_source"] != 50_000:
+            # The projected host probe also checks file edges outside this reference comparison.
+            assert verify_projected
+            continue
         timing = ReleaseTiming(command_frame=host["output_frame"], beat_tick=round(host["master_beat"] * 4096),
                                rate=host["rate"], synced=host["sync"], flux=host["flux"])
         reference = measure(replay, DECK_HANDLERS[0], host["key_lock"], timing)
-        comparisons.append({"TDJ1": reference, "GenErik": host})
+        result = {"TDJ1": reference, "GenErik": host}
+        if verify_projected and not host["sync"]:
+            archive_source = reference["first_cache_frame"] * (host["rate"] if host["key_lock"] else 1)
+            result["absolute_source_error_frames"] = abs(archive_source - host["resume_source"])
+            assert result["absolute_source_error_frames"] <= 3, result
+        comparisons.append(result)
     return comparisons
 
 
@@ -57,7 +65,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--host-capture", type=Path)
+    parser.add_argument("--verify-projected", action="store_true")
     args = parser.parse_args()
+    if args.verify_projected and not args.host_capture:
+        parser.error("--verify-projected requires --host-capture")
     archive = ArchiveStretch(b"")
     try:
         replay = NativeGridRelease(archive)
@@ -80,7 +91,9 @@ def main():
         reference = [case for case in phase_cases if case["timing"] == asdict(ReleaseTiming(synced=True))]
         assert [(case["first_cache_frame"], case["voice_output_frame"]) for case in reference] == [
             (54_921, 87_945), (43_896, 87_945)]
-        comparisons = compare_host(replay, args.host_capture) if args.host_capture else []
+        comparisons = compare_host(replay, args.host_capture, args.verify_projected) if args.host_capture else []
+        if args.verify_projected:
+            assert sum("absolute_source_error_frames" in pair for pair in comparisons) == 36
         print(json.dumps({"projection_cases": cases, "phase_cases": phase_cases,
                           "host_comparisons": comparisons}, indent=2))
     finally:

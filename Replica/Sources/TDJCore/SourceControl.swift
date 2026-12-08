@@ -82,6 +82,25 @@ public enum SourceControl: Sendable {
 
     package static let superSlicerReleaseValue = Double(TDJ_TOUCH_SUPERSLICER_RELEASE)
     package static let controllerScratchReleaseValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE)
+    package static let controllerScratchResumeValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME)
+
+    package static func releaseControllerScratch(
+        deck: DeckID, generation: UInt64, outgoingRate: Double, snapshot: PlaybackSnapshot?
+    ) -> Self {
+        if let snapshot {
+            let state = snapshot[deck]
+            if state.generation == generation, state.phase == .playing, state.touchActive, state.touchWasPlaying,
+                !state.synced, !state.loopEnabled, !state.jumpPending, !state.ordinaryFreezeActive, !state.slicePlayPreparing,
+                state.touchEnd == 0, let sampleRate = state.sourceSampleRate, state.speed.isFinite, state.speed > 0
+            {
+                let entry = tdj_controller_scratch_resume_frame(state.sourceFrame, sampleRate, state.speed, state.keylock)
+                return .performance(.touch, deck, generation, value: controllerScratchResumeValue,
+                                    end: outgoingRate, enabled: false, quantum: max(0, entry))
+            }
+        }
+        return .performance(.touch, deck, generation, value: controllerScratchReleaseValue,
+                            end: outgoingRate, enabled: false, quantum: 0)
+    }
 
     public static func parkTouchRelease(deck: DeckID, generation: UInt64) -> Self {
         .performance(.touch, deck, generation, value: Double(TDJ_TOUCH_PARK_RELEASE),

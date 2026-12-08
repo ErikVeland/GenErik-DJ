@@ -718,6 +718,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let control: SourceControl = if action == .touch, enabled, let freezeSubdivision {
             .ordinaryFreeze(value, deck, generation, subdivision: freezeSubdivision, quantum: quantum,
                             retarget: retargetFreeze)
+        } else if action == .touch, !enabled, value == SourceControl.controllerScratchReleaseValue {
+            .releaseControllerScratch(deck: deck, generation: generation, outgoingRate: end, snapshot: core.snapshot())
         } else {
             .performance(action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
                          touchRate: touchRate, followsPosition: followsPosition, stutter: stutter)
