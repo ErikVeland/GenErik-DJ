@@ -109,7 +109,7 @@ func s2MK2ScratchUsesHardwareTimingAndFiveMovingSamples(alternate: Bool, deck: D
     let scale = (alternate ? 96_000.0 : 88_200.0) / 555
     func expectRate(_ input: [S4MK2Event], _ rate: Double) {
         #expect(input.count == 1)
-        guard case .scratchRate(let actualDeck, let actualRate) = input.first else {
+        guard case .scratchRate(let actualDeck, let actualRate, coasting: false) = input.first else {
             Issue.record("Expected a scratch rate")
             return
         }
@@ -127,9 +127,42 @@ func s2MK2ScratchUsesHardwareTimingAndFiveMovingSamples(alternate: Bool, deck: D
     expectRate(send(0, 4744, 7), (2.0 + 3 - 3 - 3 + 5) / 5000)
     expectRate(send(1, 5744, 8), (3.0 - 3 - 3 + 5 + 1) / 5000)
     expectRate(send(3, 6744, 38), 2 / 5000)
-    #expect(send(5, 7744, 39, touched: false) == [.action(touch, deck, 0)])
+    let release = send(5, 7744, 39, touched: false)
+    expectRate(Array(release.prefix(1)), 4 / 5000)
+    #expect(release.last == .action(touch, deck, 0))
     #expect(send(5, 7744, 40) == [.action(touch, deck, 1)])
     expectRate(send(7, 8744, 41), 2 / 1000)
+}
+
+@Test(arguments: DeckID.primary, [-1, 1])
+func s2MK2FastLiftExtendsScratchUntilTheLastMotionDeadline(deck: DeckID, direction: Int) {
+    var controls = S2MK2Controls()
+    var report = [UInt8](repeating: 0, count: 66)
+    let now = ContinuousClock.now
+    let offset = deck.leftSide ? 0 : 4
+    let touch: ControllerAction = deck.leftSide ? .jogTouchA : .jogTouchB
+    let rim: ControllerAction = deck.leftSide ? .wheelJogA : .wheelJogB
+    func send(_ position: Int, _ timestamp: Int, _ ms: Int, held: Bool) -> [S4MK2Event] {
+        report[9] = held ? (deck.leftSide ? 1 : 2) : 0
+        let word = (timestamp << 10) | (position & 1023)
+        for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: word >> (byte * 8)) }
+        return controls.consume(report, now: now + .milliseconds(ms))
+    }
+    _ = send(0, 1000, 0, held: false)
+    #expect(send(0, 1000, 1, held: true) == [.action(touch, deck, 1)])
+    for index in 1...4 { _ = send(direction * 40 * index, 1000 + 1000 * index, index + 1, held: true) }
+    let lift = send(direction * 200, 6000, 6, held: false)
+    #expect(lift.count == 2)
+    #expect(lift.last == .scratchLift(deck))
+    let reverse = send(direction * 140, 7000, 20, held: false)
+    guard case .scratchRate(deck, let rate, coasting: true) = reverse.first else {
+        Issue.record("Expected post-lift platter motion")
+        return
+    }
+    #expect(abs(rate - Double(direction) * 88_200 * 20 / 555_000) < 1e-9)
+    #expect(send(direction * 140, 7500, 49, held: false).isEmpty)
+    #expect(send(direction * 141, 8000, 50, held: false) ==
+        [.scratchEnd(deck), .action(rim, deck, 0.5 + Double(direction) / 32)])
 }
 
 @Test(arguments: [false, true]) @MainActor
@@ -184,6 +217,49 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     model.finishControllerJogTouch(.a)
     #expect(model.playbackSnapshot?.a.touchActive == false)
     #expect(model.playbackSnapshot?.a.synced == synced)
+
+    model.applyController(.jogTouchA, value: 1)
+    let now = ContinuousClock.now
+    #expect(model.handleS2MK2Scratch(.scratchRate(.a, 3.5, coasting: false), now: now))
+    #expect(model.handleS2MK2Scratch(.scratchLift(.a), now: now))
+    #expect(model.s2MK2Coasting.contains(.a))
+    #expect(model.handleS2MK2Scratch(.scratchRate(.a, 0.5, coasting: true), now: now))
+    let coasting = try #require(model.playback.core.snapshot()).a
+    _ = model.playback.core.renderOffline(frames: 128)
+    let later = try #require(model.playback.core.snapshot()).a
+    #expect(later.touchActive)
+    #expect(abs(later.sourceFrame - coasting.sourceFrame - 64 * track.analysis.sampleRate / model.playback.core.sampleRate) < 1e-8)
+    await model.s2MK2ScratchTasks[.a]?.value
+    #expect(model.playbackSnapshot?.a.touchActive == false)
+    #expect(model.playbackSnapshot?.a.phase == .playing)
+    #expect(!model.s2MK2Coasting.contains(.a))
+
+    model.applyController(.jogTouchA, value: 1)
+    let restart = ContinuousClock.now
+    _ = model.handleS2MK2Scratch(.scratchRate(.a, -3.5, coasting: false), now: restart)
+    _ = model.handleS2MK2Scratch(.scratchLift(.a), now: restart)
+    #expect(model.handleS2MK2Scratch(.action(.jogTouchA, .a, 1), now: restart))
+    #expect(!model.s2MK2Coasting.contains(.a))
+    #expect(model.playbackSnapshot?.a.touchActive == true)
+    #expect(model.handleS2MK2Scratch(.scratchEnd(.a), now: restart))
+    #expect(model.playbackSnapshot?.a.touchActive == true)
+    _ = model.handleS2MK2Scratch(.scratchLift(.a), now: restart)
+    model.pressPlay(deck: .a, vinylStop: false)
+    _ = model.handleS2MK2Scratch(.scratchRate(.a, -2, coasting: true), now: restart)
+    #expect(model.playbackSnapshot?.a.phase == .paused)
+    #expect(model.playbackSnapshot?.a.touchActive == false)
+
+    model.applyController(.jogTouchA, value: 1)
+    let beforeWaveform = ContinuousClock.now
+    _ = model.handleS2MK2Scratch(.scratchRate(.a, 3.5, coasting: false), now: beforeWaveform)
+    _ = model.handleS2MK2Scratch(.scratchLift(.a), now: beforeWaveform)
+    #expect(model.s2MK2Coasting.contains(.a))
+    let position = try #require(model.playbackSnapshot).a.sourceFrame
+    model.perform(.touch, deck: .a, value: position, touchRate: 0)
+    #expect(!model.s2MK2Coasting.contains(.a))
+    _ = model.handleS2MK2Scratch(.scratchEnd(.a), now: beforeWaveform)
+    #expect(model.playbackSnapshot?.a.touchActive == true)
+    model.perform(.touch, deck: .a, enabled: false)
     await model.finishForShutdown()
 }
 

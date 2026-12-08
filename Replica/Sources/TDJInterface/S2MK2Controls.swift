@@ -24,6 +24,14 @@ struct S2MK2Controls {
         var samples = SIMD8<Double>.zero
         var next = 0
         var count = 0
+        var coasting = false
+
+        func moving(at now: ContinuousClock.Instant) -> Bool {
+            guard let lastMotion else { return false }
+            return now - lastMotion < S2MK2Controls.scratchIdle
+        }
+
+        var rate: Double { samples.sum() / Double(max(1, count)) }
 
         mutating func move(_ ticks: Int, timestamp: Int, alternate: Bool, now: ContinuousClock.Instant) -> Double? {
             let elapsed = (timestamp - self.timestamp) & 0x3fffff
@@ -37,7 +45,7 @@ struct S2MK2Controls {
             samples[next] = Double(ticks) * ticksPerSecond / (555 * Double(elapsed))
             next = (next + 1) % 5
             count = min(5, count + 1)
-            return samples.sum() / Double(count)
+            return rate
         }
     }
 
@@ -163,6 +171,10 @@ struct S2MK2Controls {
                     events.append(.native(.gridEnd(deck)))
                 } else {
                     if touched.remove(deck) != nil { events.append(.action(touch, deck, 0)) }
+                    if scratchClocks[side].coasting {
+                        scratchClocks[side].coasting = false
+                        events.append(.scratchEnd(deck))
+                    }
                     if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
                     gridEditing.insert(deck)
                     events.append(.gridToggle(deck))
@@ -201,26 +213,37 @@ struct S2MK2Controls {
 
             let touchMask: UInt8 = left ? 1 : 2
             let wheel = Self.wheel(bytes, side * 4)
-            let released = !held(0x0a, touchMask) && touched.remove(deck) != nil
-            if released { events.append(.action(touch, deck, 0)) }
-            if pressed(0x0a, touchMask), !editing {
-                scratchClocks[side] = ScratchClock(timestamp: wheel >> 10)
-                touched.insert(deck)
-                events.append(.action(touch, deck, 1))
-                continue
-            }
-            guard let last, !released else { continue }
+            guard let last else { continue }
             let before = Self.wheel(last, side * 4)
             let movement = (wheel & 1023) - (before & 1023)
             let ticks = abs(movement) > 512 ? Self.delta(wheel & 1023, before & 1023, modulus: 1024) : movement
-            guard ticks != 0 else { continue }
-            if editing {
-                events.append(.native(.gridMove(deck, ticks)))
-            } else if touched.contains(deck) {
-                if let rate = scratchClocks[side].move(ticks, timestamp: wheel >> 10, alternate: held(16, 0x80), now: now) {
-                    events.append(.scratchRate(deck, rate))
+            if scratchClocks[side].coasting, !scratchClocks[side].moving(at: now) {
+                scratchClocks[side].coasting = false
+                events.append(.scratchEnd(deck))
+            }
+            let wasScratching = touched.contains(deck) || scratchClocks[side].coasting
+            if wasScratching, ticks != 0, let rate = scratchClocks[side].move(
+                ticks, timestamp: wheel >> 10, alternate: held(16, 0x80), now: now)
+            {
+                events.append(.scratchRate(deck, rate, coasting: scratchClocks[side].coasting))
+            }
+            if !held(0x0a, touchMask), touched.remove(deck) != nil {
+                if scratchClocks[side].moving(at: now), abs(scratchClocks[side].rate) > 3 {
+                    scratchClocks[side].coasting = true
+                    events.append(.scratchLift(deck))
+                } else {
+                    events.append(.action(touch, deck, 0))
                 }
-            } else if !held(0x0a, touchMask) {
+            } else if pressed(0x0a, touchMask), !editing {
+                if !scratchClocks[side].coasting {
+                    scratchClocks[side] = ScratchClock(timestamp: wheel >> 10)
+                }
+                scratchClocks[side].coasting = false
+                touched.insert(deck)
+                events.append(.action(touch, deck, 1))
+            } else if !wasScratching, ticks != 0, editing {
+                events.append(.native(.gridMove(deck, ticks)))
+            } else if !wasScratching, ticks != 0, !held(0x0a, touchMask) {
                 bent.insert(deck)
                 events.append(.action(left ? .wheelJogA : .wheelJogB, deck, min(1, max(0, 0.5 + Double(ticks) / 32))))
             }

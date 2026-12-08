@@ -919,6 +919,14 @@ GenErik now uses the hardware timing scale, five-sample window and 30 ms idle de
 
 All 68 archive assertions, eight earlier clock traces and three earlier Hotcue audio cases passed. All 12 focused Mac tests passed. The new renderer cases measured forward and reverse source-frame motion with Sync on and off at 1.25× tempo. Both cases also confirmed that idle stopped the source cursor while contact stayed active. The iOS arm64 parse passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r797/`. [Raw scratch replay](../../tools/fidelity/arm_s2mk2_scratch_reports.py)
 
+#### Fast platter release
+
+R798 confirms that the native S2 MK2 lift retains the scratch override above an absolute rate of 3. A lifted platter at or below 3 releases immediately. After a fast lift, a sample at or below 1 changes the provider's internal mode. The mixer still receives the active override and the new rate. Further motion extends the deadline by 30 ms from its arrival. Once 30 ms pass without motion, the override ends. Contact before the deadline restores the held state. All 168 archive checks passed across both decks, both directions and both timing clocks.
+
+GenErik now processes the movement in the lift report before deciding whether to keep the scratch active. Post-lift movement updates the rate and the deadline. At expiry, ordinary rim control returns. Play and a new waveform touch can take control during the tail. The renderer retains its existing scratch rate limit. The effect of the original mode change on downstream command handling and paired audio remains open.
+
+All 13 focused Mac tests passed. The renderer cases checked motion during the tail, resumed playback at expiry, recontact, Play and waveform takeover with Sync on and off. The 68 held-platter assertions and 11 Hotcue regressions also passed. The iOS arm64 parse passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r798/`. [Scratch release replay](../../tools/fidelity/arm_s2mk2_scratch_release.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

@@ -31,6 +31,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var controllerJogTouched: Set<DeckID> = []
     @ObservationIgnored var s2MK2ScratchDeadlines: [DeckID: ContinuousClock.Instant] = [:]
     @ObservationIgnored var s2MK2ScratchTasks: [DeckID: Task<Void, Never>] = [:]
+    @ObservationIgnored var s2MK2Coasting: Set<DeckID> = []
     @ObservationIgnored var controllerJogTouchCommandDeck: DeckID?
     @ObservationIgnored var controllerCueContacts: [DeckID: ControllerCueContact] = [:]
     struct HotcuePreviewContact {
@@ -2572,6 +2573,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             status = "Free controller time is up. Use the on-screen controls or unlock Controller Support."
             return
         }
+        if s2MK2Coasting.contains(deck) { finishControllerJogTouch(deck) }
         if preparingTrack.contains(deck) {
             guard let owner = nativeMusic.loadOwners[deck] ?? loadTokens[deck] else { return }
             if pendingLoadPlay[deck] == owner {
