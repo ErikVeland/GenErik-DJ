@@ -107,6 +107,16 @@ xcrun clang++ -std=c++17 -O3 -dynamiclib \
 python3 -B tools/fidelity/compare_key_lock.py "$TDJ1_EXE" TestBuilds/r749/gen-keylock.dylib
 ```
 
+### TDJ1 stretch cache and overlap
+
+R750 runs the archived chunk request at `0x18B0CE` with the repository stereo tone fixture. The replay uses the original cache lookup, two stretch processors, the unity renderer and the non-unity renderer. It supplies the cache capacity, requests and decoded PCM.
+
+A unity request for the same chunk leaves the non-unity entry available. Retrieving the old entry returns identical stereo PCM and makes no source read. A new request one chunk ahead continues the stretch processor. The replay also continued it across a gap of 22 chunks and rendered each intervening chunk. A gap of 23 chunks in the tested state used the second processor and pre-rolled. A rate change for the same chunk used a separate entry.
+
+The non-unity records include an extra 255 frames after the 2,200-frame chunk. Three adjacent pairs have identical PCM in the preceding tail and the next prefix. This lets successive chunks reuse audio that the processor already rendered. The unity records contain 2,200 frames.
+
+These are source-cache results. The live scratch-release dispatcher and its audio handoff still need a paired test. No application code changed. Run the [cache replay](../../tools/fidelity/arm_key_lock_cache.py) with the TDJ1 executable as its first argument. Logs are in `TestBuilds/r750/`.
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).

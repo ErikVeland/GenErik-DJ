@@ -46,7 +46,9 @@ class Accelerate:
             0x5CE4BC: self.zrip,
             0x5CE64C: self.ztoc,
         }
-        for address, name in ((0x5CE55C, "vDSP_vadd"), (0x5CE5CC, "vDSP_vmul")):
+        for address, name in (
+            (0x5CE55C, "vDSP_vadd"), (0x5CE58C, "vDSP_vdiv"), (0x5CE5CC, "vDSP_vmul"),
+        ):
             fn = getattr(self.lib, name)
             fn.argtypes = [FLOATS, STRIDE, FLOATS, STRIDE, FLOATS, STRIDE, LENGTH]
             functions[address] = lambda args, fn=fn: self.binary(fn, args)
