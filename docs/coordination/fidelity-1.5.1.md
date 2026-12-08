@@ -346,6 +346,16 @@ AddressSanitizer and UndefinedBehaviorSanitizer passed the paired runs and 1,737
 
 Exact overlap during pad movement, paired listening and A10X timing remain open. Logs, failed runs, source hashes and tagged audio are in `TestBuilds/r741/`. [Paired replay](../../tools/fidelity/compare_reverse_grain.py)
 
+### Reverse Grain amount during a held touch
+
+R743 measured the outer wet gain while the pad stayed down. TDJ1 moves it by 128 Q15 units per sample at 44.1 kHz. A half-range move takes about 128 samples. The previous GenErik renderer took 256 samples for each move.
+
+GenErik source `1d56466aa` scales the ramp duration by the distance from the current gain to the requested gain. The dry and wet gains remain complementary. Touch and lift retain the existing fades. The three callback sizes produced identical GenErik output. The largest active wet-gain difference from TDJ1 was 0.00786.
+
+All 42 focused Swift tests passed. AddressSanitizer and UndefinedBehaviorSanitizer passed the amount cases, the seven repeat replays and the five-rate stress run. The previous renderer failed the amount arrival check. The ARM64 syntax check retained the existing loop recorder warning.
+
+X still needs a comparison near grain launch. In one 128-frame replay, a late X move left the archive's next start at a distance of 3,852 frames. GenErik used 6,408 frames. TDJ1 samples the smoothed X value at the start of each callback. GenErik currently uses the value at grain launch. Paired listening and A10X timing remain open. Logs, tagged audio and both X traces are in `TestBuilds/r743/`. [Paired replay](../../tools/fidelity/compare_reverse_grain.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
