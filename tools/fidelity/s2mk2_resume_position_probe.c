@@ -906,9 +906,16 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     tdj_asset_destroy(asset);
 }
 
+typedef struct {
+    unsigned frame;
+    int kind;
+    double value;
+} flux_tempo_edit;
+
 static void capture_flux_loop_geometry(float *pcm, double rate, double bpm, double master, double anchor, double speed,
                                        bool synced, bool keylock, double start, double end, double report,
-                                       unsigned first, unsigned hold) {
+                                       unsigned first, unsigned hold, const flux_tempo_edit *edits,
+                                       unsigned edit_count) {
     tdj_asset *asset = tdj_asset_create(pcm, source_frames, rate);
     tdj_engine *engine = tdj_engine_create(rate, 1);
     assert(asset && engine);
@@ -936,10 +943,17 @@ static void capture_flux_loop_geometry(float *pcm, double rate, double bpm, doub
                                  .value = report, .touch_rate = 0, .scratch_encoder_position_valid = true});
     tdj_snapshot pressed = snapshot(engine);
     assert(pressed.a.touch_active && pressed.a.keylock == keylock && pressed.a.synced == synced);
-    for (unsigned frame = 0; frame < hold;) {
-        unsigned samples = (unsigned)fmin(hold - frame, 128);
-        assert(tdj_render(engine, samples, left, right));
-        frame += samples;
+    unsigned frame = 0;
+    for (unsigned i = 0; i <= edit_count; ++i) {
+        unsigned next = i < edit_count ? edits[i].frame : hold;
+        assert(next >= frame && next <= hold);
+        while (frame < next) {
+            unsigned samples = (unsigned)fmin(next - frame, 128);
+            assert(tdj_render(engine, samples, left, right));
+            frame += samples;
+        }
+        if (i < edit_count)
+            submit(engine, (tdj_command){.kind = edits[i].kind, .value = edits[i].value});
     }
     tdj_snapshot held = snapshot(engine);
     double entry = held.a.scratch_flux_entry;
@@ -961,12 +975,21 @@ static void capture_flux_loop_geometry(float *pcm, double rate, double bpm, doub
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
-    if (argc == 14 && !strcmp(argv[1], "--scratch-flux-geometry")) {
+    if (argc >= 14 && (argc - 14) % 3 == 0 && !strcmp(argv[1], "--scratch-flux-geometry")) {
+        flux_tempo_edit edits[2];
+        unsigned count = (unsigned)(argc - 14) / 3;
+        assert(count <= sizeof(edits) / sizeof(edits[0]));
+        for (unsigned i = 0; i < count; ++i) {
+            int input = 14 + 3 * i;
+            assert(!strcmp(argv[input], "master") || !strcmp(argv[input], "local"));
+            edits[i] = (flux_tempo_edit){.kind = !strcmp(argv[input], "master") ? TDJ_TEMPO : TDJ_FREE_RATE,
+                .frame = (unsigned)atoi(argv[input + 1]), .value = atof(argv[input + 2])};
+        }
         for (unsigned i = 0; i < source_frames * 2; ++i)
             samples[i] = 0.2f;
         capture_flux_loop_geometry(samples, atof(argv[2]), atof(argv[3]), atof(argv[4]), atof(argv[5]), atof(argv[6]),
                                    atoi(argv[7]) != 0, atoi(argv[8]) != 0, atof(argv[9]), atof(argv[10]), atof(argv[11]),
-                                   (unsigned)atoi(argv[12]), (unsigned)atoi(argv[13]));
+                                   (unsigned)atoi(argv[12]), (unsigned)atoi(argv[13]), edits, count);
         free(samples);
         return 0;
     }
