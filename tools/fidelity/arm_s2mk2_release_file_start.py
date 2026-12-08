@@ -114,22 +114,28 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--check-head-pairs", action="store_true")
+    parser.add_argument("--block", action="append", type=int)
+    parser.add_argument("--sample-tolerance", type=float)
     args = parser.parse_args()
-    if args.check_head_pairs and args.native is None:
-        parser.error("--check-head-pairs requires --native")
+    if (args.check_head_pairs or args.sample_tolerance is not None) and args.native is None:
+        parser.error("Audio comparison requires --native")
     archive = ArchiveStretch(b"")
     controller = controller_lifts(archive)
     probe = FileStartRelease(archive)
     try:
         cases = []
-        for report, block, rate, lift in product((0, 10, 100, 254, 256), (64, 96, 128), (-0.5, 0, 0.5, 1.5), (0, 1, 2)):
+        blocks = args.block or (64, 96, 128)
+        for report, block, rate, lift in product((0, 10, 100, 254, 256), blocks, (-0.5, 0, 0.5, 1.5), (0, 1, 2)):
             if lift * block >= 256:
                 continue
             record = probe.measure(report, block, rate, lift)
             if args.native:
                 record["native"] = [compare_native(record, args.native, streamed) for streamed in (False, True)]
-                if args.check_head_pairs and rate <= 0:
-                    assert all(row["audio_error"] < 0.00004 for row in record["native"]), (report, block, rate, lift)
+                tolerance = args.sample_tolerance
+                if tolerance is None and args.check_head_pairs and rate <= 0:
+                    tolerance = 0.00004
+                if tolerance is not None:
+                    assert all(row["audio_error"] <= tolerance for row in record["native"]), (report, block, rate, lift)
             cases.append(record)
         print(json.dumps(dict(controller=controller, cases=cases), indent=2))
     finally:

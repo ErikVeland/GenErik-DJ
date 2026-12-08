@@ -1132,6 +1132,16 @@ The comparison used each archived resume position and deadline in the native mix
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r818/`. [Controller and mixer lift replay](../../tools/fidelity/arm_s2mk2_release_file_start.py)
 
+#### Overlapping S2 MK2 press and release gains
+
+R819 reverses an unfinished scratch press ramp at the start of the mixer segment that contains the resume deadline. The scratch voice ramps down from its current gain before filtering. It stops at the segment boundary after its gain reaches zero. The replacement starts at the scheduled frame. If the original playback voice still has audible fade samples, it plays those samples on its own ramp.
+
+At 44.1 kHz, the tagged PCM replay used eight callback sizes from 32 to 512 frames. It supplied the archived resume positions and deadlines to both resident and streamed playback. All 716 pairs with nonnegative resume positions matched across 545,496 frames. Maximum normalized audio error was 0.0000373. This includes all 54 forward differences from R818. Twenty focused Swift tests passed. The 24 Hotcue renders and original press probes reproduced their previous outputs.
+
+Four additional runs used unsynced resume positions of −13 or −2 frames. They still differ because GenErik's unsynced release path expects a playable source position. The signed resume entry, projection from the archived scratch report, and paired hardware checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r819/`. [Controller and mixer lift replay](../../tools/fidelity/arm_s2mk2_release_file_start.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
