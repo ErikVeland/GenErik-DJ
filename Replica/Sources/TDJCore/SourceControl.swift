@@ -76,7 +76,7 @@ public enum SourceControl: Sendable {
     case playingHotcue(Double, DeckID, UInt64)
     case ordinaryFreeze(Double, DeckID, UInt64, subdivision: Double, quantum: Double, retarget: Bool = false)
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
-    case controllerScratchMotion(DeckID, UInt64, frame: Double, rate: Double, encoderPosition: Int64? = nil)
+    case controllerScratchMotion(DeckID, UInt64, frame: Double, rate: Double, encoderPosition: Int64? = nil, absoluteRate: Bool = false)
     case controllerScratchResume(DeckID, UInt64, entry: Double?, outgoingRate: Double, outputFrame: UInt64,
                                  synced: Bool, encoderPosition: Int64? = nil)
     case performance(
@@ -293,9 +293,9 @@ public enum SourceControl: Sendable {
             deck(id, generation)
             result.value = loopStart
             result.value2 = loopEnd
-        case .controllerScratchMotion(let id, let generation, let frame, let rate, let encoderPosition):
+        case .controllerScratchMotion(let id, let generation, let frame, let rate, let encoderPosition, let absoluteRate):
             result.kind = TDJ_TOUCH
-            result.flag = TDJ_TOUCH_S2MK2_CONTACT
+            result.flag = absoluteRate ? TDJ_TOUCH_S2MK2_ABSOLUTE_RATE : TDJ_TOUCH_S2MK2_CONTACT
             deck(id, generation)
             result.value = frame
             result.touch_rate = rate

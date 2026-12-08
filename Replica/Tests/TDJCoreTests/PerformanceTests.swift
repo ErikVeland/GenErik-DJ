@@ -214,6 +214,40 @@ func s2MK2FluxUsesTheRebasedMasterClockAfterTempoChanges(synced: Bool, keylock: 
     #expect(resumed.loopEnabled && resumed.fluxEnabled && resumed.synced == synced && !resumed.touchActive)
 }
 
+@Test(arguments: [false, true], [-0.5, 0.5])
+func s2MK2AbsolutePlatterRateSurvivesTempoAndJogCommandsInOneCallback(synced: Bool, rate: Double) throws {
+    func render(tempoEdit: Bool, repeatPacket: Bool) throws -> DeckPlaybackSnapshot {
+        let core = try SampleTransport(sampleRate: 44_100)
+        let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+        let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+        let generation = try core.load(asset, deck: .a, grid: grid, synced: synced)
+        try core.play(deck: .a, generation: generation)
+        _ = core.renderOffline(frames: 1024)
+        try core.perform(.jump, deck: .a, generation: generation, value: 44_370)
+        let packet = SourceControl.controllerScratchMotion(
+            .a, generation, frame: 44_370, rate: rate, encoderPosition: 0, absoluteRate: true)
+        try core.submit(packet)
+        for _ in 0..<4 { _ = core.renderOffline(frames: 128) }
+        if tempoEdit {
+            if synced {
+                try core.setMasterBPM(150)
+            } else {
+                try core.setFreeRate(1.25, deck: .a, generation: generation)
+            }
+        }
+        if repeatPacket { try core.submit(packet) }
+        for _ in 0..<4 { _ = core.renderOffline(frames: 128) }
+        return try #require(core.snapshot()).a
+    }
+    let steady = try render(tempoEdit: false, repeatPacket: false)
+    let held = try render(tempoEdit: true, repeatPacket: false)
+    let refreshed = try render(tempoEdit: true, repeatPacket: true)
+    #expect(steady.touchActive && held.touchActive && refreshed.touchActive)
+    #expect(held.speed == 1.25 && refreshed.speed == 1.25)
+    #expect(held.sourceFrame == steady.sourceFrame)
+    #expect(refreshed.sourceFrame == steady.sourceFrame)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) throws {
     let core = try SampleTransport(sampleRate: 44_100)

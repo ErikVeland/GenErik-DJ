@@ -706,7 +706,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     public func perform(
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
         quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil,
-        freezeSubdivision: Double? = nil, retargetFreeze: Bool = false, s2MK2Scratch: Bool = false, scratchEncoderPosition: Int64? = nil
+        freezeSubdivision: Double? = nil, retargetFreeze: Bool = false, s2MK2Scratch: Bool = false, scratchEncoderPosition: Int64? = nil,
+        absoluteScratchRate: Bool = false
     ) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if action == .loop || action == .jump { invalidateSource(.recall(deck)) }
@@ -719,7 +720,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             .ordinaryFreeze(value, deck, generation, subdivision: freezeSubdivision, quantum: quantum,
                             retarget: retargetFreeze)
         } else if action == .touch, enabled, s2MK2Scratch, let touchRate {
-            .controllerScratchMotion(deck, generation, frame: value, rate: touchRate, encoderPosition: scratchEncoderPosition)
+            .controllerScratchMotion(deck, generation, frame: value, rate: touchRate,
+                                     encoderPosition: scratchEncoderPosition, absoluteRate: absoluteScratchRate)
         } else if action == .touch, !enabled, value == SourceControl.controllerScratchReleaseValue {
             .releaseControllerScratch(deck: deck, generation: generation, outgoingRate: end, snapshot: core.snapshot(),
                                       encoderPosition: scratchEncoderPosition)
@@ -1714,7 +1716,7 @@ extension PlaybackController {
             case .seek(_, let deck, _, _): self = .seek(deck)
             case .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _):
                 self = .performance(deck, PerformanceAction.jump.rawValue)
-            case .ordinaryFreeze(_, let deck, _, _, _, _), .controllerScratchMotion(let deck, _, _, _, _):
+            case .ordinaryFreeze(_, let deck, _, _, _, _), .controllerScratchMotion(let deck, _, _, _, _, _):
                 self = .performance(deck, PerformanceAction.touch.rawValue)
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
@@ -1892,7 +1894,7 @@ extension PlaybackController {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
         case .performance(.touch, let deck, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
-             .controllerScratchMotion(let deck, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _),
+             .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _),
              .ordinaryFreeze(_, let deck, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)

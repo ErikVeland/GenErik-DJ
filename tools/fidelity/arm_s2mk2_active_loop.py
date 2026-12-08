@@ -59,11 +59,41 @@ class LoopedScratch(FileStartRelease):
                                report=pair(*get(self.mixer + 0x1C20, 2)), mixed=mixed, reads=self.cache_reads))
         return result
 
-    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False):
+    def set_loop_clock(self, frame, master, report=None):
+        put(CLOCK + 0x24, *words(frame))
+        put(get(CONTROLLER + 4)[0] + 0x24, *words(frame))
+        clock_origin, beat_origin = get(CLOCK, 2), get(CLOCK + 8, 2)
+        tick = pair(*beat_origin) + round((frame - pair(*clock_origin)) * beat * master / (RATE * 60))
+        put(entries, CLOCK, *words(tick))
+        if report is not None:
+            put(self.mixer + 0x1C20, *words(report))
+            put(self.mixer + 0x3C20, *words(frame))
+
+    def change_tempo(self, lane, value, frame, master, speed, bpm, synced):
+        if lane == "master":
+            new_clock = self.archive.allocate(20)
+            # Use the clock rebase from the archive's master tempo handler.
+            self.archive.call(0x173838, new_clock, CLOCK, float_word(value), *words(frame))
+            put(CLOCK, *get(new_clock, 5))
+            master = value
+            new_speed = master / bpm if synced else speed
+        else:
+            new_speed = value
+        if new_speed != speed:
+            arg = self.archive.allocate(4)
+            put(arg, float_word(new_speed))
+            put(deck + 0x190, float_word(new_speed))
+            self.archive.call(0x17FE18, deck, arg, CLOCK)
+            assert get(voice + 0x124)[0] == float_word(new_speed)
+        return master, new_speed
+
+    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False, edit=None):
         self.held = False
         self.voice_names, self.cache_reads = {}, []
         self.prepare_mixer(ReleaseTiming(rate=speed), keylock, SOURCE_LENGTH, 0)
         master = 120 * speed if synced else 120
+        press_speed = speed
+        assert not (edit and keylock)
         put(CLOCK + 0x10, float_word(master))
         put(deck + 0x190, float_word(speed))
         put(voice + 0x124, float_word(speed))
@@ -83,8 +113,7 @@ class LoopedScratch(FileStartRelease):
         put(voice + 0x1B4, *words(2 * beat), *words(3 * beat))
         self.archive.call(0x194A96, self.outgoing, *words(cache_start), cache_end, stack_args=(0,))
         first = RATE + ((1023 // block) + 1) * block
-        self.set_clock(first)
-        put(entries, CLOCK, *words(4 * beat + round((first - RATE) * beat * master / (60 * RATE))))
+        self.set_loop_clock(first, master)
         put(self.outgoing + 0xC, *words(int(float32(report / cache_rate))))
         put(self.mixer + 0x1C20, *words(report))
         put(self.mixer + 0x3C20, *words(first))
@@ -96,10 +125,17 @@ class LoopedScratch(FileStartRelease):
         assert entry == press_entry(report)
         assert [request[1] for request in self.requests] == [entry, LOOP_START, entry + 255]
         self.held, self.platter_rate = True, rate
-        held = self.capture(first, block, hold_callbacks)
+        if edit:
+            lane, callback, target = edit
+            held = self.capture(first, block, callback)
+            change = first + callback * block
+            self.set_loop_clock(change, master)
+            master, speed = self.change_tempo(lane, target, change, master, speed, 120, synced)
+            held += self.capture(change, block, hold_callbacks - callback)
+        else:
+            held = self.capture(first, block, hold_callbacks)
         lift = first + hold_callbacks * block
-        self.set_clock(lift)
-        put(entries, CLOCK, *words(4 * beat + round((lift - RATE) * beat * master / (60 * RATE))))
+        self.set_loop_clock(lift, master)
         self.requests.clear()
         put(message, CONTACT_END)
         self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
@@ -120,6 +156,7 @@ class LoopedScratch(FileStartRelease):
         after = self.capture(lift, block, 8)
         return dict(report=report, block=block, rate=rate, synced=synced, flux=flux, entry=entry, held=held,
                     first=first, lift=lift, speed=speed, keylock=keylock, constant_pcm=self.constant_pcm,
+                    press_speed=press_speed, edit=edit,
                     resume=resume, deadline=pair(*get(self.resumed + 0x190, 2)) - lift,
                     requests=list(self.requests), after=after)
 
@@ -210,13 +247,18 @@ def compare_speed_audio(case, binary, streamed):
     hold = len(case["held"])
     speed = case["speed"]
     keylock = case["keylock"]
-    args = (case["report"], width, case["rate"], int(streamed), hold, int(case["synced"]), speed,
-            int(keylock), int(case["constant_pcm"]))
-    output = subprocess.check_output([str(binary), "--scratch-release-flux-loop", *map(str, args)], text=True)
+    edit = case["edit"]
+    args = (case["report"], width, case["rate"], int(streamed), hold, int(case["synced"]),
+            case["press_speed"], int(keylock), int(case["constant_pcm"]))
+    mode = "--scratch-release-flux-loop"
+    if edit:
+        args += edit
+        mode = "--scratch-release-moving-tempo"
+    output = subprocess.check_output([str(binary), mode, *map(str, args)], text=True)
     rows = list(DictReader(output.splitlines()))
     assert len(rows) == (hold + 8) * width
     anchor = case["resume"] * (speed if keylock else 1)
-    press_wrap = (LOOP_END - case["report"]) / speed
+    press_wrap = (LOOP_END - case["report"]) / case["press_speed"]
     release_wrap = (LOOP_END - anchor) / speed
     metrics = dict(streamed=streamed, frames=len(rows), press_audio_error=0, release_audio_error=0,
                    press_seam_error=0, release_seam_error=0, release_gain_at_256=0)
@@ -240,6 +282,11 @@ def compare_speed_audio(case, binary, streamed):
             else:
                 name = "release_audio_error"
         metrics[name] = max(metrics[name], error)
+    if edit:
+        archived_reports = [part["report"] for part in case["held"]]
+        native_reports = [int(rows[index * width]["report"]) for index in range(hold)]
+        assert native_reports == archived_reports, (args, native_reports, archived_reports)
+        metrics["held_reports"] = native_reports
     if not keylock:
         assert max(metrics["press_audio_error"], metrics["press_seam_error"]) < 0.00005, (args, metrics)
         assert metrics["release_audio_error"] < 0.00025, (args, metrics)
@@ -258,9 +305,12 @@ def main():
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--flux-clock", action="store_true")
     parser.add_argument("--speed-audio", action="store_true")
+    parser.add_argument("--moving-tempo", action="store_true")
     args = parser.parse_args()
     if args.speed_audio and (args.native is None or args.flux_clock or args.release):
         parser.error("--speed-audio requires --native and runs its own clock and mixer checks.")
+    if args.moving_tempo and (args.native is None or args.speed_audio or args.flux_clock or args.release):
+        parser.error("--moving-tempo requires --native and runs its own comparison.")
     archive = ArchiveStretch(b"")
     archive.imports[0x5D05CC] = signed_remainder
     probe = LoopedScratch(archive)
@@ -274,6 +324,17 @@ def main():
             sync_threshold = product((44844, 44849, 45124, 45398, 45404), (64, 96, 128), (0,),
                                      (False, True), (True,), (8,))
             matrix = chain(loop_edges, sync_threshold)
+        if args.moving_tempo:
+            probe.constant_pcm = True
+            for report, width, rate, lane, change in product(
+                (44370, 66086), (64, 96, 128), (-0.5, 0.5), ("local", "master"), (0.8, 1.25)
+            ):
+                synced = lane == "master"
+                value = 120 * change if synced else change
+                case = probe.measure_loop(report, width, rate, synced, True, 8, 1, False, (lane, 4, value))
+                case["native"] = [compare_speed_audio(case, args.native, stream) for stream in (False, True)]
+                print(json.dumps({key: item for key, item in case.items() if key not in ("held", "after")}), flush=True)
+            return
         if args.speed_audio:
             speeds = (0.75, 1.25)
             settings = ((False, False), (True, True), (True, False))

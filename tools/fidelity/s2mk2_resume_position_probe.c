@@ -768,9 +768,16 @@ static bool request_contains(const tdj_stream_request *request, uint64_t frame) 
     return false;
 }
 
+typedef struct {
+    unsigned frame;
+    int kind;
+    double value;
+} flux_tempo_edit;
+
 static void capture_press_at_file_start(float *pcm, unsigned position, unsigned block, double rate, bool streamed,
                                         unsigned lift, int delay, double entry, unsigned window, bool project,
-                                        double bpm, double anchor, bool loop, bool synced, bool flux, double speed, bool keylock) {
+                                        double bpm, double anchor, bool loop, bool synced, bool flux, double speed, bool keylock,
+                                        const flux_tempo_edit *edit) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
                                 .max_output_frames = block > 128 ? block : 128, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
@@ -827,6 +834,10 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     int64_t flux_delay = 0;
     unsigned callbacks = delay || flux ? lift + (window + block - 1) / block : 8;
     for (unsigned callback = 0; callback < callbacks; ++callback) {
+        if (edit && callback == edit->frame) {
+            submit(engine, (tdj_command){.kind = edit->kind, .value = edit->value});
+            speed = snapshot(engine).a.source_rate;
+        }
         if (callback == lift) {
             tdj_snapshot before = snapshot(engine);
             uint64_t deadline = (uint64_t)fmax(0, (double)before.output_frame + delay);
@@ -905,12 +916,6 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     tdj_engine_destroy(engine);
     tdj_asset_destroy(asset);
 }
-
-typedef struct {
-    unsigned frame;
-    int kind;
-    double value;
-} flux_tempo_edit;
 
 static void capture_flux_loop_geometry(float *pcm, double rate, double bpm, double master, double anchor, double speed,
                                        bool synced, bool keylock, double start, double end, double report,
@@ -996,7 +1001,8 @@ int main(int argc, char **argv) {
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
     bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
     bool external_pcm = argc == 11 && !strcmp(argv[1], "--scratch-release-flux-pcm");
-    bool flux_loop_release = external_pcm ||
+    bool live_tempo = argc == 14 && !strcmp(argv[1], "--scratch-release-moving-tempo");
+    bool flux_loop_release = external_pcm || live_tempo ||
         ((argc == 8 || argc == 11) && !strcmp(argv[1], "--scratch-release-flux-loop"));
     if ((argc == 6 && !strcmp(argv[1], "--scratch-press-loop")) || loop_release || flux_loop_release) {
         if (external_pcm) {
@@ -1010,7 +1016,7 @@ int main(int argc, char **argv) {
             assert(fgetc(pcm) == EOF);
             fclose(pcm);
         } else {
-            bool constant_pcm = argc == 11 && atoi(argv[10]);
+            bool constant_pcm = argc >= 11 && atoi(argv[10]);
             for (unsigned i = 0; i < source_frames; ++i)
                 samples[2 * i] = samples[2 * i + 1] = (constant_pcm ? 61728 : 44000 + i / 4) / 16777216.0f;
         }
@@ -1022,11 +1028,17 @@ int main(int argc, char **argv) {
             puts(loop_release ? "position,block,rate,streamed,callback,frame,gain,cursor,report,entry"
                               : "position,block,rate,streamed,callback,frame,gain,cursor,report");
         unsigned lift = flux_loop_release ? (unsigned)atoi(argv[6]) : 8;
+        flux_tempo_edit edit = {0};
+        if (live_tempo) {
+            assert(!strcmp(argv[11], "master") || !strcmp(argv[11], "local"));
+            edit = (flux_tempo_edit){.kind = !strcmp(argv[11], "master") ? TDJ_TEMPO : TDJ_FREE_RATE,
+                                    .frame = (unsigned)atoi(argv[12]), .value = atof(argv[13])};
+        }
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[5]) != 0,
                                     lift, loop_release ? atoi(argv[6]) : 0, 0, 8 * block,
                                     loop_release || flux_loop_release, 120, 0, true,
                                     (loop_release || flux_loop_release) && atoi(argv[7]), flux_loop_release,
-                                    argc == 11 ? atof(argv[8]) : 1, argc == 11 && atoi(argv[9]));
+                                    argc >= 11 ? atof(argv[8]) : 1, argc >= 11 && atoi(argv[9]), live_tempo ? &edit : NULL);
         free(samples);
         return 0;
     }
@@ -1037,7 +1049,7 @@ int main(int argc, char **argv) {
         assert(block > 0 && block <= 512);
         puts("position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[5]) != 0,
-                                    8, 0, 0, 0, false, atof(argv[6]), atof(argv[7]), false, false, false, 1, false);
+                                    8, 0, 0, 0, false, atof(argv[6]), atof(argv[7]), false, false, false, 1, false, NULL);
         free(samples);
         return 0;
     }
@@ -1050,7 +1062,7 @@ int main(int argc, char **argv) {
                      : "position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[8]) != 0,
                                     (unsigned)atoi(argv[5]), atoi(argv[6]), atof(argv[7]),
-                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640, project, 120, 0, false, false, false, 1, false);
+                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640, project, 120, 0, false, false, false, 1, false, NULL);
         free(samples);
         return 0;
     }
@@ -1066,7 +1078,7 @@ int main(int argc, char **argv) {
                 for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
                     for (unsigned stream = 0; stream < 2; ++stream)
                         capture_press_at_file_start(samples, positions[p], blocks[b], rates[r], stream,
-                                                    8, 0, 0, 0, false, 120, 0, false, false, false, 1, false);
+                                                    8, 0, 0, 0, false, 120, 0, false, false, false, 1, false, NULL);
         free(samples);
         return 0;
     }
