@@ -452,6 +452,17 @@ struct SignalsmithStretch {
 #endif
 	}
 
+	// Copy up to one interval of prepared overlap without advancing the processor.
+	size_t readPreparedOutput(Sample *const *outputs, size_t length) {
+		length = std::min(length, stft.defaultInterval());
+		if (_splitComputation) stashedOutput.swap(stft.output);
+		for (int c = 0; c < channels; ++c) {
+			stft.readOutput(c, length, outputs[c]);
+		}
+		if (_splitComputation) stashedOutput.swap(stft.output);
+		return length;
+	}
+
 	// Read the remaining output, providing no further input.  If `outputSamples` is more than one interval, it will compute additional blocks assuming a zero-valued input
 	template<class Outputs>
 	void flush(Outputs &&outputs, int outputSamples, Sample playbackRate=0) {

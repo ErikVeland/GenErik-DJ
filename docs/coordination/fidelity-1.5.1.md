@@ -877,6 +877,14 @@ Eight Mac cases apply a master tempo change after a synced playing Hotcue. GenEr
 
 The archive probe controls the mixer inputs directly. The audio callback reads those inputs from the provider attached through `0x16F4F2`. The live TDJ1 controls that drive the provider, paired musical recordings and A10X playback remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r792/`. [Tonal replay](../../tools/fidelity/arm_playing_hotcue_pitch.py)
 
+#### Outgoing Key Lock audio during a playing Hotcue
+
+TDJ1 continues the old stretched voice as it fades. GenErik now copies that voice's queued samples and prepared overlap before it resets the Key Lock processor at the cue. The fade uses fixed stereo buffers that the engine prepares at startup. Copying the tail needs no new source reads, stretch passes or allocations. If the deck has no fully prepared stretched voice, the current fade fallback applies.
+
+R793 compares the actual fade with uninterrupted playback of a stereo test signal. The new tail passed all 63 non-unity cases across 44.1, 48 and 96 kHz. The worst peak error fell from 0.1711 to 0.0000164 on a full-scale float reference. Resident and streamed PCM matched exactly in all 84 cases, including 21 unity-rate cases. The incoming source in this fixture is silent so the capture isolates the outgoing voice.
+
+Fifty-four archived mix comparisons, 18 timing cases, 10 Stop cases and four cold-cache retries passed. The eight R792 pitch checks reproduced their results on the new build. The iOS arm64 syntax check passed. The live TDJ1 clock, paired musical recordings and A10X callback headroom remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r793/`. [Native fade comparison](../../tools/fidelity/compare_playing_hotcue_keylock_tail.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

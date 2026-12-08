@@ -113,9 +113,15 @@ typedef struct {
 
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
-    unsigned age, length, first_block;
+    unsigned age, length, first_block, tail_count, tail_read;
     bool hold_cue, read_outgoing, continuous;
 } hotcue_transition;
+
+// A 256-frame fade at 44.1 kHz takes at most 2230 frames at the Key Lock ceiling of 384 kHz.
+enum { HOTCUE_KEYLOCK_TAIL_CAPACITY = 2230 };
+typedef struct {
+    float left[HOTCUE_KEYLOCK_TAIL_CAPACITY], right[HOTCUE_KEYLOCK_TAIL_CAPACITY];
+} hotcue_keylock_tail;
 
 // Output history survives source changes. Musical position remains in deck.
 typedef struct {
@@ -150,6 +156,7 @@ struct tdj_engine {
     tdj_keylock *keylocks[TDJ_DECK_COUNT];
     _Atomic(tdj_keylock *) stem_keylocks[TDJ_DECK_COUNT];
     dry_transition transitions[TDJ_DECK_COUNT];
+    hotcue_keylock_tail hotcue_tails[TDJ_DECK_COUNT];
     tdj_command commands[COMMAND_CAPACITY];
     _Atomic unsigned command_write, command_read;
     tdj_message messages[MESSAGE_CAPACITY];
@@ -913,11 +920,14 @@ static void smooth_loop_seam(tdj_engine *e, int index, double step) {
         transition_request(e, index, limit);
 }
 
-static void mix_hotcue(hotcue_transition *t, const deck *d, unsigned callback_frames, double reference_block,
-                       double step, bool incoming_ready, double *left, double *right) {
+static void mix_hotcue(hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d, unsigned callback_frames,
+                       double reference_block, double step, bool incoming_ready, double *left, double *right) {
     if (!t->first_block)
         t->first_block = (unsigned)fmin(callback_frames, reference_block);
-    if (t->read_outgoing && t->outgoing_frame < d->asset->frames) {
+    if (t->tail_read < t->tail_count) {
+        t->outgoing_l = tail->left[t->tail_read];
+        t->outgoing_r = tail->right[t->tail_read++];
+    } else if (t->read_outgoing && t->outgoing_frame < d->asset->frames) {
         uint64_t at = (uint64_t)t->outgoing_frame;
         uint64_t next = at + 1 < d->asset->frames ? at + 1 : at;
         if (d->loop_enabled && next >= d->loop_end)
@@ -1892,6 +1902,11 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     tdj_engine *e = calloc(1, sizeof(*e));
     if (!e)
         return NULL;
+    // Fault in the fixed fade buffers before the render thread needs them.
+    volatile unsigned char *tails = (volatile unsigned char *)e->hotcue_tails;
+    for (size_t offset = 0; offset < sizeof(e->hotcue_tails); offset += 4096)
+        tails[offset] = 0;
+    tails[sizeof(e->hotcue_tails) - 1] = 0;
     e->rate = rate;
     e->deck_count = 2;
     atomic_init(&e->sync_entry_policy, SYNC_LEGACY);
@@ -3246,14 +3261,23 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (preroll_hotcue) {
                 dry_transition *transition = &e->transitions[c.deck];
                 bool live_outgoing = transition->playing && !transition->hotcue.length && !d->stream_failed &&
-                    !d->vocal_mode && !stem_active(d) && !tdj_keylock_spectral(e->keylocks[c.deck]);
+                    !d->vocal_mode && !stem_active(d);
+                tdj_keylock *keylock = e->keylocks[c.deck];
+                bool spectral = tdj_keylock_spectral(keylock);
+                unsigned length = (unsigned)fmax(2, round(256 * e->rate / 44100));
+                unsigned tail_count = 0;
+                if (live_outgoing && spectral && !transition->pending && !transition->remaining) {
+                    hotcue_keylock_tail *tail = &e->hotcue_tails[c.deck];
+                    unsigned count = length < HOTCUE_KEYLOCK_TAIL_CAPACITY ? length : HOTCUE_KEYLOCK_TAIL_CAPACITY;
+                    tail_count = tdj_keylock_copy_tail(keylock, count, tail->left, tail->right);
+                }
                 transition->pending = false;
                 transition->remaining = 0;
                 transition->hotcue = (hotcue_transition){
                     .cue = hotcue_entry, .outgoing_frame = d->position,
                     .outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
-                    .length = (unsigned)fmax(2, round(256 * e->rate / 44100)),
-                    .hold_cue = destination < hotcue_entry, .read_outgoing = live_outgoing,
+                    .length = length, .tail_count = tail_count,
+                    .hold_cue = destination < hotcue_entry, .read_outgoing = live_outgoing && !spectral,
                     .continuous = hotcue_entry < 255 * d->asset->rate / 44100,
                 };
                 d->hotcue_loop_tail = proposed.hotcue_loop_tail;
@@ -4585,7 +4609,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             double dl = source_l + bypass_l, dr = source_r + bypass_r;
             double step = d->asset->rate / e->rate * source_rate(e, d);
             if (transition->hotcue.length)
-                mix_hotcue(&transition->hotcue, d, count - f, hotcue_segment_frames,
+                mix_hotcue(&transition->hotcue, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
                            step, incoming_ready, &dl, &dr);
             transition_sample(transition, &dl, &dr);
             double dry[2] = {bypass_l, bypass_r};
