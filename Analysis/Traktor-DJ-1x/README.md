@@ -18,7 +18,7 @@ On 5 December 2026, static inspection traced the original iPad app’s ARMv7 bui
 
 | Area | Evidence |
 | --- | --- |
-| Deck recall | The startup routine at `0x3f04c` opens `session.xml` and calls the parser at `0x218ee0`. The parser reads deck snapshots with clip IDs, positions, Sync, Key Lock, loops, gain and effects. The caller applies the snapshots to deck objects. |
+| Deck recall | The startup routine at `0x3f04c` opens `session.xml` and calls the parser at `0x218ee0`. The parser reads clip IDs, deck slots, Sync, Key Lock, loop bounds, gain and effects. The launch path applies the snapshots to deck objects. R860 confirms that `deckpos` is the deck slot and that the session parser clears the active loop flag. Separate playhead persistence remains unverified. |
 | Prepared library data | The library startup routine at `0x1c51bc` loads the asset list from `Documents/.Private/catalog.xml` into memory. The reader at `0x1ae4f8` restores IDs, titles, artists, BPM, downbeats, key and cues. The app also sets up `Library/Caches/Media/SongData` and separate metadata and playlist directories. |
 | Track loading | The deck setup path calls an asset lookup and a separate loader. Some local sources use a bounds-checked lookup by slot in an in-memory asset table at `0x1b8c66`. The loader at `0x4e8b4` has a branch for a saved quick profile. Another branch logs that it queued an asset. |
 | Display updates | The controller sets up a display link at `0x1ddf0`. Its update method calls the GL draw path and checks for UI stalls. The app delegate reactivates GL rendering on foreground entry. |

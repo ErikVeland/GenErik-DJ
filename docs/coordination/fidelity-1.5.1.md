@@ -931,6 +931,14 @@ GenErik keeps its existing warning and refusal for queued or playing decks. The 
 
 The load guard is a deliberate B03 difference under the continuous-audio priority. A paired iPad capture still needs to verify TDJ1's warning and contact timing before the load message. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r858/final/`.
 
+### Deck state on session recall
+
+R860 executes the archived session field reader, snapshot setter and launch application for both deck slots. The fixture supplies XML field values and a resolved clip. The launch load call uses `deckpos` as the deck slot. This field does not establish persistence of an audio source frame. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
+
+Across 64 cases, the archive copied Sync, Key Lock and Flux into the deck. The reader converted the stored loop bounds to fixed point and retained them. The snapshot setter cleared the active loop flag in all 32 cases with a saved active loop. The launch path also cleared the loop indicator. The replay did not start a voice.
+
+GenErik retains the requested active loop on launch. Its host test keeps both decks silent through background audio preparation and checks the first Play from a fractional position just before Loop Out. The streamed renderer wraps to the saved Loop In while the other deck stays parked. All five focused Mac tests passed. Paired A10X launch timing and TDJ1's playhead persistence outside this snapshot path remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r860/final/`.
+
 ### Ordinary Hotcue recall
 
 R666 replayed 12,288 occupied Hotcue sequences in TDJ1 1.6.8.67. The replay covers all eight slots, both Play flag states, four Quantize Size values, Sync, Flux and matching or mismatched release slots. It supplies the incoming messages and a shared clock, then runs the original dispatcher at `0x34780` and the cue lookup at `0x1821d4`. [ARM replay](../../tools/fidelity/arm_hotcue_recall.py)
