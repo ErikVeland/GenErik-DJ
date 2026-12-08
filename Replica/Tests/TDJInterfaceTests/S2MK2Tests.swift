@@ -218,6 +218,10 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(model.playbackSnapshot?.a.touchActive == false)
     #expect(model.playbackSnapshot?.a.synced == synced)
 
+    if synced {
+        _ = model.playback.core.renderOffline(frames: 16_000)
+        model.refreshPlayback()
+    }
     model.applyController(.jogTouchA, value: 1)
     let now = ContinuousClock.now
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, 3.5, coasting: false), now: now))
@@ -237,13 +241,14 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     }
     let beforeLift = try #require(model.playback.core.snapshot())
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, -1, coasting: true), now: now))
-    if !synced {
-        let release = SourceControl.releaseControllerScratch(
-            deck: .a, generation: later.generation, outgoingRate: -1, snapshot: beforeLift)
-        guard case .controllerScratchResume(_, _, _, _, let deadline) = release else {
-            Issue.record("Expected the scheduled scratch release")
-            return
-        }
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: later.generation, outgoingRate: -1, snapshot: beforeLift)
+    guard case .controllerScratchResume(_, _, let resumeFrame, _, let deadline, let resumeSynced) = release else {
+        Issue.record("Expected a scheduled scratch release")
+        return
+    }
+    #expect(resumeSynced == synced)
+    if deadline > beforeLift.outputFrame {
         #expect(model.playbackSnapshot?.a.touchActive == true)
         _ = model.playback.core.renderOffline(frames: Int(deadline - beforeLift.outputFrame))
         #expect(model.playback.core.snapshot()?.a.touchActive == true)
@@ -256,9 +261,11 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(model.s2MK2ScratchTasks[.a] == nil)
     _ = model.handleS2MK2Scratch(.scratchRate(.a, 0.5, coasting: true), now: now)
     let released = try #require(model.playback.core.snapshot()).a
+    let firstSample = deadline > beforeLift.outputFrame
+        ? 1.25 * track.analysis.sampleRate / model.playback.core.sampleRate : 0
+    #expect(abs(released.sourceFrame - resumeFrame - firstSample) < 1e-8)
     if !synced {
         #expect(released.fluxEnabled)
-        let firstSample = 1.25 * track.analysis.sampleRate / model.playback.core.sampleRate
         #expect(abs(released.sourceFrame - later.sourceFrame - 308 - firstSample) < 1e-8)
     }
     _ = model.playback.core.renderOffline(frames: 128)

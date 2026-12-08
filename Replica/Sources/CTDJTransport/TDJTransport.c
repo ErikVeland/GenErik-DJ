@@ -44,6 +44,7 @@ typedef struct {
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
     uint64_t scratch_resume_at;
     double scratch_resume_position, scratch_resume_rate;
+    bool scratch_resume_synced;
     int32_t state;
     bool synced, keylock, has_started, scratch_keylock_return;
     groove_sync groove;
@@ -1417,6 +1418,35 @@ double tdj_playing_hotcue_preroll(double cue, double sample_rate) {
 
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock) {
     return position + (512 - 255 / (keylock ? 1 : speed)) * sample_rate / 44100;
+}
+
+static double scratch_resume_half_beat(double ticks) {
+    return floor(ticks / 2048 + 0.5) * 0.5;
+}
+
+double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
+                                                 double anchor, double speed, bool keylock) {
+    double ticks_per_frame = 10000000 / sample_rate;
+    double anchor_time = round(anchor * ticks_per_frame);
+    double projected_time = trunc(position * ticks_per_frame + 512 * (10000000.0 / 44100) + 0.5);
+    double ticks = trunc((projected_time - anchor_time) * bpm * 4096 / 600000000 + 0.5);
+    double cue_time = anchor_time + trunc(scratch_resume_half_beat(ticks) * 600000000 / bpm);
+    double cue = trunc(cue_time * (44100.0 / 10000000) + 0.5);
+    float playback_rate = (float)speed;
+    double cache_cue = keylock ? truncf((float)cue / playback_rate) : cue;
+    double entry = cache_cue - truncf(255 / playback_rate);
+    return entry * (keylock ? playback_rate : 1) * sample_rate / 44100;
+}
+
+double tdj_controller_synced_scratch_resume_delay(double beat, double bpm, double output_rate) {
+    double frames_per_beat = 44100 * 60 / bpm;
+    double delta = (scratch_resume_half_beat(round(beat * 4096)) - beat) * frames_per_beat;
+    double tolerance = 8 * DBL_EPSILON * fmax(1, fabs(beat * frames_per_beat));
+    return round((floor(delta + tolerance) - 255) * output_rate / 44100);
+}
+
+static bool scheduled_scratch_release(double value) {
+    return value == TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME || value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
 }
 
 double tdj_grid_edit_loop_frame(double frame, double start, double end) {
@@ -3612,11 +3642,13 @@ static int apply(tdj_engine *e, tdj_command c) {
             }
         } else if (d->touch_active || d->slice_play_preparing) {
             bool controller_scratch_release =
-                (c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE || c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME) &&
+                (c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE || scheduled_scratch_release(c.value)) &&
                 isfinite(c.value2) && fabs(c.value2) <= 1 && d->touch_active && d->touch_was_playing &&
                 !d->loop_enabled && !d->ordinary_freeze && !d->slice_play_preparing && !slice_touch(d);
-            bool projected_scratch_release = controller_scratch_release && c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME &&
-                !d->synced && !d->jump_pending && isfinite(c.value3) && c.value3 >= 0;
+            bool synced_resume = c.value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
+            bool projected_scratch_release = controller_scratch_release && scheduled_scratch_release(c.value) &&
+                synced_resume == d->synced && (!synced_resume || (!d->map.count && d->bpm > 0 && c.value3 < d->asset->frames)) &&
+                !d->jump_pending && isfinite(c.value3) && c.value3 >= 0;
             if (projected_scratch_release && d->state == TDJ_PLAYING && c.value3 < d->asset->frames &&
                 c.scratch_resume_output_frame > e->frame) {
                 double until = (double)(c.scratch_resume_output_frame - e->frame);
@@ -3632,6 +3664,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                         d->scratch_resume_at = waiting.scratch_resume_at;
                         d->scratch_resume_position = waiting.scratch_resume_position;
                         d->scratch_resume_rate = waiting.scratch_resume_rate;
+                        d->scratch_resume_synced = synced_resume;
                         set_performance_rate(e, c.deck, waiting.performance_rate, false);
                     }
                     if (status != TDJ_SOURCE_CAPACITY)
@@ -3693,7 +3726,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             }
             if (!stays_playing || c.value == TDJ_TOUCH_PARK_RELEASE)
                 proposed.state = TDJ_PAUSED;
-            if (!releasing_slice && d->touch_was_playing &&
+            if (!projected_scratch_release && !releasing_slice && d->touch_was_playing &&
                 !align_synced_position(&proposed, proposed.state == TDJ_PLAYING ? beat_now(e) : 0)) {
                 if (proposed.state == TDJ_PLAYING && align_synced_position(&proposed, 0)) {
                     proposed.state = TDJ_QUEUED;
@@ -3918,7 +3951,7 @@ static void controls(tdj_engine *e) {
             if (valid_deck_command(e, c.deck)) {
                 deck *d = &e->decks[c.deck];
                 if (d->scratch_resume_at && c.kind == TDJ_TOUCH &&
-                    (c.flag || c.value != TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME))
+                    (c.flag || !scheduled_scratch_release(c.value)))
                     d->scratch_resume_at = 0;
                 if (d->scratch_resume_at && (c.kind == TDJ_JUMP || c.kind == TDJ_SEEK)) {
                     d->scratch_resume_at = 0;
@@ -4482,7 +4515,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->scratch_resume_at = 0;
                 if (d->state == TDJ_PLAYING && d->touch_active) {
                     tdj_command release = {.kind = TDJ_TOUCH, .deck = i, .generation = d->generation,
-                                           .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                           .value = d->scratch_resume_synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
+                                                                             : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
                                            .value2 = d->scratch_resume_rate, .value3 = d->scratch_resume_position};
                     int status = apply(e, release);
                     if (status == TDJ_SOURCE_CAPACITY) {

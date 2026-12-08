@@ -982,6 +982,16 @@ The deadline calculation matched all 36 archived unsynced boundaries. All 15 nat
 
 The scope is an ordinary playing deck with Sync off. Synced release and paired hardware audio remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r803/`. [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Synced scratch handoff on a fixed grid
+
+R804 traces the original S2 MK2 release with Sync on. TDJ1 projects the reported position forward by 512 frames at 44.1 kHz. It rounds that position to the nearest half-beat on the track grid. The master clock selects its nearest half-beat separately. The fade starts 255 frames before that clock boundary. Key Lock changes the source cache coordinates. Flux does not change either choice in the archived controller handler.
+
+GenErik uses those two positions for an ordinary playing scratch on a fixed grid. A late command or a cold source keeps the planned entry. A playable scratch stays audible until the replacement can start. The release uses the existing alignment path for adaptive grids or when the archived entry is outside the file.
+
+All 1,360 archive and host planning comparisons matched, including offset clock anchors and positions on either side of the half-beat rounding threshold. Both synced cold-stream retries kept the planned entry with zero missing output frames. The 15 earlier native deadline cases, the unsynced position and fade regressions and 16 focused Swift tests passed. The archive can request negative cache frames near the start of a track. The rendered result at those boundaries, physical platter response and paired hardware audio remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r804/`. [Archive and host planner comparison](../../tools/fidelity/arm_s2mk2_synced_resume.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

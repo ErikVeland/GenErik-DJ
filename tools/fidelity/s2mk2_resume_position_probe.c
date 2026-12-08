@@ -154,7 +154,7 @@ static void measure_fade(float *pcm) {
     puts("Streamed fade matches the resident fade.");
 }
 
-static void measure_projected_stream(float *pcm, bool late) {
+static void measure_projected_stream(float *pcm, bool late, bool synced) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
                                 .max_output_frames = block_frames, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
@@ -166,14 +166,18 @@ static void measure_projected_stream(float *pcm, bool late) {
     uint64_t ticket = tdj_asset_request_prepare(asset, &request);
     assert(ticket && tdj_asset_service(asset, 64) >= 0);
     assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
-    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 50000, .value2 = 120, .preparation_ticket = ticket});
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 50000, .value2 = 120,
+                                 .flag = synced, .preparation_ticket = ticket});
     tdj_asset_release_preparation(asset, ticket);
     submit(engine, (tdj_command){.kind = TDJ_PLAY});
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 50000, .touch_rate = 0.5});
 
-    double entry = tdj_controller_scratch_resume_frame(130000, sample_rate, 1, false);
+    double entry = synced ? tdj_controller_synced_scratch_resume_frame(130000, sample_rate, 120, 0, 1, false)
+                          : tdj_controller_scratch_resume_frame(130000, sample_rate, 1, false);
     uint64_t deadline = snapshot(engine).output_frame + 64;
-    tdj_command release = {.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME, .value2 = -0.5,
+    tdj_command release = {.kind = TDJ_TOUCH,
+                           .value = synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                           .value2 = -0.5,
                            .value3 = entry, .scratch_resume_output_frame = deadline};
     assert(apply_status(engine, release) == TDJ_SOURCE_COLD);
     assert(snapshot(engine).a.touch_active);
@@ -199,12 +203,14 @@ static void measure_projected_stream(float *pcm, bool late) {
         assert(tdj_render(engine, 1, left, right));
     }
     tdj_snapshot after = snapshot(engine);
-    assert(!after.a.touch_active && after.a.source_frame == entry + !late && after.a.continuing_frame == entry);
+    assert(!after.a.touch_active && after.a.source_frame == entry + !late && after.a.continuing_frame == entry &&
+           after.a.synced == synced);
     assert(tdj_render(engine, block_frames, left, right));
     tdj_stream_telemetry telemetry;
     tdj_asset_stream_telemetry(asset, &telemetry);
     assert(telemetry.missing_output_frames == 0);
-    printf("Retried the cold release %s the deadline at %.0f with continuous output.\n", late ? "after" : "before", entry);
+    printf("Retried the cold %srelease %s the deadline at %.0f with continuous output.\n",
+           synced ? "synced " : "", late ? "after" : "before", entry);
     tdj_engine_destroy(engine);
     tdj_asset_destroy(asset);
 }
@@ -292,8 +298,10 @@ int main(int argc, char **argv) {
         measure_deadline(asset, 128, 255, TDJ_PLAY);
         measure_deadline(asset, 128, 255, TDJ_BRAKE);
         tdj_asset_destroy(asset);
-        measure_projected_stream(samples, false);
-        measure_projected_stream(samples, true);
+        measure_projected_stream(samples, false, false);
+        measure_projected_stream(samples, true, false);
+        measure_projected_stream(samples, false, true);
+        measure_projected_stream(samples, true, true);
         free(samples);
         return 0;
     }
@@ -318,6 +326,6 @@ int main(int argc, char **argv) {
     }
     tdj_asset_destroy(asset);
     if (projected)
-        measure_projected_stream(samples, true);
+        measure_projected_stream(samples, true, false);
     free(samples);
 }
