@@ -83,10 +83,10 @@ class MusicalScratch(LoopedScratch):
             self.resume_gain_samples += len(before)
             self.pending_resume_gain = None
 
-    def measure_loop(self, *args):
+    def measure_loop(self, *args, **kwargs):
         self.resume_gain_samples = 0
         self.pending_resume_gain = None
-        result = super().measure_loop(*args)
+        result = super().measure_loop(*args, **kwargs)
         assert self.resume_gain_samples and self.pending_resume_gain is None
         result["archive_gain_samples"] = self.resume_gain_samples
         return result
@@ -161,9 +161,11 @@ def compare(case, binary, source, streamed, independent):
     if case["edit"]:
         args += case["edit"]
         mode = "--scratch-release-flux-pcm-tempo"
+    if len(case["after"]) > 8:
+        args += (RATE,)
     output = subprocess.check_output([str(binary), mode, *map(str, args)], text=True)
     rows = list(DictReader(output.splitlines()))
-    assert len(rows) == (hold + 8) * width
+    assert len(rows) == (hold + len(case["after"])) * width
     entry = case["resume"] * case["speed"]
     for row in rows[hold * width:]:
         assert abs(float(row["entry"]) - entry) < 1e-7 and int(row["deadline"]) == case["deadline"]
@@ -174,7 +176,7 @@ def compare(case, binary, source, streamed, independent):
                for _, key in keys]
     split = hold * width
     settled = ((256 + width - 1) // width) * width
-    wet = independent.render(entry, case["speed"], 8 * width) if independent else None
+    wet = independent.render(entry, case["speed"], len(case["after"]) * width) if independent else None
     results = []
     for index, (n, a) in enumerate(zip(native, archive)):
         assert all(map(isfinite, n)) and all(map(isfinite, a))
@@ -196,7 +198,60 @@ def compare(case, binary, source, streamed, independent):
         for label, channels in (("archive", archive), ("native", native)):
             result[f"{label}_stereo"] = stereo_metrics([channel[split + settled:] for channel in channels])
             result[f"{label}_release_stereo"] = stereo_metrics([channel[split:split + 256] for channel in channels])
+    if len(case["after"]) > 8:
+        result["native_wraps"] = loop_wraps(
+            [float(row["cursor"]) for row in rows[split::width]], width, LOOP_START, LOOP_END, case["speed"])
     return result, native, archive
+
+
+def loop_wraps(cursors, block, loop_start, loop_end, speed):
+    return [
+        dict(callback_end=index * block, output_frame=index * block - (after - loop_start) / speed)
+        for index, (before, after) in enumerate(zip(cursors, cursors[1:]), 2)
+        if before - after > (loop_end - loop_start) / 2
+    ]
+
+
+def measure_return_windows(native, archived, ranges):
+    summary = []
+    for first, last in ranges:
+        a = stereo_metrics([channel[first:last] for channel in archived])
+        n = stereo_metrics([channel[first:last] for channel in native])
+        summary.append(dict(first=first, end=last, archive=a, native=n))
+    return summary
+
+
+def compare_long_return(probe, args):
+    final_speed = 1.25 if args.speed == 0.75 else 0.75
+    for (report, width, hold), synced in product(((44370, 128, 2), (66086, 96, 8)), (False, True)):
+        edit = ("master", hold // 2, 120 * final_speed) if synced else ("local", hold // 2, final_speed)
+        callbacks = (RATE + width - 1) // width
+        case = probe.measure_loop(report, width, 0.5, synced, True, hold, args.speed, True, edit,
+                                  return_callbacks=callbacks)
+        resident, native, archive = compare(case, args.native, args.source, False, None)
+        streamed, streamed_pcm, _ = compare(case, args.native, args.source, True, None)
+        assert native == streamed_pcm and resident["native_wraps"] == streamed["native_wraps"]
+        split = hold * width
+        archived = [channel[split:split + RATE] for channel in archive]
+        current = [channel[split:split + RATE] for channel in native]
+        for path in (archived, current):
+            assert all(left or right for left, right in zip(path[0][256:], path[1][256:])), (report, width, edit)
+        archive_wraps = loop_wraps([callback["cursors"]["resume"] for callback in case["after"]], width,
+                                  LOOP_START / final_speed, LOOP_END / final_speed, 1)
+        native_wraps = resident["native_wraps"]
+        assert len(archive_wraps) == len(native_wraps) > 0
+        for a, n in zip(archive_wraps, native_wraps):
+            assert a["callback_end"] == n["callback_end"], (report, width, edit, a, n)
+            assert abs(a["output_frame"] - n["output_frame"]) < 0.0001, (report, width, edit, a, n)
+        edges = (0, 256, 1024, 4410, 11025, 22050, RATE)
+        seams = [round(event["output_frame"]) for event in archive_wraps]
+        print(json.dumps(dict(report=report, width=width, hold=hold, synced=synced, edit=edit,
+                              press_speed=args.speed, resume_cache_frame=case["resume"], deadline=case["deadline"],
+                              archive_wraps=archive_wraps, native_wraps=native_wraps,
+                              windows=measure_return_windows(current, archived, zip(edges, edges[1:])),
+                              seam_windows=measure_return_windows(current, archived,
+                                                                 [(frame - 256, frame + 256) for frame in seams]))),
+              flush=True)
 
 
 def lane_dominance(channels, tones):
@@ -265,10 +320,13 @@ def main():
     fixtures.add_argument("--percussive", action="store_true")
     fixtures.add_argument("--stereo-wav", type=Path)
     parser.add_argument("--moving-tempo", action="store_true")
+    parser.add_argument("--long-return", action="store_true")
     parser.add_argument("--channel-tones", nargs=2, type=float, metavar=("LEFT_HZ", "RIGHT_HZ"))
     args = parser.parse_args()
-    if args.channel_tones and (not args.stereo_wav or not args.moving_tempo):
-        parser.error("--channel-tones requires --stereo-wav and --moving-tempo.")
+    if args.channel_tones and (not args.stereo_wav or not args.moving_tempo or args.long_return):
+        parser.error("--channel-tones requires the short stereo --moving-tempo comparison.")
+    if args.long_return and (not args.stereo_wav or not args.moving_tempo):
+        parser.error("--long-return requires --stereo-wav and --moving-tempo.")
     if args.stereo_wav:
         with wave.open(str(args.stereo_wav), "rb") as audio:
             assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (2, 2, RATE)
@@ -288,6 +346,9 @@ def main():
     probe = MusicalScratch(archive, channels, {speed: stretched_chunks(archive, speed) for speed in speeds},
                            stereo=args.stereo_wav is not None)
     try:
+        if args.long_return:
+            compare_long_return(probe, args)
+            return
         if args.moving_tempo:
             compare_moving_release(probe, args, independent)
             return
