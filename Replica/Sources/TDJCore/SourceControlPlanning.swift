@@ -278,13 +278,19 @@ extension SourceControl {
                 target.reserveContinuing = state.fluxEnabled
             }
         case .controllerScratchMotion(_, let generation, let frame, let rate, _):
-            return Self.performance(.touch, deck, generation, value: frame, end: 0, enabled: true,
-                                    quantum: 0, touchRate: rate)
+            let beginsHandoff = state.phase == .playing && !state.touchActive && !state.braking
+                && !state.loopEnabled && !state.jumpPending && state.performanceRate == 1
+            let entry = beginsHandoff
+                ? tdj_controller_scratch_press_frame(state.sourceFrame, state.sourceSampleRate ?? snapshot.sampleRate)
+                : frame
+            let scratch = Self.performance(.touch, deck, generation, value: entry, end: 0, enabled: true,
+                                           quantum: 0, touchRate: rate)
                 .preparationTargets(snapshot: snapshot, deck: deck, frames: frames).map {
-                    var scratch = $0
-                    scratch.bidirectionalScratch = true
-                    return scratch
+                    var target = $0
+                    target.bidirectionalScratch = true
+                    return target
                 }
+            return beginsHandoff ? scratch + [target] : scratch
         case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced, let encoderPosition):
             guard let entry, state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
                 state.touchActive, state.touchWasPlaying, !state.loopEnabled,

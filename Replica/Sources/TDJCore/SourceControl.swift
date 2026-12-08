@@ -267,7 +267,7 @@ public enum SourceControl: Sendable {
             result.value2 = loopEnd
         case .controllerScratchMotion(let id, let generation, let frame, let rate, let encoderPosition):
             result.kind = TDJ_TOUCH
-            result.flag = TDJ_TOUCH_S2MK2_RATE
+            result.flag = TDJ_TOUCH_S2MK2_CONTACT
             deck(id, generation)
             result.value = frame
             result.touch_rate = rate
