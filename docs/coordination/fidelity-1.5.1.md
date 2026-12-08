@@ -256,6 +256,16 @@ Ten paired cases compared 63,504 stereo frames at 44.1 kHz and matched within 2.
 
 The isolated six-slot Mac workload took 48–79 ns per stereo frame across the tested callbacks and pad positions. The previous renderer took 19–24 ns. A10X callback cost, paired listening and physical pad timing remain open. Logs and comparison samples are in `TestBuilds/r731/`.
 
+### Dedicated LP Filter and HP Filter
+
+R732 links the LP Filter and HP Filter menu entries to archived effect types 1 and 2. Both use the stereo filter at `0x1a8378` with pad commands at `0x1a8498`. X sweeps LP from 20 kHz down to 60 Hz. On HP, the leftmost 1% holds the cutoff at 10 Hz. The rest of the sweep follows the 100 Hz to 20 kHz curve. Y sets resonance Q from 0.25 to 6. All three curves use logarithmic spacing.
+
+GenErik source `d0bd6e647` uses the archived pad mapping and menu labels. It retains the stable state-variable filter. Cutoff and resonance changes slew over 5 ms, and press and lift use complementary gains over 256 frames at 44.1 kHz. The archived 32-frame example dipped to 38% of the passband level on press and rose to 162% on lift. Abrupt repeated endpoint jumps also overflowed the archived fixed-point renderer. GenErik's fade and filter slew avoid those behaviours.
+
+Eighty archive checks matched the predicted coefficients exactly. Across 42 paired stereo renders, 774 frequency and channel points above −50 dB matched within 0.145 dB and 0.361 degrees. Forty motion and release cases passed with 16- to 512-frame callbacks at four sample rates. All 18 focused Swift tests passed. The press and lift test matched at 16 and 512 frames. AddressSanitizer and UndefinedBehaviorSanitizer passed. The iOS ARM64 syntax check retained the existing loop recorder warning. [Paired replay](../../tools/fidelity/arm_dedicated_filters.py)
+
+The isolated six-slot Mac workload took 37 ns per stereo frame at held settings and 42–47 ns during motion. The previous renderer took 40–41 ns held and 44–50 ns during motion. Physical touch, paired listening and A10X callback cost remain open. Logs and comparison samples are in `TestBuilds/r732/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
