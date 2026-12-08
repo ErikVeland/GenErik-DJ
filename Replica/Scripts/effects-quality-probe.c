@@ -17,8 +17,8 @@ static performance_fx *make_fx(int kind, double rate, double x, double wet) {
     fx_prepare(f, rate, 120);
     ramp_set(&f->wet, wet, 0);
     for (unsigned n = 0; n < (unsigned)(rate * 0.1); n++) {
-        if (kind == TDJ_EFFECT_FLANGER && n % 128 == 0)
-            flanger_begin_block(&f->flanger, true, wet, 128);
+        if (n % 128 == 0)
+            fx_begin_block(f, wet, 128);
         double l = 0, r = 0;
         fx_process(f, rate, 120, n * 2 / rate, &l, &r);
     }
@@ -79,8 +79,8 @@ int main(int argc, char **argv) {
         for (int kind = 0; kind < TDJ_EFFECT_COUNT; kind++) {
             performance_fx *f = make_fx(kind, rate, 0.5, 0);
             for (unsigned n = 0; n < 2048; n++) {
-                if (kind == TDJ_EFFECT_FLANGER && n % 128 == 0)
-                    flanger_begin_block(&f->flanger, true, 0, 128);
+                if (n % 128 == 0)
+                    fx_begin_block(f, 0, 128);
                 double dry = tone(n, rate), l = dry, r = -dry;
                 fx_process(f, rate, 120, n * 2 / rate, &l, &r);
                 bypass_error = fmax(bypass_error, fmax(fabs(l - dry), fabs(r + dry)));
@@ -91,8 +91,7 @@ int main(int argc, char **argv) {
                 if (n % 128 == 0) {
                     f->x = (double)((n / 128) % 11) / 10;
                     fx_prepare(f, rate, 90 + ((n / 128) % 80));
-                    if (kind == TDJ_EFFECT_FLANGER)
-                        flanger_begin_block(&f->flanger, true, 1, 128);
+                    fx_begin_block(f, 1, 128);
                 }
                 double l = tone(n, rate), r = tone(n + 113, rate);
                 fx_process(f, rate, 120, n * 2 / rate, &l, &r);
@@ -106,8 +105,8 @@ int main(int argc, char **argv) {
             fx_reset(f);
             f->transition = 0;
             for (unsigned n = 0; n < (unsigned)(rate * 0.3); n++) {
-                if (kind == TDJ_EFFECT_FLANGER && n % 128 == 0)
-                    flanger_begin_block(&f->flanger, true, 1, 128);
+                if (n % 128 == 0)
+                    fx_begin_block(f, 1, 128);
                 double l = 0, r = 0;
                 fx_process(f, rate, 120, n * 2 / rate, &l, &r);
                 if (fabs(l) > 1e-10 || fabs(r) > 1e-10)

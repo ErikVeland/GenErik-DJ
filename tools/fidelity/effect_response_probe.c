@@ -11,28 +11,36 @@ typedef struct {
 } control_block;
 
 int main(int argc, char **argv) {
-    double rate = argc == 2 ? atof(argv[1]) : 44100;
+    double rate = argc > 1 ? atof(argv[1]) : 44100;
+    bool gater = argc > 2 && strcmp(argv[2], "gater") == 0;
+    double sample_scale = gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
         return 1;
-    fx.kind = TDJ_EFFECT_FLANGER;
+    fx.kind = gater ? TDJ_EFFECT_GATER : TDJ_EFFECT_FLANGER;
     int status = 0;
     control_block control;
     while (fread(&control, sizeof(control), 1, stdin) == 1) {
+        int64_t relative_frame = 0;
+        if (gater && fread(&relative_frame, sizeof(relative_frame), 1, stdin) != 1) {
+            status = 2;
+            goto stop;
+        }
         fx.x = control.x;
         fx.y = control.y;
         fx.enabled = control.enabled != 0;
         fx_prepare(&fx, rate, control.bpm);
-        flanger_begin_block(&fx.flanger, fx.enabled, fx.y, control.frames);
+        fx_begin_block(&fx, fx.y, control.frames);
         for (unsigned frame = 0; frame < control.frames; frame++) {
             int32_t input[2];
             if (fread(input, sizeof(input), 1, stdin) != 1) {
                 status = 2;
                 goto stop;
             }
-            double l = input[0] / 4194304.0;
-            double r = input[1] / 4194304.0;
-            fx_process(&fx, rate, control.bpm, 0, &l, &r);
+            double l = input[0] / sample_scale;
+            double r = input[1] / sample_scale;
+            double beat = (relative_frame + frame) * control.bpm / (60 * rate);
+            fx_process(&fx, rate, control.bpm, beat, &l, &r);
             if (!isfinite(l) || !isfinite(r)) {
                 status = 3;
                 goto stop;

@@ -2366,7 +2366,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 ramp_set(&f->delay_feed, 0, f->smoothing);
             }
         }
-        if (kind == TDJ_EFFECT_FLANGER) {
+        if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER) {
             ramp_set(&f->wet, 0, 0);
         } else if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind) {
             double amount = kind == TDJ_EFFECT_ICEVERB ? fmin(0.5, f->y) : f->y;
@@ -4065,6 +4065,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     performance_fx *fx = &e->effects[index][slot];
                     split |= fx->enabled || fx->wet.value > 0 || fx->reverb_tail_active ||
                              (fx->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&fx->flanger)) ||
+                             (fx->kind == TDJ_EFFECT_GATER && gater_has_mix(&fx->gater)) ||
                              (fx->kind == TDJ_EFFECT_REVERB && fx->reverb_was_enabled);
                 }
             if (mix != d->stem_mix || split != d->stem_split || (split && sends != d->stem_sends)) {
@@ -4086,8 +4087,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         for (int slot = 0; slot < 3; slot++) {
             performance_fx *fx = &e->effects[index][slot];
             fx_prepare(fx, e->rate, fx->dotted_delay ? e->bpm : bpm);
-            if (fx->kind == TDJ_EFFECT_FLANGER && count)
-                flanger_begin_block(&fx->flanger, fx->enabled, fx->y, count);
+            fx_begin_block(fx, fx->y, count);
         }
     }
     uint64_t target_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};

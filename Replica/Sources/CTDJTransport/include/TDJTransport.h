@@ -129,6 +129,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_EFFECT_REVERSE_GRAIN 10
 #define TDJ_EFFECT_COUNT 11
 double tdj_flanger_period_beats(double x);
+double tdj_gater_period_beats(double x);
 #define TDJ_MIX_CROSSFADE 0
 #define TDJ_MIX_MASTER 1
 #define TDJ_MIX_MONITOR 2

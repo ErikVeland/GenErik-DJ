@@ -4,17 +4,24 @@ import Testing
 @testable import TDJCore
 
 // 120 BPM at 8 kHz: one beat is 4000 frames. Ungridded decks follow the master clock.
-private func gridRender(_ samples: [Float], effect: PerformanceEffect?, x: Double, frames: Int) throws -> [Float] {
+private func gridRender(_ samples: [Float], effect: PerformanceEffect?, x: Double, frames: Int) throws -> (
+    left: [Float], right: [Float]
+) {
     let core = try SampleTransport(sampleRate: 8000)
     let generation = try core.load(
         PCMAsset(interleavedStereo: samples, sampleRate: 8000), deck: .a, grid: nil, synced: false)
     try core.setMasterBPM(120)
     if let effect { try core.setEffect(effect.rawValue, slot: 0, x: x, y: 1, enabled: true, deck: .a) }
     try core.play(deck: .a, generation: generation)
-    let audio = core.renderOffline(frames: frames)
+    var audio = (left: [Float](), right: [Float]())
+    for offset in stride(from: 0, to: frames, by: 256) {
+        let block = core.renderOffline(frames: min(256, frames - offset))
+        audio.left.append(contentsOf: block.left)
+        audio.right.append(contentsOf: block.right)
+    }
     #expect(audio.left.allSatisfy { $0.isFinite })
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
-    return audio.left
+    return audio
 }
 private func noise(_ count: Int, level: Float = 0.2) -> [Float] {
     var state: UInt32 = 0x1234_5678
@@ -92,9 +99,9 @@ private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) 
 
 @Test func beatmasherRepeatsTheSliceRecordedFromTheNextGridLine() throws {
     let input = noise(24000)
-    let dry = try gridRender(input, effect: nil, x: 0, frames: 6000)
+    let dry = try gridRender(input, effect: nil, x: 0, frames: 6000).left
     // x=0 selects 1/8 beat (500 frames). The slice starts on the line at frame 500.
-    let mashed = try gridRender(input, effect: .beatmasher, x: 0, frames: 6000)
+    let mashed = try gridRender(input, effect: .beatmasher, x: 0, frames: 6000).left
     #expect(zip(mashed[100..<1000], dry[100..<1000]).allSatisfy { abs($0 - $1) < 0.000001 })
     for repeatStart in [1000, 1500, 4500] {
         let window = (repeatStart + 100)..<(repeatStart + 500)
@@ -119,28 +126,64 @@ private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) 
     #expect(energy(audio[1300..<2000]) > 0.8 * 700 * 0.01 / 3)
 }
 
-@Test func gaterOpensForTheFirstHalfOfEachGridDivision() throws {
-    let input = (0..<24000).flatMap { _ -> [Float] in [0.4, 0.4] }
-    let dry = try gridRender(input, effect: nil, x: 0, frames: 8000)
-    // x=1 selects 1/2 beat (2000 frames): open for 1000 frames, closed for 1000.
-    let gated = try gridRender(input, effect: .gater, x: 1, frames: 8000)
-    for start in stride(from: 0, to: 8000, by: 2000) {
-        #expect(((start + 200)..<(start + 900)).allSatisfy { abs(gated[$0] - dry[$0]) < 0.000001 })
-        #expect(((start + 1100)..<(start + 1900)).allSatisfy { abs(gated[$0]) < 0.000001 })
+@Test func gaterUsesTwoThirdsOfEachGridDivisionWithFades() throws {
+    let input = (0..<12000).flatMap { _ -> [Float] in [0.4, -0.4] }
+    let audio = try gridRender(input, effect: .gater, x: 0, frames: 8000)
+    // The stereo difference cancels the Gater's shared noise.
+    let gated = zip(audio.left, audio.right).map { $0 - $1 }
+    for start in [0, 4000] {
+        let open = gated[(start + 300)..<(start + 2600)]
+        let error = open.map { abs($0 - 0.4) }.max() ?? 1
+        #expect(error < 0.00002)
+        #expect(((start + 2700)..<(start + 3900)).allSatisfy { abs(gated[$0]) < 0.000001 })
     }
-    // 64-sample edges, never a hard click.
-    #expect(abs(gated[1032] - dry[1032] * 0.5) < 0.005)
+    #expect(abs(gated[2666 - 23] - 0.2) < 0.001)
+    #expect(abs(gated[4000 + 23] - 0.2) < 0.001)
 }
 
-@Test func gaterDivisionsFollowTheFiveGridSteps() throws {
-    let input = (0..<24000).flatMap { _ -> [Float] in [0.4, 0.4] }
-    for (x, frames) in [(0.0, 125), (0.25, 250), (0.5, 500), (0.75, 1000), (1.0, 2000)] {
-        let gated = try gridRender(input, effect: .gater, x: x, frames: 7000)
-        let window = 2000..<(2000 + frames)
-        // The pattern repeats every division and is open, then closing, within it.
-        #expect(window.allSatisfy { abs(gated[$0] - gated[$0 + frames]) < 0.000001 })
-        // Most open just before the half-division edge, most closed just before the next line.
-        #expect(gated[2000 + frames / 2 - 1] > 0.15)
-        #expect(gated[2000 + frames - 1] < gated[2000 + frames / 2 - 1] * 0.05)
+@Test(arguments: [(0.0, 1.0), (0.25, 0.5), (0.5, 0.25), (0.75, 0.125), (1.0, 0.125)])
+func gaterDivisionsFollowTheFourPadBands(x: Double, beats: Double) throws {
+    #expect(PerformanceEffect.gater.gridBeats(x: x) == beats)
+    let input = (0..<12000).flatMap { _ -> [Float] in [0.4, -0.4] }
+    let audio = try gridRender(input, effect: .gater, x: x, frames: 12000)
+    let signal = zip(audio.left, audio.right).map { $0 - $1 }
+    let period = Int(beats * 4000)
+    for start in [period, period * 2] {
+        #expect(signal[start + period / 2] > 0.39)
+        #expect(abs(signal[start + period * 5 / 6]) < 0.000001)
     }
+}
+
+@Test func gaterOpensOffGridThenWaitsForTheNextPulse() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    let input = (0..<8000).flatMap { _ -> [Float] in [0.4, -0.4] }
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: input, sampleRate: 8000), deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 750)
+    try core.setEffect(PerformanceEffect.gater.rawValue, slot: 0, x: 0, y: 1, enabled: true, deck: .a)
+    let rendered = core.renderOffline(frames: 3500)
+    let signal = zip(rendered.left, rendered.right).map { $0 - $1 }
+    #expect(signal[100] > 0.39)
+    #expect(abs(signal[2900]) < 0.000001)
+    #expect(signal[3350] > 0.39)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test func gaterNoiseFilterStaysBoundedDuringAbruptPadMoves() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    let silence = [Float](repeating: 0, count: 8192 * 2)
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: silence, sampleRate: 8000), deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    var peak: Float = 0
+    for index in 0..<128 {
+        let x = index.isMultiple(of: 2) ? 0.0 : 1.0
+        try core.setEffect(PerformanceEffect.gater.rawValue, slot: 0, x: x, y: 1, enabled: true, deck: .a)
+        let audio = core.renderOffline(frames: 47)
+        #expect(audio.left.allSatisfy { $0.isFinite })
+        peak = max(peak, audio.left.map(abs).max() ?? 0)
+        #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    }
+    #expect(peak > 0.01 && peak < 0.5)
 }
