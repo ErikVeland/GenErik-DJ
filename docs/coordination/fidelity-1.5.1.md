@@ -8,6 +8,18 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Weighted benchmark after Beat Fix
+
+R783 compared local main at `33b1bb108cef52236b722d0e03a90ea32eee936a` with the archived TDJ1 1.6.8.67 executable. All 30 selected Mac tests passed, and all nine archive probe groups completed. The saved collection matched the input hash from the earlier run. The import retained all 5,999 entries and matched all ten sampled metadata records.
+
+The frozen 40-case rubric confirms **38.60 match points**, **14.20 difference points** and **47.20 unverified points**. It found 16 matches and five differences. Nineteen cases remain open. All case classifications agree with R742, and the supported range remains 38.60% to 85.80%. The recent Beat Fix gesture replays provide additional evidence outside this rubric. [Rubric and previous results](fidelity-benchmark-r742.md)
+
+Eighteen paired Hotcue onsets stayed within 5.828 ms after subtracting the scheduled wait. The settled unity-rate playing Hotcue remained 254 source frames ahead of the archived voice, about 5.76 ms at 44.1 kHz. The original renderer uses pre-roll. The playing Hotcue transition remains an open implementation comparison, including loop edges and non-unity rates. Exact-frame Stop, band-shaped waveforms, direct A/B edge taps and overlap measured from audible playback remain project choices.
+
+The score, input hashes, test log and paired measurements are in the `current-main` directory under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r783/`. Paired physical touch, output latency and sustained A10X load remain open.
+
+### Earlier benchmark
+
 R656 reran the frozen R645 benchmark on app source `d355cde07`. It confirmed **34.60 match points**, **6.40 difference points** and **59.00 unverified points**. Fidelity under this rubric is between 34.60% and 93.60%. The original 72.95% estimate remains inside that interval. The new WAV companion moves 1.40 points from difference to match. The rubric scores waveform shaping and the instant A/B edge taps as differences. The project retains both behaviours. The host build and 29 benchmark tests passed. Local evidence is in `TestBuilds/r653/benchmark/`. [Frozen rubric and baseline](fidelity-benchmark-r645.md)
 
 Eleven focused tests passed on `154a2693c`, which contains the same application source. They cover recommendation history and restart, the centre boundaries, the queued loader warning and related streamed audio controls. The first attempt identified a fixture that started playback before the crossfader finished its ramp. The corrected fixture verifies silence before assessing history. Both results are in `TestBuilds/r653/`. Human and device testing remain open.
