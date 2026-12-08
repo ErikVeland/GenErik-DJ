@@ -4536,7 +4536,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (d->state == TDJ_PLAYING && d->touch_active && d->scratch_resume_position < 0 &&
                     d->synced && !d->map.count && !d->loop_enabled) {
                     // Advance the pre-roll clock. Keep the scratch audible until a file read can start.
-                    unsigned segment = (unsigned)fmin(count - f, fmax(1, round(128 * e->rate / 44100)));
+                    unsigned segment = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
                     d->scratch_resume_position += segment * d->asset->rate / e->rate * source_rate(e, d);
                     d->scratch_resume_at = e->frame + segment;
                 } else if (d->state == TDJ_PLAYING && d->touch_active) {

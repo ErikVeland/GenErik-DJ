@@ -1024,6 +1024,16 @@ Twenty-five native cases checked continuity at the crossing and silence after th
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r807/`. [Archived fade and deck timing replay](../../tools/fidelity/arm_s2mk2_resume_tail.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Scratch release through the deck mixer
+
+R808 runs the archived audio callback through the deck mixer at `0x190016`. The fixture supplies the platter clock and tagged PCM. It reads the stereo mix before the later output stages. TDJ1 divides the hardware buffer into segments of at most 128 frames.
+
+GenErik now uses the same segment boundaries for a scratch release that starts before the file. With a 512-frame callback, the old source could hand off at the wrong segment because GenErik counted from the middle of the buffer. The corrected renderer reaches the same first readable segment as TDJ1 in all six host comparisons. The source entry differs by at most 0.75 frames. The native regressions and 19 focused Swift tests passed.
+
+The 228 archive renders cover ordinary playback and both file edges. In the ordinary cases with a 56-frame lead and a 256- or 512-frame buffer, the outgoing contribution extends to 328 frames from the planned boundary. A 64-frame buffer gives 264 frames in those cases. GenErik retains the existing 256-frame fade while the two gain envelopes and later output stages remain open. Paired hardware playback also remains open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r808/`. [Archived mixer replay](../../tools/fidelity/arm_s2mk2_mixer_release.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
