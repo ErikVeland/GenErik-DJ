@@ -76,6 +76,11 @@ class MagneticFit(ArchiveStretch):
         put(location, address, end, end)
 
     def fit(self, events, guide, weights=None):
+        weights = [1] * len(events) if weights is None else weights
+        records = (pack("<dff", time, weight, 0) for time, weight in zip(events, weights, strict=True))
+        return self.fit_records(b"".join(records), guide)
+
+    def fit_records(self, records, guide):
         self.passes.clear()
         self.phase_trace.clear()
         self.commit = None
@@ -86,9 +91,7 @@ class MagneticFit(ArchiveStretch):
         self.call(0x340BFC, guide_vector)
         guess = arm.reg_read(regs[0])
         arm.mem_write(stack, bytes(0x1D0))
-        weights = [1] * len(events) if weights is None else weights
-        records = (pack("<dff", time, weight, 0) for time, weight in zip(events, weights, strict=True))
-        self.vector(b"".join(records), stack + 0x28)
+        self.vector(records, stack + 0x28)
         # Supply the saved analysis and manual grid fields for one track.
         put(stack + 0xC0, float_word(123), float_word(124), 2048, 0, -1, -1)
         put(stack + 0xF4, engine, 7, guess)
