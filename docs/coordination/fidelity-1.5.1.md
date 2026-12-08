@@ -252,7 +252,17 @@ GenErik reads the current viewport before it applies the release movement. The c
 
 The Mac matched all 23,328 comparisons across 7,776 archive releases and three source rates. These comparisons cover both guide timestamps, the signed interval and the choice of route. The saved-period calculation chose a different route in 16 of the archive cases. All 14,952 waveform tap comparisons also passed with the shared conversion. Logs and fixtures are under `fidelity-reruns/2026-12-08-r777` on the iTunes evidence volume.
 
-All 85 focused host tests passed, including all four exact-cutoff cases. The iOS ARM64 Swift parse passed. The archive replay supplies the waveform state and layout. Physical iPad testing still needs to check how closely both displays agree at release. GenErik still reconstructs the fit's input marks from the preview grid once the magnetic branch starts. [Guide and cutoff replay](../../tools/fidelity/arm_grid_phase_guides.py)
+All 85 focused host tests passed, including all four exact-cutoff cases. The iOS ARM64 Swift parse passed. The archive replay supplies the waveform state and layout. Physical iPad testing still needs to check how closely both displays agree at release. R778 checks the marks that reach the fit after the decision. [Guide and cutoff replay](../../tools/fidelity/arm_grid_phase_guides.py)
+
+### Magnetic fit marks from the displayed guide
+
+R778 runs both display routes and captures the four marks that reach the fit at `0x5AA10`. The phase route uses its left guide and four renderer beat periods. At `0xF59C4–0xF5A02`, the pinch route maps both guides to whole waveform columns. It rounds the guide period to single precision before it constructs the marks. The phase route rounds each completed mark. The replay supplies the waveform state, layout and event vector.
+
+GenErik captures the guide at lift and uses it for the prepared fit and the empty-event fit. A phase drag uses the same guide for the cutoff and the fit. A pinch uses the guide drawn at its last scale before lift. The host release fixture checks a stopped cue and the saved grid for both gestures with and without prepared transients. In the 800-point pinch fixture, the archive commits 144.360870 BPM. The earlier GenErik fit used 144 BPM, which came from the preview grid's continuous scale.
+
+The Mac matched 2,304 four-mark vectors exactly across 768 archive cases and three source rates. The Mac also matched all four fitted tempos and origins. All 23,328 cutoff comparisons, 86 focused host tests and the iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r778` on the iTunes evidence volume.
+
+Paired checks of the displayed waveform, touch and audio remain open. [Archive guide and fit replay](../../tools/fidelity/arm_grid_fit_release.py)
 
 ## Ordinary Synced Play
 

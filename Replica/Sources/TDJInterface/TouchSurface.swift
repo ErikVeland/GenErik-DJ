@@ -129,8 +129,8 @@ struct MouseContactSession {
                 let points = contacts.compactMap { touch, id in
                     geometry.point(id: id, location: touch.location(in: window), frame: frame)
                 }.sorted { $0.id < $1.id }
-                let referenceWidth = phase == .ended && points.count == 1
-                    ? geometry.referenceWidth(id: points[0].id, frame: frame) : nil
+                let lifted = phase == .ended ? points.first(where: { changedIDs.contains($0.id) }) : nil
+                let referenceWidth = lifted.flatMap { geometry.referenceWidth(id: $0.id, frame: frame) }
                 if let event = SurfaceEvent.owned(
                     phase: phase, points: points, changed: changedIDs, ending: Set(ending.compactMap { contacts[$0] }),
                     referenceWidth: referenceWidth)

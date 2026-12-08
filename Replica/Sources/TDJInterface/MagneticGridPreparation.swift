@@ -25,7 +25,7 @@ extension ReplicaModel {
     }
 
     func startPreparedMagneticGridFit(
-        deck: DeckID, guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit
+        deck: DeckID, guide: MagneticGridGuide, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit
     ) -> Bool {
         guard let load = loadIdentity(deck), let track = track(deck),
             let source = preparedMagneticGridEvents[deck],
@@ -38,7 +38,7 @@ extension ReplicaModel {
         let request = UUID()
         if gridGestureDraft[deck] != preview { gridGestureDraft[deck] = preview }
         let task = Task(priority: .userInitiated) { [weak self] in
-            let fit = try? await source.events.fit(guideStart: guideStart, preview: preview, saved: saved, edit: edit)
+            let fit = try? await source.events.fit(guide: guide, preview: preview, saved: saved)
             guard !Task.isCancelled, let self, let pending = self.pendingMagneticGridFits[deck],
                 pending.request == request
             else { return }

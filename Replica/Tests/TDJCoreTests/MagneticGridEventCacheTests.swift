@@ -5,8 +5,8 @@ import Testing
 @testable import TDJCore
 
 @Test func magneticGuideKeepsTheArchivePinchAndPhaseRounding() {
-    let pinch = PreparedMagneticGridEvents.fitGuide(start: -11_520, end: 175_680, sampleRate: 48_000, edit: .tempoFit)
-    let phase = PreparedMagneticGridEvents.fitGuide(start: -11_520, end: 175_680, sampleRate: 48_000, edit: .phase)
+    let pinch = MagneticGridGuide(start: -11_520, end: 175_680, sampleRate: 48_000, edit: .tempoFit).marks()
+    let phase = MagneticGridGuide(start: -11_520, end: 175_680, sampleRate: 48_000, edit: .phase).marks()
     #expect(pinch.map(\.bitPattern) == [0xbe75c28f, 0x3f3c28f6, 0x3fdae148, 0x402bd70b])
     #expect(phase.map(\.bitPattern) == [0xbe75c28f, 0x3f3c28f6, 0x3fdae148, 0x402bd70a])
 }
@@ -15,7 +15,9 @@ import Testing
 func magneticFitWithoutEventsKeepsTheSavedGridOutsideTempoLimits(bpm: Double) throws {
     let saved = try BeatGrid(bpm: 120, anchorFrame: 343_000.25, sampleRate: 44_100, downbeatOffset: 2)
     let preview = try BeatGrid(bpm: bpm, anchorFrame: 350_000, sampleRate: 44_100, downbeatOffset: 2)
-    let grid = PreparedMagneticGridEvents.fitWithoutEvents(guideStart: 352_800, preview: preview, saved: saved, edit: .tempoFit)
+    let guide = MagneticGridGuide(start: 352_800, end: 352_800 + 4 * preview.framesPerBeat,
+        sampleRate: preview.sampleRate, edit: .tempoFit)
+    let grid = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: preview, saved: saved)
     #expect(grid == saved)
 }
 
