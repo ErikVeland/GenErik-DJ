@@ -276,6 +276,8 @@ double tdj_controller_unsynced_scratch_resume_frame(double position, double samp
 double tdj_controller_unsynced_scratch_resume_delay(double beat, double bpm, double output_rate);
 double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
                                                  double anchor, double speed, bool keylock);
+double tdj_controller_loop_scratch_resume_frame(double position, double sample_rate, double bpm, double anchor,
+                                                double speed, bool keylock, bool synced, double start, double end);
 double tdj_controller_synced_scratch_resume_delay(double beat, double bpm, double output_rate);
 double tdj_loop_wrap_position(double frame, double start, double end);
 double tdj_loop_display_position(double frame, double start, double end);

@@ -105,19 +105,38 @@ class LoopedScratch(FileStartRelease):
                     requests=list(self.requests), after=after)
 
 
-def compare_native(case, binary, streamed):
+def compare_native(case, binary, streamed, release=False):
     args = (case["report"], case["block"], case["rate"], int(streamed))
-    output = subprocess.check_output([str(binary), "--scratch-press-loop", *map(str, args)], text=True)
+    mode = "--scratch-release-loop" if release else "--scratch-press-loop"
+    if release:
+        args += (case["deadline"], int(case["synced"]))
+    output = subprocess.check_output([str(binary), mode, *map(str, args)], text=True)
     rows = list(DictReader(output.splitlines()))
-    assert len(rows) == 8 * case["block"]
+    assert len(rows) == (16 if release else 8) * case["block"]
     stats = dict(streamed=streamed, frames=len(rows), audio_error=0, cursor_error=0, report_error=0)
+    release_error = seam_error = 0
+    wrap = max(0, case["deadline"]) + LOOP_END - case["resume"]
     for row in rows:
-        callback = case["held"][int(row["callback"])]
+        index = int(row["callback"])
+        callback = case["held"][index] if index < 8 else case["after"][index - 8]
         frame = int(row["frame"])
-        stats["audio_error"] = max(stats["audio_error"], abs(float(row["gain"]) - callback["mixed"][frame] / 61726))
-        stats["cursor_error"] = max(stats["cursor_error"], abs(float(row["cursor"]) - callback["cursors"]["scratch"]))
-        stats["report_error"] = max(stats["report_error"], abs(float(row["report"]) - callback["report"]))
+        audio_error = abs(float(row["gain"]) - callback["mixed"][frame] / 61726)
+        if index < 8:
+            stats["audio_error"] = max(stats["audio_error"], audio_error)
+            stats["cursor_error"] = max(stats["cursor_error"], abs(float(row["cursor"]) - callback["cursors"]["scratch"]))
+            stats["report_error"] = max(stats["report_error"], abs(float(row["report"]) - callback["report"]))
+        else:
+            assert float(row["entry"]) == case["resume"], (args, row, case["resume"])
+            offset = (index - 8) * case["block"] + frame
+            # GenErik retains its short smoothing after the normal playback voice wraps.
+            if wrap - 1 <= offset <= wrap + 88:
+                seam_error = max(seam_error, audio_error)
+            else:
+                release_error = max(release_error, audio_error)
     assert stats["audio_error"] < 0.00004 and stats["cursor_error"] == stats["report_error"] == 0, (args, stats)
+    if release:
+        assert release_error < 0.00025, (args, release_error)
+        stats.update(release_audio_error=release_error, seam_audio_error=seam_error)
     return stats
 
 
@@ -125,6 +144,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
     archive = ArchiveStretch(b"")
     archive.imports[0x5D05CC] = signed_remainder
@@ -135,8 +155,8 @@ def main():
                          (False, True), (False, True))
         for inputs in matrix:
             case = probe.measure_loop(*inputs)
-            if args.native and not case["synced"] and not case["flux"]:
-                case["native"] = [compare_native(case, args.native, streamed) for streamed in (False, True)]
+            if args.native and not case["flux"] and (args.release or not case["synced"]):
+                case["native"] = [compare_native(case, args.native, streamed, args.release) for streamed in (False, True)]
             cases.append(case)
         print(json.dumps(dict(cases=cases), indent=2))
     finally:

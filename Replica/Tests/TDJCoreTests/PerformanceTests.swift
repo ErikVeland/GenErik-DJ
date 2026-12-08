@@ -53,7 +53,8 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.a.scratchReportFrame == 254)
 }
 
-@Test func s2MK2ScratchWrapsAnActiveLoopAtMixerSegmentBoundaries() throws {
+@Test(arguments: [false, true])
+func s2MK2ScratchWrapsAnActiveLoopAtMixerSegmentBoundaries(synced: Bool) throws {
     let core = try SampleTransport(sampleRate: 44_100)
     let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
@@ -62,6 +63,7 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     try core.perform(.loop, deck: .a, generation: generation, value: 44_100, end: 66_150)
     _ = core.renderOffline(frames: 1024)
     try core.perform(.jump, deck: .a, generation: generation, value: 66_086)
+    try core.setSync(synced, deck: .a, generation: generation)
     core.processControlsWhileIdle()
     let before = try #require(core.snapshot())
     let press = SourceControl.controllerScratchMotion(.a, generation, frame: 66_086, rate: 0.5, encoderPosition: 0)
@@ -72,10 +74,30 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     for _ in 0..<6 { _ = core.renderOffline(frames: 128) }
     #expect(core.snapshot()?.a.sourceFrame == 66_214)
     _ = core.renderOffline(frames: 128)
-    let wrapped = try #require(core.snapshot()).a
-    #expect(wrapped.sourceFrame == 44_228)
-    #expect(wrapped.touchActive && wrapped.loopEnabled)
-    #expect(wrapped.loopStart == 44_100 && wrapped.loopEnd == 66_150)
+    let wrapped = try #require(core.snapshot())
+    #expect(wrapped.a.sourceFrame == 44_228)
+    #expect(wrapped.a.touchActive && wrapped.a.loopEnabled)
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: 0.5, snapshot: wrapped, encoderPosition: 0)
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, let syncedResume, _) = release else {
+        Issue.record("Expected a scheduled resume into the held loop")
+        return
+    }
+    #expect(entry == (synced ? 43_845 : 44_486))
+    #expect(syncedResume == synced)
+    #expect(release.preparationTargets(snapshot: wrapped, deck: .a, frames: 150_000).first?.position == entry)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let waiting = deadline > wrapped.outputFrame
+    if waiting {
+        _ = core.renderOffline(frames: Int(deadline - wrapped.outputFrame))
+        #expect(core.snapshot()?.a.touchActive == true)
+        _ = core.renderOffline(frames: 1)
+    }
+    let resumed = try #require(core.snapshot()).a
+    #expect(!resumed.touchActive && resumed.loopEnabled && resumed.synced == synced)
+    #expect(resumed.sourceFrame == entry + (waiting ? 1 : 0))
+    #expect(resumed.loopStart == 44_100 && resumed.loopEnd == 66_150)
 }
 
 @Test(arguments: [false, true], [false, true])
