@@ -747,8 +747,55 @@ static void capture_playing_press(float *pcm, unsigned block, double rate, bool 
         }
         assert(tdj_render(engine, block, left, right));
         for (unsigned frame = 0; frame < block; ++frame)
-            printf("%u,%u,%.9g,%.9g,%.2f,%d,%d,%d\n", block, offset + frame, left[frame] / warm,
-                   report - pressed.a.source_frame, rate, lock, streamed, motion_callback);
+            printf("%u,%u,%.9g,%.9g,%.2f,%d,%d,%d,%.10f\n", block, offset + frame, left[frame] / warm,
+                   report - pressed.a.source_frame, rate, lock, streamed, motion_callback, report);
+    }
+    if (streamed) {
+        tdj_stream_telemetry telemetry;
+        tdj_asset_stream_telemetry(asset, &telemetry);
+        assert(telemetry.missing_output_frames == 0 && telemetry.source_read_misses == 0);
+    }
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
+static void capture_press_at_file_start(float *pcm, unsigned position, unsigned block, double rate, bool streamed) {
+    tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                .max_output_frames = 128, .reserved = TDJ_STREAM_COMPACT_POOL};
+    int32_t status;
+    tdj_asset *asset = streamed
+        ? tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, pcm, &status)
+        : tdj_asset_create(pcm, source_frames, sample_rate);
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(asset && engine);
+    uint64_t ticket = 0;
+    if (streamed) {
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 0, .end = 24576, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        assert(ticket && tdj_asset_service(asset, 64) >= 0);
+        assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    }
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value2 = 120, .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[128], right[128];
+    for (unsigned offset = 0; offset < 1024; offset += block)
+        assert(tdj_render(engine, block, left, right));
+    float warm = left[block - 1];
+    assert(warm > 0);
+    submit(engine, (tdj_command){.kind = TDJ_JUMP, .value = position});
+    assert(snapshot(engine).a.source_frame == position);
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_CONTACT, .value = position,
+                                 .touch_rate = rate, .scratch_encoder_position_valid = true});
+    assert(snapshot(engine).a.touch_active && snapshot(engine).a.touch_was_playing);
+    for (unsigned callback = 0; callback < 8; ++callback) {
+        assert(tdj_render(engine, block, left, right));
+        double cursor = snapshot(engine).a.source_frame;
+        for (unsigned frame = 0; frame < block; ++frame)
+            printf("%u,%u,%.2f,%d,%u,%u,%.9g,%.10g\n",
+                   position, block, rate, streamed, callback, frame, left[frame] / warm, cursor);
     }
     if (streamed) {
         tdj_stream_telemetry telemetry;
@@ -762,12 +809,27 @@ static void capture_playing_press(float *pcm, unsigned block, double rate, bool 
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--scratch-press-file-start")) {
+        for (unsigned i = 0; i < source_frames * 2; ++i)
+            samples[i] = 61728.0f / 16777216;
+        const unsigned positions[] = {0, 1, 10, 100, 254, 255, 256};
+        const unsigned blocks[] = {64, 96, 128};
+        const double rates[] = {-0.5, 0, 0.5, 1.5};
+        puts("position,block,rate,streamed,callback,frame,gain,cursor");
+        for (unsigned p = 0; p < sizeof(positions) / sizeof(*positions); ++p)
+            for (unsigned b = 0; b < sizeof(blocks) / sizeof(*blocks); ++b)
+                for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
+                    for (unsigned stream = 0; stream < 2; ++stream)
+                        capture_press_at_file_start(samples, positions[p], blocks[b], rates[r], stream);
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--scratch-press")) {
         for (unsigned i = 0; i < source_frames * 2; ++i)
             samples[i] = 61728.0f / 16777216;
         const unsigned blocks[] = {64, 96, 128, 512};
         const double rates[] = {0.8, 1, 1.25};
-        puts("block,frame,gain,preroll,rate,key_lock,streamed,motion_callback");
+        puts("block,frame,gain,preroll,rate,key_lock,streamed,motion_callback,source_report");
         for (unsigned b = 0; b < sizeof(blocks) / sizeof(*blocks); ++b)
             for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
                 for (unsigned lock = 0; lock < 2; ++lock)
