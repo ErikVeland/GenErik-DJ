@@ -25,11 +25,19 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double) throws -> [Float] 
 
 @Test func transposeIsNeutralAtCentreAndRaisesAnOctaveWithoutChangingTransportTime() throws {
     let dry = try dlcTone(nil, x: 0.5)
-    let neutral = try dlcTone(.transposeStretch, x: 0.5)
-    #expect(zip(dry, neutral).allSatisfy { abs($0 - $1) < 0.000001 })
+    for position in [0.48, 0.5, 0.52] {
+        let neutral = try dlcTone(.transposeStretch, x: position)
+        #expect(zip(dry, neutral).allSatisfy { abs($0 - $1) < 0.000001 })
+    }
     let shifted = Array(try dlcTone(.transposeStretch, x: 1).dropFirst(8000))
     let crossings = zip(shifted, shifted.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
     #expect(abs(crossings - 400) <= 2)
+}
+
+@Test func transposeAtTheLeftQuarterLowersOneOctave() throws {
+    let shifted = Array(try dlcTone(.transposeStretch, x: 0.25).dropFirst(8000))
+    let crossings = zip(shifted, shifted.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
+    #expect(abs(crossings - 100) <= 2)
 }
 
 @Test func reverseGrainCapturesAudioAndReengagementCannotReplayItsOldCapture() throws {

@@ -131,6 +131,8 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 double tdj_flanger_period_beats(double x);
 double tdj_gater_period_beats(double x);
 double tdj_beatmasher_period_beats(double x);
+double tdj_transpose_semitones(double x);
+double tdj_transpose_position(double semitones);
 #define TDJ_MIX_CROSSFADE 0
 #define TDJ_MIX_MASTER 1
 #define TDJ_MIX_MONITOR 2

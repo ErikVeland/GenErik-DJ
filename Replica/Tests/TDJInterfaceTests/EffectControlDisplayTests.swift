@@ -243,5 +243,8 @@ private final class EffectDisplayChanges: @unchecked Sendable {
     #expect(slot.padLabel == "Transpose Stretch · +6.0 st")
     slot.publish(
         .init(kind: PerformanceEffect.transposeStretch.rawValue, x: 0.25, y: 0.5, enabled: true, locked: false))
-    #expect(slot.padLabel == "Transpose Stretch · -30.0 st")
+    #expect(slot.padLabel == "Transpose Stretch · -12.0 st")
+    slot.publish(
+        .init(kind: PerformanceEffect.transposeStretch.rawValue, x: 0.478, y: 0.5, enabled: true, locked: false))
+    #expect(slot.padLabel == "Transpose Stretch · +0.0 st")
 }

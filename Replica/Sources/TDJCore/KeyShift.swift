@@ -1,15 +1,16 @@
+import CTDJTransport
 import Foundation
 
 /// Maps the Transpose Stretch effect to a semitone offset and matches compatible deck keys.
 public enum KeyShift {
     public static func semitones(for position: Double) -> Double? {
-        guard position.isFinite, (0...1).contains(position) else { return nil }
-        return (position - 0.5) * (position <= 0.5 ? 120 : 24)
+        let semitones = tdj_transpose_semitones(position)
+        return semitones.isFinite ? semitones : nil
     }
 
     public static func position(for semitones: Double) -> Double? {
-        guard semitones.isFinite, (-60...12).contains(semitones) else { return nil }
-        return semitones <= 0 ? 0.5 + semitones / 120 : 0.5 + semitones / 24
+        let position = tdj_transpose_position(semitones)
+        return position.isFinite ? position : nil
     }
 
     /// Returns the shortest semitone change when both keys have the same mode.

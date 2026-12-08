@@ -1,6 +1,6 @@
 #ifndef TDJ_DLC_EFFECTS_H
 #define TDJ_DLC_EFFECTS_H
-// Independent bounded implementations of documented effect families. Mobile NI curves are unknown.
+// Live grain readers for Transpose Stretch and Reverse Grain.
 static void fx_begin_capture(performance_fx *f) {
     // Keep audio recorded while bypassed. A partial capture continues from live input.
     f->capture_ready = false;
@@ -56,6 +56,11 @@ static void fx_dlc_process(performance_fx *f, double rate, const double dry[2], 
             if (f->grain_ratio != 1)
                 fx_transition(f);
         }
+        if (f->grain_ratio == 1) {
+            output[0] = dry[0];
+            output[1] = dry[1];
+            return;
+        }
         double phase = f->grain_phase;
         output[0] = output[1] = 0;
         for (int grain = 0; grain < 4; grain++) {
@@ -65,10 +70,6 @@ static void fx_dlc_process(performance_fx *f, double rate, const double dry[2], 
             double weight = 0.25 * (1 - cos(2 * M_PI * position / f->grain_frames));
             for (int ch = 0; ch < 2; ch++)
                 output[ch] += fx_dlc_delay(f, 2 + position, ch) * weight;
-        }
-        if (f->grain_ratio == 1) {
-            output[0] = dry[0];
-            output[1] = dry[1];
         }
         phase += 1 - f->grain_ratio;
         if (phase < 0)
