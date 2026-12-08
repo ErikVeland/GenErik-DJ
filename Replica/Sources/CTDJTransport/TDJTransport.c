@@ -3555,7 +3555,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (r)
             ramp_set(r, c.value, m->smoothing);
         else if (band)
-            eq_set_band(&d->eq, band, c.value, m->smoothing);
+            eq_set_band(band, c.value);
         else {
             if (c.flag == TDJ_MIX_FILTER_X)
                 d->filter_x = c.value;
@@ -5523,6 +5523,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     uint64_t oldest_keylock_return = e->frame;
     for (int i = 0; i < mix_decks; ++i) {
         e->mix.decks[i].peak = 0;
+        eq_prepare(&e->mix.decks[i].eq, count, e->mix.eq_blend_step);
         deck *d = &e->decks[i];
         if (count <= 128 && !uses_scratch_filter(d) && d->scratch_keylock_return &&
             d->scratch_keylock_return_frame < oldest_keylock_return &&
