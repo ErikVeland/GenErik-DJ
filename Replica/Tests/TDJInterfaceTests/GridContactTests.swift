@@ -52,6 +52,147 @@ import Testing
     await model.finishForShutdown()
 }
 
+enum GridReleasePlayCase: String, CaseIterable {
+    case queued, immediate, cancelledBeforeFit, cancelledAfterQueuing, unsynced, sameTrack, editedReference
+    case reloaded, stoppedReference, becomesQueued, becomesImmediate
+}
+
+@Test(arguments: GridReleasePlayCase.allCases, [false, true]) @MainActor
+func immediateSyncedPlayUsesTheReleasedMagneticGrid(scenario: GridReleasePlayCase, streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    if scenario == .sameTrack {
+        model.load(trackID: track.id, deck: .b)
+        await model.playbackLoads?.value
+    } else {
+        try await model.playback.load(track: track, store: model.store, deck: .b)
+    }
+    try model.playback.setSync(true, deck: .b)
+    try model.playback.setSync(scenario != .unsynced, deck: .a)
+    model.beatLockEnabled = true
+    let editedDeck: DeckID = .a
+    let playingDeck: DeckID = scenario == .sameTrack || scenario == .editedReference ? .a : .b
+    let incomingDeck = playingDeck.opposite
+    model.pressPlay(deck: playingDeck, vinylStop: false)
+    await model.playback.flushSourcePreparations()
+    for _ in 0..<66 { _ = model.playback.core.renderOffline(frames: 500) }
+    let cue: Double = switch scenario {
+    case .immediate: 22_350.25
+    case .becomesQueued: 12_000.25
+    case .becomesImmediate: 33_500.25
+    default: 42_350.25
+    }
+    try model.playback.perform(.jump, deck: incomingDeck, value: cue)
+    await model.playback.flushSourcePreparations()
+    let before = try #require(model.playback.core.snapshot())
+    let beforeLoad = model.loadIdentity(.a)
+    try #require(before[playingDeck].phase == .playing && before[playingDeck].synced)
+    try #require(abs(before[playingDeck].sourceFrame - 30_318.75) < 0.001)
+    try #require(before[incomingDeck].sourceFrame == cue)
+    releaseMagneticDrag(model: model, grid: grid)
+    model.pressPlay(deck: incomingDeck, vinylStop: false)
+    if scenario == .unsynced {
+        #expect(!model.hasPendingPlay(incomingDeck))
+    } else {
+        #expect(model.hasPendingPlay(incomingDeck))
+        #expect(model.playback.core.snapshot()?[incomingDeck].sourceFrame == cue)
+    }
+    if scenario == .cancelledBeforeFit { model.pressPlay(deck: incomingDeck, vinylStop: false) }
+    if scenario == .reloaded { model.load(trackID: track.id, deck: .a) }
+    if scenario == .stoppedReference {
+        model.pressPlay(deck: playingDeck, vinylStop: false)
+        #expect(model.playback.core.snapshot()?[playingDeck].phase == .paused)
+    }
+    await model.flushWrites()
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let fitted = try #require(model.playback.core.snapshot()?[editedDeck].grid)
+    let after = try #require(model.playback.core.snapshot())
+    #expect(fitted.bpm == (scenario == .reloaded ? grid.bpm : 122.44902801513672))
+    #expect(!model.hasPendingPlay(incomingDeck))
+    if playingDeck != editedDeck { #expect(after[playingDeck].sourceFrame == before[playingDeck].sourceFrame) }
+    let incoming = after[incomingDeck]
+    let reference = try #require(after[playingDeck].timing)
+    let source = try #require(incoming.timing)
+    let archiveTickFrames = source.fixed.sampleRate / 10_000_000
+    let referenceBeat = reference.beat(atFrame: after[playingDeck].sourceFrame) - Double(reference.downbeatOffset)
+    switch scenario {
+    case .cancelledBeforeFit:
+        #expect(incoming.phase == before[incomingDeck].phase)
+        #expect(incoming.sourceFrame == cue)
+    case .immediate, .becomesImmediate:
+        let sourceBar = 4 * floor(source.beat(atFrame: cue) / 4)
+        let expectedFrame = source.frame(atBeat: sourceBar + referenceBeat - 4 * floor(referenceBeat / 4))
+        #expect(incoming.phase == .playing,
+            "Reference \(referenceBeat), cue beat \(source.beat(atFrame: cue)), launch \(incoming.sourceFrame), target \(incoming.targetBeat).")
+        #expect(incoming.lastStartOutputFrame == before.outputFrame)
+        #expect(abs(incoming.sourceFrame - expectedFrame) < 0.00001)
+        #expect(abs(incoming.sourceFrame - 35_004.36177) < archiveTickFrames)
+    case .unsynced, .stoppedReference:
+        #expect(incoming.phase == .playing && incoming.sourceFrame == cue)
+    case .reloaded:
+        #expect(model.loadIdentity(.a) != beforeLoad)
+        #expect(incoming.phase == .ready && incoming.sourceFrame == 0)
+    case .queued, .cancelledAfterQueuing, .sameTrack, .editedReference, .becomesQueued:
+        let expectedFrame = source.frame(atBeat: source.beat(atFrame: cue).rounded())
+        #expect(incoming.phase == .queued)
+        #expect(abs(incoming.sourceFrame - expectedFrame) < 0.00001)
+        if scenario == .sameTrack { #expect(incoming.grid == fitted) }
+        if scenario == .queued {
+            #expect(abs(incoming.sourceFrame - 48_509.98236) < archiveTickFrames)
+            let target = try #require(incoming.targetBeat)
+            #expect(abs(target - after.masterBeat - 0.625) < 0.0000001)
+            for _ in 0..<29 { _ = model.playback.core.renderOffline(frames: 500) }
+            #expect(model.playback.core.snapshot()?[incomingDeck].phase == .queued)
+            _ = model.playback.core.renderOffline(frames: 501)
+            #expect(model.playback.core.snapshot()?[incomingDeck].phase == .playing)
+            #expect(model.playback.core.snapshot()?[incomingDeck].lastStartOutputFrame == before.outputFrame + 15_000)
+        }
+        if scenario == .becomesQueued {
+            #expect(abs(incoming.sourceFrame - 5292) < 0.001)
+            let target = try #require(incoming.targetBeat)
+            #expect(abs(target - after.masterBeat - 2.625) < 0.0000001)
+        }
+        if scenario == .cancelledAfterQueuing {
+            model.pressPlay(deck: incomingDeck, vinylStop: false)
+            await model.playback.flushSourcePreparations()
+            for _ in 0..<96 { _ = model.playback.core.renderOffline(frames: 500) }
+            #expect(model.playback.core.snapshot()?[incomingDeck].sourceFrame == cue)
+            #expect(model.playback.core.snapshot()?[incomingDeck].phase == .paused)
+        }
+    }
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func gridReleaseRetainsPlayPressOrderWhenBothDecksWait(streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    model.load(trackID: track.id, deck: .b)
+    await model.playbackLoads?.value
+    try model.playback.setSync(true, deck: .a)
+    try model.playback.setSync(true, deck: .b)
+    model.beatLockEnabled = true
+    let firstCue = 42_350.25
+    model.jump(firstCue, deck: .b, quantized: false)
+    model.jump(12_000.25, deck: .a, quantized: false)
+    await model.playback.flushSourcePreparations()
+    releaseMagneticDrag(model: model, grid: grid)
+    model.pressPlay(deck: .b, vinylStop: false)
+    model.pressPlay(deck: .a, vinylStop: false)
+    #expect(model.playWhenReady == [.a, .b])
+    await model.flushWrites()
+    await model.playback.flushSourcePreparations()
+    let snapshot = try #require(model.playback.core.snapshot())
+    #expect(snapshot.a.grid == snapshot.b.grid)
+    #expect(snapshot.a.grid?.bpm == 122.44902801513672)
+    #expect(snapshot.b.phase == .playing && snapshot.b.sourceFrame == firstCue)
+    #expect(snapshot.a.phase == .queued && abs(snapshot.a.sourceFrame - 5292) < 0.001)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true]) @MainActor
 func lateMagneticFitDoesNotOverwriteADownbeatOrReload(reload: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)

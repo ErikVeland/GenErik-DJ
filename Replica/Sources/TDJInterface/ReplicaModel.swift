@@ -470,7 +470,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored let mixerFaderInputs = MixerFaderInputValues()
     public var playbackSnapshot: PlaybackSnapshot? {
         didSet {
-            controlDisplay.update(playbackSnapshot, playAfterStoppedPreview: playback.playAfterStoppedPreview)
+            controlDisplay.update(playbackSnapshot, pendingPlay: playback.deferredPlayDecks)
             let wasPlaying = DeckID.allCases.contains {
                 oldValue?[$0].phase.active == true || oldValue?[$0].touchActive == true
             }
@@ -1015,10 +1015,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private var playbackMonitor: Task<Void, Never>?
     private var pendingLoadPlay: [DeckID: UUID] = [:]
     private var pendingControllerPlay: Set<DeckID> = []
-    public var playWhenReady: Set<DeckID> { Set(pendingLoadPlay.keys).union(playback.playAfterStoppedPreview) }
+    public var playWhenReady: Set<DeckID> { Set(pendingLoadPlay.keys).union(playback.deferredPlayDecks) }
 
     func hasPendingPlay(_ deck: DeckID) -> Bool {
-        pendingLoadPlay[deck] != nil || controlDisplay[deck].playAfterStoppedPreview
+        pendingLoadPlay[deck] != nil || controlDisplay[deck].pendingPlay
     }
     private var nativeWaveformTasks: [DeckID: Task<Void, Never>] = [:]
     private var nativeWaveformTokens: [DeckID: UUID] = [:]
@@ -1059,7 +1059,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         self.playback.core.performanceWorkGate.setProtected(storeAccess.hasActivePerformance)
         mixerPreferences = try MixerPreferences.load(from: root.appendingPathComponent("mixer-preferences.json"))
         self.playback.core.setBassAssistance(mixerPreferences.bassAssistance ?? .off)
-        self.playback.core.setBeatLockEnabled(mixerPreferences.beatLock ?? true)
+        self.playback.setBeatLockEnabled(mixerPreferences.beatLock ?? true)
         self.playback.core.setSharpCrossfaderEnabled(mixerPreferences.sharpCrossfader ?? false)
         self.playback.setMainCompressorEnabled(mixerPreferences.mainCompressor ?? true)
         self.playback.setPrimaryKeylockDefault(mixerPreferences.primaryKeylock ?? true)
@@ -2605,7 +2605,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard let snapshot = playback.core.snapshot(), DeckID.allCases.allSatisfy({
             !snapshot[$0].phase.active && !snapshot[$0].touchActive && !snapshot[$0].slicePlayPreparing
         }),
-            pendingLoadPlay.isEmpty, playback.core.playingPads == 0, !playback.core.loopRecorderState.isActive,
+            playWhenReady.isEmpty, playback.core.playingPads == 0, !playback.core.loopRecorderState.isActive,
             !playback.isRecording,
             !playback.recordingFinishing
         else {
@@ -2630,7 +2630,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public var canEndPerformance: Bool {
         storeAccess.hasPerformanceTiming
-            && pendingLoadPlay.isEmpty && playback.core.playingPads == 0 && !playback.core.loopRecorderState.isActive
+            && playWhenReady.isEmpty && playback.core.playingPads == 0 && !playback.core.loopRecorderState.isActive
             && playback.core.snapshot().map { snapshot in DeckID.allCases.allSatisfy({ !snapshot[$0].phase.active && !snapshot[$0].touchActive }) } == true
             && !playback.isRecording && !playback.recordingFinishing
     }
@@ -2736,7 +2736,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         set {
             guard newValue != beatLockEnabled else { return }
             mixerPreferences.beatLock = newValue
-            playback.core.setBeatLockEnabled(newValue)
+            playback.setBeatLockEnabled(newValue)
             persistMixerPreferences()
         }
     }

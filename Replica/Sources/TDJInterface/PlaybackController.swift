@@ -488,9 +488,35 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         var freezeTouchLifted = false
     }
     private var stoppedPreviewSeeks: [DeckID: StoppedPreviewSeek] = [:]
+    private struct GridPlayIntent {
+        let deck: DeckID
+        let generation: UInt64
+    }
+    private var magneticGridFits: [DeckID: Set<DeckID>] = [:]
+    private var playAfterGrid: [GridPlayIntent] = []
+    private var beatLockEnabled = true
     var playAfterStoppedPreview: Set<DeckID> {
         Set(stoppedPreviewSeeks.compactMap { $0.value.playAfterSeek ? $0.key : nil })
             .union(slicePreparationPlays.keys)
+    }
+    var deferredPlayDecks: Set<DeckID> { playAfterStoppedPreview.union(playAfterGrid.map(\.deck)) }
+
+    func setBeatLockEnabled(_ enabled: Bool) {
+        beatLockEnabled = enabled
+        core.setBeatLockEnabled(enabled)
+    }
+
+    func beginMagneticGridFit(deck: DeckID, destinations: Set<DeckID>) {
+        magneticGridFits[deck] = destinations
+    }
+
+    func endMagneticGridFit(deck: DeckID, grid: BeatGrid?) {
+        guard let destinations = magneticGridFits.removeValue(forKey: deck) else { return }
+        if let grid, core.snapshot()?[deck].grid == grid || gridCommandPending(for: [deck]) {
+            continuePlayAfterGrid()
+        } else {
+            cancelPlayAfterGrid(affectedBy: destinations)
+        }
     }
     func pendingFreezeCue(_ deck: DeckID) -> (frame: Double, generation: UInt64)? {
         guard let seek = stoppedPreviewSeeks[deck], seek.beforeFreeze else { return nil }
@@ -539,6 +565,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
 
     public func play(_ deck: DeckID) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
+        if let index = playAfterGrid.firstIndex(where: { $0.deck == deck }),
+            playAfterGrid.remove(at: index).generation == generation { return }
         if var seek = stoppedPreviewSeeks[deck], seek.generation == generation {
             seek.playAfterSeek.toggle()
             if seek.freezeTouchLifted && !seek.playAfterSeek { seek.freezeTouch = nil }
@@ -546,7 +574,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             return
         }
         if try resumeOutputIfNeeded(deck: deck) { return }
-        let state = core.snapshot()?[deck]
+        let snapshot = core.snapshot()
+        let state = snapshot?[deck]
         if let state, state.generation == generation, !state.phase.active, !state.touchActive,
             let pending = preparingSliceSources[deck], pending.generation == generation,
             state.loopEnabled || pending.ordinaryFreeze
@@ -572,6 +601,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if pending {
             invalidateSource(lane)
             if warming { return }
+        }
+        if !pending, let snapshot, let state, state.generation == generation, state.synced,
+            [.ready, .paused, .ended].contains(state.phase), !state.touchActive,
+            gridWorkPending(for: playGridDependencies(deck, snapshot: snapshot))
+        {
+            playAfterGrid.append(.init(deck: deck, generation: generation))
+            return
         }
         if !offline { try startOutput(userInitiated: true) }
         try submitSource(.play(deck, generation), canPrepare: !pending)
@@ -790,6 +826,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             } catch TransportError.queueFull {
                 return
             } catch {
+                cancelPlayAfterGrid(affectedBy: action.lane.gridDestinations)
                 invalidateSource(action.lane)
                 appendMessage(.init(commandID: 0, generation: action.control.generation ?? 0,
                                     error: (error as? TransportError) ?? .invalid))
@@ -1044,6 +1081,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             }
             appendMessage(message)
         }
+        continuePlayAfterGrid()
     }
     enum OutputEvent: Sendable {
         case configurationChanged
@@ -1698,6 +1736,13 @@ extension PlaybackController {
                 deck
             }
         }
+        var gridDestinations: Set<DeckID> {
+            switch self {
+            case .grid(let deck): [deck]
+            case .gridGroup(let decks): decks
+            default: []
+            }
+        }
     }
     private struct TrackedSource: Sendable {
         let identity: UInt64
@@ -1710,6 +1755,41 @@ extension PlaybackController {
             if case .gridGroup(let decks) = lane { return Array(decks) }
             return lane.deck.map { [$0] } ?? Array(generations.keys)
         })
+    }
+    private func playGridDependencies(_ deck: DeckID, snapshot: PlaybackSnapshot) -> Set<DeckID> {
+        guard beatLockEnabled else { return [deck] }
+        let peer = snapshot.deckIDs.first { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }
+        return peer.map { [deck, $0] } ?? [deck]
+    }
+    private func gridCommandPending(for decks: Set<DeckID>) -> Bool {
+        latestSources.keys.contains { !$0.gridDestinations.isDisjoint(with: decks) }
+    }
+    private func gridWorkPending(for decks: Set<DeckID>) -> Bool {
+        magneticGridFits.values.contains { !$0.isDisjoint(with: decks) } || gridCommandPending(for: decks)
+    }
+    private func cancelPlayAfterGrid(affectedBy decks: Set<DeckID>) {
+        guard !decks.isEmpty, !playAfterGrid.isEmpty, let snapshot = core.snapshot() else { return }
+        playAfterGrid.removeAll { !playGridDependencies($0.deck, snapshot: snapshot).isDisjoint(with: decks) }
+    }
+    private func continuePlayAfterGrid() {
+        for request in playAfterGrid {
+            let deck = request.deck
+            let generation = request.generation
+            guard let index = playAfterGrid.firstIndex(where: { $0.deck == deck && $0.generation == generation }) else { continue }
+            guard let snapshot = core.snapshot() else { return }
+            let state = snapshot[deck]
+            guard state.generation == generation, generations[deck] == generation,
+                [.ready, .paused, .ended].contains(state.phase), !state.touchActive
+            else {
+                playAfterGrid.remove(at: index)
+                continue
+            }
+            if state.synced, gridWorkPending(for: playGridDependencies(deck, snapshot: snapshot)) { continue }
+            playAfterGrid.remove(at: index)
+            do { try play(deck) } catch {
+                appendMessage(.init(commandID: 0, generation: generation, error: (error as? TransportError) ?? .invalid))
+            }
+        }
     }
     public func flushSourcePreparations() async {
         while !preparationTasks.isEmpty || !sentSources.isEmpty || !pendingTransport.isEmpty || outputStartTask != nil {
@@ -1737,6 +1817,7 @@ extension PlaybackController {
     }
     private func invalidateSource(_ lane: SourceLane, keepingSlicePlay: Bool = false) {
         pendingTransport[lane] = nil
+        if case .play(let deck) = lane { playAfterGrid.removeAll { $0.deck == deck } }
         if case .seek(let deck) = lane { stoppedPreviewSeeks.removeValue(forKey: deck)?.settled() }
         if case .touchRelease(let deck) = lane {
             touchAfterRelease[deck] = nil
@@ -1751,6 +1832,8 @@ extension PlaybackController {
         }
     }
     private func cancelSourcePreparations(deck: DeckID? = nil) {
+        if let deck { cancelPlayAfterGrid(affectedBy: [deck]) }
+        else { playAfterGrid.removeAll() }
         for lane in Array(latestSources.keys) {
             if let deck {
                 if case .gridGroup(let decks) = lane {
@@ -1872,6 +1955,7 @@ extension PlaybackController {
             startSourcePreparation(tracked)
             return true
         }
+        if message.error != nil { cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations) }
         latestSources[tracked.lane] = nil
         if case .performance(let deck, PerformanceAction.touch.rawValue) = tracked.lane {
             preparingSliceSources[deck] = nil
@@ -1974,6 +2058,7 @@ extension PlaybackController {
                 }
             } catch is CancellationError {} catch {
                 guard let self, self.latestSources[tracked.lane] == tracked.identity else { return }
+                self.cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations)
                 self.invalidateSource(tracked.lane)
                 if case .touchRelease(let deck) = tracked.lane,
                     let generation = tracked.control.generation, self.generations[deck] == generation

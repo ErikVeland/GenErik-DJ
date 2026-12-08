@@ -142,6 +142,18 @@ The Mac comparison matched 204 archived guide vectors at 44.1 and 48 kHz. The fi
 
 All 29 focused host tests passed. They include the matching release fixture, both orders of surviving contact and fit completion, invalidation after an explicit edit, and the same-track reload. The transport checks cover Sync, loop edges, Flux and cancelled Play. [Host transport cases](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
+### Synced Play after magnetic grid release
+
+R767 follows the fitted grid through the archive's voice grid update at `0x17E948`. The stopped deck rebases its musical position from the selected source timestamp at `0x17FE44`. Play then enters the scheduler at `0x181338` with the updated position. The replay supplies the clock and voice state. It checks the instruction path from grid installation through Play scheduling.
+
+The archive ran eight cue and clock combinations on the original 120 BPM grid and the 122.449028 BPM fit. The fitted grid changed four immediate or queued decisions. At reference beat 1.375, the queued fixture starts from frame 48,509.98236 after fitting. The old grid starts it at frame 44,100. The R766 Mac test reproduced that old-grid start and a rejected fit.
+
+GenErik accepts the Play request while the fit runs. If the start uses a grid that is changing, it waits until the renderer accepts that grid before it runs the existing scheduler. This applies to the stopped deck's own grid, both loaded copies of a track, and the playing deck that supplies Beat Lock's bar phase. Press Play again to cancel the request before or after the scheduler queues it. Stop on the playing deck can still take effect while the fit runs.
+
+All 37 focused host tests passed. The new tests cover 24 resident and streamed cases, including both directions across the one-beat cutoff, a same-track reload and two Play presses on separate decks. With both decks waiting on one fit, the first press starts its deck first. The existing Sync, Flux, loop and cold-start regressions also passed.
+
+The host fixture advances the reference in 500-frame blocks. The first streamed test used one oversized render call, which left the reference parked. The archived immediate start differs from the Mac by 0.00148 source frames, less than one archive clock tick. The queued launch occurs 15,000 output frames after the request in the 48 kHz fixture. The same-track reload regression now checks the gesture draft while the contact is down. Logs, source hashes and the archive replay are under `fidelity-reruns/2026-12-08-r767` on the iTunes evidence volume. Paired touch-to-audio latency and A10X timing remain open. [Host release and Play cases](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
