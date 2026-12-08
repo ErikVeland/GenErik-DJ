@@ -163,13 +163,18 @@ enum {
 };
 
 typedef struct {
+    double frame, beat, bpm;
+} scratch_flux_clock;
+
+typedef struct {
     int64_t consumed_position, source_center, head_advance;
     float reference, correction, error_sum, rates[SCRATCH_RATE_WINDOW], phase, source_step;
     double read_rate, last_position;
     double press_report, report_cursor, report_lead;
     double flux_press_ticks, flux_press_clock;
     float flux_tempo;
-    bool cursor_valid, signed_head;
+    scratch_flux_clock flux_clock;
+    bool cursor_valid, signed_head, flux_clock_rebased;
     unsigned correction_count, rate_count, silent_frames;
     unsigned press_release_remaining, press_release_length;
     int gain, gain_target, gain_step;
@@ -1886,9 +1891,40 @@ double tdj_flux_exit_beat(double continuing, double clock) {
     return fabs(difference) < 0.0125 ? continuing + difference : continuing;
 }
 
-static double scratch_flux_clock_frame(const tdj_engine *e, double tick) {
-    double epoch_beat = e->epoch_ticks / (60 * e->rate);
-    return (double)e->epoch_frame * 44100 / e->rate + trunc((tick / 4096 - epoch_beat) * 60 / e->bpm * 44100);
+static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e) {
+    return (scratch_flux_clock){.frame = (double)e->epoch_frame * 44100 / e->rate,
+        .beat = e->epoch_ticks / (60 * e->rate), .bpm = e->bpm};
+}
+
+static double scratch_flux_clock_frame(scratch_flux_clock clock, double tick) {
+    return clock.frame + trunc((tick / 4096 - clock.beat) * 60 / clock.bpm * 44100);
+}
+
+static double scratch_flux_elapsed_ticks(double elapsed, float tempo) {
+    float beat_time = (float)elapsed * tempo / (44100.0f / 4096);
+    return trunc(beat_time / 60.0);
+}
+
+static void rebase_scratch_flux_clocks(tdj_engine *e, double bpm, bool replace_phase) {
+    double frame = round((double)e->frame * 44100 / e->rate);
+    for (int i = 0; i < e->deck_count; ++i) {
+        deck *d = &e->decks[i];
+        scratch_motion *motion = &e->transitions[i].motion;
+        if (!uses_scratch_filter(d) || motion->flux_tempo <= 0)
+            continue;
+        if (replace_phase || (float)bpm == 0) {
+            motion->flux_clock = scratch_flux_master_clock(e);
+            motion->flux_clock.bpm = bpm;
+            motion->flux_clock_rebased = false;
+        } else {
+            // Rebase at the last whole grid tick from the old tempo segment.
+            scratch_flux_clock *clock = &motion->flux_clock;
+            double ticks = scratch_flux_elapsed_ticks(frame - clock->frame, (float)clock->bpm);
+            clock->bpm = (float)bpm;
+            clock->frame = frame - trunc(ticks / 4096 * 60 / clock->bpm * 44100);
+            motion->flux_clock_rebased = true;
+        }
+    }
 }
 
 static bool fixed_scratch_loop(const deck *d) {
@@ -1903,7 +1939,8 @@ static void anchor_scratch_flux(tdj_engine *e, deck *d, scratch_motion *motion) 
     double anchor_time = round(d->anchor * 10000000 / rate);
     double time_per_tick = 600000000 / (d->bpm * 4096);
     motion->flux_press_ticks = scratch_grid_ticks(d->position * 44100 / rate, anchor_time, time_per_tick);
-    motion->flux_press_clock = scratch_flux_clock_frame(e, round(beat_now(e) * 4096));
+    motion->flux_clock = scratch_flux_master_clock(e);
+    motion->flux_press_clock = scratch_flux_clock_frame(motion->flux_clock, round(beat_now(e) * 4096));
     motion->flux_tempo = d->synced ? (float)e->bpm : (float)d->bpm * (float)d->free_rate;
 }
 
@@ -1912,10 +1949,19 @@ static double scratch_flux_resume(tdj_engine *e, deck *d, const scratch_motion *
     if (!d->flux_enabled || !fixed_scratch_loop(d) || motion->flux_tempo <= 0 || e->bpm <= 0)
         return NAN;
 
+    scratch_flux_clock clock = scratch_flux_master_clock(e);
+    if (motion->flux_clock_rebased) {
+        clock = motion->flux_clock;
+        double frame = (double)e->frame * 44100 / e->rate;
+        beat = clock.beat + (frame - clock.frame) * clock.bpm / (44100 * 60);
+    }
     double clock_tick = round(beat * 4096);
-    double clock_frame = scratch_flux_clock_frame(e, clock_tick);
-    float elapsed = (float)(clock_frame - motion->flux_press_clock) * motion->flux_tempo;
-    double ticks = motion->flux_press_ticks + trunc((elapsed / (44100.0f / 4096)) / 60.0);
+    double clock_frame = scratch_flux_clock_frame(clock, clock_tick);
+    double output_frame = round((clock_frame - 255) * e->rate / 44100);
+    if (!isfinite(output_frame) || output_frame >= 0x1p64)
+        return NAN;
+    double ticks = motion->flux_press_ticks + scratch_flux_elapsed_ticks(clock_frame - motion->flux_press_clock,
+                                                                         motion->flux_tempo);
     if (d->synced)
         ticks = round(4096 * tdj_flux_exit_beat(ticks / 4096, clock_tick / 4096));
 
@@ -1934,7 +1980,7 @@ static double scratch_flux_resume(tdj_engine *e, deck *d, const scratch_motion *
         ticks = tdj_loop_wrap_position(ticks, start, end);
     }
 
-    *deadline = (uint64_t)fmax(0, round((clock_frame - 255) * e->rate / 44100));
+    *deadline = (uint64_t)fmax(0, output_frame);
     double cue = scratch_grid_frame(ticks, anchor_time, time_per_tick);
     return scratch_resume_cache_entry(cue, rate, source_rate(e, d), d->keylock);
 }
@@ -3154,6 +3200,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                     return status;
             }
         advance_clock_epoch(e);
+        bool replace_phase = false;
         if (reference) {
             loop_recorder *r = atomic_load_explicit(&e->loop_recorder_buffer, memory_order_acquire);
             bool keep_phase = r && (r->armed || r->recording || r->playing);
@@ -3163,10 +3210,13 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (!keep_phase) {
                 double beat = deck_beat(reference, reference->position)
                     - (reference->map.count ? reference->map.downbeat : reference->downbeat);
-                if (isfinite(beat))
+                if (isfinite(beat)) {
                     e->epoch_ticks = beat * 60 * e->rate;
+                    replace_phase = true;
+                }
             }
         }
+        rebase_scratch_flux_clocks(e, c.value, replace_phase);
         e->bpm = c.value;
         e->master_chosen = true;
         return TDJ_OK;

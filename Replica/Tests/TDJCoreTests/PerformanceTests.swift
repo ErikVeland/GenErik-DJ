@@ -171,6 +171,50 @@ func s2MK2FluxKeepsLoopOutAfterWholeCyclesWithASeparateMasterClock(keylock: Bool
 }
 
 @Test(arguments: [false, true], [false, true])
+func s2MK2FluxUsesTheRebasedMasterClockAfterTempoChanges(synced: Bool, keylock: Bool) throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(
+        asset, deck: .a, grid: grid, sourceFrame: 88_200, synced: false, keylock: keylock)
+    try core.play(deck: .a, generation: generation)
+    try core.perform(.loop, deck: .a, generation: generation, value: 44_100, end: 66_150)
+    _ = core.renderOffline(frames: 1029)
+    try core.perform(.jump, deck: .a, generation: generation, value: 66_086)
+    try core.setSync(synced, deck: .a, generation: generation)
+    try core.perform(.flux, deck: .a, generation: generation)
+    try core.submit(.controllerScratchMotion(.a, generation, frame: 66_086, rate: 0, encoderPosition: 0))
+    _ = core.renderOffline(frames: 294)
+    try core.setMasterBPM(144)
+    _ = core.renderOffline(frames: 294)
+    if synced {
+        try core.setMasterBPM(100)
+    } else {
+        try core.setFreeRate(1.25, deck: .a, generation: generation)
+    }
+    _ = core.renderOffline(frames: 1176)
+
+    let held = try #require(core.snapshot())
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: 0, snapshot: held, encoderPosition: 0)
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, let resumeSync, _) = release else {
+        Issue.record("Expected a Flux resume after the tempo changes.")
+        return
+    }
+    let expected = synced ? (keylock ? 54_649 * Double(Float(100.0 / 120)) : 45_490)
+                          : (keylock ? 45_545 : 45_597)
+    #expect(abs(entry - expected) < 1e-6)
+    #expect(deadline == held.outputFrame - (synced ? 255 : 254))
+    #expect(resumeSync == synced)
+
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let resumed = try #require(core.snapshot()).a
+    #expect(resumed.sourceFrame == entry)
+    #expect(resumed.loopEnabled && resumed.fluxEnabled && resumed.synced == synced && !resumed.touchActive)
+}
+
+@Test(arguments: [false, true], [false, true])
 func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) throws {
     let core = try SampleTransport(sampleRate: 44_100)
     let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
