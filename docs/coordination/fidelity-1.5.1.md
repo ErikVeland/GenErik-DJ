@@ -1344,6 +1344,18 @@ The maximum side-to-mid difference was 12.74 dB in frames 0 to 255. It fell to 2
 
 All 216 short-control renders reproduced the R837 comparison byte for byte. These checks cover one deck, two excerpts and the specified warm cache history at 44.1 kHz. Paired listening and A10X verification remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r838/`. [One-second Flux replay](../../tools/fidelity/arm_s2mk2_keylock_audio.py).
 
+#### Two cache-ready scratch returns in one callback
+
+R839 places two independently advancing return voices in the archived mixer with the same prepared PCM and release state. Both issue their first cache read in the first callback. The combined samples equal twice the single-voice control in all eight cases at 0.75× and 1.25×, with 64, 96, 128 and 256-frame callbacks. The fixture shares immutable cache data and does not replay two physical platter messages.
+
+The GenErik replay releases two decks from stationary S2 MK2 scratches in active Flux loops. It checks 44.1 and 48 kHz with 64, 96, 128, 256 and 512-frame callbacks. The prepared returns start at the callback edge or halfway through. Each lane has an independent control with the same source cue. The peer stays active during audio isolation.
+
+At 64, 96 and 128 frames, GenErik rebuilds Deck A first. Deck B matches the Key Lock off control sample for sample through the rest of that callback. This lasts 32 to 128 frames, up to 2.90 ms. Its cursor advances at the correct rate, and the next callback starts Key Lock from that cursor. At 256 and 512 frames, both decks match their separate Key Lock on controls from the return.
+
+All 20 native settings and both source modes passed. The streamed runs reported zero missing frames and source reads. The rebuild budget remains in place. Eliminating the short varispeed interval requires preparing the incoming audio before it is needed. Cold and concurrent cache preparation, paired listening and A10X verification remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r839/`. [Dual return replay](../../tools/fidelity/compare_dual_keylock_return.py).
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)
