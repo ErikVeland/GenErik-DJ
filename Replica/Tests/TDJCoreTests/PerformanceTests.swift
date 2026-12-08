@@ -422,12 +422,15 @@ func playingHotcueUsesTheActiveLoopBounds(synced: Bool, flux: Bool) throws {
     try core.perform(.loop, deck: .a, generation: generation, value: 8000, end: 12000)
     _ = core.renderOffline(frames: 700)
 
-    let cases: [(Double, Double)] = [(4000.5, 8000), (8000, 8000), (9200.5, 9200.5), (12000, 8000), (14000.5, 8000)]
+    let preroll = 254.0 * 8000 / 44100
+    let cases: [(Double, Double)] = [
+        (4000.5, 8000), (8000, 8000), (9200.5, 9200.5), (12000, 12000), (14000.5, 8000),
+    ]
     for (cue, destination) in cases {
         let before = try #require(core.snapshot())
         let control = SourceControl.playingHotcue(cue, .a, generation)
         let target = try #require(control.preparationTargets(snapshot: before, deck: .a, frames: 32000).first)
-        #expect(target.position == destination)
+        #expect(abs(target.position - (destination - preroll)) < 1e-9)
 
         try core.submit(control)
         core.processControlsWhileIdle()
@@ -438,8 +441,27 @@ func playingHotcueUsesTheActiveLoopBounds(synced: Bool, flux: Bool) throws {
         #expect(after.masterBeat == before.masterBeat && after.a.synced == synced && after.a.fluxEnabled == flux)
 
         _ = core.renderOffline(frames: 32)
-        #expect(core.snapshot()?.a.sourceFrame == destination + 32)
+        #expect(core.snapshot()?.a.sourceFrame == destination)
+        #expect(core.waveformPosition(deck: .a, generation: generation)?.framesPerSecond == 0)
+        _ = core.renderOffline(frames: 32)
+        let landed = destination == 12000 ? 8000.0 : destination
+        #expect(abs((core.snapshot()?.a.sourceFrame ?? 0) - (landed + 64 - preroll)) < 1e-9)
     }
+}
+
+@Test func stopDuringPlayingHotcueParksTheAudibleRead() throws {
+    let (core, generation) = try performanceRig()
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 256)
+    try core.submit(.playingHotcue(8000, .a, generation))
+    _ = core.renderOffline(frames: 8)
+    #expect(core.snapshot()?.a.sourceFrame == 8000)
+
+    try core.play(deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let stopped = try #require(core.snapshot()?.a)
+    #expect(stopped.phase == .paused)
+    #expect(abs(stopped.sourceFrame - (8000 + 8 - 254.0 * 8000 / 44100)) < 1e-9)
 }
 
 @Test(arguments: [0.25, 0.5, 1.0, 4.0])

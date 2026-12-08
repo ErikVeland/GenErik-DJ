@@ -56,6 +56,7 @@ extension SourceControl {
         target.stutter = heldLoop ? state.stutter : nil
         var preservePending = state.jumpPending
         var alternateCuePosition: Double?
+        var hotcueOutgoing: PCMSourceTarget?
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
         func slicingHotcueBounds(_ start: Double, _ end: Double) -> (start: Double, end: Double) {
@@ -187,6 +188,15 @@ extension SourceControl {
             }
             target.position = bounded(tdj_playing_hotcue_frame(
                 position, preservePending || heldLoop || state.loopEnabled, target.loopStart, target.loopEnd))
+            if !state.touchActive, !state.braking, state.performanceRate == 1 {
+                var outgoing = target
+                outgoing.position = bounded(state.sourceFrame)
+                outgoing.keylock = false
+                outgoing.reserveContinuing = false
+                hotcueOutgoing = outgoing
+                let entry = state.loopEnabled && position == state.loopEnd ? position : target.position
+                target.position = tdj_playing_hotcue_preroll(entry, state.sourceSampleRate ?? snapshot.sampleRate)
+            }
         case .ordinaryFreeze(let frame, _, _, let subdivision, _, _):
             if let timing = state.timing {
                 let beat = tdj_ordinary_freeze_beat(timing.beat(atFrame: frame), subdivision)
@@ -465,6 +475,7 @@ extension SourceControl {
             target.stutter = nil
         }
         var targets = [target]
+        if let hotcueOutgoing { targets.append(hotcueOutgoing) }
         if let alternateCuePosition {
             var quantized = target
             quantized.position = alternateCuePosition

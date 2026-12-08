@@ -823,6 +823,18 @@ All 18 corresponding Mac cases held steady gain at 128 frames per callback. Resi
 
 This evidence covers the unity-rate voice handoff. It leaves Key Lock, cold-stream admission, physical output and A10X load open. The app source is the same as R783. The archive's near-start silence conflicts with the project's continuous-audio requirement. Any implementation needs to retain the outgoing signal until playable incoming audio is available. Logs and per-sample data are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r785/`. [Voice-mix comparison](../../tools/fidelity/compare_playing_hotcue_mix.py)
 
+#### Playing Hotcue pre-roll in GenErik
+
+R786 prepares the earlier source position before it admits an ordinary playing Hotcue. The audio cursor starts 254 reference frames before the cue, which matches TDJ1's first audible tag after interpolation. GenErik scales that distance to the source rate. The display holds at the cue until the audio cursor reaches it. A Stop during pre-roll parks the audio cursor.
+
+The reference-length fade uses the outgoing audio where its PCM remains available. Near track start, GenErik clamps the pre-roll to playable audio and uses complementary gains to avoid the silent interval in R785. A repeat press or a processed outgoing source can use the last mixed sample for the fade. Hotcues within a held performance gesture keep the gesture's existing cursor rules.
+
+The settled unity-rate comparison now matches all 128 tested source tags. The largest onset error in 18 paired timing cases remains 5.828 ms. All 18 paired 128-frame mix cases passed the gain and continuity checks. Another 36 comparisons at 64 and 96 frames kept the steady signal continuous near track start. The largest amplitude error for cues with full pre-roll was 0.000489 in the 0.125-level fixture.
+
+The first cold-file test found that the live cache request dropped the outgoing block as soon as the renderer accepted the seek. GenErik now keeps that block in the live request until the fade ends. All six focused Swift tests passed in the final serial run. The cold-file test matched resident PCM during preparation and through the fade. Two queued-loop variants reported capacity and cold-source errors in the initial parallel run and passed in the serial runs. The C syntax check for iOS ARM64 passed with the existing recorder conversion warning.
+
+In the unity-rate boundary replay, the loop-tail cursor still differs by one frame. Full stored-loop release, processed outgoing audio with Key Lock or stems, paired non-unity PCM and A10X acceptance remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r786/`. [Voice-mix comparison](../../tools/fidelity/compare_playing_hotcue_mix.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

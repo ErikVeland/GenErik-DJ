@@ -45,7 +45,11 @@ def compare(probe):
         row = {"block_frames": block, "loop": loop, "cue": cue, "archive": archive}
         if block == 128:
             pcm, _, _, _, _, _ = host(probe, True, loop, 0, 512, cue, len(archive["mixed"]), constant=True)
-            assert all(sample == LEVEL for sample in pcm)
+            if loop or cue >= 255:
+                error = max(abs(actual - expected) for actual, expected in zip(pcm, archive["mixed"]))
+                assert error < 1e-5, (loop, cue, error)
+            else:
+                assert all(sample > LEVEL * 0.99 for sample in pcm), (cue, min(pcm))
             row["host_minimum_gain"] = min(pcm) / LEVEL
         cases.append(row)
     return {"sample_rate": sample_rate, "constant_source": LEVEL, "cases": cases}
