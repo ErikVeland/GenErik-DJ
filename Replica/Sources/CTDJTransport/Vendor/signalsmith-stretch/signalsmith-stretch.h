@@ -764,6 +764,8 @@ private:
 			size_t chunk = step;
 			int startB = int(bands*chunk/splitMainPrediction);
 			int endB = int(bands*(chunk + 1)/splitMainPrediction);
+			int shortInputChannel = -1;
+			Complex nextShortInput{};
 			for (int b = startB; b < endB; ++b) {
 				// Find maximum-energy channel and calculate that
 				int maxChannel = 0;
@@ -787,7 +789,9 @@ private:
 				// Upwards vertical steps
 				if (b > 0) {
 					Sample binTimeFactor = randomTimeFactor ? timeFactorDist(randomEngine) : timeFactor;
-					Complex downInput = getFractional<&Band::input>(maxChannel, mapPoint.inputBin - binTimeFactor);
+					// Adjacent bins share this interpolation when both use the same channel and time factor.
+					Complex downInput = !randomTimeFactor && maxChannel == shortInputChannel
+						? nextShortInput : getFractional<&Band::input>(maxChannel, mapPoint.inputBin - binTimeFactor);
 					Complex shortVerticalTwist = _impl::mul<true>(prediction.input, downInput);
 
 					auto &downBin = bins[b - 1];
@@ -808,6 +812,8 @@ private:
 
 					Sample binTimeFactor = randomTimeFactor ? timeFactorDist(randomEngine) : timeFactor;
 					Complex downInput = getFractional<&Band::input>(maxChannel, upMapPoint.inputBin - binTimeFactor);
+					nextShortInput = downInput;
+					shortInputChannel = maxChannel;
 					Complex shortVerticalTwist = _impl::mul<true>(upPrediction.input, downInput);
 
 					auto &upBin = bins[b + 1];
