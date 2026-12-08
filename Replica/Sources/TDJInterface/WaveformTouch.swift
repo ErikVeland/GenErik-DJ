@@ -65,6 +65,41 @@ enum GridPhaseRelease {
     }
 }
 
+enum GridWaveformTap {
+    private static let clockRate = 10_000_000.0
+
+    static func interval(at x: Double, width: Double, span: Double, grid: BeatGrid) -> Int? {
+        guard (0...1).contains(x), width.isFinite, width > 0, span.isFinite, span > 0 else { return nil }
+        let point = Float(x * width)
+        let left = Float(GridInspectionViewport.guideStart) * Float(width)
+        let pivot = Float(width) / 2
+        let ticksPerColumn = (span / grid.sampleRate * clockRate / width).rounded(.towardZero)
+        let columnsFromGuide = (point - pivot).rounded(.towardZero) - (left - pivot).rounded(.towardZero)
+        let ticksFromGuide = Double(columnsFromGuide) * ticksPerColumn
+        guard ticksPerColumn > 0, ticksFromGuide >= 0, ticksFromGuide <= ticks(for: 4, bpm: grid.bpm) else {
+            return nil
+        }
+        let section = Float(Double(point) * 6 / Double(Float(width)))
+        return Int(exactly: section.rounded(.towardZero)).map { $0 - 1 }
+    }
+
+    static func applying(_ beats: Int, to grid: BeatGrid) -> BeatGrid {
+        guard beats != 0 else { return grid }
+        let beatOne = grid.frame(atBeat: Double(grid.downbeatOffset))
+        let origin = (beatOne / grid.sampleRate * clockRate).rounded(.towardZero)
+        let newBeatOne = ((origin + ticks(for: beats, bpm: grid.bpm)) / clockRate * grid.sampleRate + 0.5)
+            .rounded(.towardZero)
+        var edited = grid
+        try? edited.shiftWaveform(bySourceFrames: beatOne - newBeatOne)
+        return edited
+    }
+
+    private static func ticks(for beats: Int, bpm: Double) -> Double {
+        let beatPeriod = (60 / bpm * clockRate).rounded(.towardZero)
+        return (beatPeriod / clockRate * Double(beats) * clockRate).rounded(.towardZero)
+    }
+}
+
 @MainActor final class WaveformGestureSession {
     private struct GridPinch {
         let first: Int
@@ -750,6 +785,12 @@ enum GridPhaseRelease {
                 let period = initialGrid?.framesPerBeat ?? .infinity
                 finishGridGesture(model, deck: deck, span: span,
                     magnetize: carriedGridEdit != nil || abs(displacement) > 0.15 * period, edit: carriedGridEdit ?? .phase)
+            } else if gridDragSpan == nil, remaining.isEmpty, let width = event.referenceWidth,
+                model.gridInspectionZoom[deck] != nil, model.canEditGrid(deck),
+                let timing = model.gridInspectionTiming(deck), timing.adaptive == nil,
+                let beats = GridWaveformTap.interval(at: point.x, width: width, span: span, grid: timing.fixed)
+            {
+                model.applyGridWaveformTap(beats, deck: deck)
             }
             initial = []
         }
