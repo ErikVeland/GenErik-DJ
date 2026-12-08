@@ -290,9 +290,17 @@ R781 runs `0xF5720` for the first lift. It runs the optional move from `0xF54EE`
 
 When the original first contact survives, lifting it can save a phase edit even without another move. The 800-point reference case holds its last position 20 points left of its original start. With a 25,000-tick column step, TDJ1 writes a 50 ms phase change. When the second contact survives, the same lift with no movement produces a zero interval.
 
-GenErik keeps that original or promoted start for the final phase edit. The on-screen drag continues from the last pinch viewport. A short edit waits for a prepared pinch fit when the fit is still pending, then applies to the fitted grid. A longer drag follows the existing magnetic fit route. The ordering of a second magnetic fit under pending work and paired iPad audio and touch remain open. [Archive move and final release replay](../../tools/fidelity/arm_grid_pinch_continue.py)
+GenErik keeps that original or promoted start for the final phase edit. The on-screen drag continues from the last pinch viewport. A short edit waits for a prepared pinch fit when the fit is still pending, then applies to the fitted grid. R782 checks the ordering when the next release also calls for a magnetic fit. Paired iPad audio and touch remain open. [Archive move and final release replay](../../tools/fidelity/arm_grid_pinch_continue.py)
 
 The Mac matched all 192 intervals and routes, including 113 direct writes, 51 magnetic fit routes and 28 zero intervals. The writer matched all 339 direct record frames across three source rates. All 23,328 guide and cutoff comparisons passed again. All 90 focused host tests and the iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r781` on the iTunes evidence volume.
+
+### Consecutive magnetic releases
+
+R782 traces both calls to the magnetic fitter at `0x5828A` and `0x586F2`. Each call returns before its command rejoins the dispatcher. In the replay, the first fit sets 144 BPM. The 70 ms release then takes the magnetic route and writes record frame 36,750. With the earlier 120 BPM grid, that release takes the direct route. The fixture supplies the guides and empty event vectors.
+
+GenErik queues the surviving finger's release behind the first fit. It evaluates the cutoff with the fitted tempo and applies later origin edits in order. The app publishes the resulting grid once the queue settles. Paired audio and touch checks remain open. [Archive sequence replay](../../tools/fidelity/arm_grid_fit_sequence.py)
+
+All 91 focused host tests and the iOS ARM64 Swift parse passed. The host fixture checks the saved phase after a later beat tap. Logs are under `fidelity-reruns/2026-12-08-r782` on the iTunes evidence volume.
 
 ## Ordinary Synced Play
 
