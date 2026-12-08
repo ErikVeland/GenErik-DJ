@@ -20,12 +20,14 @@ def first_change(audio, baseline=0):
     return next(index for index, sample in enumerate(audio) if abs(sample - baseline) > ONSET_LEVEL)
 
 
-def host(probe, operation, loop, quantum, event, cue, length, *, constant=False):
+def host(probe, operation, loop, quantum, event, cue, length, *, constant=False, steady_rate=None):
     results = []
     for streamed in (0, 1):
         args = (int(operation), int(loop), quantum, event, cue, streamed, length)
         if constant:
             args += ("constant",)
+        elif steady_rate is not None:
+            args += (steady_rate,)
         process = run([probe, *map(str, args)], capture_output=True, check=True)
         left, right = map(tuple, zip(*iter_unpack("<2f", process.stdout)))
         position, start, end, launch, misses = map(float, process.stderr.split())

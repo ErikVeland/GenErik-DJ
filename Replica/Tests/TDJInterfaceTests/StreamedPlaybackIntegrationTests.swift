@@ -805,6 +805,38 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func playingHotcueKeepsTheStreamedLoopTailAcrossABlockEdge() async throws {
+        let (streamed, resident, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let loopOut = 532479.0
+        let loopIn = loopOut - 22050
+        for playback in [streamed, resident] {
+            try playback.setSync(false, deck: .a)
+            await playback.flushSourcePreparations()
+            try playback.perform(.loop, deck: .a, value: loopIn, end: loopOut)
+            await playback.flushSourcePreparations()
+            try playback.play(.a)
+            _ = playback.core.renderOffline(frames: 512)
+            try playback.jumpToPlayingHotcue(loopOut - 1, deck: .a)
+            await playback.flushSourcePreparations()
+        }
+        for block in 0..<5 {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            let snapshot = try #require(streamed.core.snapshot()?.a)
+            #expect(snapshot.phase == .playing && snapshot.loopEnabled)
+            if block == 2 { #expect(snapshot.sourceFrame > loopOut) }
+            if block == 3 { #expect((loopIn..<loopOut).contains(snapshot.sourceFrame)) }
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func playingHotcueKeepsTheQueuedStreamedStutterSequence() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

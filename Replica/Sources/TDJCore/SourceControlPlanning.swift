@@ -57,6 +57,7 @@ extension SourceControl {
         var preservePending = state.jumpPending
         var alternateCuePosition: Double?
         var hotcueOutgoing: PCMSourceTarget?
+        var hotcueLoopOut: Double?
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
         func slicingHotcueBounds(_ start: Double, _ end: Double) -> (start: Double, end: Double) {
@@ -194,6 +195,9 @@ extension SourceControl {
                 outgoing.keylock = false
                 outgoing.reserveContinuing = false
                 hotcueOutgoing = outgoing
+                if state.loopEnabled, state.loopEnd < Double(frames), !state.keylock || abs(state.speed - 1) <= 1e-12 {
+                    hotcueLoopOut = state.loopEnd
+                }
                 let entry = state.loopEnabled && position == state.loopEnd ? position : target.position
                 target.position = tdj_playing_hotcue_preroll(entry, state.sourceSampleRate ?? snapshot.sampleRate)
             }
@@ -476,6 +480,7 @@ extension SourceControl {
         }
         var targets = [target]
         if let hotcueOutgoing { targets.append(hotcueOutgoing) }
+        if let hotcueLoopOut { targets.append(PCMSourceTarget(position: hotcueLoopOut, speed: target.speed)) }
         if let alternateCuePosition {
             var quantized = target
             quantized.position = alternateCuePosition
