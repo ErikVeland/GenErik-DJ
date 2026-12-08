@@ -246,6 +246,16 @@ Thirteen paired cases cover all six divisions, early and late presses, an offset
 
 The isolated six-slot Mac workload used 32–34 ns per stereo frame. The previous renderer used 31–33 ns. A10X callback cost, paired listening and touch timing remain open. Logs and flagged comparison windows are in `TestBuilds/r730/`.
 
+### Digital LoFi pad and release
+
+R731 identifies Digital LoFi as type 8 and follows the archived pad, enable and renderer at `0x19ad1c`, `0x19b92c` and `0x19b970`. X controls the sample clock and quantizer. The stereo clocks run half a cycle apart. At the right end, the clocks disengage and the quantizer uses coarse amplitude steps and shared noise. Y blends the effect with the input. Both axes slew per sample.
+
+GenErik source `4c7947d0a` preserves the held samples between touches on the same source. A track change clears them. A touch on exact stereo silence keeps the output silent and clears any held samples. This avoids the small left-channel offset that the archived quantizer can produce on silence.
+
+Ten paired cases compared 63,504 stereo frames at 44.1 kHz and matched within 2.563 Q24 counts per channel. The cases cover the clock extremes, a centre hold, motion across the pad, bypass, lift and retouch. The transport regression failed on the previous renderer and passed with the change. All 16 focused Swift tests passed. AddressSanitizer and UndefinedBehaviorSanitizer passed on the paired cases and 102,400 additional stereo frames across five sample rates. The iOS ARM64 syntax check retained the existing loop recorder warning. [Paired replay](../../tools/fidelity/arm_lofi_response.py)
+
+The isolated six-slot Mac workload took 48–79 ns per stereo frame across the tested callbacks and pad positions. The previous renderer took 19–24 ns. A10X callback cost, paired listening and physical pad timing remain open. Logs and comparison samples are in `TestBuilds/r731/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
