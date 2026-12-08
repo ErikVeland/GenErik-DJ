@@ -1,5 +1,7 @@
 # App Store creative loops (R788)
 
+[R789](creative-loops-r789.md) supersedes this cut and its export command.
+
 “DJ the Wave” is the only text in both placements. The two waveforms from the iPad capture span the full background. The word “Wave” uses mint for emphasis.
 
 | Placement | Export | Format |
