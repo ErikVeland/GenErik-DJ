@@ -553,6 +553,12 @@ static void fx_filter_enable(ramp *wet, double rate, bool enabled) {
 }
 
 typedef struct {
+    double delay, drift, age, step;
+} transpose_reader;
+
+enum { TRANSPOSE_RETUNE_BLOCK = 512 };
+
+typedef struct {
     float *buffer;
     unsigned capacity, cursor, written;
     int kind, cached_kind;
@@ -579,8 +585,11 @@ typedef struct {
     digital_lofi_state lofi;
     bool dormant;
     unsigned grain_history_frames, grain_fade_frames, grain_release_frames;
-    double grain_phase;
-    ramp grain_mix, grain_span, grain_step;
+    unsigned grain_until_retune;
+    bool grain_initial_neutral;
+    double grain_phase, grain_pad, grain_tuned_pad, grain_pad_blend, grain_step, grain_frames_per_ms;
+    ramp grain_mix, grain_ratio, grain_window;
+    transpose_reader grain[2];
     reverse_grain reverse;
 } performance_fx;
 static bool fx_init(performance_fx *f, double rate) {
@@ -610,6 +619,8 @@ static bool fx_init(performance_fx *f, double rate) {
     f->grain_history_frames = (unsigned)fmax(1, round(rate * 0.156));
     f->grain_fade_frames = (unsigned)fmax(1, round(rate * 0.1));
     f->grain_release_frames = (unsigned)fmax(1, round(rate * (256.0 / 44100)));
+    f->grain_pad_blend = 1 - pow(0.99, 44100 / rate);
+    f->grain_frames_per_ms = rate * 0.001;
     flanger_init(&f->flanger, rate);
     lofi_reset(&f->lofi, rate);
     reverse_init(&f->reverse, rate, f->capacity);
@@ -763,6 +774,22 @@ double tdj_transpose_position(double semitones) {
     return 0.5 + (down ? -1 : 1) * (lower + distance) / 48.0;
 }
 
+static void fx_transpose_retune(performance_fx *f, unsigned frames) {
+    double x = f->grain_pad;
+    f->grain_tuned_pad = x;
+    double ratio = exp2(tdj_transpose_semitones(x) / 12);
+    double milliseconds = 80 + (0.5 - x) * (x <= 0.5 ? 132 : 70);
+    double window = fmax(2, f->grain_frames_per_ms * milliseconds);
+    ramp_set(&f->grain_ratio, ratio, fabs(f->grain_ratio.value - ratio) > 1e-6 ? frames : 0);
+    ramp_set(&f->grain_window, window, fabs(f->grain_window.value - window) > 0.001 ? frames : 0);
+    f->grain_step = 1 / f->grain_window.value;
+}
+
+static void fx_transpose_follow_pad(performance_fx *f) {
+    if (f->grain_pad != f->grain_tuned_pad || f->grain_window.remaining || f->grain_ratio.remaining)
+        fx_transpose_retune(f, f->grain_fade_frames);
+}
+
 static void fx_prepare(performance_fx *f, double rate, double bpm) {
     if (fx_is_dedicated_filter(f->kind)) {
         bool same_filter = f->cached_kind == f->kind;
@@ -819,14 +846,12 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         return;
     }
     if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
-        if (previous_x != f->x || previous_kind != f->kind) {
-            double ratio = exp2(tdj_transpose_semitones(f->x) / 12);
-            double milliseconds = 80 + (0.5 - f->x) * (f->x <= 0.5 ? 132 : 70);
-            double window = fmax(2, rate * milliseconds * 0.001);
-            unsigned slew = f->grain_mix.value > 0 ? f->smoothing : 0;
-            ramp_set(&f->grain_span, (ratio - 1) * window, slew);
-            ramp_set(&f->grain_step, 1 / window, slew);
-        }
+        if (previous_kind != f->kind) {
+            f->grain_initial_neutral = tdj_transpose_semitones(f->x) == 0;
+            f->grain_pad = 0;
+            fx_transpose_retune(f, 0);
+        } else if (f->grain_initial_neutral && previous_x != f->x && tdj_transpose_semitones(f->x) != 0)
+            f->grain_initial_neutral = false;
         return;
     }
     f->gate_multiplier = exp2(round(f->x * 4));
@@ -851,6 +876,8 @@ static void fx_begin_block(performance_fx *f, double amount, unsigned frames) {
     else if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
         lofi_begin_block(&f->lofi, f->enabled, (float)f->x, (float)amount, frames);
     else if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
+        fx_transpose_follow_pad(f);
+        f->grain_until_retune = frames > TRANSPOSE_RETUNE_BLOCK ? TRANSPOSE_RETUNE_BLOCK : 0;
         double target = f->enabled ? amount : 0;
         if (f->wet.target != target)
             ramp_set(&f->wet, target, f->grain_mix.value > 0 ? f->grain_release_frames : 0);

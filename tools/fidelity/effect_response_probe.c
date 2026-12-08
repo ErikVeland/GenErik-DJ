@@ -43,7 +43,8 @@ int main(int argc, char **argv) {
     bool hp = argc > 2 && strcmp(argv[2], "hp") == 0;
     bool lp = argc > 2 && strcmp(argv[2], "lp") == 0;
     bool reverse = argc > 2 && strcmp(argv[2], "reverse") == 0;
-    bool transpose = argc > 2 && strcmp(argv[2], "transpose") == 0;
+    bool transpose_motion = argc > 2 && strcmp(argv[2], "transpose-motion") == 0;
+    bool transpose = transpose_motion || (argc > 2 && strcmp(argv[2], "transpose") == 0);
     double sample_scale = lofi || hp || lp || reverse || transpose ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
@@ -88,6 +89,14 @@ int main(int argc, char **argv) {
             }
             float output[2] = {(float)l, (float)r};
             if (fwrite(output, sizeof(output), 1, stdout) != 1) {
+                status = 4;
+                goto stop;
+            }
+        }
+        if (transpose_motion) {
+            double state[] = {fx.grain_pad, fx.grain_ratio.value, fx.grain_window.value, fx.grain_phase,
+                              1 - fx.grain[0].drift, 1 - fx.grain[1].drift};
+            if (fwrite(state, sizeof(state), 1, stdout) != 1) {
                 status = 4;
                 goto stop;
             }
