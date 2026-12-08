@@ -78,7 +78,7 @@ enum S4MK2Event: Equatable {
     case tempoReset(DeckID)
     case tempoPickup(DeckID, Double)
     case tempoDelta(DeckID, Double)
-    case scratchRate(DeckID, Double, coasting: Bool)
+    case scratchRate(DeckID, Double, coasting: Bool, encoderPosition: Int64? = nil)
     case scratchLift(DeckID)
     case scratchEnd(DeckID)
     case clockMaster(DeckID?)

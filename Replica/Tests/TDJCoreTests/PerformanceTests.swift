@@ -24,7 +24,7 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     core.processControlsWhileIdle()
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: generation, outgoingRate: -0.5, snapshot: core.snapshot())
-    guard case .controllerScratchResume(_, _, let entry, _, let deadline, false) = release else {
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, false, _) = release else {
         Issue.record("Expected the scheduled scratch release")
         return
     }
@@ -48,7 +48,7 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     core.processControlsWhileIdle()
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: generation, outgoingRate: -0.5, snapshot: core.snapshot())
-    guard case .controllerScratchResume(_, _, let entry, _, let deadline, true) = release else {
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, true, _) = release else {
         Issue.record("Expected the synced scratch release")
         return
     }
@@ -84,7 +84,7 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     let snapshot = try #require(core.snapshot())
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: generation, outgoingRate: -0.5, snapshot: snapshot)
-    guard case .controllerScratchResume(_, _, let entry, _, let deadline, true) = release else {
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, true, _) = release else {
         Issue.record("Expected a synced lead-in")
         return
     }
@@ -118,7 +118,7 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     let before = try #require(core.snapshot())
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: generation, outgoingRate: -0.5, snapshot: before)
-    guard case .controllerScratchResume(_, _, let entry, _, let deadline, true) = release else {
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, true, _) = release else {
         Issue.record("Expected a synced scratch release")
         return
     }
@@ -150,7 +150,7 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     let report = try #require(core.snapshot())
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: generation, outgoingRate: -0.5, snapshot: report)
-    guard case .controllerScratchResume(_, _, let entry, _, let deadline, false) = release else {
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, false, _) = release else {
         Issue.record("Expected a scratch release")
         return
     }
@@ -192,7 +192,7 @@ func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool)
     #expect(targets.last?.position == moved.a.sourceFrame)
     try core.submit(release)
     core.processControlsWhileIdle()
-    guard case .controllerScratchResume(_, _, _, _, let deadline, false) = release else {
+    guard case .controllerScratchResume(_, _, _, _, let deadline, false, _) = release else {
         Issue.record("Expected the scheduled scratch release")
         return
     }

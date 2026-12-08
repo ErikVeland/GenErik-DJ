@@ -137,21 +137,29 @@ class HeldMotion(MixerRelease):
         return dict(block=block, with_counts=with_counts, stereo_gain_samples=self.checked_samples, callbacks=output)
 
 
-def compare_host(results, path):
+def compare_host(results, path, tolerance):
     with path.open() as capture:
-        host = {(int(row["block"]), int(row["index"])): row for row in DictReader(capture)}
+        rows = list(DictReader(capture))
+    host = {(int(row["block"]), bool(int(row.get("with_counts", 0))),
+             bool(int(row.get("streamed", 0))), int(row["index"])): row for row in rows}
+    assert len(host) == len(rows)
     paired = []
     for case in results:
-        if case["with_counts"]:
-            continue
-        block = case["block"]
-        errors = []
-        for index, callback in enumerate(case["callbacks"]):
-            row = host.pop((block, index))
-            assert float(row["rate"]) == callback["command_rate"]
-            error = float(row["cursor"]) - callback["cursor"]
-            errors.append(error)
-        paired.append(dict(block=block, error_frames=errors, max_error=max(map(abs, errors))))
+        block, with_counts = case["block"], case["with_counts"]
+        for streamed in (False, True):
+            if (block, with_counts, streamed, 0) not in host:
+                continue
+            errors = []
+            for index, callback in enumerate(case["callbacks"]):
+                row = host.pop((block, with_counts, streamed, index))
+                assert float(row["rate"]) == callback["command_rate"]
+                assert int(row.get("counts", 0)) == callback["counts"]
+                errors.append(float(row["cursor"]) - callback["cursor"])
+            maximum = max(map(abs, errors))
+            if tolerance is not None:
+                assert maximum <= tolerance, (block, with_counts, streamed, maximum)
+            paired.append(dict(block=block, with_counts=with_counts, streamed=streamed,
+                               error_frames=errors, max_error=maximum))
     assert not host
     return paired
 
@@ -160,6 +168,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--host-capture", type=Path)
+    parser.add_argument("--cursor-tolerance", type=float)
     args = parser.parse_args()
     archive = ArchiveStretch(b"")
     replay = HeldMotion(archive)
@@ -170,7 +179,7 @@ def main():
                    for block in (64, 96, 128, 256, 512) for with_counts in (False, True)]
         report = dict(archive=results)
         if args.host_capture:
-            report["native_comparisons"] = compare_host(results, args.host_capture)
+            report["native_comparisons"] = compare_host(results, args.host_capture, args.cursor_tolerance)
         print(json.dumps(report, indent=2))
     finally:
         replay.close()

@@ -501,8 +501,9 @@ static void measure_scratch_filter(float *pcm, bool streamed, int direction, uns
                                      .touch_rate = direction * rate});
         assert(tdj_render(engine, 128, left, right));
         for (unsigned frame = 0; frame < 128; ++frame) {
-            double expected_l = reference_scratch(&l, coefficients[sweep[block]], old_l);
-            double expected_r = reference_scratch(&r, coefficients[sweep[block]], old_r);
+            double gate = block ? 1 : frame * (32767 / 128) / 32768.0;
+            double expected_l = reference_scratch(&l, coefficients[sweep[block]], old_l * gate);
+            double expected_r = reference_scratch(&r, coefficients[sweep[block]], old_r * gate);
             if (block || frame >= 96) {
                 held_error = fmax(held_error, fabs(left[frame] / level - expected_l));
                 held_error = fmax(held_error, fabs(right[frame] / level - expected_r));
@@ -546,21 +547,110 @@ static void measure_scratch_filter(float *pcm, bool streamed, int direction, uns
     tdj_asset_destroy(asset);
 }
 
-static void capture_held_motion(tdj_asset *asset, unsigned block) {
+static void measure_scratch_gate(float *pcm) {
+    for (unsigned i = 0; i < source_frames; ++i) {
+        pcm[2 * i] = 0.25f;
+        pcm[2 * i + 1] = -0.125f;
+    }
+    tdj_asset *asset = tdj_asset_create(pcm, source_frames, sample_rate);
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(asset && engine);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48000, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[128], right[128];
+    assert(tdj_render(engine, 128, left, right));
+    double level = left[127] / 0.25;
+    assert(level > 0 && fabs(right[127] / -0.125 - level) < 1e-6);
+
+    const int32_t coefficients[][5] = {
+        {31223, 62447, 31223, -30659333, 14007012},
+        {115207, 230415, 115207, -27993326, 11676942},
+        {8145, 16291, 8145, -32075704, 15331072},
+        {2081, 4163, 2081, -32806925, 16038035},
+    };
+    const unsigned select[] = {0, 0, 1, 0, 2, 3, 2};
+    const double rates[] = {0.5, 0.5, 1, 0, 0.029, 0.031, 0.5};
+    const int targets[] = {32767, 32767, 32767, 0, 0, 32767, 32767};
+    reference_scratch_channel l = {0}, r = {0};
+    double max_error = 0;
+    int previous = 0;
+    for (unsigned block = 0; block < sizeof(rates) / sizeof(*rates); ++block) {
+        submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE,
+                                     .value = snapshot(engine).a.source_frame, .touch_rate = rates[block]});
+        assert(tdj_render(engine, 128, left, right));
+        int increment = (targets[block] - previous) / 128;
+        for (unsigned frame = 0; frame < 128; ++frame) {
+            double gain = previous == 32767 && !increment ? 1 : (previous + (int)frame * increment) / 32768.0;
+            double expected_l = reference_scratch(&l, coefficients[select[block]], 0.25 * gain);
+            double expected_r = reference_scratch(&r, coefficients[select[block]], -0.125 * gain);
+            if (block || frame >= 96) {
+                max_error = fmax(max_error, fabs(left[frame] / level - expected_l));
+                max_error = fmax(max_error, fabs(right[frame] / level - expected_r));
+            }
+        }
+        previous = targets[block];
+    }
+    printf("Unity and near-zero gate, maximum sample error %.9g\n", max_error);
+    assert(max_error < 1e-6);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
+static void check_bidirectional_scratch_reserve(tdj_asset *asset) {
+    for (int rate = -3; rate <= 3; rate += 3) {
+        tdj_stream_target target = {.position = 49152, .source_speed = 1, .performance_rate = rate,
+                                    .bidirectional_scratch = true};
+        tdj_stream_request request;
+        assert(tdj_asset_plan_minimum(asset, &target, 1, 1, &request) > 0);
+        assert(request.count == 1);
+        assert(request.ranges[0].first <= target.position - 512 * 4);
+        assert(request.ranges[0].end >= target.position + 512 * 4);
+    }
+}
+
+static void capture_held_motion(tdj_asset *asset, unsigned block, bool with_counts, bool streamed) {
     const double rates[] = {0.5, 0.5, 1, 2, 0.029, 0.031, 0, -0.5, 1, -1, -2, -0.03, -0.031, 1,
                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, -0.5, -0.75, 0.75, 1};
     tdj_engine *engine = tdj_engine_create(sample_rate, 1);
     assert(engine);
-    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48000, .value2 = 120});
+    uint64_t ticket = 0;
+    if (streamed) {
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 24576, .end = 98304, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        assert(ticket && tdj_asset_service(asset, 64) >= 0);
+        assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    }
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48900 - block, .value2 = 120,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
     submit(engine, (tdj_command){.kind = TDJ_PLAY});
     float left[512], right[512];
     assert(tdj_render(engine, block, left, right));
     double origin = snapshot(engine).a.source_frame;
+    int64_t encoder = 0;
     for (unsigned i = 0; i < sizeof(rates) / sizeof(*rates); ++i) {
-        submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE,
-                                     .value = snapshot(engine).a.source_frame, .touch_rate = rates[i]});
+        int counts = with_counts && i % 2 ? (int)(rates[i] * 4) : 0;
+        tdj_command motion = {.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE, .touch_rate = rates[i],
+                              .value = snapshot(engine).a.source_frame, .scratch_encoder_position_valid = true};
+        if (counts > 1 || counts < -1) {
+            motion.scratch_encoder_position = encoder + counts / 2;
+            submit(engine, motion);
+        }
+        encoder += counts;
+        motion.scratch_encoder_position = encoder;
+        submit(engine, motion);
         assert(tdj_render(engine, block, left, right));
-        printf("%u,%u,%.3f,%.12f\n", block, i, rates[i], snapshot(engine).a.source_frame - origin);
+        if (streamed)
+            assert(tdj_asset_service(asset, 64) >= 0);
+        printf("%u,%d,%d,%u,%.3f,%d,%.12f\n", block, with_counts, streamed, i, rates[i], counts,
+               snapshot(engine).a.source_frame - origin);
+    }
+    if (streamed) {
+        tdj_stream_telemetry telemetry;
+        tdj_asset_stream_telemetry(asset, &telemetry);
+        assert(telemetry.missing_output_frames == 0 && telemetry.source_read_misses == 0);
     }
     tdj_engine_destroy(engine);
 }
@@ -573,15 +663,27 @@ int main(int argc, char **argv) {
             samples[i] = 0.25f;
         tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
         assert(asset);
+        tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                    .max_output_frames = 512, .reserved = TDJ_STREAM_COMPACT_POOL};
+        int32_t status;
+        tdj_asset *stream = tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm,
+                                                    samples, &status);
+        assert(stream);
+        check_bidirectional_scratch_reserve(stream);
         const unsigned blocks[] = {64, 96, 128, 256, 512};
-        puts("block,index,rate,cursor");
+        puts("block,with_counts,streamed,index,rate,counts,cursor");
         for (unsigned i = 0; i < sizeof(blocks) / sizeof(*blocks); ++i)
-            capture_held_motion(asset, blocks[i]);
+            for (unsigned counts = 0; counts < 2; ++counts) {
+                capture_held_motion(asset, blocks[i], counts, false);
+                capture_held_motion(stream, blocks[i], counts, true);
+            }
+        tdj_asset_destroy(stream);
         tdj_asset_destroy(asset);
         free(samples);
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--scratch-filter")) {
+        measure_scratch_gate(samples);
         for (unsigned streamed = 0; streamed < 2; ++streamed)
             for (int direction = -1; direction <= 1; direction += 2) {
                 measure_scratch_filter(samples, streamed, direction, 0);

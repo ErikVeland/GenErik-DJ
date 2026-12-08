@@ -330,15 +330,18 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
                           uint32_t maximum_frames, tdj_stream_request *r) {
     tdj_stream *s = a->stream;
     double step = a->rate / s->config.output_rate;
-    double speed = t->source_speed, travel = maximum_frames * step * speed * fmax(1, fabs(t->performance_rate));
+    double speed = t->source_speed;
+    double travel = maximum_frames * step * speed *
+                    (t->bidirectional_scratch ? 4 : fmax(1, fabs(t->performance_rate)));
     if (!isfinite(travel))
         return add_range(a, r, 0, (double)a->frames);
-    double history = t->keylock && t->performance_rate == 1 ? s->seek_length * step : 0;
-    double ahead = t->keylock && t->performance_rate == 1
+    bool stretch = !t->bidirectional_scratch && t->keylock && t->performance_rate == 1;
+    double history = stretch ? s->seek_length * step : 0;
+    double ahead = stretch
                        ? (s->input_latency + speed * s->output_latency + 64 * speed + 2) * step
                        : 2;
-    double back = history + (t->performance_rate < 0 ? travel : 0) + 2;
-    ahead += t->performance_rate >= 0 ? travel : 0;
+    double back = history + (t->bidirectional_scratch || t->performance_rate < 0 ? travel : 0) + 2;
+    ahead += t->bidirectional_scratch || t->performance_rate >= 0 ? travel : 0;
     if (reserve) {
         back = fmax(back, s->config.backward_seconds * a->rate);
         ahead = fmax(ahead, s->config.forward_seconds * a->rate);
@@ -347,14 +350,15 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
     double lo = t->loop_start, hi = t->loop_end, length = hi - lo;
     if (!wrap || length <= 0)
         return add_range(a, r, first, end);
-    if (position < lo && t->performance_rate == 1) {
+    bool ordinary_read = !t->bidirectional_scratch && t->performance_rate == 1;
+    if (position < lo && ordinary_read) {
         if (!add_range(a, r, first, fmin(end, lo + 1)))
             return false;
         if (end <= lo)
             return true;
         first = lo;
     }
-    if (t->performance_rate != 1 && (position < lo || position >= hi) && !add_range(a, r, position, position + 2))
+    if (!ordinary_read && (position < lo || position >= hi) && !add_range(a, r, position, position + 2))
         return false;
     if (end - first >= length)
         return add_range(a, r, lo, hi + 1);
@@ -402,6 +406,7 @@ int tdj_stream_plan(tdj_asset *a, const tdj_stream_target *t, uint64_t request, 
     if (t->reserve_continuing) {
         tdj_stream_target continuing = *t;
         continuing.performance_rate = 1;
+        continuing.bidirectional_scratch = false;
         if (!target_region(a, &continuing, reserve, fmax(0, fmin((double)a->frames - 1, t->continuing_position)), false,
                            maximum_frames, r))
             return TDJ_STREAM_CAPACITY;
@@ -467,18 +472,20 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
                                         bool moving, double future_hi, uint32_t timeline, uint32_t frames) {
     tdj_stream *s = a->stream;
     double step = a->rate / s->config.output_rate, speed = target->source_speed;
-    double travel = frames * step * speed * fmax(1, fabs(target->performance_rate));
-    double history = target->keylock && target->performance_rate == 1 ? s->seek_length * step : 0;
-    double ahead = target->keylock && target->performance_rate == 1
+    double travel = frames * step * speed *
+                    (target->bidirectional_scratch ? 4 : fmax(1, fabs(target->performance_rate)));
+    bool stretch = !target->bidirectional_scratch && target->keylock && target->performance_rate == 1;
+    double history = stretch ? s->seek_length * step : 0;
+    double ahead = stretch
                        ? (s->input_latency + speed * s->output_latency + 64 * speed + 2) * step
                        : 2;
-    double back = history + (target->performance_rate < 0 ? travel : 0) + 2;
-    ahead += target->performance_rate >= 0 ? travel : 0;
+    double back = history + (target->bidirectional_scratch || target->performance_rate < 0 ? travel : 0) + 2;
+    ahead += target->bidirectional_scratch || target->performance_rate >= 0 ? travel : 0;
     bool loop = wrap && target->loop_end > target->loop_start;
     double velocity = moving ? speed * step * target->performance_rate : 0;
     future_region r = {
         .first = position - back, .end = position + ahead + 2, .velocity = velocity, .timeline = timeline};
-    if (!moving || target->performance_rate == 0) {
+    if (!moving || (!target->bidirectional_scratch && target->performance_rate == 0)) {
         tdj_stream_request fixed = {0};
         target_region(a, target, false, position, wrap, frames, &fixed);
         block_interval intervals[TDJ_STREAM_MAX_RANGES];
@@ -498,21 +505,23 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
         r.envelope_end = envelope.end;
         return r;
     }
-    double lo = velocity < 0 ? 0 : position, hi = velocity < 0 ? position : fmin((double)a->frames - 1, future_hi);
+    double lo = target->bidirectional_scratch || velocity < 0 ? 0 : position;
+    double hi = !target->bidirectional_scratch && velocity < 0 ? position : fmin((double)a->frames - 1, future_hi);
     block_interval envelope = clipped_blocks(a, lo - back, hi + ahead + 2);
     if (loop) {
         envelope = clipped_blocks(a, target->loop_start, target->loop_end + 1);
         uint64_t width = span_blocks(a, back + ahead + 3, 2);
         r.maximum = fmin(width, envelope.end - envelope.first);
-        if (position < target->loop_start && target->performance_rate == 1) {
+        bool ordinary_read = !target->bidirectional_scratch && target->performance_rate == 1;
+        if (position < target->loop_start && ordinary_read) {
             envelope = clipped_blocks(a, position - back, target->loop_end + 1);
             r.maximum = fmin(width + 1, envelope.end - envelope.first);
-        } else if (target->performance_rate != 1 && (position < target->loop_start || position >= target->loop_end)) {
+        } else if (!ordinary_read && (position < target->loop_start || position >= target->loop_end)) {
             r.maximum += 2;
             envelope = clipped_blocks(a, fmin(target->loop_start, position), fmax(target->loop_end + 1, position + 2));
         }
     } else {
-        r.translating = true;
+        r.translating = !target->bidirectional_scratch;
         r.maximum = span_blocks(a, back + ahead + 4, 1);
         if (r.maximum > envelope.end - envelope.first)
             r.maximum = envelope.end - envelope.first;
@@ -538,6 +547,7 @@ int tdj_stream_future_capacity(tdj_asset *a, const tdj_stream_future *targets, u
         if (t->reserve_continuing) {
             tdj_stream_target continuing = *t;
             continuing.performance_rate = 1;
+            continuing.bidirectional_scratch = false;
             double position = fmax(0, fmin((double)a->frames - 1, t->continuing_position));
             if (future->moving == 1 && t->loop_end <= t->loop_start && t->performance_rate > 0)
                 hi = fmin(hi, position + fmax(0, a->frames - t->position) / t->performance_rate);

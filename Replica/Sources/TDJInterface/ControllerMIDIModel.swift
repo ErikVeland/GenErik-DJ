@@ -85,18 +85,19 @@ extension ReplicaModel {
         performControllerJogTouch(deck, frame: motion.frame, touchRate: rate, followsPosition: true)
     }
 
-    func applyControllerScratchRate(_ sourceRate: Double, deck: DeckID) {
+    func applyControllerScratchRate(_ sourceRate: Double, deck: DeckID, encoderPosition: Int64? = nil) {
         guard controllerJogTouched.contains(deck), let state = playbackSnapshot?[deck] else { return }
         let rate = min(4, max(-4, sourceRate / max(0.001, state.speed)))
-        performControllerJogTouch(deck, frame: state.sourceFrame, touchRate: rate, s2MK2Scratch: true)
+        performControllerJogTouch(deck, frame: state.sourceFrame, touchRate: rate, s2MK2Scratch: true,
+                                  scratchEncoderPosition: encoderPosition)
     }
 
-    func finishControllerJogTouch(_ deck: DeckID, outgoingRate: Double? = nil) {
+    func finishControllerJogTouch(_ deck: DeckID, outgoingRate: Double? = nil, encoderPosition: Int64? = nil) {
         cancelS2MK2ScratchIdle(deck)
         guard controllerJogTouched.contains(deck) else { return }
         resetControllerCountJog(deck, stop: true)
         controllerJogTouched.remove(deck)
-        performControllerJogTouch(deck, enabled: false, outgoingRate: outgoingRate)
+        performControllerJogTouch(deck, enabled: false, outgoingRate: outgoingRate, scratchEncoderPosition: encoderPosition)
     }
 
     func cancelS2MK2ScratchIdle(_ deck: DeckID) {
@@ -139,15 +140,15 @@ extension ReplicaModel {
             } else {
                 finishControllerJogTouch(deck)
             }
-        case .scratchRate(let deck, let rate, let coasting):
+        case .scratchRate(let deck, let rate, let coasting, let encoderPosition):
             guard acceptControllerInput(), controllerJogTouched.contains(deck),
                 let state = playbackSnapshot?[deck],
                 !coasting || (s2MK2Coasting.contains(deck) && state.touchActive)
             else { return true }
             if coasting, abs(rate) <= 1, state.touchWasPlaying {
-                finishControllerJogTouch(deck, outgoingRate: rate)
+                finishControllerJogTouch(deck, outgoingRate: rate, encoderPosition: encoderPosition)
             } else {
-                applyControllerScratchRate(rate, deck: deck)
+                applyControllerScratchRate(rate, deck: deck, encoderPosition: encoderPosition)
                 armS2MK2ScratchIdle(deck, deadline: now + S2MK2Controls.scratchIdle, generation: state.generation)
             }
         case .action(let action, let deck, let value) where action == .jogTouchA || action == .jogTouchB:
@@ -171,7 +172,8 @@ extension ReplicaModel {
         resetControllerWheelJog(deck, restoreRate: false)
         controllerJogTouched.insert(deck)
         guard let frame = playbackSnapshot?[deck].sourceFrame else { return }
-        performControllerJogTouch(deck, frame: frame, touchRate: 0, s2MK2Scratch: s2MK2Scratch)
+        performControllerJogTouch(deck, frame: frame, touchRate: 0, s2MK2Scratch: s2MK2Scratch,
+                                  scratchEncoderPosition: s2MK2Scratch ? 0 : nil)
     }
 
     /**
@@ -189,7 +191,8 @@ extension ReplicaModel {
      */
     private func performControllerJogTouch(
         _ deck: DeckID, frame: Double = 0, enabled: Bool = true, touchRate: Double? = nil,
-        followsPosition: Bool = false, outgoingRate: Double? = nil, s2MK2Scratch: Bool = false
+        followsPosition: Bool = false, outgoingRate: Double? = nil, s2MK2Scratch: Bool = false,
+        scratchEncoderPosition: Int64? = nil
     ) {
         let previous = controllerJogTouchCommandDeck
         controllerJogTouchCommandDeck = deck
@@ -197,7 +200,7 @@ extension ReplicaModel {
         perform(
             .touch, deck: deck, value: outgoingRate == nil ? frame : SourceControl.controllerScratchReleaseValue,
             end: outgoingRate ?? 0, enabled: enabled, touchRate: touchRate, followsPosition: followsPosition,
-            s2MK2Scratch: s2MK2Scratch)
+            s2MK2Scratch: s2MK2Scratch, scratchEncoderPosition: scratchEncoderPosition)
     }
 
     private func resetControllerCountJog(_ deck: DeckID, stop: Bool) {

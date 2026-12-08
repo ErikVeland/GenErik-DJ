@@ -35,7 +35,7 @@ typedef struct {
 } tdj_stream_request;
 typedef struct {
     double position, source_speed, performance_rate, loop_start, loop_end, continuing_position;
-    uint32_t keylock, reserve_continuing;
+    uint32_t keylock, reserve_continuing, bidirectional_scratch;
     tdj_stutter_sequence stutter;
 } tdj_stream_target;
 typedef struct {

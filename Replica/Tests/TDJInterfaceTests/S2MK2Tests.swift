@@ -107,31 +107,33 @@ func s2MK2ScratchUsesHardwareTimingAndFiveMovingSamples(alternate: Bool, deck: D
         }
     }
     let scale = (alternate ? 96_000.0 : 88_200.0) / 555
-    func expectRate(_ input: [S4MK2Event], _ rate: Double) {
+    func expectRate(_ input: [S4MK2Event], _ rate: Double, encoderPosition: Int64) {
         #expect(input.count == 1)
-        guard case .scratchRate(let actualDeck, let actualRate, coasting: false) = input.first else {
+        guard case .scratchRate(let actualDeck, let actualRate, coasting: false, encoderPosition: let count) = input.first else {
             Issue.record("Expected a scratch rate")
             return
         }
         #expect(actualDeck == deck)
+        #expect(count == encoderPosition)
         #expect(abs(actualRate - rate * scale) < 1e-9)
     }
     let start = 0x3fff00
     #expect(send(1020, start, 0, touched: false).isEmpty)
     #expect(send(1020, start, 1) == [.action(touch, deck, 1)])
-    expectRate(send(1022, 744, 2), 2 / 1000)
+    expectRate(send(1022, 744, 2), 2 / 1000, encoderPosition: 2)
     #expect(send(1022, 1244, 3).isEmpty)
-    expectRate(send(1, 1744, 4), (2.0 + 3) / 2000)
-    expectRate(send(1022, 2744, 5), (2.0 + 3 - 3) / 3000)
-    expectRate(send(1019, 3744, 6), (2.0 + 3 - 3 - 3) / 4000)
-    expectRate(send(0, 4744, 7), (2.0 + 3 - 3 - 3 + 5) / 5000)
-    expectRate(send(1, 5744, 8), (3.0 - 3 - 3 + 5 + 1) / 5000)
-    expectRate(send(3, 6744, 38), 2 / 5000)
+    expectRate(send(1, 1744, 4), (2.0 + 3) / 2000, encoderPosition: 5)
+    expectRate(send(1022, 2744, 5), (2.0 + 3 - 3) / 3000, encoderPosition: 2)
+    expectRate(send(1019, 3744, 6), (2.0 + 3 - 3 - 3) / 4000, encoderPosition: -1)
+    expectRate(send(0, 4744, 7), (2.0 + 3 - 3 - 3 + 5) / 5000, encoderPosition: 4)
+    expectRate(send(1, 5744, 8), (3.0 - 3 - 3 + 5 + 1) / 5000, encoderPosition: 5)
+    expectRate(send(3, 6744, 38), 2 / 5000, encoderPosition: 7)
     let release = send(5, 7744, 39, touched: false)
-    expectRate(Array(release.prefix(1)), 4 / 5000)
+    expectRate(Array(release.prefix(1)), 4 / 5000, encoderPosition: 9)
     #expect(release.last == .action(touch, deck, 0))
     #expect(send(5, 7744, 40) == [.action(touch, deck, 1)])
-    expectRate(send(7, 8744, 41), 2 / 1000)
+    expectRate(send(7, 8744, 41), 2 / 1000, encoderPosition: 2)
+    expectRate(send(8, 8744, 42), 2 / 1000, encoderPosition: 3)
 }
 
 @Test(arguments: DeckID.primary, [-1, 1])
@@ -155,11 +157,12 @@ func s2MK2FastLiftExtendsScratchUntilTheLastMotionDeadline(deck: DeckID, directi
     #expect(lift.count == 2)
     #expect(lift.last == .scratchLift(deck))
     let reverse = send(direction * 140, 7000, 20, held: false)
-    guard case .scratchRate(deck, let rate, coasting: true) = reverse.first else {
+    guard case .scratchRate(deck, let rate, coasting: true, encoderPosition: let position) = reverse.first else {
         Issue.record("Expected post-lift platter motion")
         return
     }
     #expect(abs(rate - Double(direction) * 88_200 * 20 / 555_000) < 1e-9)
+    #expect(position == Int64(direction * 140))
     #expect(send(direction * 140, 7500, 49, held: false).isEmpty)
     #expect(send(direction * 141, 8000, 50, held: false) ==
         [.scratchEnd(deck), .action(rim, deck, 0.5 + Double(direction) / 32)])
@@ -198,7 +201,7 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(abs(try #require(model.playbackSnapshot).a.speed - 1.25) < 1e-9)
     model.applyController(.jogTouchA, value: 1)
     for rate in [0.5, -0.5] {
-        let expectedDelta = 128 * rate * track.analysis.sampleRate / model.playback.core.sampleRate
+        let expectedDelta = (rate > 0 ? 64.0 : 0) * track.analysis.sampleRate / model.playback.core.sampleRate
         model.applyControllerScratchRate(rate, deck: .a)
         let before = try #require(model.playback.core.snapshot()).a
         _ = model.playback.core.renderOffline(frames: 128)
@@ -243,7 +246,7 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, -1, coasting: true), now: now))
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: later.generation, outgoingRate: -1, snapshot: beforeLift)
-    guard case .controllerScratchResume(_, _, let resumeFrame, _, let deadline, let resumeSynced) = release else {
+    guard case .controllerScratchResume(_, _, let resumeFrame?, _, let deadline, let resumeSynced, _) = release else {
         Issue.record("Expected a scheduled scratch release")
         return
     }
@@ -356,7 +359,10 @@ func s2MK2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool) async throws
     #expect(controls.consume(bytes) == [.action(.jogTouchB, .b, 1)])
     bytes[4] = 1
     bytes[9] = 0
-    #expect(controls.consume(bytes) == [.action(.jogTouchB, .b, 0)])
+    #expect(controls.consume(bytes) == [
+        .scratchRate(.b, 0, coasting: false, encoderPosition: 1),
+        .action(.jogTouchB, .b, 0),
+    ])
 }
 
 @Test func s2MK2SendsBlueAndAmberToPadFourAndRestoresItsCueColor() throws {
