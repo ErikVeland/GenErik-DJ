@@ -1216,6 +1216,16 @@ All 252 Flux-off loop pairs and 720 unlooped comparisons passed. Eleven focused 
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r826/`. [Active loop mixer comparison](../../tools/fidelity/arm_s2mk2_active_loop.py)
 
+#### S2 MK2 Flux loop release at unequal tempos
+
+R827 checks the press and lift commands with separate source and master tempos. Key Lock changes the source cache entry at non-unity playback speeds. The output deadline uses the same master clock with either Key Lock setting.
+
+The quarter-beat loop exposed another endpoint case. After a whole number of forward cycles, TDJ1 uses Loop Out for the replacement cue. GenErik now keeps that cue before it applies the cache lead-in. A position beyond the endpoint with a nonzero remainder wraps into the loop. The focused Swift test checks the release with Key Lock on and off.
+
+All 5,832 native comparisons matched the source entry and output deadline from 2,916 archived command sequences. The host used matching 44.1 or 48 kHz source and output rates. All 504 unity-rate mixer comparisons and 12 focused Swift tests passed. Non-unity PCM, live tempo changes during contact and paired A10X controller checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r827/`. [Flux source and clock comparison](../../tools/fidelity/arm_s2mk2_flux_geometry.py)
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)

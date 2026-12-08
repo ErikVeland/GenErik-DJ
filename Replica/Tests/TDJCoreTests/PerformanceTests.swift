@@ -137,6 +137,39 @@ func s2MK2FluxResumesAnActiveLoopFromTheContactClock(synced: Bool, rate: Double)
     #expect(resumed.loopStart == 44_100 && resumed.loopEnd == 66_150)
 }
 
+@Test(arguments: [false, true])
+func s2MK2FluxKeepsLoopOutAfterWholeCyclesWithASeparateMasterClock(keylock: Bool) throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 96, anchorFrame: -1373, sampleRate: 44_100)
+    let generation = try core.load(
+        asset, deck: .a, grid: grid, sourceFrame: 108_877, synced: false, keylock: keylock)
+    try core.setFreeRate(1.25, deck: .a, generation: generation)
+    try core.play(deck: .a, generation: generation)
+    try core.setMasterBPM(120)
+    try core.perform(.loop, deck: .a, generation: generation, value: 53_752, end: 60_643)
+    _ = core.renderOffline(frames: 1029)
+    try core.perform(.jump, deck: .a, generation: generation, value: 53_752)
+    try core.perform(.flux, deck: .a, generation: generation)
+    try core.submit(.controllerScratchMotion(.a, generation, frame: 53_752, rate: 0, encoderPosition: 0))
+    _ = core.renderOffline(frames: 44_100)
+
+    let held = try #require(core.snapshot())
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: 0, snapshot: held, encoderPosition: 0)
+    guard case .controllerScratchResume(_, _, let entry?, _, let deadline, false, _) = release else {
+        Issue.record("Expected a Flux resume into the active loop.")
+        return
+    }
+    #expect(entry == (keylock ? 60_387.5 : 60_439))
+    #expect(deadline == held.outputFrame - 256)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let resumed = try #require(core.snapshot()).a
+    #expect(resumed.loopEnabled && resumed.keylock == keylock && !resumed.touchActive)
+    #expect(resumed.sourceFrame == entry)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) throws {
     let core = try SampleTransport(sampleRate: 44_100)
