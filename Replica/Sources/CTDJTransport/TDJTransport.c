@@ -640,7 +640,7 @@ static void set_performance_rate(tdj_engine *e, int index, double value) {
     bool silence_boundary = (d->performance_rate == 0) != (value == 0);
     if (crossing) {
         reset_deck_keylock(e, index);
-        d->scratch_keylock_return = value == 1;
+        d->scratch_keylock_return = value == 1 && d->state == TDJ_PLAYING;
     }
     d->performance_rate = value;
     // Preserve emitted output across pipeline changes and held stops. Ordinary
@@ -2293,6 +2293,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     d->jump_pending = false;
     d->pending_touch_rate_valid = false;
     set_performance_rate(e, index, 1);
+    d->scratch_keylock_return = false;
     d->continuing = d->position;
     if (!any_deck_active(e)) {
         advance_clock_epoch(e);
@@ -2571,6 +2572,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->stutter.count = d->pending_stutter.count = 0;
             d->jump_pending = false;
             d->performance_rate = 1;
+            d->scratch_keylock_return = false;
             release_deck_claims(e, (unsigned)i);
         }
         return TDJ_OK;
@@ -3499,7 +3501,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 if (status != TDJ_OK)
                     return status;
             }
-            proposed.scratch_keylock_return |= d->performance_rate != 1;
+            proposed.scratch_keylock_return = proposed.state == TDJ_PLAYING &&
+                                               (d->scratch_keylock_return || d->performance_rate != 1);
             *d = proposed;
             if (!any_deck_active(e) && e->running) {
                 advance_clock_epoch(e);

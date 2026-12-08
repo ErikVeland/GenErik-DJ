@@ -316,6 +316,80 @@ static void performance_rate_return_checks() {
     puts("Four direct/compound forward/reverse returns emit the current source tone, not stale pre-bypass Keylock "
          "audio.");
 }
+
+static void record_keylock_deck(tdj_callback_metrics *context, const tdj_keylock_prime_measurement *event) {
+    auto *mask = reinterpret_cast<unsigned *>(context);
+    *mask |= 1u << event->deck;
+}
+
+static void simultaneous_keylock_return_checks() {
+    constexpr unsigned block = 128;
+    constexpr double step = 1.25;
+    std::vector<float> source(240000 * 2);
+    for (int frame = 0; frame < 240000; ++frame)
+        source[2 * frame] = source[2 * frame + 1] = .2f + .012f * std::cos(frame * .017);
+    auto *asset = tdj_asset_create(source.data(), source.size() / 2, 48000);
+    assert(asset);
+
+    enum class Return { Live, StopDuringRaw, StopAfterReturn, PanicAfterReturn, ParkedRateChange };
+    for (Return action : {Return::Live, Return::StopDuringRaw, Return::StopAfterReturn, Return::PanicAfterReturn,
+                          Return::ParkedRateChange}) {
+        auto *e = tdj_engine_create(48000, 1);
+        assert(e);
+        unsigned prime_mask = 0;
+        const tdj_keylock_trace trace{reinterpret_cast<tdj_callback_metrics *>(&prime_mask),
+                                      tdj_callback_metrics_begin, tdj_callback_metrics_thread_cpu_nanoseconds,
+                                      record_keylock_deck};
+        tdj_engine_attach_keylock_trace(e, &trace);
+        for (int deck = 0; deck < 2; ++deck) {
+            command(e, TDJ_LOAD, deck, 96000, 120, 0, 8, asset);
+            command(e, TDJ_FREE_RATE, deck, step);
+            command(e, TDJ_PLAY, deck);
+        }
+        render(e, 1024);
+        for (int deck = 0; deck < 2; ++deck)
+            command(e, TDJ_RATE, deck, -.5);
+        render(e, 1024);
+        if (action != Return::StopDuringRaw && action != Return::ParkedRateChange)
+            for (int deck = 0; deck < 2; ++deck)
+                command(e, TDJ_RATE, deck, 1);
+        if (action != Return::Live) {
+            if (action == Return::PanicAfterReturn)
+                command(e, TDJ_PANIC);
+            else
+                for (int deck = 0; deck < 2; ++deck)
+                    command(e, TDJ_PLAY, deck);
+            assert(snapshot(e).a.state == TDJ_PAUSED && snapshot(e).b.state == TDJ_PAUSED);
+            if (action == Return::ParkedRateChange)
+                for (int deck = 0; deck < 2; ++deck) {
+                    command(e, TDJ_RATE, deck, -.5);
+                    command(e, TDJ_RATE, deck, 1);
+                }
+            for (int deck = 0; deck < 2; ++deck)
+                command(e, TDJ_PLAY, deck);
+        }
+        const auto before = snapshot(e);
+        prime_mask = 0;
+        const auto first = render(e, block);
+        assert(prime_mask == (action == Return::Live ? 1u : 3u));
+        const auto after = snapshot(e);
+        assert(after.a.keylock && after.b.keylock);
+        assert(after.a.state == TDJ_PLAYING && after.b.state == TDJ_PLAYING);
+        assert(after.a.source_frame == before.a.source_frame + block * step &&
+               after.b.source_frame == before.b.source_frame + block * step);
+        prime_mask = 0;
+        const auto second = render(e, block);
+        assert(prime_mask == (action == Return::Live ? 2u : 0u));
+        if (action == Return::Live) {
+            for (const auto *channel : {&first.l, &first.r, &second.l, &second.r})
+                assert(std::all_of(channel->begin(), channel->end(), [](float x) { return x > .1f && x < .5f; }));
+        }
+        tdj_engine_destroy(e);
+    }
+    tdj_asset_destroy(asset);
+    puts("Live scratch return staggers both rebuilds. Stop, Panic and parked rate changes keep the next Play immediate.");
+}
+
 static void busy_configuration_check() {
     std::vector<float> source(200000 * 2);
     for (int i = 0; i < 200000; i++)
@@ -610,6 +684,7 @@ int main(int argc, char **argv) {
     batched_transition_checks();
     ended_loop_recall_checks();
     performance_rate_return_checks();
+    simultaneous_keylock_return_checks();
     busy_configuration_check();
     for (double rate : {44100., 48000., 96000.}) {
         const int frames = (int)rate * 4, N = (int)ceil(rate * .002);
