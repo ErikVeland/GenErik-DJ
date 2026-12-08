@@ -24,6 +24,10 @@ DISPLAY_REPORT = root + 0x8750
 
 
 class HotcueMix(ScratchMix):
+    capture_blocks = CAPTURE_BLOCKS
+    max_cache_rate = 1
+    warm_floor = TAG * 0.48
+
     def __init__(self, archive):
         super().__init__(archive)
         self.bridges[0x32D996] = self.pad_slot
@@ -43,6 +47,16 @@ class HotcueMix(ScratchMix):
         put(TIMING, CLOCK, phase, 0)
         self.archive.call(0x34780, CONTROLLER, message, TIMING, REPLY)
 
+    def update_mixer_clock(self, context, callback):
+        pass
+
+    def measure_replacement(self, blocks, samples, raw_start):
+        assert [row["replacement_cursor"] for row in blocks] == [
+            raw_start + index * BLOCK for index in range(1, len(blocks) + 1)
+        ]
+        assert abs(blocks[-1]["minimum"] - TAG) <= 2 and abs(blocks[-1]["maximum"] - TAG) <= 2
+        return {}
+
     def mix_case(self, speed, key_lock, ready, lift, sync=False, flux=False, recovery=False):
         self.install(speed, key_lock)
         allocate = self.archive.allocate
@@ -60,13 +74,14 @@ class HotcueMix(ScratchMix):
         put(context + 0x30, left, right, allocate(8), allocate(8))
         put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
 
-        def render(frame, replacement=False):
+        def render(frame, callback=None):
             put(context + 0x28, *words(frame))
+            self.update_mixer_clock(context, callback)
             for buffer in (left, right, scratch_l, scratch_r, resample_l, resample_r):
                 arm.mem_write(buffer, bytes(BLOCK * 4))
             self.archive.call(0x194C40, outgoing, context)
             old_pcm = unpack(f"<{BLOCK}i", arm.mem_read(left, 4 * BLOCK))
-            if replacement:
+            if callback is not None:
                 self.archive.call(0x194C40, incoming, context)
             mix = unpack(f"<{BLOCK}i", arm.mem_read(left, 4 * BLOCK))
             assert mix == unpack(f"<{BLOCK}i", arm.mem_read(right, 4 * BLOCK))
@@ -86,7 +101,7 @@ class HotcueMix(ScratchMix):
             self.cache_block(int(key_lock), chunk, speed if key_lock else 1, TAG // 2)
         for index in range(5):
             old_pcm, _ = render(RATE + BLOCK * index)
-        assert min(old_pcm) > TAG * 0.48
+        assert min(old_pcm) > self.warm_floor
         old_before_seek = pair(*get(outgoing + 0xC, 2))
 
         event = RATE + 5 * BLOCK
@@ -116,13 +131,13 @@ class HotcueMix(ScratchMix):
             for chunk in range(locked_chunk - 2, locked_chunk + 5):
                 self.cache_block(1, chunk, speed, TAG * 2)
 
-        capture_blocks = 352 if recovery else CAPTURE_BLOCKS
+        capture_blocks = 352 if recovery else self.capture_blocks
         blocks, mixed, control_updates = [], [], []
         for index in range(capture_blocks):
             frame = event + index * BLOCK
             put(CLOCK + 0x24, *words(frame))
             if index == ready:
-                past_capture = (raw_start + capture_blocks * BLOCK) // CHUNK_FRAMES + 2
+                past_capture = (raw_start + capture_blocks * BLOCK * self.max_cache_rate) // CHUNK_FRAMES + 2
                 for chunk in range(first_chunk - 1, max(first_chunk + 5, past_capture)):
                     self.cache_block(0, chunk, 1, TAG)
             if index == lift:
@@ -130,7 +145,7 @@ class HotcueMix(ScratchMix):
                 assert get(CONTROLLER + 0xD8)[0] == 0xFFFFFFFF
                 assert self.source_requests() == requests
                 assert arm.mem_read(voice + 0x168, 1)[0] == key_lock
-            old_pcm, mix = render(frame, replacement=True)
+            old_pcm, mix = render(frame, callback=index)
             if recovery and index in (48, 176, 288):
                 updated_rate = {48: speed, 176: 1.125, 288: speed}[index]
                 put(RATE_UPDATE, float_word(updated_rate))
@@ -156,10 +171,7 @@ class HotcueMix(ScratchMix):
         assert [row["outgoing_samples"] for row in blocks] == [BLOCK, BLOCK - 1] + [0] * (capture_blocks - 2)
         assert not any(row["replacement_samples"] for row in blocks[:ready])
         assert blocks[ready]["replacement_samples"] > 0
-        assert [row["replacement_cursor"] for row in blocks] == [
-            raw_start + index * BLOCK for index in range(1, capture_blocks + 1)
-        ]
-        assert abs(blocks[-1]["minimum"] - TAG) <= 2 and abs(blocks[-1]["maximum"] - TAG) <= 2
+        measurement = self.measure_replacement(blocks, mixed, raw_start)
         assert self.source_requests() == requests
         restart_requests = []
         if recovery:
@@ -181,7 +193,8 @@ class HotcueMix(ScratchMix):
         return {"rate": speed, "key_lock": key_lock, "ready_callback": ready, "lift_callback": lift,
                 "sync": sync, "flux": flux,
                 "play_requests": initial, "seek_requests": requests, "longest_zero_run": longest_silence,
-                "blocks": blocks, "control_updates": control_updates, "restart_requests": restart_requests}
+                "blocks": blocks, "control_updates": control_updates, "restart_requests": restart_requests,
+                **measurement}
 
 
 def main():
