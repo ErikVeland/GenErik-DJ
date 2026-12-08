@@ -516,6 +516,41 @@ static void beatmasher_sample(beatmasher_state *m, float *buffer, bool enabled, 
 }
 
 // Independent processors for the deck FX slots.
+static bool fx_is_dedicated_filter(int kind) {
+    return kind == TDJ_EFFECT_HIGH_PASS || kind == TDJ_EFFECT_LOW_PASS;
+}
+
+static float fx_filter_log_range(float lower, float upper, float t) {
+#pragma clang fp contract(off)
+    float from = (float)log2(lower);
+    float to = (float)log2(upper);
+    return (float)exp2(from + (to - from) * t);
+}
+
+static void fx_filter_prepare(state_filter *f, double rate, bool high_pass, float x, float y, unsigned smoothing) {
+    float cutoff = high_pass ? ((double)x < 0.01 ? 10.0f : fx_filter_log_range(100, 20000, x))
+                             : fx_filter_log_range(20000, 60, 1.0f - (1.0f - x));
+    float q = fx_filter_log_range(0.25f, 6, y);
+    double limit = (float)(rate / 2.01);
+    double g = tan(M_PI * fmin(cutoff, limit) / rate);
+    double k = 1.0 / q;
+    if (!smoothing || g != f->frequency.target)
+        ramp_set(&f->frequency, g, smoothing);
+    if (!smoothing || k != f->damping.target)
+        ramp_set(&f->damping, k, smoothing);
+    ramp_set(&f->highpass, high_pass, 0);
+    if (!smoothing)
+        filter_step(f);
+}
+
+static void fx_filter_enable(ramp *wet, double rate, bool enabled) {
+    if (wet->target != enabled) {
+        // Complementary gains keep level continuous across render callbacks.
+        unsigned frames = (unsigned)fmax(1, round(rate * 256 / 44100));
+        ramp_set(wet, enabled ? 1 : 0, frames);
+    }
+}
+
 typedef struct {
     float *buffer;
     unsigned capacity, cursor, written;
@@ -523,7 +558,7 @@ typedef struct {
     bool enabled, free_delay, cached_free_delay;
     bool dotted_delay, cached_dotted_delay;
     double x, y, phase;
-    double cached_x, cached_bpm, frames_per_beat, gate_multiplier;
+    double cached_x, cached_y, cached_bpm, frames_per_beat, gate_multiplier;
     unsigned distance;
     unsigned smoothing, transition;
     double previous[2], transition_from[2];
@@ -672,6 +707,18 @@ double tdj_beatmasher_period_beats(double x) {
     return beats[band < 6 ? band : 5];
 }
 static void fx_prepare(performance_fx *f, double rate, double bpm) {
+    if (fx_is_dedicated_filter(f->kind)) {
+        bool same_filter = f->cached_kind == f->kind;
+        if (!same_filter || f->cached_x != f->x || f->cached_y != f->y) {
+            unsigned smoothing = same_filter && f->wet.value > 0 ? f->smoothing : 0;
+            fx_filter_prepare(&f->filter, rate, f->kind == TDJ_EFFECT_HIGH_PASS,
+                              (float)f->x, (float)f->y, smoothing);
+            f->cached_x = f->x;
+            f->cached_y = f->y;
+            f->cached_kind = f->kind;
+        }
+        return;
+    }
     if (f->cached_x == f->x && f->cached_bpm == bpm && f->cached_kind == f->kind &&
         f->cached_free_delay == f->free_delay && f->cached_dotted_delay == f->dotted_delay)
         return;
@@ -719,10 +766,7 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     }
     unsigned distance = (unsigned)fmax(1, fmin(f->capacity - 1, delay));
     f->distance = distance;
-    if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS) {
-        double position = f->kind == TDJ_EFFECT_HIGH_PASS ? f->x : -fmax(1e-9, 1 - f->x);
-        filter_parameters(&f->filter, rate, position, 0, f->smoothing);
-    } else if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
+    if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
         double semitones = (f->x - 0.5) * (f->x <= 0.5 ? 120 : 24);
         f->grain_ratio = exp2(semitones / 12);
         f->grain_frames = (unsigned)fmax(2, fmin(f->capacity - 4, fmax(32, rate * 0.08)));
@@ -871,7 +915,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
             f->tap_fade = f->tap_length;
         }
     }
-    if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS)
+    if (fx_is_dedicated_filter(f->kind) && (f->filter.frequency.remaining || f->filter.damping.remaining))
         filter_step(&f->filter);
     for (int ch = 0; ch < 2; ch++) {
         double dry = samples[ch], past = 0, effect = 0, added = 0;
@@ -902,7 +946,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
                 added = past;
             }
             f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
-        } else if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS)
+        } else if (fx_is_dedicated_filter(f->kind))
             effect = filter_sample(&f->filter, dry, ch);
         else if (f->kind >= TDJ_EFFECT_ICEVERB)
             effect = dlc[ch];

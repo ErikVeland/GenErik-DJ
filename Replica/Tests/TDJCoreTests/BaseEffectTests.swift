@@ -3,10 +3,11 @@ import Testing
 
 @testable import TDJCore
 
-private func effectTone(_ kind: PerformanceEffect?, frequency: Double = 440, x: Double = 0.5, y: Double = 1) throws -> [Float] {
+private func effectTone(_ kind: PerformanceEffect?, frequency: Double = 440, x: Double = 0.5, y: Double = 1,
+                        amplitude: Double = 0.4) throws -> [Float] {
     let rate = 48000.0
     let samples = (0..<20000).flatMap { frame -> [Float] in
-        let value = Float(0.4 * sin(2 * .pi * frequency * Double(frame) / rate))
+        let value = Float(amplitude * sin(2 * .pi * frequency * Double(frame) / rate))
         return [value, -value]
     }
     let core = try SampleTransport(sampleRate: rate)
@@ -43,15 +44,61 @@ private func effectRMS(_ samples: [Float]) -> Double {
 }
 
 @Test func dedicatedEffectFiltersAttenuateOppositeFrequencyBands() throws {
-    for (frequency, attenuated, passed) in [
-        (100.0, PerformanceEffect.highPass, PerformanceEffect.lowPass),
-        (3200.0, PerformanceEffect.lowPass, PerformanceEffect.highPass),
+    for (frequency, attenuated, passed, maxRatio) in [
+        (100.0, PerformanceEffect.highPass, PerformanceEffect.lowPass, 0.02),
+        (3200.0, PerformanceEffect.lowPass, PerformanceEffect.highPass, 0.14),
     ] {
         let dry = effectRMS(try effectTone(nil, frequency: frequency))
         let cut = effectRMS(try effectTone(attenuated, frequency: frequency))
         let kept = effectRMS(try effectTone(passed, frequency: frequency))
-        #expect(cut / dry < 0.1)
+        #expect(cut / dry < maxRatio)
         #expect(kept / dry > 0.85)
+    }
+}
+
+@Test func dedicatedFilterPadControlsCutoffAndResonance() throws {
+    let nearEdge = try effectTone(.highPass, frequency: 60, x: 0.01, y: 0)
+    #expect(nearEdge == (try effectTone(.highPass, frequency: 60, x: 0, y: 0)))
+    let aboveEdge = try effectTone(.highPass, frequency: 60, x: 0.011, y: 0)
+    #expect(effectRMS(aboveEdge) < 0.3 * effectRMS(nearEdge))
+
+    for (kind, frequency) in [(PerformanceEffect.highPass, 1414.0), (.lowPass, 1095.0)] {
+        let damped = try effectTone(kind, frequency: frequency, y: 0, amplitude: 0.06)
+        let resonant = try effectTone(kind, frequency: frequency, y: 1, amplitude: 0.06)
+        #expect(effectRMS(resonant) > 12 * effectRMS(damped))
+    }
+    #expect(PerformanceEffect.highPass.name == "HP Filter")
+    #expect(PerformanceEffect.lowPass.name == "LP Filter")
+}
+
+@Test func dedicatedFilterPressAndLiftKeepTheirFadeAcrossCallbacks() throws {
+    func render(kind: PerformanceEffect, block: Int) throws -> [Float] {
+        let rate = 44100.0
+        let samples = (0..<4096).flatMap { frame -> [Float] in
+            let sample = Float(0.12 * sin(0.125 * Double(frame)))
+            return [sample, -sample]
+        }
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.load(
+            PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil, synced: false)
+        try core.play(deck: .a, generation: generation)
+        _ = core.renderOffline(frames: 2048)
+
+        var output: [Float] = []
+        for enabled in [true, false] {
+            try core.setEffect(kind.rawValue, slot: 0, x: 0.5, y: 0.5, enabled: enabled, deck: .a)
+            for _ in 0..<(512 / block) {
+                output += core.renderOffline(frames: block).left
+            }
+        }
+        #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+        return output
+    }
+
+    for kind in [PerformanceEffect.highPass, .lowPass] {
+        let short = try render(kind: kind, block: 16)
+        let long = try render(kind: kind, block: 512)
+        #expect(zip(short, long).allSatisfy { abs($0 - $1) < 0.000001 })
     }
 }
 

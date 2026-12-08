@@ -2369,6 +2369,10 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER || kind == TDJ_EFFECT_BEATMASHER ||
             kind == TDJ_EFFECT_DIGITAL_LOFI) {
             ramp_set(&f->wet, 0, 0);
+        } else if (fx_is_dedicated_filter(kind)) {
+            if (changed_kind)
+                ramp_set(&f->wet, 0, 0);
+            fx_filter_enable(&f->wet, e->rate, enabled);
         } else if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind) {
             double amount = kind == TDJ_EFFECT_ICEVERB ? fmin(0.5, f->y) : f->y;
             ramp_set(&f->wet, enabled ? amount : 0, e->mix.smoothing);

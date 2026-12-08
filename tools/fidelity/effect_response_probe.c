@@ -15,13 +15,17 @@ int main(int argc, char **argv) {
     bool gater = argc > 2 && strcmp(argv[2], "gater") == 0;
     bool beatmasher = argc > 2 && strcmp(argv[2], "beatmasher") == 0;
     bool lofi = argc > 2 && strcmp(argv[2], "lofi") == 0;
-    double sample_scale = lofi ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
+    bool hp = argc > 2 && strcmp(argv[2], "hp") == 0;
+    bool lp = argc > 2 && strcmp(argv[2], "lp") == 0;
+    double sample_scale = lofi || hp || lp ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
         return 1;
     fx.kind = gater ? TDJ_EFFECT_GATER : beatmasher ? TDJ_EFFECT_BEATMASHER : TDJ_EFFECT_FLANGER;
     if (lofi)
         fx.kind = TDJ_EFFECT_DIGITAL_LOFI;
+    if (hp || lp)
+        fx.kind = hp ? TDJ_EFFECT_HIGH_PASS : TDJ_EFFECT_LOW_PASS;
     int status = 0;
     control_block control;
     while (fread(&control, sizeof(control), 1, stdin) == 1) {
@@ -33,6 +37,8 @@ int main(int argc, char **argv) {
         fx.x = control.x;
         fx.y = control.y;
         fx.enabled = control.enabled != 0;
+        if (hp || lp)
+            fx_filter_enable(&fx.wet, rate, fx.enabled);
         fx_prepare(&fx, rate, control.bpm);
         fx_begin_block(&fx, fx.y, control.frames);
         for (unsigned frame = 0; frame < control.frames; frame++) {
