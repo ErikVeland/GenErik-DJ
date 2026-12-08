@@ -206,7 +206,17 @@ R726 ran the archived `EfxFlangerLFO` pad setter at `0x19fc6e` and renderer at `
 
 GenErik source `0b50acf39` uses one period table for the audio renderer and the pad label. The compiled C probe passed 44 checks at 44.1 and 48 kHz. The baseline passed four. The Swift baseline reported 42 division differences and three label differences. Six Swift core tests passed. The full interface target ran out of disk space. A focused executable compiled the production pad display and passed all ten label assertions with the candidate core. The iOS ARM64 syntax check retained the existing loop-recorder warning. Logs and probe sources are in `TestBuilds/r726/`.
 
-The archive also showed a triangle sweep, phase scaling when X changes and a phase pause after the release fade. Y sets the direct gain to `1 − Y` and the delayed gain to `0.75 × Y`. A left-only impulse produced matching wet returns. A right-only impulse passed through the direct path. Matching the delay interpolation, mix and release in GenErik remains open, along with paired listening and A10X cost.
+The archive also showed a triangle sweep, phase scaling when X changes and a phase pause after the release fade. Y sets the direct gain to `1 − Y` and the delayed gain to `0.75 × Y`. A left-only impulse produced matching wet returns. A right-only impulse passed through the direct path. R727 used these findings to match the audio renderer.
+
+### Flanger audio and lift
+
+R727 matched the 16–88-sample delay sweep at 44.1 kHz, with updates at intervals of up to 128 samples. The delayed signal uses 0.90625 feedback and a 150 Hz high-pass filter. The same left-derived wet signal feeds both channels. X and tempo changes preserve the oscillator's position within its cycle. Lift fades the return and pauses the sweep. Re-engagement resumes from that position and retains the delay history.
+
+The archive can return to full dry gain during the last part of the fade when the render callback is short. At full effect depth and 64 samples per callback, the dry gain jumped from about 75% to full scale. GenErik source `ec05be6d1` finishes the dry fade while the wet path and oscillator stay paused. The paired comparison models this dry gain through lift and re-engagement. The raw archive output remains in the evidence.
+
+Forty-four stereo cases compared 562,408 samples at 44.1 kHz. Peak error after applying the expected dry fade was 0.00003323 of the reference impulse level. RMS error was 0.00000446. The dry correction affected 2,816 samples. The two new transport tests reported 13 assertions on the baseline. All ten focused core tests passed on the candidate. AddressSanitizer and UndefinedBehaviorSanitizer passed on 896,000 frames across five sample rates. The iOS ARM64 syntax check retained the existing loop-recorder warning. [Paired comparison](../../tools/fidelity/compare_flanger.py) · [Native probe](../../tools/fidelity/flanger_response_probe.c)
+
+In the isolated six-slot Mac workload, median processing time fell from 75–78 ns to 30–31 ns per stereo frame across 64-, 128- and 512-frame callbacks. The renderer reuses the slot buffer and does not allocate during playback. Paired listening, physical touch timing and A10X callback cost remain open. Logs and renders are in `TestBuilds/r727/`.
 
 ## Browser, preparation and recording
 
