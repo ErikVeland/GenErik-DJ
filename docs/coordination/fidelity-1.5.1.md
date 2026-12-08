@@ -1226,6 +1226,18 @@ All 5,832 native comparisons matched the source entry and output deadline from 2
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r827/`. [Flux source and clock comparison](../../tools/fidelity/arm_s2mk2_flux_geometry.py)
 
+#### Non-unity S2 MK2 Flux loop mixer replay
+
+R828 renders both sides of the Flux handoff at 0.75× and 1.25× deck speed. The fixture covers reverse, stationary and forward platter motion. It uses resident and streamed audio, Sync on and off, and both a constant input and source-position tags. It places the old voice at a known source position before press. The streamed short-hold case prepares both voices and the continuing track before it submits the release.
+
+The strongest difference with Key Lock off appears in the retired playback voice at Loop Out. TDJ1 places samples from both sides of the loop in one read buffer before interpolation. Its blend uses the carried resampler phase and two Q15 weights. Eighty archived cross-boundary samples matched this arithmetic. The phase and read bias depend on earlier mixer segments. A model based on the previous segment's required taps and consumed source frames matched all 78 archived states. GenErik's retired voice still differs at that boundary.
+
+All 1,296 native pairs matched the source entry and release deadline across 1,700,352 mixed samples. All 288 stationary onset checks matched. The 504 unity-rate mixer regressions also passed.
+
+With Key Lock off, the maximum normalised release difference outside seam smoothing was 0.000216 after eight held callbacks. That difference reached 0.029493 when release overlapped the press fade. With Key Lock on, the maximum was 0.006663 for the constant input and 0.128392 for the tagged input. The latter came from a short hold. These audio differences remain open. Rendered music, a natural approach to Loop Out, live clock changes during contact and paired hardware checks also remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r828/`. [Active loop mixer comparison](../../tools/fidelity/arm_s2mk2_active_loop.py)
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)
