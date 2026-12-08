@@ -104,6 +104,39 @@ func phaseReleaseUsesTheGuideCutoffAfterWholePointRounding(points: Double) async
     #expect(contact.point(id: 2, location: CGPoint(x: 325, y: 125), frame: first)?.x == 0.5)
 }
 
+@Test(arguments: [(0.0, 15.9), (0.0, -15.9), (226.0, 15.9), (226.0, -15.9)]) @MainActor
+func phaseReleaseUsesTheGuideBeforeTheLiftMovesTheViewport(leftTicks: Double, points: Double) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    let cue = 12_000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let width = 600.0
+    let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let start = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    let end = SurfacePoint(id: 1, x: (300 + points) / width, y: 0.5)
+    // The 600-point guide starts 200 columns left of the display centre.
+    let displayCenter = (10_000_000 + leftTicks + 0.5) / 10_000_000 * grid.sampleRate
+    model.viewport[.a] = displayCenter + (end.x - start.x) * span
+    let session = WaveformGestureSession()
+    session.handle(.init(phase: .began, points: [start], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .moved, points: [end], ending: []), model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .ended, points: [end], ending: [1], referenceWidth: width),
+        model: model, deck: .a, span: span)
+    if leftTicks == 0 {
+        #expect(model.pendingMagneticGridFits[.a] == nil)
+        #expect(model.playback.core.snapshot()?.a.grid?.anchorFrame == (points > 0 ? 349_493 : 356_107))
+    } else {
+        #expect(model.pendingMagneticGridFits[.a] != nil)
+        #expect(model.playback.core.snapshot()?.a.grid == grid)
+    }
+    await model.flushWrites()
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [
     (936.0, 153.75, 0), (936.0, 154.5, -1), (936.0, 155.0, -1), (936.0, 156.0, 0),
     (936.0, 250.0, 0), (936.0, 325.0, 1), (936.0, 475.0, 2), (936.0, 635.0, 3),

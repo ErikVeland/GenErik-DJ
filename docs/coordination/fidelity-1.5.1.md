@@ -242,7 +242,17 @@ GenErik sends the signed interval to the same writer it uses for a waveform tap.
 
 The archive replay checked 936 release packets, including 430 direct writes. The Mac matched 5,616 drag intervals and 2,580 direct writes across three source rates and two downbeat indices. The fixtures cover both drag directions and both sources of the saved origin. All 84 focused host tests passed. The iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r776` on the iTunes evidence volume. [Archive release replay](../../tools/fidelity/arm_grid_phase_release.py)
 
-Two cases at the cutoff remain open. With a one-frame saved origin and the supplied guide timestamps, the archive takes the magnetic branch for both directions at 30.9 points. It converts the guide timestamps to seconds before subtracting them. In these cases, that places the threshold just below 75 ms. GenErik currently checks the cutoff from the saved beat period. Paired iPad touch and audio checks also remain open.
+R776 found two cases where the archive takes the magnetic branch and GenErik used the direct write. They have a one-frame saved origin and a 30.9-point drag. R777 traces and matches the cutoff computation with displayed guide timestamps. Paired iPad touch and audio checks remain open.
+
+### Magnetic cutoff from the displayed guide
+
+R777 runs the phase release at `0xF5A30–0xF5A6E` with the displayed position, scale and layout. The release maps the left guide to a source timestamp. It adds four waveform beat periods to get the right timestamp. The engine at `0x58162–0x581A4` converts both timestamps to seconds before it subtracts them and compares the drag with 15% of the resulting beat period.
+
+GenErik reads the current viewport before it applies the release movement. The cutoff and waveform tap share the point-to-column conversion. At 120 BPM, an exact 75 ms drag saves the interval directly when the left guide is tick 0. With the left guide at tick 226, it starts the magnetic fit. The stopped cue stays at the selected frame in both cases.
+
+The Mac matched all 23,328 comparisons across 7,776 archive releases and three source rates. These comparisons cover both guide timestamps, the signed interval and the choice of route. The saved-period calculation chose a different route in 16 of the archive cases. All 14,952 waveform tap comparisons also passed with the shared conversion. Logs and fixtures are under `fidelity-reruns/2026-12-08-r777` on the iTunes evidence volume.
+
+All 85 focused host tests passed, including all four exact-cutoff cases. The iOS ARM64 Swift parse passed. The archive replay supplies the waveform state and layout. Physical iPad testing still needs to check how closely both displays agree at release. GenErik still reconstructs the fit's input marks from the preview grid once the magnetic branch starts. [Guide and cutoff replay](../../tools/fidelity/arm_grid_phase_guides.py)
 
 ## Ordinary Synced Play
 
