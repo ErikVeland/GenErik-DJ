@@ -1014,9 +1014,10 @@ int main(int argc, char **argv) {
     }
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
     bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
-    bool external_pcm = argc == 11 && !strcmp(argv[1], "--scratch-release-flux-pcm");
+    bool edited_pcm = argc == 14 && !strcmp(argv[1], "--scratch-release-flux-pcm-tempo");
+    bool external_pcm = edited_pcm || (argc == 11 && !strcmp(argv[1], "--scratch-release-flux-pcm"));
     bool fast_scratch = argc == 14 && !strcmp(argv[1], "--scratch-release-fast-scratch");
-    bool live_tempo = fast_scratch || (argc == 14 && !strcmp(argv[1], "--scratch-release-moving-tempo"));
+    bool live_tempo = edited_pcm || fast_scratch || (argc == 14 && !strcmp(argv[1], "--scratch-release-moving-tempo"));
     bool flux_loop_release = external_pcm || live_tempo ||
         ((argc == 8 || argc == 11) && !strcmp(argv[1], "--scratch-release-flux-loop"));
     if ((argc == 6 && !strcmp(argv[1], "--scratch-press-loop")) || loop_release || flux_loop_release) {

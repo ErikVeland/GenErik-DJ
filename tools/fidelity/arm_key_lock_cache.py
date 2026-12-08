@@ -35,8 +35,12 @@ class CacheReplay:
         put(self.cache + 0x30C28, 1)
         for offset in WRAPPERS:
             archive.call(0x18C4EC, self.cache + offset)
-        for address in (0x18C5AE, 0x18AEEA, 0x18ADD4):
-            arm.hook_add(UC_HOOK_CODE, self.trace, begin=address, end=address)
+        self.hooks = [arm.hook_add(UC_HOOK_CODE, self.trace, begin=address, end=address)
+                      for address in (0x18C5AE, 0x18AEEA, 0x18ADD4)]
+
+    def close(self):
+        for hook in self.hooks:
+            arm.hook_del(hook)
 
     def trace(self, cpu, address, _size, _unused):
         a, b, c, _ = (cpu.reg_read(reg) for reg in regs)

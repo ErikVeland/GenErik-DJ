@@ -40,20 +40,23 @@ def stretched_chunks(archive, speed):
     start = int(30_000 / speed) // CHUNK_FRAMES
     stop = int(75_000 / speed) // CHUNK_FRAMES + 4
     buffers = {}
-    for chunk in range(start, stop):
-        sequence = [("stretch", 0, chunk)]
-        if chunk == start:
-            sequence = [("pre-roll", 0, chunk)] + sequence
-        worker.read(chunk, speed, sequence)
-        for slot in range(SLOTS):
-            record = worker.records + slot * 0x30
-            if (arm.mem_read(record, 1)[0] and get(record + 0x10)[0] == chunk
-                    and get(record + 0x28)[0] == float_word(speed)):
-                length = get(record + 0x1C)[0]
-                channels = tuple(bytes(arm.mem_read(pointer, length * 4)) for pointer in get(record + 8, 2))
-                buffers[chunk] = channels
-                break
-        assert chunk in buffers
+    try:
+        for chunk in range(start, stop):
+            sequence = [("stretch", 0, chunk)]
+            if chunk == start:
+                sequence = [("pre-roll", 0, chunk)] + sequence
+            worker.read(chunk, speed, sequence)
+            for slot in range(SLOTS):
+                record = worker.records + slot * 0x30
+                if (arm.mem_read(record, 1)[0] and get(record + 0x10)[0] == chunk
+                        and get(record + 0x28)[0] == float_word(speed)):
+                    length = get(record + 0x1C)[0]
+                    channels = tuple(bytes(arm.mem_read(pointer, length * 4)) for pointer in get(record + 8, 2))
+                    buffers[chunk] = channels
+                    break
+            assert chunk in buffers
+    finally:
+        worker.close()
     return buffers
 
 
@@ -99,7 +102,7 @@ class MusicalScratch(LoopedScratch):
             if right != left:
                 arm.mem_write(right, pcm)
         else:
-            wet_left, _ = self.stretched[chunk]
+            wet_left, _ = self.stretched[speed][chunk]
             # Duplicate the archived left lane for the mono mixer fixture.
             arm.mem_write(left, wet_left)
             if right != left:
@@ -149,16 +152,21 @@ def compare(case, binary, source, streamed, independent):
     width = case["block"]
     hold = len(case["held"])
     args = (case["report"], width, case["rate"], int(streamed), hold, int(case["synced"]),
-            case["speed"], 1, source)
-    output = subprocess.check_output([str(binary), "--scratch-release-flux-pcm", *map(str, args)], text=True)
+            case["press_speed"], 1, source)
+    mode = "--scratch-release-flux-pcm"
+    if case["edit"]:
+        args += case["edit"]
+        mode = "--scratch-release-flux-pcm-tempo"
+    output = subprocess.check_output([str(binary), mode, *map(str, args)], text=True)
     rows = list(DictReader(output.splitlines()))
     assert len(rows) == (hold + 8) * width
     entry = case["resume"] * case["speed"]
     for row in rows[hold * width:]:
         assert abs(float(row["entry"]) - entry) < 1e-7 and int(row["deadline"]) == case["deadline"]
-    native = [float(row["gain"]) * PROBE_REFERENCE / PCM_SCALE for row in rows[hold * width:]]
+    samples = [float(row["gain"]) * PROBE_REFERENCE / PCM_SCALE for row in rows]
+    native = samples[hold * width:]
     archive = [sample / PCM_SCALE for callback in case["after"] for sample in callback["mixed"]]
-    assert all(map(isfinite, native)) and all(map(isfinite, archive))
+    assert all(map(isfinite, samples)) and all(map(isfinite, archive))
     settled = ((256 + width - 1) // width) * width
     assert rms(native[settled:]) > 0 and rms(archive[settled:]) > 0
     result = dict(streamed=streamed, frames=len(native), release_archive_rms=rms(archive[:256]),
@@ -171,7 +179,44 @@ def compare(case, binary, source, streamed, independent):
         result["standalone_error"] = max(abs(actual - sample * gain)
                                          for actual, sample, gain in zip(native, wet, gains))
         assert result["standalone_error"] < 2e-7, (args, result)
-    return result, native
+    return result, samples
+
+
+def compare_moving_release(probe, args, independent):
+    final_speed = 1.25 if args.speed == 0.75 else 0.75
+    for report, width, synced, (hold, edit_at) in product(
+        (44100, 44370, 66086), (64, 96, 128), (False, True), ((2, 1), (8, 4))
+    ):
+        lane = "master" if synced else "local"
+        target = 120 * final_speed if synced else final_speed
+        edit = (lane, edit_at, target)
+        returns = {}
+        for rate in (-0.5, 0, 0.5):
+            case = probe.measure_loop(report, width, rate, synced, True, hold, args.speed, True, edit)
+            isolate = independent if rate == 0 and hold == 8 else None
+            resident, native = compare(case, args.native, args.source, False, isolate)
+            streamed, streamed_pcm = compare(case, args.native, args.source, True, None)
+            assert native == streamed_pcm
+            archived = [sample / PCM_SCALE for callback in case["held"] + case["after"] for sample in callback["mixed"]]
+            returns[rate] = case["resume"], case["deadline"], native, archived, resident, streamed
+        entry, deadline, stationary_native, stationary_archive, _, _ = returns[0]
+        for rate in (-0.5, 0.5):
+            cue, wait, native, archived, resident, streamed = returns[rate]
+            assert (cue, wait) == (entry, deadline), (report, width, edit, hold, rate, returns[0][:2], (cue, wait))
+            differences = [abs((a - sa) - (n - sn))
+                           for a, sa, n, sn in zip(archived, stationary_archive, native, stationary_native)]
+            split = width * hold
+            held_peak = max(differences[:split])
+            release_peak = max(differences[split:])
+            settled_peak = max(differences[split + 384:])
+            assert held_peak < 2e-7 and release_peak < 1e-6 and settled_peak < 2e-7, (
+                report, width, edit, hold, rate, held_peak, release_peak, settled_peak)
+            print(json.dumps(dict(report=report, width=width, synced=synced, hold=hold, edit=edit,
+                                  initial_speed=args.speed, final_speed=final_speed, percussive=args.percussive,
+                                  motion=rate, cache_entry=entry, deadline=deadline,
+                                  isolated_held_error=held_peak, isolated_release_error=release_peak,
+                                  isolated_settled_error=settled_peak,
+                                  resident=resident, streamed=streamed, stationary=returns[0][4])), flush=True)
 
 
 def main():
@@ -182,6 +227,7 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--speed", type=float, choices=(0.75, 1.25), required=True)
     parser.add_argument("--percussive", action="store_true")
+    parser.add_argument("--moving-tempo", action="store_true")
     args = parser.parse_args()
     mono = source_pcm(args.percussive)
     samples = pack(f"<{2 * len(mono)}h", *(sample for value in mono for sample in (value, value)))
@@ -189,8 +235,12 @@ def main():
     archive = ArchiveStretch(samples)
     archive.imports[0x5D05CC] = signed_remainder
     independent = NativeStretch(args.keylock_library, mono)
-    probe = MusicalScratch(archive, mono, stretched_chunks(archive, args.speed))
+    speeds = (0.75, 1.25) if args.moving_tempo else (args.speed,)
+    probe = MusicalScratch(archive, mono, {speed: stretched_chunks(archive, speed) for speed in speeds})
     try:
+        if args.moving_tempo:
+            compare_moving_release(probe, args, independent)
+            return
         for report, width, motion, sync, hold in product(
             (44100, 44370, 66086), (64, 96, 128), (-0.5, 0, 0.5), (False, True), (1, 8)
         ):

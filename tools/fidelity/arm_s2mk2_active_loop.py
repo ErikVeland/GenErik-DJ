@@ -95,7 +95,6 @@ class LoopedScratch(FileStartRelease):
         self.prepare_mixer(ReleaseTiming(rate=speed), keylock, SOURCE_LENGTH, 0)
         master = 120 * speed if synced else 120
         press_speed = speed
-        assert not (edit and keylock)
         put(CLOCK + 0x10, float_word(master))
         put(deck + 0x190, float_word(speed))
         put(voice + 0x124, float_word(speed))
@@ -151,6 +150,12 @@ class LoopedScratch(FileStartRelease):
         self.dispatch(DECK_HANDLERS[0], 1)
         resume = pair(*get(self.resumed + 0xC, 2))
         assert get(self.resumed + 0x1C0)[0] == 19
+        if edit and keylock:
+            cache_rate = word_float(float_word(speed))
+            cache_start, cache_end = (int(float32(frame / cache_rate)) for frame in (LOOP_START, LOOP_END))
+            for frame in range(cache_start, cache_end, 4 * CHUNK_FRAMES):
+                self.warm_cache(1, frame, cache_rate)
+            self.warm_cache(1, cache_end, cache_rate)
         assert pair(*get(self.resumed + 0x1C, 2)) == cache_start
         assert pair(*get(self.resumed + 0x24, 2)) == cache_end
         assert arm.mem_read(deck + 0x15, 1) == b"\1"
