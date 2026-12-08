@@ -1044,6 +1044,16 @@ GenErik uses the verified linear incoming ramp for scratch release. It reaches f
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r809/`. [Archived gain and filter replay](../../tools/fidelity/arm_s2mk2_release_gain.py) · [Native gain probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Mixer boundary gain and scratch filter coefficients
+
+R810 completes the incoming scratch ramp at the mixer boundary. When the ramp ends inside a segment, GenErik holds its last gain step until the next segment and then uses full gain. The outgoing scratch read ends when its ramp finishes. All 24 native gain cases passed at 44.1 and 48 kHz with 128- and 512-frame buffers. The earlier scratch checks, 24 Hotcue renders and 19 focused Swift tests passed.
+
+The TDJ1 mixer feeds the filter with the absolute platter rate limited to 0.2–1. It maps that control logarithmically from 20 Hz to 20 kHz and limits successive cutoff updates to one octave. The archive computes the five low-pass coefficients at 44.1 kHz and truncates them to Q24 fixed point. The independent calculation matched 85 coefficient updates in direct calls and all 128 calls captured through the mixer. The mixer sweeps covered reverse, stationary and above-unity platter motion.
+
+GenErik still needs to carry the filter history through platter motion and release. Paired hardware audio and sustained A10X performance remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r810/`. [Archived coefficient and mixer replay](../../tools/fidelity/arm_s2mk2_voice_filter.py) · [Native gain probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
