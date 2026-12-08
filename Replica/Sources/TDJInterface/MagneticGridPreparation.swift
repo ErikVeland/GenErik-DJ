@@ -5,6 +5,7 @@ extension ReplicaModel {
     @discardableResult func cancelPendingMagneticGridFit(deck: DeckID) -> (preview: BeatGrid, edit: BeatGridEdit)? {
         guard let pending = pendingMagneticGridFits.removeValue(forKey: deck) else { return nil }
         pending.task.cancel()
+        playback.endMagneticGridFit(deck: deck, grid: nil)
         if gridGestureDraft[deck] == pending.preview { gridGestureDraft[deck] = nil }
         return (pending.preview, pending.edit)
     }
@@ -12,11 +13,14 @@ extension ReplicaModel {
     func startPreparedMagneticGridFit(
         deck: DeckID, guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit
     ) -> Bool {
-        guard let load = loadIdentity(deck), let content = track(deck)?.analysis.contentSHA256,
+        guard let load = loadIdentity(deck), let track = track(deck),
             let source = preparedMagneticGridEvents[deck],
             source.load == load
         else { return false }
         cancelPendingMagneticGridFit(deck: deck)
+        let content = track.analysis.contentSHA256
+        let destinations = Set(DeckID.allCases.filter { loaded[$0] == track.id })
+        playback.beginMagneticGridFit(deck: deck, destinations: destinations)
         let request = UUID()
         if gridGestureDraft[deck] != preview { gridGestureDraft[deck] = preview }
         let task = Task(priority: .userInitiated) { [weak self] in
@@ -26,9 +30,15 @@ extension ReplicaModel {
             if self.gridGestureDraft[deck] == preview { self.gridGestureDraft[deck] = nil }
             guard self.loadIdentity(deck) == load, self.track(deck)?.analysis.contentSHA256 == content,
                 self.grid(deck) == saved, self.canEditGrid(deck), self.timing(deck)?.adaptive == nil
-            else { return }
+            else {
+                self.playback.endMagneticGridFit(deck: deck, grid: nil)
+                self.refreshPlayback()
+                return
+            }
             let grid = fit ?? preview
             if grid != saved { self.saveGrid(grid, deck: deck, edit: fit == nil ? edit : .tempoFit) }
+            self.playback.endMagneticGridFit(deck: deck, grid: grid)
+            self.refreshPlayback()
         }
         pendingMagneticGridFits[deck] = (request, preview, edit, task)
         return true
