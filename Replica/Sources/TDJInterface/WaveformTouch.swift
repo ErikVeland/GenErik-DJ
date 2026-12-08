@@ -91,8 +91,12 @@ enum GridWaveformCoordinates {
     }
 
     static func timestamp(at fraction: Double, center: Double, width: Double, span: Double, sampleRate: Double) -> Double {
+        timestamp(atPoint: Float(fraction) * Float(width), center: center, width: width, span: span, sampleRate: sampleRate)
+    }
+
+    static func timestamp(atPoint point: Float, center: Double, width: Double, span: Double, sampleRate: Double) -> Double {
         let centerTicks = (center / sampleRate * FixedGridOriginEdit.clockRate).rounded(.towardZero)
-        return centerTicks + guideColumn(at: fraction, width: width) * ticksPerColumn(width: width, span: span, sampleRate: sampleRate)
+        return centerTicks + column(at: point, width: width) * ticksPerColumn(width: width, span: span, sampleRate: sampleRate)
     }
 
     static func pinchGuide(center: Double, width: Double, span: Double, sampleRate: Double) -> MagneticGridGuide {
@@ -123,12 +127,14 @@ struct FixedGridPinchGeometry {
     private let minimumScale: Float
     private let maximumScale: Float
 
-    init(first: Double, second: Double, center: Double, width: Double, span: Double, sampleRate: Double) {
+    init(first: Double, second: Double, center: Double, width: Double, span: Double, sampleRate: Double,
+        firstSourceTicks: Double? = nil, secondSourceTicks: Double? = nil
+    ) {
         self.width = width
         let base = (center / sampleRate * Self.clockRate).rounded(.towardZero)
         let step = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: sampleRate)
-        firstTicks = base + GridWaveformCoordinates.column(at: Float(first * width), width: width) * step
-        secondTicks = base + GridWaveformCoordinates.column(at: Float(second * width), width: width) * step
+        firstTicks = firstSourceTicks ?? (base + GridWaveformCoordinates.column(at: Float(first * width), width: width) * step)
+        secondTicks = secondSourceTicks ?? (base + GridWaveformCoordinates.column(at: Float(second * width), width: width) * step)
         let left = Float(GridInspectionViewport.guideStart) * Float(width)
         let right = Float(GridInspectionViewport.guideEnd) * Float(width)
         guideWidth = right - left
@@ -185,7 +191,7 @@ enum GridWaveformTap {
         let midpointOffset: Double
         let span: Double
         var lastSpan: Double
-        var geometry: FixedGridPinchGeometry?
+        let geometry: FixedGridPinchGeometry?
         var lastPlacement: FixedGridPinchGeometry.Placement?
     }
     private struct LoopDrag {
@@ -784,16 +790,27 @@ enum GridWaveformTap {
                 let second = remaining[1]
                 guard first.x.isFinite, second.x.isFinite else { return }
                 if model.pendingMagneticGridFits[deck] == nil { model.gridGestureDraft[deck] = nil }
-                model.viewport[deck] = center
-                gridPinch = GridPinch(
-                    first: first.id, second: second.id, distance: abs(second.x - first.x),
-                    midpointOffset: (first.x + second.x) / 2 - 0.5, span: span, lastSpan: span)
+                let geometry: FixedGridPinchGeometry?
                 if let width = event.referenceWidth, width.isFinite, width > 0,
                     model.gridInspectionZoom[deck] != nil, initialTiming?.adaptive == nil, model.canEditGrid(deck)
                 {
-                    gridPinch?.geometry = FixedGridPinchGeometry(first: first.x, second: second.x, center: center,
-                        width: width, span: span, sampleRate: track.analysis.sampleRate)
+                    let originalContact = initial.count == 1 && gridDragSpan == nil ? initial.first : nil
+                    let rate = track.analysis.sampleRate
+                    let originalTicks = originalContact.map {
+                        GridWaveformCoordinates.timestamp(atPoint: Float($0.x * width), center: center,
+                            width: width, span: span, sampleRate: rate)
+                    }
+                    center = model.viewport[deck] ?? center
+                    geometry = FixedGridPinchGeometry(first: first.x, second: second.x, center: center,
+                        width: width, span: span, sampleRate: rate,
+                        firstSourceTicks: originalContact?.id == first.id ? originalTicks : nil,
+                        secondSourceTicks: originalContact?.id == second.id ? originalTicks : nil)
+                } else {
+                    geometry = nil
                 }
+                model.viewport[deck] = center
+                gridPinch = GridPinch(first: first.id, second: second.id, distance: abs(second.x - first.x),
+                    midpointOffset: (first.x + second.x) / 2 - 0.5, span: span, lastSpan: span, geometry: geometry)
                 return
             }
             guard var pinch = gridPinch,
