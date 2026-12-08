@@ -164,6 +164,18 @@ GenErik now uses the empty-event calculation when prepared events are unavailabl
 
 The Mac comparison matched 18 archive decisions at 44.1 and 48 kHz. All 39 focused host tests passed. The new interface cases cover both release gestures with a missing or corrupt cache and verify that later preparation leaves the saved grid in place. The transport regressions cover queued Play, cancellation, Sync, loop edges and Flux. Paired guide placement and A10X response remain open.
 
+### Four-beat guide coordinates and phase release
+
+R769 runs the original guide coordinate map at `0xE50C8`. TDJ1 subtracts the waveform's display origin and pivot from each guide position. It truncates the resulting column index, then converts the column to a source timestamp. The replay supplies the layout and waveform state and checks 216 coordinates. The archive uses both guide endpoints for a pinch at `0xF59C4–0xF5A02`. For a phase release it takes the left guide and adds four beat periods at `0xF5A30–0xF5A66`.
+
+The single-finger release path at `0xF5BA6` truncates the signed horizontal difference to whole points before it converts the shift to 100 ns ticks. The engine at `0x58174–0x581A4` uses the magnetic fit only above 15% of a beat. The archive replay checked 171 phase releases. On an 800-point surface with two seconds visible, a 30.9-point drag applies a 75 ms direct edit. A 31-point drag uses magnetic fitting. The previous GenErik release used magnetic fitting in both cases.
+
+GenErik uses its captured touch width for the fixed-grid phase release. The preview follows the finger during the drag. On release the rounded distance controls both the saved phase and the magnetic cutoff. Logs and the archive replay are under `fidelity-reruns/2026-12-08-r769` on the iTunes evidence volume. Paired on-screen guide placement, pinch routing at the file edges and A10X response remain open. [Phase release tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+The Mac matched 114 settled-scale archive cases at 44.1 and 48 kHz. All 44 focused host tests passed. The new tests cover both drag directions, the cutoff, pane resize during contact and the surviving finger's captured width. The iOS ARM64 Swift parse passed.
+
+The original tap path accepts source positions from the first guide timestamp through the last, including both endpoints. It converts the horizontal point to a zero-based choice by dividing the full waveform into six equal sections and subtracting one from the section index. The archive replay covers 21 source gate cases and 45 coordinate conversions. GenErik's downbeat controls still need a comparison at the guide edges.
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)

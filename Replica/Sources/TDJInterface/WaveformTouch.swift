@@ -54,6 +54,17 @@ enum WaveformZoom {
     }
 }
 
+enum GridPhaseRelease {
+    static func displacement(from start: Double, to end: Double, width: Double, span: Double, sampleRate: Double) -> Double {
+        let clockRate = 10_000_000.0
+        let points = (Float(end * width) - Float(start * width)).rounded(.towardZero)
+        let ticksPerPoint = (span / sampleRate * clockRate / width).rounded(.towardZero)
+        let seconds = Float(Double(points) * ticksPerPoint / clockRate)
+        let ticks = (Double(seconds) * clockRate).rounded(.towardZero)
+        return ticks / clockRate * sampleRate
+    }
+}
+
 @MainActor final class WaveformGestureSession {
     private struct GridPinch {
         let first: Int
@@ -716,9 +727,17 @@ enum WaveformZoom {
             rebaseGridGesture(model, deck: deck)
             moved = true
         }
+        var translation = max(-1, min(1, delta))
+        var displacement = translation * span
+        if event.phase == .ended, initialGrid != nil, initialTiming?.adaptive == nil, model.canEditGrid(deck),
+            let width = event.referenceWidth, width.isFinite, width > 0
+        {
+            displacement = GridPhaseRelease.displacement(from: start.x, to: min(start.x + 1, max(start.x - 1, point.x)),
+                width: width, span: span, sampleRate: track.analysis.sampleRate)
+            translation = displacement / span
+        }
         if moved, event.phase == .moved || event.phase == .ended {
-            let translation = max(-1, min(1, delta))
-            model.viewport[deck] = model.boundedFrame(center - translation * span, deck: deck)
+            model.viewport[deck] = model.boundedFrame(center - displacement, deck: deck)
             if let grid = initialGrid, model.canEditGrid(deck),
                 let preview = try? GridDrag(grid: grid, viewportFrame: center, framesPerPoint: span)
                     .preview(translationPoints: translation)
@@ -730,7 +749,7 @@ enum WaveformZoom {
             if moved {
                 let period = initialGrid?.framesPerBeat ?? .infinity
                 finishGridGesture(model, deck: deck,
-                    magnetize: carriedGridEdit != nil || abs(delta * span) > 0.15 * period, edit: carriedGridEdit ?? .phase)
+                    magnetize: carriedGridEdit != nil || abs(displacement) > 0.15 * period, edit: carriedGridEdit ?? .phase)
             }
             initial = []
         }
