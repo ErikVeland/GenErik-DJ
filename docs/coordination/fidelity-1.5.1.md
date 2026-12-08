@@ -228,6 +228,14 @@ Thirty-three archived pad and clock checks passed. Nineteen paired timing cases 
 
 The isolated six-slot Mac workload used 21–22 ns per stereo frame, compared with 23–26 ns on the previous build. Paired listening, physical touch mapping and A10X callback cost remain open. Logs and renders are in `TestBuilds/r728/`.
 
+### Beatmasher pad lengths and capture evidence
+
+R729 linked the Beatmasher menu entry to effect 21 and the `EfxBouncy` factory branch at `0x16f9f8`. The archived pad handler at `0x19c6ec` selects four, two, one, one-half, one-quarter and one-eighth beats from left to right. The renderer bounds the period to 1,600–264,600 frames at 44.1 kHz. GenErik source `06c6d51fd` uses the six divisions for the pad label and renderer. It scales the limits to the sample rate.
+
+Ninety-two archive checks passed across four tempos and the pad boundaries. The host C probe passed all 72 period checks across three sample rates. The previous source passed 12. The Swift baseline reported 19 division differences. Ten targeted Swift core tests and eleven focused pad-label checks passed on the candidate. The iOS ARM64 syntax check retained the existing loop-recorder warning. [ARM replay](../../tools/fidelity/arm_beatmasher_response.py)
+
+A 120 BPM replay pressed at frame 1,024 with the eighth-beat band selected. During the settled repeat, output frames 3,328–3,583 read input frames 572–827. Four amount settings confirmed the dry/loop mix and the return to live audio on lift. In the same press case, the first gain change moved from frame 2,752 to frame 2,560 as callbacks increased from 32 to 256 frames. A later press at frame 7,000 began its transition around frame 11,024. The correct capture selection, start envelope and lift timing still need to be implemented in GenErik. Logs and tagged input and output samples are in `TestBuilds/r729/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
