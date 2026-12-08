@@ -54,6 +54,16 @@ The uneven-event fixture committed 122.449 BPM in TDJ1. GenErik's fitter kept 12
 
 GenErik source `51c5bdfa5` supplies the comparison fitter. The off-device probe exercises the fitter with synthetic bins. The archive replay supplies events after detection. Original event extraction, independent phase calculation, live edit behaviour and physical touch and sound remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r756` on the iTunes evidence volume. [ARM replay](../../tools/fidelity/arm_magnetic_grid_fit.py)
 
+### Magnetic phase and bar alignment
+
+R757 independently reproduces the phase calculation at `0x33D06C` and the writer arguments at `0x5BE8C`. The archive folds event times into 128 phase bins. Each event supplies a weight. The event spreads its contribution across neighbouring bins with a triangular window. The guide reduces a bin's score by a squared weight that reaches zero one quarter beat away. The first positive maximum wins. When no bin qualifies, the fit uses a seed from the sorted event phases.
+
+The archive refines the selected phase with event times within one sixty-fourth of a beat. The writer can adjust the resulting anchor by whole beats until its bar phase is within half a beat of the first guide mark. It uses the fitted beat length for this adjustment.
+
+The weighted offbeat fixture uses the same events and the same 120 BPM tempo for both guide positions. The stronger offbeats peak at bin 74. With the first guide near the beat, bin 10 wins and the writer receives 1,763 ticks at 44.1 kHz. Move the guide toward the offbeat and bin 74 wins. The writer then receives 12,788 ticks. A guide that crosses the bar edge moves the fitted anchor forward one beat at commit. The half-beat boundary fixture keeps an anchor exactly half a beat from the guide.
+
+The independent calculation matched the original bins, winning bin, phase result and grid writer arguments across 88 scored cases. Two sparse cases also matched the original writer. Original event extraction and the live GenErik fit remain open. Paired touch and audio checks remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r757` on the iTunes evidence volume. [ARM replay](../../tools/fidelity/arm_magnetic_grid_fit.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
