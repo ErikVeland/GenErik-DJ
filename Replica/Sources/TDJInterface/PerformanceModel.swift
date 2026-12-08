@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import TDJCore
 
 struct LoadedWaveformPresentation {
@@ -48,6 +49,31 @@ struct FrozenWaveformScale {
 enum GridInspectionViewport {
     static let guideStart = 155.0 / 936
 
+    struct Placement: Equatable {
+        let center: Double
+        let seconds: Double
+    }
+
+    static func fitted(from current: Double, grid: BeatGrid, priorSeconds: Double? = nil) -> Placement? {
+        let origin = grid.frame(atBeat: Double(grid.downbeatOffset))
+        let period = grid.framesPerBeat
+        let currentBeat = (current - origin) / period
+        let lastBar = floor(currentBeat / 4)
+        let bar: Double
+        if let priorSeconds {
+            let previousGuideBeat = (currentBeat - priorSeconds * grid.sampleRate / (3 * period)).rounded(.towardZero)
+            let nearestBar = floor(previousGuideBeat / 4 + 0.5)
+            bar = min(lastBar, max(ceil(currentBeat / 4 - 1), nearestBar))
+        } else {
+            bar = lastBar
+        }
+        let span = 6 * period
+        let center = origin + bar * 4 * period + (0.5 - guideStart) * span
+        let seconds = span / grid.sampleRate
+        guard center.isFinite, seconds.isFinite, seconds > 0 else { return nil }
+        return .init(center: center, seconds: seconds)
+    }
+
     static func start(current: Double?, playhead: Double?, timing: BeatTiming?, frameCount: Int64)
         -> (previous: Double, center: Double, zoomSeconds: Double?)
     {
@@ -56,15 +82,100 @@ enum GridInspectionViewport {
         guard let timing, frameCount > 0,
             let beatOne = timing.nearestDownbeatFrame(to: previous, within: 0..<Double(frameCount))
         else { return (previous, previous, nil) }
-        guard timing.adaptive == nil else { return (previous, beatOne, nil) }
-        let grid = timing.fixed
-        let barOrigin = grid.frame(atBeat: Double(grid.downbeatOffset))
-        let barLength = 4 * grid.framesPerBeat
-        let left = barOrigin + floor((previous - barOrigin) / barLength) * barLength
-        let span = 6 * grid.framesPerBeat
-        let center = left + (0.5 - guideStart) * span
-        guard center.isFinite, span.isFinite else { return (previous, beatOne, nil) }
-        return (previous, center, span / grid.sampleRate)
+        guard timing.adaptive == nil, let placement = fitted(from: previous, grid: timing.fixed) else {
+            return (previous, beatOne, nil)
+        }
+        return (previous, placement.center, placement.seconds)
+    }
+}
+
+enum GridInspectionSettlement {
+    case waiting(BeatGrid)
+    case moving(GridInspectionMotion)
+}
+
+struct GridInspectionMotion {
+    static let duration = 0.15
+    let from: GridInspectionViewport.Placement
+    let to: GridInspectionViewport.Placement
+    let start: Double
+
+    func placement(at time: Double) -> GridInspectionViewport.Placement {
+        let progress = (time - start) / Self.duration
+        if progress >= 1 { return to }
+        if progress <= 0 { return from }
+        let density = (1 - progress) / from.seconds + progress / to.seconds
+        return .init(center: from.center + progress * (to.center - from.center), seconds: 1 / density)
+    }
+}
+
+extension ReplicaModel: PerformanceDisplayFrameClient {
+    func setGridInspectionFrames(_ frames: PerformanceDisplayFrames?) {
+        guard gridInspectionFrames !== frames else { return }
+        gridInspectionFrames?.remove(self)
+        for deck in DeckID.allCases {
+            if case let .moving(motion) = gridInspectionSettlements[deck] {
+                applyGridInspectionPlacement(motion.to, deck: deck)
+                gridInspectionSettlements[deck] = nil
+            }
+        }
+        gridInspectionFrames = frames
+    }
+
+    func refitGridInspection(_ grid: BeatGrid, deck: DeckID) {
+        guard editing.contains(deck), let seconds = gridInspectionZoom[deck],
+            let center = viewport[deck], seconds > 0, seconds.isFinite,
+            let target = GridInspectionViewport.fitted(from: center, grid: grid, priorSeconds: seconds)
+        else { return }
+        if gridWaveformContacts[deck] != nil {
+            gridInspectionSettlements[deck] = .waiting(grid)
+            return
+        }
+        let current = GridInspectionViewport.Placement(center: center, seconds: seconds)
+        guard let frames = gridInspectionFrames, current != target else {
+            stopGridInspectionMotion(deck: deck)
+            applyGridInspectionPlacement(target, deck: deck)
+            return
+        }
+        gridInspectionSettlements[deck] = .moving(.init(from: current, to: target, start: CACurrentMediaTime()))
+        frames.add(self)
+    }
+
+    func refitReleasedGridInspection(deck: DeckID) {
+        guard case let .waiting(grid) = gridInspectionSettlements[deck] else { return }
+        gridInspectionSettlements[deck] = nil
+        refitGridInspection(grid, deck: deck)
+    }
+
+    func stopGridInspectionMotion(deck: DeckID) {
+        if gridInspectionSettlements.removeValue(forKey: deck) != nil { releaseIdleGridInspectionFrames() }
+    }
+
+    func displayFrame(at time: Double) {
+        for deck in DeckID.allCases {
+            guard case let .moving(motion) = gridInspectionSettlements[deck] else { continue }
+            guard editing.contains(deck), gridInspectionZoom[deck] != nil else {
+                gridInspectionSettlements[deck] = nil
+                continue
+            }
+            let placement = motion.placement(at: time)
+            applyGridInspectionPlacement(placement, deck: deck)
+            if placement == motion.to { gridInspectionSettlements[deck] = nil }
+        }
+        releaseIdleGridInspectionFrames()
+    }
+
+    private func applyGridInspectionPlacement(_ placement: GridInspectionViewport.Placement, deck: DeckID) {
+        if viewport[deck] != placement.center { viewport[deck] = placement.center }
+        if gridInspectionZoom[deck] != placement.seconds { gridInspectionZoom[deck] = placement.seconds }
+    }
+
+    private func releaseIdleGridInspectionFrames() {
+        let moving = gridInspectionSettlements.values.contains {
+            if case .moving = $0 { return true }
+            return false
+        }
+        if !moving { gridInspectionFrames?.remove(self) }
     }
 }
 
@@ -221,6 +332,7 @@ extension ReplicaModel {
     public func toggleGridEditing(deck: DeckID) {
         releaseWaveformTouch(deck: deck, frozen: frozen.contains(deck))
         if editing.contains(deck) {
+            stopGridInspectionMotion(deck: deck)
             gridGestureDraft[deck] = nil
             editing.remove(deck)
             gridInspectionZoom[deck] = nil

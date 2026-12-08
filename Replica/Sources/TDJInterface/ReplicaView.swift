@@ -93,8 +93,17 @@ private let surface = PerformancePalette.panel
                     displayFrames.setActive(scenePhase == .active)
                 }
                 .onChange(of: scenePhase) { _, phase in displayFrames.setActive(phase == .active) }
+                .onChange(
+                    of: UIDevice.current.userInterfaceIdiom == .pad && scenePhase == .active && !reduceMotion,
+                    initial: true
+                ) { _, enabled in
+                    model.setGridInspectionFrames(enabled ? displayFrames : nil)
+                }
                 .onChange(of: isSceneCaptured) { _, captured in displayFrames.setCaptured(captured) }
-                .onDisappear { displayFrames.setActive(false) }
+                .onDisappear {
+                    displayFrames.setActive(false)
+                    model.setGridInspectionFrames(nil)
+                }
                 .task {
                     if !didAnswerSharedAnalysisOptIn { showsSharedAnalysisOptIn = true }
                 }

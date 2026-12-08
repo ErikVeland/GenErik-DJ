@@ -70,6 +70,7 @@ import TDJCore
         let frames = Double(track.analysis.frameCount)
         if !active {
             guard event.phase == .began else { return }
+            model.stopGridInspectionMotion(deck: deck)
             active = true
             load = model.loadIdentity(deck)
             center = model.viewport[deck] ?? 0
