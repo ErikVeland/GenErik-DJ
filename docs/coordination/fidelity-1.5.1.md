@@ -8,6 +8,18 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Varispeed loop wrap during a Flux handoff
+
+R852 traces the outgoing voice as it crosses Loop Out during the fade. TDJ1 advances its source cursor in 19-bit fixed-point steps. At 0.8×, the difference accumulated over a loop and changed the interpolation across Loop Out. A shorter callback also exposed a beatgrid rounding change that moved one unsynced return by five source frames.
+
+GenErik uses the fixed-point step for the prepared varispeed loop and keeps that step in the outgoing fade. The Flux report now reads the same playback cursor. A promoted Flux release rounds fractional output deadlines down, as the archived renderer does.
+
+The 180 paired cases cover half-beat and one-beat loops, three rates and 64-, 96- and 128-frame callbacks. All source requests and deadlines matched, with continuous audio in the constant-signal replays. The largest overlap difference fell from 359.8 to 0.574 blended source-frame equivalents in the 128-frame replay. All three callback sizes stayed below one frame-equivalent, and the largest settled difference was 0.061 source frame.
+
+All 35 focused Mac tests passed. The first varispeed test expected the nominal 0.8× increment. Its fixture now uses the measured fixed-point step. All 171 Key Lock and 192 file-start regression cases kept their timing matches. The iOS ARM64 syntax check passed with the existing loop recorder warning.
+
+Stereo music comparisons and paired A10X acceptance remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r852/whole-voice/`. [Paired seam replay](../../tools/fidelity/compare_saved_loop_release.py).
+
 ### Saved-loop audition at the file start
 
 R851 compares prepared saved-loop auditions with Loop In between frame zero and frame 517. The archive advances a signed cursor while the current mixer segment starts before the file. The next segment with a valid read starts the fade. GenErik now keeps that signed cursor for the fixed-grid preview. The display shows Loop In, and the stream planner requests only playable frames.
