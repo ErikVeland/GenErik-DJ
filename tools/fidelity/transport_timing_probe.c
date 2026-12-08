@@ -129,10 +129,11 @@ int main(int argc, char **argv) {
     int operation = atoi(argv[1]);
     bool prepared_preview = operation == prepared_loop_preview || operation == prepared_loop_preview_flux;
     bool promoted_preview = operation == promoted_loop_preview || operation == promoted_loop_preview_flux;
+    bool prepared = prepared_preview || promoted_preview;
     const char *promoted_rate = getenv("GENERIK_FIDELITY_PROMOTED_RATE");
-    if (promoted_preview && promoted_rate)
+    if (prepared && promoted_rate)
         free_rate = atof(promoted_rate);
-    bool keylock = promoted_preview && getenv("GENERIK_FIDELITY_PROMOTED_KEYLOCK") != NULL;
+    bool keylock = prepared && getenv("GENERIK_FIDELITY_PROMOTED_KEYLOCK") != NULL;
     bool flux = operation == prepared_loop_preview_flux || operation == promoted_loop_preview_flux;
     bool playing = operation == playing_hotcue || operation == stop;
     bool loop = atoi(argv[2]) != 0;
@@ -142,12 +143,18 @@ int main(int argc, char **argv) {
     bool streamed = atoi(argv[6]) != 0;
     unsigned capture = (unsigned)atoi(argv[7]);
     bool synced = quantum > 0;
-    unsigned loop_end = 66150;
+    double loop_start = 44100;
+    const char *fixture_start = getenv("GENERIK_FIDELITY_LOOP_START");
+    if (prepared && fixture_start) {
+        loop_start = atof(fixture_start);
+        require(loop_start >= 0 && loop_start < frames - 22050, "Invalid prepared-loop start.");
+    }
+    double loop_end = loop_start + 22050;
     const char *loop_length = getenv("GENERIK_FIDELITY_PROMOTED_LOOP_FRAMES");
-    if (promoted_preview && loop_length) {
+    if (prepared && loop_length) {
         int length = atoi(loop_length);
-        require(length > 0 && length < frames - 44100, "Invalid promoted-loop fixture length.");
-        loop_end = 44100 + (unsigned)length;
+        require(length > 0 && length < frames - loop_start, "Invalid promoted-loop fixture length.");
+        loop_end = loop_start + length;
     }
 
     float *input = calloc(2 * frames, sizeof(*input));
@@ -178,13 +185,13 @@ int main(int argc, char **argv) {
     free(input);
     tdj_engine *engine = tdj_engine_create(rate, 1);
     require(source && peer && engine, "Cannot build the two-deck engine.");
-    double master = promoted_preview && synced ? 120 * free_rate : 120;
+    double master = prepared && synced ? 120 * free_rate : 120;
     if (master != 120)
         submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = master});
 
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = source, .flag = synced,
                                  .value = operation == playing_hotcue ? 46300 : 0, .value2 = 120,
-                                 .load_loop_start = loop ? 44100 : 0, .load_loop_end = loop ? loop_end : 0,
+                                 .load_loop_start = loop ? loop_start : 0, .load_loop_end = loop ? loop_end : 0,
                                  .preparation_ticket = ticket});
     if (ticket)
         tdj_asset_release_preparation(source, ticket);
@@ -219,7 +226,7 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE,
                                      .value = cue, .value3 = quantum});
         submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
-                                     .value = 44100, .value2 = loop_end});
+                                     .value = loop_start, .value2 = loop_end});
         require(tdj_read_snapshot(engine, &release), "Cannot read the promoted release request.");
         render(engine, synced ? (unsigned)(rate * 60 / master) + 1025 : 1536, true);
     } else {
@@ -228,7 +235,7 @@ int main(int argc, char **argv) {
 
     tdj_snapshot snapshot;
     require(tdj_read_snapshot(engine, &snapshot), "Cannot read the final deck state.");
-    require(!promoted_preview || (bool)snapshot.a.keylock == keylock, "The fixture has the wrong Key Lock state.");
+    require(!prepared || (bool)snapshot.a.keylock == keylock, "The fixture has the wrong Key Lock state.");
     require((bool)snapshot.a.flux_enabled == flux, "The fixture has the wrong Flux state.");
     if (prepared_preview) {
         require(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_enabled,

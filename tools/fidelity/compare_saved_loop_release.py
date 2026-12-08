@@ -15,7 +15,7 @@ from compare_saved_loop_audition import source_tag
 from compare_transport_timing import FRAMES_PER_BEAT, ONSET_LEVEL
 
 
-def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames=FRAMES_PER_BEAT, rate=1, key_lock=False):
+def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames=FRAMES_PER_BEAT, rate=1, key_lock=False, loop_start=None):
     # Match the archive's clock phase at preview launch, including when Sync is off.
     clock_frames_per_beat = FRAMES_PER_BEAT / rate if delay else FRAMES_PER_BEAT
     clock_beats = 2 if rate != 1 and delay else 1
@@ -26,6 +26,8 @@ def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames
         fixture_env = {**environ, "GENERIK_FIDELITY_CALLBACK_FRAMES": str(block),
                        "GENERIK_FIDELITY_PROMOTED_LOOP_FRAMES": str(loop_frames),
                        "GENERIK_FIDELITY_PROMOTED_RATE": str(rate)}
+        if loop_start is not None:
+            fixture_env["GENERIK_FIDELITY_LOOP_START"] = str(loop_start)
         if key_lock:
             fixture_env["GENERIK_FIDELITY_PROMOTED_KEYLOCK"] = "1"
         process = run([probe, *args, *(["constant"] if constant else [])], capture_output=True, check=True,

@@ -269,6 +269,45 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true])
+@MainActor func preparedFileStartAuditionParksBeforeFirstRead(promote: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let cue = 18000.5
+    try playback.setSync(false, deck: .a)
+    try playback.setKeylock(false, deck: .a)
+    try playback.setFreeRate(0.8, deck: .a)
+    try playback.perform(.loop, deck: .a, value: 0, end: 4000)
+    model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: 22000)]
+    model.refreshPlayback()
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let lead = playback.core.renderOffline(frames: 16)
+    #expect(lead.left.allSatisfy { $0 == 0 } && lead.right.allSatisfy { $0 == 0 })
+    model.refreshPlayback()
+    let held = try #require(model.playbackSnapshot?.a)
+    #expect(held.touchActive && held.loopEnabled && held.sourceFrame == 0)
+    #expect(held.preparedPreviewFrame == nil)
+
+    if promote {
+        model.pressPlay(deck: .a, vinylStop: false)
+        model.pressPlay(deck: .a, vinylStop: false)
+    } else {
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+    }
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let parked = try #require(model.playbackSnapshot?.a)
+    #expect(parked.phase == .paused && parked.sourceFrame == (promote ? 0 : cue))
+    #expect(parked.loopEnabled && !parked.touchActive)
+    let stopped = playback.core.renderOffline(frames: 128)
+    #expect(stopped.left.allSatisfy { $0 == 0 } && stopped.right.allSatisfy { $0 == 0 })
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func promotedFluxReleaseKeepsItsPrerollThroughTheLoopSeam() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
