@@ -32,6 +32,27 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(deadline == 88_655)
 }
 
+@Test func s2MK2PressUsesTheStoredGridOriginForPreparationAndPlayback() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 96, anchorFrame: 6147, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 1024)
+    try core.perform(.jump, deck: .a, generation: generation, value: 254)
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    #expect(before.a.sourceFrame == 254)
+    let press = SourceControl.controllerScratchMotion(.a, generation, frame: 254, rate: 0, encoderPosition: 0)
+    let targets = press.preparationTargets(snapshot: before, deck: .a, frames: 150_000)
+    #expect(targets.first?.position == 4)
+    #expect(targets.last?.position == 254)
+    try core.submit(press)
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.a.sourceFrame == 4)
+    #expect(core.snapshot()?.a.scratchReportFrame == 254)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) throws {
     let core = try SampleTransport(sampleRate: 44_100)

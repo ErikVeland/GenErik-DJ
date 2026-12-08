@@ -1164,6 +1164,16 @@ The native mixer now calculates both the entry and deadline in the 720 paired ru
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r821/`. [Source and clock replay](../../tools/fidelity/arm_s2mk2_unsynced_resume.py) · [Controller and mixer lift replay](../../tools/fidelity/arm_s2mk2_release_file_start.py)
 
+#### S2 MK2 press on a shifted beatgrid
+
+R822 uses the track's grid origin to choose the first scratch read. TDJ1 converts the source report to the nearest grid tick, converts back to a source frame, and subtracts 255 reference frames. GenErik uses the same entry for the renderer and streamed preparation. At source frame 254 on the 96 BPM fixture with an origin at frame 6,147, the archived press starts at frame 4. The previous zero-origin calculation gave frame 1.
+
+The source-entry replay passed 896 archive cases. It varied source position, grid origin, BPM, playback rate, Key Lock, Sync and report age. The native entry matched at 44.1 and 48 kHz. All 240 paired mixer cases passed at 44.1 kHz, with resident and streamed PCM across 204,160 frames. Maximum normalized audio error was 0.0000325. The native cursor stayed within half a source frame of the archived integer cursor.
+
+Twenty-two focused Swift tests passed, including a check that preparation and playback use the same shifted entry. The 144 ordinary press pairs, 720 press-to-lift pairs and 24 Hotcue hashes passed. Presses during active loops, full mixer comparisons at other sample rates and paired hardware checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r822/`. [Press geometry and mixer replay](../../tools/fidelity/arm_s2mk2_press_grid.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

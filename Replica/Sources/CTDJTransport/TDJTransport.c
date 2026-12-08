@@ -1695,12 +1695,19 @@ double tdj_playing_hotcue_preroll(double cue, double sample_rate) {
     return fmax(0, cue - 254 * sample_rate / 44100);
 }
 
-double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm) {
-    double source_step = sample_rate / 44100;
-    double reference = position / source_step;
-    double frames_per_tick = 44100 * 60 / ((bpm > 0 ? bpm : 120) * 4096);
-    double quantized = round(round(reference / frames_per_tick) * frames_per_tick);
-    return (quantized - 255) * source_step;
+static double scratch_grid_cue(double reference_frame, double sample_rate, double bpm, double anchor) {
+    const double time_per_frame = 10000000.0 / 44100;
+    double anchor_time = round(anchor * 10000000 / sample_rate);
+    double frame_time = trunc(reference_frame * time_per_frame + 0.5);
+    double time_per_tick = 600000000 / (bpm * 4096);
+    double ticks = trunc((frame_time - anchor_time) / time_per_tick + 0.5);
+    double cue_time = anchor_time + trunc(ticks * time_per_tick);
+    return trunc(cue_time / time_per_frame + 0.5);
+}
+
+double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm, double anchor) {
+    double cue = scratch_grid_cue(position * 44100 / sample_rate, sample_rate, bpm > 0 ? bpm : 120, bpm > 0 ? anchor : 0);
+    return (cue - 255) * sample_rate / 44100;
 }
 
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock) {
@@ -1716,14 +1723,8 @@ static double scratch_resume_cache_entry(double cue, double sample_rate, double 
 
 double tdj_controller_unsynced_scratch_resume_frame(double position, double sample_rate, double bpm,
                                                    double anchor, double speed, bool keylock) {
-    const double time_per_frame = 10000000.0 / 44100;
-    double anchor_time = round(anchor * 10000000 / sample_rate);
     double projected = trunc(position * 44100 / sample_rate + 512 + 0.5);
-    double projected_time = trunc(projected * time_per_frame + 0.5);
-    double time_per_tick = 600000000 / (bpm * 4096);
-    double ticks = trunc((projected_time - anchor_time) / time_per_tick + 0.5);
-    double cue_time = anchor_time + trunc(ticks * time_per_tick);
-    double cue = trunc(cue_time / time_per_frame + 0.5);
+    double cue = scratch_grid_cue(projected, sample_rate, bpm, anchor);
     return scratch_resume_cache_entry(cue, sample_rate, speed, keylock);
 }
 
@@ -3897,7 +3898,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 !d->loop_enabled && !d->jump_pending && !d->braking && !d->vocal_mode && !stem_active(d) &&
                 !d->stream_failed && d->performance_rate == 1 && transition->playing && !transition->hotcue.length;
             deck proposed = *d;
-            double scratch_entry = scratch_press ? tdj_controller_scratch_press_frame(d->position, d->asset->rate, d->bpm)
+            double scratch_entry = scratch_press ? tdj_controller_scratch_press_frame(d->position, d->asset->rate, d->bpm, d->anchor)
                                                  : touch_entry(c.value, c.value2, with_rate ? c.touch_rate : 1);
             double entry = fmax(0, scratch_entry);
             proposed.position = entry;

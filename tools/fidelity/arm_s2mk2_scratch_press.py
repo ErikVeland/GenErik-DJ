@@ -4,6 +4,7 @@ import argparse
 from csv import DictReader
 from itertools import product
 import json
+from math import trunc
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE
@@ -25,8 +26,13 @@ GAIN_SCALE = 32768
 FADE_FRAMES = 256
 
 
-def press_entry(report):
-    return round(round(report * 8192 / RATE) * RATE / 8192) - 255
+def press_entry(report, bpm=120, anchor=0):
+    origin = round(anchor * 10_000_000 / RATE)
+    time = trunc(report * 10_000_000 / RATE + 0.5)
+    time_per_tick = 600_000_000 / (bpm * 4096)
+    tick = trunc((time - origin) / time_per_tick + 0.5)
+    cue = origin + trunc(tick * time_per_tick)
+    return trunc(cue * RATE / 10_000_000 + 0.5) - 255
 
 
 class PlayingPress(MixerRelease):
@@ -34,6 +40,10 @@ class PlayingPress(MixerRelease):
         super().__init__(archive)
         self.hooks += [arm.hook_add(UC_HOOK_CODE, self.gain, begin=address, end=address)
                        for address in (GAIN, GAIN_RETURN)]
+
+    def bridge(self, cpu, address, size, data):
+        if address not in (0x176C00, 0x176368, 0x33164A):
+            super().bridge(cpu, address, size, data)
 
     def prepare(self, _playing, key_lock, timing):
         if self.archive.cursor > self.base:
@@ -51,6 +61,7 @@ class PlayingPress(MixerRelease):
         put(engine + 0x6C34, 17)
         arm.mem_write(voice + 0x100, bytes(2))
         put(voice + 0x50, *words(round(SOURCE_LENGTH * 10_000_000 / RATE)))
+        put(voice + 0xC4, float_word(120))
         put(CLOCK, RATE, 0, 4 * beat, 0, float_word(120))
         self.archive.call(0x1791E0, voice, CLOCK, 4 * beat, 0, stack_args=(2 * beat, 0, 0))
         controller_clock = self.archive.allocate(0x90)
