@@ -876,9 +876,70 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     tdj_asset_destroy(asset);
 }
 
+static void capture_flux_loop_geometry(float *pcm, double rate, double bpm, double master, double anchor, double speed,
+                                       bool synced, bool keylock, double start, double end, double report,
+                                       unsigned first, unsigned hold) {
+    tdj_asset *asset = tdj_asset_create(pcm, source_frames, rate);
+    tdj_engine *engine = tdj_engine_create(rate, 1);
+    assert(asset && engine);
+    double clock_origin = anchor + 4 * (60 * rate / bpm);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = clock_origin,
+                                 .value2 = bpm, .value3 = anchor, .flag = keylock ? 8 : 0});
+    if (!synced)
+        submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = speed});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = master});
+    submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = start, .value2 = end});
+    float left[128], right[128];
+    for (unsigned frame = 0; frame < first;) {
+        unsigned samples = (unsigned)fmin(first - frame, 128);
+        assert(tdj_render(engine, samples, left, right));
+        frame += samples;
+    }
+    submit(engine, (tdj_command){.kind = TDJ_JUMP, .value = report});
+    if (synced)
+        submit(engine, (tdj_command){.kind = TDJ_SYNC, .flag = 1});
+    submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
+    tdj_snapshot before = snapshot(engine);
+    assert(before.a.source_frame == report && before.output_frame == first && before.master_bpm == master);
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_CONTACT,
+                                 .value = report, .touch_rate = 0, .scratch_encoder_position_valid = true});
+    tdj_snapshot pressed = snapshot(engine);
+    assert(pressed.a.touch_active && pressed.a.keylock == keylock && pressed.a.synced == synced);
+    for (unsigned frame = 0; frame < hold;) {
+        unsigned samples = (unsigned)fmin(hold - frame, 128);
+        assert(tdj_render(engine, samples, left, right));
+        frame += samples;
+    }
+    tdj_snapshot held = snapshot(engine);
+    double entry = held.a.scratch_flux_entry;
+    uint64_t deadline = held.a.scratch_flux_deadline;
+    assert(isfinite(entry) && deadline <= held.output_frame);
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
+                                                                   : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                 .value3 = entry, .scratch_resume_output_frame = deadline});
+    tdj_snapshot resumed = snapshot(engine);
+    assert(resumed.a.loop_enabled && resumed.a.loop_start == start && resumed.a.loop_end == end &&
+           resumed.a.keylock == keylock && resumed.a.synced == synced && !resumed.a.touch_active &&
+           resumed.a.source_frame == entry);
+    printf("{\"press\":%.12g,\"entry\":%.12g,\"delay\":%lld,\"speed\":%.12g}\n",
+           pressed.a.source_frame, entry, (long long)deadline - (long long)held.output_frame, resumed.a.source_rate);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 14 && !strcmp(argv[1], "--scratch-flux-geometry")) {
+        for (unsigned i = 0; i < source_frames * 2; ++i)
+            samples[i] = 0.2f;
+        capture_flux_loop_geometry(samples, atof(argv[2]), atof(argv[3]), atof(argv[4]), atof(argv[5]), atof(argv[6]),
+                                   atoi(argv[7]) != 0, atoi(argv[8]) != 0, atof(argv[9]), atof(argv[10]), atof(argv[11]),
+                                   (unsigned)atoi(argv[12]), (unsigned)atoi(argv[13]));
+        free(samples);
+        return 0;
+    }
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
     bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
     bool flux_loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-flux-loop");

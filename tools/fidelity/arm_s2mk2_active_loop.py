@@ -133,7 +133,10 @@ def flux_loop_release(report, first, lift, synced):
         if float32(abs(closest - continuing) / beat) < 0.0125:
             continuing = closest
     wrapped = continuing
-    if not 2 * beat <= continuing <= 3 * beat:
+    if continuing > 3 * beat:
+        remainder = (continuing - 3 * beat) % beat
+        wrapped = 2 * beat + remainder if remainder else 3 * beat
+    elif continuing < 2 * beat:
         wrapped = 2 * beat + (continuing - 2 * beat) % beat
     source_time = int(wrapped / beat * 60 / 120 * 10_000_000)
     cue = floor(source_time / (10_000_000 / RATE) + 0.5)

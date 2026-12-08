@@ -1864,8 +1864,13 @@ static double scratch_flux_resume(tdj_engine *e, deck *d, const scratch_motion *
     double end = scratch_grid_ticks(d->loop_end * 44100 / rate, anchor_time, time_per_tick);
     if (end <= start)
         return NAN;
-    if (ticks < start || ticks > end)
+    if (ticks > end) {
+        // Keep Loop Out when the continuation lands on a full forward cycle.
+        double remainder = fmod(ticks - end, end - start);
+        ticks = remainder == 0 ? end : start + remainder;
+    } else if (ticks < start) {
         ticks = tdj_loop_wrap_position(ticks, start, end);
+    }
 
     *deadline = (uint64_t)fmax(0, round((clock_frame - 255) * e->rate / 44100));
     double cue = scratch_grid_frame(ticks, anchor_time, time_per_tick);
