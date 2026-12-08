@@ -683,6 +683,14 @@ The archived replay passed 32 transitions. The compiled mixer agreed within 0.00
 
 The Mac two-deck fader benchmark measured 1.92 to 2.14 ns per frame during manual moves. Paired listening and A10X timing remain open. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r867/`.
 
+### Main and headphone output gains
+
+R868 traced the archived software output stage at `0x16EA80`. The Cue/Master knob gives both feeds full gain at centre. Each end fades out the opposite feed. The headphone master feed splits off before the speaker-level control. Monitor volume applies after the two headphone feeds combine. Speaker volume, monitor volume and the two blend gains each use a one-callback decibel ramp.
+
+GenErik now uses that software routing and timing. Its monitor preview and external input paths remain separate. The archive passed 125 steady settings and four combined moves. All 58 selected Mac tests passed, including the four archived transition fixtures, cue isolation, preview, auxiliary inputs and audio routing. The iOS ARM64 syntax check reported the existing loop recorder conversion warning. [ARM replay](../../tools/fidelity/arm_output_buses.py)
+
+The recorder call in the same archived stage received the complete stereo mix before the speaker and headphone gains in every case. GenErik still feeds its recorder from the speaker output. Moving its recording tap and checking the capture boundary remain open, along with paired listening and A10X timing. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r868/`.
+
 ### Deck EQ audio response
 
 R863 traced EQ slot 3 to TDJ1 effect type 18. The archive applies a quadratic curve over the travel from centre. The targets reach −20 dB at full cut and +12 dB at full boost. The raw X, Y and Z fields control Low, High and Mid, respectively. The renderer uses second-order crossovers at 300 Hz and 4 kHz. The Mid path passes through both crossovers. Exact centre on all three faders passes samples through unchanged.

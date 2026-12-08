@@ -51,6 +51,7 @@ import Testing
     try core.setMixer(.cue, value: 1, deck: .d)
     try core.setMixer(.monitor, value: 1)
     core.enableS4MK1Input(true)
+    _ = core.renderBusesOffline(frames: 1)
     let owner = core.nativeAudioRenderOwnership(metrics: nil)
     let block: [Float] = (0..<1_024).flatMap { _ in [0.125, 0.25, 0.375, 0.5] }
     block.withUnsafeBufferPointer { buffer in
