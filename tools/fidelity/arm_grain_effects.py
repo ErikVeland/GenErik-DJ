@@ -2,7 +2,7 @@
 
 from math import log2
 from pathlib import Path
-from struct import iter_unpack, pack, unpack
+from struct import iter_unpack, pack, unpack, unpack_from
 from subprocess import run
 from sys import argv
 
@@ -159,6 +159,52 @@ def check_transpose_audio(effect, probe):
               flush=True)
 
 
+def check_transpose_motion(effect, probe):
+    for block, start, end in ((128, 0.25, 1), (512, 0.25, 1), (128, 1, 0.25), (512, 1, 0.25),
+                              (128, 0.5, 0.75), (128, 0.01, 0.9), (128, 0.9, 0.01)):
+        effect.start(False, start, 1, 88200)
+        warm, reverse, finish = 32768, 49152, 65536
+        commands = bytearray()
+        native = []
+        for position in range(0, finish, block):
+            x = end if warm <= position < reverse else start
+            if position in (warm, reverse):
+                effect.pad(x, 1)
+            _, _, output = render_tagged(effect, position, block)
+            native.append((effect.value(0x44), effect.value(0xE8), effect.value(0xF8),
+                           effect.value(0x134), output))
+            commands.extend(pack("<IIddd", block, 1, 120, x, 1))
+            for frame in range(position, position + block):
+                commands.extend(pack("<ii", 16 * (frame + 1), 1048576))
+
+        response = run([probe, "44100", "transpose-motion"], input=commands, capture_output=True, check=True).stdout
+        size = block * 8 + 48
+        assert len(response) == len(native) * size
+        errors = []
+        separate_rates = False
+        for index in range(warm // block, len(native)):
+            offset = index * size
+            pad, ratio, window, phase, first, second = unpack_from("<6d", response, offset + block * 8)
+            x, native_ratio, native_window, native_phase, (left, right) = native[index]
+            app_audio = list(iter_unpack("<2f", response[offset:offset + block * 8]))
+            position = index * block
+            separate_rates |= abs(first - second) > 0.02
+            delay_error = 0
+            for sample, ((l, r), old_l, old_r) in enumerate(zip(app_audio, left, right), position):
+                assert r > 0 and old_r > 0, sample
+                delay_error += (l / r - old_l / old_r) * 65536
+            gain_error = abs(sum(r * 16 for _, r in app_audio) - sum(right) / 1048576) / block
+            errors.append((abs(pad - x), abs(ratio - native_ratio), abs(window - native_window),
+                           abs((phase - native_phase + 0.25) % 0.5 - 0.25), abs(delay_error) / block, gain_error))
+        peaks = tuple(map(max, zip(*errors)))
+        assert separate_rates, (start, end, block)
+        assert all(error < limit for error, limit in zip(peaks, (0.000008, 0.0018, 4, 0.0018, 12, 0.035))), peaks
+        mean_delay_error = sum(case[4] for case in errors) / len(errors)
+        print(f"{block} frames {start:g} to {end:g} and back: max ratio error {peaks[1]:.6f}, "
+              f"max window error {peaks[2]:.3f} frames, mean read delay error {mean_delay_error:.3f} frames, "
+              f"peak read delay error {peaks[4]:.3f}, peak mean gain error {peaks[5]:.4f}.", flush=True)
+
+
 def check_reverse(effect, evidence):
     for bar in (22050, 32768, 88200):
         effect.start(True, 0.5, 1, bar, False)
@@ -223,6 +269,8 @@ if __name__ == "__main__":
     check_transpose(grain_effect, argv[2])
     if len(argv) > 3 and argv[3] == "--transpose-audio":
         check_transpose_audio(grain_effect, argv[2])
+    elif len(argv) > 3 and argv[3] == "--transpose-motion":
+        check_transpose_motion(grain_effect, argv[2])
     else:
         destination = Path(argv[3]) if len(argv) > 3 else None
         if destination:

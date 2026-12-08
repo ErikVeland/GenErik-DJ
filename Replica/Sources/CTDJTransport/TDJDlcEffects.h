@@ -1,25 +1,46 @@
 #ifndef TDJ_DLC_EFFECTS_H
 #define TDJ_DLC_EFFECTS_H
-// Live grain reader for Transpose Stretch.
-static double fx_dlc_cyclic(const performance_fx *f, double position, unsigned length, int channel) {
-    // Callers keep positions within one wrap of the valid range.
+static void fx_transpose_read(const performance_fx *f, double delay, double gain, double output[2]) {
+    unsigned length = f->capacity;
+    double position = f->cursor - delay;
     if (position < 0)
         position += length;
-    else if (position >= length)
-        position -= length;
     unsigned at = (unsigned)position;
     unsigned previous = at ? at - 1 : length - 1;
     unsigned next = at + 1 < length ? at + 1 : 0;
     unsigned after = next + 1 < length ? next + 1 : 0;
     double t = position - at;
-    double a = f->buffer[2 * previous + channel], b = f->buffer[2 * at + channel];
-    double c = f->buffer[2 * next + channel], d = f->buffer[2 * after + channel];
-    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+    for (int ch = 0; ch < 2; ch++) {
+        double a = f->buffer[2 * previous + ch], b = f->buffer[2 * at + ch];
+        double c = f->buffer[2 * next + ch], d = f->buffer[2 * after + ch];
+        output[ch] += gain * (b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))));
+    }
 }
-static double fx_dlc_delay(const performance_fx *f, double back, int channel) {
-    return fx_dlc_cyclic(f, (double)f->cursor - back, f->capacity, channel);
+
+static transpose_reader fx_transpose_reader(double ratio, double window, double step, double age) {
+    double drift = 1 - ratio;
+    return (transpose_reader){2 + fmax(0, -drift * window) + drift * window * age, drift, age, step};
 }
+
+static double fx_transpose_weight(double age) {
+    double t = 0.25 - fabs(fmin(1, age) - 0.5);
+    double t2 = t * t;
+    return fmax(0, 0.5 + t * (3.12744 + t2 * (-20.5775 + t2 * 40.6189)));
+}
+
 static void fx_transpose_process(performance_fx *f, double *l, double *r) {
+    double difference = f->x - f->grain_pad;
+    f->grain_pad = fabs(difference) <= 1e-7 ? f->x : f->grain_pad + f->grain_pad_blend * difference;
+    double ratio = ramp_next(&f->grain_ratio);
+    bool changing_window = f->grain_window.remaining > 0;
+    double window = ramp_next(&f->grain_window);
+    if (changing_window)
+        f->grain_step = 1 / window;
+    double step = f->grain_step;
+    if (!f->written) {
+        f->grain[0] = fx_transpose_reader(ratio, window, step, 0);
+        f->grain[1] = fx_transpose_reader(ratio, window, step, 0.5);
+    }
     f->buffer[2 * f->cursor] = (float)*l;
     f->buffer[2 * f->cursor + 1] = (float)*r;
     if (f->written < f->grain_history_frames)
@@ -30,24 +51,38 @@ static void fx_transpose_process(performance_fx *f, double *l, double *r) {
     double mix = f->grain_mix.value;
     ramp_next(&f->grain_mix);
     double amount = ramp_next(&f->wet);
-    double span = ramp_next(&f->grain_span), step = ramp_next(&f->grain_step);
-    if (amount > 0 && mix > 0 && span != 0) {
-        double phase = f->grain_phase;
-        double other = phase < 0.5 ? phase + 0.5 : phase - 0.5;
-        double t = 0.25 - fabs(phase - 0.5);
-        double t2 = t * t;
-        double weight = 0.5 + t * (3.12744 + t2 * (-20.5775 + t2 * 40.6189));
-        // Keep both cubic readers behind the write head, including their lookahead.
-        double first = 2 + (span < 0 ? -span * phase : span * (1 - phase));
-        double second = 2 + (span < 0 ? -span * other : span * (1 - other));
+    transpose_reader *first = &f->grain[0], *second = &f->grain[1];
+    if (amount > 0 && mix > 0 && !f->grain_initial_neutral && (first->drift != 0 || second->drift != 0)) {
+        double a = fx_transpose_weight(first->age), b = fx_transpose_weight(second->age);
+        // Leave enough history for the cubic reader's two samples of lookahead.
+        double first_delay = fmin(f->written - 1.0, fmax(2, first->delay));
+        double second_delay = fmin(f->written - 1.0, fmax(2, second->delay));
         double keep = 1 - amount * mix * mix;
         double add = amount * mix * (2 - mix);
-        *l = *l * keep + add * (weight * fx_dlc_delay(f, first, 0) + (1 - weight) * fx_dlc_delay(f, second, 0));
-        *r = *r * keep + add * (weight * fx_dlc_delay(f, first, 1) + (1 - weight) * fx_dlc_delay(f, second, 1));
-        phase += step;
-        f->grain_phase = phase < 1 ? phase : phase - 1;
+        double shifted[2] = {*l * keep, *r * keep};
+        fx_transpose_read(f, first_delay, add * a, shifted);
+        fx_transpose_read(f, second_delay, add * b, shifted);
+        *l = shifted[0];
+        *r = shifted[1];
     }
+    first->age += fmax(first->step, step);
+    second->age += fmax(second->step, step);
+    first->delay += first->drift;
+    second->delay += second->drift;
+    double phase = f->grain_phase + step;
+    if (phase >= 1) {
+        phase -= 1;
+        *first = fx_transpose_reader(ratio, window, step, phase);
+    } else if (phase >= 0.5 && f->grain_phase < 0.5) {
+        *second = fx_transpose_reader(ratio, window, step, phase - 0.5);
+    }
+    f->grain_phase = phase;
     if (++f->cursor == f->capacity)
         f->cursor = 0;
+    // Long offline renders need retune boundaries too.
+    if (f->grain_until_retune && !--f->grain_until_retune) {
+        fx_transpose_follow_pad(f);
+        f->grain_until_retune = TRANSPOSE_RETUNE_BLOCK;
+    }
 }
 #endif
