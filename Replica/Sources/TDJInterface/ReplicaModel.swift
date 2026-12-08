@@ -29,6 +29,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var frozen: Set<DeckID> = []
     var frozenOnLoad: Set<DeckID> = []
     @ObservationIgnored var controllerJogTouched: Set<DeckID> = []
+    @ObservationIgnored var s2MK2ScratchDeadlines: [DeckID: ContinuousClock.Instant] = [:]
+    @ObservationIgnored var s2MK2ScratchTasks: [DeckID: Task<Void, Never>] = [:]
     @ObservationIgnored var controllerJogTouchCommandDeck: DeckID?
     @ObservationIgnored var controllerCueContacts: [DeckID: ControllerCueContact] = [:]
     struct HotcuePreviewContact {

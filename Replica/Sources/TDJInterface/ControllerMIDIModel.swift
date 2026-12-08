@@ -85,6 +85,43 @@ extension ReplicaModel {
         performControllerJogTouch(deck, frame: motion.frame, touchRate: rate, followsPosition: true)
     }
 
+    func applyControllerScratchRate(_ sourceRate: Double, deck: DeckID) {
+        guard controllerJogTouched.contains(deck), let state = playbackSnapshot?[deck] else { return }
+        let rate = min(4, max(-4, sourceRate / max(0.001, state.speed)))
+        performControllerJogTouch(deck, frame: state.sourceFrame, touchRate: rate)
+    }
+
+    func finishControllerJogTouch(_ deck: DeckID) {
+        cancelS2MK2ScratchIdle(deck)
+        guard controllerJogTouched.contains(deck) else { return }
+        resetControllerCountJog(deck, stop: true)
+        controllerJogTouched.remove(deck)
+        performControllerJogTouch(deck, enabled: false)
+    }
+
+    func cancelS2MK2ScratchIdle(_ deck: DeckID) {
+        s2MK2ScratchDeadlines[deck] = nil
+        s2MK2ScratchTasks.removeValue(forKey: deck)?.cancel()
+    }
+
+    func armS2MK2ScratchIdle(_ deck: DeckID, deadline: ContinuousClock.Instant, generation: UInt64) {
+        s2MK2ScratchDeadlines[deck] = deadline
+        guard s2MK2ScratchTasks[deck] == nil else { return }
+        s2MK2ScratchTasks[deck] = Task { [weak self] in
+            while let deadline = self?.s2MK2ScratchDeadlines[deck] {
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                guard s2MK2ScratchDeadlines[deck] == deadline else { continue }
+                s2MK2ScratchDeadlines[deck] = nil
+                s2MK2ScratchTasks[deck] = nil
+                if playbackSnapshot?[deck].generation == generation {
+                    applyControllerScratchRate(0, deck: deck)
+                }
+                return
+            }
+        }
+    }
+
     /**
      * Retires hardware ownership after a later touch command succeeds.
      */
@@ -92,6 +129,7 @@ extension ReplicaModel {
         guard controllerJogTouchCommandDeck != deck else { return }
         controllerJogTouched.remove(deck)
         resetControllerCountJog(deck, stop: false)
+        cancelS2MK2ScratchIdle(deck)
     }
 
     /**
@@ -371,17 +409,16 @@ extension ReplicaModel {
             if value > 0 { pressControllerCue(deck) } else { finishControllerCue(deck, continuePlaying: false) }
         case .freezeA, .freezeB: toggleFreeze(deck: deck)
         case .jogTouchA, .jogTouchB:
-            guard value > 0 || controllerJogTouched.contains(deck) else { return }
-            resetControllerCountJog(deck, stop: value == 0)
             if value > 0 {
+                cancelS2MK2ScratchIdle(deck)
+                resetControllerCountJog(deck, stop: false)
                 finishControllerCue(deck, continuePlaying: false)
                 resetControllerWheelJog(deck, restoreRate: false)
                 controllerJogTouched.insert(deck)
                 guard let frame = playbackSnapshot?[deck].sourceFrame else { return }
                 performControllerJogTouch(deck, frame: frame, touchRate: 0)
             } else {
-                controllerJogTouched.remove(deck)
-                performControllerJogTouch(deck, enabled: false)
+                finishControllerJogTouch(deck)
             }
         case .jogA, .jogB:
             let rate = min(4, max(-4, (value - 0.5) * 8))
