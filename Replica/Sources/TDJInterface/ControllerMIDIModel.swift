@@ -144,8 +144,12 @@ extension ReplicaModel {
                 let state = playbackSnapshot?[deck],
                 !coasting || (s2MK2Coasting.contains(deck) && state.touchActive)
             else { return true }
-            applyControllerScratchRate(rate, deck: deck)
-            armS2MK2ScratchIdle(deck, deadline: now + S2MK2Controls.scratchIdle, generation: state.generation)
+            if coasting, abs(rate) <= 1, state.touchWasPlaying {
+                finishControllerJogTouch(deck)
+            } else {
+                applyControllerScratchRate(rate, deck: deck)
+                armS2MK2ScratchIdle(deck, deadline: now + S2MK2Controls.scratchIdle, generation: state.generation)
+            }
         case .action(let action, let deck, let value) where action == .jogTouchA || action == .jogTouchB:
             if value == 0 {
                 finishControllerJogTouch(deck)
