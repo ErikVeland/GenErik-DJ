@@ -10,6 +10,16 @@ typedef struct {
     double bpm, x, y;
 } control_block;
 
+static int reverse_windows(void) {
+    uint32_t input[2];
+    while (fread(input, sizeof(input), 1, stdin) == 1) {
+        uint32_t window = reverse_window(input[0], input[1]);
+        if (fwrite(&window, sizeof(window), 1, stdout) != 1)
+            return 4;
+    }
+    return ferror(stdin) ? 2 : 0;
+}
+
 static int transpose_controls(void) {
     double x;
     while (fread(&x, sizeof(x), 1, stdin) == 1) {
@@ -24,19 +34,24 @@ static int transpose_controls(void) {
 int main(int argc, char **argv) {
     if (argc > 2 && strcmp(argv[2], "transpose-controls") == 0)
         return transpose_controls();
+    if (argc > 2 && strcmp(argv[2], "reverse-windows") == 0)
+        return reverse_windows();
     double rate = argc > 1 ? atof(argv[1]) : 44100;
     bool gater = argc > 2 && strcmp(argv[2], "gater") == 0;
     bool beatmasher = argc > 2 && strcmp(argv[2], "beatmasher") == 0;
     bool lofi = argc > 2 && strcmp(argv[2], "lofi") == 0;
     bool hp = argc > 2 && strcmp(argv[2], "hp") == 0;
     bool lp = argc > 2 && strcmp(argv[2], "lp") == 0;
-    double sample_scale = lofi || hp || lp ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
+    bool reverse = argc > 2 && strcmp(argv[2], "reverse") == 0;
+    double sample_scale = lofi || hp || lp || reverse ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
         return 1;
     fx.kind = gater ? TDJ_EFFECT_GATER : beatmasher ? TDJ_EFFECT_BEATMASHER : TDJ_EFFECT_FLANGER;
     if (lofi)
         fx.kind = TDJ_EFFECT_DIGITAL_LOFI;
+    if (reverse)
+        fx.kind = TDJ_EFFECT_REVERSE_GRAIN;
     if (hp || lp)
         fx.kind = hp ? TDJ_EFFECT_HIGH_PASS : TDJ_EFFECT_LOW_PASS;
     int status = 0;

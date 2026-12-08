@@ -1,0 +1,130 @@
+"""Compare Reverse Grain capture timing, pace and repeat size against TDJ1."""
+
+from itertools import product
+from math import isfinite
+from pathlib import Path
+from struct import iter_unpack, pack
+from subprocess import run
+from sys import argv
+
+from arm_grain_effects import NativeGrainEffect, get, render_tagged
+
+Q24 = 1 << 24
+
+
+def blocks(start, end, length):
+    return ((pos, min(length, end - pos)) for pos in range(start, end, length))
+
+
+def check_windows(effect, probe):
+    cases = [(bar, press) for bar in (22050, 32768, 88200)
+             for press in (0, bar // 2, bar * 3 // 4)]
+    cases += [(32768, 32768 + wait) for wait in (0, 512, 1024, 2048, 4096, 8192, 16384, 32768)]
+    controls, expected = bytearray(), []
+    for bar, press in cases:
+        effect.start(True, 0.5, 1, bar, False)
+        for pos, count in blocks(0, press, 1024):
+            render_tagged(effect, pos, count)
+        effect.pad(0.5, 1)
+        effect.enable(True)
+        for pos, count in blocks(press, max(bar, press) + 512, 1024):
+            render_tagged(effect, pos, count)
+        capture_end = get(effect.effect + 0x124)[0]
+        window = get(effect.effect + 0x12C)[0]
+        controls.extend(pack("<2I", capture_end, bar // 4))
+        expected.append(window)
+    actual = run([probe, "44100", "reverse-windows"], input=controls, capture_output=True, check=True)
+    windows = [value for value, in iter_unpack("<I", actual.stdout)]
+    assert len(windows) == len(expected)
+    assert windows == expected, list(zip(cases, expected, windows))
+    print(f"{len(cases)} archived repeat windows matched exactly.")
+
+
+def paired(effect, probe, bar, x, y, block_size, evidence):
+    press, lift, end = bar // 3, bar + 8192, bar + 10240
+    effect.start(True, x, y, bar, False)
+    bpm = 44100 * 240 / bar
+    native, source, tape = [], [], bytearray()
+    on = False
+    for begin, stop in ((0, press), (press, bar), (bar, lift), (lift, end)):
+        if begin in (press, lift):
+            on = begin == press
+            if on:
+                effect.pad(x, y)
+            effect.enable(on)
+        for pos, count in blocks(begin, stop, block_size):
+            left = [16 * (index + 1) for index in range(pos, pos + count)]
+            # Label audio after the press separately from the preceding and live audio.
+            level = 1048576 if press <= pos < bar else 2097152
+            right = [level] * count
+            native.extend(zip(*effect.render(pos, left, right)))
+            source.extend(zip(left, right))
+            tape.extend(pack("<IIddd", count, on, bpm, x, y))
+            tape.extend(pack(f"<{count * 2}i", *(v for pair in zip(left, right) for v in pair)))
+    result = run([probe, "44100", "reverse"], input=tape, capture_output=True, check=True)
+    candidate = list(iter_unpack("<2f", result.stdout))
+    assert len(native) == len(candidate) == len(source) == end
+    assert all(isfinite(v) and abs(v) < 1 for pair in candidate for v in pair)
+
+    capture_end = (bar // 4) * 4 - 1
+    measure = bar + 1536
+    expected_level = 2097152 * (1 - y) + 1048576 * y
+    assert abs(candidate[measure][1] * Q24 - expected_level) <= 2
+    for start, stop in ((0, capture_end), (lift + 256, end)):
+        assert all(a == (l / Q24, r / Q24) for a, (l, r) in zip(candidate[start:stop], source[start:stop]))
+    assert native[-1] == source[-1]
+    assert abs(native[bar + 7168][1] - expected_level) < 256
+    assert max(frame[1] for frame in candidate) <= 2097152 / Q24
+    if block_size == 128 and y == 1:
+        assert max(frame[1] for frame in native[bar:bar + 1024]) > 2097152 * 1.5
+    if y == 1:
+        expected_rate = 0.01 + 0.99 * x
+        slope = (candidate[measure + 1024][0] - candidate[measure][0]) * Q24 / 16384
+        assert abs(slope + expected_rate) < 0.0001, (bar, x, slope)
+
+    if evidence:
+        path = evidence / f"reverse-{bar}-{x:g}-{y:g}-{block_size}.s32-f32"
+        with path.open("wb") as file:
+            for signal, reference, output in zip(source, native, candidate):
+                file.write(pack("<4i2f", *signal, *reference, *output))
+    return candidate
+
+
+def check_retouch(probe):
+    bar, press, lift, retouch, end = 32768, 12288, 40960, 41344, 45056
+    for block_size in (16, 64, 512):
+        tape = bytearray()
+        for begin, stop, enabled, level in (
+            (0, press, False, 2097152), (press, lift, True, 2097152), (lift, retouch, False, 4194304),
+            (retouch, end, True, 4194304),
+        ):
+            for _, count in blocks(begin, stop, block_size):
+                tape.extend(pack("<IIddd", count, enabled, 44100 * 240 / bar, 0.5, 1))
+                tape.extend(pack(f"<{count * 2}i", *([level, -level] * count)))
+        raw = run([probe, "44100", "reverse"], input=tape, capture_output=True, check=True).stdout
+        output = list(iter_unpack("<2f", raw))
+        assert len(output) == end
+        assert output[retouch:] == [(0.25, -0.25)] * (end - retouch)
+    print("Three warm retouches kept short, valid history and excluded the previous capture.")
+
+
+if __name__ == "__main__":
+    target = Path(argv[3]) if len(argv) > 3 else None
+    if target:
+        target.mkdir(exist_ok=True, parents=True)
+    reverse = NativeGrainEffect()
+    check_windows(reverse, argv[2])
+    cases = 0
+    for bar, x in product((22050, 32768), (0.25, 0.5, 0.75)):
+        reference = None
+        for size in (32, 128, 512):
+            result = paired(reverse, argv[2], bar, x, 1, size, target if size == 128 else None)
+            if reference is not None:
+                assert result == reference
+            reference = result
+            cases += 1
+    for amount in (0, 0.5):
+        paired(reverse, argv[2], 32768, 0.5, amount, 128, target)
+        cases += 1
+    print(f"{cases} paired timing, rate, mix and release cases passed.")
+    check_retouch(argv[2])

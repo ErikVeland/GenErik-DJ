@@ -2355,8 +2355,6 @@ static int apply(tdj_engine *e, tdj_command c) {
         f->enabled = enabled;
         f->free_delay = (c.flag & TDJ_FX_FREE_DELAY) != 0;
         f->dotted_delay = kind == TDJ_EFFECT_DELAY && (c.flag & TDJ_FX_DOTTED_DELAY) != 0;
-        if (reengaging && kind == TDJ_EFFECT_REVERSE_GRAIN)
-            fx_begin_capture(f);
         if (kind == TDJ_EFFECT_DELAY) {
             if (reengaging)
                 ramp_set(&f->delay_feed, 1, f->smoothing);
@@ -2369,6 +2367,9 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER || kind == TDJ_EFFECT_BEATMASHER ||
             kind == TDJ_EFFECT_DIGITAL_LOFI) {
             ramp_set(&f->wet, 0, 0);
+        } else if (kind == TDJ_EFFECT_REVERSE_GRAIN) {
+            if (changed_kind)
+                ramp_set(&f->wet, 0, 0);
         } else if (fx_is_dedicated_filter(kind)) {
             if (changed_kind)
                 ramp_set(&f->wet, 0, 0);

@@ -74,6 +74,7 @@ static double fx_gain_next(effect_gain_slew *gain, double step, bool block_end) 
 }
 
 #include "TDJLoFi.h"
+#include "TDJReverseGrain.h"
 
 static void flanger_begin_block(flanger_state *v, bool enabled, double amount, unsigned frames) {
     float y = enabled ? (float)amount : 0;
@@ -577,10 +578,10 @@ typedef struct {
     state_filter filter;
     digital_lofi_state lofi;
     bool dormant;
-    unsigned grain_frames, grain_written, capture_frames;
-    double grain_ratio, grain_phase, capture_position;
+    unsigned grain_frames, grain_written;
+    double grain_ratio, grain_phase;
     bool capture_ready;
-    unsigned idle_write, idle_filled;
+    reverse_grain reverse;
 } performance_fx;
 static bool fx_init(performance_fx *f, double rate) {
     f->capacity = (unsigned)ceil(rate * 8) + 2;
@@ -608,6 +609,7 @@ static bool fx_init(performance_fx *f, double rate) {
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
     flanger_init(&f->flanger, rate);
     lofi_reset(&f->lofi, rate);
+    reverse_init(&f->reverse, rate, f->capacity);
     gater_init(&f->gater, rate);
     beatmasher_init(&f->beatmasher, rate, f->capacity);
     double delay_angle = 2 * M_PI * 100 / rate;
@@ -671,13 +673,13 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->reverb_tail_active = false;
     f->grain_written = 0;
     f->grain_phase = 0;
-    f->capture_frames = 0;
-    f->capture_position = 0;
     f->capture_ready = false;
     f->cursor = 0;
     f->written = 0;
-    f->idle_write = 0;
-    f->idle_filled = 0;
+    if (f->kind == TDJ_EFFECT_REVERSE_GRAIN) {
+        reverse_reset(&f->reverse);
+        f->cached_kind = -1;
+    }
 }
 static void fx_reset(performance_fx *f) {
     // Constant-time invalidation. Reads remain silent until their delay history exists.
@@ -688,6 +690,12 @@ static void fx_reset(performance_fx *f) {
     fx_clear_processing_state(f);
 }
 static void fx_new_track(performance_fx *f) {
+    if (f->kind == TDJ_EFFECT_REVERSE_GRAIN) {
+        reverse_reset(&f->reverse);
+        ramp_set(&f->wet, 0, 0);
+        f->cached_kind = -1;
+        f->transition = 0;
+    }
     if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
         lofi_clear_history(&f->lofi);
     if (f->kind == TDJ_EFFECT_BEATMASHER) {
@@ -797,6 +805,10 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     }
     if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
         return;
+    if (f->kind == TDJ_EFFECT_REVERSE_GRAIN) {
+        reverse_prepare(&f->reverse, rate, bpm, f->x);
+        return;
+    }
     f->gate_multiplier = exp2(round(f->x * 4));
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
                                                                 : f->frames_per_beat * f->gate_multiplier * 0.25;
@@ -812,12 +824,6 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
             fx_transition(f);
         f->grain_ratio = ratio;
         f->grain_frames = (unsigned)fmax(2, fmin(f->capacity - 4, fmax(32, rate * 0.08)));
-    } else if (f->kind == TDJ_EFFECT_REVERSE_GRAIN) {
-        f->grain_frames = (unsigned)fmax(2, fmin(f->capacity - 1, rate * 0.005 * pow(64, f->x)));
-        if (previous_x != f->x) {
-            f->grain_phase = fmod(f->grain_phase, f->grain_frames);
-            fx_transition(f);
-        }
     }
 }
 #include "TDJDlcEffects.h"
@@ -831,18 +837,14 @@ static void fx_begin_block(performance_fx *f, double amount, unsigned frames) {
         gater_begin_block(&f->gater, f->enabled, amount, frames);
     else if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
         lofi_begin_block(&f->lofi, f->enabled, (float)f->x, (float)amount, frames);
+    else if (f->kind == TDJ_EFFECT_REVERSE_GRAIN)
+        reverse_begin(&f->reverse, &f->wet, f->enabled, amount);
     else if (f->kind == TDJ_EFFECT_BEATMASHER) {
         f->beatmasher.amount = amount;
         f->beatmasher.block_remaining = f->beatmasher.block_size = frames;
     }
 }
 
-// Reverse captures keep recording while bypassed, so engagement can use recent audio.
-static void fx_record_bypassed(performance_fx *f, double l, double r) {
-    double dry[2] = {l, r};
-    if (f->kind == TDJ_EFFECT_REVERSE_GRAIN)
-        fx_reverse_record(f, dry);
-}
 static void fx_set_room_feed(performance_fx *f, bool enabled, double amount) {
     reverb_set_room_feed(&f->reverb, enabled ? amount : 0);
     if (!enabled && !f->enabled && f->reverb_tail_active && f->y > 0 && amount == 0)
@@ -906,6 +908,7 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
 
 // beat and bpm belong to the deck's grid; synced decks pass the master clock.
 static void fx_process(performance_fx *f, double rate, double bpm, double beat, double *l, double *r) {
+    (void)rate;
     if (f->kind == TDJ_EFFECT_FLANGER) {
         flanger_process(&f->flanger, f->buffer, l, r);
         fx_finish_output(f, l, r);
@@ -930,20 +933,24 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         fx_finish_output(f, l, r);
         return;
     }
+    if (f->kind == TDJ_EFFECT_REVERSE_GRAIN) {
+        reverse_sample(&f->reverse, &f->wet, f->buffer, f->capacity, f->y, l, r);
+        fx_finish_output(f, l, r);
+        return;
+    }
     (void)bpm;
     double wet = ramp_next(&f->wet);
     if (!f->enabled && wet == 0) {
         if (!f->dormant)
             fx_clear_processing_state(f);
-        fx_record_bypassed(f, *l, *r);
         fx_finish_output(f, l, r);
         return;
     }
     f->dormant = false;
     double samples[2] = {*l, *r};
     double dlc[2] = {0, 0};
-    if (f->kind >= TDJ_EFFECT_ICEVERB)
-        fx_dlc_process(f, rate, samples, dlc);
+    if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH)
+        fx_transpose_process(f, samples, dlc);
     unsigned distance = f->distance;
     double delay_feed = 0;
     if (f->kind == TDJ_EFFECT_DELAY) {
@@ -988,7 +995,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
             f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
         } else if (fx_is_dedicated_filter(f->kind))
             effect = filter_sample(&f->filter, dry, ch);
-        else if (f->kind >= TDJ_EFFECT_ICEVERB)
+        else if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH)
             effect = dlc[ch];
         // Echo and space effects add to an untouched dry track. Insert effects replace it by Y.
         samples[ch] = additive ? dry + added * wet : dry + (effect - dry) * wet;
