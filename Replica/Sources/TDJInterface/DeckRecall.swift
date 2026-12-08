@@ -19,6 +19,7 @@ struct DeckRecall: Codable, Equatable, Sendable {
         let loop: Loop?
         let synced: Bool
         let keylock: Bool
+        let fluxEnabled: Bool?
 
         init(track: Track, playback: DeckPlaybackSnapshot) {
             audioIdentity = track.nativePlaybackIdentity ?? track.analysis.contentSHA256
@@ -27,6 +28,7 @@ struct DeckRecall: Codable, Equatable, Sendable {
                 ? .init(start: playback.loopStart, end: playback.loopEnd) : nil
             synced = playback.synced
             keylock = playback.keylock
+            fluxEnabled = playback.fluxEnabled
         }
     }
 

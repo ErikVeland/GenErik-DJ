@@ -939,6 +939,14 @@ Across 64 cases, the archive copied Sync, Key Lock and Flux into the deck. The r
 
 GenErik retains the requested active loop on launch. Its host test keeps both decks silent through background audio preparation and checks the first Play from a fractional position just before Loop Out. The streamed renderer wraps to the saved Loop In while the other deck stays parked. All five focused Mac tests passed. Paired A10X launch timing and TDJ1's playhead persistence outside this snapshot path remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r860/final/`.
 
+### Flux on session recall
+
+R861 extends the archived replay to 96 cases. The deck restores Flux when the field is on, clears it when the field is off and defaults to off when the field is absent. Each case also checks the deck slot, Sync, Key Lock and loop bounds. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
+
+The baseline Mac test reproduced a lost Flux setting on relaunch. GenErik now saves Flux per deck and applies it with the stopped deck's load. A saved streamed Flux loop prepares both its loop bounds and its continuing source position before the deck becomes ready. Older recall records default to Flux off.
+
+The host checks cover streamed recall with a loop and native Music recall without one. The resumed streamed deck wraps at Loop Out, then returns to the continuing source frame when the loop is dismissed. The other deck stays parked. All 16 focused Mac tests passed. Paired iPad launch and first touch remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r861/`.
+
 ### Ordinary Hotcue recall
 
 R666 replayed 12,288 occupied Hotcue sequences in TDJ1 1.6.8.67. The replay covers all eight slots, both Play flag states, four Quantize Size values, Sync, Flux and matching or mismatched release slots. It supplies the incoming messages and a shared clock, then runs the original dispatcher at `0x34780` and the cue lookup at `0x1821d4`. [ARM replay](../../tools/fidelity/arm_hotcue_recall.py)

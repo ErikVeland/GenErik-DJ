@@ -151,11 +151,14 @@ import Testing
     first.setLoop(start: 22_050, end: 44_100, deck: .a)
     first.jump(44_075.25, deck: .a, quantized: false)
     first.jump(24_321.5, deck: .b, quantized: false)
+    first.perform(.flux, deck: .a, enabled: true)
+    first.perform(.flux, deck: .b, enabled: false)
     first.pressPlay(deck: .b, vinylStop: false)
     _ = first.playback.core.renderOffline(frames: 512)
     let before = try #require(first.playback.core.snapshot())
     #expect(before.a.sourceFrame == 44_075.25)
     #expect(before.a.loopEnabled && !before.a.synced && !before.a.keylock)
+    #expect(before.a.fluxEnabled && !before.b.fluxEnabled)
     #expect(before.b.phase == .playing && before.b.keylock)
     #expect(before.b.sourceFrame > 24_321.5)
     await first.prepareForBackground()
@@ -186,6 +189,7 @@ import Testing
     #expect(recalled.a.loopStart == 22_050 && recalled.a.loopEnd == 44_100)
     #expect(!recalled.a.synced && recalled.b.synced)
     #expect(!recalled.a.keylock && recalled.b.keylock)
+    #expect(recalled.a.fluxEnabled && !recalled.b.fluxEnabled)
 
     let silent = reopened.playback.core.renderOffline(frames: 512)
     #expect(silent.left.allSatisfy { $0 == 0 } && silent.right.allSatisfy { $0 == 0 })
@@ -199,7 +203,13 @@ import Testing
     let wrapped = try #require(reopened.playback.core.snapshot())
     #expect(wrapped.a.phase == .playing && wrapped.a.loopEnabled)
     #expect(wrapped.a.sourceFrame > recalled.a.loopStart && wrapped.a.sourceFrame < recalled.a.loopStart + 512)
+    #expect(wrapped.a.continuingFrame > recalled.a.loopEnd)
     #expect(wrapped.b.phase == .ready && wrapped.b.sourceFrame == recalled.b.sourceFrame)
+    reopened.perform(.loop, deck: .a, enabled: false)
+    await reopened.playback.flushSourcePreparations()
+    let released = try #require(reopened.playback.core.snapshot()?.a)
+    #expect(released.phase == .playing && !released.loopEnabled)
+    #expect(released.sourceFrame == wrapped.a.continuingFrame)
     reopened.pressPlay(deck: .a, vinylStop: false)
     await reopened.flushTransportRequests()
 
@@ -207,5 +217,18 @@ import Testing
     await reopened.flushWrites()
     #expect(reopened.playback.core.snapshot()?.a.sourceFrame == 0)
     #expect(reopened.playback.core.snapshot()?.a.loopEnabled == false)
+    #expect(reopened.playback.core.snapshot()?.a.fluxEnabled == false)
     await reopened.finishForShutdown()
+}
+
+@Test func deckRecallDecodesSavedStateBeforeFluxWasStored() throws {
+    let data = Data("""
+        {"audioIdentity":"fixture","sourceFrame":3200.25,"loop":{"start":1000,"end":6000},
+        "synced":false,"keylock":true}
+        """.utf8)
+    let state = try JSONDecoder().decode(DeckRecall.State.self, from: data)
+    #expect(state.sourceFrame == 3200.25)
+    #expect(state.loop?.bounds(frameCount: 8000) == 1000..<6000)
+    #expect(!state.synced && state.keylock)
+    #expect(state.fluxEnabled == nil)
 }
