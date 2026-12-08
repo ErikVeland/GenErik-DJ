@@ -913,6 +913,16 @@ R653 uses the same protected state for the armed loader warning and the load com
 
 Use the original's up-for-A and down-for-B gesture as the directional load reference. Check cancellation and playing-deck protection. Compare Hotcue and stored-loop creation, recall and relaunch. Check saved recordings, tracklists, interruption and recovery. Use the existing host fixtures for saved state and recovery preparation. Five host cases passed. They cover the earlier import and grid-save workflow, load-slider cancellation, cue persistence, saved recording loads and retaining audio after an open failure. Capture original touch timing separately. Build 284 feedback covers perceived startup speed. [Workflow evidence](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [Build 284](../testing/builds/284.json).
 
+### Load protection on an active deck
+
+R858 replays the resolved browser selection at `0x58896` and the deck load worker at `0x418f0`. The fixture supplies the resolved row and prepared source. The replay follows the archived deck lookup, same-track comparison and old-deck stop. [ARM replay](../../tools/fidelity/arm_resolved_library_selection.py)
+
+All 32 cases passed across both deck destinations, with independent Play, start-request and voice flags. The same track takes the reuse path. A different track reaches replacement with every flag combination. The worker sends stop to the old voice and clears its Play and start-request flags. The opposite deck retains its Play flag. Three unresolved-row cases still preserve the deck state.
+
+GenErik keeps its existing warning and refusal for queued or playing decks. The new host case confirms that a refused load keeps the current track, cue frame and scheduled beat. A second Play cancels the queued start. The next load succeeds while the other deck continues playing. All 11 focused Mac tests passed.
+
+The load guard is a deliberate B03 difference under the continuous-audio priority. A paired iPad capture still needs to verify TDJ1's warning and contact timing before the load message. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r858/final/`.
+
 ### Ordinary Hotcue recall
 
 R666 replayed 12,288 occupied Hotcue sequences in TDJ1 1.6.8.67. The replay covers all eight slots, both Play flag states, four Quantize Size values, Sync, Flux and matching or mismatched release slots. It supplies the incoming messages and a shared clock, then runs the original dispatcher at `0x34780` and the cue lookup at `0x1821d4`. [ARM replay](../../tools/fidelity/arm_hotcue_recall.py)
