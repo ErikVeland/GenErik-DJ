@@ -1015,7 +1015,7 @@ int main(int argc, char **argv) {
     }
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
     bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
-    bool edited_pcm = argc == 14 && !strcmp(argv[1], "--scratch-release-flux-pcm-tempo");
+    bool edited_pcm = (argc == 14 || argc == 15) && !strcmp(argv[1], "--scratch-release-flux-pcm-tempo");
     bool external_pcm = edited_pcm || (argc == 11 && !strcmp(argv[1], "--scratch-release-flux-pcm"));
     bool fast_scratch = argc == 14 && !strcmp(argv[1], "--scratch-release-fast-scratch");
     bool live_tempo = edited_pcm || fast_scratch || (argc == 14 && !strcmp(argv[1], "--scratch-release-moving-tempo"));
@@ -1045,6 +1045,8 @@ int main(int argc, char **argv) {
             puts(loop_release ? "position,block,rate,streamed,callback,frame,gain,gain_r,cursor,report,entry"
                               : "position,block,rate,streamed,callback,frame,gain,gain_r,cursor,report");
         unsigned lift = flux_loop_release ? (unsigned)atoi(argv[6]) : 8;
+        unsigned window = edited_pcm && argc == 15 ? (unsigned)atoi(argv[14]) : 8 * block;
+        assert(window >= block && window <= sample_rate);
         flux_tempo_edit edit = {0};
         if (live_tempo) {
             assert(!strcmp(argv[11], "master") || !strcmp(argv[11], "local"));
@@ -1052,7 +1054,7 @@ int main(int argc, char **argv) {
                                     .frame = (unsigned)atoi(argv[12]), .value = atof(argv[13])};
         }
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[5]) != 0,
-                                    lift, loop_release ? atoi(argv[6]) : 0, 0, 8 * block,
+                                    lift, loop_release ? atoi(argv[6]) : 0, 0, window,
                                     loop_release || flux_loop_release, 120, 0, true,
                                     (loop_release || flux_loop_release) && atoi(argv[7]), flux_loop_release,
                                     argc >= 11 ? atof(argv[8]) : 1, argc >= 11 && atoi(argv[9]), live_tempo ? &edit : NULL, fast_scratch);

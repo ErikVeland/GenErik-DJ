@@ -91,7 +91,8 @@ class LoopedScratch(FileStartRelease):
             assert get(voice + 0x124)[0] == float_word(new_speed)
         return master, new_speed
 
-    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False, edit=None, fast=False):
+    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False, edit=None,
+                     fast=False, return_callbacks=8):
         self.held = False
         self.voice_names, self.cache_reads = {}, []
         self.prepare_mixer(ReleaseTiming(rate=speed), keylock, SOURCE_LENGTH, 0)
@@ -168,7 +169,7 @@ class LoopedScratch(FileStartRelease):
                 expected = LOOP_START - 255
             assert resume == expected, (report, block, rate, projected, resume, expected)
         self.held = False
-        after = self.capture(lift, block, 8)
+        after = self.capture(lift, block, return_callbacks)
         return dict(report=report, block=block, rate=rate, synced=synced, flux=flux, entry=entry, held=held,
                     first=first, lift=lift, speed=speed, keylock=keylock, constant_pcm=self.constant_pcm,
                     press_speed=press_speed, edit=edit, fast=fast,
