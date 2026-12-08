@@ -142,21 +142,55 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double, frequency: Double 
     #expect(reloaded.right.allSatisfy { abs($0) < 0.0000001 })
 }
 
-@Test func iceverbHasADiffuseStereoTailAfterPause() throws {
-    var samples = [Float](repeating: 0, count: 32000)
-    // Exercise the reverb after the transport's start transition has settled.
-    samples[512] = 0.4
-    samples[513] = -0.4
-    let (core, g) = try dlcRig(samples)
-    try core.setEffect(PerformanceEffect.iceverb.rawValue, slot: 0, x: 0.5, y: 1, enabled: true, deck: .a)
-    try core.play(deck: .a, generation: g)
-    _ = core.renderOffline(frames: 1000)
-    try core.play(deck: .a, generation: g)
-    let tail = core.renderOffline(frames: 3000)
-    #expect(tail.left.contains { abs($0) > 0.00001 })
-    #expect(tail.left.allSatisfy { $0.isFinite && abs($0) < 1 })
-    #expect(tail.right.allSatisfy { $0.isFinite && abs($0) < 1 })
-    #expect(zip(tail.left, tail.right).contains { abs($0 + $1) > 0.000001 })
+@Test(arguments: [8_000.0, 44_100.0, 48_000.0])
+func iceverbPauseRetainsTheTailOfTheSummedStereoInput(rate: Double) throws {
+    let impulse = Int((4096 * rate / 44_100).rounded())
+    let stop = Int((4608 * rate / 44_100).rounded())
+    let tailFrames = Int((8192 * rate / 44_100).rounded())
+    let kind = PerformanceEffect.iceverb.rawValue
+
+    func render(left: Float, right: Float, pause: Bool, lift: Bool = false) throws -> (left: [Float], right: [Float]) {
+        var samples = [Float](repeating: 0, count: (stop + tailFrames + 1) * 2)
+        samples[2 * impulse] = left
+        samples[2 * impulse + 1] = right
+        let (core, generation) = try dlcRig(samples, rate: rate)
+        try core.setEffect(kind, slot: 0, x: 0.5, y: 1, enabled: true, deck: .a)
+        try core.play(deck: .a, generation: generation)
+        let leading = core.renderOffline(frames: stop)
+        #expect(abs(leading.left[impulse]) > 0.03)
+        if pause {
+            try core.play(deck: .a, generation: generation)
+        }
+        if lift {
+            try core.setEffect(kind, slot: 0, x: 0.5, y: 1, enabled: false, deck: .a)
+        }
+        let tail = core.renderOffline(frames: tailFrames)
+        #expect(core.snapshot()?.a.phase == (pause ? .paused : .playing))
+        #expect(core.snapshot()?.a.sourceFrame == Double(pause ? stop : stop + tailFrames))
+        #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+        return tail
+    }
+
+    let playing = try render(left: 0.25, right: 0, pause: false)
+    #expect(playing.left.contains { abs($0) > 0.00001 })
+    #expect(playing.right.contains { abs($0) > 0.00001 })
+    #expect(playing.left != playing.right)
+    let paused = try render(left: 0.25, right: 0, pause: true)
+    for tail in [paused,
+                 try render(left: 0.125, right: 0.125, pause: true),
+                 try render(left: 0.25, right: 0, pause: true, lift: true)] {
+        #expect(tail.left == playing.left && tail.right == playing.right)
+    }
+    let cancelled = try render(left: 0.25, right: -0.25, pause: true)
+    #expect(cancelled.left.allSatisfy { $0 == 0 } && cancelled.right.allSatisfy { $0 == 0 })
+    if rate == 44_100 {
+        let archived = [(0, -1434, 0), (24, 591, 0), (256, 1384, 0), (1000, -3567, 0), (2150, -1689, 9),
+                        (2275, -2086, 428), (3584, -1916, 1395), (6000, -1322, 2070), (8191, -1653, -85)]
+        for (offset, left, right) in archived {
+            #expect(abs(Double(paused.left[offset]) / 0.125 - Double(left) / 4_194_304) < 0.000005)
+            #expect(abs(Double(paused.right[offset]) / 0.125 - Double(right) / 4_194_304) < 0.000005)
+        }
+    }
 }
 
 @Test func everyDlcHandlesRapidParametersKindChangesAndBypassWithoutInvalidAudio() throws {
