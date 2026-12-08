@@ -926,6 +926,12 @@ static void smooth_loop_seam(tdj_engine *e, int index, double step) {
 
 static void mix_hotcue(hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d, unsigned callback_frames,
                        double reference_block, double step, bool incoming_ready, double *left, double *right) {
+    if (t->scratch_release && t->age == t->length) {
+        double gain = 1 - 1.0 / t->length;
+        *left *= gain;
+        *right *= gain;
+        return;
+    }
     if (!t->first_block)
         t->first_block = (unsigned)fmin(callback_frames, reference_block);
     if (t->tail_read < t->tail_count) {
@@ -961,8 +967,12 @@ static void mix_hotcue(hotcue_transition *t, const hotcue_keylock_tail *tail, co
             outgoing = 1 - incoming;
         else if (!t->scratch_release && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
-        if (++t->age == t->length)
-            t->length = 0;
+        if (++t->age == t->length) {
+            if (t->scratch_release)
+                t->read_outgoing = false;
+            else
+                t->length = 0;
+        }
     }
     *left = *left * incoming + t->outgoing_l * outgoing;
     *right = *right * incoming + t->outgoing_r * outgoing;
@@ -4578,6 +4588,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             double volume = ramp_next(&e->mix.decks[i].volume), cue = ramp_next(&e->mix.decks[i].cue);
             dry_transition *transition = &e->transitions[i];
+            hotcue_transition *fade = &transition->hotcue;
+            if (segment_boundary && fade->scratch_release && fade->age == fade->length)
+                fade->length = 0;
             if (d->state == TDJ_PLAYING && !first_slice_read && (!isfinite(d->position) || d->position >= d->asset->frames))
                 d->state = TDJ_ENDED;
             if (d->braking && d->state != TDJ_PLAYING)
