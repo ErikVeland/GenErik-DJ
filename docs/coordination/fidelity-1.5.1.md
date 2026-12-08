@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Weighted benchmark after the Hotcue and scratch changes
+
+R842 reran the frozen 40-case rubric on local `main` at `d23dc2532f3a0116f1d82010d2ca4409bbf9a4fb` against TDJ1 1.6.8.67. All nine archive probe groups completed. The saved collection matched the R783 input hash. The reader retained all 5,999 entries and matched all ten sampled metadata records.
+
+The rubric confirms **38.60 match points**, **11.00 difference points** and **50.40 unverified points**. It records 16 matches, four differences and 20 open cases. The supported range is 38.60% to 89.00%. The four remaining scored differences are exact-frame Stop, band-shaped waveforms, direct A/B edge taps and the audible overlap rule. GenErik keeps those product choices.
+
+Playing Hotcue recall (T05) is the only case that changed status. At output frame 384, both voices read source frame 55,255 in the unity-rate probe. R783 measured a 254-frame difference. T05 moves from different to unverified, since the rubric also requires paired stored-loop recall and release. Paired PCM at other rates remains open. The largest error across 18 Hotcue onsets stayed at 5.828 ms after subtracting the scheduled wait.
+
+The 30-test Mac run passed 29 tests. Both variants of the streamed loop exit test exceeded the time limit in the concurrent run and passed in the isolated retry on the same executable. The score and raw evidence, including the initial timeout, are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r842/`. The score with the saved collection is in `with-collection/result.json`. Paired physical touch, audio output and A10X frame pacing remain open.
+
 ### Weighted benchmark after Beat Fix
 
 R783 compared local main at `33b1bb108cef52236b722d0e03a90ea32eee936a` with the archived TDJ1 1.6.8.67 executable. All 30 selected Mac tests passed, and all nine archive probe groups completed. The saved collection matched the input hash from the earlier run. The import retained all 5,999 entries and matched all ten sampled metadata records.
