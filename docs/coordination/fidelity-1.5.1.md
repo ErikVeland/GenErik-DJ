@@ -8,6 +8,20 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Saved-loop Flux handoff at unequal playback rates
+
+R849 measures prepared-loop audition and promoted Flux lift at 0.8×, 1.25× and 1.5× with Key Lock off. The archived renderer divides the 255-frame pre-roll by the registered speed and truncates the result for its source read. The output fade retains its reference duration. GenErik uses the same source lead and prepares that range before playback.
+
+The released source follows the renderer report, which can reach past Loop In while the deck still shows Queued. Stream preparation receives the audio cursor in the snapshot. The report starts at a rate-dependent floor during pre-roll and then follows the last interpolation read. The queued beat still governs the transport state.
+
+The 108 paired cases cover 64-, 96- and 128-frame callbacks with Sync on and off. All 54 Flux requests matched the archived source frame and output deadline exactly. The largest settled source-tag difference was 0.776 frame. Resident and streamed GenErik PCM agreed, and the peer deck stayed sample-exact.
+
+The 60 extra releases around half-beat and one-beat seams kept the same request agreement. Some slow seams still differ during the overlap. The largest difference occurs where the outgoing voice wraps. This is a difference between blended source tags. The replacement settled within one frame.
+
+All 34 focused Mac tests and the unity-rate audition, timing and seam regressions passed. The first Mac fixture kept its default Key Lock setting. It now explicitly selects varispeed, and the unity-rate queued test checks the existing cue fallback. The iOS ARM64 syntax check retained the existing recorder warning.
+
+Non-unity Key Lock, the remaining overlap shape, file-start cases and paired A10X checks stay open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r849/`. [Varispeed release replay](../../tools/fidelity/compare_saved_loop_release.py)
+
 ### Promoted Flux release across Loop Out
 
 R848 compares promoted Flux lift around Loop Out in half-beat and one-beat loops at 44.1 kHz. The 60 paired cases use 64-, 96- and 128-frame callbacks with Sync on and off. All release requests matched the archived output deadline and replacement source frame. Resident and streamed GenErik audio agreed, and the peer deck stayed sample-exact.

@@ -241,6 +241,34 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(0.8, 318), (1.25, 204), (1.5, 170)])
+@MainActor func preparedLoopAuditionUsesTheSelectedVarispeed(
+    replay: (speed: Double, referenceLead: Double)
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let cue = 18000.5
+    try playback.setSync(false, deck: .a)
+    try playback.setKeylock(false, deck: .a)
+    try playback.setFreeRate(replay.speed, deck: .a)
+    try playback.perform(.loop, deck: .a, value: 10000, end: 15000)
+    model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: 22000)]
+    model.refreshPlayback()
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    let held = try #require(model.playbackSnapshot?.a)
+    let expected = 10000 - replay.referenceLead * 8000 / 44100 + 128 * replay.speed
+    #expect(held.touchActive && held.loopEnabled && !held.keylock)
+    #expect(abs(held.sourceFrame - expected) < 0.00001)
+    #expect(model.finishHotcuePad(slot: 0, deck: .a))
+    #expect(model.playbackSnapshot?.a.sourceFrame == cue && model.playbackSnapshot?.a.phase == .paused)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func promotedFluxReleaseKeepsItsPrerollThroughTheLoopSeam() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
