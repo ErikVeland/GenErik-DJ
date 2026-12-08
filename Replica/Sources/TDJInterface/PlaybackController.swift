@@ -298,6 +298,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var controlMaintenanceTimer: ControlMaintenanceTimer?
     private var nextSourceIdentity: UInt64 = 0
     private var latestSources: [SourceLane: UInt64] = [:]
+    private var pendingTempoTargets: [SourceLane: Double] = [:]
     private var sentSources: [UInt64: TrackedSource] = [:]
     private var preparationTasks: [SourceLane: Task<Void, Never>] = [:]
     private var preparationIdentities: [SourceLane: UInt64] = [:]
@@ -851,6 +852,23 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     public func setMasterBPM(_ bpm: Double) throws {
         try submitSource(.tempo(bpm))
+        if !outputActive { core.processControlsWhileIdle() }
+    }
+    func adjustTempo(by percent: Double, deck: DeckID) throws {
+        guard percent.isFinite else { throw TransportError.invalid }
+        guard let generation = generations[deck], let snapshot = core.snapshot(),
+              snapshot[deck].generation == generation else { throw TransportError.stale }
+        let state = snapshot[deck]
+        let delta = percent / 100
+        let control: SourceControl
+        if state.synced, state.sourceBPM > 0 {
+            let current = (pendingTempoTargets[.tempo] ?? snapshot.masterBPM) / state.sourceBPM
+            control = .tempo(state.sourceBPM * min(1.5, max(0.5, current + delta)))
+        } else {
+            let current = pendingTempoTargets[.freeRate(deck)] ?? state.freeRate
+            control = .freeRate(min(1.5, max(0.5, current + delta)), deck, generation)
+        }
+        try submitSource(control, retryWhenFull: true)
         if !outputActive { core.processControlsWhileIdle() }
     }
     func setControllerClock(_ bpm: Double, reference: DeckID? = nil) throws {
@@ -1748,7 +1766,9 @@ extension PlaybackController {
         let identity: UInt64
         let control: SourceControl
         let canPrepare: Bool
+        let retryWhenFull: Bool
         var lane: SourceLane { .init(control) }
+        var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
     }
     public var preparingSourceDecks: Set<DeckID> {
         Set(preparationTasks.keys.flatMap { lane in
@@ -1824,6 +1844,7 @@ extension PlaybackController {
         }
         if let identity = latestSources[lane] { preparedGridCommits[identity] = nil }
         latestSources[lane] = nil
+        pendingTempoTargets[lane] = nil
         preparationTasks.removeValue(forKey: lane)?.cancel()
         preparationIdentities[lane] = nil
         if case .performance(let deck, PerformanceAction.touch.rawValue) = lane {
@@ -1858,7 +1879,9 @@ extension PlaybackController {
             }
         }
     }
-    @discardableResult private func submitSource(_ control: SourceControl, canPrepare: Bool = true) throws -> UInt64 {
+    @discardableResult private func submitSource(
+        _ control: SourceControl, canPrepare: Bool = true, retryWhenFull: Bool = false
+    ) throws -> UInt64 {
         switch control {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
@@ -1882,15 +1905,20 @@ extension PlaybackController {
         invalidateSource(lane, keepingSlicePlay: slice != nil)
         if let slice { preparingSliceSources[slice.deck] = slice.source }
         nextSourceIdentity &+= 1
-        let tracked = TrackedSource(identity: nextSourceIdentity, control: control, canPrepare: canPrepare)
+        let tracked = TrackedSource(
+            identity: nextSourceIdentity, control: control, canPrepare: canPrepare, retryWhenFull: retryWhenFull)
         latestSources[lane] = tracked.identity
-        if lane.retriesWhenFull, !pendingTransport.isEmpty {
+        switch control {
+        case .tempo(let target, _, _), .freeRate(let target, _, _): pendingTempoTargets[lane] = target
+        default: break
+        }
+        if tracked.retriesWhenFull, !pendingTransport.isEmpty {
             pendingTransport[lane] = tracked
             startControlMaintenance()
             return 0
         }
         do { return try submitTrackedSource(tracked) } catch TransportError.queueFull {
-            if lane.retriesWhenFull {
+            if tracked.retriesWhenFull {
                 pendingTransport[lane] = tracked
                 startControlMaintenance()
                 return 0
@@ -1957,6 +1985,7 @@ extension PlaybackController {
         }
         if message.error != nil { cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations) }
         latestSources[tracked.lane] = nil
+        pendingTempoTargets[tracked.lane] = nil
         if case .performance(let deck, PerformanceAction.touch.rawValue) = tracked.lane {
             preparingSliceSources[deck] = nil
             if message.error == nil {
@@ -2045,7 +2074,7 @@ extension PlaybackController {
                 do {
                     try self.submitTrackedSource(tracked, preparations: transferred)
                 } catch TransportError.queueFull {
-                    guard tracked.lane.retriesWhenFull else { throw TransportError.queueFull }
+                    guard tracked.retriesWhenFull else { throw TransportError.queueFull }
                     self.pendingTransport[tracked.lane] = tracked
                     self.startControlMaintenance()
                 }

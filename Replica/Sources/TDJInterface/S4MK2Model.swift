@@ -195,6 +195,12 @@
             case .tempoPickup(let deck, let position):
                 setDeckTempo(percent: position * 16 - 8, deck: deck)
                 self[keyPath: stateKey].takeover[deck]?[deck.leftSide ? .tempoA : .tempoB] = nil
+            case .tempoDelta(let deck, let percent):
+                guard loaded[deck] != nil else { return }
+                do {
+                    try playback.adjustTempo(by: percent, deck: deck)
+                    refreshPlayback()
+                } catch { status = error.localizedDescription }
             case .record:
                 guard self[keyPath: stateKey].recordingTask == nil, !recordingFinishing else { return }
                 self[keyPath: stateKey].recordingTask = Task { [weak self] in

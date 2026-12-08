@@ -77,6 +77,7 @@ enum S4MK2Event: Equatable {
     case loopSet(DeckID)
     case tempoReset(DeckID)
     case tempoPickup(DeckID, Double)
+    case tempoDelta(DeckID, Double)
     case clockMaster(DeckID?)
     case browseMode(Bool)
     case copyTarget(S4MK1CopyTarget)
