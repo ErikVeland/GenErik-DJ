@@ -2,6 +2,7 @@
 
 from itertools import product
 from math import pi, sin
+from sys import argv
 
 from arm_reverb_release import NativeReverb, as_float, get
 
@@ -71,8 +72,41 @@ def archived_impulse(reverb, x, y, source, block, frames):
     return amount, tuple(row[:frames] for row in output)
 
 
+def archived_silent_interval(reverb, block, left, right, lift=False):
+    reverb.start(True, 0.5, 1)
+    stop, impulse, end = 4608, 4096, 12800
+    tail = [], []
+    for position in range(0, end, block):
+        if lift and position == stop:
+            reverb.enable(False)
+        inputs = [[0] * block, [0] * block]
+        if position == impulse:
+            inputs[0][0], inputs[1][0] = left, right
+        output = reverb.render(*inputs)
+        if position >= stop:
+            for channel, samples in zip(tail, output):
+                channel.extend(samples)
+    return tail
+
+
+def check_silent_interval(reverb):
+    for block in (128, 512):
+        left, right = archived_silent_interval(reverb, block, amplitude, 0)
+        assert max(map(abs, left)) > 1000 and max(map(abs, right)) > 1000
+        assert left != right
+        split = archived_silent_interval(reverb, block, amplitude // 2, amplitude // 2)
+        cancel = archived_silent_interval(reverb, block, amplitude, -amplitude)
+        released = archived_silent_interval(reverb, block, amplitude, 0, lift=True)
+        assert split == released == (left, right)
+        assert not any(cancel[0]) and not any(cancel[1])
+        print(f"Iceverb {block}-frame blocks: split input and lift retain the stereo tail; opposite polarity cancels.")
+
+
 if __name__ == "__main__":
     reverb = NativeReverb()
+    if argv[2:] == ["--silent-interval"]:
+        check_silent_interval(reverb)
+        raise SystemExit
     frames = 16384
     peak_error = 0
     for x, y, source, block in product((0, 0.125, 0.25, 0.5, 0.75, 1), (0.3, 1), (0, 1), (128, 256)):

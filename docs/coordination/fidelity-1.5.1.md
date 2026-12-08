@@ -296,6 +296,14 @@ Seven paired replays matched the engagement gain within 0.28% of the input level
 
 Exact reader phase during pad motion, paired listening, physical touch and A10X callback cost remain open. Logs, tagged traces and Mac workload timings are in `TestBuilds/r735/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
 
+### Iceverb tail after Stop
+
+R736 found that the old test sent equal and opposite impulses. Iceverb sums its input channels before the filter, so that signal passed through dry and excited no tail. In eight archived renderer cases at 128- and 512-frame block sizes, a single-channel impulse and an in-phase split impulse with the same sum produced identical stereo tails. A pad lift during the silent interval preserved that tail. Opposite polarity cancelled it.
+
+GenErik source `0b52f9609` changes the fixture only. The stopped deck matched an uninterrupted silent source at 8, 44.1 and 48 kHz, including a pad lift in the same callback as Stop. Both output channels retained the decay and the deck stayed at the selected frame. Eighteen 44.1 kHz samples matched the archive within 0.000005 of the dry impulse. All 38 focused host tests, 48 archived Iceverb impulse cases and 120 separate archived Stop cases passed.
+
+The archive replay isolates the Stop command and Iceverb renderer. A paired capture of the complete Stop-to-output route remains open. Local evidence is in `TestBuilds/r736/`. [Iceverb replay](../../tools/fidelity/arm_iceverb_response.py) · [Stop replay](../../tools/fidelity/arm_play_stop.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
