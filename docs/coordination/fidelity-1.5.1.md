@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Unsynced saved-loop Flux lift before the first callback
+
+R855 plays and stops the same deck, then presses a saved-loop pad, Play and Flux lift before the preview renders. TDJ1 projects the previous stopped playback report to the release deadline. GenErik now retains that report for the loaded track and shares the projected destination with stream preparation.
+
+The 48 paired cases cover four speeds, both Key Lock settings, two loop lengths and 64-, 96- and 128-frame callbacks. All 48 matched the TDJ1 source request and deadline. The baseline always selected Loop In and missed all 48 source requests. The resident and prepared streamed renders agreed, and the peer stayed sample-exact.
+
+The playable fallback remains for missing reports and destinations outside the file. Both Key Lock settings passed the past-end fallback check. Synced playback keeps its existing fallback. The archived synced cases with no fresh report could request frames before the start of the track.
+
+All 36 focused Mac tests passed. The new file-backed test verifies the projected source and the prepared audio with Key Lock off and on. The 171 cache and 192 file-start regressions reproduced R854. The iOS ARM64 syntax check retained the existing recorder warning. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r855/`. Physical input timing and paired A10X checks remain open. [Early lift replay](../../tools/fidelity/compare_saved_loop_early_flux.py).
+
 ### Key Lock level during a saved-loop Flux fade
 
 R854 tests two ways to recover level when the old and new Key Lock voices have different phase. GenErik uses a shared stereo gain based on the difference between the two signals. Aligned samples keep the linear fade. The gain stays at or below the equal-power value, and added gain stops at full scale. This applies when the full outgoing Key Lock tail is ready.

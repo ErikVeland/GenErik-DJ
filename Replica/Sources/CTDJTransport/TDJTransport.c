@@ -49,10 +49,10 @@ typedef struct {
     uint32_t stem_sends;
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
-    uint64_t scratch_resume_at;
+    uint64_t scratch_resume_at, stopped_report_frame;
     prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
-    double scratch_resume_position, scratch_resume_rate;
+    double scratch_resume_position, scratch_resume_rate, stopped_report;
     bool scratch_resume_synced;
     int32_t state;
     unsigned promoted_exit;
@@ -97,7 +97,7 @@ typedef struct {
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic bool hotcue_hold;
     _Atomic double position, scratch_report, bpm, local_bpm, target, rate, lead, prepared_preview_frame;
-    _Atomic double scratch_flux_entry;
+    _Atomic double scratch_flux_entry, early_preview_exit;
     _Atomic uint64_t scratch_flux_deadline;
     _Atomic double source_sample_rate, grid_anchor, scratch_reserve_rate;
     _Atomic int32_t grid_downbeat;
@@ -2491,6 +2491,20 @@ double tdj_promoted_hotcue_unsynced_frame(double report, double source_rate, dou
     return scratch_grid_frame(tick, anchor_time, time_per_tick) * source_rate / 44100;
 }
 
+static double early_preview_exit_frame(tdj_engine *e, int index) {
+    deck *d = &e->decks[index];
+    dry_transition *transition = &e->transitions[index];
+    if (!transition->preview_fade || transition->preview_started || !d->stopped_report_frame ||
+        d->synced || d->map.count || !d->flux_enabled || !d->loop_enabled)
+        return NAN;
+
+    double delay = tdj_promoted_hotcue_unsynced_delay(e->frame - e->epoch_frame, e->bpm, e->rate);
+    double elapsed = (double)(e->frame - d->stopped_report_frame) + delay;
+    double position = tdj_promoted_hotcue_unsynced_frame(d->stopped_report, d->asset->rate, source_rate(e, d),
+                                                         d->bpm, d->anchor, elapsed, e->rate);
+    return isfinite(position) && position >= 0 && position < d->asset->frames ? position : NAN;
+}
+
 static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, deck *d) {
     if (!deck_active(d) || d->touch_active || d->braking || d->loop_rolling || d->jump_pending ||
         !d->flux_enabled || !d->loop_enabled)
@@ -2534,6 +2548,9 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     bool prepared_preview = transition->preview_fade || transition->preview_started;
     bool early_preview = prepared_preview && d->position < d->loop_start;
     double position = early_preview ? d->loop_start : d->position;
+    double early_exit = early_preview_exit_frame(e, c->deck);
+    if (isfinite(early_exit))
+        position = early_exit;
     bool preview_waits_for_file = prepared_hotcue_waits_for_file(transition, d->position, e->frame);
     bool audible_queue = d->state == TDJ_QUEUED && transition->preview_started && !preview_waits_for_file;
     double speed = source_rate(e, d);
@@ -2772,6 +2789,7 @@ static void publish(tdj_engine *e) {
         bool preview_rendered = transition->preview_started &&
                                 !prepared_hotcue_waits_for_file(transition, d->position, e->frame);
         atomic_store(&p->prepared_preview_frame, deck_active(d) && preview_rendered ? d->position : NAN);
+        atomic_store(&p->early_preview_exit, deck_active(d) ? early_preview_exit_frame(e, i) : NAN);
         const scratch_motion *motion = &e->transitions[i].motion;
         double scratch_report = NAN, scratch_flux_entry = NAN;
         uint64_t scratch_flux_deadline = 0;
@@ -2905,6 +2923,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->position, 0);
         atomic_init(&p->scratch_report, NAN);
         atomic_init(&p->prepared_preview_frame, NAN);
+        atomic_init(&p->early_preview_exit, NAN);
         atomic_init(&p->scratch_flux_entry, NAN);
         atomic_init(&p->scratch_flux_deadline, 0);
         atomic_init(&p->bpm, 0);
@@ -3307,10 +3326,19 @@ static int apply_grid_group(tdj_engine *e, const tdj_command *c) {
 }
 
 static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
-    brake_clear(e, index);
-    d->hotcue_loop_tail = false;
     dry_transition *transition = &e->transitions[index];
     bool preview_waits_for_file = prepared_hotcue_waits_for_file(transition, d->position, e->frame);
+    if (d->state == TDJ_PLAYING && e->frame > d->last_start && !preview_waits_for_file) {
+        d->stopped_report_frame = 0;
+        if (!d->synced && !d->map.count && !d->stream_failed && !d->braking && !d->touch_active &&
+            d->performance_rate == 1 && d->position >= 0 && d->position < d->asset->frames) {
+            d->stopped_report = d->keylock ? round(d->position * 44100 / d->asset->rate) * d->asset->rate / 44100
+                : tdj_prepared_hotcue_report(d->position, 0, d->asset->rate, source_rate(e, d), false, false);
+            d->stopped_report_frame = e->frame;
+        }
+    }
+    brake_clear(e, index);
+    d->hotcue_loop_tail = false;
     if (preview_waits_for_file)
         d->position = d->loop_start;
     if (transition->hotcue.length || transition->hotcue.hold_cue || preview_waits_for_file || transition->prepared_varispeed)
@@ -6330,6 +6358,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .source_frame = atomic_load(&p->position),
                                 .scratch_report_frame = atomic_load(&p->scratch_report),
                                 .prepared_preview_frame = atomic_load(&p->prepared_preview_frame),
+                                .early_preview_exit_frame = atomic_load(&p->early_preview_exit),
                                 .scratch_reserve_rate = atomic_load(&p->scratch_reserve_rate),
                                 .scratch_flux_entry = atomic_load(&p->scratch_flux_entry),
                                 .scratch_flux_deadline = atomic_load(&p->scratch_flux_deadline),

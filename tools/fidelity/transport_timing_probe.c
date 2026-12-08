@@ -141,6 +141,11 @@ int main(int argc, char **argv) {
     int operation = atoi(argv[1]);
     bool prepared_preview = operation == prepared_loop_preview || operation == prepared_loop_preview_flux;
     bool promoted_preview = operation == promoted_loop_preview || operation == promoted_loop_preview_flux;
+    bool prior_preview = promoted_preview && getenv("GENERIK_FIDELITY_PRIOR_PREVIEW") != NULL;
+    unsigned prior_pause = 1024;
+    const char *pause_frames = getenv("GENERIK_FIDELITY_PRIOR_PAUSE_FRAMES");
+    if (prior_preview && pause_frames)
+        prior_pause = (unsigned)atoi(pause_frames);
     bool prepared = prepared_preview || promoted_preview;
     const char *promoted_rate = getenv("GENERIK_FIDELITY_PROMOTED_RATE");
     if (prepared && promoted_rate)
@@ -212,9 +217,16 @@ int main(int argc, char **argv) {
     if (master != 120)
         submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = master});
 
+    double initial = operation == playing_hotcue ? 46300 : 0;
+    if (prior_preview) {
+        require(!synced && loop && advance >= 3072 && prior_pause <= advance - 3072,
+                "The prior preview needs an unsynced prepared loop.");
+        initial = tdj_prepared_hotcue_preroll(7 * rate / 2, rate, free_rate, keylock);
+    }
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = source, .flag = synced,
-                                 .value = operation == playing_hotcue ? 46300 : 0, .value2 = 120,
-                                 .load_loop_start = loop ? loop_start : 0, .load_loop_end = loop ? loop_end : 0,
+                                 .value = initial, .value2 = 120,
+                                 .load_loop_start = loop && !prior_preview ? loop_start : 0,
+                                 .load_loop_end = loop && !prior_preview ? loop_end : 0,
                                  .preparation_ticket = ticket});
     if (ticket)
         tdj_asset_release_preparation(source, ticket);
@@ -235,7 +247,16 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
     if (playing)
         submit(engine, (tdj_command){.kind = TDJ_PLAY});
-    render(engine, advance, false);
+    if (prior_preview) {
+        render(engine, advance - prior_pause - 3072, false);
+        submit(engine, (tdj_command){.kind = TDJ_PLAY});
+        render(engine, 3072, false);
+        submit(engine, (tdj_command){.kind = TDJ_PLAY});
+        submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = loop_start, .value2 = loop_end});
+        render(engine, prior_pause, false);
+    } else {
+        render(engine, advance, false);
+    }
 
     if (operation == stop)
         submit(engine, (tdj_command){.kind = TDJ_PLAY});
