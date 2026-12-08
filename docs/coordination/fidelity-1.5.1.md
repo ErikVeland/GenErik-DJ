@@ -42,6 +42,18 @@ R629 covers explicit fixed-grid phase, downbeat and tempo edits. The render comm
 
 The archived replay checked six matching-ID cases and six different-ID controls. The focused Mac run passed 17 transport cases and 10 interface cases. The native probe passed 12 cases across both edit directions. A streamed fixture exercised cold-source preparation. Local evidence is in `TestBuilds/r629/`. Signed iPad build 311 comes from `7c9c26fa3`. Its log retains two compiler diagnostics. Runtime framework and signing checks passed. No installation or launch ran. Physical timing and sound remain open. [Build record](../testing/builds/311.json).
 
+## Magnetic beatgrid fit
+
+R756 runs the original guide BPM calculation at `0x340BFC`. It enters the fit at `0x5AC28` with supplied event times and captures the arguments to the grid writer. Both pinch release and large phase drags reach this fit.
+
+With at least three events, TDJ1 searches 501 tempos within 25 BPM of the guide. It searches 101 tempos in each of two smaller passes around the preceding winner. Their radii are 1.25 BPM and 0.05 BPM. The score is the sample variance of the differences between sorted event phases and evenly spaced ranks. An independent calculation matched all three passes on 57 scored fixtures.
+
+The guide-to-fit BPM ratio must be strictly between 0.9 and 1.1 to use the scored tempo. With a 120 BPM guide, the archive accepted 109.25 and 133.10 BPM. It chose the guide tempo when the candidates were 108.75 and 133.60 BPM. In those two cases, it used the first guide mark's phase within the beat.
+
+The uneven-event fixture committed 122.449 BPM in TDJ1. GenErik's fitter kept 120 BPM when it received the same events in 44-frame waveform bins. With an empty event list and a guide shifted by 40 ms, TDJ1 wrote anchor zero in the supplied saved-grid state. GenErik kept the guide's 40 ms shift. The archive replay verified 11 commit cases. Two full runs produced identical output.
+
+GenErik source `51c5bdfa5` supplies the comparison fitter. The off-device probe exercises the fitter with synthetic bins. The archive replay supplies events after detection. Original event extraction, independent phase calculation, live edit behaviour and physical touch and sound remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r756` on the iTunes evidence volume. [ARM replay](../../tools/fidelity/arm_magnetic_grid_fit.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
