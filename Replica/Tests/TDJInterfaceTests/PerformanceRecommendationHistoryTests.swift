@@ -127,3 +127,24 @@ import Testing
     #expect(restored.partner(for: ["replacement"]) == ["seed"])
     #expect(restored.partner(for: ["first"]) == ["seed"])
 }
+
+@Test func offlineFidelityHistoryTimerOverlap() {
+    var history = IPadRecommendationHistory()
+    let now = Date(timeIntervalSince1970: 1_000)
+    _ = history.observeLoad(.a, generation: 1, identities: ["101"], now: now)
+    _ = history.observeLoad(.b, generation: 2, identities: ["202"], now: now)
+    let rate = 44_100.0
+    let framesPerTick: UInt64 = 1_470
+    let initial = history.observeMix(starts: (0, 0), centredPairedFrames: 0, sampleRate: rate)
+    #expect(!initial)
+    for tick in 1..<600 {
+        let learned = history.observeMix(starts: (0, 0), centredPairedFrames: UInt64(tick) * framesPerTick,
+                                         sampleRate: rate)
+        #expect(!learned)
+    }
+    let learnedAtTwentySeconds = history.observeMix(starts: (0, 0), centredPairedFrames: 600 * framesPerTick,
+                                                       sampleRate: rate)
+    #expect(learnedAtTwentySeconds)
+    #expect(history.partner(for: ["101"]) == ["202"])
+    #expect(history.partner(for: ["202"]) == ["101"])
+}

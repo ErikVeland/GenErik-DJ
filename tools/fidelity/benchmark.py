@@ -127,6 +127,37 @@ def compare(args, rubric):
     elif play == 3:
         check("T04", False, "Ordinary launch target pairs differ. See arm-synced_play.log.")
 
+    timing_binary = args.output / "transport-timing"
+    timing_build = command(
+        ["xcrun", "clang", "-std=c11", "-O2", "-I", ROOT / "Replica/Sources/CTDJTransport/include",
+         HERE / "transport_timing_probe.c", args.transport, "-o", timing_binary],
+        args.output / "host-transport-timing-build.log")
+    if timing_build is not None:
+        timing = run_command(
+            [sys.executable, HERE / "compare_transport_timing.py", args.reference, timing_binary],
+            args.output / "paired-transport-timing.log")
+        timing_complete = timing is not None and timing.returncode in (0, 3)
+        reference_logs["transport_timing"] = timing_complete
+        if timing_complete:
+            compared = json.loads(timing.stdout)
+            peak = compared["peak_error_ms"]
+            count = len(compared["cases"])
+            check("A02", timing.returncode == 0,
+                  f"{count} paired Hotcue onsets. Maximum error {peak:.3f} ms on a shared 44.1 kHz callback clock "
+                  "after removing the scheduled wait. Host resident and prepared streaming output agree.")
+            if (offset := abs(compared["source_alignment"]["distance_frames"])) > 1:
+                check("T05", False,
+                      f"Unity-rate playing Hotcue audio differs by {offset} source frames after fade settlement. "
+                      "The original reads a pre-roll. GenErik switches directly to the cue.")
+            stops = compared["stop_cases"]
+            difference = max(case["distance_frames"] for case in stops)
+            if difference > 1e-4:
+                check("T04", False,
+                      f"{len(stops)} paired active Stop cases. The original rounds the parked position "
+                      f"to 1/4096 beat. GenErik retains the selected frame. Maximum difference {difference:.3f} frames.")
+    else:
+        reference_logs["transport_timing"] = False
+
     if arm("grid_group") == 0:
         binary = args.output / "grid-group"
         compiler = command(
@@ -201,6 +232,18 @@ def compare(args, rubric):
                 check(case, True, explanation)
             else:
                 open_case(case, "The host coefficient needs review against the emitted ARM result.")
+
+    if passed("offlineFidelityHistoryTimerOverlap"):
+        cadence = command(
+            [sys.executable, HERE / "arm_display_interval.py", args.reference],
+            args.output / "arm-display-interval.log")
+        overlap = command(
+            [sys.executable, HERE / "arm_history_sequence.py", args.reference, "--timer-overlap"],
+            args.output / "arm-history-timer-overlap.log")
+        reference_logs["history_timer_overlap"] = cadence is not None and overlap is not None
+        if cadence is not None and overlap is not None and "timer interval 0.03333333 seconds" in cadence:
+            check("R04", False, "On the archived 30 Hz fallback timer, 600 centred updates leave both partner "
+                  "IDs unset at 20 s. GenErik learns both IDs at 20 s on the same clock. Original restart remains open.")
 
     exports = args.output / "exports" / "wav"
     wavs = sorted(exports.glob("*.wav"))

@@ -28,6 +28,7 @@ prior_renderer = 0x1025000
 pcm = 0x1030000
 arm.mem_map(engine, 0x40000)
 ctx, left, right, output_position, output_clock = range(0x1040000, 0x1045000, 0x1000)
+scratch_left, scratch_right = ctx + 0x400, ctx + 0x800
 seek_at = root + 0x8000
 timeline = seek_at + 0x10
 engine_clock = seek_at + 0x30
@@ -311,14 +312,15 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
 
 
 def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
-           prior_playback=False, span=beat, slicing_lift=None, launch_phase=None):
+           prior_playback=False, span=beat, slicing_lift=None, launch_phase=None, audio=None,
+           preview_launch=None):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
     put(voices, voice)
     put(voice + 4, track_id, source_id)
     put(voice + 0x1C8, engine)
-    if preview_cue is None:
+    if preview_cue is None and preview_launch is None:
         put(voice + 0x100, 1, 1)
     arm.mem_write(deck + 0x14, bytes((sync, loop, flux)))
     if loop:
@@ -361,6 +363,13 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     put(ctx + 0x30, left, right)
     put(ctx + 0x38, output_position, output_clock)
     put(ctx + 0x44, 0x3F800000, 1, 0x3F800000)
+    if audio is not None:
+        put(ctx, scratch_left, scratch_right, scratch_left, scratch_right)
+        put(voice + 0xFC, 0x3F800000)
+        call(0x18DBDE, renderer + 0x78)
+        # Neutral coefficients for the renderer's two output filters.
+        put(renderer + 0x134, 1 << 24)
+        put(renderer + 0x160, 1 << 24)
 
     # Supply source lookup, synthetic PCM and platform arithmetic adapters.
     # Run the archived voice replacement, registration, seek queue, and render callback.
@@ -377,9 +386,18 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             cpu.reg_write(UC_ARM_REG_R8, root)
             return
         if address == 0x197DA6:
-            reads.append((pair(r1, r2), pair(r3, get(sp)[0])))
+            first = pair(r1, r2)
+            reads.append((first, pair(r3, get(sp)[0])))
             dest = get(sp + 16)[0]
-            cpu.mem_write(dest, pack("<f", 0.2) * r3)
+            if audio is None:
+                cpu.mem_write(dest, pack("<f", 0.2) * r3)
+            else:
+                cpu.mem_write(dest, pack(f"<{r3}i", *(round(tagged_pcm(i) * (1 << 24)) for i in range(first, first + r3))))
+                cpu.reg_write(regs[0], 1)
+        elif address == 0x290A60 and audio is not None:
+            cpu.mem_write(r3, bytes(cpu.mem_read(r0, r1 * 4)))
+        elif address == 0x290B82 and audio is not None:
+            return
         elif address in (0x176368, 0x176C00):
             scale = time_per_beat / beat if address == 0x176368 else beat / time_per_beat
             write_pair(r0, round(pair(r2, r3) * scale))
@@ -401,7 +419,13 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             cpu.reg_write(regs[0], value & 0xFFFFFFFF)
             cpu.reg_write(regs[1], (value >> 32) & 0xFFFFFFFF)
         elif address == 0x186EF0:
-            put(r2, 0x3E4CCCCD)
+            if audio is None:
+                put(r2, 0x3E4CCCCD)
+            else:
+                # Affine test PCM has the same value under cubic and linear interpolation.
+                fraction, = unpack("<f", pack("<I", r1))
+                before, after = unpack("<2f", cpu.mem_read(r0 + 4, 8))
+                cpu.mem_write(r2, pack("<f", before + (after - before) * fraction))
         elif address == 0x5D0F9C:
             cpu.mem_write(r0, bytes([r1 & 255]) * r2)
         elif address in (0x20C0BA, 0x20C160) and slicing_lift is not None:
@@ -455,6 +479,17 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
 
     hook = arm.hook_add(UC_HOOK_CODE, bridge)
     try:
+        if preview_launch is not None:
+            launch, launch_beat, source_beat = preview_launch
+            put(engine_clock, launch, 0, launch_beat, 0, 0x42F00000)
+            put(voice + 0x124, 0x3F800000)
+            put(voice + 0x1C4, engine_clock, engine)
+            put(stack, source_beat, 0, 0)
+            call(0x1791E0, voice, engine_clock, launch_beat, 0)
+            assert calls[0][0] == "install" and pair(*calls[0][1][5:7]) == launch
+            assert abs(pair(*calls[0][1][9:11]) - source_beat * 22050 / beat) <= 1
+            retain_audio(audio, launch + 512)
+            return
         if play_release_callbacks is not None:
             check_prepared_play_release(
                 calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks, prior_playback, span,
@@ -477,8 +512,11 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
 
         cursor = []
         for callback in range(5):
-            put(ctx + 0x28, 128 * callback, 0)
-            call(0x194C40, renderer, ctx, 0, 0)
+            if audio is None:
+                put(ctx + 0x28, 128 * callback, 0)
+                call(0x194C40, renderer, ctx, 0, 0)
+            else:
+                capture_audio_block(audio, 128 * callback)
             cursor.append(pair(*get(renderer + 0xC, 2)))
         assert reads[0] == (entry - 255, 132)
         assert get(renderer + 0x200, 2) == (1, 0)
@@ -490,8 +528,9 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             assert any(loop_start <= start < loop_start + 512 for start, _ in reads), reads
         else:
             assert cursor[-1] == entry + 385, cursor
-        print(f"loop={loop} sync={sync} flux={flux} cue={requested} entry={entry} "
-              f"first_read={reads[0][0]} final_cursor={cursor[-1]}")
+        if audio is None:
+            print(f"loop={loop} sync={sync} flux={flux} cue={requested} entry={entry} "
+                  f"first_read={reads[0][0]} final_cursor={cursor[-1]}")
     except Exception:
         print(f"loop={loop} sync={sync} flux={flux} seek={seek} pc={arm.reg_read(UC_ARM_REG_PC):#x}")
         print("Recent ARM addresses:", list(trace))
@@ -499,6 +538,25 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         raise
     finally:
         arm.hook_del(hook)
+
+
+def tagged_pcm(frame):
+    return 0.125 + frame * (2 ** -20)
+
+
+def capture_audio_block(audio, frame):
+    for channel in (left, right):
+        arm.mem_write(channel, bytes(128 * 4))
+    put(ctx + 0x28, frame, 0)
+    call(0x194C40, renderer, ctx, 0, 0)
+    outputs = [unpack("<128i", arm.mem_read(channel, 128 * 4)) for channel in (left, right)]
+    assert outputs[0] == outputs[1]
+    audio.extend(sample / (1 << 24) for sample in outputs[0])
+
+
+def retain_audio(audio, end):
+    for frame in range(0, end, 128):
+        capture_audio_block(audio, frame)
 
 
 if __name__ == "__main__":
