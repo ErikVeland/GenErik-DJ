@@ -133,6 +133,13 @@ int main(int argc, char **argv) {
     bool streamed = atoi(argv[6]) != 0;
     unsigned capture = (unsigned)atoi(argv[7]);
     bool synced = quantum > 0;
+    unsigned loop_end = 66150;
+    const char *loop_length = getenv("GENERIK_FIDELITY_PROMOTED_LOOP_FRAMES");
+    if (promoted_preview && loop_length) {
+        int length = atoi(loop_length);
+        require(length > 0 && length < frames - 44100, "Invalid promoted-loop fixture length.");
+        loop_end = 44100 + (unsigned)length;
+    }
 
     float *input = calloc(2 * frames, sizeof(*input));
     require(input != NULL, "Cannot allocate the test signal.");
@@ -165,7 +172,7 @@ int main(int argc, char **argv) {
 
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = source, .flag = synced,
                                  .value = operation == playing_hotcue ? 46300 : 0, .value2 = 120,
-                                 .load_loop_start = loop ? 44100 : 0, .load_loop_end = loop ? 66150 : 0,
+                                 .load_loop_start = loop ? 44100 : 0, .load_loop_end = loop ? loop_end : 0,
                                  .preparation_ticket = ticket});
     if (ticket)
         tdj_asset_release_preparation(source, ticket);
@@ -193,7 +200,7 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE,
                                      .value = cue, .value3 = quantum});
         submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
-                                     .value = 44100, .value2 = 66150});
+                                     .value = 44100, .value2 = loop_end});
         require(tdj_read_snapshot(engine, &release), "Cannot read the promoted release request.");
         render(engine, synced ? rate / 2 + 1024 : 1536, true);
     } else {
