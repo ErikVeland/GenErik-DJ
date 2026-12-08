@@ -43,7 +43,8 @@ int main(int argc, char **argv) {
     bool hp = argc > 2 && strcmp(argv[2], "hp") == 0;
     bool lp = argc > 2 && strcmp(argv[2], "lp") == 0;
     bool reverse = argc > 2 && strcmp(argv[2], "reverse") == 0;
-    double sample_scale = lofi || hp || lp || reverse ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
+    bool transpose = argc > 2 && strcmp(argv[2], "transpose") == 0;
+    double sample_scale = lofi || hp || lp || reverse || transpose ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
         return 1;
@@ -52,6 +53,8 @@ int main(int argc, char **argv) {
         fx.kind = TDJ_EFFECT_DIGITAL_LOFI;
     if (reverse)
         fx.kind = TDJ_EFFECT_REVERSE_GRAIN;
+    if (transpose)
+        fx.kind = TDJ_EFFECT_TRANSPOSE_STRETCH;
     if (hp || lp)
         fx.kind = hp ? TDJ_EFFECT_HIGH_PASS : TDJ_EFFECT_LOW_PASS;
     int status = 0;
