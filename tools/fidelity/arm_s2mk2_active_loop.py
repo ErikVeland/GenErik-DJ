@@ -15,8 +15,8 @@ from arm_s2mk2_mixer_release import CACHE_READ
 from arm_s2mk2_release_file_start import CONTACT_END, FileStartRelease
 from arm_s2mk2_release_voice import DECK_HANDLERS, ReleaseTiming
 from arm_s2mk2_scratch_press import PRESS, RATE, SOURCE_LENGTH, press_entry
-from arm_scratch_release_cache import CONTROLLER, REPLY, words
-from compare_key_lock import ArchiveStretch
+from arm_scratch_release_cache import CLOCK, CONTROLLER, REPLY, words
+from compare_key_lock import ArchiveStretch, float_word, word_float
 
 
 LOOP_START, LOOP_END = 44100, 66150
@@ -29,14 +29,20 @@ def signed_remainder(low, high, divisor_low, divisor_high):
 
 
 class LoopedScratch(FileStartRelease):
+    constant_pcm = False
+
     def cache_block(self, index, chunk, speed, tag):
         super().cache_block(index, chunk, speed, tag)
         cache = self.caches[index]
         slot = get(cache + 0x30B94)[0] - 1
         record = cache + 0x25000 + slot * 0x30
         address, length = get(record + 8)[0], get(record + 0x1C)[0]
-        frames = (44000 + frame // 4 for frame in range(chunk * CHUNK_FRAMES, chunk * CHUNK_FRAMES + length))
-        arm.mem_write(address, pack(f"<{length}i", *frames))
+        if self.constant_pcm:
+            pcm = pack("<i", 61728) * length
+        else:
+            frames = (44000 + int(frame * speed) // 4 for frame in range(chunk * CHUNK_FRAMES, chunk * CHUNK_FRAMES + length))
+            pcm = pack(f"<{length}i", *frames)
+        arm.mem_write(address, pcm)
 
     def mixer_bridge(self, cpu, address, size, data):
         super().mixer_bridge(cpu, address, size, data)
@@ -53,12 +59,21 @@ class LoopedScratch(FileStartRelease):
                                report=pair(*get(self.mixer + 0x1C20, 2)), mixed=mixed, reads=self.cache_reads))
         return result
 
-    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8):
+    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False):
         self.held = False
         self.voice_names, self.cache_reads = {}, []
-        self.prepare_mixer(ReleaseTiming(rate=1), False, SOURCE_LENGTH, 0)
+        self.prepare_mixer(ReleaseTiming(rate=speed), keylock, SOURCE_LENGTH, 0)
+        master = 120 * speed if synced else 120
+        put(CLOCK + 0x10, float_word(master))
+        put(deck + 0x190, float_word(speed))
+        put(voice + 0x124, float_word(speed))
+        cache_rate = word_float(float_word(speed)) if keylock else 1
+        cache_start, cache_end = (int(float32(frame / cache_rate)) for frame in (LOOP_START, LOOP_END))
         self.warm_cache(0, LOOP_START, 1)
         self.warm_cache(0, LOOP_END, 1)
+        if keylock:
+            self.warm_cache(1, cache_start, cache_rate)
+            self.warm_cache(1, cache_end, cache_rate)
         arm.mem_write(deck + 0xBC, b"\1")
         for index in range(0, 1024, block):
             self.render(RATE + index, block)
@@ -66,10 +81,11 @@ class LoopedScratch(FileStartRelease):
         arm.mem_write(voice + 0x144, b"\1")
         put(deck + 0x1C, *words(2 * beat), *words(3 * beat))
         put(voice + 0x1B4, *words(2 * beat), *words(3 * beat))
-        self.archive.call(0x194A96, self.outgoing, *words(LOOP_START), LOOP_END, stack_args=(0,))
+        self.archive.call(0x194A96, self.outgoing, *words(cache_start), cache_end, stack_args=(0,))
         first = RATE + ((1023 // block) + 1) * block
         self.set_clock(first)
-        put(self.outgoing + 0xC, *words(report))
+        put(entries, CLOCK, *words(4 * beat + round((first - RATE) * beat * master / (60 * RATE))))
+        put(self.outgoing + 0xC, *words(int(float32(report / cache_rate))))
         put(self.mixer + 0x1C20, *words(report))
         put(self.mixer + 0x3C20, *words(first))
         put(message, PRESS)
@@ -83,6 +99,7 @@ class LoopedScratch(FileStartRelease):
         held = self.capture(first, block, hold_callbacks)
         lift = first + hold_callbacks * block
         self.set_clock(lift)
+        put(entries, CLOCK, *words(4 * beat + round((lift - RATE) * beat * master / (60 * RATE))))
         self.requests.clear()
         put(message, CONTACT_END)
         self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
@@ -90,8 +107,8 @@ class LoopedScratch(FileStartRelease):
         self.dispatch(DECK_HANDLERS[0], 1)
         resume = pair(*get(self.resumed + 0xC, 2))
         assert get(self.resumed + 0x1C0)[0] == 19
-        assert pair(*get(self.resumed + 0x1C, 2)) == LOOP_START
-        assert pair(*get(self.resumed + 0x24, 2)) == LOOP_END
+        assert pair(*get(self.resumed + 0x1C, 2)) == cache_start
+        assert pair(*get(self.resumed + 0x24, 2)) == cache_end
         assert arm.mem_read(deck + 0x15, 1) == b"\1"
         if not synced and not flux:
             projected = self.requests[0][1]
@@ -102,7 +119,7 @@ class LoopedScratch(FileStartRelease):
         self.held = False
         after = self.capture(lift, block, 8)
         return dict(report=report, block=block, rate=rate, synced=synced, flux=flux, entry=entry, held=held,
-                    first=first, lift=lift,
+                    first=first, lift=lift, speed=speed, keylock=keylock, constant_pcm=self.constant_pcm,
                     resume=resume, deadline=pair(*get(self.resumed + 0x190, 2)) - lift,
                     requests=list(self.requests), after=after)
 
@@ -188,13 +205,59 @@ def compare_native(case, binary, streamed, release=False):
     return stats
 
 
+def compare_speed_audio(case, binary, streamed):
+    width = case["block"]
+    hold = len(case["held"])
+    speed = case["speed"]
+    keylock = case["keylock"]
+    args = (case["report"], width, case["rate"], int(streamed), hold, int(case["synced"]), speed,
+            int(keylock), int(case["constant_pcm"]))
+    output = subprocess.check_output([str(binary), "--scratch-release-flux-loop", *map(str, args)], text=True)
+    rows = list(DictReader(output.splitlines()))
+    assert len(rows) == (hold + 8) * width
+    anchor = case["resume"] * (speed if keylock else 1)
+    press_wrap = (LOOP_END - case["report"]) / speed
+    release_wrap = (LOOP_END - anchor) / speed
+    metrics = dict(streamed=streamed, frames=len(rows), press_audio_error=0, release_audio_error=0,
+                   press_seam_error=0, release_seam_error=0, release_gain_at_256=0)
+    archive_audio = [sample / 61726 for callback in case["held"] + case["after"] for sample in callback["mixed"]]
+    native_audio = [float(row["gain"]) for row in rows]
+    for i, (native, archived) in enumerate(zip(native_audio, archive_audio)):
+        callback = i // width
+        error = abs(native - archived)
+        if callback < hold:
+            if abs(i - press_wrap) <= 3:
+                name = "press_seam_error"
+            else:
+                name = "press_audio_error"
+        else:
+            row = rows[i]
+            assert abs(float(row["entry"]) - anchor) < 1e-7 and int(row["deadline"]) == case["deadline"], (args, row)
+            offset = i - hold * width
+            # Retain the residual from the existing playback seam smoothing.
+            if release_wrap - 3 <= offset <= release_wrap + 88:
+                name = "release_seam_error"
+            else:
+                name = "release_audio_error"
+        metrics[name] = max(metrics[name], error)
+    metrics["release_gain_at_256"] = native_audio[hold * width + 256]
+    if case["rate"] == 0 and hold * width > 256:
+        original_onset = next(i for i, sample in enumerate(archive_audio[hold * width:]) if sample)
+        native_onset = next(i for i, sample in enumerate(native_audio[hold * width:]) if sample)
+        metrics["stationary_onset"] = [original_onset, native_onset]
+        assert original_onset == native_onset == 1, (args, metrics)
+    return metrics
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--flux-clock", action="store_true")
+    parser.add_argument("--speed-audio", action="store_true")
     args = parser.parse_args()
+    if args.speed_audio and (args.native is None or args.flux_clock or args.release):
+        parser.error("--speed-audio requires --native and runs its own clock and mixer checks.")
     archive = ArchiveStretch(b"")
     archive.imports[0x5D05CC] = signed_remainder
     probe = LoopedScratch(archive)
@@ -208,6 +271,20 @@ def main():
             sync_threshold = product((44844, 44849, 45124, 45398, 45404), (64, 96, 128), (0,),
                                      (False, True), (True,), (8,))
             matrix = chain(loop_edges, sync_threshold)
+        if args.speed_audio:
+            speeds = (0.75, 1.25)
+            settings = ((False, False), (True, True), (True, False))
+            regular = product((44100, 44370, 66086, 66145), (64, 96, 128), (-0.5, 0, 0.5),
+                              (False, True), (True,), (8,), speeds, settings)
+            during_fade = product((66086, 66145), (64, 96, 128), (-0.5, 0, 0.5), (False, True),
+                                  (True,), (1,), speeds, settings)
+            for *inputs, (lock, constant) in chain(regular, during_fade):
+                probe.constant_pcm = constant
+                case = probe.measure_loop(*inputs, lock)
+                case["native"] = [compare_speed_audio(case, args.native, stream) for stream in (False, True)]
+                case = {key: value for key, value in case.items() if key not in ("held", "after")}
+                print(json.dumps(case), flush=True)
+            return
         for inputs in matrix:
             case = probe.measure_loop(*inputs)
             if args.flux_clock:
