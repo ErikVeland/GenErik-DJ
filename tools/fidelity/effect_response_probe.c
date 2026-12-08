@@ -10,7 +10,20 @@ typedef struct {
     double bpm, x, y;
 } control_block;
 
+static int transpose_controls(void) {
+    double x;
+    while (fread(&x, sizeof(x), 1, stdin) == 1) {
+        double semitones = tdj_transpose_semitones(x);
+        double controls[2] = {semitones, tdj_transpose_position(semitones)};
+        if (fwrite(controls, sizeof(controls), 1, stdout) != 1)
+            return 4;
+    }
+    return ferror(stdin) ? 2 : 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 2 && strcmp(argv[2], "transpose-controls") == 0)
+        return transpose_controls();
     double rate = argc > 1 ? atof(argv[1]) : 44100;
     bool gater = argc > 2 && strcmp(argv[2], "gater") == 0;
     bool beatmasher = argc > 2 && strcmp(argv[2], "beatmasher") == 0;

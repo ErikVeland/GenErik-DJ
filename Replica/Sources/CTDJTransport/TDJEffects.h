@@ -706,6 +706,46 @@ double tdj_beatmasher_period_beats(double x) {
     unsigned band = (unsigned)((float)fmin(1, fmax(0, x)) * 6.0f);
     return beats[band < 6 ? band : 5];
 }
+// The two sides of the Transpose pad share unity near the centre.
+static const float transpose_down[] = {
+    0, 0, -1, -2, -3, -4, -5, -7, -8, -9, -10, -11, -12,
+    -16, -20, -24, -28, -32, -36, -40, -44, -48, -52, -56, -60,
+};
+static const float transpose_up[] = {
+    0, 0, 1, 1.5f, 2, 2.5f, 3, 3.5f, 4, 4.5f, 5, 5.5f, 6,
+    6.5f, 7, 7.5f, 8, 8.5f, 9, 9.5f, 10, 10.5f, 11, 11.5f, 12,
+};
+
+double tdj_transpose_semitones(double x) {
+#pragma clang fp contract(off)
+    if (!isfinite(x) || x < 0 || x > 1)
+        return NAN;
+    float signed_x = (float)x * 2 - 1;
+    float position = fabsf(signed_x) * 24;
+    unsigned lower = (unsigned)position;
+    const float *steps = signed_x < 0 ? transpose_down : transpose_up;
+    float semitones = steps[lower];
+    if (lower < 24)
+        semitones += (steps[lower + 1] - semitones) * (position - lower);
+    float quarter_steps = roundf(semitones * 4);
+    return quarter_steps == 0 ? 0 : quarter_steps * 0.25;
+}
+
+double tdj_transpose_position(double semitones) {
+    if (!isfinite(semitones) || semitones < -60 || semitones > 12)
+        return NAN;
+    if (semitones == 0)
+        return 0.5;
+    bool down = semitones < 0;
+    double amount = fabs(semitones);
+    const float *steps = down ? transpose_down : transpose_up;
+    unsigned lower = 1;
+    while (lower < 23 && fabsf(steps[lower + 1]) < amount)
+        lower++;
+    double distance = (amount - fabsf(steps[lower])) / (fabsf(steps[lower + 1]) - fabsf(steps[lower]));
+    return 0.5 + (down ? -1 : 1) * (lower + distance) / 48.0;
+}
+
 static void fx_prepare(performance_fx *f, double rate, double bpm) {
     if (fx_is_dedicated_filter(f->kind)) {
         bool same_filter = f->cached_kind == f->kind;
@@ -767,11 +807,11 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     unsigned distance = (unsigned)fmax(1, fmin(f->capacity - 1, delay));
     f->distance = distance;
     if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
-        double semitones = (f->x - 0.5) * (f->x <= 0.5 ? 120 : 24);
-        f->grain_ratio = exp2(semitones / 12);
-        f->grain_frames = (unsigned)fmax(2, fmin(f->capacity - 4, fmax(32, rate * 0.08)));
-        if (previous_x != f->x)
+        double ratio = exp2(tdj_transpose_semitones(f->x) / 12);
+        if (f->grain_ratio != ratio)
             fx_transition(f);
+        f->grain_ratio = ratio;
+        f->grain_frames = (unsigned)fmax(2, fmin(f->capacity - 4, fmax(32, rate * 0.08)));
     } else if (f->kind == TDJ_EFFECT_REVERSE_GRAIN) {
         f->grain_frames = (unsigned)fmax(2, fmin(f->capacity - 1, rate * 0.005 * pow(64, f->x)));
         if (previous_x != f->x) {

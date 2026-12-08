@@ -4,11 +4,14 @@ import Testing
 
 @Test func keyShiftMapsTheTransposeStretchRangeAndRejectsInvalidValues() {
     #expect(KeyShift.semitones(for: 0) == -60)
-    #expect(KeyShift.semitones(for: 0.25) == -30)
+    #expect(KeyShift.semitones(for: 0.25) == -12)
+    #expect(KeyShift.semitones(for: 0.48) == 0)
     #expect(KeyShift.semitones(for: 0.5) == 0)
+    #expect(KeyShift.semitones(for: 0.52) == 0)
     #expect(KeyShift.semitones(for: 0.75) == 6)
     #expect(KeyShift.semitones(for: 1) == 12)
-    for semitones in [-12.0, -6, 0, 1, 6, 12] {
+    for step in -240...48 {
+        let semitones = Double(step) / 4
         let position = KeyShift.position(for: semitones)
         #expect(position.flatMap { KeyShift.semitones(for: $0) } == semitones)
     }
