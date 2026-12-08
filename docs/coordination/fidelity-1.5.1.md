@@ -64,6 +64,14 @@ The weighted offbeat fixture uses the same events and the same 120 BPM tempo for
 
 The independent calculation matched the original bins, winning bin, phase result and grid writer arguments across 88 scored cases. Two sparse cases also matched the original writer. Original event extraction and the live GenErik fit remain open. Paired touch and audio checks remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r757` on the iTunes evidence volume. [ARM replay](../../tools/fidelity/arm_magnetic_grid_fit.py)
 
+### Prepared transient cache
+
+R758 traces the magnetic fit to a per-track `tnst` file. The handler formats the track identifier at `0x5AB6A`, adds the extension through `0x216F9C` and opens the file for the Boost text reader at `0x26F90`. The background analysis path finalises events through `0x35F6F0` and saves the vector through `0x344644`. The grid edit reads that prepared vector.
+
+The archive loader at `0x6B380` reaches the vector reader at `0x2840E` and the event reader at `0x286C8`. Each 16-byte event contains a double-precision time in seconds, a single-precision weight and a second single-precision value. The magnetic fit uses the time and weight. The replay supplies typed input values and the Boost object registry. The archived code controls vector sizing, field reads, saved-version routing and the fit.
+
+Three populated cases reproduced every event field byte for byte and returned 120 BPM with an anchor of 1,763 ticks. They cover the legacy vector with two Boost library versions and the wrapped vector with a separate payload. Two empty cases returned zero events. Changing the auxiliary values preserved the fit for this fixture. The audio-to-event calculation, real cache files and live GenErik integration remain open. Evidence is under `fidelity-reruns/2026-12-08-r758` on the iTunes evidence volume. [Cache replay](../../tools/fidelity/arm_magnetic_grid_cache.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
