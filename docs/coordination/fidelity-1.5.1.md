@@ -480,6 +480,14 @@ R660 replayed 128 Play button states at `0x4ced8`. The original calls Stop at `0
 
 The two offset-grid fixtures extend the original scheduler comparison to 1,462 matching targets. Four host tests passed on app source `3d347d447`. They cover immediate alignment, the Key Lock boundary, the legacy queue and the Beat Lock second press. The revised cancellation test queues frame 500 for beat 3, then confirms the exact selected frame of 345.25 returns and the incoming deck stays silent beyond the original target. Earlier test logs show the legacy timing policy and the expected frame while queued. Evidence is in `TestBuilds/r660/`. [Scheduler replay](../../tools/fidelity/arm_synced_play.py)
 
+### Second Play during an ordinary queued start
+
+R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
+
+All 24 cases requested source beat 1 at reference beat 1 on both presses. The second press repeated the schedule while the deck Play flag was clear and its voice was armed. The voice became audible in every case, with its fade starting 254 or 255 output frames before the deadline. The cases cover two fractional cues, three callback sizes and second presses from the same callback to near the deadline.
+
+GenErik keeps the documented second-press cancellation. Its paired host inputs check the exact cue, cleared deadline, continuous reference output and silence from the cancelled deck past the original start. All 24 host cases and all 15 focused tests passed. The archive replay covers ordinary Play in the supplied reference context. A paired iPad capture still needs to establish any additional startup state changes between real contacts. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r859/final/`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
