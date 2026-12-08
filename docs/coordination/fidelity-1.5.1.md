@@ -304,6 +304,16 @@ GenErik source `0b52f9609` changes the fixture only. The stopped deck matched an
 
 The archive replay isolates the Stop command and Iceverb renderer. A paired capture of the complete Stop-to-output route remains open. Local evidence is in `TestBuilds/r736/`. [Iceverb replay](../../tools/fidelity/arm_iceverb_response.py) · [Stop replay](../../tools/fidelity/arm_play_stop.py)
 
+### Transpose Stretch pad motion
+
+R738 traced both read heads while the pad crossed the centre. TDJ1 smooths X by 1% per sample at 44.1 kHz. Each callback retargets the pitch ratio and window from that smoothed position over about 100 ms. Each head keeps the read speed it took at launch. One head starts a new grain at each half-window boundary. The old grain can fade ahead of the next one when the window grows.
+
+GenErik source `4f7705e52` follows this motion, including the initial grain clock and the separate read speeds. It keeps initial unity dry and limits both reads to valid history. It also repeats the parameter update within long renders. The first host run with the archive seed exposed two pitch tests that used one large callback. Both passed after the renderer gained those update boundaries.
+
+Seven paired sweeps at 44.1 kHz used 128- and 512-frame callbacks. The peak ratio difference was 0.00130. The largest window difference was 3.03 samples. Mean read-delay error ranged from 2.10 to 2.36 samples. The largest difference in a block's mean read delay was 9.80 samples. Seven settled replays and all 38 focused Swift tests passed. AddressSanitizer and UndefinedBehaviorSanitizer passed 12 stress cases at four sample rates. The iOS ARM64 syntax check retained the existing loop recorder warning.
+
+The six-slot Mac workload took 73–79 ns per stereo frame with active grain reads, compared with 77–86 ns before. The dry centre took 47–50 ns, compared with 33–38 ns before. Exact movement of the Y amount, phase for other callback patterns, paired listening and A10X cost remain open. Local evidence is in `TestBuilds/r738/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
