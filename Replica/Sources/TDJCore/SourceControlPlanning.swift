@@ -254,7 +254,9 @@ extension SourceControl {
             let unequalRate = state.adaptiveMap == nil && abs(state.speed - 1) > 1e-12
             let hasPreview = state.preparedPreviewFrame != nil
             let audiblePreview = unequalRate && state.phase == .queued && hasPreview
-            if audiblePreview || (state.phase == .playing && snapshot.outputFrame > state.lastStartOutputFrame) {
+            if let earlyExit = state.earlyPreviewExitFrame {
+                release.position = earlyExit
+            } else if audiblePreview || (state.phase == .playing && snapshot.outputFrame > state.lastStartOutputFrame) {
                 var position = state.sourceFrame
                 let raw = state.preparedPreviewFrame ?? position
                 let rate = state.sourceSampleRate ?? snapshot.sampleRate

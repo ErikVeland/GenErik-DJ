@@ -291,6 +291,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let sourceFrame: Double
     let scratchReportFrame: Double?
     let preparedPreviewFrame: Double?
+    let earlyPreviewExitFrame: Double?
     private let scratchReserve: Double?
     var scratchReserveRate: Double { scratchReserve ?? 0 }
     let scratchFluxEntry: Double?
@@ -359,6 +360,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         scratchReserve = value.scratch_reserve_rate > 0 ? value.scratch_reserve_rate : nil
         scratchReportFrame = touchActive && value.scratch_report_frame.isFinite ? value.scratch_report_frame : nil
         preparedPreviewFrame = value.prepared_preview_frame.isFinite ? value.prepared_preview_frame : nil
+        earlyPreviewExitFrame = value.early_preview_exit_frame.isFinite ? value.early_preview_exit_frame : nil
         scratchFluxEntry = touchActive && value.scratch_flux_entry.isFinite ? value.scratch_flux_entry : nil
         scratchFluxDeadline = scratchFluxEntry.map { _ in value.scratch_flux_deadline }
         sourceBPM = value.local_bpm

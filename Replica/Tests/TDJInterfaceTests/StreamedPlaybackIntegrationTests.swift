@@ -474,6 +474,59 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func earlyStreamedFluxLiftUsesThePreviousPlaybackReport(keylock: Bool) async throws {
+        let (streamed, reference, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let loop = 49152.0 ..< 71202
+        let previous = 7 * 44100.0
+        let cue = 12 * 44100.0
+        for controller in [streamed, reference] {
+            try controller.setSync(false, deck: .a)
+            try controller.setKeylock(keylock, deck: .a)
+            try controller.setFreeRate(0.8, deck: .a)
+            try controller.perform(.jump, deck: .a, value: previous)
+            await controller.flushSourcePreparations()
+            try controller.play(.a)
+            await controller.flushSourcePreparations()
+            _ = controller.core.renderOffline(frames: 3072)
+            try controller.play(.a)
+            let stopped = try #require(controller.core.snapshot()?.a)
+            #expect(stopped.phase == .paused && stopped.sourceFrame > previous)
+            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+            _ = controller.core.renderOffline(frames: 1024)
+
+            try controller.recallCue(.init(frame: cue), deck: .a, quantum: 1, preview: true)
+            await controller.flushSourcePreparations()
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: cue, quantum: 1)
+            let before = try #require(controller.core.snapshot())
+            let projected = try #require(before.a.earlyPreviewExitFrame)
+            #expect(before.a.preparedPreviewFrame == nil && projected > stopped.sourceFrame + 1000)
+            let release = SourceControl.releasePromotedHotcue(
+                .a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound, keepLoop: false)
+            let targets = release.preparationTargets(snapshot: before, deck: .a, frames: 705600)
+            #expect(targets.contains { abs($0.position - projected) < 400 })
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
+            await controller.flushSourcePreparations()
+            let pending = try #require(controller.core.snapshot()?.a)
+            #expect(pending.jumpPending && pending.pendingLoopPosition == projected)
+        }
+        let actual = streamed.core.renderOffline(frames: 1024)
+        let expected = reference.core.renderOffline(frames: 1024)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        let released = try #require(streamed.core.snapshot()?.a)
+        #expect(released.phase == .playing && !released.loopEnabled && released.sourceFrame > previous)
+        #expect(streamed.sourcePreparationFailures == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     @MainActor func streamedSlicerHotcueFluxLiftMatchesResidentAudio(promoteBeforeWarm: Bool) async throws {
         let (streamed, reference, root, track, _) = try await fixture()
         defer {
