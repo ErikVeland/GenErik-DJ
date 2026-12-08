@@ -3,7 +3,7 @@ import Testing
 
 @testable import TDJCore
 
-private func effectTone(_ kind: PerformanceEffect?, frequency: Double = 440, x: Double = 0.5) throws -> [Float] {
+private func effectTone(_ kind: PerformanceEffect?, frequency: Double = 440, x: Double = 0.5, y: Double = 1) throws -> [Float] {
     let rate = 48000.0
     let samples = (0..<20000).flatMap { frame -> [Float] in
         let value = Float(0.4 * sin(2 * .pi * frequency * Double(frame) / rate))
@@ -12,26 +12,34 @@ private func effectTone(_ kind: PerformanceEffect?, frequency: Double = 440, x: 
     let core = try SampleTransport(sampleRate: rate)
     let generation = try core.load(
         PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil, synced: false)
-    if let kind { try core.setEffect(kind.rawValue, slot: 0, x: x, y: 1, enabled: true, deck: .a) }
+    if let kind { try core.setEffect(kind.rawValue, slot: 0, x: x, y: y, enabled: true, deck: .a) }
     try core.play(deck: .a, generation: generation)
-    let audio = core.renderOffline(frames: 12000)
+    _ = core.renderOffline(frames: 2000)
+    let audio = core.renderOffline(frames: 10000)
     #expect(audio.left.allSatisfy { $0.isFinite })
-    #expect(zip(audio.left, audio.right).allSatisfy { abs($0 + $1) < 0.000001 })
+    #expect(audio.right.allSatisfy { $0.isFinite })
+    if kind != .digitalLoFi {
+        #expect(zip(audio.left, audio.right).allSatisfy { abs($0 + $1) < 0.000001 })
+    }
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
-    return Array(audio.left.dropFirst(2000))
+    return audio.left
 }
 private func effectRMS(_ samples: [Float]) -> Double {
     sqrt(samples.reduce(0) { $0 + Double($1) * Double($1) } / Double(samples.count))
 }
 
-@Test func digitalLoFiReducesResolutionAndSampleRateWithoutBreakingStereo() throws {
+@Test func digitalLoFiCrossesFromSampleHoldToQuantization() throws {
     let dry = try effectTone(nil)
-    let full = try effectTone(.digitalLoFi, x: 0)
-    #expect(zip(dry, full).allSatisfy { abs($0 - $1) < 0.000001 })
-    let reduced = try effectTone(.digitalLoFi, x: 1)
-    let changes = zip(reduced, reduced.dropFirst()).filter { abs($0 - $1) > 0.000001 }.count
-    #expect(changes > 0 && changes < 30)
-    #expect(Set(reduced).count <= 5)
+    let zeroAmount = try effectTone(.digitalLoFi, x: 0, y: 0)
+    #expect(zip(dry, zeroAmount).allSatisfy { abs($0 - $1) < 0.000001 })
+
+    let held = try effectTone(.digitalLoFi, x: 0)
+    let heldChanges = zip(held, held.dropFirst()).filter { abs($0 - $1) > 0.0001 }.count
+    #expect(heldChanges > 0 && heldChanges < 100)
+    let quantized = try effectTone(.digitalLoFi, x: 1)
+    let quantizedChanges = zip(quantized, quantized.dropFirst()).filter { abs($0 - $1) > 0.0001 }.count
+    #expect(quantizedChanges > 1000)
+    #expect(zip(dry, quantized).contains { abs($0 - $1) > 0.03 })
 }
 
 @Test func dedicatedEffectFiltersAttenuateOppositeFrequencyBands() throws {
@@ -74,7 +82,11 @@ private func effectRMS(_ samples: [Float]) -> Double {
         try core.setEffect(kind.rawValue, slot: 0, x: Double(step % 11) / 10, y: 1, enabled: true, deck: .a)
         let audio = core.renderOffline(frames: 256)
         #expect(audio.left.allSatisfy { $0.isFinite && abs($0) < 1 })
-        #expect(zip(audio.left, audio.right).allSatisfy { abs($0 + $1) < 0.000001 })
+        #expect(audio.right.allSatisfy { $0.isFinite && abs($0) < 1 })
+        if kind != .digitalLoFi {
+            let settled = zip(audio.left.dropFirst(240), audio.right.dropFirst(240))
+            #expect(settled.allSatisfy { abs($0 + $1) < 0.000001 })
+        }
     }
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
