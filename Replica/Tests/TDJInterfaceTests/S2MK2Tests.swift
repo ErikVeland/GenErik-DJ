@@ -223,16 +223,25 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, 3.5, coasting: false), now: now))
     #expect(model.handleS2MK2Scratch(.scratchLift(.a), now: now))
     #expect(model.s2MK2Coasting.contains(.a))
-    #expect(model.handleS2MK2Scratch(.scratchRate(.a, 0.5, coasting: true), now: now))
+    #expect(model.handleS2MK2Scratch(.scratchRate(.a, 1.5, coasting: true), now: now))
     let coasting = try #require(model.playback.core.snapshot()).a
     _ = model.playback.core.renderOffline(frames: 128)
     let later = try #require(model.playback.core.snapshot()).a
     #expect(later.touchActive)
-    #expect(abs(later.sourceFrame - coasting.sourceFrame - 64 * track.analysis.sampleRate / model.playback.core.sampleRate) < 1e-8)
-    await model.s2MK2ScratchTasks[.a]?.value
+    let sourceFrames = 128 * track.analysis.sampleRate / model.playback.core.sampleRate
+    #expect(abs(later.sourceFrame - coasting.sourceFrame - 1.5 * sourceFrames) < 1e-8)
+    model.refreshPlayback()
+    #expect(model.handleS2MK2Scratch(.scratchRate(.a, -1, coasting: true), now: now))
     #expect(model.playbackSnapshot?.a.touchActive == false)
     #expect(model.playbackSnapshot?.a.phase == .playing)
     #expect(!model.s2MK2Coasting.contains(.a))
+    #expect(model.s2MK2ScratchTasks[.a] == nil)
+    _ = model.handleS2MK2Scratch(.scratchRate(.a, 0.5, coasting: true), now: now)
+    let released = try #require(model.playback.core.snapshot()).a
+    _ = model.playback.core.renderOffline(frames: 128)
+    let resumed = try #require(model.playback.core.snapshot()).a
+    #expect(abs(resumed.sourceFrame - released.sourceFrame - 1.25 * sourceFrames) < 1e-8)
+    model.refreshPlayback()
 
     model.applyController(.jogTouchA, value: 1)
     let restart = ContinuousClock.now
@@ -254,6 +263,9 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     _ = model.handleS2MK2Scratch(.scratchRate(.a, 3.5, coasting: false), now: beforeWaveform)
     _ = model.handleS2MK2Scratch(.scratchLift(.a), now: beforeWaveform)
     #expect(model.s2MK2Coasting.contains(.a))
+    _ = model.handleS2MK2Scratch(.scratchRate(.a, 0.5, coasting: true), now: beforeWaveform)
+    #expect(model.s2MK2Coasting.contains(.a))
+    #expect(model.playbackSnapshot?.a.touchWasPlaying == false)
     let position = try #require(model.playbackSnapshot).a.sourceFrame
     model.perform(.touch, deck: .a, value: position, touchRate: 0)
     #expect(!model.s2MK2Coasting.contains(.a))

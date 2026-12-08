@@ -927,6 +927,16 @@ GenErik now processes the movement in the lift report before deciding whether to
 
 All 13 focused Mac tests passed. The renderer cases checked motion during the tail, resumed playback at expiry, recontact, Play and waveform takeover with Sync on and off. The 68 held-platter assertions and 11 Hotcue regressions also passed. The iOS arm64 parse passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r798/`. [Scratch release replay](../../tools/fidelity/arm_s2mk2_scratch_release.py)
 
+#### Playback handoff as the lifted platter slows
+
+R799 runs the S2 MK2 release command `0x26` through deck states 1, 2, 6 and 9. When the deck reports active playback, the release handler at `0x33CA0` schedules a replacement voice. It does so for the low-speed transition and the idle release. A stopped deck in the same fixtures produces no replacement request.
+
+In the warm-cache fixture, a report at source frame 50,000 yields a launch target of 50,512. The renderer starts the replacement at output frame 88,456, 56 frames after the command. The outgoing scratch still follows the platter clock during the two-callback fade. The replacement's PCM and source advance agree across the forward and reverse override cases. Key Lock selects the stretch cache at the deck tempo. With Key Lock off, the replacement advances by 160 source frames per 128-frame callback at 1.25× tempo.
+
+GenErik now starts the existing touch-release path at the first post-lift sample at or below an absolute rate of 1 on a playing deck. Later tail samples do not regain control. A scratch audition that began on a stopped deck keeps its idle deadline. Exact launch projection, the archive's outgoing rate during the fade, and the cold Key Lock handoff still need paired comparison.
+
+All 64 archive cases passed, including 32 rendered handoffs. The 241 archive regressions and 13 focused Mac tests also passed. The host renderer confirmed that a post-lift sample at −1 returns a playing deck to nominal speed with Sync on and off. The iOS arm64 parse passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r799/`. [Release voice replay](../../tools/fidelity/arm_s2mk2_release_voice.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
