@@ -97,8 +97,14 @@ extension SourceControl {
             }
         }
         switch self {
-        case .tempo(let bpm, _, _): if state.synced, state.sourceBPM > 0 { target.speed = bpm / state.sourceBPM }
-        case .freeRate(let rate, _, _): if !state.synced { target.speed = rate }
+        case .tempo(let bpm, _, _):
+            if state.synced, state.sourceBPM > 0 { target.speed = bpm / state.sourceBPM }
+            target.bidirectionalScratch = state.scratchReserveRate > 0
+            target.scratchReserveRate = state.scratchReserveRate
+        case .freeRate(let rate, _, _):
+            if !state.synced { target.speed = rate }
+            target.bidirectionalScratch = state.scratchReserveRate > 0
+            target.scratchReserveRate = state.scratchReserveRate
         case .sync(let enabled, _, _):
             if enabled != state.synced {
                 if enabled, state.sourceBPM > 0 {
@@ -291,6 +297,8 @@ extension SourceControl {
                 .preparationTargets(snapshot: snapshot, deck: deck, frames: frames).map {
                     var target = $0
                     target.bidirectionalScratch = true
+                    target.scratchReserveRate = max(state.scratchReserveRate,
+                                                    absoluteRate ? tdj_controller_scratch_reserve_rate(rate) : 0)
                     return target
                 }
             return beginsHandoff ? scratch + [target] : scratch
@@ -309,7 +317,8 @@ extension SourceControl {
             let pastFile = entry >= Double(frames)
             var outgoing = target
             outgoing.performanceRate = rate < 0 ? -1 : 1
-            outgoing.bidirectionalScratch = encoderPosition != nil
+            outgoing.bidirectionalScratch = encoderPosition != nil || state.scratchReserveRate > 0
+            outgoing.scratchReserveRate = state.scratchReserveRate
             outgoing.keylock = false
             outgoing.reserveContinuing = false
             if pastFile { return [outgoing] }

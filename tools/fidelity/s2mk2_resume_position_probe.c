@@ -777,7 +777,7 @@ typedef struct {
 static void capture_press_at_file_start(float *pcm, unsigned position, unsigned block, double rate, bool streamed,
                                         unsigned lift, int delay, double entry, unsigned window, bool project,
                                         double bpm, double anchor, bool loop, bool synced, bool flux, double speed, bool keylock,
-                                        const flux_tempo_edit *edit) {
+                                        const flux_tempo_edit *edit, bool fast_scratch) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
                                 .max_output_frames = block > 128 ? block : 128, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
@@ -797,11 +797,17 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
             tdj_stream_target target = {.position = scratch_loop_start - 255, .source_speed = 1, .performance_rate = rate,
                                         .loop_start = scratch_loop_start, .loop_end = scratch_loop_end,
                                         .bidirectional_scratch = true};
+            if (fast_scratch) {
+                target.performance_rate = 1;
+                target.scratch_reserve_rate = tdj_controller_scratch_reserve_rate(rate);
+            }
             assert(tdj_asset_plan_minimum(asset, &target, 2, 1, &request) > 0);
             assert(request_contains(&request, scratch_loop_start - 256));
             target.position = scratch_loop_end - 1;
             assert(tdj_asset_plan_minimum(asset, &target, 3, 1, &request) > 0);
             assert(request_contains(&request, scratch_loop_end + 64));
+            if (fast_scratch)
+                assert(request_contains(&request, scratch_loop_end + 128 * (unsigned)fabs(rate)));
             assert(request_contains(&request, scratch_loop_start));
         }
     }
@@ -828,9 +834,12 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
         submit(engine, (tdj_command){.kind = TDJ_SYNC, .flag = 1});
     if (flux)
         submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
-    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_CONTACT, .value = position,
-                                 .touch_rate = rate / speed, .scratch_encoder_position_valid = true});
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH,
+                                 .flag = fast_scratch ? TDJ_TOUCH_S2MK2_ABSOLUTE_RATE : TDJ_TOUCH_S2MK2_CONTACT,
+                                 .value = position, .touch_rate = fast_scratch ? rate : rate / speed,
+                                 .scratch_encoder_position_valid = true});
     assert(snapshot(engine).a.touch_active && snapshot(engine).a.touch_was_playing);
+    double release_rate = fast_scratch ? copysign(0.5, rate) : rate;
     int64_t flux_delay = 0;
     unsigned callbacks = delay || flux ? lift + (window + block - 1) / block : 8;
     for (unsigned callback = 0; callback < callbacks; ++callback) {
@@ -838,6 +847,10 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
             submit(engine, (tdj_command){.kind = edit->kind, .value = edit->value});
             speed = snapshot(engine).a.source_rate;
         }
+        if (fast_scratch && callback == lift - 4)
+            submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_ABSOLUTE_RATE,
+                                         .value = position, .touch_rate = release_rate,
+                                         .scratch_encoder_position_valid = true});
         if (callback == lift) {
             tdj_snapshot before = snapshot(engine);
             uint64_t deadline = (uint64_t)fmax(0, (double)before.output_frame + delay);
@@ -867,6 +880,7 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
                     .continuing_position = before.a.continuing_frame, .reserve_continuing = true};
                 tdj_stream_target outgoing = {.position = before.a.source_frame, .source_speed = speed,
                     .performance_rate = rate < 0 ? -1 : 1, .bidirectional_scratch = true,
+                    .scratch_reserve_rate = before.a.scratch_reserve_rate,
                     .loop_start = before.a.loop_start, .loop_end = before.a.loop_end};
                 tdj_stream_request plan, tail;
                 assert(tdj_asset_plan_minimum(asset, &incoming, 2, 1, &plan) > 0);
@@ -885,7 +899,7 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
             }
             submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
                                                                            : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
-                                         .value2 = rate, .value3 = entry, .scratch_resume_output_frame = deadline,
+                                         .value2 = release_rate, .value3 = entry, .scratch_resume_output_frame = deadline,
                                          .preparation_ticket = release_ticket});
             if (release_ticket)
                 tdj_asset_release_preparation(asset, release_ticket);
@@ -1001,7 +1015,8 @@ int main(int argc, char **argv) {
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
     bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
     bool external_pcm = argc == 11 && !strcmp(argv[1], "--scratch-release-flux-pcm");
-    bool live_tempo = argc == 14 && !strcmp(argv[1], "--scratch-release-moving-tempo");
+    bool fast_scratch = argc == 14 && !strcmp(argv[1], "--scratch-release-fast-scratch");
+    bool live_tempo = fast_scratch || (argc == 14 && !strcmp(argv[1], "--scratch-release-moving-tempo"));
     bool flux_loop_release = external_pcm || live_tempo ||
         ((argc == 8 || argc == 11) && !strcmp(argv[1], "--scratch-release-flux-loop"));
     if ((argc == 6 && !strcmp(argv[1], "--scratch-press-loop")) || loop_release || flux_loop_release) {
@@ -1038,7 +1053,7 @@ int main(int argc, char **argv) {
                                     lift, loop_release ? atoi(argv[6]) : 0, 0, 8 * block,
                                     loop_release || flux_loop_release, 120, 0, true,
                                     (loop_release || flux_loop_release) && atoi(argv[7]), flux_loop_release,
-                                    argc >= 11 ? atof(argv[8]) : 1, argc >= 11 && atoi(argv[9]), live_tempo ? &edit : NULL);
+                                    argc >= 11 ? atof(argv[8]) : 1, argc >= 11 && atoi(argv[9]), live_tempo ? &edit : NULL, fast_scratch);
         free(samples);
         return 0;
     }
@@ -1049,7 +1064,7 @@ int main(int argc, char **argv) {
         assert(block > 0 && block <= 512);
         puts("position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[5]) != 0,
-                                    8, 0, 0, 0, false, atof(argv[6]), atof(argv[7]), false, false, false, 1, false, NULL);
+                                    8, 0, 0, 0, false, atof(argv[6]), atof(argv[7]), false, false, false, 1, false, NULL, false);
         free(samples);
         return 0;
     }
@@ -1062,7 +1077,7 @@ int main(int argc, char **argv) {
                      : "position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[8]) != 0,
                                     (unsigned)atoi(argv[5]), atoi(argv[6]), atof(argv[7]),
-                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640, project, 120, 0, false, false, false, 1, false, NULL);
+                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640, project, 120, 0, false, false, false, 1, false, NULL, false);
         free(samples);
         return 0;
     }
@@ -1078,7 +1093,7 @@ int main(int argc, char **argv) {
                 for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
                     for (unsigned stream = 0; stream < 2; ++stream)
                         capture_press_at_file_start(samples, positions[p], blocks[b], rates[r], stream,
-                                                    8, 0, 0, 0, false, 120, 0, false, false, false, 1, false, NULL);
+                                                    8, 0, 0, 0, false, 120, 0, false, false, false, 1, false, NULL, false);
         free(samples);
         return 0;
     }

@@ -1278,6 +1278,18 @@ All 96 mixer pairs matched the eight held reports, the release cue and its deadl
 
 Moving-platter audio with Key Lock on, higher platter speeds and paired A10X checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r832/`. [Mixer replay](../../tools/fidelity/arm_s2mk2_active_loop.py).
 
+#### Fast S2 MK2 platter motion during tempo edits
+
+R833 checks both directions at 3.5×, 4.25× and 8×. In TDJ1, local and master tempo changes leave the held scratch speed steady. The previous GenErik mixer clipped an 8× packet to 4× at unity speed and 3× after a change to 0.75. The final fast report was 4,608 source frames short in that case.
+
+GenErik now keeps the physical rate from the packet and uses one source-frame bound for the renderer and the stream planner. The reserve follows the fastest packet in the contact. It also covers the filtered scratch during the release fade, when the rolling average can still contain the earlier fast values.
+
+All 288 mixer pairs passed with resident and streamed sources, Flux on and Key Lock off. The replay slows the platter to 0.5× before release. The held reports stayed within one source frame, and all return cues and deadlines matched. Maximum normalized audio error was 0.000033 on the constant PCM fixture. Streamed runs had zero missing frames or reads. All 96 earlier moving-tempo pairs and 28 focused Swift tests passed.
+
+An extra archive trace found that the original mixer skips a scratch read and holds its cursor when the rounded segment travel reaches 4,092 source frames. Its four interpolation taps would fill a 4,096-frame buffer. GenErik uses bounded direct reads. The original limit, exact fractional position after fast loop wraps, Key Lock and paired physical checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r833/`. [Mixer replay](../../tools/fidelity/arm_s2mk2_active_loop.py).
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)

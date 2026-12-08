@@ -326,13 +326,22 @@ static bool add_range(tdj_asset *a, tdj_stream_request *r, double first, double 
     r->ranges[r->count++] = (tdj_stream_range){(uint64_t)first, (uint64_t)end, 0, 0};
     return true;
 }
+double tdj_controller_scratch_reserve_rate(double platter_rate) {
+    return 2 * fabs(platter_rate);
+}
+
+static double travel_rate(const tdj_stream_target *target) {
+    return target->bidirectional_scratch
+        ? fmax(4 * target->source_speed, target->scratch_reserve_rate)
+        : target->source_speed * fmax(1, fabs(target->performance_rate));
+}
+
 static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve, double position, bool wrap,
                           uint32_t maximum_frames, tdj_stream_request *r) {
     tdj_stream *s = a->stream;
     double step = a->rate / s->config.output_rate;
     double speed = t->source_speed;
-    double travel = maximum_frames * step * speed *
-                    (t->bidirectional_scratch ? 4 : fmax(1, fabs(t->performance_rate)));
+    double travel = maximum_frames * step * travel_rate(t);
     if (!isfinite(travel))
         return add_range(a, r, 0, (double)a->frames);
     bool stretch = !t->bidirectional_scratch && t->keylock && t->performance_rate == 1;
@@ -401,7 +410,8 @@ int tdj_stream_plan(tdj_asset *a, const tdj_stream_target *t, uint64_t request, 
                     tdj_stream_request *r) {
     if (!a || !a->stream || !t || !r || !request || !gen || !isfinite(t->position) || t->position < 0 ||
         t->position > a->frames || !isfinite(t->source_speed) || t->source_speed <= 0 ||
-        !isfinite(t->performance_rate) || fabs(t->performance_rate) > 4 || !isfinite(t->loop_start) ||
+        !isfinite(t->performance_rate) || fabs(t->performance_rate) > 4 ||
+        !isfinite(t->scratch_reserve_rate) || t->scratch_reserve_rate < 0 || !isfinite(t->loop_start) ||
         !isfinite(t->loop_end) || t->loop_start < 0 || t->loop_end > a->frames || !isfinite(t->continuing_position) ||
         t->keylock > 1 || t->reserve_continuing > 1 || (t->keylock && (t->source_speed < 0.125 || t->source_speed > 8)))
         return TDJ_STREAM_INVALID;
@@ -480,8 +490,7 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
                                         bool moving, double future_hi, uint32_t timeline, uint32_t frames) {
     tdj_stream *s = a->stream;
     double step = a->rate / s->config.output_rate, speed = target->source_speed;
-    double travel = frames * step * speed *
-                    (target->bidirectional_scratch ? 4 : fmax(1, fabs(target->performance_rate)));
+    double travel = frames * step * travel_rate(target);
     bool stretch = !target->bidirectional_scratch && target->keylock && target->performance_rate == 1;
     double history = stretch ? s->seek_length * step : 0;
     double ahead = stretch

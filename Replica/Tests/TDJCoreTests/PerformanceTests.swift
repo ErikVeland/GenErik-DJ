@@ -214,7 +214,7 @@ func s2MK2FluxUsesTheRebasedMasterClockAfterTempoChanges(synced: Bool, keylock: 
     #expect(resumed.loopEnabled && resumed.fluxEnabled && resumed.synced == synced && !resumed.touchActive)
 }
 
-@Test(arguments: [false, true], [-0.5, 0.5])
+@Test(arguments: [false, true], [-8.0, -0.5, 0.5, 8.0])
 func s2MK2AbsolutePlatterRateSurvivesTempoAndJogCommandsInOneCallback(synced: Bool, rate: Double) throws {
     func render(tempoEdit: Bool, repeatPacket: Bool) throws -> DeckPlaybackSnapshot {
         let core = try SampleTransport(sampleRate: 44_100)
@@ -246,6 +246,10 @@ func s2MK2AbsolutePlatterRateSurvivesTempoAndJogCommandsInOneCallback(synced: Bo
     #expect(held.speed == 1.25 && refreshed.speed == 1.25)
     #expect(held.sourceFrame == steady.sourceFrame)
     #expect(refreshed.sourceFrame == steady.sourceFrame)
+    #expect(held.scratchReserveRate == 2 * abs(rate))
+    if abs(rate) == 8 {
+        #expect(abs(steady.sourceFrame - 44_370) > 7_500)
+    }
 }
 
 @Test(arguments: [false, true], [false, true])
