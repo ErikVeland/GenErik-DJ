@@ -5,25 +5,35 @@ enum FixedGridOriginEdit: Equatable {
     case waveform(Int)
     case numbered(Int, outputRate: Double)
 
+    static let clockRate = 10_000_000.0
+    private static let recordRate = 44_100.0
+
+    static func waveformTicks(for beats: Int, bpm: Double) -> Double {
+        let period = (Double(Float(60) / Float(bpm)) * clockRate).rounded(.towardZero)
+        return (period / clockRate * Double(beats) * clockRate).rounded(.towardZero)
+    }
+
     func applying(to grid: BeatGrid) -> BeatGrid {
+        let clockRate = Self.clockRate
+        let interval: Double
         switch self {
         case let .waveform(beats):
-            return GridWaveformTap.applying(beats, to: grid)
+            interval = Self.waveformTicks(for: beats, bpm: grid.bpm)
         case let .numbered(beats, outputRate):
             guard (1...3).contains(beats), outputRate.isFinite, outputRate > 0 else { return grid }
-            let clockRate = 10_000_000.0
-            let recordRate = 44_100.0
-            let beatOne = grid.frame(atBeat: Double(grid.downbeatOffset))
-            let storedOrigin = (beatOne / grid.sampleRate * recordRate).rounded()
-            let originTicks = (storedOrigin / recordRate * clockRate).rounded(.towardZero)
             let period = (60 / Double(Float(grid.bpm)) * clockRate).rounded(.towardZero)
             let outputFramesPerBeat = (period / clockRate * outputRate + 0.5).rounded(.towardZero)
-            let interval = (outputFramesPerBeat * Double(beats) / outputRate * clockRate).rounded(.towardZero)
-            let newOrigin = ((originTicks + interval) / clockRate * recordRate + 0.5).rounded(.towardZero)
-            var edited = grid
-            try? edited.shiftWaveform(bySourceFrames: beatOne - newOrigin / recordRate * grid.sampleRate)
-            return edited
+            interval = (outputFramesPerBeat * Double(beats) / outputRate * clockRate).rounded(.towardZero)
         }
+        guard interval != 0 else { return grid }
+        let recordRate = Self.recordRate
+        let beatOne = grid.frame(atBeat: Double(grid.downbeatOffset))
+        let storedOrigin = (beatOne / grid.sampleRate * recordRate).rounded()
+        let originTicks = (storedOrigin / recordRate * clockRate).rounded(.towardZero)
+        let newOrigin = ((originTicks + interval) / clockRate * recordRate + 0.5).rounded(.towardZero)
+        var edited = grid
+        try? edited.shiftWaveform(bySourceFrames: beatOne - newOrigin / recordRate * grid.sampleRate)
+        return edited
     }
 }
 

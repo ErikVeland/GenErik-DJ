@@ -97,6 +97,35 @@ private func pinTestWAV(_ file: URL, sample: UInt8) throws {
 
 private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: bpm, anchorFrame: 0, sampleRate: 48000) }
 
+@Test @MainActor func waveformGridTapKeepsTheArchivedRecordOnA48kTrack() async throws {
+    let fixture = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let track = fixture.b
+    await pinTestLoad(model, track)
+    model.cancelMagneticGridPreparation(deck: .a)
+    let rate = track.analysis.sampleRate
+    let original = try BeatGrid(bpm: 120, anchorFrame: rate / 44_100, sampleRate: rate)
+    model.saveGrid(original, deck: .a)
+    let cue = 1000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let span = model.waveformZoomSeconds(deck: .a) * rate
+    let touch = SurfacePoint(id: 1, x: 0.4, y: 0.75)
+    let session = WaveformGestureSession()
+    session.handle(.init(phase: .began, points: [touch], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .ended, points: [touch], ending: [1], referenceWidth: 936),
+        model: model, deck: .a, span: span)
+    let edited = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(abs(edited.anchorFrame * 44_100 / rate - 22_051) < 0.000001)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.flushWrites()
+    #expect(model.library.track(id: track.id)?.grid == edited)
+    await pinTestLoad(model, track)
+    #expect(model.playback.core.snapshot()?.a.grid == edited)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func preparationPinStaleProtectionCaptureCannotChangePlayingDeckAndReloadUsesReference() async throws {
     let f = try pinTestFixture()
     defer { try? FileManager.default.removeItem(at: f.root) }

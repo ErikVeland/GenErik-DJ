@@ -200,7 +200,7 @@ R772 connects the settled guide's coordinate map at `0xE50C8`, the single-contac
 
 GenErik now commits a fixed-grid waveform tap at lift. It checks the guide's source-time bounds before it selects the signed beat interval. A zero interval skips the write. The numbered buttons keep their separate selection path. If a magnetic fit is pending, waveform taps apply in order to its result, including taps on a second loaded copy of the track. The existing grid update passes the resolved edit to playback and preparation storage.
 
-The Mac matched all 1,068 archive comparisons at 44.1 and 48 kHz, including 708 nonzero origin writes. All 78 focused host tests passed, and the iOS ARM64 Swift parse passed. The first host run reproduced missing origin writes on tap release. A separate test reproduced a tap on Deck B cancelling Deck A's pending fit for the same track.
+The Mac matched all 1,068 comparisons with 44.1 and 48 kHz supplied to the isolated writer, including 708 nonzero origin writes. R775 replays the full record conversion below. All 78 focused host tests passed, and the iOS ARM64 Swift parse passed. The first host run reproduced missing origin writes on tap release. A separate test reproduced a tap on Deck B cancelling Deck A's pending fit for the same track.
 
 Paired iPad checks remain open for contact routing at the guide edges and audible timing. Archive and host evidence is under `fidelity-reruns/2026-12-08-r772` on the iTunes evidence volume. [Waveform contact tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
 
@@ -224,7 +224,15 @@ GenErik's fixed-grid buttons now write the absolute bar origin. They pass the re
 
 GenErik matched all 1,890 origin comparisons across three source rates and two starting beat indices. All 81 focused host tests passed, and the iOS ARM64 Swift parse passed. The tests check the stopped cue, the saved grid, the no-op selection and mixed edits during a pending fit. Paired iPad touch and audio checks remain open.
 
-The same native record writer handles waveform taps. R772 supplied the sample rate to the isolated writer. Its 48 kHz writer cases do not establish that archived waveform taps save in 48 kHz units. The waveform edit on tracks with source rates other than 44.1 kHz needs a comparison against the full record conversion.
+### Waveform tap record conversion
+
+R775 replays the waveform beat period at `0xE4818`, the release message, and the grid writer from `0x5B030` to its record storage call at `0x5B33A`. The renderer divides 60 by the BPM in single precision before it converts the period to 100 ns ticks. The writer reads 44.1 kHz from its own constants. The replay supplies the saved record and captures the new record before storage. Both detected and manually corrected origins follow this conversion.
+
+GenErik now uses the renderer's beat period for the guide boundary and the signed tap interval. Waveform taps and numbered selections share the record conversion. The app projects the saved origin back into the source track's frame units. For a 48 kHz track with a 120 BPM grid and origin 1 in record units, a one-beat tap saves record frame 22,051. The baseline host test saved source frame 24,001, which projects to record frame 22,050.91875.
+
+The archive replay checked 2,492 releases. It ran both stored origin routes for each of the 1,652 writes. GenErik matched all 14,952 comparisons across three source rates and two starting beat indices. All 1,890 numbered-selection comparisons also passed after the shared conversion change.
+
+All 83 focused host tests passed, and the iOS ARM64 Swift parse passed. The 48 kHz WAV test covers release, the stopped cue, persistence and reload. Paired iPad touch and audio checks remain open. Archive and host evidence is under `fidelity-reruns/2026-12-08-r775` on the iTunes evidence volume. [Full archive record replay](../../tools/fidelity/arm_grid_tap_record.py)
 
 ## Ordinary Synced Play
 
