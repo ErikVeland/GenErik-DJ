@@ -74,9 +74,13 @@ class CallbackRelease(NativeGridRelease):
             old, mixed = render(frame, True)
             after = pair(*get(incoming + 0xC, 2))
             changed = [index for index, pair in enumerate(zip(old, mixed)) if pair[0] != pair[1]]
+            outgoing_count = sum(x != 0 for x in old)
             blocks.append({"output": frame, "incoming_before": before, "incoming_after": after,
                            "first_incoming_sample": frame + changed[0] if changed else None,
-                           "outgoing_samples": sum(x != 0 for x in old), "peak": max(mixed),
+                           "last_incoming_sample": frame + changed[-1] if changed else None,
+                           "outgoing_samples": outgoing_count, "peak": max(mixed),
+                           "last_outgoing_sample": max((frame + i for i, x in enumerate(old) if x), default=None),
+                           "last_audible_sample": max((frame + i for i, x in enumerate(mixed) if x), default=None),
                            "silent_samples": sum(x == 0 for x in mixed)})
         return {"timing": asdict(timing), "key_lock": key_lock, "block_frames": block,
                 "first_callback": first, "planned_boundary": boundary, "planned_cache_frame": entry,
