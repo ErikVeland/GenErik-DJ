@@ -174,7 +174,17 @@ GenErik uses its captured touch width for the fixed-grid phase release. The prev
 
 The Mac matched 114 settled-scale archive cases at 44.1 and 48 kHz. All 44 focused host tests passed. The new tests cover both drag directions, the cutoff, pane resize during contact and the surviving finger's captured width. The iOS ARM64 Swift parse passed.
 
-The original tap path accepts source positions from the first guide timestamp through the last, including both endpoints. It converts the horizontal point to a zero-based choice by dividing the full waveform into six equal sections and subtracting one from the section index. The archive replay covers 21 source gate cases and 45 coordinate conversions. GenErik's downbeat controls still need a comparison at the guide edges.
+The original tap path in four-beat guide mode accepts source positions from the first guide timestamp through the last, including both endpoints. It divides the full waveform into six equal sections and subtracts one from the section index. The archive replay covers 21 source gate cases and 45 coordinate conversions.
+
+### Waveform tap and numbered downbeat commands
+
+R770 traces the waveform release message `0x94` through the translator at `0x3324C` and through grid command `0x37` at `0x58044`. The translator forwards the signed beat interval and the deck ID. It drops the absolute touch timestamp. The engine skips a zero interval. For other intervals it adds the interval to the saved bar origin in the direct grid writer at `0x5B154–0x5B1AC`. The writer adds half a sample and truncates.
+
+The 72 waveform cases cover negative one through positive four beats, three tempos and two sample rates. For a 120 BPM grid with a two-second origin at 44.1 kHz, negative one beat writes frame 66,150 and positive four beats writes frame 176,400. Two touch timestamps per interval give the same writer result. The replay supplies the saved grid lookup and stops at the origin write before playback updates.
+
+The numbered control `0xA9` takes a separate route through `0x335B0` and `0x586FA`. It accepts four indices, skips index zero and dispatches indices one through three to `0x5B5F0`. Index four is out of range for this control. Both commands are gated when the deck's grid lock is set. The replay covers five numbered selections and two locked controls. [ARM replay](../../tools/fidelity/arm_grid_tap_write.py)
+
+GenErik still routes only its numbered beat buttons to the downbeat editor. Its fixed-grid button updates the downbeat index within the bar. The waveform path needs the guide hit area, signed origin edit and edge routing. Paired captures must check the guide line placement and touch-to-audio timing. Archive traces and logs are under `fidelity-reruns/2026-12-08-r770` on the iTunes evidence volume.
 
 ## Ordinary Synced Play
 
