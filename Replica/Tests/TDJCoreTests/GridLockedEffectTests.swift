@@ -26,6 +26,23 @@ private func noise(_ count: Int, level: Float = 0.2) -> [Float] {
 }
 private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) { $0 + Double($1) * Double($1) } }
 
+@Test func flangerPeriodFollowsTheElevenArchivedPadBands() {
+    let effect = PerformanceEffect.flanger
+    let periods: [Double] = [64, 32, 16, 8, 4, 2, 1.5, 1, 0.75, 0.5, 0.25]
+    for (index, beats) in periods.enumerated() {
+        #expect(effect.gridBeats(x: (Double(index) + 0.5) / 11) == beats)
+    }
+    for index in 1..<periods.count {
+        let boundary = Float(index) / 11
+        for x in [boundary.nextDown, boundary, boundary.nextUp] {
+            #expect(effect.gridBeats(x: Double(x)) == periods[Int(x * 11)])
+        }
+    }
+    #expect(effect.gridBeats(x: 0) == 64)
+    #expect(effect.gridBeats(x: 1) == 0.25)
+    #expect(effect.gridBeats(x: .nan) == nil)
+}
+
 @Test func flangerIsClearlyAudibleAndAddsEnergyOnTopOfTheDryTrack() throws {
     let input = noise(24000)
     let dry = try gridRender(input, effect: nil, x: 0, frames: 16000)

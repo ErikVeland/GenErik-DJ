@@ -224,7 +224,11 @@ private final class EffectDisplayChanges: @unchecked Sendable {
     slot.publish(.init(kind: PerformanceEffect.gater.rawValue, x: 0, y: 0.5, enabled: true, locked: false))
     #expect(slot.padLabel == "Gater · 1/32 beat")
     slot.publish(.init(kind: PerformanceEffect.flanger.rawValue, x: 1, y: 0.5, enabled: true, locked: false))
-    #expect(slot.padLabel == "Flanger · 16 beats")
+    #expect(slot.padLabel == "Flanger · 1/4 beat")
+    slot.publish(.init(kind: PerformanceEffect.flanger.rawValue, x: 0.6, y: 0.5, enabled: true, locked: false))
+    #expect(slot.padLabel == "Flanger · 1.5 beats")
+    slot.publish(.init(kind: PerformanceEffect.flanger.rawValue, x: 0.8, y: 0.5, enabled: true, locked: false))
+    #expect(slot.padLabel == "Flanger · 3/4 beat")
     slot.publish(.init(kind: PerformanceEffect.beatmasher.rawValue, x: 1, y: 0.5, enabled: true, locked: false))
     #expect(slot.padLabel == "Beatmasher 2 · 1 beat")
     slot.publish(
