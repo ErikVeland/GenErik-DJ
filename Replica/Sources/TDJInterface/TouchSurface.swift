@@ -12,13 +12,13 @@ struct MouseContactSession {
         if began { action(.init(phase: .began, points: [position], ending: [])) }
         action(.init(phase: .moved, points: [position], ending: []))
     }
-    mutating func end(at position: SurfacePoint, action: (SurfaceEvent) -> Void) {
+    mutating func end(at position: SurfacePoint, referenceWidth: Double? = nil, action: (SurfaceEvent) -> Void) {
         defer {
             point = nil
             waitingForRelease = false
         }
         guard !waitingForRelease, point != nil else { return }
-        action(.init(phase: .ended, points: [position], ending: [position.id]))
+        action(.init(phase: .ended, points: [position], ending: [position.id], referenceWidth: referenceWidth))
     }
     mutating func cancel(untilRelease: Bool = true, action: (SurfaceEvent) -> Void) {
         guard point != nil || waitingForRelease else { return }
@@ -129,8 +129,11 @@ struct MouseContactSession {
                 let points = contacts.compactMap { touch, id in
                     geometry.point(id: id, location: touch.location(in: window), frame: frame)
                 }.sorted { $0.id < $1.id }
+                let referenceWidth = phase == .ended && points.count == 1
+                    ? geometry.referenceWidth(id: points[0].id, frame: frame) : nil
                 if let event = SurfaceEvent.owned(
-                    phase: phase, points: points, changed: changedIDs, ending: Set(ending.compactMap { contacts[$0] }))
+                    phase: phase, points: points, changed: changedIDs, ending: Set(ending.compactMap { contacts[$0] }),
+                    referenceWidth: referenceWidth)
                 {
                     action?(event)
                 }
@@ -206,7 +209,8 @@ struct MouseContactSession {
                         contact.end(
                             at: .init(
                                 id: 0, x: value.location.x / max(1, geometry.size.width),
-                                y: value.location.y / max(1, geometry.size.height)), action: currentAction.send)
+                                y: value.location.y / max(1, geometry.size.height)), referenceWidth: Double(geometry.size.width),
+                            action: currentAction.send)
                     }
                 ).onChange(of: geometry.size) { _, _ in contact.cancel(action: currentAction.send) }
             }.onAppear {

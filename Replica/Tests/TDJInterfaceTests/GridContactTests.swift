@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import TDJCore
 import Testing
@@ -50,6 +51,57 @@ import Testing
     #expect(model.playback.core.snapshot()?.a.sourceFrame == originalFrame)
     #expect(model.library.track(id: track.id)?.grid == fitted)
     await model.finishForShutdown()
+}
+
+@Test(arguments: [30.9, 31.0, -30.9, -31.0]) @MainActor
+func phaseReleaseUsesTheGuideCutoffAfterWholePointRounding(points: Double) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    model.jump(12_000.25, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    model.viewport[.a] = grid.anchorFrame
+    let session = WaveformGestureSession()
+    let span = 4 * grid.framesPerBeat
+    var contact = TouchContactGeometry(policy: .retainContactSpace)
+    let frame = CGRect(x: 0, y: 0, width: 800, height: 250)
+    let resized = CGRect(x: 0, y: 0, width: 650, height: 250)
+    let viewport = TouchSurfaceViewport(size: CGSize(width: 1024, height: 768), orientation: 1, interruption: UUID())
+    let began = contact.begin(id: 1, frame: frame, viewport: viewport)
+    try #require(began)
+    let start = try #require(contact.point(id: 1, location: CGPoint(x: 320, y: 125), frame: frame))
+    let end = try #require(contact.point(id: 1, location: CGPoint(x: 320 + points, y: 125), frame: resized))
+    let width = try #require(contact.referenceWidth(id: 1, frame: resized))
+    #expect(width == 800)
+    session.handle(.init(phase: .began, points: [start], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .moved, points: [end], ending: []), model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .ended, points: [end], ending: [1], referenceWidth: width),
+        model: model, deck: .a, span: span)
+    if abs(points) < 31 {
+        #expect(model.pendingMagneticGridFits[.a] == nil)
+        let expected = grid.anchorFrame - (points > 0 ? 3307.5 : -3307.5)
+        #expect(model.playback.core.snapshot()?.a.grid?.anchorFrame == expected)
+    } else {
+        #expect(model.pendingMagneticGridFits[.a] != nil)
+        #expect(model.playback.core.snapshot()?.a.grid == grid)
+    }
+    await model.flushWrites()
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == 12_000.25)
+    await model.finishForShutdown()
+}
+
+@Test func phaseReleaseUsesTheSurvivingContactsWidth() {
+    var contact = TouchContactGeometry(policy: .retainContactSpace)
+    let first = CGRect(x: 0, y: 0, width: 800, height: 250)
+    let second = CGRect(x: 0, y: 0, width: 650, height: 250)
+    let viewport = TouchSurfaceViewport(size: CGSize(width: 1024, height: 768), orientation: 1, interruption: UUID())
+    let firstBegan = contact.begin(id: 1, frame: first, viewport: viewport)
+    let secondBegan = contact.begin(id: 2, frame: second, viewport: viewport)
+    #expect(firstBegan && secondBegan)
+    contact.end(ids: [1])
+    #expect(contact.referenceWidth(id: 2, frame: first) == 650)
+    #expect(contact.point(id: 2, location: CGPoint(x: 325, y: 125), frame: first)?.x == 0.5)
 }
 
 @Test(arguments: [false, true], [BeatGridEdit.phase, .tempoFit]) @MainActor

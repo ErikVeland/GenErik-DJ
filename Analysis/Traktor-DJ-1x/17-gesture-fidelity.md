@@ -187,7 +187,7 @@ The iPad layout in TDJ1 1.6.8.67 has a stationary four-beat guide. The waveform 
 | Phase release | Single-contact release `0x93` at `0xf5b96` becomes grid command `0x37` at `0x33066`. In the engine, `0x58174–0x581a4` compares the absolute phase delta with 15% of a beat. Larger moves can use the four-beat fit at `0x5828a`. Shorter moves use the direct edit path. |
 | Downbeat | Selection event `0xa9` becomes grid command `0x37` with an index from 0 to 3 at `0x335b0–0x3361e`. The engine consumes that selection at `0x586fa–0x5871e`. Done has its own close event `0x9f` at `0xf2618`. |
 
-GenErik DJ previews beat spacing during the pinch, applies the edit at first lift and rebases any remaining finger. A stationary pair of contacts leaves the grid as it was. A phase drag applies on release. A numbered beat tap applies the downbeat. Done closes the editor. Locked grids can still scroll and zoom.
+GenErik DJ previews beat spacing during the pinch, applies the edit at first lift and rebases any remaining finger. A stationary pair of contacts leaves the grid as it was. A fixed-grid phase drag uses whole waveform points on release before it checks the magnetic cutoff. A numbered beat tap applies the downbeat. Done closes the editor. Locked grids can still scroll and zoom. [Guide coordinates and phase release](../../docs/coordination/fidelity-1.5.1.md#four-beat-guide-coordinates-and-phase-release).
 
 The editor commits the grid. The playback engine decides whether that edit moves the playhead. [Synced beatgrid edits](#synced-beatgrid-edits--7-december-2026).
 

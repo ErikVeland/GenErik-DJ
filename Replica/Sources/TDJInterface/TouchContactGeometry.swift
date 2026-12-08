@@ -39,6 +39,11 @@ struct TouchContactGeometry {
             y: (location.y - reference.minY) / reference.height)
     }
 
+    func referenceWidth(id: Int, frame: CGRect) -> Double? {
+        guard let captured = frames[id] else { return nil }
+        return Double(policy == .retainContactSpace ? captured.width : frame.width)
+    }
+
     func requiresCancellation(frame: CGRect, viewport: TouchSurfaceViewport) -> Bool {
         guard !frames.isEmpty else { return false }
         return viewport != originalViewport || (policy == .cancelOnResize && frame.size != originalFrame?.size)
@@ -79,9 +84,13 @@ struct SurfaceEvent {
     let points: [SurfacePoint]
     let ending: Set<Int>
     var changed: Set<Int>? = nil
+    var referenceWidth: Double? = nil
     var remaining: [SurfacePoint] { points.filter { !ending.contains($0.id) } }
-    static func owned(phase: Phase, points: [SurfacePoint], changed: Set<Int>, ending: Set<Int> = []) -> SurfaceEvent? {
+    static func owned(
+        phase: Phase, points: [SurfacePoint], changed: Set<Int>, ending: Set<Int> = [], referenceWidth: Double? = nil
+    ) -> SurfaceEvent? {
         guard !points.isEmpty, !changed.isDisjoint(with: points.lazy.map(\.id)) else { return nil }
-        return .init(phase: phase, points: points, ending: ending.intersection(points.lazy.map(\.id)), changed: changed)
+        return .init(phase: phase, points: points, ending: ending.intersection(points.lazy.map(\.id)), changed: changed,
+            referenceWidth: referenceWidth)
     }
 }
