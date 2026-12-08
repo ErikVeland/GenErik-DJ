@@ -52,6 +52,53 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true], [BeatGridEdit.phase, .tempoFit]) @MainActor
+func gridReleaseWithUnavailableCacheUsesTheEmptyEventFit(corrupt: Bool, edit: BeatGridEdit) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    if corrupt {
+        let directory = root.appendingPathComponent("MagneticGridEvents", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let path = directory.appendingPathComponent(track.analysis.contentSHA256 + "-v1.json")
+        try Data("Unreadable cache fixture".utf8).write(to: path)
+    }
+    let gate = model.playback.core.performanceWorkGate
+    gate.setProtected(true)
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let preparation = try #require(model.magneticGridPreparation[.a]?.task)
+    let original = try #require(model.grid(.a))
+    #expect(model.preparedMagneticGridEvents[.a] == nil)
+    model.jump(12_000.25, deck: .a, quantized: false)
+    if edit == .phase {
+        releaseMagneticDrag(model: model, grid: original)
+    } else {
+        model.toggleGridEditing(deck: .a)
+        model.viewport[.a] = original.anchorFrame
+        let session = WaveformGestureSession()
+        let span = original.framesPerBeat * 4
+        let start = [SurfacePoint(id: 1, x: 0.25, y: 0.5), SurfacePoint(id: 2, x: 0.75, y: 0.5)]
+        let end = [SurfacePoint(id: 1, x: 1.0 / 6, y: 0.5), SurfacePoint(id: 2, x: 5.0 / 6, y: 0.5)]
+        session.handle(.init(phase: .began, points: start, ending: []), model: model, deck: .a, span: span)
+        session.handle(.init(phase: .moved, points: end, ending: []), model: model, deck: .a, span: span)
+        #expect(model.playback.core.snapshot()?.a.grid == original)
+        session.handle(.init(phase: .ended, points: end, ending: [1, 2]), model: model, deck: .a, span: span)
+    }
+    #expect(model.pendingMagneticGridFits[.a] == nil)
+    let fitted = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(fitted.bpm == (edit == .phase ? 120.00003814697266 : 160))
+    let barsFromArchiveAnchor = fitted.beat(atFrame: edit == .phase ? 88_199 : 16_537) / 4
+    #expect(abs(barsFromArchiveAnchor - barsFromArchiveAnchor.rounded()) < 0.0000001)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == 12_000.25)
+    await model.flushWrites()
+    gate.setProtected(false)
+    await preparation.value
+    #expect(model.preparedMagneticGridEvents[.a]?.load == model.loadIdentity(.a))
+    #expect(model.library.track(id: track.id)?.grid == fitted)
+    #expect(model.playback.core.snapshot()?.a.grid == fitted)
+    await model.finishForShutdown()
+}
+
 enum GridReleasePlayCase: String, CaseIterable {
     case queued, immediate, cancelledBeforeFit, cancelledAfterQueuing, unsynced, sameTrack, editedReference
     case reloaded, stoppedReference, becomesQueued, becomesImmediate

@@ -191,7 +191,7 @@ GenErik DJ previews beat spacing during the pinch, applies the edit at first lif
 
 The editor commits the grid. The playback engine decides whether that edit moves the playhead. [Synced beatgrid edits](#synced-beatgrid-edits--7-december-2026).
 
-GenErik's fixed-grid editor uses the prepared transient events for magnetic fitting when they are ready. It keeps the preview visible until it can commit the result. If those events are unavailable, it uses attacks in the cached waveform. Flex Grid keeps its map update and safety rules. R756 through R765 recovered the fit, event detection and cache path. R766 connects them to grid release. Physical touch, guide placement and audible transitions still need a paired check. [Magnetic fit on grid release](../../docs/coordination/fidelity-1.5.1.md#magnetic-fit-on-grid-release).
+GenErik's fixed-grid editor uses the prepared transient events for magnetic fitting when they are ready. It keeps the preview visible until it can commit the result. If those events are unavailable, it uses the archived empty-event fit. Flex Grid keeps its map update and safety rules. R756 through R765 recovered the fit, event detection and cache path. R766 connects them to grid release. R768 matches the missing-cache path. Physical touch, guide placement and audible transitions still need a paired check. [Magnetic fit before the cache is ready](../../docs/coordination/fidelity-1.5.1.md#magnetic-grid-release-before-the-cache-is-ready).
 
 Twelve Mac host checks passed for source `015108bf3`. They cover stationary and moving pinches, release, cancellation, the remaining contact, phase and downbeat timing, saved state, and the magnetic fit with consistent, sparse or conflicting attacks.
 

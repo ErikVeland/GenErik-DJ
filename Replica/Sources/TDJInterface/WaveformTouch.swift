@@ -696,7 +696,7 @@ enum WaveformZoom {
             }
             if remaining.count < 2 {
                 if model.pendingMagneticGridFits[deck] == nil {
-                    finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: true, edit: .tempoFit)
+                    finishGridGesture(model, deck: deck, magnetize: true, edit: .tempoFit)
                 }
                 gridPinch = nil
                 initial = remaining
@@ -729,7 +729,7 @@ enum WaveformZoom {
         if event.phase == .ended {
             if moved {
                 let period = initialGrid?.framesPerBeat ?? .infinity
-                finishGridGesture(model, deck: deck, analysis: track.analysis,
+                finishGridGesture(model, deck: deck,
                     magnetize: carriedGridEdit != nil || abs(delta * span) > 0.15 * period, edit: carriedGridEdit ?? .phase)
             }
             initial = []
@@ -746,7 +746,7 @@ enum WaveformZoom {
     }
 
     private func finishGridGesture(
-        _ model: ReplicaModel, deck: DeckID, analysis: AudioAnalysis, magnetize: Bool, edit: BeatGridEdit = .phase
+        _ model: ReplicaModel, deck: DeckID, magnetize: Bool, edit: BeatGridEdit = .phase
     ) {
         guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
             let committed = model.grid(deck), let baseline = gridEditBaseline,
@@ -759,12 +759,14 @@ enum WaveformZoom {
             let guide = initialGrid ?? baseline
             let beatOne = Double(guide.downbeatOffset)
             let barBeat = beatOne + 4 * ((guide.beat(atFrame: center) - beatOne) / 4).rounded()
-            if model.startPreparedMagneticGridFit(deck: deck, guideStart: preview.frame(atBeat: barBeat),
+            let guideStart = preview.frame(atBeat: barBeat)
+            if model.startPreparedMagneticGridFit(deck: deck, guideStart: guideStart,
                                                   preview: preview, saved: committed, edit: edit) { return }
-            fit = preview.magneticFit(near: model.viewport[deck] ?? center, analysis: analysis)
+            fit = PreparedMagneticGridEvents.fitWithoutEvents(guideStart: guideStart, preview: preview, saved: committed, edit: edit)
         } else {
             fit = nil
         }
-        model.saveGrid(fit ?? preview, deck: deck, edit: fit == nil ? edit : .tempoFit)
+        let grid = fit ?? preview
+        if grid != committed { model.saveGrid(grid, deck: deck, edit: fit == nil ? edit : .tempoFit) }
     }
 }
