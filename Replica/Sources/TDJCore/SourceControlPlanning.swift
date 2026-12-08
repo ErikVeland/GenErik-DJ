@@ -42,7 +42,7 @@ extension SourceControl {
         guard self.deck == nil || self.deck == deck || gridPeers[deck] != nil, frames > 0 else { return [] }
         let state = snapshot[deck]
         guard state.phase != .empty else { return [] }
-        let previewSpeed = state.keylock || state.adaptiveMap != nil ? 1 : state.speed
+        let previewSpeed = state.adaptiveMap != nil ? 1 : state.speed
         func bounded(_ position: Double) -> Double { min(Double(frames - 1), max(0, position)) }
         func touchEntry(start: Double, end: Double, rate: Double?) -> Double {
             bounded((rate ?? 1) < 0 && end > start ? max(start, end - 1) : start)
@@ -80,7 +80,7 @@ extension SourceControl {
             target.position = looping ? target.loopStart : bounded(position)
             if looping, loopEnd == nil, !state.loopRolling {
                 let speed = state.synced && !snapshot.clockRunning ? min(previewSpeed, 1) : previewSpeed
-                target.position = tdj_prepared_hotcue_preroll(target.loopStart, state.sourceSampleRate ?? snapshot.sampleRate, speed)
+                target.position = tdj_prepared_hotcue_preroll(target.loopStart, state.sourceSampleRate ?? snapshot.sampleRate, speed, state.keylock)
             }
             target.performanceRate = 1
             target.continuingPosition = bounded(position)
@@ -251,20 +251,17 @@ extension SourceControl {
                 release.position = tdj_loop_wrap_position(shifted, loopStart, loopEnd)
                 return [target, release]
             }
-            let directVarispeed = !state.keylock && state.adaptiveMap == nil && abs(state.speed - 1) > 1e-12
-            let audiblePreview = directVarispeed && state.phase == .queued && state.preparedPreviewFrame != nil
+            let unequalRate = state.adaptiveMap == nil && abs(state.speed - 1) > 1e-12
+            let hasPreview = state.preparedPreviewFrame != nil
+            let audiblePreview = unequalRate && state.phase == .queued && hasPreview
             if audiblePreview || (state.phase == .playing && snapshot.outputFrame > state.lastStartOutputFrame) {
                 var position = state.sourceFrame
                 let raw = state.preparedPreviewFrame ?? position
                 let rate = state.sourceSampleRate ?? snapshot.sampleRate
-                var reportFloor = loopStart
-                if directVarispeed {
-                    reportFloor = state.preparedPreviewFrame == nil ? 0 :
-                        tdj_prepared_hotcue_preroll(loopStart, rate, state.speed) + 255 * rate / 44100
-                }
+                let report = tdj_prepared_hotcue_report(raw, loopStart, rate, state.speed, state.keylock, hasPreview)
                 if state.synced, let timing = state.timing {
-                    if directVarispeed {
-                        position = tdj_prepared_hotcue_report(raw, reportFloor, rate, state.speed, false)
+                    if unequalRate {
+                        position = report
                     }
                     let offset = Double(timing.downbeatOffset)
                     let span = timing.beat(atFrame: loopEnd) - timing.beat(atFrame: loopStart)
@@ -274,8 +271,8 @@ extension SourceControl {
                     let age = Double(snapshot.outputFrame - (snapshot.clockAnchorFrame ?? 0))
                     let delay = tdj_promoted_hotcue_unsynced_delay(age, snapshot.masterBPM, snapshot.sampleRate)
                     if state.adaptiveMap == nil {
-                        position = tdj_promoted_hotcue_unsynced_frame(raw, reportFloor, rate, state.speed,
-                            state.grid?.bpm ?? 0, state.grid?.anchorFrame ?? 0, delay, snapshot.sampleRate, state.keylock)
+                        position = tdj_promoted_hotcue_unsynced_frame(report, rate, state.speed,
+                            state.grid?.bpm ?? 0, state.grid?.anchorFrame ?? 0, delay, snapshot.sampleRate)
                     } else {
                         position += delay * rate / snapshot.sampleRate * state.speed
                     }
@@ -289,10 +286,10 @@ extension SourceControl {
             release.continuingPosition = release.position
             release.reserveContinuing = false
             if target.position == loopStart {
-                target.position = tdj_prepared_hotcue_preroll(loopStart, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed)
+                target.position = tdj_prepared_hotcue_preroll(loopStart, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
             }
             var lead = release
-            lead.position = tdj_prepared_hotcue_preroll(release.position, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed)
+            lead.position = tdj_prepared_hotcue_preroll(release.position, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
             return state.phase == .queued ? [target, release, lead] : [target, lead]
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             if preview {

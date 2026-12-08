@@ -8,6 +8,18 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Saved-loop Flux handoff with Key Lock
+
+R850 runs the archived prepared-loop preview and the promoted pad lift through the native cache router and mixer. At 0.8×, 1.25× and 1.5×, TDJ1 reads the stretched cache for both voices when Key Lock is on. With Key Lock off, it reads the unity cache. Distinct PCM tags confirm each route. With Flux off, lift keeps the preview voice.
+
+The archived voice converts the stretched cursor to a track frame and adds any pre-roll frames still to play. GenErik now uses that report when Flux schedules a return, including while the preview is audible before the queued beat. Stream preparation and playback use the same source entry and report.
+
+The 171 paired cases include Sync on and off and 64-, 96- and 128-frame callbacks. All 99 Flux lifts matched the source frame and output deadline. The baseline had 22 source differences with Key Lock on, up to one beat during pre-roll. GenErik's resident and streamed PCM matched each other. The constant signal stayed audible through the captures, and the peer matched its control sample for sample on the cue bus in the Key Lock cases.
+
+All 34 focused Mac tests passed. The file-backed tests cover audition, parking and Flux lift with Key Lock at 0.8×, 1× and 1.5×. The audition, timing and varispeed loop-seam regressions reproduced R849 byte for byte. The iOS ARM64 syntax check passed with the existing loop recorder warning.
+
+Tagged PCM verifies cache selection and timing. Music and stereo stretch comparisons, file-start behaviour, the slow varispeed loop seam and paired A10X checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r850/`. [Archive cache replay](../../tools/fidelity/arm_saved_loop_keylock.py).
+
 ### Saved-loop Flux handoff at unequal playback rates
 
 R849 measures prepared-loop audition and promoted Flux lift at 0.8×, 1.25× and 1.5× with Key Lock off. The archived renderer divides the 255-frame pre-roll by the registered speed and truncates the result for its source read. The output fade retains its reference duration. GenErik uses the same source lead and prepares that range before playback.

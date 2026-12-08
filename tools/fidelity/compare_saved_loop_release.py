@@ -4,6 +4,7 @@ import json
 from itertools import product
 from math import ceil
 from os import environ
+from pathlib import Path
 from struct import iter_unpack
 from subprocess import run
 from sys import argv
@@ -14,7 +15,7 @@ from compare_saved_loop_audition import source_tag
 from compare_transport_timing import FRAMES_PER_BEAT, ONSET_LEVEL
 
 
-def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames=FRAMES_PER_BEAT, rate=1):
+def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames=FRAMES_PER_BEAT, rate=1, key_lock=False):
     # Match the archive's clock phase at preview launch, including when Sync is off.
     clock_frames_per_beat = FRAMES_PER_BEAT / rate if delay else FRAMES_PER_BEAT
     clock_beats = 2 if rate != 1 and delay else 1
@@ -25,6 +26,8 @@ def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames
         fixture_env = {**environ, "GENERIK_FIDELITY_CALLBACK_FRAMES": str(block),
                        "GENERIK_FIDELITY_PROMOTED_LOOP_FRAMES": str(loop_frames),
                        "GENERIK_FIDELITY_PROMOTED_RATE": str(rate)}
+        if key_lock:
+            fixture_env["GENERIK_FIDELITY_PROMOTED_KEYLOCK"] = "1"
         process = run([probe, *args, *(["constant"] if constant else [])], capture_output=True, check=True,
                       env=fixture_env)
         audio, peer = map(tuple, zip(*iter_unpack("<2f", process.stdout)))
@@ -35,7 +38,7 @@ def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames
         request = source if pending else parked if flux else None
         renders.append((audio, {"source": request, "deadline": deadline, "loop_enabled": bool(loop),
                                 "last_start": launch - press, "final_position": position, "loop_bounds": [low, high]}))
-    assert renders[0] == renders[1]
+    assert renders[0] == renders[1], "Resident and streamed output differ."
     return renders[0]
 
 
@@ -127,6 +130,21 @@ def compare(probe, block=128, seam=False, varispeed=False):
     return rows
 
 
+def compare_cache_replay(probe, archive_path):
+    rows = []
+    for archive in json.loads(Path(archive_path).read_text()):
+        audio, native = host_release(probe, archive["flux"], archive["wait"], 2 * sample_rate,
+                                     archive["lift"], True, archive["block"],
+                                     rate=archive["rate"], key_lock=archive["key_lock"])
+        rows.append({"archive": archive, "native": native, "minimum_gen_erik_pcm": min(audio),
+                     "source_matches": native["source"] == archive["release_source"],
+                     "deadline_matches": native["deadline"] == archive["release_deadline"]})
+    return rows
+
+
 if __name__ == "__main__":
-    print(json.dumps(compare(argv[2], int(argv[3]) if len(argv) > 3 else 128,
-                             "--seam" in argv[4:], "--varispeed" in argv[4:]), indent=2))
+    if len(argv) > 4 and argv[3] == "--cache-replay":
+        print(json.dumps(compare_cache_replay(argv[2], argv[4]), indent=2))
+    else:
+        print(json.dumps(compare(argv[2], int(argv[3]) if len(argv) > 3 else 128,
+                                 "--seam" in argv[4:], "--varispeed" in argv[4:]), indent=2))

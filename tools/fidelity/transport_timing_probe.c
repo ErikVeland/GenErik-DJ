@@ -8,6 +8,7 @@ enum { rate = 44100, frames = 220500, block = 128 };
 enum { preview, playing_hotcue, stop, prepared_loop_preview, prepared_loop_preview_flux,
        promoted_loop_preview, promoted_loop_preview_flux };
 static bool constant_source;
+static bool capture_peer_cue;
 static unsigned callback_frames = block;
 
 static float tag(uint64_t frame) {
@@ -57,10 +58,14 @@ static void render(tdj_engine *engine, unsigned count, bool capture) {
     while (count) {
         float left[block], right[block];
         unsigned length = count < callback_frames ? count : callback_frames;
-        tdj_render(engine, length, left, right);
+        float cue_left[block], cue_right[block];
+        if (capture_peer_cue)
+            require(tdj_render_buses(engine, length, left, right, cue_left, cue_right), "Cannot render the cue bus.");
+        else
+            tdj_render(engine, length, left, right);
         if (capture) {
             for (unsigned frame = 0; frame < length; ++frame) {
-                float channels[] = {left[frame], right[frame]};
+                float channels[] = {left[frame], capture_peer_cue ? cue_right[frame] : right[frame]};
                 require(fwrite(channels, sizeof(float), 2, stdout) == 2, "Cannot write captured PCM.");
             }
         }
@@ -127,6 +132,7 @@ int main(int argc, char **argv) {
     const char *promoted_rate = getenv("GENERIK_FIDELITY_PROMOTED_RATE");
     if (promoted_preview && promoted_rate)
         free_rate = atof(promoted_rate);
+    bool keylock = promoted_preview && getenv("GENERIK_FIDELITY_PROMOTED_KEYLOCK") != NULL;
     bool flux = operation == prepared_loop_preview_flux || operation == promoted_loop_preview_flux;
     bool playing = operation == playing_hotcue || operation == stop;
     bool loop = atoi(argv[2]) != 0;
@@ -186,6 +192,13 @@ int main(int argc, char **argv) {
     submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
     if (free_rate != 1)
         submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = free_rate});
+    if (keylock) {
+        capture_peer_cue = true;
+        submit(engine, (tdj_command){.kind = TDJ_KEYLOCK, .flag = 1});
+        submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE_BLEND, .value = 0});
+        submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
+        submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
+    }
     if (flux)
         submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
     if (playing)
@@ -215,6 +228,7 @@ int main(int argc, char **argv) {
 
     tdj_snapshot snapshot;
     require(tdj_read_snapshot(engine, &snapshot), "Cannot read the final deck state.");
+    require(!promoted_preview || (bool)snapshot.a.keylock == keylock, "The fixture has the wrong Key Lock state.");
     require((bool)snapshot.a.flux_enabled == flux, "The fixture has the wrong Flux state.");
     if (prepared_preview) {
         require(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_enabled,

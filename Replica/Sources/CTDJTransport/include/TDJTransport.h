@@ -274,8 +274,9 @@ double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double 
 double tdj_grid_edit_loop_frame(double frame, double start, double end);
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_playing_hotcue_preroll(double cue, double sample_rate);
-double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed);
-double tdj_prepared_hotcue_report(double position, double minimum_frame, double sample_rate, double speed, bool keylock);
+double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock);
+double tdj_prepared_hotcue_report(double position, double loop_in, double sample_rate, double speed,
+                                  bool keylock, bool preview);
 double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm, double anchor);
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock);
 double tdj_controller_unsynced_scratch_resume_frame(double position, double sample_rate, double bpm,
@@ -291,8 +292,8 @@ double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);
 double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double output_rate);
-double tdj_promoted_hotcue_unsynced_frame(double position, double minimum_frame, double source_rate, double speed,
-                                         double source_bpm, double anchor, double delay, double output_rate, bool keylock);
+double tdj_promoted_hotcue_unsynced_frame(double report, double source_rate, double speed,
+                                         double source_bpm, double anchor, double delay, double output_rate);
 // The metrics owner must outlive the returned engine. No clocks are added to the ordinary factory.
 tdj_engine *tdj_engine_create_keylock_traced(double sample_rate, double output_gain, tdj_callback_metrics *metrics);
 void tdj_engine_destroy(tdj_engine *engine);
