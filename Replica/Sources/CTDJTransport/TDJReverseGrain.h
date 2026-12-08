@@ -7,9 +7,10 @@ typedef struct {
     unsigned length, newest, window, maximum_overlap, fade_frames;
     unsigned minimum_capture, idle_overlap, captured_overlap;
     unsigned outgoing, incoming, next_start, overlap_remaining, hop_frames;
+    unsigned retune_frames, retune_remaining, overlap_elapsed;
     unsigned history_limit;
-    float overlap, overlap_follow, blend, outgoing_weight;
-    double speed, target_speed, follow;
+    float overlap, overlap_start, overlap_step, overlap_follow, blend, outgoing_weight;
+    double speed, grain_speed, target_speed, follow;
     bool primed, pressed, captured, releasing;
 } reverse_grain;
 
@@ -18,22 +19,23 @@ static void reverse_reset(reverse_grain *v) {
         .fade_frames = v->fade_frames,
         .maximum_overlap = v->maximum_overlap,
         .history_limit = v->history_limit,
+        .retune_frames = v->retune_frames,
         .follow = v->follow,
         .overlap_follow = v->overlap_follow,
         .speed = 0.01,
+        .grain_speed = 0.01,
         .target_speed = 0.01,
     };
 }
 
 static void reverse_init(reverse_grain *v, double rate, unsigned capacity) {
     v->fade_frames = (unsigned)fmax(1, round(rate * 256 / 44100));
+    v->retune_frames = (unsigned)fmax(1, round(rate * 512 / 44100));
     v->maximum_overlap = (unsigned)fmax(1, round(rate * 5100 / 44100));
     // Leave enough space to collect new audio during the release fade.
     v->history_limit = capacity > v->fade_frames + 4 ? capacity - v->fade_frames - 4 : capacity;
     v->follow = 1 - pow(0.99, 44100 / rate);
-    // Use the equivalent per-frame coefficient for a 64-frame archive ramp.
-    // This keeps grain timing independent of the audio callback size.
-    v->overlap_follow = (float)(1 - pow(1 - 64 * 0.0002, 44100 / (64 * rate)));
+    v->overlap_follow = (float)(0.0002 * 44100 / rate);
     reverse_reset(v);
 }
 
@@ -67,6 +69,7 @@ static void reverse_prepare(reverse_grain *v, double rate, double bpm, double x)
 }
 
 static void reverse_begin(reverse_grain *v, ramp *wet, bool enabled, double amount) {
+    v->retune_remaining = 0;
     if (enabled != v->pressed) {
         // Cold touch and lift both begin a fresh capture. A warm touch freezes the available history.
         if (!enabled || !v->primed)
@@ -141,7 +144,7 @@ static void reverse_advance_grains(reverse_grain *v) {
             v->incoming = v->next_start;
         } else {
             v->incoming = v->next_start;
-            v->next_start += (unsigned)round(v->hop_frames * v->speed);
+            v->next_start += (unsigned)round(v->hop_frames * v->grain_speed);
         }
         v->outgoing_weight = v->blend;
         v->hop_frames = v->overlap_remaining = overlap;
@@ -151,27 +154,45 @@ static void reverse_advance_grains(reverse_grain *v) {
 
 static void reverse_sample(reverse_grain *v, ramp *wet, float *buffer, unsigned capacity, double amount,
                            double *l, double *r) {
+#pragma clang fp contract(off)
     if (!v->primed && ++v->age >= v->bar_frames) {
         v->primed = true;
         if (!v->pressed)
             v->available = v->silent_frames = 0;
     }
+    bool retune = !v->retune_remaining;
+    if (retune) {
+        // Each control interval holds the smoothed X value for new grains.
+        v->grain_speed = v->speed;
+        v->retune_remaining = v->retune_frames;
+    }
+    v->retune_remaining--;
     double speed_step = v->target_speed - v->speed;
     if (fabs(speed_step) > 1e-10)
         v->speed += speed_step * v->follow;
     else
         v->speed = v->target_speed;
 
-    if (v->releasing && wet->value == 0)
+    if (v->releasing && wet->value == 0) {
         v->captured = v->releasing = false;
-    unsigned target_overlap = v->captured ? v->captured_overlap : v->idle_overlap;
-    v->overlap += (target_overlap - v->overlap) * v->overlap_follow;
+        retune = true;
+    }
     // Play live audio until a repeat has enough valid history.
     if (v->pressed && !v->captured && v->primed && v->available >= v->minimum_capture &&
         v->available > v->silent_frames) {
         reverse_latch(v, capacity);
         ramp_set(wet, amount, v->fade_frames);
+        retune = true;
     }
+    if (retune) {
+        unsigned target = v->captured ? v->captured_overlap : v->idle_overlap;
+        v->overlap_step = (target - v->overlap) * v->overlap_follow;
+        v->overlap_start = v->overlap;
+        // The first sample uses the last overlap value before the new ramp advances.
+        v->overlap_elapsed = 0;
+    }
+    v->overlap = v->overlap_start + v->overlap_elapsed * v->overlap_step;
+    v->overlap_elapsed++;
     if (!v->captured || v->releasing)
         reverse_record(v, buffer, capacity, *l, *r);
     double mix = ramp_next(wet);

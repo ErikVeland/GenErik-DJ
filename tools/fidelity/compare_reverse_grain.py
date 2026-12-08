@@ -84,42 +84,51 @@ def paired(effect, probe, bar, x, y, block_size, evidence):
         with path.open("wb") as file:
             for signal, reference, output in zip(source, native, candidate):
                 file.write(pack("<4i2f", *signal, *reference, *output))
-    return candidate
+
+
+def replay_tags(effect, probe, bar, size, states):
+    effect.start(True, states[0][1], 1, bar, False)
+    tape = bytearray()
+    native = []
+    for (start, x, enabled), (stop, _, _) in zip(states, states[1:]):
+        effect.pad(x, 1)
+        effect.enable(enabled)
+        for pos, count in blocks(start, stop, size):
+            left, right, output = render_tagged(effect, pos, count)
+            native.extend(zip(*output))
+            tape.extend(pack("<IIddd", count, enabled, 44100 * 240 / bar, x, 1))
+            tape.extend(pack(f"<{2 * count}i", *(v for pair in zip(left, right) for v in pair)))
+    result = run([probe, "44100", "reverse"], input=tape, capture_output=True, check=True)
+    actual = list(iter_unpack("<2f", result.stdout))
+    assert len(actual) == len(native) == states[-1][0]
+    assert all(right == (1 << 20) / Q24 for _, right in actual)
+    return native, actual
+
+
+def tag_errors(reference, actual, start):
+    level = 1 << 20
+    return [abs((l / r - a / b) * level / 16)
+            for (l, r), (a, b) in zip(reference[start:], actual[start:])
+            if abs(r / level - 1) < 0.003]
 
 
 def check_seams(effect, probe, evidence):
     # Use a frame tag on the left and a gain reference on the right.
-    # The limits cover the measured differences from TDJ1's callback-dependent overlap.
     cases = (
-        (22050, 8268, 0.25, 128, 15),
-        (32768, 12288, 0.5, 128, 20),
-        (32768, 12288, 0.75, 512, 350),
-        (32768, 12288, 1, 128, 25),
-        (88200, 33075, 0, 256, 12),
-        (88200, 33075, 0.5, 512, 12),
-        (32768, 36864, 0.5, 128, 12),
+        (22050, 8268, 0.25, 128),
+        (32768, 12288, 0.5, 128),
+        (32768, 12288, 0.75, 512),
+        (32768, 12288, 1, 128),
+        (88200, 33075, 0, 256),
+        (88200, 33075, 0.5, 512),
+        (32768, 36864, 0.5, 128),
     )
-    level = 1 << 20
-    for bar, press, x, size, mean_limit in cases:
+    for bar, press, x, size in cases:
         capture = max(press, 4 * (bar // 4) - 1)
         end = capture + 84000
-        effect.start(True, x, 1, bar, False)
-        tape = bytearray()
-        native = []
-        for start, stop, enabled in ((0, press, False), (press, end, True)):
-            effect.enable(enabled)
-            for pos, count in blocks(start, stop, size):
-                left, right, output = render_tagged(effect, pos, count)
-                native.extend(zip(*output))
-                tape.extend(pack("<IIddd", count, enabled, 44100 * 240 / bar, x, 1))
-                tape.extend(pack(f"<{2 * count}i", *(v for pair in zip(left, right) for v in pair)))
-        result = run([probe, "44100", "reverse"], input=tape, capture_output=True, check=True)
-        actual = list(iter_unpack("<2f", result.stdout))
-        assert len(actual) == len(native) == end
-        assert all(right == level / Q24 for _, right in actual)
-        errors = [abs((l / r - a / b) * level / 16)
-                  for (l, r), (a, b) in zip(native[capture + 2800:], actual[capture + 2800:])
-                  if abs(r / level - 1) < 0.003]
+        states = ((0, x, False), (press, x, True), (end, x, True))
+        native, actual = replay_tags(effect, probe, bar, size, states)
+        errors = tag_errors(native, actual, capture + 2800)
         assert len(errors) >= 75000, (bar, press, x, size, len(errors))
         metrics = mean(errors), median(errors)
         print(f"Seams {bar}/{press}, X={x:g}, block {size}: {len(errors)} samples, "
@@ -128,7 +137,35 @@ def check_seams(effect, probe, evidence):
             path = evidence / f"reverse-seams-{bar}-{press}-{x:g}-{size}.s32-f32"
             path.write_bytes(b"".join(pack("<2i2f", *ref, *candidate)
                                       for ref, candidate in zip(native, actual)))
-        assert metrics[0] < mean_limit and metrics[1] < 35, (bar, press, x, size, metrics)
+        assert metrics[0] < 4, (bar, press, x, size, metrics)
+
+
+def check_pad_motion(effect, probe, evidence):
+    cases = (
+        (32768, 10922, 60300, 0.125, 1, 128),
+        (32768, 10922, 61490, 0.125, 1, 128),
+        (32768, 10922, 61490, 0.125, 1, 32),
+        (32768, 10922, 61490, 0.125, 1, 512),
+        (32768, 10922, 66585, 0.125, 1, 128),
+        (32768, 10922, 61490, 1, 0.125, 128),
+        (88200, 33075, 111342, 0.75, 0, 128),
+        (88200, 33075, 113100, 0.75, 0, 512),
+    )
+    for bar, press, motion, old_x, new_x, size in cases:
+        states = ((0, old_x, False), (press, old_x, True), (4 * (bar // 4) - 1, old_x, True),
+                  (motion, new_x, True), (motion + 7000, old_x, True),
+                  (motion + 20900, new_x, True), (motion + 26000, new_x, True))
+        native, actual = replay_tags(effect, probe, bar, size, states)
+        errors = tag_errors(native, actual, motion)
+        assert len(errors) >= 25000, (bar, motion, size, len(errors))
+        worst = max(errors)
+        print(f"Motion {bar}/{motion}, X={old_x:g} to {new_x:g}, block {size}: "
+              f"mean {mean(errors):.3f}, max {worst:.3f} frames.", flush=True)
+        if evidence:
+            path = evidence / f"reverse-motion-{bar}-{motion}-{old_x:g}-{new_x:g}-{size}.s32-f32"
+            path.write_bytes(b"".join(pack("<2i2f", *ref, *candidate)
+                                      for ref, candidate in zip(native, actual)))
+        assert worst < 4, (bar, motion, old_x, new_x, size, worst)
 
 
 def check_retouch(probe):
@@ -196,12 +233,8 @@ if __name__ == "__main__":
     check_windows(reverse, argv[2])
     cases = 0
     for bar, x in product((22050, 32768), (0.25, 0.5, 0.75)):
-        reference = None
         for size in (32, 128, 512):
-            result = paired(reverse, argv[2], bar, x, 1, size, target if size == 128 else None)
-            if reference is not None:
-                assert result == reference
-            reference = result
+            paired(reverse, argv[2], bar, x, 1, size, target if size == 128 else None)
             cases += 1
     for amount in (0, 0.5):
         paired(reverse, argv[2], 32768, 0.5, amount, 128, target)
@@ -210,3 +243,4 @@ if __name__ == "__main__":
     check_retouch(argv[2])
     check_amount_slew(reverse, argv[2], target)
     check_seams(reverse, argv[2], target)
+    check_pad_motion(reverse, argv[2], target)
