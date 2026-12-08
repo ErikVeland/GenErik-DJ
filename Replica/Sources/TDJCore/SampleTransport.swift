@@ -498,7 +498,7 @@ public final class SampleTransport: @unchecked Sendable {
     public func reserveLoad(
         _ asset: PCMAsset, deck: DeckID, grid: BeatGrid?, sourceFrame: Double = 0, synced: Bool = true,
         keylock: Bool = false, adaptiveMap: BeatGridMap? = nil, resetMasterTempoWhenIdle: Bool = false,
-        loop: Range<Double>? = nil
+        loop: Range<Double>? = nil, fluxEnabled: Bool = false
     ) throws -> UInt64 {
         if deck.transportIndex >= 2 { try prepareExtraDecks() }
         if asset.hasStems { try prepareStemSends(deck) }
@@ -514,6 +514,7 @@ public final class SampleTransport: @unchecked Sendable {
         command.generation = generation
         command.flag = (synced ? 1 : 0) | (keylock ? 8 : 0) | Int32((grid?.downbeatOffset ?? 0) << 1)
         if resetMasterTempoWhenIdle { command.flag |= TDJ_LOAD_RESET_IDLE_TEMPO }
+        if fluxEnabled { command.flag |= TDJ_LOAD_FLUX }
         command.value = sourceFrame
         if let loop {
             command.load_loop_start = loop.lowerBound

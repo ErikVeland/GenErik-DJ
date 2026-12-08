@@ -365,6 +365,7 @@ private extension LibraryService {
     let track = try #require(first.track(.a))
     first.jump(10_001.25, deck: .a, quantized: false)
     first.setSync(false, deck: .a)
+    first.perform(.flux, deck: .a, enabled: true)
     if first.playback.core.snapshot()?.a.keylock == true { first.toggleKeylock(deck: .a) }
     await first.finishForShutdown()
 
@@ -382,6 +383,7 @@ private extension LibraryService {
     #expect(recalled.phase == .ready)
     #expect(recalled.sourceFrame == 10_001.25)
     #expect(!recalled.synced && !recalled.keylock)
+    #expect(recalled.fluxEnabled)
     #expect(provider.directOpens == 1 && provider.exports == 0)
     await reopened.finishForShutdown()
 }

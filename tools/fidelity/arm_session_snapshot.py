@@ -21,7 +21,9 @@ def replay(slot, synced, keylock, looping, flux, bounds):
     put(stack + 0x28, session)
     put(deck, 0x7A2B70)
 
-    integer = {"deckpos": slot, "sync": synced, "keylock": keylock, "looping": looping, "fluxmode": flux}
+    integer = {"deckpos": slot, "sync": synced, "keylock": keylock, "looping": looping}
+    if flux is not None:
+        integer["fluxmode"] = flux
     decimal = {"loopstartms": bounds[0], "loopendms": bounds[1], "gain": 0.75}
     fields = []
     load_requests = []
@@ -44,8 +46,8 @@ def replay(slot, synced, keylock, looping, flux, bounds):
             elif key in decimal:
                 arm.mem_write(r2, pack("<d", decimal[key]))
             else:
-                assert key in ("uitype", "fxsnapshot"), key
-            result = 1
+                assert key in ("uitype", "fxsnapshot", "fluxmode"), key
+            result = int(key in integer or key in decimal)
         elif address == 0x3A2022:
             assert archive[r1:archive.index(b"\0", r1)] == b"snapshot"
             result = 1
@@ -88,7 +90,7 @@ def replay(slot, synced, keylock, looping, flux, bounds):
         assert load_requests == [(slot, 42, 1)]
         # Run the actual deck application. The logical slot is separate from the transport cursor.
         call(0x17E558, sentinel, deck, snapshot, slot)
-        assert arm.mem_read(deck + 0x14, 5) == bytes([synced, 0, flux, 0, keylock])
+        assert arm.mem_read(deck + 0x14, 5) == bytes([synced, 0, bool(flux), 0, keylock])
         assert arm.mem_read(deck + 0xBC, 8) == bytes(8)
         # Run the launch tail that publishes the loop indicator for the selected deck.
         put(frame + 0x24, deck, snapshot)
@@ -100,10 +102,11 @@ def replay(slot, synced, keylock, looping, flux, bounds):
     finally:
         arm.hook_del(hook)
     return {"deck_slot": slot, "fields_read": fields, "sync": synced, "keylock": keylock,
-            "saved_loop": looping, "flux": flux, "loop_bounds_fixed": retained, "loop_after_restore": False}
+            "saved_loop": looping, "flux": flux, "flux_after_restore": bool(flux),
+            "loop_bounds_fixed": retained, "loop_after_restore": False}
 
 
 if __name__ == "__main__":
-    cases = product((0, 1), (False, True), (False, True), (False, True), (False, True),
+    cases = product((0, 1), (False, True), (False, True), (False, True), (False, True, None),
                     ((12.25, 42.75), (500.125, 1500.375)))
     print(json.dumps([replay(*case) for case in cases], indent=2))

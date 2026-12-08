@@ -1692,6 +1692,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     synced: recallState?.synced ?? syncPreference(deck), cloneSource: cloneSource,
                     sourceFrame: sourceFrame, loop: recallState?.loop?.bounds(frameCount: track.analysis.frameCount),
                     recalledKeylock: recallState?.keylock,
+                    fluxEnabled: recallState?.fluxEnabled ?? false,
                     committed: { [weak self = self] generation in
                         guard let self else { return }
                         var acceptedTrack = preparedSourceTrack
