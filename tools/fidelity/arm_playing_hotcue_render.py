@@ -1,4 +1,4 @@
-"""Replay TDJ1 playing Hotcues and prepared-loop preview releases at unity rate."""
+"""Replay TDJ1 playing Hotcues and unity-rate prepared-loop preview releases."""
 
 from collections import deque
 from itertools import product
@@ -40,7 +40,7 @@ adapter_addresses = {
     0x173830, 0x174BC8, 0x176368, 0x176C00, 0x1790E8, 0x179524, 0x17A688, 0x17DC78, 0x1810F0,
     0x186E1A, 0x186E5E, 0x186EF0, 0x187FD0,
     0x18DC7E, 0x18F24A, 0x18F5BE,
-    0x190F88, 0x191480, 0x191574, 0x19158A, 0x1947EC, 0x194A3E, 0x1954C4, 0x19592E,
+    0x190F88, 0x191480, 0x191574, 0x19158A, 0x1947EC, 0x194A3E, 0x1954C4, 0x195896, 0x19592E,
     0x197D3E, 0x197DA6, 0x20BE78, 0x20C0BA, 0x20C160, 0x290A60, 0x290B82, 0x291178,
     0x292BA2, 0x2A168, 0x32C02C, 0x32D996, 0x33129C, 0x3312FE, 0x33164A, 0x331A7C,
     0x3A136A, 0x3A1752, 0x3B2558, 0x3B2974, 0x3B2AD0, 0x42EE18, 0xA5B3C,
@@ -313,7 +313,8 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
 
 def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
            prior_playback=False, span=beat, slicing_lift=None, launch_phase=None, audio=None,
-           preview_launch=None, capture_frames=512, source_frames=1_000_000, pcm_sample=None):
+           preview_launch=None, capture_frames=512, source_frames=1_000_000, pcm_sample=None,
+           playback_rate=1.0):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -362,7 +363,8 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     put(ctx + 0x10, 0x1000, 0, left, right)
     put(ctx + 0x30, left, right)
     put(ctx + 0x38, output_position, output_clock)
-    put(ctx + 0x44, 0x3F800000, 1, 0x3F800000)
+    rate_word, = unpack("<I", pack("<f", playback_rate))
+    put(ctx + 0x44, rate_word, 1, 0x3F800000)
     if audio is not None:
         put(ctx, scratch_left, scratch_right, scratch_left, scratch_right)
         put(voice + 0xFC, 0x3F800000)
@@ -383,7 +385,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         trace.append(hex(address))
         r0, r1, r2, r3 = (cpu.reg_read(r) for r in regs)
         sp = cpu.reg_read(UC_ARM_REG_SP)
-        if address in (0x1954C4, 0x19592E):
+        if address in (0x1954C4, 0x195896, 0x19592E):
             cpu.reg_write(UC_ARM_REG_R8, root)
             return
         if address == 0x197DA6:
@@ -437,7 +439,10 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             return
         elif address in (0x33164A, 0x173830, 0x19158A, 0x18DC7E, 0x20BE78):
             cpu.reg_write(regs[0], 0)
-        elif address in (0x292BA2, 0x186E5E, 0x33129C):
+        elif address in (0x186E5E, 0x33129C):
+            # Supply the settled resampling rate in place of a smoothing history.
+            cpu.reg_write(regs[0], rate_word)
+        elif address == 0x292BA2:
             cpu.reg_write(regs[0], 0x3F800000)
         elif address == 0x191574:
             put(r2, sound)
@@ -511,7 +516,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         assert pair(*get(renderer + 0x214, 2)) == requested
         assert pair(*get(renderer + 0xC, 2)) == entry - 255
 
-        cursor = []
+        cursor, reported = [], []
         for callback in range(5):
             if audio is None:
                 put(ctx + 0x28, 128 * callback, 0)
@@ -519,19 +524,31 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             else:
                 capture_audio_block(audio, 128 * callback)
             cursor.append(pair(*get(renderer + 0xC, 2)))
-        assert reads[0] == (entry - 255, 132)
+            reported.append(pair(*get(output_position, 2)))
+        preroll = entry - 255
+        read_count = floor(128 * playback_rate + 0.5) + 4
+        first_read = preroll + ceil(max(0, -preroll) / read_count) * read_count
+        assert reads[0] == (first_read, read_count), reads
         assert get(renderer + 0x200, 2) == (1, 0)
-        if loop and requested == loop_end:
+        if playback_rate != 1:
+            assert not loop and preroll >= 0
+            for callback, position in enumerate(cursor, start=1):
+                assert abs(position - (preroll + callback * 128 * playback_rate)) < 1, cursor
+        elif loop and requested == loop_end:
             assert cursor[1] == loop_end + 1 and cursor[2] == loop_start + 129, cursor
             assert cursor[-1] == loop_start + 385, cursor
         elif loop and requested == 66106:
             assert cursor[2] >= loop_end and loop_start <= cursor[3] < loop_end, cursor
             assert any(loop_start <= start < loop_start + 512 for start, _ in reads), reads
-        else:
+        elif preroll >= 0 and (not loop or entry + 385 < loop_end):
             assert cursor[-1] == entry + 385, cursor
         if audio is None:
             print(f"loop={loop} sync={sync} flux={flux} cue={requested} entry={entry} "
                   f"first_read={reads[0][0]} final_cursor={cursor[-1]}")
+        return {
+            "entry": entry, "first_read": first_read, "reads": reads,
+            "cursors": cursor, "reported_positions": reported,
+        }
     except Exception:
         print(f"loop={loop} sync={sync} flux={flux} seek={seek} pc={arm.reg_read(UC_ARM_REG_PC):#x}")
         print("Recent ARM addresses:", list(trace))
