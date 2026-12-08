@@ -100,16 +100,19 @@ class SavedLoopKeyLock(HotcueMix):
             for chunk in range(int(39000 / rate) // CHUNK_FRAMES, ceil(95000 / rate / CHUNK_FRAMES)):
                 self.cache_block(index, chunk, rate, tag)
 
-    def render(self, frame, block, replace):
+    def mixer_pcm(self, frame, block, replace):
         put(self.context + 0x28, *words(frame))
         for channel in self.buffers:
             arm.mem_write(channel, bytes(block * 4))
         self.archive.call(MIX, self.voices[0], self.context)
         if replace:
             self.archive.call(MIX, self.voices[1], self.context)
-        left, right = (arm.mem_read(channel, block * 4) for channel in self.buffers[:2])
+        return tuple(unpack(f"<{block}i", arm.mem_read(channel, block * 4)) for channel in self.buffers[:2])
+
+    def render(self, frame, block, replace):
+        left, right = self.mixer_pcm(frame, block, replace)
         assert left == right
-        return unpack(f"<{block}i", left)
+        return left
 
     def measure(self, speed, locked, flux, delay, block, callbacks):
         launch = ORIGIN + delay
