@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { rate = 44100, frames = 220500, block = 128 };
 
@@ -63,7 +64,49 @@ static void render(tdj_engine *engine, unsigned count, bool capture) {
     }
 }
 
+static int sustained_return(unsigned count) {
+    const unsigned release_frame = 176400;
+    const unsigned source_frames = release_frame + count + 1024;
+    float *input = calloc(2 * source_frames, sizeof(*input));
+    require(input != NULL, "Cannot allocate the sustained signal.");
+    tdj_engine *engine = tdj_engine_create(rate, 1);
+    require(engine != NULL, "Cannot create the sustained transport.");
+    tdj_asset *sources[2];
+    for (int deck = 0; deck < 2; ++deck) {
+        for (unsigned frame = 0; frame < source_frames; ++frame) {
+            input[2 * frame + deck] = 0.125f + (float)frame / 16777216;
+            input[2 * frame + 1 - deck] = 0;
+        }
+        sources[deck] = tdj_asset_create(input, source_frames, rate);
+        require(sources[deck] != NULL, "Cannot create the tagged source.");
+        submit(engine, (tdj_command){.kind = TDJ_LOAD, .deck = deck, .asset = sources[deck],
+                                     .flag = 8, .value = release_frame + block, .value2 = 120});
+        submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = deck});
+        submit(engine, (tdj_command){.kind = TDJ_RATE, .deck = deck, .value = -1});
+    }
+    free(input);
+    render(engine, block, false);
+    tdj_snapshot before;
+    require(tdj_read_snapshot(engine, &before), "Cannot read the release position.");
+    require(before.a.source_frame == release_frame && before.b.source_frame == release_frame,
+            "The scratch legs did not reach the common release frame.");
+    for (int deck = 0; deck < 2; ++deck)
+        submit(engine, (tdj_command){.kind = TDJ_RATE, .deck = deck, .value = 1});
+    render(engine, count, true);
+
+    tdj_snapshot after;
+    require(tdj_read_snapshot(engine, &after), "Cannot read the sustained endpoint.");
+    require(after.a.source_frame == release_frame + count && after.b.source_frame == release_frame + count,
+            "A deck lost its source clock after the scratch return.");
+    tdj_engine_destroy(engine);
+    for (int deck = 0; deck < 2; ++deck)
+        tdj_asset_destroy(sources[deck]);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
+        return sustained_return((unsigned)atoi(argv[2]));
     if (argc != 8)
         return 2;
     int operation = atoi(argv[1]);

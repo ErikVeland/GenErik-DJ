@@ -313,7 +313,7 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
 
 def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
            prior_playback=False, span=beat, slicing_lift=None, launch_phase=None, audio=None,
-           preview_launch=None):
+           preview_launch=None, capture_frames=512, source_frames=1_000_000, pcm_sample=None):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -342,7 +342,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     put(pcm + 0x4010, 77)
     put(sound + 0x24, 0)
     put(sound + 8, 0, 0xFFFFFFFF, 0, 0xFFFFFFFF)
-    put(sound + 0x54, 0, 0, 1_000_000, 0)
+    put(sound + 0x54, 0, 0, source_frames, 0)
     put(sound + 0x50, sample_rate)
     put(pcm + 0x4014, 0)
     put(old_renderer + 0x1C0, 1)
@@ -374,6 +374,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     # Supply source lookup, synthetic PCM and platform arithmetic adapters.
     # Run the archived voice replacement, registration, seek queue, and render callback.
     allocation = root + 0x8600
+    sample = pcm_sample if pcm_sample is not None else tagged_pcm
 
     def bridge(cpu, address, _size, _data):
         nonlocal allocation
@@ -392,7 +393,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             if audio is None:
                 cpu.mem_write(dest, pack("<f", 0.2) * r3)
             else:
-                cpu.mem_write(dest, pack(f"<{r3}i", *(round(tagged_pcm(i) * (1 << 24)) for i in range(first, first + r3))))
+                cpu.mem_write(dest, pack(f"<{r3}i", *(round(sample(i) * (1 << 24)) for i in range(first, first + r3))))
                 cpu.reg_write(regs[0], 1)
         elif address == 0x290A60 and audio is not None:
             cpu.mem_write(r3, bytes(cpu.mem_read(r0, r1 * 4)))
@@ -488,7 +489,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             call(0x1791E0, voice, engine_clock, launch_beat, 0)
             assert calls[0][0] == "install" and pair(*calls[0][1][5:7]) == launch
             assert abs(pair(*calls[0][1][9:11]) - source_beat * 22050 / beat) <= 1
-            retain_audio(audio, launch + 512)
+            retain_audio(audio, launch + capture_frames)
             return
         if play_release_callbacks is not None:
             check_prepared_play_release(
