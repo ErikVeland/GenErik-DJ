@@ -80,7 +80,7 @@ func phaseReleaseUsesTheGuideCutoffAfterWholePointRounding(points: Double) async
         model: model, deck: .a, span: span)
     if abs(points) < 31 {
         #expect(model.pendingMagneticGridFits[.a] == nil)
-        let expected = grid.anchorFrame - (points > 0 ? 3307.5 : -3307.5)
+        let expected = points > 0 ? 349_493.0 : 356_107.0
         #expect(model.playback.core.snapshot()?.a.grid?.anchorFrame == expected)
     } else {
         #expect(model.pendingMagneticGridFits[.a] != nil)

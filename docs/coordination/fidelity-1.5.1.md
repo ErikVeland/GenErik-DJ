@@ -234,6 +234,16 @@ The archive replay checked 2,492 releases. It ran both stored origin routes for 
 
 All 83 focused host tests passed, and the iOS ARM64 Swift parse passed. The 48 kHz WAV test covers release, the stopped cue, persistence and reload. Paired iPad touch and audio checks remain open. Archive and host evidence is under `fidelity-reruns/2026-12-08-r775` on the iTunes evidence volume. [Full archive record replay](../../tools/fidelity/arm_grid_tap_record.py)
 
+### Short phase drag record conversion
+
+R776 replays the short phase release packet at `0xF5B84`, its translation to grid command `0x37`, and the cutoff decision at `0x58174–0x581A4`. The fixture supplies the touch and guide timestamps. TDJ1 uses both guides to choose the route. At `0x587F0` the short route clears the guide values before it passes the signed drag interval to the 44.1 kHz record writer. A zero interval skips the write. The translator suppresses the release when the grid is locked.
+
+GenErik sends the signed interval to the same writer it uses for a waveform tap. The live preview still follows the contact. The stopped cue stays at the selected frame and the tempo stays at its previous value. Before the fix, a 30.9-point drag to the right on the 800-point fixture saved frame 349,492.5. TDJ1 saves frame 349,493. A drag the same distance to the left now saves frame 356,107.
+
+The archive replay checked 936 release packets, including 430 direct writes. The Mac matched 5,616 drag intervals and 2,580 direct writes across three source rates and two downbeat indices. The fixtures cover both drag directions and both sources of the saved origin. All 84 focused host tests passed. The iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r776` on the iTunes evidence volume. [Archive release replay](../../tools/fidelity/arm_grid_phase_release.py)
+
+Two cases at the cutoff remain open. With a one-frame saved origin and the supplied guide timestamps, the archive takes the magnetic branch for both directions at 30.9 points. It converts the guide timestamps to seconds before subtracting them. In these cases, that places the threshold just below 75 ms. GenErik currently checks the cutoff from the saved beat period. Paired iPad touch and audio checks also remain open.
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
