@@ -164,7 +164,13 @@ R723 recovered the eight feedback delays, the signed input matrix and the stereo
 
 GenErik source `679201221` uses the measured delay times and feedback network for the whole tail. It preserves the first reflections at 44.1 and 48 kHz. The compiled host renderer matched 1,310,720 archived samples at fixed pad positions within 0.00000230 of the impulse level. The later tail fixtures reproduced 32 differences on the baseline. The measured ordinary Reverb tail has more gaps than the earlier approximation. The updated density check uses that response and keeps the existing stereo and mono energy checks. All 17 focused core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning.
 
-The two-deck Mac benchmark fell from 62–69 to 22–33 ns per frame. Delay-line storage for two slots increased by 147,024 bytes. Live pad changes, paired listening and A10X cost remain open. Logs are in `TestBuilds/r723/`.
+The two-deck Mac benchmark fell from 62–69 to 22–33 ns per frame. Delay-line storage for two slots increased by 147,024 bytes. Paired listening and A10X cost remain open. Logs are in `TestBuilds/r723/`.
+
+### Reverb pad movement and lift
+
+R724 measured a feed slew of one gain step per sample on a 256-step grid at 44.1 kHz. The settled feed uses Q15 gain. Changing the amount affects new input and keeps the reflections already in flight. A size change uses the existing feedback history with the new coefficients. Lifting at zero amount keeps the previous tail. [ARM replay](../../tools/fidelity/arm_room_motion.py)
+
+GenErik source `5a9ff9808` applies amount at the feed and retains the 64-frame feedback stage through size changes. The slew and block duration scale with sample rate. The app still fades at tail expiry and supports a separate command to mute a released tail. Fifteen archived slews and six stereo motion renders passed. The compiled host renderer matched 393,216 archived samples within 0.00000115 of the impulse level. The new transport test failed 16 assertions on the baseline. All 18 focused core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Paired touch, release expiry and A10X cost remain open. Logs are in `TestBuilds/r724/`.
 
 ### Iceverb amount ceiling
 
