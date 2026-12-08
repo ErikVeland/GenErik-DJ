@@ -100,6 +100,14 @@ From identical spectral signals, the independent calculation matched every event
 
 The replay covers synthetic input. Independent stereo preparation, real music and cache files, and integration with the live editor remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r761` on the iTunes evidence volume. [Event replay](../../tools/fidelity/arm_transient_events.py)
 
+### Stereo transient preparation and music excerpts
+
+R762 compares the full detector path from decoded stereo PCM. At `0x173B2A`, TDJ1 converts signed 16-bit samples to float and averages the channels. The half-rate filter at `0x348080` combines eight delayed samples from one phase with 16 weighted contributions from the other. It retains those histories between blocks. It starts each call without the pending contribution from the preceding call. This explains the first-sample differences in R759.
+
+The independent filter matched all 4,148 samples across 136 partition cases. It also matched all 705,489 mono samples passed to the detector in six stereo runs. The reader path at `0x22271C` uses 8,192-frame blocks before the final remainder. The 8,192-, 4,096- and 998-frame synthetic runs committed the same grid. Repeated 997-frame calls produced 111 fewer mono samples and changed the committed grid in both implementations.
+
+The complete independent pipeline matched all 75 event times and all six grid commits. The cases include six-second house and funk excerpts with 47 events in total. Maximum absolute errors were 0.000000209 in normalised weights and 0.0000153 in the auxiliary field. The test uses the same decoded PCM in both implementations. The archive's file decoder, real cache files and live edit path remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r762` on the iTunes evidence volume. [Stereo replay](../../tools/fidelity/arm_transient_stereo.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
