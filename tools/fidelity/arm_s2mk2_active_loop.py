@@ -59,6 +59,8 @@ class LoopedScratch(FileStartRelease):
                                report=pair(*get(self.mixer + 0x1C20, 2)),
                                scratch_fraction=word_float(get(self.incoming + 0x3C)[0]),
                                mixed=mixed, reads=self.cache_reads))
+            if self.stereo_pcm:
+                result[-1]["mixed_right"] = self.mixed_right
         return result
 
     def set_loop_clock(self, frame, master, report=None):

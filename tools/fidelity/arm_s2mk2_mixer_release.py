@@ -58,7 +58,7 @@ class MixerRelease(FileEdgeRelease):
         put(table, FIXTURE_CLOCK_PROVIDER | 1)
         self.route = allocate(0x200)
         self.left, self.right = [allocate(4096 * 4) for _ in range(2)]
-        put(self.route + 4, self.right, self.left)
+        put(self.route + 4, self.left, self.right)
         put(self.hardware + 0x34, self.mixer)
         put(self.hardware + 0xA8, *([self.route] * 4))
         put(self.hardware + 0x2BC, provider)
@@ -100,7 +100,11 @@ class MixerRelease(FileEdgeRelease):
         put(self.hardware + 0x24, *words(start))
         self.archive.call(AUDIO_CALLBACK, self.hardware, 0, 0, 0, stack_args=(0, 4 * frames))
         data = arm.mem_read(self.left, frames * 4)
-        assert data == arm.mem_read(self.right, frames * 4)
+        right = arm.mem_read(self.right, frames * 4)
+        if self.stereo_pcm:
+            self.mixed_right = list(unpack(f"<{frames}i", right))
+        else:
+            assert data == right
         return self.old, list(unpack(f"<{frames}i", data)), self.segments
 
     def measure(self, timing, key_lock, block, delay, length, *, platter_rate=0.5):

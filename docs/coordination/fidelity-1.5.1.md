@@ -1322,6 +1322,18 @@ All 864 resident and streamed renders matched the archive entry and deadline. Bo
 
 This check uses mono fixtures, fixed warm-up histories and one deck at 44.1 kHz. Real music, stereo phase, stretch quality and paired A10X checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r835/`. [Key Lock mixer replay](../../tools/fidelity/arm_s2mk2_keylock_audio.py).
 
+#### Stereo S2 MK2 Flux release after a tempo edit
+
+R837 replays the same two stereo music excerpts from R836 through the live loop and scratch path. The deck changes from 0.75× to 1.25× or back during contact. The fixture fills both archive cache lanes with the actual worker output. The first replay caught reversed output labels in the fixture. After the correction, the 440 Hz left and 880 Hz right control verified at least 15.7 dB of lane separation in each engine.
+
+All 1,080 stereo renders matched the return cue and deadline. They cover local and master changes, 64, 96 and 128-frame callbacks, forward and reverse motion, resident and streamed audio, and lifts during and after the press fade. Both GenErik source modes returned identical stereo samples. The mono control reproduced all 216 renders from R835 byte for byte.
+
+After subtracting the stationary control, the maximum absolute stereo error was 0.00000049 of full scale while held and 0.00000079 through release. The motion-dependent difference was zero from frame 384 after lift. Both channels of the stationary GenErik return matched the standalone stretch renderer and gain envelope within 0.000000030 of full scale.
+
+The full stereo mix still differs over the short capture. On the two music excerpts, the first 256 frames after lift differ by a median 2.06 dB in side-to-mid ratio and up to 12.74 dB. After the fade, the median difference is 0.91 dB and the maximum is 6.70 dB. These measurements cover windows of a few hundred samples. R836's longer standalone windows showed a maximum difference of 0.42 dB. A longer live return capture, paired listening and physical A10X verification remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r837/`. [Stereo Flux mixer replay](../../tools/fidelity/arm_s2mk2_keylock_audio.py).
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)

@@ -45,6 +45,8 @@ def increment(address, *_):
 
 
 class ScratchRelease:
+    stereo_pcm = False
+
     def __init__(self, archive):
         self.archive = archive
         self.requests = []
@@ -173,7 +175,8 @@ class ScratchRelease:
         length = CHUNK_FRAMES if speed == 1 else CHUNK_FRAMES + OVERLAP_FRAMES
         data = self.archive.allocate(length * 4)
         arm.mem_write(data, pack("<i", tag) * length)
-        put(record, 1, SOURCE, data, data, chunk)
+        right = self.archive.allocate(length * 4) if self.stereo_pcm else data
+        put(record, 1, SOURCE, data, right, chunk)
         put(record + 0x1C, length, 0)
         put(record + 0x28, float_word(speed))
         put(cache + 0x30B94, slot + 1)
