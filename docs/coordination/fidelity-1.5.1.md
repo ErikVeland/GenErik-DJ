@@ -125,6 +125,16 @@ The first supplied request at 1.25× prepares chunks 8 through 30. These 23 chun
 
 This confirms that the original can prepare pitch-corrected PCM on a source worker. The fixture supplies the request and leaves its live scratch-release origin and the renderer's behaviour on a cache miss open. No application code changed. Logs are in `TestBuilds/r751/`.
 
+### TDJ1 scratch-release preparation and cold voice
+
+R752 runs scratch-lift message `0x93` through the archived handler at `0x2C268` on an active, unlooped deck. The fixture supplies the contact fields, fixed beat map, track metadata and active scratch voice. It runs the scratch release, ordinary Play scheduling, replacement voice setup and source request enqueue. An unchanged contact ID sends no request.
+
+The changed contact ID sends two requests. The scratch exit requests unity PCM at frame 35,280. The replacement voice then requests its own read position at the deck's locked rate. That request uses stretch-cache frame 28,021 at 1.25×, and 43,784 at 0.8×. With Key Lock off at 1.25× it requests unity PCM at frame 35,078. These are positions in the respective PCM streams.
+
+The replay holds the worker and supplies tagged PCM at chosen callback boundaries. With only the unity cache ready, the new Key Lock voice returns silence. Its read position advances by all 128 frames in each callback. After two cold callbacks it begins reading from 256 frames ahead when exact-rate PCM becomes available in the alternate cache. With the cache ready before the first callback it reads immediately. Both ready paths start the same approximately 255-frame gain rise when a complete read succeeds.
+
+This measures the replacement voice before mixing. The outgoing scratch voice's contribution and real worker latency still need a paired measurement. GenErik retains its audible short-callback fallback under the project's continuous-audio requirement. No app code changed. The replay, raw probes and earlier fixture diagnostics are in `tools/fidelity/arm_scratch_release_cache.py` and `TestBuilds/r752/`.
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
