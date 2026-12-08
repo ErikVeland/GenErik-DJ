@@ -76,6 +76,16 @@ The Stop path left a scratch-return marker on each parked deck. When both decks 
 
 Five native cases passed with AddressSanitizer and UndefinedBehaviorSanitizer. These cover the live return, Stop during scratch, Stop after a pending return, Panic, and a parked rate change. The ARM64 syntax check retained the existing loop recorder warning. In a separate probe, repeated Deck A returns could still defer Deck B. Paired TDJ1 audio and physical A10X timing remain open. Logs are in `TestBuilds/r746/`.
 
+### Key Lock rebuild order during repeated returns
+
+R747 replayed a second Deck A return before Deck B could rebuild. The previous scheduler always gave Deck A the first slot. Four repeated returns kept Deck B on the bypass path for four extra callbacks.
+
+GenErik source `1e4726637` records the output frame of each request. A waiting deck gets priority over returns received in the new callback. Decks that return at the same frame keep their existing order. The short callback still budgets one rebuild.
+
+The two-deck test rebuilt A, then B, then A after the retrigger. A four-deck diagnostic traced A, B, C, D and then A while Deck A kept retriggering. The parked touch probe rebuilt both decks on the first callback after Play. The native transition suite passed under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+The 45-second host replay had the same PCM checksum as the staggered baseline. The paced repeat met all 16,875 deadlines. Its longest callback took 1.983 ms of the 2.667 ms budget. It handled 42,704 commands without queue or clock errors. The ARM64 syntax check retained the existing loop recorder warning. Paired TDJ1 scratch-return audio and A10X timing remain open. Logs are in `TestBuilds/r747/`.
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
