@@ -97,6 +97,11 @@ public enum SourceControl: Sendable {
             {
                 let report = state.scratchReportFrame ?? state.sourceFrame
                 if state.loopEnabled {
+                    if state.fluxEnabled, let entry = state.scratchFluxEntry, let frame = state.scratchFluxDeadline {
+                        return .controllerScratchResume(deck, generation, entry: entry, outgoingRate: outgoingRate,
+                                                        outputFrame: frame, synced: state.synced,
+                                                        encoderPosition: encoderPosition)
+                    }
                     if let grid = state.grid, state.adaptiveMap == nil, state.scratchReportFrame != nil,
                         !state.fluxEnabled, !state.loopRolling, snapshot.masterBPM > 0
                     {

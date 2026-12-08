@@ -290,6 +290,8 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let keylock: Bool
     public let sourceFrame: Double
     let scratchReportFrame: Double?
+    let scratchFluxEntry: Double?
+    let scratchFluxDeadline: UInt64?
     public var waveformFrame: Double {
         guard phase == .playing, loopEnabled, !touchActive, !braking, performanceRate == 1 else { return sourceFrame }
         return tdj_loop_display_position(sourceFrame, loopStart, loopEnd)
@@ -352,6 +354,8 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
             downbeatOffset: Int(value.grid_downbeat))
         sourceFrame = value.source_frame
         scratchReportFrame = touchActive && value.scratch_report_frame.isFinite ? value.scratch_report_frame : nil
+        scratchFluxEntry = touchActive && value.scratch_flux_entry.isFinite ? value.scratch_flux_entry : nil
+        scratchFluxDeadline = scratchFluxEntry.map { _ in value.scratch_flux_deadline }
         sourceBPM = value.local_bpm
         sourceSampleRate = value.source_sample_rate
         speed = value.source_rate

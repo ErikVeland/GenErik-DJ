@@ -142,33 +142,43 @@ def flux_loop_release(report, first, lift, synced):
 
 def compare_native(case, binary, streamed, release=False):
     args = (case["report"], case["block"], case["rate"], int(streamed))
-    mode = "--scratch-release-loop" if release else "--scratch-press-loop"
-    if release:
+    hold_callbacks = len(case["held"])
+    mode = "--scratch-press-loop"
+    if case["flux"]:
+        mode = "--scratch-release-flux-loop"
+        args += (hold_callbacks, int(case["synced"]))
+    elif release:
+        mode = "--scratch-release-loop"
         args += (case["deadline"], int(case["synced"]))
     output = subprocess.check_output([str(binary), mode, *map(str, args)], text=True)
     rows = list(DictReader(output.splitlines()))
-    assert len(rows) == (16 if release else 8) * case["block"]
+    assert len(rows) == (hold_callbacks + (8 if release else 0)) * case["block"]
     stats = dict(streamed=streamed, frames=len(rows), audio_error=0, cursor_error=0, report_error=0)
     release_error = seam_error = 0
     wrap = max(0, case["deadline"]) + LOOP_END - case["resume"]
     for row in rows:
         index = int(row["callback"])
-        callback = case["held"][index] if index < 8 else case["after"][index - 8]
+        callback = case["held"][index] if index < hold_callbacks else case["after"][index - hold_callbacks]
         frame = int(row["frame"])
         audio_error = abs(float(row["gain"]) - callback["mixed"][frame] / 61726)
-        if index < 8:
+        if index < hold_callbacks:
             stats["audio_error"] = max(stats["audio_error"], audio_error)
             stats["cursor_error"] = max(stats["cursor_error"], abs(float(row["cursor"]) - callback["cursors"]["scratch"]))
             stats["report_error"] = max(stats["report_error"], abs(float(row["report"]) - callback["report"]))
         else:
             assert float(row["entry"]) == case["resume"], (args, row, case["resume"])
-            offset = (index - 8) * case["block"] + frame
+            if case["flux"]:
+                assert int(row["deadline"]) == case["deadline"], (args, row, case["deadline"])
+            offset = (index - hold_callbacks) * case["block"] + frame
             # GenErik retains its short smoothing after the normal playback voice wraps.
             if wrap - 1 <= offset <= wrap + 88:
                 seam_error = max(seam_error, audio_error)
             else:
                 release_error = max(release_error, audio_error)
-    assert stats["audio_error"] < 0.00004 and stats["cursor_error"] == stats["report_error"] == 0, (args, stats)
+    # The extended hold exposes a fractional native cursor. The integer report still matches the archive.
+    cursor_tolerance = 1.0001 if case["flux"] and hold_callbacks > 8 else 0
+    assert stats["audio_error"] < 0.00004 and stats["cursor_error"] <= cursor_tolerance, (args, stats)
+    assert stats["report_error"] == 0, (args, stats)
     if release:
         assert release_error < 0.00025, (args, release_error)
         stats.update(release_audio_error=release_error, seam_audio_error=seam_error)
@@ -182,8 +192,6 @@ def main():
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--flux-clock", action="store_true")
     args = parser.parse_args()
-    if args.flux_clock and (args.native or args.release):
-        parser.error("--flux-clock checks the archive only.")
     archive = ArchiveStretch(b"")
     archive.imports[0x5D05CC] = signed_remainder
     probe = LoopedScratch(archive)
@@ -203,8 +211,10 @@ def main():
                 expected = flux_loop_release(case["report"], case["first"], case["lift"], case["synced"])
                 observed = case["resume"], case["deadline"]
                 assert expected == observed, (inputs, expected, observed)
+                if args.native:
+                    case["native"] = [compare_native(case, args.native, streamed, True) for streamed in (False, True)]
                 case = {key: value for key, value in case.items() if key not in ("held", "after")}
-            if args.native and not case["flux"] and (args.release or not case["synced"]):
+            elif args.native and not case["flux"] and (args.release or not case["synced"]):
                 case["native"] = [compare_native(case, args.native, streamed, args.release) for streamed in (False, True)]
             cases.append(case)
         print(json.dumps(dict(cases=cases), indent=2))

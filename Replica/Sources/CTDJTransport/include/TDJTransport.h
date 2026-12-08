@@ -210,6 +210,8 @@ typedef struct {
     int32_t state, synced, keylock, groove_sync;
     double source_frame, scratch_report_frame, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
     double source_sample_rate, grid_anchor;
+    double scratch_flux_entry;
+    uint64_t scratch_flux_deadline;
     tdj_beatgrid_map beatgrid;
     int32_t grid_downbeat;
     double volume, gain, low, mid, high, cue, filter_x, filter_y, peak;

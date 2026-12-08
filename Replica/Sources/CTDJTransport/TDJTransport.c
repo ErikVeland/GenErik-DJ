@@ -87,6 +87,8 @@ typedef struct {
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic bool hotcue_hold;
     _Atomic double position, scratch_report, bpm, local_bpm, target, rate, lead;
+    _Atomic double scratch_flux_entry;
+    _Atomic uint64_t scratch_flux_deadline;
     _Atomic double source_sample_rate, grid_anchor;
     _Atomic int32_t grid_downbeat;
     _Atomic uint32_t map_count;
@@ -149,6 +151,8 @@ typedef struct {
     float reference, correction, error_sum, rates[SCRATCH_RATE_WINDOW], phase, source_step;
     double read_rate, last_position;
     double press_report, report_cursor, report_lead;
+    double flux_press_ticks, flux_press_clock;
+    float flux_tempo;
     bool cursor_valid, signed_head;
     unsigned correction_count, rate_count, silent_frames;
     unsigned press_release_remaining, press_release_length;
@@ -1706,14 +1710,23 @@ double tdj_playing_hotcue_preroll(double cue, double sample_rate) {
     return fmax(0, cue - 254 * sample_rate / 44100);
 }
 
-static double scratch_grid_cue(double reference_frame, double sample_rate, double bpm, double anchor) {
+static double scratch_grid_ticks(double reference_frame, double anchor_time, double time_per_tick) {
     const double time_per_frame = 10000000.0 / 44100;
-    double anchor_time = round(anchor * 10000000 / sample_rate);
     double frame_time = trunc(reference_frame * time_per_frame + 0.5);
-    double time_per_tick = 600000000 / (bpm * 4096);
-    double ticks = trunc((frame_time - anchor_time) / time_per_tick + 0.5);
+    return trunc((frame_time - anchor_time) / time_per_tick + 0.5);
+}
+
+static double scratch_grid_frame(double ticks, double anchor_time, double time_per_tick) {
+    const double time_per_frame = 10000000.0 / 44100;
     double cue_time = anchor_time + trunc(ticks * time_per_tick);
     return trunc(cue_time / time_per_frame + 0.5);
+}
+
+static double scratch_grid_cue(double reference_frame, double sample_rate, double bpm, double anchor) {
+    double anchor_time = round(anchor * 10000000 / sample_rate);
+    double time_per_tick = 600000000 / (bpm * 4096);
+    double ticks = scratch_grid_ticks(reference_frame, anchor_time, time_per_tick);
+    return scratch_grid_frame(ticks, anchor_time, time_per_tick);
 }
 
 double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm, double anchor) {
@@ -1809,6 +1822,54 @@ double tdj_flux_exit_beat(double continuing, double clock) {
     else if (difference <= -0.25)
         difference += 0.5;
     return fabs(difference) < 0.0125 ? continuing + difference : continuing;
+}
+
+static double scratch_flux_clock_frame(const tdj_engine *e, double tick) {
+    double epoch_beat = e->epoch_ticks / (60 * e->rate);
+    return (double)e->epoch_frame * 44100 / e->rate + trunc((tick / 4096 - epoch_beat) * 60 / e->bpm * 44100);
+}
+
+static bool fixed_scratch_loop(const deck *d) {
+    return d->loop_enabled && !d->loop_rolling && d->bpm > 0 && !d->map.count && !d->groove.mode;
+}
+
+static void anchor_scratch_flux(tdj_engine *e, deck *d, scratch_motion *motion) {
+    if (!d->flux_enabled || !fixed_scratch_loop(d) || e->bpm <= 0)
+        return;
+
+    double rate = d->asset->rate;
+    double anchor_time = round(d->anchor * 10000000 / rate);
+    double time_per_tick = 600000000 / (d->bpm * 4096);
+    motion->flux_press_ticks = scratch_grid_ticks(d->position * 44100 / rate, anchor_time, time_per_tick);
+    motion->flux_press_clock = scratch_flux_clock_frame(e, round(beat_now(e) * 4096));
+    motion->flux_tempo = d->synced ? (float)e->bpm : (float)d->bpm * (float)d->free_rate;
+}
+
+static double scratch_flux_resume(tdj_engine *e, deck *d, const scratch_motion *motion, double beat,
+                                  uint64_t *deadline) {
+    if (!d->flux_enabled || !fixed_scratch_loop(d) || motion->flux_tempo <= 0 || e->bpm <= 0)
+        return NAN;
+
+    double clock_tick = round(beat * 4096);
+    double clock_frame = scratch_flux_clock_frame(e, clock_tick);
+    float elapsed = (float)(clock_frame - motion->flux_press_clock) * motion->flux_tempo;
+    double ticks = motion->flux_press_ticks + trunc((elapsed / (44100.0f / 4096)) / 60.0);
+    if (d->synced)
+        ticks = round(4096 * tdj_flux_exit_beat(ticks / 4096, clock_tick / 4096));
+
+    double rate = d->asset->rate;
+    double anchor_time = round(d->anchor * 10000000 / rate);
+    double time_per_tick = 600000000 / (d->bpm * 4096);
+    double start = scratch_grid_ticks(d->loop_start * 44100 / rate, anchor_time, time_per_tick);
+    double end = scratch_grid_ticks(d->loop_end * 44100 / rate, anchor_time, time_per_tick);
+    if (end <= start)
+        return NAN;
+    if (ticks < start || ticks > end)
+        ticks = tdj_loop_wrap_position(ticks, start, end);
+
+    *deadline = (uint64_t)fmax(0, round((clock_frame - 255) * e->rate / 44100));
+    double cue = scratch_grid_frame(ticks, anchor_time, time_per_tick);
+    return scratch_resume_cache_entry(cue, rate, source_rate(e, d), d->keylock);
 }
 
 static bool align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edited, bool phase_edit) {
@@ -2272,9 +2333,11 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->hotcue_hold, hotcue_hold);
         atomic_store(&p->position, hotcue_hold ? hotcue->cue : d->position);
         const scratch_motion *motion = &e->transitions[i].motion;
-        double scratch_report = NAN;
+        double scratch_report = NAN, scratch_flux_entry = NAN;
+        uint64_t scratch_flux_deadline = 0;
         if (motion->signed_head && uses_scratch_filter(d)) {
             scratch_report = motion->press_report;
+            scratch_flux_entry = scratch_flux_resume(e, d, motion, beat, &scratch_flux_deadline);
             if (motion->cursor_valid) {
                 double scale = d->asset->rate / 44100;
                 double cursor = scratch_report_cursor(motion, scale);
@@ -2283,6 +2346,8 @@ static void publish(tdj_engine *e) {
             }
         }
         atomic_store(&p->scratch_report, scratch_report);
+        atomic_store(&p->scratch_flux_entry, scratch_flux_entry);
+        atomic_store(&p->scratch_flux_deadline, scratch_flux_deadline);
         atomic_store(&p->bpm, d->bpm);
         atomic_store(&p->local_bpm, deck_bpm(d));
         atomic_store(&p->source_sample_rate, d->asset ? d->asset->rate : 0);
@@ -2397,6 +2462,8 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->hotcue_hold, false);
         atomic_init(&p->position, 0);
         atomic_init(&p->scratch_report, NAN);
+        atomic_init(&p->scratch_flux_entry, NAN);
+        atomic_init(&p->scratch_flux_deadline, 0);
         atomic_init(&p->bpm, 0);
         atomic_init(&p->local_bpm, 0);
         atomic_init(&p->keylock, 0);
@@ -3988,6 +4055,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 transition->motion = (scratch_motion){.last_position = scratch_entry, .signed_head = scratch_press,
                     .press_report = d->position, .report_cursor = round(scratch_entry * 44100 / d->asset->rate),
                     .report_lead = scratch_press ? 255 : 0};
+                if (scratch_press)
+                    anchor_scratch_flux(e, d, &transition->motion);
                 d->scratch_encoder_position = c.scratch_encoder_position_valid ? c.scratch_encoder_position : 0;
             }
             d->ordinary_freeze = false;
@@ -4034,8 +4103,10 @@ static int apply(tdj_engine *e, tdj_command c) {
                 e->running = true;
             }
         } else if (d->touch_active || d->slice_play_preparing) {
-            bool loop_scratch_release = d->loop_enabled && !d->loop_rolling && !d->flux_enabled &&
-                uses_scratch_filter(d) && e->transitions[c.deck].motion.signed_head;
+            const scratch_motion *motion = &e->transitions[c.deck].motion;
+            bool loop_scratch_release = d->loop_enabled && !d->loop_rolling && uses_scratch_filter(d) &&
+                motion->signed_head && (!d->flux_enabled ||
+                    (scheduled_scratch_release(c.value) && motion->flux_tempo > 0 && fixed_scratch_loop(d)));
             bool controller_scratch_release =
                 (c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE || scheduled_scratch_release(c.value)) &&
                 isfinite(c.value2) && fabs(c.value2) <= (d->s2mk2_scratch ? 3 : 1) &&
@@ -5673,6 +5744,8 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .peak = atomic_load(&p->peak),
                                 .source_frame = atomic_load(&p->position),
                                 .scratch_report_frame = atomic_load(&p->scratch_report),
+                                .scratch_flux_entry = atomic_load(&p->scratch_flux_entry),
+                                .scratch_flux_deadline = atomic_load(&p->scratch_flux_deadline),
                                 .source_bpm = atomic_load(&p->bpm),
                                 .local_bpm = atomic_load(&p->local_bpm),
                                 .source_sample_rate = atomic_load(&p->source_sample_rate),

@@ -294,7 +294,8 @@ extension SourceControl {
                 }
             return beginsHandoff ? scratch + [target] : scratch
         case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced, let encoderPosition):
-            let loopRelease = state.loopEnabled && state.scratchReportFrame != nil && !state.fluxEnabled && !state.loopRolling
+            let loopRelease = state.loopEnabled && !state.loopRolling && state.scratchReportFrame != nil
+                && (!state.fluxEnabled || state.scratchFluxEntry != nil)
             guard let entry, state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
                 state.touchActive, state.touchWasPlaying, !state.loopEnabled || loopRelease,
                 !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop || loopRelease, !state.jumpPending,
@@ -312,9 +313,11 @@ extension SourceControl {
             outgoing.reserveContinuing = false
             if pastFile { return [outgoing] }
             target.position = max(0, entry)
-            target.continuingPosition = target.position
+            if !loopRelease || !state.fluxEnabled {
+                target.continuingPosition = target.position
+                target.reserveContinuing = false
+            }
             target.performanceRate = 1
-            target.reserveContinuing = false
             hotcueOutgoing = outgoing
             preservePending = false
         case .performance(
