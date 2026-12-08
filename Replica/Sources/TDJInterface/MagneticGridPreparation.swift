@@ -2,6 +2,38 @@ import Foundation
 import TDJCore
 
 extension ReplicaModel {
+    @discardableResult func cancelPendingMagneticGridFit(deck: DeckID) -> (preview: BeatGrid, edit: BeatGridEdit)? {
+        guard let pending = pendingMagneticGridFits.removeValue(forKey: deck) else { return nil }
+        pending.task.cancel()
+        if gridGestureDraft[deck] == pending.preview { gridGestureDraft[deck] = nil }
+        return (pending.preview, pending.edit)
+    }
+
+    func startPreparedMagneticGridFit(
+        deck: DeckID, guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit
+    ) -> Bool {
+        guard let load = loadIdentity(deck), let content = track(deck)?.analysis.contentSHA256,
+            let source = preparedMagneticGridEvents[deck],
+            source.load == load
+        else { return false }
+        cancelPendingMagneticGridFit(deck: deck)
+        let request = UUID()
+        if gridGestureDraft[deck] != preview { gridGestureDraft[deck] = preview }
+        let task = Task(priority: .userInitiated) { [weak self] in
+            let fit = try? await source.events.fit(guideStart: guideStart, preview: preview, saved: saved, edit: edit)
+            guard !Task.isCancelled, let self, self.pendingMagneticGridFits[deck]?.request == request else { return }
+            self.pendingMagneticGridFits[deck] = nil
+            if self.gridGestureDraft[deck] == preview { self.gridGestureDraft[deck] = nil }
+            guard self.loadIdentity(deck) == load, self.track(deck)?.analysis.contentSHA256 == content,
+                self.grid(deck) == saved, self.canEditGrid(deck), self.timing(deck)?.adaptive == nil
+            else { return }
+            let grid = fit ?? preview
+            if grid != saved { self.saveGrid(grid, deck: deck, edit: fit == nil ? edit : .tempoFit) }
+        }
+        pendingMagneticGridFits[deck] = (request, preview, edit, task)
+        return true
+    }
+
     func cancelMagneticGridPreparation(deck: DeckID) {
         magneticGridPreparation.removeValue(forKey: deck)?.task.cancel()
         preparedMagneticGridEvents[deck] = nil

@@ -128,9 +128,19 @@ The app still needs to connect the detector to background audio preparation, per
 
 R765 schedules transient preparation once the deck reports audio ready. A cache hit loads just the event list. A cache miss verifies the audio's content hash and converts decoded audio to 44.1 kHz stereo PCM in 8,192-frame blocks. It writes the complete event list atomically to a versioned, local cache. Native Music loads wait for verified analysis before using their content hash.
 
-Cold preparation yields while the performance gate or a deck touch protects playback. Replacing a deck cancels its outstanding request. The result must still belong to the same load and preparation request before the model retains it. The editor continues to use the existing waveform fit until the prepared-event path is connected. [Cache](../../Replica/Sources/TDJCore/MagneticGridEventCache.swift) · [Deck preparation](../../Replica/Sources/TDJInterface/MagneticGridPreparation.swift)
+Cold preparation yields while the performance gate or a deck touch protects playback. Replacing a deck cancels its outstanding request. The result must still belong to the same load and preparation request before the model retains it. R765 retained the waveform fit in the editor. [Cache](../../Replica/Sources/TDJCore/MagneticGridEventCache.swift) · [Deck preparation](../../Replica/Sources/TDJInterface/MagneticGridPreparation.swift)
 
 The host build passed for TDJCore and TDJInterface. The 44.1 kHz stereo fixture matched all seven events from direct PCM analysis. Its cache worked with the source absent and rejected unverified Music identities. A separate 48 kHz mono check produced two events. In the offline load check, the deck reported Ready while the performance gate held cold work. The cache finished when the gate opened. The full package test build did not finish. Source hashes and logs are under `fidelity-reruns/2026-12-08-r765` on the iTunes evidence volume. Live editing and A10X timing remain open.
+
+### Magnetic fit on grid release
+
+R766 connects the prepared events to the fixed-grid editor. A pinch or a phase drag longer than 15% of a beat can start the fit on release. The waveform keeps the preview while the fit runs off the touch thread. The model accepts one result for the matching load and grid. A newer downbeat or reload cancels the pending result. A continuing drag can take over the preview and replace the pending request.
+
+The guide uses a bar on the GenErik inspection grid. TDJ1's engine takes guide endpoints in 100 ns ticks and writes the final anchor in 44.1 kHz ticks. Pinch rounds the guide period to single precision before it builds the marks. Phase keeps double precision until it writes each mark. GenErik converts the result to source frames and keeps the existing bar numbering.
+
+The Mac comparison matched 204 archived guide vectors at 44.1 and 48 kHz. The fitter regression matched all 131 archive cases. The release fixture gives both apps the same guide and four irregular events. TDJ1 commits 122.449028 BPM and an anchor of 5,292 ticks. GenErik's fallback before R766 kept the 120 BPM grid with the raw phase shift. The editor still uses the waveform fallback while prepared events are unavailable. Paired guide placement, audio timing, a rapid Play after release and A10X touch response remain open. Replay scripts and logs are under `fidelity-reruns/2026-12-08-r766` on the iTunes evidence volume. [Host release cases](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+All 29 focused host tests passed. They include the matching release fixture, both orders of surviving contact and fit completion, invalidation after an explicit edit, and the same-track reload. The transport checks cover Sync, loop edges, Flux and cancelled Play. [Host transport cases](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
 ## Ordinary Synced Play
 
