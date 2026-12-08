@@ -4,6 +4,13 @@ import Testing
 
 @testable import TDJCore
 
+@Test func magneticGuideKeepsTheArchivePinchAndPhaseRounding() {
+    let pinch = PreparedMagneticGridEvents.fitGuide(start: -11_520, end: 175_680, sampleRate: 48_000, edit: .tempoFit)
+    let phase = PreparedMagneticGridEvents.fitGuide(start: -11_520, end: 175_680, sampleRate: 48_000, edit: .phase)
+    #expect(pinch.map(\.bitPattern) == [0xbe75c28f, 0x3f3c28f6, 0x3fdae148, 0x402bd70b])
+    #expect(phase.map(\.bitPattern) == [0xbe75c28f, 0x3f3c28f6, 0x3fdae148, 0x402bd70a])
+}
+
 private struct PausePreparation: Error {}
 
 @Test func magneticEventCacheMatchesDecodedStereoAndReopensWithoutSource() async throws {

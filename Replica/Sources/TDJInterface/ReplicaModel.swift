@@ -104,6 +104,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored private var waveformWork: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var magneticGridPreparation: [DeckID: (load: UUID, request: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored var preparedMagneticGridEvents: [DeckID: (load: UUID, events: PreparedMagneticGridEvents)] = [:]
+    @ObservationIgnored var pendingMagneticGridFits:
+        [DeckID: (request: UUID, preview: BeatGrid, edit: BeatGridEdit, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var waveformRequests: [String: UUID] = [:]
     @ObservationIgnored private var waveformShutdown = false
     @ObservationIgnored private var loadedTrackCache: [DeckID: (String, Track?)] = [:]
@@ -1626,6 +1628,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         deckAnalysisTasks[deck]?.cancel()
         nativeWaveformTasks[deck]?.cancel()
         cancelMagneticGridPreparation(deck: deck)
+        cancelPendingMagneticGridFit(deck: deck)
         let token = UUID()
         let keyIntent = PendingLoadKey(trackID: trackID, stored: storedKey, effective: track.preparation.correctedKey)
         pendingLoadKeys = pendingLoadKeys.filter { $0.value.value != nil }
@@ -2025,6 +2028,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public func flushWrites() async {
         await flushNativeMusicLoads()
         await playbackLoads?.value
+        for fit in Array(pendingMagneticGridFits.values) { await fit.task.value }
         await flushDeckRecallWrites()
         await preparationWrites?.value
         await flushHistoryWrites()
@@ -2193,6 +2197,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             status = "Unlock preparation before editing the grid."
             return
         }
+        for destination in DeckID.allCases where loaded[destination] == track.id {
+            cancelPendingMagneticGridFit(deck: destination)
+        }
         if let map = preparation.adaptiveMap, preparation.gridMode != .fixed, let fixed = preparation.grid {
             do {
                 preparation.adaptiveMap = try map.transforming(
@@ -2295,6 +2302,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     deckAnalysisTasks.removeValue(forKey: deck)?.cancel()
                     nativeWaveformTasks.removeValue(forKey: deck)?.cancel()
                     cancelMagneticGridPreparation(deck: deck)
+                    cancelPendingMagneticGridFit(deck: deck)
                     loadTokens[deck] = nil
                     loadPreparations[deck] = nil
                     committedPreparations[deck] = nil
@@ -2916,6 +2924,9 @@ extension ReplicaModel {
                 status = "Pause the deck and finish loops or gestures before applying a grid."
                 return
             }
+        }
+        for destination in DeckID.allCases where loaded[destination] == track.id {
+            cancelPendingMagneticGridFit(deck: destination)
         }
         applyingGrids.insert(deck)
         let previous = preparationWrites

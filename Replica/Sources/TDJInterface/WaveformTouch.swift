@@ -107,6 +107,9 @@ enum WaveformZoom {
     private var initial: [SurfacePoint] = []
     private var center: Double = 0
     private var initialGrid: BeatGrid?
+    private var gridEditBaseline: BeatGrid?
+    private var rebaseGridDrag = false
+    private var carriedGridEdit: BeatGridEdit?
     private var audition = false
     private var moved = false
     private var originalLoop: ClosedRange<Double>?
@@ -413,6 +416,9 @@ enum WaveformZoom {
             initial = event.points
             center = model.viewport[deck] ?? 0
             initialGrid = model.grid(deck)
+            gridEditBaseline = initialGrid
+            rebaseGridDrag = model.pendingMagneticGridFits[deck] != nil
+            carriedGridEdit = nil
             initialTiming = model.timing(deck)
             loopDrag = nil
             gridPinch = nil
@@ -635,7 +641,7 @@ enum WaveformZoom {
             let track = model.track(deck)
         else {
             if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
-            model.gridGestureDraft[deck] = nil
+            if model.pendingMagneticGridFits[deck] == nil { model.gridGestureDraft[deck] = nil }
             model.viewport[deck] = center
             gridPinch = nil
             initial = []
@@ -647,7 +653,7 @@ enum WaveformZoom {
                 let first = remaining[0]
                 let second = remaining[1]
                 guard first.x.isFinite, second.x.isFinite else { return }
-                model.gridGestureDraft[deck] = nil
+                if model.pendingMagneticGridFits[deck] == nil { model.gridGestureDraft[deck] = nil }
                 model.viewport[deck] = center
                 gridPinch = GridPinch(
                     first: first.id, second: second.id, distance: max(0.01, abs(second.x - first.x)),
@@ -660,6 +666,8 @@ enum WaveformZoom {
                 first.x.isFinite, second.x.isFinite
             else { return }
             let distance = max(0.01, abs(second.x - first.x))
+            let offset = (first.x + second.x) / 2 - 0.5
+            if distance != pinch.distance || offset != pinch.midpointOffset { rebaseGridGesture(model, deck: deck) }
             let editableGrid = model.canEditGrid(deck) ? initialGrid : nil
             var scaled = pinch.span
             if distance != pinch.distance {
@@ -674,7 +682,6 @@ enum WaveformZoom {
             if scaled != pinch.lastSpan { onZoom(scaled) }
             pinch.lastSpan = scaled
             gridPinch = pinch
-            let offset = (first.x + second.x) / 2 - 0.5
             let view = center + (pinch.midpointOffset * pinch.span - offset * scaled)
             model.viewport[deck] = model.boundedFrame(view, deck: deck)
             if let grid = editableGrid, scaled != pinch.span || view != center {
@@ -684,14 +691,19 @@ enum WaveformZoom {
                     bpm: grid.bpm / ratio, anchorFrame: anchor, sampleRate: grid.sampleRate,
                     downbeatOffset: grid.downbeatOffset)
                 if model.gridGestureDraft[deck] != proposed { model.gridGestureDraft[deck] = proposed }
-            } else if model.gridGestureDraft[deck] != nil {
+            } else if model.pendingMagneticGridFits[deck] == nil, model.gridGestureDraft[deck] != nil {
                 model.gridGestureDraft[deck] = nil
             }
             if remaining.count < 2 {
-                finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: true, edit: .tempoFit)
+                if model.pendingMagneticGridFits[deck] == nil {
+                    finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: true, edit: .tempoFit)
+                }
                 gridPinch = nil
                 initial = remaining
                 initialGrid = model.grid(deck)
+                gridEditBaseline = initialGrid
+                rebaseGridDrag = model.pendingMagneticGridFits[deck] != nil
+                carriedGridEdit = nil
                 center = model.viewport[deck] ?? center
                 gridDragSpan = scaled
                 moved = false
@@ -700,7 +712,10 @@ enum WaveformZoom {
         }
         guard let point = event.points.first, let start = initial.first, point.x.isFinite else { return }
         let delta = point.x - start.x
-        if abs(delta) > 0.006 { moved = true }
+        if !moved, abs(delta) > 0.006 {
+            rebaseGridGesture(model, deck: deck)
+            moved = true
+        }
         if moved, event.phase == .moved || event.phase == .ended {
             let translation = max(-1, min(1, delta))
             model.viewport[deck] = model.boundedFrame(center - translation * span, deck: deck)
@@ -712,23 +727,40 @@ enum WaveformZoom {
             }
         }
         if event.phase == .ended {
-            let period = initialGrid?.framesPerBeat ?? .infinity
-            finishGridGesture(model, deck: deck, analysis: track.analysis, magnetize: abs(delta * span) > 0.15 * period)
+            if moved {
+                let period = initialGrid?.framesPerBeat ?? .infinity
+                finishGridGesture(model, deck: deck, analysis: track.analysis,
+                    magnetize: carriedGridEdit != nil || abs(delta * span) > 0.15 * period, edit: carriedGridEdit ?? .phase)
+            }
             initial = []
         }
+    }
+
+    private func rebaseGridGesture(_ model: ReplicaModel, deck: DeckID) {
+        guard rebaseGridDrag else { return }
+        gridEditBaseline = model.grid(deck)
+        let pending = model.cancelPendingMagneticGridFit(deck: deck)
+        initialGrid = pending?.preview ?? gridEditBaseline
+        carriedGridEdit = pending?.edit
+        rebaseGridDrag = false
     }
 
     private func finishGridGesture(
         _ model: ReplicaModel, deck: DeckID, analysis: AudioAnalysis, magnetize: Bool, edit: BeatGridEdit = .phase
     ) {
         guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
-            let committed = model.grid(deck), let baseline = initialGrid,
+            let committed = model.grid(deck), let baseline = gridEditBaseline,
             committed.bpm == baseline.bpm, committed.anchorFrame == baseline.anchorFrame
         else { return }
         try? preview.selectDownbeat(committed.downbeatOffset)
         guard preview != committed else { return }
         let fit: BeatGrid?
         if magnetize, initialTiming?.adaptive == nil {
+            let guide = initialGrid ?? baseline
+            let beatOne = Double(guide.downbeatOffset)
+            let barBeat = beatOne + 4 * ((guide.beat(atFrame: center) - beatOne) / 4).rounded()
+            if model.startPreparedMagneticGridFit(deck: deck, guideStart: preview.frame(atBeat: barBeat),
+                                                  preview: preview, saved: committed, edit: edit) { return }
             fit = preview.magneticFit(near: model.viewport[deck] ?? center, analysis: analysis)
         } else {
             fit = nil

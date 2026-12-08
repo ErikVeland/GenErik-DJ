@@ -14,8 +14,10 @@ enum MagneticGridFit {
     private static let ticksPerSecond = 44_100.0
     private static let phaseBinCount = 128
 
-    static func fit(_ events: [Event], guide: [Float], saved: Result?) throws -> Result? {
-        try Task.checkCancellation()
+    static func fit(
+        _ events: [Event], guide: [Float], saved: Result?, checkCancellation: () throws -> Void = { try Task.checkCancellation() }
+    ) throws -> Result? {
+        try checkCancellation()
         guard guide.count >= 4, guide.count.isMultiple(of: 4), let first = guide.first, let last = guide.last,
             last > first, guide.allSatisfy(\.isFinite),
             events.allSatisfy({ Float($0.seconds).isFinite && $0.weight.isFinite && $0.weight >= 0 })
@@ -30,9 +32,9 @@ enum MagneticGridFit {
         let hasFit = events.count >= 3
         if hasFit {
             var orderedPhases = [Float](repeating: 0, count: events.count)
-            try tempoPass(events, phases: &orderedPhases, bpm: &bpm, radius: 25, count: 501)
-            try tempoPass(events, phases: &orderedPhases, bpm: &bpm, radius: 1.25, count: 101)
-            try tempoPass(events, phases: &orderedPhases, bpm: &bpm, radius: 0.05, count: 101)
+            try tempoPass(events, phases: &orderedPhases, bpm: &bpm, radius: 25, count: 501, checkCancellation: checkCancellation)
+            try tempoPass(events, phases: &orderedPhases, bpm: &bpm, radius: 1.25, count: 101, checkCancellation: checkCancellation)
+            try tempoPass(events, phases: &orderedPhases, bpm: &bpm, radius: 0.05, count: 101, checkCancellation: checkCancellation)
             let period: Float = 60 / bpm
             guard period.isFinite, period > 0,
                 let fittedPhase = fitPhase(events, guide: guide, first: first, period: period)
@@ -59,7 +61,7 @@ enum MagneticGridFit {
 
     private static func tempoPass(
         _ events: [Event], phases: inout [Float], bpm: inout Float,
-        radius: Float, count: Int
+        radius: Float, count: Int, checkCancellation: () throws -> Void
     ) throws {
         let lower = bpm - radius
         let upper = bpm + radius
@@ -69,7 +71,7 @@ enum MagneticGridFit {
         let eventCount = Float(events.count)
         var bestVariance: Float = 0
         for candidate in 0..<count {
-            if candidate.isMultiple(of: 32) { try Task.checkCancellation() }
+            if candidate.isMultiple(of: 32) { try checkCancellation() }
             let targetBPM = lower + Float(candidate) * step
             guard targetBPM > 0 else { continue }
             let period: Float = 60 / targetBPM

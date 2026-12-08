@@ -4,6 +4,113 @@ import Testing
 
 @testable import TDJInterface
 
+@MainActor private func prepareMagneticContact(
+    model: ReplicaModel, track: Track, events: [Double] = []
+) async throws -> BeatGrid {
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.cancelMagneticGridPreparation(deck: .a)
+    let load = try #require(model.loadIdentity(.a))
+    let records = events.map { ["seconds": $0, "weight": 1.0] }
+    let data = try JSONEncoder().encode(["events": records])
+    let prepared = try JSONDecoder().decode(PreparedMagneticGridEvents.self, from: data)
+    model.preparedMagneticGridEvents[.a] = (load, prepared)
+    return try #require(model.grid(.a))
+}
+
+@MainActor private func releaseMagneticDrag(model: ReplicaModel, grid: BeatGrid) {
+    model.toggleGridEditing(deck: .a)
+    model.viewport[.a] = grid.anchorFrame
+    let session = WaveformGestureSession()
+    let start = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    let end = SurfacePoint(id: 1, x: 0.55, y: 0.5)
+    let span = grid.framesPerBeat * 4
+    session.handle(.init(phase: .began, points: [start], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .moved, points: [end], ending: []), model: model, deck: .a, span: span)
+    #expect(model.gridGestureDraft[.a] != nil)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .ended, points: [end], ending: [1]), model: model, deck: .a, span: span)
+}
+
+@Test @MainActor func largeGridDragCommitsThePreparedEventFit() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    model.jump(12_000, deck: .a, quantized: false)
+    let originalFrame = model.playback.core.snapshot()?.a.sourceFrame
+    releaseMagneticDrag(model: model, grid: grid)
+    #expect(model.gridGestureDraft[.a] != nil)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    model.toggleGridEditing(deck: .a)
+    await model.flushWrites()
+    let fitted = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(fitted.bpm == 122.44902801513672)
+    let barsFromArchiveAnchor = fitted.beat(atFrame: 5292) / 4
+    #expect(abs(barsFromArchiveAnchor - barsFromArchiveAnchor.rounded()) < 0.0000001)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == originalFrame)
+    #expect(model.library.track(id: track.id)?.grid == fitted)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func lateMagneticFitDoesNotOverwriteADownbeatOrReload(reload: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let load = model.loadIdentity(.a)
+    releaseMagneticDrag(model: model, grid: grid)
+    let delayed = try #require(model.pendingMagneticGridFits[.a]?.task)
+    var expected = grid
+    if reload {
+        model.load(trackID: track.id, deck: .a)
+    } else {
+        try expected.selectDownbeat(2)
+        model.selectDownbeat(deck: .a, beat: 2)
+    }
+    await delayed.value
+    await model.flushWrites()
+    #expect((load != model.loadIdentity(.a)) == reload)
+    #expect(model.gridGestureDraft[.a] == nil)
+    #expect(model.playback.core.snapshot()?.a.grid == expected)
+    #expect(model.library.track(id: track.id)?.grid == expected)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func magneticPinchKeepsTheSurvivingContactWhenFitFinishes(settleFirst: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    model.toggleGridEditing(deck: .a)
+    model.viewport[.a] = grid.anchorFrame
+    let session = WaveformGestureSession()
+    let span = grid.framesPerBeat * 4
+    func point(_ id: Int, _ x: Double) -> SurfacePoint { .init(id: id, x: x, y: 0.5) }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a, span: span)
+    }
+    send(.began, [point(1, 0.25), point(2, 0.75)])
+    send(.moved, [point(1, 0.225), point(2, 0.775)])
+    let preview = try #require(model.gridGestureDraft[.a])
+    send(.ended, [point(1, 0.225), point(2, 0.775)], ending: [2])
+    let first = try #require(model.pendingMagneticGridFits[.a])
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    if settleFirst { await first.task.value }
+    let expectedBPM = settleFirst ? try #require(model.grid(.a)?.bpm) : preview.bpm
+    send(.moved, [point(1, 0.25)])
+    #expect(abs((model.gridGestureDraft[.a]?.bpm ?? 0) - expectedBPM) < 0.001)
+    send(.ended, [point(1, 0.25)], ending: [1])
+    if !settleFirst {
+        #expect(model.pendingMagneticGridFits[.a]?.request != first.request)
+        #expect(first.task.isCancelled)
+        #expect(model.playback.core.snapshot()?.a.grid == grid)
+    }
+    await model.flushWrites()
+    #expect(abs((model.playback.core.snapshot()?.a.grid?.bpm ?? 0) - expectedBPM) < 0.001)
+    #expect(model.gridGestureDraft[.a] == nil)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func magneticGridPreparationYieldsWithoutHoldingDeckReadiness() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -84,6 +191,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
+    model.cancelMagneticGridPreparation(deck: .a)
     model.setSync(false, deck: .a)
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
