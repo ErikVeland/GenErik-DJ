@@ -178,9 +178,14 @@ typedef struct {
 } eq_channel;
 
 typedef struct {
-    double position, current, target;
+    double current, target;
     double sample, step;
     bool moving;
+} gain_sweep;
+
+typedef struct {
+    double position;
+    gain_sweep gain;
 } eq_band;
 
 typedef struct {
@@ -190,8 +195,8 @@ typedef struct {
     eq_channel main[2], bypass[2];
 } deck_eq;
 
-// Gain table indices use 1/64 dB steps. The low endpoint includes the gain lookup's rounding.
-enum { EQ_LOWEST_DB_STEP = -1283, EQ_HIGHEST_DB_STEP = 768 };
+// Moving gains use 1/64 dB steps and the archive's -64 dB floor.
+enum { LOWEST_DB_STEP = -4096, HIGHEST_DB_STEP = 768 };
 static const double eq_blend_limit = 255.0 / 256;
 
 static eq_crossover eq_crossover_init(double rate, double cutoff) {
@@ -229,45 +234,46 @@ static void eq_set_band(eq_band *band, double position) {
     band->position = position;
     double travel = position - 1;
     double db = floor(64 * (travel < 0 ? -20 : 12) * travel * travel) / 64;
-    band->target = pow(10, db / 20);
+    band->gain.target = pow(10, db / 20);
 }
 
-static double eq_gain_index(double gain) {
-    double quantized = floor(gain * 2048) / 2048;
-    return 1280 * log10(quantized) - EQ_LOWEST_DB_STEP;
+static double gain_index(double gain) {
+    double quantized = floor(gain * 2048);
+    return quantized < 2 ? 0 : 1280 * log10(quantized / 2048) - LOWEST_DB_STEP;
 }
 
-static void eq_prepare_band(eq_band *band, unsigned frames, bool logarithmic) {
-    band->moving = band->current != band->target;
-    if (band->moving) {
-        double end = logarithmic ? eq_gain_index(band->target) : band->target;
-        band->sample = logarithmic ? eq_gain_index(band->current) : band->current;
-        band->step = (end - band->sample) / frames;
-        band->current = band->target;
+static void gain_sweep_prepare(gain_sweep *gain, unsigned frames, bool logarithmic) {
+    gain->moving = gain->current != gain->target;
+    if (gain->moving) {
+        double end = logarithmic ? gain_index(gain->target) : gain->target;
+        gain->sample = logarithmic ? gain_index(gain->current) : gain->current;
+        gain->step = (end - gain->sample) / frames;
+        gain->current = gain->target;
     }
 }
 
 static void eq_prepare(deck_eq *eq, unsigned frames, double blend_step) {
-    bool engaged = eq->low.target != 1 || eq->mid.target != 1 || eq->high.target != 1;
+    bool engaged = eq->low.gain.target != 1 || eq->mid.gain.target != 1 || eq->high.gain.target != 1;
     eq->active = eq->wet != 0 || engaged;
     if (!eq->active || !frames)
         return;
     eq->wet_step = eq->wet == (engaged ? eq_blend_limit : 0) ? 0 : (engaged ? blend_step : -blend_step);
-    eq_prepare_band(&eq->low, frames, true);
-    eq_prepare_band(&eq->mid, frames, false);
-    eq_prepare_band(&eq->high, frames, true);
+    gain_sweep_prepare(&eq->low.gain, frames, true);
+    gain_sweep_prepare(&eq->mid.gain, frames, false);
+    gain_sweep_prepare(&eq->high.gain, frames, true);
 }
 
-static double eq_next_gain(eq_band *band, const double *table) {
-    if (!band->moving)
-        return band->current;
-    double sample = band->sample;
-    band->sample += band->step;
+static double gain_sweep_next(gain_sweep *gain, const double *table) {
+    if (!gain->moving)
+        return gain->current;
+    double sample = gain->sample;
+    gain->sample += gain->step;
     return table ? table[(unsigned)sample] : sample;
 }
 
 typedef struct {
     ramp volume, gain, cue, crossfader_assignment;
+    gain_sweep master_level;
     double filter_x, filter_y;
     bool filter_enabled;
     channel_filter filter;
@@ -280,7 +286,7 @@ typedef struct {
     ramp sharp_mix, sharp_left, sharp_right;
     eq_crossover eq_low, eq_high;
     double eq_blend_step;
-    double eq_gain_table[EQ_HIGHEST_DB_STEP - EQ_LOWEST_DB_STEP + 1];
+    double gain_table[HIGHEST_DB_STEP - LOWEST_DB_STEP + 1];
     unsigned smoothing;
     channel_filter_curve filter_curve;
 } mixer;
@@ -289,8 +295,8 @@ static void mixer_init(mixer *m, double rate, double gain) {
     m->eq_low = eq_crossover_init(rate, 300);
     m->eq_high = eq_crossover_init(rate, 4000);
     m->eq_blend_step = 44100 / (rate * 256);
-    for (int step = EQ_LOWEST_DB_STEP; step <= EQ_HIGHEST_DB_STEP; ++step)
-        m->eq_gain_table[step - EQ_LOWEST_DB_STEP] = pow(10, step / 1280.0);
+    for (int step = LOWEST_DB_STEP; step <= HIGHEST_DB_STEP; ++step)
+        m->gain_table[step - LOWEST_DB_STEP] = pow(10, step / 1280.0);
     ramp_set(&m->crossfader, 0.5, 0);
     ramp_set(&m->sharp_mix, 0, 0);
     ramp_set(&m->sharp_left, 0, 0);
@@ -302,9 +308,10 @@ static void mixer_init(mixer *m, double rate, double gain) {
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         mixer_deck *d = &m->decks[i];
         ramp_set(&d->volume, i < 2 ? 1 : 0, 0);
+        d->master_level.current = d->master_level.target = d->volume.target;
         ramp_set(&d->gain, 1, 0);
         ramp_set(&d->crossfader_assignment, (i & 1) == 0 ? -1 : 1, 0);
-        d->eq.low = d->eq.mid = d->eq.high = (eq_band){.position = 1, .current = 1, .target = 1};
+        d->eq.low = d->eq.mid = d->eq.high = (eq_band){.position = 1, .gain = {.current = 1, .target = 1}};
         d->filter.feedback.value = 2;
         channel_filter_coefficients(&d->filter, &m->filter_curve);
     }
@@ -326,9 +333,9 @@ static void mixer_process_split(mixer *m, int index, double *l, double *r, doubl
             dry_mix = eq_blend_limit - wet;
             eq->wet = fmin(eq_blend_limit, fmax(0, wet + eq->wet_step));
         }
-        low = eq_next_gain(&eq->low, m->eq_gain_table);
-        mid = eq_next_gain(&eq->mid, NULL);
-        high = eq_next_gain(&eq->high, m->eq_gain_table);
+        low = gain_sweep_next(&eq->low.gain, m->gain_table);
+        mid = gain_sweep_next(&eq->mid.gain, NULL);
+        high = gain_sweep_next(&eq->high.gain, m->gain_table);
     }
     double samples[2] = {*l * gain, *r * gain};
     channel_filter *filter = &d->filter;
@@ -366,6 +373,12 @@ static inline crossfader_attenuation mixer_standard_crossfader_response(double c
     return (crossfader_attenuation){fmax(0, 2 * cross - 1), fmax(0, 1 - 2 * cross)};
 }
 
+static inline crossfader_attenuation mixer_sharp_crossfader_response(double cross) {
+    // The original compares its single-precision gain with a 0.02 cutoff.
+    float position = (float)(2 * cross - 1);
+    return (crossfader_attenuation){(float)(1 - position) < 0.02, (float)(1 + position) < 0.02};
+}
+
 static inline crossfader_attenuation mixer_current_crossfader_response(const mixer *m) {
     crossfader_attenuation attenuation = mixer_standard_crossfader_response(m->crossfader.value);
     double mix = m->sharp_mix.value;
@@ -379,14 +392,12 @@ static inline crossfader_attenuation mixer_crossfader_response(mixer *m, double 
     if (m->sharp_mix.target != sharp)
         ramp_set(&m->sharp_mix, sharp, m->smoothing);
     if (sharp || m->sharp_mix.remaining) {
-        // The original compares its single-precision gain with a 0.02 cutoff.
-        float position = (float)(2 * m->crossfader.target - 1);
-        double left = (float)(1 - position) < 0.02, right = (float)(1 + position) < 0.02;
+        crossfader_attenuation target = mixer_sharp_crossfader_response(m->crossfader.target);
         unsigned smoothing = m->sharp_mix.value > 0 ? m->smoothing : 0;
-        if (left != m->sharp_left.target || (!smoothing && m->sharp_left.remaining))
-            ramp_set(&m->sharp_left, left, smoothing);
-        if (right != m->sharp_right.target || (!smoothing && m->sharp_right.remaining))
-            ramp_set(&m->sharp_right, right, smoothing);
+        if (target.left != m->sharp_left.target || (!smoothing && m->sharp_left.remaining))
+            ramp_set(&m->sharp_left, target.left, smoothing);
+        if (target.right != m->sharp_right.target || (!smoothing && m->sharp_right.remaining))
+            ramp_set(&m->sharp_right, target.right, smoothing);
         double mix = ramp_next(&m->sharp_mix);
         attenuation.left += mix * (ramp_next(&m->sharp_left) - attenuation.left);
         attenuation.right += mix * (ramp_next(&m->sharp_right) - attenuation.right);
@@ -398,7 +409,28 @@ static inline double mixer_crossfader_gain_at(double assignment, crossfader_atte
     double attenuation = assignment < 0 ? crossfader.left : crossfader.right;
     return 1 - fabs(assignment) * attenuation;
 }
-static inline double mixer_crossfader_gain(mixer_deck *d, crossfader_attenuation crossfader) {
-    return mixer_crossfader_gain_at(ramp_next(&d->crossfader_assignment), crossfader);
+static void mixer_prepare_master_levels(mixer *m, int decks, unsigned frames, bool sharp) {
+    if (!frames)
+        return;
+    crossfader_attenuation target = sharp ? mixer_sharp_crossfader_response(m->crossfader.target)
+                                        : mixer_standard_crossfader_response(m->crossfader.target);
+    for (int i = 0; i < decks; ++i) {
+        mixer_deck *d = &m->decks[i];
+        d->master_level.target = mixer_volume_gain(d->volume.target) *
+                                 mixer_crossfader_gain_at(d->crossfader_assignment.target, target);
+        gain_sweep_prepare(&d->master_level, frames, true);
+    }
+}
+
+static inline double mixer_next_master_level(mixer *m, mixer_deck *d, crossfader_attenuation crossfader,
+                                             bool automatic) {
+    double volume = ramp_next(&d->volume);
+    double assignment = ramp_next(&d->crossfader_assignment);
+    if (automatic) {
+        double level = mixer_volume_gain(volume) * mixer_crossfader_gain_at(assignment, crossfader);
+        d->master_level.current = level;
+        return level;
+    }
+    return gain_sweep_next(&d->master_level, m->gain_table);
 }
 #endif

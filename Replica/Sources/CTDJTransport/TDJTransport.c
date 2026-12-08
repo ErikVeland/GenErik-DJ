@@ -5548,6 +5548,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     uint64_t master_audio_frames[TDJ_DECK_COUNT] = {0};
     unsigned centred_frames = 0;
     bool sharp_crossfader = atomic_load_explicit(&e->sharp_crossfader, memory_order_relaxed);
+    bool automatic_faders = false;
+    for (int i = 0; i < e->deck_count; ++i)
+        automatic_faders |= e->decks[i].recovery_mix;
+    if (!automatic_faders)
+        mixer_prepare_master_levels(&e->mix, mix_decks, count, sharp_crossfader);
     crossfader_attenuation crossfader = {0};
     unsigned hotcue_segment_frames = (unsigned)fmax(1, round(128 * e->rate / 44100));
     unsigned preview_fade_length = prepared_hotcue_fade_length(e->rate);
@@ -5668,7 +5673,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (d->slice_play_promoted)
                     d->last_start = e->frame;
             }
-            double volume = mixer_volume_gain(ramp_next(&e->mix.decks[i].volume));
+            double level = mixer_next_master_level(&e->mix, &e->mix.decks[i], crossfader, automatic_faders);
             double cue = ramp_next(&e->mix.decks[i].cue);
             hotcue_transition *fade = &transition->hotcue;
             scratch_motion *motion = &transition->motion;
@@ -5799,7 +5804,6 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 effect_clock(e, i, &fx_bpm, &fx_beat);
                 for (int k = 0; k < 3; k++)
                     fx_process(&e->effects[i][k], e->rate, fx_bpm, fx_beat, &zero_l, &zero_r);
-                double level = volume * mixer_crossfader_gain(&e->mix.decks[i], crossfader);
                 l += zero_l * level;
                 r += zero_r * level;
                 if (bass_running && i < 2) {
@@ -6052,7 +6056,6 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 fx_process(&e->effects[i][k], e->rate, fx_bpm, fx_beat, &dl, &dr);
             dl += dry[0];
             dr += dry[1];
-            double level = volume * mixer_crossfader_gain(&e->mix.decks[i], crossfader);
             if (pattern_count)
                 level *= duck[i];
             l += dl * level;

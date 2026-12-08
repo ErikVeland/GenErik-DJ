@@ -14,7 +14,8 @@ import Testing
         try core.play(deck: deck, generation: generation)
     }
     core.recording.start()
-    let mix = core.renderBusesOffline(frames: 1024)
+    _ = core.renderBusesOffline(frames: 1024)
+    let mix = core.renderBusesOffline(frames: 1)
     #expect(abs((mix.left.last ?? 0) - 0.5) < 0.001)
     let snapshot = try #require(core.snapshot())
     #expect(Set(DeckID.allCases.map { snapshot[$0].generation }).count == 4)
@@ -136,6 +137,7 @@ import Testing
         try submit(TDJ_MIXER, Int32(i), UInt64(i + 1))
         try submit(TDJ_PLAY, Int32(i), UInt64(i + 1))
     }
+    _ = try render()
     #expect(abs(try render() - 0.4) < 0.001)
     try submit(TDJ_PLAY, 0, 1)
     #expect(abs(try render() - 0.3) < 0.001)
