@@ -143,6 +143,16 @@ The outgoing voice contributes across both of the first two callbacks after the 
 
 Physical worker latency, audible transitions on music, Flux and simultaneous two-deck releases remain open. Logs are in `TestBuilds/r753/`. [Mixed release replay](../../tools/fidelity/arm_scratch_release_mix.py)
 
+### GenErik Key Lock spectral calculation cost
+
+R754 reuses the short spectral interpolation from the preceding bin during the same processing step. It checks that both bins select the same stereo channel. Random-phase processing still uses both original interpolations. The change uses local values and adds no audio-thread allocation.
+
+Two interleaved runs each compared 1,344 cold starts and 258,048 stereo frames at six output rates. All compared samples matched exactly. Median first-sample CPU time at 48 kHz fell from 491.9 to 473.5 microseconds in the first run and from 524.6 to 504.2 in the second. The full callback comparison matched 8,640,000 master and cue samples across 42,704 commands. It includes 117 scratch-return callbacks.
+
+On source `26d1ed1f5`, the 45-second paced repeat met all 16,875 deadlines. Its longest callback took 2.504 ms of the 2.667 ms budget. The first run had one wall-time miss at 3.596 ms. That callback used 0.222 ms of thread CPU. Both runs reproduced PCM checksum `a4aed79ae0716287` with zero rejected commands, queue exhaustion, invalid samples and clock errors. The Key Lock source compiled for iOS ARM64. These checks retain the short-callback rebuild budget. Physical A10X timing remains open.
+
+Removing the temporary PCM copy gave a small timing change. The longer spectral cache first failed the PCM check and matched after its index was corrected. It gave no consistent improvement beyond the short cache. The final change uses the short cache alone. Evidence is under `fidelity-reruns/2026-12-08-r754` on the iTunes evidence volume.
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
