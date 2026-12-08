@@ -1732,11 +1732,15 @@ static double scratch_resume_cache_entry(double cue, double sample_rate, double 
     return entry * (keylock ? playback_rate : 1) * sample_rate / 44100;
 }
 
+static double unsynced_scratch_resume_cue(double position, double sample_rate, double bpm, double anchor) {
+    double projected = trunc(position * 44100 / sample_rate + 512 + 0.5);
+    return scratch_grid_cue(projected, sample_rate, bpm, anchor);
+}
+
 double tdj_controller_unsynced_scratch_resume_frame(double position, double sample_rate, double bpm,
                                                    double anchor, double speed, bool keylock) {
-    double projected = trunc(position * 44100 / sample_rate + 512 + 0.5);
-    double cue = scratch_grid_cue(projected, sample_rate, bpm, anchor);
-    return scratch_resume_cache_entry(cue, sample_rate, speed, keylock);
+    return scratch_resume_cache_entry(unsynced_scratch_resume_cue(position, sample_rate, bpm, anchor),
+                                      sample_rate, speed, keylock);
 }
 
 double tdj_controller_unsynced_scratch_resume_delay(double beat, double bpm, double output_rate) {
@@ -1753,14 +1757,29 @@ static double scratch_resume_half_beat(double ticks) {
     return floor(ticks / 2048 + 0.5) * 0.5;
 }
 
-double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
-                                                 double anchor, double speed, bool keylock) {
+static double synced_scratch_resume_cue(double position, double sample_rate, double bpm, double anchor) {
     double ticks_per_frame = 10000000 / sample_rate;
     double anchor_time = round(anchor * ticks_per_frame);
     double projected_time = trunc(position * ticks_per_frame + 512 * (10000000.0 / 44100) + 0.5);
     double ticks = trunc((projected_time - anchor_time) * bpm * 4096 / 600000000 + 0.5);
     double cue_time = anchor_time + trunc(scratch_resume_half_beat(ticks) * 600000000 / bpm);
-    double cue = trunc(cue_time * (44100.0 / 10000000) + 0.5);
+    return trunc(cue_time * (44100.0 / 10000000) + 0.5);
+}
+
+double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
+                                                 double anchor, double speed, bool keylock) {
+    return scratch_resume_cache_entry(synced_scratch_resume_cue(position, sample_rate, bpm, anchor),
+                                      sample_rate, speed, keylock);
+}
+
+double tdj_controller_loop_scratch_resume_frame(double position, double sample_rate, double bpm, double anchor,
+                                                double speed, bool keylock, bool synced, double start, double end) {
+    double cue = synced ? synced_scratch_resume_cue(position, sample_rate, bpm, anchor)
+                        : unsynced_scratch_resume_cue(position, sample_rate, bpm, anchor);
+    double loop_start = round(start * 44100 / sample_rate);
+    double loop_end = round(end * 44100 / sample_rate);
+    if (cue < loop_start || cue >= loop_end)
+        cue = loop_start;
     return scratch_resume_cache_entry(cue, sample_rate, speed, keylock);
 }
 
@@ -4015,18 +4034,21 @@ static int apply(tdj_engine *e, tdj_command c) {
                 e->running = true;
             }
         } else if (d->touch_active || d->slice_play_preparing) {
+            bool loop_scratch_release = d->loop_enabled && !d->loop_rolling && !d->flux_enabled &&
+                uses_scratch_filter(d) && e->transitions[c.deck].motion.signed_head;
             bool controller_scratch_release =
                 (c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE || scheduled_scratch_release(c.value)) &&
                 isfinite(c.value2) && fabs(c.value2) <= (d->s2mk2_scratch ? 3 : 1) &&
                 d->touch_active && d->touch_was_playing &&
-                !d->loop_enabled && !d->ordinary_freeze && !d->slice_play_preparing && !slice_touch(d);
+                (!d->loop_enabled || loop_scratch_release) && !d->ordinary_freeze &&
+                !d->slice_play_preparing && !slice_touch(d);
             bool synced_resume = c.value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
             bool projected_scratch_release = controller_scratch_release && scheduled_scratch_release(c.value) &&
                 synced_resume == d->synced && (!synced_resume || (!d->map.count && d->bpm > 0)) &&
                 !d->jump_pending && isfinite(c.value3) && (synced_resume || c.value3 >= 0 || uses_scratch_filter(d));
             bool ends_file = projected_scratch_release && c.value3 >= d->asset->frames;
             bool signed_entry = projected_scratch_release && c.value3 < 0;
-            bool before_file = signed_entry && synced_resume;
+            bool before_file = signed_entry && synced_resume && !loop_scratch_release;
             uint64_t deadline = c.scratch_resume_output_frame;
             if (before_file && deadline <= e->frame)
                 deadline = e->frame ? e->frame : 1;
@@ -4035,7 +4057,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 double until = (double)(deadline - e->frame);
                 double last_scratch_frame = d->position + c.value2 * until * d->asset->rate / e->rate;
                 bool signed_scratch = uses_scratch_filter(d) && e->transitions[c.deck].motion.signed_head;
-                if ((signed_entry || signed_scratch || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames) {
+                if (loop_scratch_release ||
+                    ((signed_entry || signed_scratch || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames)) {
                     deck waiting = *d;
                     waiting.scratch_resume_at = deadline;
                     waiting.scratch_resume_position = c.value3;
@@ -4088,7 +4111,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 } else {
                     proposed.position = fmax(0, c.value3);
                 }
-                proposed.continuing = proposed.position;
+                if (!loop_scratch_release)
+                    proposed.continuing = proposed.position;
             } else if (releasing_slice && stays_playing) {
                 if (d->loop_enabled) {
                     // Keep the parent loop's playhead separate from the continuing track.
@@ -4160,6 +4184,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 !stem_active(d) && !tdj_keylock_spectral(e->keylocks[c.deck]);
             double scratch_frame = filtered_scratch && transition->motion.signed_head && d->position == 0
                 ? fmin(0, transition->motion.last_position) : d->position;
+            if (loop_scratch_release && d->position == d->asset->frames - 1)
+                scratch_frame = fmax(scratch_frame, transition->motion.last_position);
             *d = proposed;
             if (!any_deck_active(e) && e->running) {
                 advance_clock_epoch(e);
@@ -4185,10 +4211,10 @@ static int apply(tdj_engine *e, tdj_command c) {
                     .scratch_rate = c.value2,
                     .scratch_step = (filtered_scratch ? transition->motion.read_rate : c.value2) *
                                     d->asset->rate / e->rate,
-                    .incoming_preroll = signed_entry && !synced_resume ? c.value3 : 0,
+                    .incoming_preroll = signed_entry && !before_file ? c.value3 : 0,
                     .length = (unsigned)fmax(2, round(256 * e->rate / 44100)),
                     .read_outgoing = true, .scratch_release = true, .filtered_scratch = filtered_scratch,
-                    .incoming_silent = signed_entry && !synced_resume,
+                    .incoming_silent = signed_entry && !before_file,
                 };
             } else {
                 transition_request(e, c.deck, 0);
@@ -5048,16 +5074,22 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double position = held_scratch ? d->position : fade->outgoing_frame;
                 if (motion->signed_head && position == 0)
                     position = fmin(0, motion->last_position);
-                if (scratch_loop && position == d->asset->frames - 1)
+                bool wrap_scratch_voice = motion->signed_head && d->loop_enabled &&
+                    (scratch_loop || (fade->scratch_release && fade->filtered_scratch));
+                if (wrap_scratch_voice && position == d->asset->frames - 1)
                     position = fmax(position, motion->last_position);
                 if (held_scratch && motion->report_lead > 0 && motion->cursor_valid) {
                     double cursor = scratch_report_cursor(motion, d->asset->rate / 44100);
                     motion->report_lead = fmax(0, motion->report_lead - fabs(cursor - motion->report_cursor));
                     motion->report_cursor = cursor;
                 }
-                if (scratch_loop && ((read_step < 0 && position < d->loop_start) ||
-                                     (read_step > 0 && position > d->loop_end))) {
-                    position = d->position = frame_in_loop(d, position);
+                if (wrap_scratch_voice && ((read_step < 0 && position < d->loop_start) ||
+                                           (read_step > 0 && position > d->loop_end))) {
+                    position = frame_in_loop(d, position);
+                    if (held_scratch)
+                        d->position = position;
+                    else
+                        fade->outgoing_frame = position;
                 }
                 scratch_cursor_begin(motion, position, read_step);
                 scratch_file_head(motion, frames);
@@ -5172,7 +5204,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     unsigned frames = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
                     fade->incoming_preroll += frames * d->asset->rate / e->rate * source_rate(e, d);
                 } else {
-                    d->position = d->continuing = fade->incoming_preroll;
+                    d->position = fade->incoming_preroll;
+                    if (!d->loop_enabled)
+                        d->continuing = d->position;
                     fade->incoming_silent = false;
                 }
             }

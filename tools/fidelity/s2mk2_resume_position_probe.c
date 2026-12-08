@@ -769,8 +769,8 @@ static bool request_contains(const tdj_stream_request *request, uint64_t frame) 
 }
 
 static void capture_press_at_file_start(float *pcm, unsigned position, unsigned block, double rate, bool streamed,
-                                        unsigned lift, unsigned delay, double entry, unsigned window, bool project,
-                                        double bpm, double anchor, bool loop) {
+                                        unsigned lift, int delay, double entry, unsigned window, bool project,
+                                        double bpm, double anchor, bool loop, bool synced) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
                                 .max_output_frames = block > 128 ? block : 128, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
@@ -813,6 +813,8 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     assert(warm > 0);
     submit(engine, (tdj_command){.kind = TDJ_JUMP, .value = position});
     assert(snapshot(engine).a.source_frame == position);
+    if (synced)
+        submit(engine, (tdj_command){.kind = TDJ_SYNC, .flag = 1});
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_CONTACT, .value = position,
                                  .touch_rate = rate, .scratch_encoder_position_valid = true});
     assert(snapshot(engine).a.touch_active && snapshot(engine).a.touch_was_playing);
@@ -820,17 +822,23 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     for (unsigned callback = 0; callback < callbacks; ++callback) {
         if (callback == lift) {
             tdj_snapshot before = snapshot(engine);
-            uint64_t deadline = before.output_frame + delay;
+            uint64_t deadline = (uint64_t)fmax(0, (double)before.output_frame + delay);
             if (project) {
                 assert(isfinite(before.a.scratch_report_frame));
-                entry = tdj_controller_unsynced_scratch_resume_frame(
-                    before.a.scratch_report_frame, sample_rate, 120, 0, 1, false);
-                double projected_delay = tdj_controller_unsynced_scratch_resume_delay(
-                    before.master_beat, before.master_bpm, sample_rate);
+                if (loop)
+                    entry = tdj_controller_loop_scratch_resume_frame(before.a.scratch_report_frame, sample_rate, 120, 0,
+                                                                     1, false, synced, scratch_loop_start, scratch_loop_end);
+                else
+                    entry = tdj_controller_unsynced_scratch_resume_frame(
+                        before.a.scratch_report_frame, sample_rate, 120, 0, 1, false);
+                double projected_delay = synced
+                    ? tdj_controller_synced_scratch_resume_delay(before.master_beat, before.master_bpm, sample_rate)
+                    : tdj_controller_unsynced_scratch_resume_delay(before.master_beat, before.master_bpm, sample_rate);
                 assert(projected_delay == delay);
-                deadline = before.output_frame + (unsigned)projected_delay;
+                deadline = (uint64_t)fmax(0, (double)before.output_frame + projected_delay);
             }
-            submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+            submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
+                                                                           : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
                                          .value2 = rate, .value3 = entry, .scratch_resume_output_frame = deadline});
         }
         assert(tdj_render(engine, block, left, right));
@@ -860,14 +868,17 @@ int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
-    if (argc == 6 && !strcmp(argv[1], "--scratch-press-loop")) {
+    bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
+    if ((argc == 6 && !strcmp(argv[1], "--scratch-press-loop")) || loop_release) {
         for (unsigned i = 0; i < source_frames; ++i)
             samples[2 * i] = samples[2 * i + 1] = (44000 + i / 4) / 16777216.0f;
         unsigned block = (unsigned)atoi(argv[3]);
         assert(block > 0 && block <= 512);
-        puts("position,block,rate,streamed,callback,frame,gain,cursor,report");
+        puts(loop_release ? "position,block,rate,streamed,callback,frame,gain,cursor,report,entry"
+                          : "position,block,rate,streamed,callback,frame,gain,cursor,report");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[5]) != 0,
-                                    8, 0, 0, 0, false, 120, 0, true);
+                                    8, loop_release ? atoi(argv[6]) : 0, 0, 8 * block,
+                                    loop_release, 120, 0, true, loop_release && atoi(argv[7]));
         free(samples);
         return 0;
     }
@@ -878,7 +889,7 @@ int main(int argc, char **argv) {
         assert(block > 0 && block <= 512);
         puts("position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[5]) != 0,
-                                    8, 0, 0, 0, false, atof(argv[6]), atof(argv[7]), false);
+                                    8, 0, 0, 0, false, atof(argv[6]), atof(argv[7]), false, false);
         free(samples);
         return 0;
     }
@@ -890,8 +901,8 @@ int main(int argc, char **argv) {
         puts(project ? "position,block,rate,streamed,callback,frame,gain,cursor,report,entry"
                      : "position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[8]) != 0,
-                                    (unsigned)atoi(argv[5]), (unsigned)atoi(argv[6]), atof(argv[7]),
-                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640, project, 120, 0, false);
+                                    (unsigned)atoi(argv[5]), atoi(argv[6]), atof(argv[7]),
+                                    argc == 10 ? (unsigned)atoi(argv[9]) : 640, project, 120, 0, false, false);
         free(samples);
         return 0;
     }
@@ -907,7 +918,7 @@ int main(int argc, char **argv) {
                 for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
                     for (unsigned stream = 0; stream < 2; ++stream)
                         capture_press_at_file_start(samples, positions[p], blocks[b], rates[r], stream,
-                                                    8, 0, 0, 0, false, 120, 0, false);
+                                                    8, 0, 0, 0, false, 120, 0, false, false);
         free(samples);
         return 0;
     }

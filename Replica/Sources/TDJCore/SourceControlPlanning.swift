@@ -294,9 +294,10 @@ extension SourceControl {
                 }
             return beginsHandoff ? scratch + [target] : scratch
         case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced, let encoderPosition):
+            let loopRelease = state.loopEnabled && state.scratchReportFrame != nil && !state.fluxEnabled && !state.loopRolling
             guard let entry, state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
-                state.touchActive, state.touchWasPlaying, !state.loopEnabled,
-                !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
+                state.touchActive, state.touchWasPlaying, !state.loopEnabled || loopRelease,
+                !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop || loopRelease, !state.jumpPending,
                 rate.isFinite, abs(rate) <= 3, entry.isFinite
             else {
                 return Self.performance(.touch, deck, generation, value: Self.controllerScratchReleaseValue,
