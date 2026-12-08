@@ -2366,7 +2366,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 ramp_set(&f->delay_feed, 0, f->smoothing);
             }
         }
-        if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER || kind == TDJ_EFFECT_BEATMASHER) {
+        if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER || kind == TDJ_EFFECT_BEATMASHER ||
+            kind == TDJ_EFFECT_DIGITAL_LOFI) {
             ramp_set(&f->wet, 0, 0);
         } else if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind) {
             double amount = kind == TDJ_EFFECT_ICEVERB ? fmin(0.5, f->y) : f->y;
@@ -4071,6 +4072,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                              (fx->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&fx->flanger)) ||
                              (fx->kind == TDJ_EFFECT_GATER && gater_has_mix(&fx->gater)) ||
                              (fx->kind == TDJ_EFFECT_BEATMASHER && (fx->beatmasher.latched || fx->beatmasher.release)) ||
+                             (fx->kind == TDJ_EFFECT_DIGITAL_LOFI && lofi_has_mix(&fx->lofi)) ||
                              (fx->kind == TDJ_EFFECT_REVERB && fx->reverb_was_enabled);
                 }
             if (mix != d->stem_mix || split != d->stem_split || (split && sends != d->stem_sends)) {

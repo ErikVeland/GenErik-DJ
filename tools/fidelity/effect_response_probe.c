@@ -14,11 +14,14 @@ int main(int argc, char **argv) {
     double rate = argc > 1 ? atof(argv[1]) : 44100;
     bool gater = argc > 2 && strcmp(argv[2], "gater") == 0;
     bool beatmasher = argc > 2 && strcmp(argv[2], "beatmasher") == 0;
-    double sample_scale = gater ? 8388608.0 : 4194304.0;
+    bool lofi = argc > 2 && strcmp(argv[2], "lofi") == 0;
+    double sample_scale = lofi ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
         return 1;
     fx.kind = gater ? TDJ_EFFECT_GATER : beatmasher ? TDJ_EFFECT_BEATMASHER : TDJ_EFFECT_FLANGER;
+    if (lofi)
+        fx.kind = TDJ_EFFECT_DIGITAL_LOFI;
     int status = 0;
     control_block control;
     while (fread(&control, sizeof(control), 1, stdin) == 1) {

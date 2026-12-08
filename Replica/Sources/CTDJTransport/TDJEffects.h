@@ -73,6 +73,8 @@ static double fx_gain_next(effect_gain_slew *gain, double step, bool block_end) 
     return level / 32768.0;
 }
 
+#include "TDJLoFi.h"
+
 static void flanger_begin_block(flanger_state *v, bool enabled, double amount, unsigned frames) {
     float y = enabled ? (float)amount : 0;
     fx_gain_target(&v->dry, 1.0f - y);
@@ -538,8 +540,7 @@ typedef struct {
     gater_state gater;
     beatmasher_state beatmasher;
     state_filter filter;
-    unsigned hold_frames, hold_remaining;
-    double quantization, held[2];
+    digital_lofi_state lofi;
     bool dormant;
     unsigned grain_frames, grain_written, capture_frames;
     double grain_ratio, grain_phase, capture_position;
@@ -571,6 +572,7 @@ static bool fx_init(performance_fx *f, double rate) {
     f->reverb_tail_fade = (unsigned)fmax(1, rate * 0.020);
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
     flanger_init(&f->flanger, rate);
+    lofi_reset(&f->lofi, rate);
     gater_init(&f->gater, rate);
     beatmasher_init(&f->beatmasher, rate, f->capacity);
     double delay_angle = 2 * M_PI * 100 / rate;
@@ -593,7 +595,8 @@ static void fx_transition(performance_fx *f) {
     bool flanger_active = f->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&f->flanger);
     bool gater_active = f->kind == TDJ_EFFECT_GATER && gater_has_mix(&f->gater);
     bool beatmasher_active = f->kind == TDJ_EFFECT_BEATMASHER && f->beatmasher.wet.level > 0;
-    if (f->wet.value <= 0 && !flanger_active && !gater_active && !beatmasher_active && !room_active &&
+    bool lofi_active = f->kind == TDJ_EFFECT_DIGITAL_LOFI && lofi_has_mix(&f->lofi);
+    if (f->wet.value <= 0 && !lofi_active && !flanger_active && !gater_active && !beatmasher_active && !room_active &&
         !(f->reverb_tail_active && f->reverb_return.value > 0))
         return;
     f->transition = f->smoothing;
@@ -615,9 +618,9 @@ static void fx_clear_processing_state(performance_fx *f) {
         flanger_reset(&f->flanger);
     memset(f->filter.integrator1, 0, sizeof(f->filter.integrator1));
     memset(f->filter.integrator2, 0, sizeof(f->filter.integrator2));
-    f->hold_remaining = 0;
     f->dormant = true;
-    f->held[0] = f->held[1] = 0;
+    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
+        lofi_reset(&f->lofi, f->lofi.rate);
     ramp_set(&f->delay_feed, 0, 0);
     f->delay_tail_frames = 0;
     memset(f->delay_history, 0, sizeof(f->delay_history));
@@ -650,6 +653,8 @@ static void fx_reset(performance_fx *f) {
     fx_clear_processing_state(f);
 }
 static void fx_new_track(performance_fx *f) {
+    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
+        lofi_clear_history(&f->lofi);
     if (f->kind == TDJ_EFFECT_BEATMASHER) {
         beatmasher_reset(&f->beatmasher);
         f->transition = 0;
@@ -703,6 +708,8 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         beatmasher_prepare(&f->beatmasher, rate, bpm, tdj_beatmasher_period_beats(f->x));
         return;
     }
+    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
+        return;
     f->gate_multiplier = exp2(round(f->x * 4));
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
                                                                 : f->frames_per_beat * f->gate_multiplier * 0.25;
@@ -712,14 +719,7 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     }
     unsigned distance = (unsigned)fmax(1, fmin(f->capacity - 1, delay));
     f->distance = distance;
-    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI) {
-        f->hold_frames = (unsigned)fmax(1, round(pow(fmax(1, rate / 100), f->x)));
-        f->quantization = exp2(23 - 22 * f->x);
-        if (previous_x != f->x) {
-            f->hold_remaining = 0;
-            fx_transition(f);
-        }
-    } else if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS) {
+    if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS) {
         double position = f->kind == TDJ_EFFECT_HIGH_PASS ? f->x : -fmax(1e-9, 1 - f->x);
         filter_parameters(&f->filter, rate, position, 0, f->smoothing);
     } else if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
@@ -745,6 +745,8 @@ static void fx_begin_block(performance_fx *f, double amount, unsigned frames) {
         flanger_begin_block(&f->flanger, f->enabled, amount, frames);
     else if (f->kind == TDJ_EFFECT_GATER)
         gater_begin_block(&f->gater, f->enabled, amount, frames);
+    else if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
+        lofi_begin_block(&f->lofi, f->enabled, (float)f->x, (float)amount, frames);
     else if (f->kind == TDJ_EFFECT_BEATMASHER) {
         f->beatmasher.amount = amount;
         f->beatmasher.block_remaining = f->beatmasher.block_size = frames;
@@ -839,6 +841,11 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         fx_process_reverb(f, l, r);
         return;
     }
+    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI) {
+        lofi_process(&f->lofi, l, r);
+        fx_finish_output(f, l, r);
+        return;
+    }
     (void)bpm;
     double wet = ramp_next(&f->wet);
     if (!f->enabled && wet == 0) {
@@ -863,11 +870,6 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
             f->tap_next = distance;
             f->tap_fade = f->tap_length;
         }
-    }
-    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI && !f->hold_remaining) {
-        for (int ch = 0; ch < 2; ch++)
-            f->held[ch] = round(samples[ch] * f->quantization) / f->quantization;
-        f->hold_remaining = f->hold_frames;
     }
     if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS)
         filter_step(&f->filter);
@@ -900,9 +902,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
                 added = past;
             }
             f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
-        } else if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
-            effect = f->held[ch];
-        else if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS)
+        } else if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS)
             effect = filter_sample(&f->filter, dry, ch);
         else if (f->kind >= TDJ_EFFECT_ICEVERB)
             effect = dlc[ch];
@@ -916,8 +916,6 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         ramp_set(&f->wet, 0, f->smoothing);
     if (f->tap_fade && !--f->tap_fade)
         f->tap_distance = f->tap_next;
-    if (f->kind == TDJ_EFFECT_DIGITAL_LOFI && f->hold_remaining)
-        f->hold_remaining--;
     f->cursor = (f->cursor + 1) % f->capacity;
     if (f->written < f->capacity)
         f->written++;
