@@ -63,6 +63,7 @@ host_cases=(
     stripePreviewJumpUsesSyncAndQuantizeSizeDuringTheFirstBeat
     ipadRecommendationPartnerBoostAndPlayedWindowChangeOrder
     ipadRecommendationMixRequiresSustainedCentredPlayback
+    offlineFidelityHistoryTimerOverlap
     ipadRecommendationRecencyRequiresMasterAndUsesLoadTime
     verticalEQTapsCentreButDragsThroughIt
     RecordingExportTests
@@ -79,7 +80,7 @@ host_cases=(
 )
 filter="$(IFS='|'; printf '%s' "${host_cases[*]}")"
 host_status=0
-swift test "${build_flags[@]}" --skip-build --filter "$filter" > "$output/host-cases.log" 2>&1 || host_status=$?
+swift test "${build_flags[@]}" --skip-build --filter "$filter" > "$output/host-cases.log" 2> "$output/host-cases.stderr.log" || host_status=$?
 printf '%s\n' "$host_status" > "$output/host-test-status.txt"
 score_args=(--reference "$reference" --transport "$output/transport.dylib"
     --tool "$products/tdj-tool" --output "$output" --source "$source")

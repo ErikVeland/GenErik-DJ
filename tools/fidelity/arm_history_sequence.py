@@ -56,6 +56,19 @@ def update_count():
     return fetch(0x60, "I")
 
 
+if sys.argv[2:] == ["--timer-overlap"]:
+    store(0x18, "Q", first)
+    store(0x34, "Q", second)
+    call(0x2251FE, session, 1)
+    ticks(600, 0)
+    assert update_count() == 600 and partners() == (0, 0)
+    ticks(600, 0)
+    assert update_count() == 1200 and partners() == (0, 0)
+    ticks(1, 0)
+    assert update_count() == 1201 and partners() == (second, first)
+    print("Centred update counts before and at the paired-ID write: 600/1200/1201.")
+    raise SystemExit
+
 store(0x18, "Q", first)
 store(0x34, "Q", second)
 call(0x2251FE, session, 1)

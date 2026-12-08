@@ -77,13 +77,14 @@ def stop_case(synced, active, samples, grid_bpm):
 uc.reg_write(UC_ARM_REG_C1_C0_2, 0xF00000)
 uc.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
 uc.hook_add(UC_HOOK_CODE, bridge)
-samples = (1, 7, 22_049, 22_050, 22_051, 44_100, 44_101, 88_200, 110_250, 123_456)
-for synced, active, sample, grid_bpm in product((False, True), (False, True), samples, (0.0, 120.0, 128.0)):
-    actual = stop_case(synced, active, sample, grid_bpm)
-    bpm = grid_bpm or 120
-    ticks = 10_000_000 * sample // 44_100
-    projected_beat = int(ticks * beat * bpm / 600_000_000 + 0.5)
-    projected_time = int(600_000_000 * projected_beat / (bpm * beat))
-    expected = (projected_beat, projected_time) if active else (beat // 2, 2_500_000)
-    assert actual == expected, (synced, active, sample, grid_bpm, actual, expected)
-    print(f"Stop sync={synced} active={active} BPM={grid_bpm} source sample={sample}: {actual}")
+if __name__ == "__main__":
+    samples = (1, 7, 22_049, 22_050, 22_051, 44_100, 44_101, 88_200, 110_250, 123_456)
+    for synced, active, sample, grid_bpm in product((False, True), (False, True), samples, (0.0, 120.0, 128.0)):
+        actual = stop_case(synced, active, sample, grid_bpm)
+        bpm = grid_bpm or 120
+        ticks = 10_000_000 * sample // 44_100
+        projected_beat = int(ticks * beat * bpm / 600_000_000 + 0.5)
+        projected_time = int(600_000_000 * projected_beat / (bpm * beat))
+        expected = (projected_beat, projected_time) if active else (beat // 2, 2_500_000)
+        assert actual == expected, (synced, active, sample, grid_bpm, actual, expected)
+        print(f"Stop sync={synced} active={active} BPM={grid_bpm} source sample={sample}: {actual}")

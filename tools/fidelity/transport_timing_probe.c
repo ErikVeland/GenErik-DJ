@@ -1,0 +1,143 @@
+#include "TDJTransport.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { rate = 44100, frames = 220500, block = 128 };
+
+static float tag(uint64_t frame) {
+    return 0.125f + (float)frame / 1048576;
+}
+
+static int32_t decode(void *context, uint64_t first, uint32_t count, float *stereo) {
+    (void)context;
+    for (uint32_t frame = 0; frame < count; ++frame) {
+        stereo[2 * frame] = tag(first + frame);
+        stereo[2 * frame + 1] = 0;
+    }
+    return TDJ_STREAM_READY;
+}
+
+static void release_decoder(void *context) {
+    (void)context;
+}
+
+static void require(bool condition, const char *operation) {
+    if (!condition) {
+        fprintf(stderr, "%s\n", operation);
+        exit(2);
+    }
+}
+
+static void submit(tdj_engine *engine, tdj_command command) {
+    static uint64_t next_id = 1;
+    command.id = next_id++;
+    command.generation = command.deck + 1;
+    require(tdj_submit(engine, command), "Command queue rejected the input.");
+    tdj_render(engine, 0, NULL, NULL);
+    tdj_message message;
+    bool acknowledged = false;
+    while (tdj_read_message(engine, &message)) {
+        if (message.command_id == command.id) {
+            if (message.status != TDJ_OK)
+                fprintf(stderr, "Command %d on deck %d returned %d.\n", command.kind, command.deck, message.status);
+            require(message.status == TDJ_OK, "Command failed.");
+            acknowledged = true;
+        }
+    }
+    require(acknowledged, "Command acknowledgement is missing.");
+}
+
+static void render(tdj_engine *engine, unsigned count, bool capture) {
+    while (count) {
+        float left[block], right[block];
+        unsigned length = count < block ? count : block;
+        tdj_render(engine, length, left, right);
+        if (capture) {
+            for (unsigned frame = 0; frame < length; ++frame) {
+                float channels[] = {left[frame], right[frame]};
+                require(fwrite(channels, sizeof(float), 2, stdout) == 2, "Cannot write captured PCM.");
+            }
+        }
+        count -= length;
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc != 8)
+        return 2;
+    int operation = atoi(argv[1]);
+    bool playing = operation != 0;
+    bool loop = atoi(argv[2]) != 0;
+    double quantum = atof(argv[3]);
+    unsigned advance = (unsigned)atoi(argv[4]);
+    double cue = atof(argv[5]);
+    bool streamed = atoi(argv[6]) != 0;
+    unsigned capture = (unsigned)atoi(argv[7]);
+    bool synced = quantum > 0;
+
+    float *input = calloc(2 * frames, sizeof(*input));
+    require(input != NULL, "Cannot allocate the test signal.");
+    decode(NULL, 0, frames, input);
+    tdj_asset *source = NULL;
+    uint64_t ticket = 0;
+    if (streamed) {
+        int32_t status = TDJ_STREAM_INVALID;
+        tdj_stream_config config = {.output_rate = rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                    .max_output_frames = block, .reserved = TDJ_STREAM_COMPACT_POOL};
+        source = tdj_asset_open_decoder(frames, rate, &config, decode, release_decoder, NULL, &status);
+        require(source != NULL, "Cannot open the streamed source.");
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 0, .end = frames, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(source, &request);
+        require(ticket != 0, "Cannot prepare the source.");
+        require(tdj_asset_service(source, 64) >= 0 &&
+                tdj_asset_prepare_status(source, ticket) == TDJ_STREAM_READY, "The source did not become ready.");
+    } else {
+        source = tdj_asset_create(input, frames, rate);
+    }
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        input[2 * frame] = 0;
+        input[2 * frame + 1] = 0.0625f;
+    }
+    tdj_asset *peer = tdj_asset_create(input, frames, rate);
+    free(input);
+    tdj_engine *engine = tdj_engine_create(rate, 1);
+    require(source && peer && engine, "Cannot build the two-deck engine.");
+
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = source, .flag = synced,
+                                 .value = operation == 1 ? 46300 : 0, .value2 = 120,
+                                 .load_loop_start = loop ? 44100 : 0, .load_loop_end = loop ? 66150 : 0,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(source, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .deck = 1, .asset = peer, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
+    if (playing)
+        submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    render(engine, advance, false);
+
+    if (operation == 2)
+        submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    else if (playing)
+        submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_HOTCUE, .value = cue});
+    else
+        submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
+                                     .value = cue, .value3 = quantum});
+    render(engine, capture, true);
+
+    tdj_snapshot snapshot;
+    require(tdj_read_snapshot(engine, &snapshot), "Cannot read the final deck state.");
+    if (operation == 2)
+        require(snapshot.a.state == TDJ_PAUSED && snapshot.a.synced == synced, "Stop lost the parked state.");
+    tdj_stream_telemetry telemetry = {0};
+    if (streamed)
+        tdj_asset_stream_telemetry(source, &telemetry);
+    fprintf(stderr, "%.9f %.9f %.9f %llu %llu\n", snapshot.a.source_frame, snapshot.a.loop_start,
+            snapshot.a.loop_end, (unsigned long long)snapshot.a.last_start_frame,
+            (unsigned long long)telemetry.missing_output_frames);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(source);
+    tdj_asset_destroy(peer);
+    return 0;
+}
