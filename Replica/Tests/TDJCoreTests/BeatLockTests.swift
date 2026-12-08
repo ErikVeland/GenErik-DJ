@@ -108,6 +108,49 @@ func beatLockQueuesTheDownbeatAtOrBeyondOneBeat(referenceFrames: Int) throws {
     #expect(abs(restarted.b.sourceFrame - 5000) < 0.001)
 }
 
+@Test(arguments: [64, 128, 512], [4800, 5000])
+func queuedDoublePlayKeepsTheIncomingDeckSilentPastItsOriginalDeadline(
+    callbackFrames: Int, cueTicks: Int
+) throws {
+    let rate = 44_100.0
+    let framesPerBeat = 22_050
+    let cue = Double(cueTicks) * Double(framesPerBeat) / 4096
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let reference = try PCMAsset(
+        interleavedStereo: Array(repeating: [Float(0.25), 0], count: 44_100).flatMap { $0 }, sampleRate: rate)
+    let incoming = try PCMAsset(
+        interleavedStereo: Array(repeating: [Float(0), 0.25], count: 44_100).flatMap { $0 }, sampleRate: rate)
+    let waitFrames = framesPerBeat / 2
+    for blocks in [0, 1, 4, (waitFrames - 512) / callbackFrames] {
+        let core = try SampleTransport(sampleRate: rate)
+        core.setBeatLockEnabled(true)
+        let a = try core.load(reference, deck: .a, grid: grid)
+        let b = try core.load(incoming, deck: .b, grid: grid, sourceFrame: cue)
+        try core.play(deck: .a, generation: a)
+        _ = core.renderOffline(frames: waitFrames)
+        try core.play(deck: .b, generation: b)
+        core.processControlsWhileIdle()
+        let queued = try #require(core.snapshot())
+        try #require(queued.b.phase == .queued)
+        #expect(queued.b.sourceFrame == Double(framesPerBeat))
+        #expect(queued.b.targetBeat == 1)
+        for _ in 0..<blocks {
+            let output = core.renderOffline(frames: callbackFrames)
+            #expect(output.right.allSatisfy { $0 == 0 })
+        }
+        try core.play(deck: .b, generation: b)
+        core.processControlsWhileIdle()
+        let after = try #require(core.snapshot())
+        #expect(after.b.phase == .paused)
+        #expect(after.b.sourceFrame == cue)
+        #expect(after.b.targetBeat == nil)
+        let output = core.renderOffline(frames: waitFrames - blocks * callbackFrames + callbackFrames * 3)
+        #expect(output.left.allSatisfy { $0 > 0 })
+        #expect(output.right.allSatisfy { $0 == 0 })
+        #expect(core.snapshot()?.b.sourceFrame == cue)
+    }
+}
+
 @Test(arguments: [false, true], [false, true])
 func stoppedSyncedDeckUsesTheEditedReferenceOnItsNextPlay(downbeat: Bool, beatLock: Bool) throws {
     let core = try SampleTransport(sampleRate: 8000)
