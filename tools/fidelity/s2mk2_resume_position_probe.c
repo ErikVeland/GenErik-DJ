@@ -762,7 +762,7 @@ static void capture_playing_press(float *pcm, unsigned block, double rate, bool 
 static void capture_press_at_file_start(float *pcm, unsigned position, unsigned block, double rate, bool streamed,
                                         unsigned lift, unsigned delay, double entry) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
-                                .max_output_frames = 128, .reserved = TDJ_STREAM_COMPACT_POOL};
+                                .max_output_frames = block > 128 ? block : 128, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
     tdj_asset *asset = streamed
         ? tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, pcm, &status)
@@ -781,7 +781,7 @@ static void capture_press_at_file_start(float *pcm, unsigned position, unsigned 
     if (ticket)
         tdj_asset_release_preparation(asset, ticket);
     submit(engine, (tdj_command){.kind = TDJ_PLAY});
-    float left[128], right[128];
+    float left[512], right[512];
     for (unsigned offset = 0; offset < 1024; offset += block)
         assert(tdj_render(engine, block, left, right));
     float warm = left[block - 1];
@@ -820,7 +820,7 @@ int main(int argc, char **argv) {
         for (unsigned i = 0; i < source_frames * 2; ++i)
             samples[i] = 61728.0f / 16777216;
         unsigned block = (unsigned)atoi(argv[3]);
-        assert(block > 0 && block <= 128);
+        assert(block > 0 && block <= 512);
         puts("position,block,rate,streamed,callback,frame,gain,cursor");
         capture_press_at_file_start(samples, (unsigned)atoi(argv[2]), block, atof(argv[4]), atoi(argv[8]) != 0,
                                     (unsigned)atoi(argv[5]), (unsigned)atoi(argv[6]), atof(argv[7]));
