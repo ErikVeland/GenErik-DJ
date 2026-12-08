@@ -1,6 +1,7 @@
 """Replay the TDJ1 S2 MK2 slow-release command through both audio voices."""
 
 import json
+from dataclasses import dataclass
 from hashlib import sha256
 from itertools import product
 from struct import pack, unpack
@@ -19,6 +20,17 @@ REPORTED_SOURCE = 50_000
 MESSAGE_TIME = 88_400
 VOICE_BOUNDARY = 88_456
 NOMINAL_RATE = 1.25
+
+
+@dataclass(frozen=True)
+class ReleaseTiming:
+    source_frame: int = REPORTED_SOURCE
+    command_frame: int = MESSAGE_TIME
+    report_age: int = 0
+    beat_tick: int = 16_384
+    rate: float = NOMINAL_RATE
+    synced: bool = False
+    flux: bool = False
 
 
 class S2ReleaseVoice(ScratchMix):
@@ -50,11 +62,11 @@ class S2ReleaseVoice(ScratchMix):
         arm.reg_write(regs[1], 0)
         return 0
 
-    def run(self, handler, playing, key_lock, mode, override):
+    def launch(self, handler, playing, key_lock, mode, timing):
         if self.archive.cursor > self.base:
             arm.mem_write(self.base, bytes(self.archive.cursor - self.base))
             self.archive.cursor = self.base
-        self.install(NOMINAL_RATE, key_lock)
+        self.install(timing.rate, key_lock)
         allocate = self.archive.allocate
         outgoing, incoming = self.renderer, allocate(0x500)
         for renderer in (outgoing, incoming):
@@ -69,21 +81,26 @@ class S2ReleaseVoice(ScratchMix):
         self.archive.call(0x17B980, voice, 8_000_000, 0, 0, stack_args=(float_word(120), 0, 0, 0, 0, 0))
         arm.mem_write(voice + 0x101, b"\1")
         arm.mem_write(deck + 0xC1, bytes((playing, 0, playing)))
-        put(deck + 0x190, float_word(NOMINAL_RATE))
+        put(deck + 0x190, float_word(timing.rate))
+        arm.mem_write(deck + 0x14, bytes((timing.synced, 0, timing.flux)))
+        put(entries + 4, *words(timing.beat_tick))
         queue, mixer = allocate(64), allocate(0x90)
         put(CONTROLLER + 0x18, queue, queue + 64)
         put(CONTROLLER + 4, mixer)
-        put(mixer + 0x24, *words(MESSAGE_TIME))
+        put(mixer + 0x24, *words(timing.command_frame))
         put(mixer + 0x34, engine)
-        put(engine + 0x1C20, *words(REPORTED_SOURCE))
-        put(engine + 0x3C20, *words(MESSAGE_TIME))
-        put(CLOCK + 0x24, *words(MESSAGE_TIME))
+        put(engine + 0x1C20, *words(timing.source_frame))
+        put(engine + 0x3C20, *words(timing.command_frame - timing.report_age))
+        put(CLOCK + 0x24, *words(timing.command_frame))
         put(message, 0x26)
         self.mode = mode
         self.requests.clear()
         put(self.caches[0] + 0x30C30, 0, 0)
         self.archive.call(handler, CONTROLLER, message, entries, REPLY)
+        return outgoing, incoming
 
+    def run(self, handler, playing, key_lock, mode, override):
+        outgoing, incoming = self.launch(handler, playing, key_lock, mode, ReleaseTiming())
         requests = [[source, frame, word_float(rate), kind] for source, frame, rate, kind in self.requests]
         case = {"handler": hex(handler), "playing": playing, "key_lock": key_lock, "mode": mode,
                 "override_rate": override, "requests": requests}

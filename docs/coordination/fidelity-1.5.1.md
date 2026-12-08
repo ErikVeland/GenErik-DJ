@@ -937,6 +937,23 @@ GenErik now starts the existing touch-release path at the first post-lift sample
 
 All 64 archive cases passed, including 32 rendered handoffs. The 241 archive regressions and 13 focused Mac tests also passed. The host renderer confirmed that a post-lift sample at −1 returns a playing deck to nominal speed with Sync on and off. The iOS arm64 parse passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r799/`. [Release voice replay](../../tools/fidelity/arm_s2mk2_release_voice.py)
 
+#### Scratch resume position and output boundary
+
+R800 checks 288 source projections and 144 beat-clock cases against the archive. The release request projects the reported source frame forward by 512 frames plus the age of that report in output frames. With Sync off, the replacement boundary is 256 frames beyond the output position from the supplied beat ticks. The replacement reads from an earlier cache frame. The pre-roll and Key Lock cache use different coordinates from the requested source target.
+
+The host probe ran 72 current transport cases. It paired 48 with archive inputs that used the same command time, platter position and master phase. The synced pairs use unity tempo and a 120 BPM grid. At the reference command frame 88,400 and source frame 50,000, TDJ1 requested source frame 50,512 with Key Lock off. The first cache read and output boundary depended on Sync. The GenErik column records the source position when the release command changes the transport state.
+
+| Sync | Flux | TDJ1 first cache frame | TDJ1 output boundary | GenErik release source frame |
+| --- | --- | ---: | ---: | ---: |
+| Off | Off | 50,257 | 88,655 | 50,000 |
+| Off | On | 50,257 | 88,655 | 88,400 |
+| On | Off | 54,870 | 87,945 | 44,300 |
+| On | On | 54,870 | 87,945 | 88,400 |
+
+The archived synced boundary can precede the synthetic command. It identifies the planned voice edge. The first audible sample after a real callback receives the command still needs a common-clock comparison. Flux changed GenErik's selected source position in this fixture. The archived standalone handler produced the same requests for both Flux values. This leaves the full Flux path, synced launch geometry, and the audio fade open.
+
+The 64 release-voice regressions passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r800/`. [Archive geometry replay](../../tools/fidelity/arm_s2mk2_resume_position.py) · [Host transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
