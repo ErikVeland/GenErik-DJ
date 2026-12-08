@@ -41,7 +41,7 @@ typedef struct {
     uint64_t stem_mix;
     uint32_t stem_sends;
     bool stem_split;
-    uint64_t generation, last_start, last_master_audio_frame;
+    uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
     int32_t state;
     bool synced, keylock, has_started, scratch_keylock_return;
     groove_sync groove;
@@ -641,6 +641,7 @@ static void set_performance_rate(tdj_engine *e, int index, double value) {
     if (crossing) {
         reset_deck_keylock(e, index);
         d->scratch_keylock_return = value == 1 && d->state == TDJ_PLAYING;
+        d->scratch_keylock_return_frame = e->frame;
     }
     d->performance_rate = value;
     // Preserve emitted output across pipeline changes and held stops. Ordinary
@@ -3503,6 +3504,8 @@ static int apply(tdj_engine *e, tdj_command c) {
             }
             proposed.scratch_keylock_return = proposed.state == TDJ_PLAYING &&
                                                (d->scratch_keylock_return || d->performance_rate != 1);
+            if (d->performance_rate != 1)
+                proposed.scratch_keylock_return_frame = e->frame;
             *d = proposed;
             if (!any_deck_active(e) && e->running) {
                 advance_clock_epoch(e);
@@ -4154,8 +4157,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         bass_assist_suspend(&e->bass);
     if (!count && bass_running)
         publish_bass_assist(e);
-    for (int i = 0; i < mix_decks; ++i)
+    // Give an earlier scratch return priority over new returns in this callback.
+    int waiting_keylock_deck = -1;
+    uint64_t oldest_keylock_return = e->frame;
+    for (int i = 0; i < mix_decks; ++i) {
         e->mix.decks[i].peak = 0;
+        deck *d = &e->decks[i];
+        if (count <= 128 && d->scratch_keylock_return && d->scratch_keylock_return_frame < oldest_keylock_return &&
+            d->state == TDJ_PLAYING && !d->stream_starved && !d->braking && d->performance_rate == 1 &&
+            d->keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
+            waiting_keylock_deck = i;
+            oldest_keylock_return = d->scratch_keylock_return_frame;
+        }
+    }
     bool scratch_keylock_started = false;
     // Retain a master contribution through control-only drains. Zero means no contribution.
     uint64_t master_audio_frames[TDJ_DECK_COUNT] = {0};
@@ -4341,8 +4355,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             // Keep both decks moving while the short callback rebuilds one scratch return.
             if (d->scratch_keylock_return && !d->stream_starved && !d->braking && d->performance_rate == 1) {
                 if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
-                    render_keylock = !scratch_keylock_started;
-                    scratch_keylock_started = true;
+                    render_keylock = !scratch_keylock_started &&
+                                     (waiting_keylock_deck < 0 || waiting_keylock_deck == i);
+                    scratch_keylock_started |= render_keylock;
                 }
                 if (render_keylock || !d->keylock)
                     d->scratch_keylock_return = false;
