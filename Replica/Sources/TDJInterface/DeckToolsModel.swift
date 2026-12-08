@@ -4,6 +4,7 @@ import TDJCore
 enum FixedGridOriginEdit: Equatable {
     case waveform(Int)
     case numbered(Int, outputRate: Double)
+    case phaseDrag(ticks: Double)
 
     static let clockRate = 10_000_000.0
     private static let recordRate = 44_100.0
@@ -19,6 +20,8 @@ enum FixedGridOriginEdit: Equatable {
         switch self {
         case let .waveform(beats):
             interval = Self.waveformTicks(for: beats, bpm: grid.bpm)
+        case let .phaseDrag(ticks):
+            interval = ticks
         case let .numbered(beats, outputRate):
             guard (1...3).contains(beats), outputRate.isFinite, outputRate > 0 else { return grid }
             let period = (60 / Double(Float(grid.bpm)) * clockRate).rounded(.towardZero)

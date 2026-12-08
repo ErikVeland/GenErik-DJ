@@ -126,6 +126,41 @@ private func pinTestGrid(_ bpm: Double) throws -> BeatGrid { try BeatGrid(bpm: b
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(30.9, 6693.0), (-30.9, 13_308.0)]) @MainActor
+func shortGridDragKeepsTheArchivedRecordOnA48kTrack(points: Double, recordFrame: Double) async throws {
+    let fixture = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let track = fixture.b
+    await pinTestLoad(model, track)
+    model.cancelMagneticGridPreparation(deck: .a)
+    let rate = track.analysis.sampleRate
+    let original = try BeatGrid(bpm: 120, anchorFrame: 10_001.0 / 44_100 * rate, sampleRate: rate)
+    model.saveGrid(original, deck: .a)
+    let cue = 1000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let session = WaveformGestureSession()
+    let span = 4 * original.framesPerBeat
+    let width = 800.0
+    let start = SurfacePoint(id: 1, x: 320 / width, y: 0.5)
+    let end = SurfacePoint(id: 1, x: (320 + points) / width, y: 0.5)
+    session.handle(.init(phase: .began, points: [start], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .moved, points: [end], ending: []), model: model, deck: .a, span: span)
+    #expect(model.gridGestureDraft[.a] != nil)
+    #expect(model.playback.core.snapshot()?.a.grid == original)
+    session.handle(.init(phase: .ended, points: [end], ending: [1], referenceWidth: width),
+        model: model, deck: .a, span: span)
+    let edited = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(edited.bpm == original.bpm)
+    #expect(abs(edited.anchorFrame * 44_100 / rate - recordFrame) < 0.000001)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.flushWrites()
+    await pinTestLoad(model, track)
+    #expect(model.playback.core.snapshot()?.a.grid == edited)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func preparationPinStaleProtectionCaptureCannotChangePlayingDeckAndReloadUsesReference() async throws {
     let f = try pinTestFixture()
     defer { try? FileManager.default.removeItem(at: f.root) }

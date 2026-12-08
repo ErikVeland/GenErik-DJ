@@ -55,13 +55,12 @@ enum WaveformZoom {
 }
 
 enum GridPhaseRelease {
-    static func displacement(from start: Double, to end: Double, width: Double, span: Double, sampleRate: Double) -> Double {
-        let clockRate = 10_000_000.0
-        let points = (Float(end * width) - Float(start * width)).rounded(.towardZero)
+    static func interval(from start: Double, to end: Double, width: Double, span: Double, sampleRate: Double) -> Double {
+        let clockRate = FixedGridOriginEdit.clockRate
+        let points = (Float(start * width) - Float(end * width)).rounded(.towardZero)
         let ticksPerPoint = (span / sampleRate * clockRate / width).rounded(.towardZero)
         let seconds = Float(Double(points) * ticksPerPoint / clockRate)
-        let ticks = (Double(seconds) * clockRate).rounded(.towardZero)
-        return ticks / clockRate * sampleRate
+        return (Double(seconds) * clockRate).rounded(.towardZero)
     }
 }
 
@@ -752,11 +751,14 @@ enum GridWaveformTap {
         }
         var translation = max(-1, min(1, delta))
         var displacement = translation * span
+        var phaseInterval: Double?
         if event.phase == .ended, initialGrid != nil, initialTiming?.adaptive == nil, model.canEditGrid(deck),
             let width = event.referenceWidth, width.isFinite, width > 0
         {
-            displacement = GridPhaseRelease.displacement(from: start.x, to: min(start.x + 1, max(start.x - 1, point.x)),
+            let interval = GridPhaseRelease.interval(from: start.x, to: start.x + translation,
                 width: width, span: span, sampleRate: track.analysis.sampleRate)
+            phaseInterval = interval
+            displacement = -interval / FixedGridOriginEdit.clockRate * track.analysis.sampleRate
             translation = displacement / span
         }
         if moved, event.phase == .moved || event.phase == .ended {
@@ -772,7 +774,8 @@ enum GridWaveformTap {
             if moved {
                 let period = initialGrid?.framesPerBeat ?? .infinity
                 finishGridGesture(model, deck: deck, span: span,
-                    magnetize: carriedGridEdit != nil || abs(displacement) > 0.15 * period, edit: carriedGridEdit ?? .phase)
+                    magnetize: carriedGridEdit != nil || abs(displacement) > 0.15 * period, edit: carriedGridEdit ?? .phase,
+                    phaseInterval: phaseInterval)
             } else if gridDragSpan == nil, remaining.isEmpty, let width = event.referenceWidth,
                 model.gridInspectionZoom[deck] != nil, model.canEditGrid(deck),
                 let timing = model.gridInspectionTiming(deck), timing.adaptive == nil,
@@ -794,7 +797,8 @@ enum GridWaveformTap {
     }
 
     private func finishGridGesture(
-        _ model: ReplicaModel, deck: DeckID, span: Double, magnetize: Bool, edit: BeatGridEdit = .phase
+        _ model: ReplicaModel, deck: DeckID, span: Double, magnetize: Bool, edit: BeatGridEdit = .phase,
+        phaseInterval: Double? = nil
     ) {
         guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
             let committed = model.grid(deck), let baseline = gridEditBaseline,
@@ -802,6 +806,10 @@ enum GridWaveformTap {
         else { return }
         try? preview.selectDownbeat(committed.downbeatOffset)
         guard preview != committed else { return }
+        if !magnetize, let phaseInterval {
+            model.applyFixedGridOriginEdit(.phaseDrag(ticks: phaseInterval), deck: deck)
+            return
+        }
         let fit: BeatGrid?
         if magnetize, initialTiming?.adaptive == nil {
             let guide = initialGrid ?? baseline
