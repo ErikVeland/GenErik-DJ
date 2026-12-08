@@ -154,6 +154,16 @@ All 37 focused host tests passed. The new tests cover 24 resident and streamed c
 
 The host fixture advances the reference in 500-frame blocks. The first streamed test used one oversized render call, which left the reference parked. The archived immediate start differs from the Mac by 0.00148 source frames, less than one archive clock tick. The queued launch occurs 15,000 output frames after the request in the 48 kHz fixture. The same-track reload regression now checks the gesture draft while the contact is down. Logs, source hashes and the archive replay are under `fidelity-reruns/2026-12-08-r767` on the iTunes evidence volume. Paired touch-to-audio latency and A10X timing remain open. [Host release and Play cases](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
 
+### Magnetic grid release before the cache is ready
+
+R768 traces a failed cache open to `0x2706A`. The caller's exception path at `0x5AF38` clears the event vector, seeds phase at zero and uses the guide tempo. It rejoins the normal grid writer at `0x5AC88`. A valid vector skips the transient search when it contains fewer than three events. The replay supplies the file stream state, the file open result and the C++ exception runtime.
+
+All nine guides gave the same writer result with a missing file, an unreadable archive header, and zero, one or two events. The guides cover pinch, phase, the tempo limits and missing saved tempo. In the cold drag fixture, TDJ1 writes 120.000038 BPM and a bar-equivalent anchor of 88,199 ticks. The previous GenErik release kept the raw 100 ms shift for both missing and corrupt caches. The cold pinch fixture writes 160 BPM and a bar-equivalent anchor of 16,537 ticks.
+
+GenErik now uses the empty-event calculation when prepared events are unavailable at release. It uses the same guide and source-frame conversion as a prepared fit. This path runs without a cache read or audio decode during the gesture. If the fit keeps the saved grid at a tempo limit, GenErik retains the exact saved anchor and downbeat. When background preparation finishes later, those events are available for the next edit. Archives, replay logs and host results are under `fidelity-reruns/2026-12-08-r768` on the iTunes evidence volume. [Cold release cases](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+The Mac comparison matched 18 archive decisions at 44.1 and 48 kHz. All 39 focused host tests passed. The new interface cases cover both release gestures with a missing or corrupt cache and verify that later preparation leaves the saved grid in place. The transport regressions cover queued Play, cancellation, Sync, loop edges and Flux. Paired guide placement and A10X response remain open.
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)

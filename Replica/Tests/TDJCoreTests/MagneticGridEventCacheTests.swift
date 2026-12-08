@@ -11,6 +11,14 @@ import Testing
     #expect(phase.map(\.bitPattern) == [0xbe75c28f, 0x3f3c28f6, 0x3fdae148, 0x402bd70a])
 }
 
+@Test(arguments: [35.0, 260.0])
+func magneticFitWithoutEventsKeepsTheSavedGridOutsideTempoLimits(bpm: Double) throws {
+    let saved = try BeatGrid(bpm: 120, anchorFrame: 343_000.25, sampleRate: 44_100, downbeatOffset: 2)
+    let preview = try BeatGrid(bpm: bpm, anchorFrame: 350_000, sampleRate: 44_100, downbeatOffset: 2)
+    let grid = PreparedMagneticGridEvents.fitWithoutEvents(guideStart: 352_800, preview: preview, saved: saved, edit: .tempoFit)
+    #expect(grid == saved)
+}
+
 private struct PausePreparation: Error {}
 
 @Test func magneticEventCacheMatchesDecodedStereoAndReopensWithoutSource() async throws {

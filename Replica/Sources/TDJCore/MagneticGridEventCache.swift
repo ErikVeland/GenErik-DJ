@@ -20,24 +20,37 @@ public struct PreparedMagneticGridEvents: Codable, Sendable {
 
     package func fit(guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit) async throws -> BeatGrid? {
         try await Self.fitWorker.run { check in
-            let ticksPerFrame = 44_100 / preview.sampleRate
-            let guide = Self.fitGuide(start: guideStart, end: guideStart + 4 * preview.framesPerBeat,
-                sampleRate: preview.sampleRate, edit: edit)
-            let beatOne = saved.frame(atBeat: Double(saved.downbeatOffset))
-            guard let ticks = Int64(exactly: (beatOne * ticksPerFrame).rounded(.towardZero)),
-                let fit = try MagneticGridFit.fit(events, guide: guide, saved: .init(bpm: Float(saved.bpm), anchorTicks: ticks),
-                    checkCancellation: check)
-            else { return nil }
-            let fittedBeatOne = Double(fit.anchorTicks) / ticksPerFrame
-            let fittedPeriod = preview.sampleRate * 60 / Double(fit.bpm)
-            let bar = 4 * fittedPeriod
-            // Keep the existing bar numbering when converting the archive's anchor.
-            let previewBeatOne = preview.frame(atBeat: Double(preview.downbeatOffset))
-            let bars = ((previewBeatOne - fittedBeatOne) / bar).rounded()
-            let anchor = fittedBeatOne + bars * bar - Double(preview.downbeatOffset) * fittedPeriod
-            return try BeatGrid(bpm: Double(fit.bpm), anchorFrame: anchor, sampleRate: preview.sampleRate,
-                downbeatOffset: preview.downbeatOffset)
+            try Self.fittedGrid(events, guideStart: guideStart, preview: preview, saved: saved, edit: edit, check: check)
         }
+    }
+
+    package static func fitWithoutEvents(guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit) -> BeatGrid? {
+        try? fittedGrid([], guideStart: guideStart, preview: preview, saved: saved, edit: edit, check: {})
+    }
+
+    private static func fittedGrid(
+        _ events: [MagneticGridFit.Event], guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit,
+        check: () throws -> Void
+    ) throws -> BeatGrid? {
+        let ticksPerFrame = 44_100 / preview.sampleRate
+        let guide = fitGuide(start: guideStart, end: guideStart + 4 * preview.framesPerBeat,
+            sampleRate: preview.sampleRate, edit: edit)
+        let beatOne = saved.frame(atBeat: Double(saved.downbeatOffset))
+        guard let ticks = Int64(exactly: (beatOne * ticksPerFrame).rounded(.towardZero)) else { return nil }
+        let savedFit = MagneticGridFit.Result(bpm: Float(saved.bpm), anchorTicks: ticks)
+        guard let fit = try MagneticGridFit.fit(events, guide: guide, saved: savedFit, checkCancellation: check)
+        else { return nil }
+        if fit == savedFit { return saved }
+
+        let fittedBeatOne = Double(fit.anchorTicks) / ticksPerFrame
+        let fittedPeriod = preview.sampleRate * 60 / Double(fit.bpm)
+        let bar = 4 * fittedPeriod
+        // Keep the existing bar numbering when converting the archive's anchor.
+        let previewBeatOne = preview.frame(atBeat: Double(preview.downbeatOffset))
+        let bars = ((previewBeatOne - fittedBeatOne) / bar).rounded()
+        let anchor = fittedBeatOne + bars * bar - Double(preview.downbeatOffset) * fittedPeriod
+        return try BeatGrid(bpm: Double(fit.bpm), anchorFrame: anchor, sampleRate: preview.sampleRate,
+            downbeatOffset: preview.downbeatOffset)
     }
 }
 
