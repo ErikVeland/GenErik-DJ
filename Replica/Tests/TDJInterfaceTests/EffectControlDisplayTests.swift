@@ -230,7 +230,9 @@ private final class EffectDisplayChanges: @unchecked Sendable {
     slot.publish(.init(kind: PerformanceEffect.flanger.rawValue, x: 0.8, y: 0.5, enabled: true, locked: false))
     #expect(slot.padLabel == "Flanger · 3/4 beat")
     slot.publish(.init(kind: PerformanceEffect.beatmasher.rawValue, x: 1, y: 0.5, enabled: true, locked: false))
-    #expect(slot.padLabel == "Beatmasher 2 · 1 beat")
+    #expect(slot.padLabel == "Beatmasher 2 · 1/8 beat")
+    slot.publish(.init(kind: PerformanceEffect.beatmasher.rawValue, x: 0, y: 0.5, enabled: true, locked: false))
+    #expect(slot.padLabel == "Beatmasher 2 · 4 beats")
     slot.publish(
         .init(kind: PerformanceEffect.delay.rawValue, x: 0, y: 0.5, enabled: true, locked: false, delaySync: false))
     #expect(slot.padLabel == "Delay · 25 ms")

@@ -486,6 +486,11 @@ double tdj_flanger_period_beats(double x) {
     unsigned index = (unsigned)((float)fmin(1, fmax(0, x)) * 11.0f);
     return beats[index < 11 ? index : 10];
 }
+double tdj_beatmasher_period_beats(double x) {
+    static const double beats[] = {4, 2, 1, 0.5, 0.25, 0.125};
+    unsigned band = (unsigned)((float)fmin(1, fmax(0, x)) * 6.0f);
+    return beats[band < 6 ? band : 5];
+}
 static void fx_prepare(performance_fx *f, double rate, double bpm) {
     if (f->cached_x == f->x && f->cached_bpm == bpm && f->cached_kind == f->kind &&
         f->cached_free_delay == f->free_delay && f->cached_dotted_delay == f->dotted_delay)
@@ -520,7 +525,13 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         return;
     }
     f->gate_multiplier = exp2(round(f->x * 4));
-    f->division = f->kind == TDJ_EFFECT_BEATMASHER ? exp2(round(f->x * 3) - 3) : 1;
+    f->division = f->kind == TDJ_EFFECT_BEATMASHER ? tdj_beatmasher_period_beats(f->x) : 1;
+    if (f->kind == TDJ_EFFECT_BEATMASHER) {
+        double span = f->frames_per_beat * f->division;
+        double bounded = fmin(6 * rate, fmax(1600 * rate / 44100, span));
+        if (bounded != span)
+            f->division = bounded / f->frames_per_beat;
+    }
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
                    : f->kind == TDJ_EFFECT_BEATMASHER           ? f->frames_per_beat * f->division
                                                                 : f->frames_per_beat * f->gate_multiplier * 0.25;

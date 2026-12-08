@@ -100,8 +100,8 @@ private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) 
 @Test func beatmasherRepeatsTheSliceRecordedFromTheNextGridLine() throws {
     let input = noise(24000)
     let dry = try gridRender(input, effect: nil, x: 0, frames: 6000).left
-    // x=0 selects 1/8 beat (500 frames). The slice starts on the line at frame 500.
-    let mashed = try gridRender(input, effect: .beatmasher, x: 0, frames: 6000).left
+    // x=1 selects 1/8 beat (500 frames). The slice starts on the line at frame 500.
+    let mashed = try gridRender(input, effect: .beatmasher, x: 1, frames: 6000).left
     #expect(zip(mashed[100..<1000], dry[100..<1000]).allSatisfy { abs($0 - $1) < 0.000001 })
     for repeatStart in [1000, 1500, 4500] {
         let window = (repeatStart + 100)..<(repeatStart + 500)
@@ -116,14 +116,30 @@ private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) 
     let generation = try core.load(
         PCMAsset(interleavedStereo: input, sampleRate: 8000), deck: .a, grid: nil, synced: false)
     try core.setMasterBPM(120)
-    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 0, y: 1, enabled: false, deck: .a)
+    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
     try core.play(deck: .a, generation: generation)
     _ = core.renderOffline(frames: 4250)
-    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 0, y: 1, enabled: true, deck: .a)
+    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
     let audio = core.renderOffline(frames: 2000).left
     // Waits for the line at frame 4500, records 500 frames, then repeats them.
     // Output is half scale: uniform noise at 0.1 has a mean square of 0.01/3.
     #expect(energy(audio[1300..<2000]) > 0.8 * 700 * 0.01 / 3)
+}
+
+@Test func beatmasherUsesSixRecordedPadBands() {
+    let effect = PerformanceEffect.beatmasher
+    let periods: [Double] = [4, 2, 1, 0.5, 0.25, 0.125]
+    for (index, beats) in periods.enumerated() {
+        #expect(effect.gridBeats(x: (Double(index) + 0.5) / 6) == beats)
+    }
+    for index in 1..<periods.count {
+        let threshold = Float(index) / 6
+        for x in [threshold.nextDown, threshold, threshold.nextUp] {
+            #expect(effect.gridBeats(x: Double(x)) == periods[Int(x * 6)])
+        }
+    }
+    #expect(effect.gridBeats(x: 0) == 4)
+    #expect(effect.gridBeats(x: 1) == 0.125)
 }
 
 @Test func gaterUsesTwoThirdsOfEachGridDivisionWithFades() throws {
