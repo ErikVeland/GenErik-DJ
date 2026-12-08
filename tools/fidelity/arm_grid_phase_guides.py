@@ -6,12 +6,12 @@ import json
 from arm_grid_phase_release import release, route, stop, translate
 from arm_grid_tap_record import waveform_period
 from arm_grid_tap_release import f32, float_word, wave, guide, table, position_fn, width_fn, guide_fn
-from arm_grid_tap_write import CLOCK_RATE, call, conversions, ret, words
+from arm_grid_tap_write import CLOCK_RATE, call, clear_message, conversions, ret, words
 from arm_hotcue_launch import arm, deck, get, pair, put, regs, root, stack
 from unicorn.arm_const import UC_ARM_REG_FP, UC_ARM_REG_R4, UC_ARM_REG_R6
 
 
-def guide_times(center, width, span_ticks, period):
+def guide_times(center, width, span_ticks, period, *, pinch=False):
     arm.mem_write(root, bytes(0x8000))
     # Supply the displayed position, scale and layout to the release handler.
     put(wave, table)
@@ -24,6 +24,10 @@ def guide_times(center, width, span_ticks, period):
     put(guide + 0x100, table + 0x200)
     put(table + 0x200, table + 0x210)
     put(table + 0x228, guide_fn | 1)
+    right_guide_fn = guide_fn + 0x100
+    put(guide + 0x110, table + 0x240)
+    put(table + 0x240, table + 0x250)
+    put(table + 0x268, right_guide_fn | 1)
     arm.reg_write(UC_ARM_REG_R6, deck)
     result = []
 
@@ -31,7 +35,8 @@ def guide_times(center, width, span_ticks, period):
         if address == width_fn:
             cpu.reg_write(regs[0], float_word(width))
         else:
-            x = f32(155 / 936) * f32(width) if address == guide_fn else 0
+            fraction = {guide_fn: 155 / 936, right_guide_fn: 779 / 936}.get(address, 0)
+            x = f32(fraction) * f32(width)
             put(cpu.reg_read(regs[0]), float_word(x), 0)
         ret(cpu)
 
@@ -41,7 +46,15 @@ def guide_times(center, width, span_ticks, period):
         result.append((left, right))
         stop(cpu, address, size, data)
 
-    layout = {address: geometry for address in (position_fn, width_fn, guide_fn)}
+    layout = {address: geometry for address in (position_fn, width_fn, guide_fn, right_guide_fn)}
+    if pinch:
+        call(0x32D302, stack + 0x3C, 0x95, 2, patches={0x5D0F9C: clear_message})
+        call(0xF59C4, patches={**layout, 0xF5A06: stop})
+        for field in (0x3F, 0x40):
+            call(0x32DC90, stack + 0x3C, field, root + 0x6000)
+            assert arm.reg_read(regs[0]) == 1
+            result.append(pair(*get(root + 0x6000, 2)))
+        return tuple(result)
     call(0xF5A30, patches={**conversions, **layout, 0xF5A6E: capture})
     return result[0]
 

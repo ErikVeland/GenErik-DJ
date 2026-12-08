@@ -48,6 +48,7 @@ struct FrozenWaveformScale {
 
 enum GridInspectionViewport {
     static let guideStart = 155.0 / 936
+    static let guideEnd = 779.0 / 936
 
     struct Placement: Equatable {
         let center: Double

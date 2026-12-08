@@ -64,10 +64,8 @@ enum GridPhaseRelease {
     }
 
     static func guideTimestamps(center: Double, width: Double, span: Double, grid: BeatGrid) -> (left: Double, right: Double) {
-        let centerTicks = (center / grid.sampleRate * FixedGridOriginEdit.clockRate).rounded(.towardZero)
-        let guideColumn = GridWaveformCoordinates.firstGuideColumn(width: width)
-        let ticksPerColumn = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: grid.sampleRate)
-        let left = centerTicks + guideColumn * ticksPerColumn
+        let left = GridWaveformCoordinates.timestamp(at: GridInspectionViewport.guideStart, center: center,
+            width: width, span: span, sampleRate: grid.sampleRate)
         return (left, left + FixedGridOriginEdit.waveformTicks(for: 4, bpm: grid.bpm))
     }
 
@@ -79,17 +77,28 @@ enum GridPhaseRelease {
     }
 }
 
-private enum GridWaveformCoordinates {
+enum GridWaveformCoordinates {
     static func column(at point: Float, width: Double) -> Double {
         Double((point - Float(width) / 2).rounded(.towardZero))
     }
 
-    static func firstGuideColumn(width: Double) -> Double {
-        column(at: Float(GridInspectionViewport.guideStart) * Float(width), width: width)
+    static func guideColumn(at fraction: Double, width: Double) -> Double {
+        column(at: Float(fraction) * Float(width), width: width)
     }
 
     static func ticksPerColumn(width: Double, span: Double, sampleRate: Double) -> Double {
         (span / sampleRate * FixedGridOriginEdit.clockRate / width).rounded(.towardZero)
+    }
+
+    static func timestamp(at fraction: Double, center: Double, width: Double, span: Double, sampleRate: Double) -> Double {
+        let centerTicks = (center / sampleRate * FixedGridOriginEdit.clockRate).rounded(.towardZero)
+        return centerTicks + guideColumn(at: fraction, width: width) * ticksPerColumn(width: width, span: span, sampleRate: sampleRate)
+    }
+
+    static func pinchGuide(center: Double, width: Double, span: Double, sampleRate: Double) -> MagneticGridGuide {
+        let left = timestamp(at: GridInspectionViewport.guideStart, center: center, width: width, span: span, sampleRate: sampleRate)
+        let right = timestamp(at: GridInspectionViewport.guideEnd, center: center, width: width, span: span, sampleRate: sampleRate)
+        return MagneticGridGuide(leftTicks: left, rightTicks: right, edit: .tempoFit)
     }
 }
 
@@ -99,7 +108,7 @@ enum GridWaveformTap {
         let point = Float(x * width)
         let ticksPerColumn = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: grid.sampleRate)
         let columnsFromGuide = GridWaveformCoordinates.column(at: point, width: width)
-            - GridWaveformCoordinates.firstGuideColumn(width: width)
+            - GridWaveformCoordinates.guideColumn(at: GridInspectionViewport.guideStart, width: width)
         let ticksFromGuide = columnsFromGuide * ticksPerColumn
         let guideTicks = FixedGridOriginEdit.waveformTicks(for: 4, bpm: grid.bpm)
         guard ticksPerColumn > 0, ticksFromGuide >= 0, ticksFromGuide <= guideTicks else {
@@ -730,6 +739,13 @@ enum GridWaveformTap {
             let offset = (first.x + second.x) / 2 - 0.5
             if distance != pinch.distance || offset != pinch.midpointOffset { rebaseGridGesture(model, deck: deck) }
             let editableGrid = model.canEditGrid(deck) ? initialGrid : nil
+            let releasedGuide: MagneticGridGuide?
+            if remaining.count < 2, let width = event.referenceWidth, width.isFinite, width > 0 {
+                releasedGuide = GridWaveformCoordinates.pinchGuide(center: model.viewport[deck] ?? center,
+                    width: width, span: pinch.lastSpan, sampleRate: track.analysis.sampleRate)
+            } else {
+                releasedGuide = nil
+            }
             var scaled = pinch.span
             if distance != pinch.distance {
                 let requested = pinch.span * (pinch.distance / distance)
@@ -757,7 +773,8 @@ enum GridWaveformTap {
             }
             if remaining.count < 2 {
                 if model.pendingMagneticGridFits[deck] == nil {
-                    finishGridGesture(model, deck: deck, span: pinch.span, magnetize: true, edit: .tempoFit)
+                    finishGridGesture(model, deck: deck, span: pinch.span, magnetize: true, edit: .tempoFit,
+                        releaseGuide: releasedGuide)
                 }
                 gridPinch = nil
                 initial = remaining
@@ -781,6 +798,7 @@ enum GridWaveformTap {
         var displacement = translation * span
         var phaseInterval: Double?
         var crossedMagneticCutoff: Bool?
+        var releaseGuide: MagneticGridGuide?
         if moved, event.phase == .ended, let grid = initialGrid, initialTiming?.adaptive == nil, model.canEditGrid(deck),
             let width = event.referenceWidth, width.isFinite, width > 0
         {
@@ -790,6 +808,7 @@ enum GridWaveformTap {
             let guides = GridPhaseRelease.guideTimestamps(center: model.viewport[deck] ?? center,
                 width: width, span: span, grid: grid)
             crossedMagneticCutoff = GridPhaseRelease.usesMagneticFit(interval: interval, guides: guides)
+            releaseGuide = MagneticGridGuide(leftTicks: guides.left, rightTicks: guides.right, edit: .phase)
             displacement = -interval / FixedGridOriginEdit.clockRate * track.analysis.sampleRate
             translation = displacement / span
         }
@@ -807,7 +826,7 @@ enum GridWaveformTap {
                 let period = initialGrid?.framesPerBeat ?? .infinity
                 let magnetic = crossedMagneticCutoff ?? (abs(displacement) > 0.15 * period)
                 finishGridGesture(model, deck: deck, span: span, magnetize: carriedGridEdit != nil || magnetic,
-                    edit: carriedGridEdit ?? .phase, phaseInterval: phaseInterval)
+                    edit: carriedGridEdit ?? .phase, phaseInterval: phaseInterval, releaseGuide: releaseGuide)
             } else if gridDragSpan == nil, remaining.isEmpty, let width = event.referenceWidth,
                 model.gridInspectionZoom[deck] != nil, model.canEditGrid(deck),
                 let timing = model.gridInspectionTiming(deck), timing.adaptive == nil,
@@ -830,7 +849,7 @@ enum GridWaveformTap {
 
     private func finishGridGesture(
         _ model: ReplicaModel, deck: DeckID, span: Double, magnetize: Bool, edit: BeatGridEdit = .phase,
-        phaseInterval: Double? = nil
+        phaseInterval: Double? = nil, releaseGuide: MagneticGridGuide? = nil
     ) {
         guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
             let committed = model.grid(deck), let baseline = gridEditBaseline,
@@ -844,15 +863,23 @@ enum GridWaveformTap {
         }
         let fit: BeatGrid?
         if magnetize, initialTiming?.adaptive == nil {
-            let guide = initialGrid ?? baseline
-            let beatOne = Double(guide.downbeatOffset)
-            let guidePosition = model.gridInspectionZoom[deck] == nil ? center :
-                center + (GridInspectionViewport.guideStart - 0.5) * span
-            let barBeat = beatOne + 4 * ((guide.beat(atFrame: guidePosition) - beatOne) / 4).rounded()
-            let guideStart = preview.frame(atBeat: barBeat)
-            if model.startPreparedMagneticGridFit(deck: deck, guideStart: guideStart,
-                                                  preview: preview, saved: committed, edit: edit) { return }
-            fit = PreparedMagneticGridEvents.fitWithoutEvents(guideStart: guideStart, preview: preview, saved: committed, edit: edit)
+            let guide: MagneticGridGuide
+            if let releaseGuide {
+                guide = releaseGuide
+            } else {
+                let base = initialGrid ?? baseline
+                let beatOne = Double(base.downbeatOffset)
+                let guidePosition = model.gridInspectionZoom[deck] == nil ? center :
+                    center + (GridInspectionViewport.guideStart - 0.5) * span
+                let barBeat = beatOne + 4 * ((base.beat(atFrame: guidePosition) - beatOne) / 4).rounded()
+                let guideStart = preview.frame(atBeat: barBeat)
+                guide = MagneticGridGuide(start: guideStart, end: guideStart + 4 * preview.framesPerBeat,
+                    sampleRate: preview.sampleRate, edit: edit)
+            }
+            if model.startPreparedMagneticGridFit(deck: deck, guide: guide, preview: preview, saved: committed, edit: edit) {
+                return
+            }
+            fit = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: preview, saved: committed)
         } else {
             fit = nil
         }

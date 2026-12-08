@@ -53,6 +53,44 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [
+    (false, false, 120.0, 22_050.0), (false, true, 122.4489974975586, 28_224.0),
+    (true, false, 144.36087036132812, 18_329.0), (true, true, 144.36087036132812, 20_533.0),
+]) @MainActor
+func magneticFitUsesTheReleasedWaveformGuides(pinch: Bool, prepared: Bool, bpm: Double, recordFrame: Double) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    if !prepared { model.cancelMagneticGridPreparation(deck: .a) }
+    let cue = 12_000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let begin = pinch ? [SurfacePoint(id: 1, x: 0.25, y: 0.5), SurfacePoint(id: 2, x: 0.75, y: 0.5)]
+        : [SurfacePoint(id: 1, x: 0.5, y: 0.5)]
+    let lift = pinch ? [SurfacePoint(id: 1, x: 0.22, y: 0.5), SurfacePoint(id: 2, x: 0.82, y: 0.5)]
+        : [SurfacePoint(id: 1, x: 0.575, y: 0.5)]
+    model.viewport[.a] = (pinch ? 8.000000025 : 7.725000025) * grid.sampleRate
+    let session = WaveformGestureSession()
+    session.handle(.init(phase: .began, points: begin, ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .moved, points: lift, ending: []), model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .ended, points: lift, ending: [1], referenceWidth: 800),
+        model: model, deck: .a, span: span)
+    await model.flushWrites()
+    let fitted = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(fitted.bpm == bpm)
+    let barsFromArchiveAnchor = fitted.beat(atFrame: recordFrame) / 4
+    #expect(abs(barsFromArchiveAnchor - barsFromArchiveAnchor.rounded()) < 0.0000001)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    #expect(model.library.track(id: track.id)?.grid == fitted)
+    if let remaining = lift.last, pinch {
+        session.handle(.init(phase: .ended, points: [remaining], ending: [remaining.id], referenceWidth: 800),
+            model: model, deck: .a, span: span)
+    }
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [30.9, 31.0, -30.9, -31.0]) @MainActor
 func phaseReleaseUsesTheGuideCutoffAfterWholePointRounding(points: Double) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
@@ -328,8 +366,10 @@ func gridOriginEditsApplyInOrderAfterTheFittedGrid(tapDeck: DeckID, numberedSeco
     let edits: [FixedGridOriginEdit] = [.waveform(1), second]
     #expect(model.pendingMagneticGridFits[.a]?.originEdits == edits)
     #expect(model.playback.core.snapshot()?.a.grid == grid)
-    let reference = try await events.fit(
-        guideStart: pending.preview.anchorFrame, preview: pending.preview, saved: grid, edit: pending.edit)
+    let start = pending.preview.anchorFrame
+    let guide = MagneticGridGuide(start: start, end: start + 4 * pending.preview.framesPerBeat,
+        sampleRate: pending.preview.sampleRate, edit: pending.edit)
+    let reference = try await events.fit(guide: guide, preview: pending.preview, saved: grid)
     let fitted = try #require(reference)
     let expected = edits.reduce(fitted) { $1.applying(to: $0) }
     await model.flushWrites()

@@ -1,44 +1,59 @@
 import AVFoundation
 import Foundation
 
-public struct PreparedMagneticGridEvents: Codable, Sendable {
-    let events: [MagneticGridFit.Event]
+package struct MagneticGridGuide: Sendable {
+    private static let clockRate = 10_000_000.0
+    private let leftTicks: Double
+    private let rightTicks: Double
+    private let edit: BeatGridEdit
 
-    private static let fitWorker = AnalysisWorker(label: "org.generikdj.magnetic-grid-fit")
+    package init(leftTicks: Double, rightTicks: Double, edit: BeatGridEdit) {
+        self.leftTicks = leftTicks
+        self.rightTicks = rightTicks
+        self.edit = edit
+    }
 
-    static func fitGuide(start: Double, end: Double, sampleRate: Double, edit: BeatGridEdit) -> [Float] {
-        let clockRate = 10_000_000.0
-        let ticksPerFrame = clockRate / sampleRate
-        let first = (start * ticksPerFrame).rounded(.towardZero) / clockRate
-        let last = (end * ticksPerFrame).rounded(.towardZero) / clockRate
+    package init(start: Double, end: Double, sampleRate: Double, edit: BeatGridEdit) {
+        let ticksPerFrame = Self.clockRate / sampleRate
+        self.init(leftTicks: (start * ticksPerFrame).rounded(.towardZero),
+            rightTicks: (end * ticksPerFrame).rounded(.towardZero), edit: edit)
+    }
+
+    func marks() -> [Float] {
+        let first = leftTicks / Self.clockRate
+        let last = rightTicks / Self.clockRate
         let period = (last - first) / 4
         return (0..<4).map { index in
             let offset = edit == .tempoFit ? Double(Float(index) * Float(period)) : Double(index) * period
             return Float(first + offset)
         }
     }
+}
 
-    package func fit(guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit) async throws -> BeatGrid? {
+public struct PreparedMagneticGridEvents: Codable, Sendable {
+    let events: [MagneticGridFit.Event]
+
+    private static let fitWorker = AnalysisWorker(label: "org.generikdj.magnetic-grid-fit")
+
+    package func fit(guide: MagneticGridGuide, preview: BeatGrid, saved: BeatGrid) async throws -> BeatGrid? {
         try await Self.fitWorker.run { check in
-            try Self.fittedGrid(events, guideStart: guideStart, preview: preview, saved: saved, edit: edit, check: check)
+            try Self.fittedGrid(events, guide: guide, preview: preview, saved: saved, check: check)
         }
     }
 
-    package static func fitWithoutEvents(guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit) -> BeatGrid? {
-        try? fittedGrid([], guideStart: guideStart, preview: preview, saved: saved, edit: edit, check: {})
+    package static func fitWithoutEvents(guide: MagneticGridGuide, preview: BeatGrid, saved: BeatGrid) -> BeatGrid? {
+        try? fittedGrid([], guide: guide, preview: preview, saved: saved, check: {})
     }
 
     private static func fittedGrid(
-        _ events: [MagneticGridFit.Event], guideStart: Double, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit,
+        _ events: [MagneticGridFit.Event], guide: MagneticGridGuide, preview: BeatGrid, saved: BeatGrid,
         check: () throws -> Void
     ) throws -> BeatGrid? {
         let ticksPerFrame = 44_100 / preview.sampleRate
-        let guide = fitGuide(start: guideStart, end: guideStart + 4 * preview.framesPerBeat,
-            sampleRate: preview.sampleRate, edit: edit)
         let beatOne = saved.frame(atBeat: Double(saved.downbeatOffset))
         guard let ticks = Int64(exactly: (beatOne * ticksPerFrame).rounded(.towardZero)) else { return nil }
         let savedFit = MagneticGridFit.Result(bpm: Float(saved.bpm), anchorTicks: ticks)
-        guard let fit = try MagneticGridFit.fit(events, guide: guide, saved: savedFit, checkCancellation: check)
+        guard let fit = try MagneticGridFit.fit(events, guide: guide.marks(), saved: savedFit, checkCancellation: check)
         else { return nil }
         if fit == savedFit { return saved }
 
