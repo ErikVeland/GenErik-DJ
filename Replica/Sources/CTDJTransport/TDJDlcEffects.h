@@ -28,6 +28,14 @@ static double fx_transpose_weight(double age) {
     return fmax(0, 0.5 + t * (3.12744 + t2 * (-20.5775 + t2 * 40.6189)));
 }
 
+static void fx_transpose_mix_next(performance_fx *f, double *dry, double *wet) {
+    bool block_end = f->grain_mix_remaining && !--f->grain_mix_remaining;
+    *dry = fx_gain_next(&f->grain_dry, f->grain_gain_step, block_end);
+    *wet = fx_gain_next(&f->grain_wet, f->grain_gain_step, block_end);
+    if (!f->grain_wet.target && *wet == 0 && *dry >= 255.0 / 256)
+        *dry = 1;
+}
+
 static void fx_transpose_process(performance_fx *f, double *l, double *r) {
     double difference = f->x - f->grain_pad;
     f->grain_pad = fabs(difference) <= 1e-7 ? f->x : f->grain_pad + f->grain_pad_blend * difference;
@@ -50,20 +58,27 @@ static void fx_transpose_process(performance_fx *f, double *l, double *r) {
         ramp_set(&f->grain_mix, target, f->grain_fade_frames);
     double mix = f->grain_mix.value;
     ramp_next(&f->grain_mix);
-    double amount = ramp_next(&f->wet);
     transpose_reader *first = &f->grain[0], *second = &f->grain[1];
-    if (amount > 0 && mix > 0 && !f->grain_initial_neutral && (first->drift != 0 || second->drift != 0)) {
-        double a = fx_transpose_weight(first->age), b = fx_transpose_weight(second->age);
-        // Leave enough history for the cubic reader's two samples of lookahead.
-        double first_delay = fmin(f->written - 1.0, fmax(2, first->delay));
-        double second_delay = fmin(f->written - 1.0, fmax(2, second->delay));
-        double keep = 1 - amount * mix * mix;
-        double add = amount * mix * (2 - mix);
-        double shifted[2] = {*l * keep, *r * keep};
-        fx_transpose_read(f, first_delay, add * a, shifted);
-        fx_transpose_read(f, second_delay, add * b, shifted);
-        *l = shifted[0];
-        *r = shifted[1];
+    bool moving_gain = f->grain_dry.moving || f->grain_wet.moving;
+    bool shifting = mix > 0 && !f->grain_initial_neutral && (f->grain_wet.target || moving_gain) &&
+                    (first->drift != 0 || second->drift != 0);
+    if (shifting || moving_gain) {
+        double dry, wet;
+        fx_transpose_mix_next(f, &dry, &wet);
+        if (shifting) {
+            double keep = dry + wet * (1 - mix * mix);
+            double shifted[2] = {*l * keep, *r * keep};
+            if (wet > 0) {
+                // Leave enough history for the cubic reader's two samples of lookahead.
+                double first_delay = fmin(f->written - 1.0, fmax(2, first->delay));
+                double second_delay = fmin(f->written - 1.0, fmax(2, second->delay));
+                double add = wet * mix * (2 - mix);
+                fx_transpose_read(f, first_delay, add * fx_transpose_weight(first->age), shifted);
+                fx_transpose_read(f, second_delay, add * fx_transpose_weight(second->age), shifted);
+            }
+            *l = shifted[0];
+            *r = shifted[1];
+        }
     }
     first->age += fmax(first->step, step);
     second->age += fmax(second->step, step);

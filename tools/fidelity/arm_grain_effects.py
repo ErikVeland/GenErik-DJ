@@ -205,6 +205,66 @@ def check_transpose_motion(effect, probe):
               f"peak read delay error {peaks[4]:.3f}, peak mean gain error {peaks[5]:.4f}.", flush=True)
 
 
+def check_transpose_amount(effect, probe):
+    from compare_flanger import gain_slew
+
+    scale, unity = 16777216, 32768
+    for block in (32, 128, 512):
+        effect.start(False, 0.75, 0.2, 88200)
+        commands, gains, expected = bytearray(), [], []
+        position = 0
+        wet_signal = ()
+
+        def capture_wet(cpu, _address, _size, _data):
+            nonlocal wet_signal
+            addresses = get(effect.effect + 0x28, 2)
+            wet_signal = tuple(unpack(f"<{count}i", cpu.mem_read(at, 4 * count)) for at in addresses)
+
+        stages = ((0.2, True, 32768), (0.65, True, 1024), (0.3, True, 1024), (1, True, 512),
+                  (1, False, 17), (1, True, 1536), (0.65, True, 1024), (0.65, False, 256),
+                  (0.65, True, 2560), (0, True, 200), (1, True, 1024), (0.001, True, 512),
+                  (0.23, True, 128), (0.23, False, 1024))
+        hook = arm.hook_add(UC_HOOK_CODE, capture_wet, begin=0x1AA01A, end=0x1AA01A)
+        try:
+            for amount, enabled, frames in stages:
+                if enabled:
+                    effect.pad(0.75, amount)
+                effect.enable(enabled)
+                for offset in range(0, frames, block):
+                    count = min(block, frames - offset)
+                    current = unpack("<6H", arm.mem_read(effect.effect + 0x30, 12))
+                    native_dry, _ = gain_slew(current[0], current[1], count)
+                    native_wet, _ = gain_slew(current[3], current[4], count)
+                    left, right, output = render_tagged(effect, position, count)
+                    position += count
+                    commands.extend(pack("<IIddd", count, enabled, 120, 0.75, amount))
+                    for sample in zip(left, right):
+                        commands.extend(pack("<ii", *sample))
+                    for dg, wg, l, r, wl, wr, al, ar in zip(native_dry, native_wet, left, right, *wet_signal, *output):
+                        archive_dry = unity if not enabled and not (current[3] or current[4]) else dg
+                        mixed = ((l * archive_dry >> 15) + (wl * wg >> 15),
+                                 (r * archive_dry >> 15) + (wr * wg >> 15))
+                        assert max(abs(al - mixed[0]), abs(ar - mixed[1])) <= 2, (block, position, current, mixed, al, ar)
+                        if not current[4] and not wg and dg >= 32640:
+                            dg = unity
+                        gains.append((dg / unity, wg / unity))
+                        expected.append(((l * dg + wl * wg) / unity / scale, (r * dg + wr * wg) / unity / scale))
+        finally:
+            arm.hook_del(hook)
+
+        result = run([probe, "44100", "transpose-gains"], input=commands, capture_output=True, check=True).stdout
+        actual_gains = list(iter_unpack("<2f", result))
+        assert actual_gains[32768:] == gains[32768:], block
+        result = run([probe, "44100", "transpose"], input=commands, capture_output=True, check=True).stdout
+        audio = list(iter_unpack("<2f", result))
+        assert len(audio) == len(expected)
+        error = max(abs(a - b) for actual, reference in zip(audio[32768:], expected[32768:])
+                    for a, b in zip(actual, reference))
+        print(f"Transpose Y at {block} frames: {len(audio) - 32768} dry/wet gain pairs matched, "
+              f"peak stereo difference {error:.8f} of full scale.", flush=True)
+        assert error < 0.0015, block
+
+
 def check_reverse(effect, evidence):
     for bar in (22050, 32768, 88200):
         effect.start(True, 0.5, 1, bar, False)
@@ -271,6 +331,8 @@ if __name__ == "__main__":
         check_transpose_audio(grain_effect, argv[2])
     elif len(argv) > 3 and argv[3] == "--transpose-motion":
         check_transpose_motion(grain_effect, argv[2])
+    elif len(argv) > 3 and argv[3] == "--transpose-amount":
+        check_transpose_amount(grain_effect, argv[2])
     else:
         destination = Path(argv[3]) if len(argv) > 3 else None
         if destination:

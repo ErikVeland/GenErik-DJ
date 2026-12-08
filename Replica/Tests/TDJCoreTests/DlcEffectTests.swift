@@ -69,6 +69,29 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double, frequency: Double 
     #expect(core.snapshot()?.a.sourceFrame == 1600)
 }
 
+@Test func transposeLiftKeepsUnsentStemDry() throws {
+    let rate = 44_100.0
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    func asset(_ left: Float, _ right: Float) throws -> PCMAsset {
+        try PCMAsset(interleavedStereo: (0..<24000).flatMap { _ in [left, right] }, sampleRate: rate)
+    }
+    let silence = try asset(0, 0)
+    let stems = try PCMAsset(master: asset(0.25, 0.125),
+                             stems: [asset(0.25, 0), asset(0, 0.125), silence, silence])
+    let generation = try core.load(stems, deck: .a, grid: nil, synced: false, keylock: true)
+    core.setStemSends(.a, generation: generation, levels: 0xffff00ff)
+    let kind = PerformanceEffect.transposeStretch.rawValue
+    try core.setEffect(kind, slot: 0, x: 0.75, y: 1, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    let audible = core.renderOffline(frames: 16000)
+    #expect(abs(try #require(audible.right.last) - 0.125) < 0.0001)
+    try core.setEffect(kind, slot: 0, x: 0.75, y: 1, enabled: false, deck: .a)
+    let first = core.renderOffline(frames: 128)
+    let second = core.renderOffline(frames: 128)
+    let dry = core.renderOffline(frames: 512)
+    #expect((first.right + second.right + dry.right).allSatisfy { abs($0 - 0.125) < 0.0001 })
+}
+
 @Test func reverseGrainWaitsForTheColdBarAndUsesThePadRate() throws {
     let samples = (0..<24000).flatMap { frame -> [Float] in
         let tag = Float(frame) * 0.000006 + 0.1

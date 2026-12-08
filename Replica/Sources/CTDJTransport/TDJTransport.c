@@ -4074,6 +4074,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 for (unsigned slot = 0; slot < 3; ++slot) {
                     performance_fx *fx = &e->effects[index][slot];
                     split |= fx->enabled || fx->wet.value > 0 || fx->reverb_tail_active ||
+                             fx_transpose_has_mix(fx) ||
                              (fx->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&fx->flanger)) ||
                              (fx->kind == TDJ_EFFECT_GATER && gater_has_mix(&fx->gater)) ||
                              (fx->kind == TDJ_EFFECT_BEATMASHER && (fx->beatmasher.latched || fx->beatmasher.release)) ||
