@@ -56,7 +56,9 @@ class LoopedScratch(FileStartRelease):
             self.cache_reads = []
             _, mixed, _ = self.render(start + i * block, block)
             result.append(dict(cursors={name: pair(*get(addr + 0xC, 2)) for addr, name in self.voice_names.items()},
-                               report=pair(*get(self.mixer + 0x1C20, 2)), mixed=mixed, reads=self.cache_reads))
+                               report=pair(*get(self.mixer + 0x1C20, 2)),
+                               scratch_fraction=word_float(get(self.incoming + 0x3C)[0]),
+                               mixed=mixed, reads=self.cache_reads))
         return result
 
     def set_loop_clock(self, frame, master, report=None):
@@ -291,10 +293,14 @@ def compare_speed_audio(case, binary, streamed):
     if edit:
         archived_reports = [part["report"] for part in case["held"]]
         native_reports = [int(rows[index * width]["report"]) for index in range(hold)]
-        cursor_error = max(abs(native - archived) for native, archived in zip(native_reports, archived_reports))
-        metrics["held_report_error"] = cursor_error
+        assert native_reports == archived_reports, (args, native_reports, archived_reports)
         metrics["held_reports"] = native_reports
-        assert cursor_error <= (1 if case["fast"] else 0), (args, native_reports, archived_reports)
+        if case["fast"]:
+            archived_heads = [part["cursors"]["scratch"] + part["scratch_fraction"] for part in case["held"]]
+            native_heads = [float(rows[index * width]["cursor"]) for index in range(hold)]
+            cursor_error = max(abs(native - archived) for native, archived in zip(native_heads, archived_heads))
+            metrics["held_cursor_error"] = cursor_error
+            assert cursor_error <= 0.0001, (args, native_heads, archived_heads)
     if not keylock:
         assert max(metrics["press_audio_error"], metrics["press_seam_error"]) < 0.00005, (args, metrics)
         assert metrics["release_audio_error"] < 0.00025, (args, metrics)
@@ -336,11 +342,14 @@ def main():
                                      (False, True), (True,), (8,))
             matrix = chain(loop_edges, sync_threshold)
         if args.moving_tempo or args.fast_scratch:
-            probe.constant_pcm = True
             reports = (53000, 66086) if args.fast_scratch else (44370, 66086)
             rates = (-8, -4.25, -3.5, 3.5, 4.25, 8) if args.fast_scratch else (-0.5, 0.5)
             changes = (0.75, 1.25) if args.fast_scratch else (0.8, 1.25)
-            for report, width, rate, lane, change in product(reports, (64, 96, 128), rates, ("local", "master"), changes):
+            regular = product(reports, (64, 96, 128), rates, ("local", "master"), changes, (True,))
+            patterned = ((report, 128, rate, "local", 0.75, False) for report, rate in
+                         ((53000, -8), (66086, 8), (53000, 8), (44164, -8))) if args.fast_scratch else ()
+            for report, width, rate, lane, change, constant in chain(regular, patterned):
+                probe.constant_pcm = constant
                 synced = lane == "master"
                 value = 120 * change if synced else change
                 hold = 12 if args.fast_scratch else 8

@@ -100,6 +100,32 @@ func s2MK2ScratchWrapsAnActiveLoopAtMixerSegmentBoundaries(synced: Bool) throws 
     #expect(resumed.loopStart == 44_100 && resumed.loopEnd == 66_150)
 }
 
+@Test func s2MK2ReverseScratchWholeLoopOverrunWrapsToLoopOut() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    let loopIn = 44_100.0, loopOut = 44_612.0, cue = 44_500.0
+    try core.play(deck: .a, generation: generation)
+    try core.perform(.loop, deck: .a, generation: generation, value: loopIn, end: loopOut)
+    _ = core.renderOffline(frames: 1024)
+    try core.perform(.jump, deck: .a, generation: generation, value: cue)
+    try core.submit(.controllerScratchMotion(.a, generation, frame: cue, rate: 0, encoderPosition: 0))
+    core.processControlsWhileIdle()
+    let pressed = try #require(core.snapshot()).a
+    let overrun = loopIn - (loopOut - loopIn)
+    let rate = (overrun - pressed.sourceFrame) / 128
+    try core.submit(.controllerScratchMotion(.a, generation, frame: cue, rate: rate, encoderPosition: 0,
+                                             absoluteRate: true))
+    _ = core.renderOffline(frames: 128)
+    #expect(core.snapshot()?.a.sourceFrame == overrun)
+
+    _ = core.renderOffline(frames: 1)
+    let wrapped = try #require(core.snapshot()).a
+    #expect(wrapped.touchActive && wrapped.loopEnabled)
+    #expect(wrapped.sourceFrame == loopOut + rate)
+}
+
 @Test(arguments: [false, true], [-0.5, 0.0, 0.5])
 func s2MK2FluxResumesAnActiveLoopFromTheContactClock(synced: Bool, rate: Double) throws {
     let core = try SampleTransport(sampleRate: 44_100)

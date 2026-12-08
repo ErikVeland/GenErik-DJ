@@ -1069,6 +1069,25 @@ static void scratch_cursor_begin(scratch_motion *motion, double position, float 
     motion->last_position = position;
 }
 
+static double wrap_scratch_cursor(scratch_motion *motion, const deck *d, double position, float step) {
+    double start = d->loop_start, end = d->loop_end;
+    bool preserve_phase = motion->cursor_valid && motion->last_position == position &&
+                          start == trunc(start) && end == trunc(end);
+    double cursor = preserve_phase ? motion->source_center + trunc(motion->phase) : position;
+    double wrapped;
+    if (step < 0 && cursor < start)
+        wrapped = preserve_phase ? end - fmod(start - cursor, end - start) : frame_in_loop(d, cursor);
+    else if (step > 0 && cursor > end)
+        wrapped = frame_in_loop(d, cursor);
+    else
+        return position;
+    if (!preserve_phase)
+        return wrapped;
+    motion->source_center += (int64_t)(wrapped - cursor);
+    motion->last_position = motion->source_center + (double)motion->phase;
+    return motion->last_position;
+}
+
 static double scratch_report_cursor(const scratch_motion *motion, double scale) {
     return round(motion->source_center / scale) + trunc(motion->phase / scale);
 }
@@ -5323,13 +5342,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     motion->report_lead = fmax(0, motion->report_lead - fabs(cursor - motion->report_cursor));
                     motion->report_cursor = cursor;
                 }
-                if (wrap_scratch_voice && ((read_step < 0 && position < d->loop_start) ||
-                                           (read_step > 0 && position > d->loop_end))) {
-                    position = frame_in_loop(d, position);
-                    if (held_scratch)
-                        d->position = position;
-                    else
-                        fade->outgoing_frame = position;
+                if (wrap_scratch_voice) {
+                    double wrapped = wrap_scratch_cursor(motion, d, position, read_step);
+                    if (wrapped != position) {
+                        position = wrapped;
+                        if (held_scratch)
+                            d->position = position;
+                        else
+                            fade->outgoing_frame = position;
+                    }
                 }
                 scratch_cursor_begin(motion, position, read_step);
                 scratch_file_head(motion, frames);
