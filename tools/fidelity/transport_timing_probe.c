@@ -8,6 +8,7 @@ enum { rate = 44100, frames = 220500, block = 128 };
 enum { preview, playing_hotcue, stop, prepared_loop_preview, prepared_loop_preview_flux,
        promoted_loop_preview, promoted_loop_preview_flux };
 static bool constant_source;
+static unsigned callback_frames = block;
 
 static float tag(uint64_t frame) {
     return 0.125f + (float)frame / 1048576;
@@ -55,7 +56,7 @@ static void submit(tdj_engine *engine, tdj_command command) {
 static void render(tdj_engine *engine, unsigned count, bool capture) {
     while (count) {
         float left[block], right[block];
-        unsigned length = count < block ? count : block;
+        unsigned length = count < callback_frames ? count : callback_frames;
         tdj_render(engine, length, left, right);
         if (capture) {
             for (unsigned frame = 0; frame < length; ++frame) {
@@ -108,6 +109,12 @@ static int sustained_return(unsigned count) {
 }
 
 int main(int argc, char **argv) {
+    const char *requested_callback = getenv("GENERIK_FIDELITY_CALLBACK_FRAMES");
+    if (requested_callback) {
+        int requested = atoi(requested_callback);
+        require(requested > 0 && requested <= block, "The callback size is outside the fixture range.");
+        callback_frames = (unsigned)requested;
+    }
     if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
         return sustained_return((unsigned)atoi(argv[2]));
     constant_source = argc == 9 && strcmp(argv[8], "constant") == 0;

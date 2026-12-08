@@ -2,6 +2,7 @@
 
 import json
 from itertools import product
+from os import environ
 from struct import iter_unpack
 from subprocess import run
 from sys import argv
@@ -12,12 +13,13 @@ from compare_saved_loop_audition import source_tag
 from compare_transport_timing import FRAMES_PER_BEAT, ONSET_LEVEL
 
 
-def host_release(probe, flux, delay, cue, lift, constant):
+def host_release(probe, flux, delay, cue, lift, constant, block=128):
     press = FRAMES_PER_BEAT - delay if delay else 4096
     renders = []
     for streamed in (0, 1):
         args = [str(value) for value in (6 if flux else 5, 1, int(delay > 0), press, cue, streamed, lift)]
-        process = run([probe, *args, *(["constant"] if constant else [])], capture_output=True, check=True)
+        process = run([probe, *args, *(["constant"] if constant else [])], capture_output=True, check=True,
+                      env={**environ, "GENERIK_FIDELITY_CALLBACK_FRAMES": str(block)})
         audio, peer = map(tuple, zip(*iter_unpack("<2f", process.stdout)))
         assert all(sample == 0.0625 for sample in peer)
         position, low, high, launch, misses, pending, source, jump, queued, parked, loop = map(float, process.stderr.split())
@@ -30,21 +32,26 @@ def host_release(probe, flux, delay, cue, lift, constant):
     return renders[0]
 
 
-def compare(probe):
+def compare(probe, block=128):
     rows = []
-    cases = ((0, 4), (0, 8), (0, 21), (512, 0), (512, 3), (512, 4), (512, 8),
-             (2048, 12), (2048, 15), (2048, 16), (2048, 24))
+    if block == 128:
+        cases = ((0, 4), (0, 8), (0, 21), (512, 0), (512, 3), (512, 4), (512, 8),
+                 (2048, 12), (2048, 15), (2048, 16), (2048, 24))
+    else:
+        cases = ((0, 768 // block), (384, 0), (384, 384 // block - 1), (384, 384 // block),
+                 (384, 768 // block))
     record, seek, _ = create_restored_cue(0, 4 * beat, 5 * beat)
     cue = round(seek * sample_rate / 10_000_000)
     for (delay, callbacks), flux in product(cases, (False, True)):
-        lift = callbacks * 128
+        lift = callbacks * block
         mixed, outgoing, constant, constant_outgoing = [], [], [], []
-        options = dict(preview_cue=record, delay=delay, play_release_callbacks=callbacks, launch_phase=0)
+        options = dict(preview_cue=record, delay=delay, play_release_callbacks=callbacks, launch_phase=0,
+                       block_frames=block)
         archive = replay(True, seek, bool(delay), flux, **options, audio=mixed, outgoing_audio=outgoing)
         replay(True, seek, bool(delay), flux, **options, audio=constant, outgoing_audio=constant_outgoing,
                pcm_sample=lambda _: 0.125)
-        native_audio, native = host_release(probe, flux, delay, cue, lift, False)
-        native_constant, _ = host_release(probe, flux, delay, cue, lift, True)
+        native_audio, native = host_release(probe, flux, delay, cue, lift, False, block)
+        native_constant, _ = host_release(probe, flux, delay, cue, lift, True, block)
         end = min(len(constant), len(native_constant))
         row = {"wait": delay, "lift": lift, "flux": flux, "archive": archive, "native": native,
                "compared_samples": end}
@@ -67,4 +74,4 @@ def compare(probe):
 
 
 if __name__ == "__main__":
-    print(json.dumps(compare(argv[2]), indent=2))
+    print(json.dumps(compare(argv[2], int(argv[3]) if len(argv) > 3 else 128), indent=2))
