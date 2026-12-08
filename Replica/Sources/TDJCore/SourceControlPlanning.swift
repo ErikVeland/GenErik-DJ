@@ -12,7 +12,7 @@ extension SourceControl {
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .performance(_, let deck, _, _, _, _, _, _, _, _):
+            .controllerScratchResume(let deck, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -27,7 +27,7 @@ extension SourceControl {
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .performance(_, _, let generation, _, _, _, _, _, _, _):
+            .controllerScratchResume(_, let generation, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -277,6 +277,24 @@ extension SourceControl {
                 }
                 target.reserveContinuing = state.fluxEnabled
             }
+        case .controllerScratchResume(_, let generation, let entry, let rate, _):
+            guard !state.synced, state.touchActive, state.touchWasPlaying, !state.loopEnabled,
+                !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
+                rate.isFinite, abs(rate) <= 1, entry.isFinite, entry >= 0
+            else {
+                return Self.releaseControllerScratch(deck: deck, generation: generation, outgoingRate: rate, snapshot: nil)
+                    .preparationTargets(snapshot: snapshot, deck: deck, frames: frames)
+            }
+            var outgoing = target
+            outgoing.performanceRate = rate < 0 ? -1 : 1
+            outgoing.keylock = false
+            outgoing.reserveContinuing = false
+            target.position = entry < Double(frames) ? entry : state.sourceFrame
+            target.continuingPosition = target.position
+            target.performanceRate = 1
+            target.reserveContinuing = false
+            hotcueOutgoing = outgoing
+            preservePending = false
         case .performance(
             let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter):
             switch action {
@@ -358,18 +376,7 @@ extension SourceControl {
                         || (state.touchActive && (value == Self.superSlicerReleaseValue
                         || (value == 0 && (heldLoop || pendingSlice))))
                     let promoted = state.slicePlayPreparing || state.slicePlayPromoted
-                    if value == Self.controllerScratchResumeValue, !state.synced, state.touchActive,
-                        state.touchWasPlaying, !state.loopEnabled, !state.ordinaryFreezeActive, !state.slicePlayPreparing,
-                        !heldLoop, !pendingSlice, end.isFinite, abs(end) <= 1, quantum.isFinite, quantum >= 0
-                    {
-                        if quantum < Double(frames) { target.position = quantum }
-                        target.continuingPosition = target.position
-                        var outgoing = target
-                        outgoing.position = state.sourceFrame
-                        outgoing.performanceRate = end < 0 ? -1 : 1
-                        outgoing.keylock = false
-                        hotcueOutgoing = outgoing
-                    } else if releasingSlice, state.touchWasPlaying || promoted {
+                    if releasingSlice, state.touchWasPlaying || promoted {
                         if state.loopEnabled {
                             var frame = state.sourceFrame
                             if state.fluxEnabled || promoted {

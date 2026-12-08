@@ -235,7 +235,21 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
         try model.playback.setKeylock(false, deck: .a)
         model.perform(.flux, deck: .a)
     }
+    let beforeLift = try #require(model.playback.core.snapshot())
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, -1, coasting: true), now: now))
+    if !synced {
+        let release = SourceControl.releaseControllerScratch(
+            deck: .a, generation: later.generation, outgoingRate: -1, snapshot: beforeLift)
+        guard case .controllerScratchResume(_, _, _, _, let deadline) = release else {
+            Issue.record("Expected the scheduled scratch release")
+            return
+        }
+        #expect(model.playbackSnapshot?.a.touchActive == true)
+        _ = model.playback.core.renderOffline(frames: Int(deadline - beforeLift.outputFrame))
+        #expect(model.playback.core.snapshot()?.a.touchActive == true)
+        _ = model.playback.core.renderOffline(frames: 1)
+        model.refreshPlayback()
+    }
     #expect(model.playbackSnapshot?.a.touchActive == false)
     #expect(model.playbackSnapshot?.a.phase == .playing)
     #expect(!model.s2MK2Coasting.contains(.a))
@@ -244,7 +258,8 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     let released = try #require(model.playback.core.snapshot()).a
     if !synced {
         #expect(released.fluxEnabled)
-        #expect(abs(released.sourceFrame - later.sourceFrame - 308) < 1e-8)
+        let firstSample = 1.25 * track.analysis.sampleRate / model.playback.core.sampleRate
+        #expect(abs(released.sourceFrame - later.sourceFrame - 308 - firstSample) < 1e-8)
     }
     _ = model.playback.core.renderOffline(frames: 128)
     let resumed = try #require(model.playback.core.snapshot()).a

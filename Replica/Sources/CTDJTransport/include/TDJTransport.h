@@ -183,7 +183,7 @@ double tdj_beatgrid_beat(tdj_beatgrid_map map, double frame);
 
 typedef struct {
     int32_t kind, deck, flag;
-    uint64_t id, generation, reference_generation;
+    uint64_t id, generation, reference_generation, scratch_resume_output_frame;
     double value, value2, value3;
     double touch_rate;
     tdj_stutter_sequence stutter;

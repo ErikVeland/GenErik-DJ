@@ -154,7 +154,7 @@ static void measure_fade(float *pcm) {
     puts("Streamed fade matches the resident fade.");
 }
 
-static void measure_projected_stream(float *pcm) {
+static void measure_projected_stream(float *pcm, bool late) {
     tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
                                 .max_output_frames = block_frames, .reserved = TDJ_STREAM_COMPACT_POOL};
     int32_t status;
@@ -172,12 +172,16 @@ static void measure_projected_stream(float *pcm) {
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 50000, .touch_rate = 0.5});
 
     double entry = tdj_controller_scratch_resume_frame(130000, sample_rate, 1, false);
-    tdj_command release = {.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME, .value2 = -0.5, .value3 = entry};
+    uint64_t deadline = snapshot(engine).output_frame + 64;
+    tdj_command release = {.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME, .value2 = -0.5,
+                           .value3 = entry, .scratch_resume_output_frame = deadline};
     assert(apply_status(engine, release) == TDJ_SOURCE_COLD);
     assert(snapshot(engine).a.touch_active);
     float left[block_frames], right[block_frames];
-    assert(tdj_render(engine, block_frames, left, right));
-    assert(snapshot(engine).a.source_frame == 50000 + block_frames * 0.5);
+    if (late) {
+        assert(tdj_render(engine, block_frames, left, right));
+        assert(snapshot(engine).a.source_frame == 50000 + block_frames * 0.5);
+    }
 
     request.request_id = 2;
     request.count = 2;
@@ -188,15 +192,80 @@ static void measure_projected_stream(float *pcm) {
     release.preparation_ticket = ticket;
     submit(engine, release);
     tdj_asset_release_preparation(asset, ticket);
+    if (!late) {
+        assert(snapshot(engine).a.touch_active);
+        assert(tdj_render(engine, (unsigned)(deadline - snapshot(engine).output_frame), left, right));
+        assert(snapshot(engine).a.touch_active && snapshot(engine).a.source_frame == 50000 - 32);
+        assert(tdj_render(engine, 1, left, right));
+    }
     tdj_snapshot after = snapshot(engine);
-    assert(!after.a.touch_active && after.a.source_frame == entry && after.a.continuing_frame == entry);
+    assert(!after.a.touch_active && after.a.source_frame == entry + !late && after.a.continuing_frame == entry);
     assert(tdj_render(engine, block_frames, left, right));
     tdj_stream_telemetry telemetry;
     tdj_asset_stream_telemetry(asset, &telemetry);
     assert(telemetry.missing_output_frames == 0);
-    printf("Retried the cold release at %.0f with continuous output.\n", entry);
+    printf("Retried the cold release %s the deadline at %.0f with continuous output.\n", late ? "after" : "before", entry);
     tdj_engine_destroy(engine);
     tdj_asset_destroy(asset);
+}
+
+static void measure_deadline(tdj_asset *asset, unsigned block, int delta, unsigned superseding_command) {
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(engine);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[256], right[256];
+    assert(tdj_render(engine, 256, left, right));
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 50000, .touch_rate = 1.5});
+    assert(tdj_render(engine, 256, left, right));
+    tdj_snapshot old = snapshot(engine);
+    const double entry = tdj_controller_scratch_resume_frame(old.a.source_frame, sample_rate, 1, false);
+    uint64_t deadline = (uint64_t)((int64_t)old.output_frame + delta);
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME, .value2 = -0.5,
+                                 .value3 = entry, .scratch_resume_output_frame = deadline});
+    if (delta <= 0) {
+        assert(!snapshot(engine).a.touch_active && snapshot(engine).a.source_frame == entry);
+    } else if (superseding_command) {
+        tdj_command control = {.kind = (int)superseding_command};
+        if (superseding_command == TDJ_TOUCH) {
+            control.value = TDJ_TOUCH_WAVEFORM_DROP;
+            control.value2 = 51000;
+        } else if (superseding_command == TDJ_JUMP) {
+            control.value = 51000;
+        } else if (superseding_command == TDJ_BRAKE) {
+            control.flag = 1;
+            control.value = 1;
+        }
+        submit(engine, control);
+        for (unsigned i = 0; i < 512 / block; ++i)
+            assert(tdj_render(engine, block, left, right));
+        tdj_deck_snapshot after = snapshot(engine).a;
+        assert(!after.touch_active);
+        if (superseding_command == TDJ_PLAY)
+            assert(after.state == TDJ_PAUSED && after.source_frame == old.a.source_frame);
+        else if (superseding_command == TDJ_BRAKE)
+            assert(after.state == TDJ_PLAYING && after.braking);
+        else
+            assert(after.state == TDJ_PLAYING && after.source_frame == 51512);
+    } else {
+        assert(snapshot(engine).a.touch_active);
+        for (unsigned remaining = (unsigned)delta; remaining;) {
+            unsigned count = remaining > block ? block : remaining;
+            assert(tdj_render(engine, count, left, right));
+            for (unsigned i = 0; i < count; ++i)
+                assert(left[i] > 0 && right[i] > 0);
+            remaining -= count;
+        }
+        tdj_snapshot before_handoff = snapshot(engine);
+        assert(before_handoff.output_frame == deadline && before_handoff.a.touch_active);
+        assert(before_handoff.a.source_frame == old.a.source_frame - delta * 0.5);
+        assert(tdj_render(engine, 1, left, right));
+        tdj_snapshot after = snapshot(engine);
+        assert(!after.a.touch_active && after.a.source_frame == entry + 1);
+        assert(left[0] > 0 && right[0] > 0);
+    }
+    printf("block %u, deadline offset %+d, superseding command %u\n", block, delta, superseding_command);
+    tdj_engine_destroy(engine);
 }
 
 int main(int argc, char **argv) {
@@ -204,6 +273,27 @@ int main(int argc, char **argv) {
     assert(samples);
     if (argc == 2 && !strcmp(argv[1], "--fade")) {
         measure_fade(samples);
+        free(samples);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--deadline")) {
+        for (unsigned i = 0; i < 2 * source_frames; ++i)
+            samples[i] = 0.2f;
+        tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
+        assert(asset);
+        const unsigned blocks[] = {64, 128, 256};
+        for (unsigned i = 0; i < 3; ++i) {
+            measure_deadline(asset, blocks[i], 255, 0);
+            measure_deadline(asset, blocks[i], 1, 0);
+            measure_deadline(asset, blocks[i], -127, 0);
+        }
+        measure_deadline(asset, 128, 255, TDJ_TOUCH);
+        measure_deadline(asset, 128, 255, TDJ_JUMP);
+        measure_deadline(asset, 128, 255, TDJ_PLAY);
+        measure_deadline(asset, 128, 255, TDJ_BRAKE);
+        tdj_asset_destroy(asset);
+        measure_projected_stream(samples, false);
+        measure_projected_stream(samples, true);
         free(samples);
         return 0;
     }
@@ -228,6 +318,6 @@ int main(int argc, char **argv) {
     }
     tdj_asset_destroy(asset);
     if (projected)
-        measure_projected_stream(samples);
+        measure_projected_stream(samples, true);
     free(samples);
 }
