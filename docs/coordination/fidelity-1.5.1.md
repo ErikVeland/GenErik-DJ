@@ -314,6 +314,16 @@ Seven paired sweeps at 44.1 kHz used 128- and 512-frame callbacks. The peak rati
 
 The six-slot Mac workload took 73–79 ns per stereo frame with active grain reads, compared with 77–86 ns before. The dry centre took 47–50 ns, compared with 33–38 ns before. Exact movement of the Y amount, phase for other callback patterns, paired listening and A10X cost remain open. Local evidence is in `TestBuilds/r738/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
 
+### Transpose Stretch amount, lift and retouch
+
+R739 traced the outer mix at `0x19122e` apart from the grain blend. TDJ1 moves its dry and wet gains in parallel by 128 Q15 units per sample at 44.1 kHz. The distance to the new Y setting sets the duration. A retouch starts from the current gains, even within the lift fade.
+
+GenErik source `88aaa1147` uses the shared mixer gain step. It keeps the prepared amount for the first touch and returns to exact dry at the end of bypass, including within a callback. The stem split remains active while the fade can affect the sent audio. A focused test reproduced leakage into the unsent stem when that guard was removed.
+
+Across 32-, 128- and 512-frame callbacks, all 32,523 gain pairs matched the archive with the dry-return correction. The largest stereo output difference from the corrected reference was 0.000128 of full scale. Seven settled checks, seven X sweeps, 12 sanitised stress cases and 40 focused Swift tests passed. The ARM64 syntax check retained the existing loop recorder warning. Two older Gater stem-send tests failed with the same seven assertions on the previous source and the candidate.
+
+The six-slot Mac workload took 62–66 ns per stereo frame with active readers, compared with 67–70 ns before. The dry centre remained in the same range. Exact grain phase in other callback patterns, paired listening and A10X cost remain open. Evidence is in `TestBuilds/r739/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
