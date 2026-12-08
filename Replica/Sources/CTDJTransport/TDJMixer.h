@@ -282,8 +282,10 @@ typedef struct {
 } mixer_deck;
 typedef struct {
     mixer_deck decks[TDJ_DECK_COUNT];
-    ramp crossfader, master, monitor, cue_mix;
+    ramp crossfader;
     ramp sharp_mix, sharp_left, sharp_right;
+    gain_sweep master, monitor, phones_cue, phones_master;
+    double cue_mix;
     eq_crossover eq_low, eq_high;
     double eq_blend_step;
     double gain_table[HIGHEST_DB_STEP - LOWEST_DB_STEP + 1];
@@ -301,9 +303,9 @@ static void mixer_init(mixer *m, double rate, double gain) {
     ramp_set(&m->sharp_mix, 0, 0);
     ramp_set(&m->sharp_left, 0, 0);
     ramp_set(&m->sharp_right, 0, 0);
-    ramp_set(&m->master, gain, 0);
-    ramp_set(&m->monitor, 0.5, 0);
-    ramp_set(&m->cue_mix, 0, 0);
+    m->master = (gain_sweep){.current = gain, .target = gain};
+    m->monitor = (gain_sweep){.current = 0.5, .target = 0.5};
+    m->phones_cue = (gain_sweep){.current = 1, .target = 1};
     channel_filter_curve_init(&m->filter_curve, rate);
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         mixer_deck *d = &m->decks[i];
@@ -316,6 +318,21 @@ static void mixer_init(mixer *m, double rate, double gain) {
         channel_filter_coefficients(&d->filter, &m->filter_curve);
     }
 }
+static void mixer_prepare_output_levels(mixer *m, unsigned frames) {
+    if (!frames)
+        return;
+    m->phones_cue.target = fmin(1, 2 * (1 - m->cue_mix));
+    m->phones_master.target = fmin(1, 2 * m->cue_mix);
+    gain_sweep_prepare(&m->master, frames, true);
+    gain_sweep_prepare(&m->monitor, frames, true);
+    gain_sweep_prepare(&m->phones_cue, frames, true);
+    gain_sweep_prepare(&m->phones_master, frames, true);
+}
+
+static bool output_level_is_muted(const gain_sweep *gain) {
+    return !gain->moving && gain->current == 0 && gain->target == 0;
+}
+
 static void mixer_clear_track(mixer_deck *d) {
     memset(d->eq.main, 0, sizeof(d->eq.main));
     memset(d->eq.bypass, 0, sizeof(d->eq.bypass));

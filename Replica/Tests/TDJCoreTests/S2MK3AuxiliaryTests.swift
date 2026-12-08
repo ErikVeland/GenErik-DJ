@@ -124,6 +124,7 @@ import Testing
     let core = try SampleTransport(sampleRate: 8000, outputGain: 1)
     core.setPreviewGeneration(1)
     try core.setMixer(.monitor, value: 1)
+    _ = core.renderBusesOffline(frames: 1)
     let samples: [Float] = Array(repeating: [Float(0.25), Float(0.5)], count: 512).flatMap { $0 }
     #expect(core.pushPreview(samples, frames: 512, sampleRate: 8000, generation: 1))
     let playing = core.renderBusesOffline(frames: 256)
@@ -142,6 +143,7 @@ import Testing
     core.setExternalInputMix(level: 0, cue: true)
     try core.setMixer(.monitor, value: 1)
     core.setMicrophoneEnabled(true)
+    _ = core.renderBusesOffline(frames: 1)
     left.withUnsafeBufferPointer { l in
         right.withUnsafeBufferPointer { r in
             tdj_external_input_push(owner.engineHandle, l.baseAddress, r.baseAddress, 1024, 1, 8000)
@@ -165,6 +167,7 @@ import Testing
     try core.setMixer(.cue, value: 1, deck: .d)
     try core.setMixer(.monitor, value: 1)
     tdj_s4_input_set_channels(owner.engineHandle, 6)
+    _ = core.renderBusesOffline(frames: 1)
     let channels: [Float] = [0.125, 0.25, 0.375, 0.5, 0.0625, 0.0625]
     let block = (0..<2_048).flatMap { _ in channels }
     block.withUnsafeBufferPointer { buffer in

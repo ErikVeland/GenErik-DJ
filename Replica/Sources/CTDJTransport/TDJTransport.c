@@ -1540,9 +1540,10 @@ static bool ramp_at(const ramp *value, double target) {
 static bool scratch_return_has_output(tdj_engine *e, int index, bool has_cue) {
     const mixer *m = &e->mix;
     const mixer_deck *channel = &m->decks[index];
-    if (has_cue && !ramp_at(&m->monitor, 0) && !ramp_at(&m->cue_mix, 1) && !ramp_at(&channel->cue, 0))
+    if (has_cue && !output_level_is_muted(&m->monitor) && !output_level_is_muted(&m->phones_cue) &&
+        !ramp_at(&channel->cue, 0))
         return true;
-    if (ramp_at(&channel->volume, 0) || ramp_at(&m->master, 0))
+    if (ramp_at(&channel->volume, 0) || output_level_is_muted(&m->master))
         return false;
     bool left_cut = ramp_at(&channel->crossfader_assignment, -1) && ramp_at(&m->crossfader, 1);
     bool right_cut = ramp_at(&channel->crossfader_assignment, 1) && ramp_at(&m->crossfader, 0);
@@ -2745,7 +2746,7 @@ static void publish(tdj_engine *e) {
     atomic_store(&e->published_crossfader, e->mix.crossfader.target);
     atomic_store(&e->published_master, e->mix.master.target);
     atomic_store(&e->published_monitor, e->mix.monitor.target);
-    atomic_store(&e->published_cue_blend, e->mix.cue_mix.target);
+    atomic_store(&e->published_cue_blend, e->mix.cue_mix);
     for (int i = 0; i < visible_decks; ++i) {
         deck *d = &e->decks[i];
         atomic_deck *p = &e->published[i];
@@ -3496,19 +3497,20 @@ static int apply(tdj_engine *e, tdj_command c) {
         mixer_deck *d = &m->decks[c.deck];
         ramp *r = NULL;
         eq_band *band = NULL;
+        double *output = NULL;
         double lower = 0, upper = 1;
         switch (c.flag) {
         case TDJ_MIX_CROSSFADE:
             r = &m->crossfader;
             break;
         case TDJ_MIX_MASTER:
-            r = &m->master;
+            output = &m->master.target;
             break;
         case TDJ_MIX_MONITOR:
-            r = &m->monitor;
+            output = &m->monitor.target;
             break;
         case TDJ_MIX_CUE_BLEND:
-            r = &m->cue_mix;
+            output = &m->cue_mix;
             break;
         case TDJ_MIX_VOLUME:
             r = &d->volume;
@@ -3556,6 +3558,8 @@ static int apply(tdj_engine *e, tdj_command c) {
             ramp_set(r, c.value, m->smoothing);
         else if (band)
             eq_set_band(band, c.value);
+        else if (output)
+            *output = c.value;
         else {
             if (c.flag == TDJ_MIX_FILTER_X)
                 d->filter_x = c.value;
@@ -5518,6 +5522,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         bass_assist_suspend(&e->bass);
     if (!count && bass_running)
         publish_bass_assist(e);
+    mixer_prepare_output_levels(&e->mix, count);
     // Give an earlier scratch return priority over new returns in this callback.
     int waiting_keylock_deck = -1;
     uint64_t oldest_keylock_return = e->frame;
@@ -5618,8 +5623,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         double cross = ramp_next(&e->mix.crossfader);
         crossfader = mixer_crossfader_response(&e->mix, cross, sharp_crossfader && !automatic_crossfade);
-        double master = ramp_next(&e->mix.master), monitor = ramp_next(&e->mix.monitor),
-               blend = ramp_next(&e->mix.cue_mix);
+        double master = gain_sweep_next(&e->mix.master, e->mix.gain_table);
         for (int i = 0; i < mix_decks; ++i) {
             deck *d = &e->decks[i];
             if (d->scratch_resume_at && e->frame >= d->scratch_resume_at) {
@@ -6197,8 +6201,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         left[f] = (float)(l * master);
         right[f] = (float)(r * master);
         if (cue_left) {
-            double hl = cl * (1 - blend) + l * master * blend;
-            double hr = cr * (1 - blend) + r * master * blend;
+            double cue_mix = gain_sweep_next(&e->mix.phones_cue, e->mix.gain_table);
+            double master_mix = gain_sweep_next(&e->mix.phones_master, e->mix.gain_table);
+            double monitor = gain_sweep_next(&e->mix.monitor, e->mix.gain_table);
+            double hl = cl * cue_mix + l * master_mix;
+            double hr = cr * cue_mix + r * master_mix;
             if (preview.generation)
                 preview_next(&aux->preview, &preview, &hl, &hr);
             cue_left[f] = (float)(hl * monitor);

@@ -140,9 +140,43 @@ func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) t
     try file.read(into: buffer)
     #expect(UnsafeBufferPointer(start: buffer.floatChannelData![1], count: 1024).allSatisfy { $0 == 0 })
     try core.setMixer(.cueBlend, value: 1)
-    let masterCue = core.renderBusesOffline(frames: 1024)
-    #expect(abs(masterCue.cueLeft.last! - 0.1) < 1e-6)
+    _ = core.renderBusesOffline(frames: 1024)
+    let masterCue = core.renderBusesOffline(frames: 1)
+    #expect(abs(masterCue.cueLeft.last! - 0.2) < 1e-6)
     #expect(masterCue.cueRight.last! == 0)
+}
+
+@Test(arguments: [(64, 371, 302047), (128, 350, 314323), (256, 340, 321002), (512, 335, 324119)])
+func outputMixFollowsArchivedMonitoringAndSpeakerGains(frames: Int, masterEnd: Int, phonesEnd: Int) throws {
+    let core = try SampleTransport(sampleRate: 44_100, outputGain: 1)
+    let master = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.125), 0.0625], count: 8192).flatMap { $0 },
+                              sampleRate: 44_100)
+    let cue = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.03125), 0.015625], count: 8192).flatMap { $0 },
+                           sampleRate: 44_100)
+    let a = try core.load(master, deck: .a, grid: nil, synced: false)
+    let b = try core.load(cue, deck: .b, grid: nil, synced: false)
+    try core.setMixer(.volume, value: 0, deck: .b)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    try core.setMixer(.monitor, value: 1)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderBusesOffline(frames: 512)
+    try core.setMixer(.master, value: 0)
+    try core.setMixer(.monitor, value: 0.5)
+    try core.setMixer(.cueBlend, value: 0.5)
+    let transition = core.renderBusesOffline(frames: frames)
+    // The archive fixture uses input at one quarter of this test's PCM level.
+    let scale = Double(1 << 22)
+    for (index, sample) in [0, frames / 2, frames - 1].enumerated() {
+        let masterReference = Double([524288, 13169, masterEnd][index]) / scale
+        let phonesReference = Double([131402, 101931, phonesEnd][index]) / scale
+        #expect(abs(Double(transition.left[sample]) - masterReference) < 0.000003)
+        #expect(abs(Double(transition.cueLeft[sample]) - phonesReference) < 0.000003)
+    }
+    let held = core.renderBusesOffline(frames: 1)
+    #expect(held.left[0] == 0 && held.right[0] == 0)
+    #expect(held.cueLeft[0] == 0.078125 && held.cueRight[0] == 0.0390625)
+    #expect(core.snapshot()?.cueBlend == 0.5)
 }
 
 @Test func mixerChangesRampAndInvalidValuesLeaveTargetsUnchanged() throws {
@@ -152,8 +186,9 @@ func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) t
     try core.setMixer(.master, value: 0)
     let audio = core.renderOffline(frames: 512)
     #expect(audio.left.first! > 0.19)
-    #expect(audio.left[239] == 0)
-    for i in 1..<240 { #expect(abs(audio.left[i] - audio.left[i - 1]) < 0.001) }
+    #expect(audio.left.last! > 0 && audio.left.last! < 0.0003)
+    #expect(zip(audio.left, audio.left.dropFirst()).allSatisfy { $0 >= $1 })
+    #expect(core.renderOffline(frames: 1).left[0] == 0)
     for value in [Double.nan, .infinity, -1, 2] { try core.setMixer(.crossfader, value: value) }
     core.processControlsWhileIdle()
     #expect(core.snapshot()?.crossfader == 0.5)
