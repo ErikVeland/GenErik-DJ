@@ -1034,6 +1034,16 @@ The 228 archive renders cover ordinary playback and both file edges. In the ordi
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r808/`. [Archived mixer replay](../../tools/fidelity/arm_s2mk2_mixer_release.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Linear scratch handoff gain
+
+R809 measures both voices around TDJ1's gain routine at `0x18DCA0`. The outgoing ramp starts at 255/256 and falls by one step per sample. The incoming ramp starts at zero and rises by one step per sample. TDJ1 can hold the incoming gain at 255/256 until the next mixer segment. The archive gain arithmetic matched all 56,752 sampled values across 68 renders.
+
+The longer outgoing contribution comes from the separate voice filter at `0x191178`. In the 0.5× platter fixture, the old voice's ramp reaches zero before the filter output does. The five-coefficient fixed-point calculation reproduced all 64,896 checked filter samples across forward and reverse platter motion.
+
+GenErik uses the verified linear incoming ramp for scratch release. It reaches full gain at the end of the ramp. In the baseline 44.1 kHz fixture, the extra first-segment curve caused a maximum gain error of 0.12549. The 12 host comparisons at 44.1 and 48 kHz agreed with the linear model within 0.00000003. Nineteen focused Swift tests and the native scratch regressions passed. All 24 Hotcue renders matched the baseline sample for sample. Matching the voice filter and the final gain step at mixer boundaries, and verifying paired hardware audio, remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r809/`. [Archived gain and filter replay](../../tools/fidelity/arm_s2mk2_release_gain.py) · [Native gain probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

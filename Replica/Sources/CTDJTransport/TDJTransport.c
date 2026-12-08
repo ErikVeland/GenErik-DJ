@@ -959,7 +959,7 @@ static void mix_hotcue(hotcue_transition *t, const hotcue_keylock_tail *tail, co
     } else {
         if (t->continuous)
             outgoing = 1 - incoming;
-        else if (t->age < t->first_block)
+        else if (!t->scratch_release && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
         if (++t->age == t->length)
             t->length = 0;
