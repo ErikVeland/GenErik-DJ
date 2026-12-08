@@ -49,8 +49,9 @@ private func crossfaderReport(_ position: UInt16) throws -> Z1InputReport {
     let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
     try core.play(deck: .a, generation: generation)
     model.receiveZ1(try crossfaderReport(4095))
-    let muted = core.renderOffline(frames: 512)
-    #expect(muted.left.last == 0)
+    let closing = core.renderOffline(frames: 512)
+    #expect(abs(closing.left[511] - 0.00012798) < 1e-6)
+    #expect(core.renderOffline(frames: 1).left[0] == 0)
     var full = false
     for _ in 0..<128 {
         do { try core.setMixer(.master, value: 0.5) } catch TransportError.queueFull {

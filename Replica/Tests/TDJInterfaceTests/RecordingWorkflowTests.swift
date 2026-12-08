@@ -130,8 +130,9 @@ import Testing
     let beforeCut = core.renderOffline(frames: 512)
     #expect(abs(beforeCut.left[511] - 0.2) < 1e-6)
     try core.setMixer(.crossfader, value: 0.99)
-    let afterCut = core.renderOffline(frames: 512)
-    #expect(afterCut.left[511] == 0)
+    let cut = core.renderOffline(frames: 512)
+    #expect(abs(cut.left[511] - 0.00012798) < 1e-6)
+    #expect(core.renderOffline(frames: 1).left[0] == 0)
     #expect(core.snapshot()?.a.phase == .playing)
     model.sharpCrossfaderEnabled = false
     await model.flushPreferenceWrites()

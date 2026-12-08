@@ -20,16 +20,19 @@ private func mixerPair() throws -> SampleTransport {
 @Test func mixerCrossfaderEndpointsAndVolumeDoNotStopTransport() throws {
     let core = try mixerPair()
     try core.setMixer(.crossfader, value: 0)
-    let first = core.renderOffline(frames: 1024)
+    _ = core.renderOffline(frames: 1024)
+    #expect(core.snapshot()?.b.sourceFrame == 1024)
+    let first = core.renderOffline(frames: 1)
     #expect(abs(first.left.last! - 0.2) < 1e-6)
     #expect(first.right.last! == 0)
-    #expect(core.snapshot()?.b.sourceFrame == 1024)
     try core.setMixer(.crossfader, value: 1)
-    let next = core.renderOffline(frames: 1024)
+    _ = core.renderOffline(frames: 1024)
+    let next = core.renderOffline(frames: 1)
     #expect(next.left.last! == 0)
     #expect(abs(next.right.last! - 0.4) < 1e-6)
     try core.setMixer(.volume, value: 0, deck: .b)
-    let muted = core.renderOffline(frames: 1024)
+    _ = core.renderOffline(frames: 1024)
+    let muted = core.renderOffline(frames: 1)
     #expect(muted.left.last! == 0 && muted.right.last! == 0)
     #expect(core.snapshot()?.b.phase == .playing)
 }
@@ -42,9 +45,10 @@ private func mixerPair() throws -> SampleTransport {
     ]
     for (position, left, right) in positions {
         try core.setMixer(.crossfader, value: position)
-        let audio = core.renderOffline(frames: 512)
-        #expect(abs(audio.left[511] - 0.2 * left) < 1e-6)
-        #expect(abs(audio.right[511] - 0.4 * right) < 1e-6)
+        _ = core.renderOffline(frames: 512)
+        let audio = core.renderOffline(frames: 1)
+        #expect(abs(audio.left[0] - 0.2 * left) < 1e-6)
+        #expect(abs(audio.right[0] - 0.4 * right) < 1e-6)
     }
 }
 
@@ -55,11 +59,37 @@ func channelVolumeMatchesArchivedMasterGain(position: Double, gain: Double) thro
     try core.setMixer(.cue, value: 1, deck: .a)
     try core.setMixer(.volume, value: position, deck: .a)
     try core.setMixer(.crossfader, value: 0.75)
-    let audio = core.renderBusesOffline(frames: 1024)
+    _ = core.renderBusesOffline(frames: 1024)
+    let audio = core.renderBusesOffline(frames: 1)
     #expect(abs(Double(audio.left.last!) - 0.1 * gain) < 1e-6)
     #expect(abs(audio.right.last! - 0.4) < 1e-6)
     #expect(abs(audio.cueLeft.last! - 0.2) < 1e-6)
     #expect(core.snapshot()?.a.mixer.volume == position)
+}
+
+@Test(arguments: [(64, 0.00069904), (128, 0.00066328), (256, 0.00064659), (512, 0.00063848)])
+func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) throws {
+    let core = try mixerPair()
+    try core.setMixer(.volume, value: 0.5, deck: .a)
+    try core.setMixer(.crossfader, value: 0.25)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    _ = core.renderBusesOffline(frames: 512)
+    try core.setMixer(.volume, value: 0.75, deck: .a)
+    try core.setMixer(.volume, value: 0, deck: .b)
+    try core.setMixer(.crossfader, value: 0.75)
+    let audio = core.renderBusesOffline(frames: frames)
+    let archivedA = [0.31227064, 0.30836296, 0.30450439]
+    let archivedB = [0.49938726, 0.01775074, finalGain]
+    for (sample, archiveIndex) in zip([0, frames / 2, frames - 1], archivedA.indices) {
+        #expect(abs(Double(audio.left[sample]) - 0.2 * archivedA[archiveIndex]) < 1e-6)
+        #expect(abs(Double(audio.right[sample]) - 0.4 * archivedB[archiveIndex]) < 1e-6)
+        #expect(abs(audio.cueRight[sample] - 0.4) < 1e-6)
+    }
+    core.processControlsWhileIdle()
+    let settled = core.renderBusesOffline(frames: 1)
+    #expect(abs(settled.left[0] - 0.0609375) < 1e-6)
+    #expect(settled.right[0] == 0)
+    #expect(core.snapshot()?.b.phase == .playing)
 }
 
 @Test func sharpCrossfaderUsesTheArchivedCutoffAndRampsTheMaster() throws {
@@ -73,18 +103,22 @@ func channelVolumeMatchesArchivedMasterGain(position: Double, gain: Double) thro
 
     try core.setMixer(.crossfader, value: 0.99)
     let cut = core.renderBusesOffline(frames: 512)
-    #expect(cut.left[0] > 0.19 && cut.left[239] == 0)
-    #expect(zip(cut.left, cut.left.dropFirst()).allSatisfy { abs($0 - $1) < 0.001 })
+    #expect(abs(cut.left[0] - 0.2) < 1e-6)
+    #expect(abs(cut.left[256] - 0.00502377) < 1e-6)
+    #expect(abs(cut.left[511] - 0.00012798) < 1e-6)
+    #expect(core.renderOffline(frames: 1).left[0] == 0)
     #expect(cut.cueLeft.allSatisfy { abs($0 - 0.2) < 1e-6 })
     #expect(cut.right.allSatisfy { abs($0 - 0.4) < 1e-6 })
 
     try core.setMixer(.crossfader, value: 0.01)
-    let opposite = core.renderOffline(frames: 512)
-    #expect(abs(opposite.left[511] - 0.2) < 1e-6)
-    #expect(opposite.right[511] == 0)
+    _ = core.renderOffline(frames: 512)
+    let opposite = core.renderOffline(frames: 1)
+    #expect(abs(opposite.left[0] - 0.2) < 1e-6)
+    #expect(opposite.right[0] == 0)
     try core.setMixer(.crossfaderAssignment, value: 0, deck: .b)
-    let direct = core.renderOffline(frames: 512)
-    #expect(abs(direct.right[511] - 0.4) < 1e-6)
+    _ = core.renderOffline(frames: 512)
+    let direct = core.renderOffline(frames: 1)
+    #expect(abs(direct.right[0] - 0.4) < 1e-6)
 }
 
 @Test func headphoneCueIsIndependentOfFadersAndNeverEntersRecording() async throws {
@@ -133,7 +167,8 @@ func channelVolumeMatchesArchivedMasterGain(position: Double, gain: Double) thro
     #expect(audio.left.allSatisfy { abs($0 - 0.2) < 1e-6 })
     try core.setMixer(.volume, value: 0.3)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 0) }
-    let cut = core.renderOffline(frames: 1024)
+    _ = core.renderOffline(frames: 1024)
+    let cut = core.renderOffline(frames: 1)
     #expect(abs(cut.left.last! + 0.00285) < 0.00005)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 1) }
     _ = core.renderOffline(frames: 1024)

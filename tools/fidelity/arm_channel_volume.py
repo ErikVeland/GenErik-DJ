@@ -75,11 +75,15 @@ def expected_gain(volume, cross):
 
 def replay_motion(replay):
     tested = 0
-    for frames, (start, end) in product((64, 128, 256, 512), ((1, 0), (0, 1), (0.25, 0.75), (0.75, 0.25))):
+    positions = (
+        ((1, 1), (0, 1)), ((0, 1), (1, 1)), ((0.25, 1), (0.75, 1)), ((0.75, 1), (0.25, 1)),
+        ((0.5, 1), (0.75, 0.5)), ((1, 0.5), (0, 1)), ((1, 1), (1, 0)), ((1, 0), (1, 1)),
+    )
+    for frames, (start, end) in product((64, 128, 256, 512), positions):
         replay.reset()
-        old_gain = replay.set_position(start, 1)
+        old_gain = replay.set_position(*start)
         replay.render(frames)
-        new_gain = replay.set_position(end, 1)
+        new_gain = replay.set_position(*end)
         actual = replay.render(frames)
         start_db = max(-64, 20 * log10(max(1, floor(old_gain * 2048)) / 2048))
         end_db = max(-64, 20 * log10(max(1, floor(new_gain * 2048)) / 2048))
