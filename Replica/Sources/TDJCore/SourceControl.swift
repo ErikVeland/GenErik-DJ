@@ -95,9 +95,10 @@ public enum SourceControl: Sendable {
                 !state.loopEnabled, !state.jumpPending, !state.ordinaryFreezeActive, !state.slicePlayPreparing,
                 state.touchEnd == 0, let sampleRate = state.sourceSampleRate, state.speed.isFinite, state.speed > 0
             {
+                let report = state.scratchReportFrame ?? state.sourceFrame
                 if state.synced, let grid = state.grid, state.adaptiveMap == nil, snapshot.masterBPM > 0 {
                     let entry = tdj_controller_synced_scratch_resume_frame(
-                        state.sourceFrame, sampleRate, grid.bpm, grid.anchorFrame, state.speed, state.keylock)
+                        report, sampleRate, grid.bpm, grid.anchorFrame, state.speed, state.keylock)
                     let delay = tdj_controller_synced_scratch_resume_delay(
                         snapshot.masterBeat, snapshot.masterBPM, snapshot.sampleRate)
                     if entry.isFinite, delay.isFinite,
@@ -108,13 +109,14 @@ public enum SourceControl: Sendable {
                                                         encoderPosition: encoderPosition)
                     }
                 } else if !state.synced {
-                    let entry = tdj_controller_scratch_resume_frame(state.sourceFrame, sampleRate, state.speed, state.keylock)
-                    let lead = 256 * snapshot.sampleRate / 44100
-                    let beat = snapshot.masterBeat
-                    let beatTick = (beat * 4096).rounded() / 4096
-                    let correction = snapshot.masterBPM > 0
-                        ? (beatTick - beat) * (60 * snapshot.sampleRate / snapshot.masterBPM) : 0
-                    let delay = (lead + correction).rounded()
+                    let entry = if state.scratchReportFrame != nil, let grid = state.grid, state.adaptiveMap == nil {
+                        tdj_controller_unsynced_scratch_resume_frame(
+                            report, sampleRate, grid.bpm, grid.anchorFrame, state.speed, state.keylock)
+                    } else {
+                        tdj_controller_scratch_resume_frame(report, sampleRate, state.speed, state.keylock)
+                    }
+                    let delay = tdj_controller_unsynced_scratch_resume_delay(
+                        snapshot.masterBeat, snapshot.masterBPM, snapshot.sampleRate)
                     let frame = delay.isFinite && delay > 0 && delay < snapshot.sampleRate
                         ? snapshot.outputFrame + UInt64(delay) : snapshot.outputFrame
                     return .controllerScratchResume(deck, generation, entry: entry,

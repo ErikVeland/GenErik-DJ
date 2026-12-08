@@ -128,15 +128,24 @@ class FileStartRelease(FileStartPress):
                     window=window, resume_read=resume_read, pre_lift_reports=reports)
 
 
-def compare_native(case, binary, streamed):
+def compare_native(case, binary, streamed, project=False):
     values = (case[k] for k in ("report", "block", "rate", "lift", "delay", "entry"))
-    args = [str(binary), "--scratch-release-file-start", *map(str, values), str(int(streamed)), str(case["window"])]
+    mode = "--scratch-release-using-report" if project else "--scratch-release-file-start"
+    args = [str(binary), mode, *map(str, values), str(int(streamed)), str(case["window"])]
     output = subprocess.check_output(args, text=True)
-    gains = [float(row["gain"]) for row in csv.DictReader(output.splitlines())]
+    rows = list(csv.DictReader(output.splitlines()))
+    gains = [float(row["gain"]) for row in rows]
     expected = [value / case["plateau"] for value in case["mixed"]]
     assert len(gains) == len(expected)
     maximum_error = max(abs(a - b) for a, b in zip(gains, expected))
-    return dict(streamed=streamed, frames=len(gains), audio_error=maximum_error)
+    comparison = dict(streamed=streamed, frames=len(gains), audio_error=maximum_error)
+    if project:
+        reports = [float(rows[i * case["block"]]["report"]) for i in range(case["lift"])]
+        reported_entry = float(rows[case["lift"] * case["block"]]["entry"])
+        assert reports == [item["reported"] for item in case["pre_lift_reports"]], (case["pre_lift_reports"], reports)
+        assert reported_entry == case["entry"], (case["source_report"], reported_entry, case["entry"])
+        comparison.update(reports=reports, projected_entry=reported_entry)
+    return comparison
 
 
 def main():
@@ -147,9 +156,12 @@ def main():
     parser.add_argument("--block", action="append", type=int)
     parser.add_argument("--sample-tolerance", type=float)
     parser.add_argument("--signed-entries", action="store_true")
+    parser.add_argument("--controller-report", action="store_true")
     args = parser.parse_args()
     if (args.check_head_pairs or args.sample_tolerance is not None) and args.native is None:
         parser.error("Audio comparison requires --native")
+    if args.controller_report and (args.signed_entries or args.native is None):
+        parser.error("The native report comparison requires --native and natural report inputs")
     archive = ArchiveStretch(b"")
     controller = controller_lifts(archive)
     probe = FileStartRelease(archive)
@@ -165,7 +177,8 @@ def main():
             report, block, rate, lift = inputs_for_case[:4]
             record = probe.measure(*inputs_for_case)
             if args.native:
-                record["native"] = [compare_native(record, args.native, streamed) for streamed in (False, True)]
+                record["native"] = [compare_native(record, args.native, streamed, args.controller_report)
+                                    for streamed in (False, True)]
                 tolerance = args.sample_tolerance
                 if tolerance is None and args.check_head_pairs and rate <= 0:
                     tolerance = 0.00004

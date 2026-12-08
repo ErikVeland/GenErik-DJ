@@ -86,7 +86,7 @@ typedef struct {
     _Atomic uint64_t generation, last_start, last_master_audio_frame;
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic bool hotcue_hold;
-    _Atomic double position, bpm, local_bpm, target, rate, lead;
+    _Atomic double position, scratch_report, bpm, local_bpm, target, rate, lead;
     _Atomic double source_sample_rate, grid_anchor;
     _Atomic int32_t grid_downbeat;
     _Atomic uint32_t map_count;
@@ -147,6 +147,7 @@ typedef struct {
     int64_t consumed_position, source_center, head_advance;
     float reference, correction, error_sum, rates[SCRATCH_RATE_WINDOW], phase, source_step;
     double read_rate, last_position;
+    double press_report, report_cursor, report_lead;
     bool cursor_valid, signed_head;
     unsigned correction_count, rate_count, silent_frames;
     unsigned press_release_remaining, press_release_length;
@@ -1039,6 +1040,10 @@ static void scratch_cursor_begin(scratch_motion *motion, double position, float 
     motion->last_position = position;
 }
 
+static double scratch_report_cursor(const scratch_motion *motion, double scale) {
+    return round(motion->source_center / scale) + trunc(motion->phase / scale);
+}
+
 static void scratch_file_head(scratch_motion *motion, unsigned frames) {
     motion->silent_frames = 0;
     if (!motion->signed_head || !motion->source_step)
@@ -1702,6 +1707,36 @@ double tdj_controller_scratch_resume_frame(double position, double sample_rate, 
     return position + (512 - 255 / (keylock ? 1 : speed)) * sample_rate / 44100;
 }
 
+static double scratch_resume_cache_entry(double cue, double sample_rate, double speed, bool keylock) {
+    float playback_rate = (float)speed;
+    double cache_cue = keylock ? truncf((float)cue / playback_rate) : cue;
+    double entry = cache_cue - truncf(255 / playback_rate);
+    return entry * (keylock ? playback_rate : 1) * sample_rate / 44100;
+}
+
+double tdj_controller_unsynced_scratch_resume_frame(double position, double sample_rate, double bpm,
+                                                   double anchor, double speed, bool keylock) {
+    const double time_per_frame = 10000000.0 / 44100;
+    double anchor_time = round(anchor * 10000000 / sample_rate);
+    double projected = trunc(position * 44100 / sample_rate + 512 + 0.5);
+    double projected_time = trunc(projected * time_per_frame + 0.5);
+    double time_per_tick = 600000000 / (bpm * 4096);
+    double ticks = trunc((projected_time - anchor_time) / time_per_tick + 0.5);
+    double cue_time = anchor_time + trunc(ticks * time_per_tick);
+    double cue = trunc(cue_time / time_per_frame + 0.5);
+    return scratch_resume_cache_entry(cue, sample_rate, speed, keylock);
+}
+
+double tdj_controller_unsynced_scratch_resume_delay(double beat, double bpm, double output_rate) {
+    if (bpm <= 0)
+        return round(256 * output_rate / 44100);
+    double frames_per_tick = 44100 * 60 / (bpm * 4096);
+    double ticks = beat * 4096;
+    double delta = (round(ticks) - ticks + floor(512 / frames_per_tick)) * frames_per_tick;
+    double tolerance = 8 * DBL_EPSILON * fmax(512, fabs(ticks * frames_per_tick));
+    return round((floor(delta + tolerance) - 255) * output_rate / 44100);
+}
+
 static double scratch_resume_half_beat(double ticks) {
     return floor(ticks / 2048 + 0.5) * 0.5;
 }
@@ -1714,10 +1749,7 @@ double tdj_controller_synced_scratch_resume_frame(double position, double sample
     double ticks = trunc((projected_time - anchor_time) * bpm * 4096 / 600000000 + 0.5);
     double cue_time = anchor_time + trunc(scratch_resume_half_beat(ticks) * 600000000 / bpm);
     double cue = trunc(cue_time * (44100.0 / 10000000) + 0.5);
-    float playback_rate = (float)speed;
-    double cache_cue = keylock ? truncf((float)cue / playback_rate) : cue;
-    double entry = cache_cue - truncf(255 / playback_rate);
-    return entry * (keylock ? playback_rate : 1) * sample_rate / 44100;
+    return scratch_resume_cache_entry(cue, sample_rate, speed, keylock);
 }
 
 double tdj_controller_synced_scratch_resume_delay(double beat, double bpm, double output_rate) {
@@ -2208,6 +2240,18 @@ static void publish(tdj_engine *e) {
         bool hotcue_hold = d->state == TDJ_PLAYING && hotcue->hold_cue;
         atomic_store(&p->hotcue_hold, hotcue_hold);
         atomic_store(&p->position, hotcue_hold ? hotcue->cue : d->position);
+        const scratch_motion *motion = &e->transitions[i].motion;
+        double scratch_report = NAN;
+        if (motion->signed_head && uses_scratch_filter(d)) {
+            scratch_report = motion->press_report;
+            if (motion->cursor_valid) {
+                double scale = d->asset->rate / 44100;
+                double cursor = scratch_report_cursor(motion, scale);
+                double remaining = fmax(0, motion->report_lead - fabs(cursor - motion->report_cursor));
+                scratch_report = (cursor + remaining) * scale;
+            }
+        }
+        atomic_store(&p->scratch_report, scratch_report);
         atomic_store(&p->bpm, d->bpm);
         atomic_store(&p->local_bpm, deck_bpm(d));
         atomic_store(&p->source_sample_rate, d->asset ? d->asset->rate : 0);
@@ -2321,6 +2365,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->groove_sync, 0);
         atomic_init(&p->hotcue_hold, false);
         atomic_init(&p->position, 0);
+        atomic_init(&p->scratch_report, NAN);
         atomic_init(&p->bpm, 0);
         atomic_init(&p->local_bpm, 0);
         atomic_init(&p->keylock, 0);
@@ -3909,7 +3954,9 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->s2mk2_scratch = s2mk2_scratch;
             if (s2mk2_scratch) {
                 transition->scratch = (scratch_filter){0};
-                transition->motion = (scratch_motion){.last_position = scratch_entry, .signed_head = scratch_press};
+                transition->motion = (scratch_motion){.last_position = scratch_entry, .signed_head = scratch_press,
+                    .press_report = d->position, .report_cursor = round(scratch_entry * 44100 / d->asset->rate),
+                    .report_lead = scratch_press ? 255 : 0};
                 d->scratch_encoder_position = c.scratch_encoder_position_valid ? c.scratch_encoder_position : 0;
             }
             d->ordinary_freeze = false;
@@ -4987,6 +5034,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double position = held_scratch ? d->position : fade->outgoing_frame;
                 if (motion->signed_head && position == 0)
                     position = fmin(0, motion->last_position);
+                if (held_scratch && motion->report_lead > 0 && motion->cursor_valid) {
+                    double cursor = scratch_report_cursor(motion, d->asset->rate / 44100);
+                    motion->report_lead = fmax(0, motion->report_lead - fabs(cursor - motion->report_cursor));
+                    motion->report_cursor = cursor;
+                }
                 scratch_cursor_begin(motion, position, read_step);
                 scratch_file_head(motion, frames);
                 if (!held_scratch)
@@ -5560,6 +5612,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .crossfader_assignment = atomic_load(&p->crossfader_assignment),
                                 .peak = atomic_load(&p->peak),
                                 .source_frame = atomic_load(&p->position),
+                                .scratch_report_frame = atomic_load(&p->scratch_report),
                                 .source_bpm = atomic_load(&p->bpm),
                                 .local_bpm = atomic_load(&p->local_bpm),
                                 .source_sample_rate = atomic_load(&p->source_sample_rate),

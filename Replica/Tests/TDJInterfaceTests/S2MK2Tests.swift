@@ -241,8 +241,8 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
         _ = model.playback.core.renderOffline(frames: 16_000)
         model.refreshPlayback()
     }
-    model.applyController(.jogTouchA, value: 1)
     let now = ContinuousClock.now
+    #expect(model.handleS2MK2Scratch(.action(.jogTouchA, .a, 1), now: now))
     #expect(model.handleS2MK2Scratch(.scratchRate(.a, 3.5, coasting: false), now: now))
     #expect(model.handleS2MK2Scratch(.scratchLift(.a), now: now))
     #expect(model.s2MK2Coasting.contains(.a))
@@ -285,7 +285,10 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     #expect(abs(released.sourceFrame - resumeFrame - firstSample) < 1e-8)
     if !synced {
         #expect(released.fluxEnabled)
-        #expect(abs(released.sourceFrame - later.sourceFrame - 308 - firstSample) < 1e-8)
+        let report = try #require(beforeLift.a.scratchReportFrame)
+        let projected = (report + 512) / framesPerTick
+        let cue = (projected.rounded() * framesPerTick).rounded()
+        #expect(abs(released.sourceFrame - (cue - 204) - firstSample) < 1e-8)
     }
     _ = model.playback.core.renderOffline(frames: 128)
     let resumed = try #require(model.playback.core.snapshot()).a
@@ -350,6 +353,33 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
             #expect(resumed.phase == .playing)
             #expect(abs(resumed.sourceFrame - entry - track.analysis.sampleRate / model.playback.core.sampleRate) < 1e-8)
         }
+        _ = model.playback.core.renderOffline(frames: 1024)
+        try model.playback.perform(.jump, deck: .a, value: 0)
+        model.refreshPlayback()
+        #expect(model.handleS2MK2Scratch(.action(.jogTouchA, .a, 1), now: .now))
+        model.applyControllerScratchRate(-0.5, deck: .a)
+        let outputRate = model.playback.core.sampleRate
+        let segmentFrames = Int((128 * outputRate / 44_100).rounded())
+        let sourceStep = track.analysis.sampleRate / outputRate
+        for _ in 0..<2 { _ = model.playback.core.renderOffline(frames: segmentFrames) }
+        let reverse = try #require(model.playback.core.snapshot())
+        #expect(reverse.a.sourceFrame == 0)
+        #expect(reverse.a.scratchReportFrame == -272)
+        let release = SourceControl.releaseControllerScratch(
+            deck: .a, generation: reverse.a.generation, outgoingRate: -0.5, snapshot: reverse, encoderPosition: 0)
+        guard case .controllerScratchResume(_, _, let entry?, _, let deadline, false, _) = release else {
+            Issue.record("Expected a scheduled lift from the signed scratch report")
+            return
+        }
+        #expect(entry == -13)
+        #expect(model.handleS2MK2Scratch(.scratchRelease(.a, -0.5, encoderPosition: 0), now: .now))
+        _ = model.playback.core.renderOffline(frames: Int(deadline - reverse.outputFrame))
+        _ = model.playback.core.renderOffline(frames: segmentFrames)
+        #expect(model.playback.core.snapshot()?.a.touchActive == false)
+        #expect(model.playback.core.snapshot()?.a.sourceFrame == 0)
+        _ = model.playback.core.renderOffline(frames: 1)
+        let resumed = try #require(model.playback.core.snapshot()).a
+        #expect(abs(resumed.sourceFrame - (Double(segmentFrames + 1) * sourceStep + entry)) < 1e-8)
     }
     await model.finishForShutdown()
 }
