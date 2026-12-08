@@ -356,6 +356,18 @@ All 42 focused Swift tests passed. AddressSanitizer and UndefinedBehaviorSanitiz
 
 X still needs a comparison near grain launch. In one 128-frame replay, a late X move left the archive's next start at a distance of 3,852 frames. GenErik used 6,408 frames. TDJ1 samples the smoothed X value at the start of each callback. GenErik currently uses the value at grain launch. Paired listening and A10X timing remain open. Logs, tagged audio and both X traces are in `TestBuilds/r743/`. [Paired replay](../../tools/fidelity/compare_reverse_grain.py)
 
+### Reverse Grain X motion and callback timing
+
+R744 paired the X snapshot with the overlap ramp. The archive starts each callback at the overlap value reached by the previous callback. The ramp advances from the second sample. At grain launch, X uses the smoothed value from the start of the current callback.
+
+GenErik source `c52d00090` follows both rules. It splits callbacks longer than 512 frames at 44.1 kHz into smaller control intervals. Grain timing can vary by callback size, as it does in the archive. The gain remains complementary and lift still fades back to live audio.
+
+Eight X-motion replays used 32-, 128- and 512-frame callbacks. The largest source-position error was 3.04 frames. Seven fixed-pad replays had mean errors of 1.70 to 2.93 frames. The larger 512-frame case from R741 fell from 283.88 to 1.85 frames. A fixed snapshot interval improved the 128-frame cases but worsened one 512-frame case. Another trial advanced the overlap ramp one sample early. Both trials remain in the evidence folder.
+
+All 42 focused Swift tests and the window, retouch, amount and lift replays passed. AddressSanitizer and UndefinedBehaviorSanitizer passed 2,606,565 additional stereo frames at five sample rates. The six-slot Mac medians rose from 44–47 ns to 48–51 ns per stereo frame. The ARM64 syntax check retained the existing loop recorder warning.
+
+Paired listening and A10X callback cost remain open. Logs, source hashes and tagged audio are in `TestBuilds/r744/`. [Paired replay](../../tools/fidelity/compare_reverse_grain.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
