@@ -107,11 +107,12 @@ def schedule_deck(source, reference, synced):
 class Entry(ctypes.Structure):
     _fields_ = [("source_beat", ctypes.c_double), ("reference_beat", ctypes.c_double)]
 
-lib = ctypes.CDLL(sys.argv[2])
+def load_host_transport():
+    return ctypes.CDLL(sys.argv[2])
 
 
 def compare_stripe():
-    plan = lib.tdj_stripe_preview_jump_plan
+    plan = load_host_transport().tdj_stripe_preview_jump_plan
     plan.argtypes = [ctypes.c_double, ctypes.c_double, ctypes.c_bool, ctypes.c_bool]
     plan.restype = Entry
     taps = [0, 1, 2*beat, bar - 1, bar, 32*beat + 3*beat, 32*beat + 3*beat - 1]

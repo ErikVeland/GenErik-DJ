@@ -3,11 +3,11 @@
 from ctypes import c_double
 from itertools import product
 
-from arm_stripe import Entry, beat, lib, schedule_deck
+from arm_stripe import Entry, beat, load_host_transport, schedule_deck
 
 
 def compare_synced_play():
-    plan = lib.tdj_synced_play_plan
+    plan = load_host_transport().tdj_synced_play_plan
     plan.argtypes = [c_double, c_double]
     plan.restype = Entry
     offsets = (-1, 0, 1, beat // 2 - 1, beat // 2, beat // 2 + 1)
