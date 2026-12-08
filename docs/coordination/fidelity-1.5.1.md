@@ -200,6 +200,14 @@ The paired Mac run passed 45 six-slot stress cases, six release cases, construct
 
 Across three runs of the host benchmark, the candidate used 29–52% less wall time than the documented historical baseline across 18 workload and block-size combinations. The highest candidate median p99 was 20 µs for an isolated host block. Hardware processing cost and paired listening remain open. Logs and synthetic renders are in `TestBuilds/r725/paired-final/`.
 
+### Flanger sweep periods
+
+R726 ran the archived `EfxFlangerLFO` pad setter at `0x19fc6e` and renderer at `0x19fd2c`. At 120 and 160 BPM, 88 renders passed across eleven X bands and four Y values. Another 31 checks confirmed the X boundaries. From left to right the periods are 64, 32, 16, 8, 4, 2, 1.5, 1, 3/4, 1/2 and 1/4 beats. [ARM replay](../../tools/fidelity/arm_flanger_response.py)
+
+GenErik source `0b50acf39` uses one period table for the audio renderer and the pad label. The compiled C probe passed 44 checks at 44.1 and 48 kHz. The baseline passed four. The Swift baseline reported 42 division differences and three label differences. Six Swift core tests passed. The full interface target ran out of disk space. A focused executable compiled the production pad display and passed all ten label assertions with the candidate core. The iOS ARM64 syntax check retained the existing loop-recorder warning. Logs and probe sources are in `TestBuilds/r726/`.
+
+The archive also showed a triangle sweep, phase scaling when X changes and a phase pause after the release fade. Y sets the direct gain to `1 − Y` and the delayed gain to `0.75 × Y`. A left-only impulse produced matching wet returns. A right-only impulse passed through the direct path. Matching the delay interpolation, mix and release in GenErik remains open, along with paired listening and A10X cost.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.

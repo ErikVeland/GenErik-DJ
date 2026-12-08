@@ -26,13 +26,15 @@ public enum PerformanceEffect: Int, CaseIterable, Sendable {
         let x = min(1, max(0, x))
         switch self {
         case .delay: return 0.25 * pow(2, (x * 4).rounded())
-        case .flanger: return pow(2, (x * 4).rounded())
+        case .flanger: return tdj_flanger_period_beats(x)
         case .gater: return pow(2, (x * 4).rounded() - 5)
         case .beatmasher: return pow(2, (x * 3).rounded() - 3)
         default: return nil
         }
     }
     public static func beatLabel(_ beats: Double) -> String {
+        if beats == 1.5 { return "1.5 beats" }
+        if beats == 0.75 { return "3/4 beat" }
         if beats >= 1 {
             let count = Int(beats.rounded())
             return count == 1 ? "1 beat" : "\(count) beats"

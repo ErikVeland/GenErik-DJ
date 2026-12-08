@@ -128,6 +128,11 @@ static void fx_reset(performance_fx *f) {
     f->written = 0;
     fx_clear_processing_state(f);
 }
+double tdj_flanger_period_beats(double x) {
+    static const double beats[] = {64, 32, 16, 8, 4, 2, 1.5, 1, 0.75, 0.5, 0.25};
+    unsigned index = (unsigned)((float)fmin(1, fmax(0, x)) * 11.0f);
+    return beats[index < 11 ? index : 10];
+}
 static void fx_prepare(performance_fx *f, double rate, double bpm) {
     if (f->cached_x == f->x && f->cached_bpm == bpm && f->cached_kind == f->kind &&
         f->cached_free_delay == f->free_delay && f->cached_dotted_delay == f->dotted_delay)
@@ -149,8 +154,7 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     }
     f->frames_per_beat = rate * 60 / fmax(30, bpm);
     f->gate_multiplier = exp2(round(f->x * 4));
-    // Flanger: 1-16 beat sweeps. Gater: 1/32-1/2 beat. Beatmasher: 1/8-1 beat slices.
-    f->division = f->kind == TDJ_EFFECT_FLANGER      ? f->gate_multiplier
+    f->division = f->kind == TDJ_EFFECT_FLANGER      ? tdj_flanger_period_beats(f->x)
                   : f->kind == TDJ_EFFECT_GATER      ? exp2(round(f->x * 4) - 5)
                   : f->kind == TDJ_EFFECT_BEATMASHER ? exp2(round(f->x * 3) - 3)
                                                      : 1;
