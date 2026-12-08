@@ -182,6 +182,7 @@ The iPad layout in TDJ1 1.6.8.67 has a stationary four-beat guide. The waveform 
 
 | Path | ARMv7 evidence |
 | --- | --- |
+| Editor entry | `0xf1800–0xf1ad4` places the bar containing the current waveform center between the guide lines. [Guide entry replay](../../docs/coordination/fidelity-1.5.1.md#four-beat-guide-when-the-editor-opens). |
 | Pinch preview | `0xf6800–0xf69ee`, `0xf7560–0xf773a`. The editor uses the midpoint and separation. Guide bounds correspond to 40–250 BPM in `0xf2304–0xf234e`. |
 | Pinch release | `0xf5980–0xf5a02` sends the guide frames. Event `0x95` becomes `0x3f` at `0x331c6`. The engine derives the period at `0x58590–0x58644` and calls the four-beat fit at `0x586f2`. |
 | Phase release | Single-contact release `0x93` at `0xf5b96` becomes grid command `0x37` at `0x33066`. In the engine, `0x58174–0x581a4` compares the absolute phase delta with 15% of a beat. Larger moves can use the four-beat fit at `0x5828a`. Shorter moves use the direct edit path. |

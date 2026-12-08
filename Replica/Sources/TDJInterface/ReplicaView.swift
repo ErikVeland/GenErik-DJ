@@ -571,7 +571,8 @@ private struct DeckPanelHorizontalBounds: Shape {
     private var waveformZoom: Binding<Double> {
         let loadID = model.loadIdentity(deck)
         return Binding {
-            if let frozenSpan, frozenSpan.loadID == model.loadIdentity(deck), model.pendingNativeSelection[deck] == nil
+            if model.gridInspectionZoom[deck] == nil, let frozenSpan,
+                frozenSpan.loadID == model.loadIdentity(deck), model.pendingNativeSelection[deck] == nil
             {
                 return frozenSpan.seconds
             }
@@ -580,7 +581,7 @@ private struct DeckPanelHorizontalBounds: Shape {
             guard let loadID, loadID == model.loadIdentity(deck), model.pendingNativeSelection[deck] == nil else {
                 return
             }
-            if frozenSpan?.loadID == loadID {
+            if model.gridInspectionZoom[deck] == nil, frozenSpan?.loadID == loadID {
                 frozenSpan = (loadID, seconds)
             } else {
                 model.setWaveformZoomSeconds(seconds, deck: deck, loadID: loadID)

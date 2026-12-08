@@ -575,29 +575,34 @@ func magneticPinchKeepsTheSurvivingContactWhenFitFinishes(settleFirst: Bool) asy
     await model.finishForShutdown()
 }
 
-@Test @MainActor func beatFixCentersDownbeatWithoutSeekingAndRetainsInspection() async throws {
+@Test @MainActor func beatFixFitsTheCurrentBarWithoutSeekingAndRestoresPerformanceZoom() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
     model.jump(12_000, deck: .a, quantized: false)
     let before = try #require(model.playbackSnapshot?.a.sourceFrame)
-    let timing = try #require(model.timing(.a))
+    let grid = try #require(model.grid(.a))
+    let load = try #require(model.loadIdentity(.a))
+    model.setWaveformZoomSeconds(4, deck: .a, loadID: load)
     model.pressPlay(deck: .a, vinylStop: false)
     await model.flushTransportRequests()
     _ = model.playback.core.renderOffline(frames: 512)
     model.refreshPlayback()
     let playing = try #require(model.playbackSnapshot?.a)
     #expect(playing.phase == .playing)
-    let target = try #require(timing.nearestDownbeatFrame(
-        to: playing.sourceFrame, within: 0..<Double(track.analysis.frameCount)))
+    let source = try #require(model.viewport[.a])
+    let beatOne = Double(grid.downbeatOffset)
+    let bar = beatOne + 4 * floor((grid.beat(atFrame: source) - beatOne) / 4)
+    let target = grid.frame(atBeat: bar + 2 + 1.0 / 156)
     model.toggleGridEditing(deck: .a)
-    #expect(model.viewport[.a] == target)
+    #expect(abs((model.viewport[.a] ?? .infinity) - target) < 0.000001)
+    #expect(model.waveformZoomSeconds(deck: .a) == 6 * 60 / grid.bpm)
     #expect(model.playbackSnapshot?.a.sourceFrame == playing.sourceFrame)
     for _ in 0..<3 {
         _ = model.playback.core.renderOffline(frames: 512)
         model.refreshPlayback()
-        #expect(model.viewport[.a] == target)
+        #expect(abs((model.viewport[.a] ?? .infinity) - target) < 0.000001)
     }
     #expect(model.playbackSnapshot?.a.sourceFrame != before)
     model.viewport[.a] = 9876
@@ -606,7 +611,10 @@ func magneticPinchKeepsTheSurvivingContactWhenFitFinishes(settleFirst: Bool) asy
     #expect(model.viewport[.a] == 9876)
     let beforeDone = try #require(model.playbackSnapshot?.a)
     #expect(beforeDone.phase == .playing)
+    model.setWaveformZoomSeconds(3.25, deck: .a, loadID: load)
+    #expect(model.waveformZoomSeconds(deck: .a) == 3.25)
     model.toggleGridEditing(deck: .a)
+    #expect(model.waveformZoomSeconds(deck: .a) == 4)
     #expect(model.playbackSnapshot?.a.phase == .playing)
     #expect(model.playbackSnapshot?.a.sourceFrame == beforeDone.sourceFrame)
     #expect(model.viewport[.a] == beforeDone.sourceFrame)
@@ -615,6 +623,21 @@ func magneticPinchKeepsTheSurvivingContactWhenFitFinishes(settleFirst: Bool) asy
     #expect(model.playbackSnapshot?.a.phase == .playing)
     #expect(model.viewport[.a] == model.playbackSnapshot?.a.sourceFrame)
     await model.finishForShutdown()
+}
+
+@Test(arguments: [
+    (source: 0.0, expectedStart: -62_400.0), (source: 33_599.75, expectedStart: -62_400.0),
+    (source: 33_600.0, expectedStart: 33_600.0), (source: 129_599.75, expectedStart: 33_600.0),
+    (source: 129_600.0, expectedStart: 129_600.0), (source: 176_999.75, expectedStart: 129_600.0),
+]) func fixedGridInspectionFitsBeforeAndAfterFileEdges(source: Double, expectedStart: Double) throws {
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 33_600, sampleRate: 48_000)
+    let inspection = GridInspectionViewport.start(
+        current: source, playhead: nil, timing: BeatTiming(fixed: grid), frameCount: 177_000)
+    let leftLine = inspection.center + (155.0 / 936 - 0.5) * 6 * grid.framesPerBeat
+    let rightLine = inspection.center + (779.0 / 936 - 0.5) * 6 * grid.framesPerBeat
+    #expect(inspection.previous == source)
+    #expect(abs(leftLine - expectedStart) < 0.000001)
+    #expect(abs(rightLine - (expectedStart + 4 * grid.framesPerBeat)) < 0.000001)
 }
 
 @Test func gridInspectionPinsCurrentViewportWhenNoBeatOneCanBeFound() throws {

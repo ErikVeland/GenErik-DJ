@@ -742,8 +742,9 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(!gate.timedOut)
     #expect(f.model.playback.core.snapshot()?.a.phase == .playing)
     for deck in DeckID.allCases {
-        #expect(f.model.grid(deck) == edited)
-        #expect(f.model.playback.core.snapshot()?[deck].grid == edited)
+        let grid = deck == .a || deck == .b ? edited : nil
+        #expect(f.model.grid(deck) == grid)
+        #expect(f.model.playback.core.snapshot()?[deck].grid == grid)
     }
     await f.model.finishForShutdown()
 }
