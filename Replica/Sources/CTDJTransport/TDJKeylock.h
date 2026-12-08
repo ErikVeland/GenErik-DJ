@@ -31,6 +31,8 @@ void tdj_keylock_destroy(tdj_keylock *processor);
 void tdj_keylock_reset(tdj_keylock *processor);
 // Render-consumer query. Spectral overlap already joins source loop seams.
 bool tdj_keylock_spectral(const tdj_keylock *processor);
+// Copy prepared stereo output from a fully stretched voice before a Hotcue resets it.
+unsigned tdj_keylock_copy_tail(tdj_keylock *processor, unsigned count, float *left, float *right);
 void tdj_keylock_sample(tdj_keylock *processor, const float *stereo, uint64_t frames, double source_rate,
                         double position, double speed, bool enabled, float *left, float *right);
 void tdj_keylock_sample_loop(tdj_keylock *processor, const float *stereo, uint64_t frames, double source_rate,

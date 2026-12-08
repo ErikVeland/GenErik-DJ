@@ -516,6 +516,23 @@ extern "C" void tdj_keylock_reset(tdj_keylock *p) {
 extern "C" bool tdj_keylock_spectral(const tdj_keylock *p) {
     return p->mix > 0;
 }
+extern "C" unsigned tdj_keylock_copy_tail(tdj_keylock *p, unsigned count, float *left, float *right) {
+    if (!p->primed || p->mix != 1)
+        return 0;
+    const auto queued = std::min(count, unsigned(quantum - p->read));
+    std::copy_n(p->output[0] + p->read, queued, left);
+    std::copy_n(p->output[1] + p->read, queued, right);
+    float *overlap[] = {left + queued, right + queued};
+    const auto total = queued + p->stretch.readPreparedOutput(overlap, count - queued);
+    for (unsigned frame = 0; frame < total; ++frame) {
+        const float mid = left[frame], side = right[frame];
+        if (!std::isfinite(mid) || !std::isfinite(side))
+            return frame;
+        left[frame] = mid + side;
+        right[frame] = mid - side;
+    }
+    return static_cast<unsigned>(total);
+}
 extern "C" bool tdj_keylock_limits(double rate, int *input, int *output, int *seek) {
     tdj_keylock *p = tdj_keylock_create(rate);
     if (!p)
