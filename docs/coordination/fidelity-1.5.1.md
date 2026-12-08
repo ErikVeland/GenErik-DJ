@@ -108,6 +108,14 @@ The independent filter matched all 4,148 samples across 136 partition cases. It 
 
 The complete independent pipeline matched all 75 event times and all six grid commits. The cases include six-second house and funk excerpts with 47 events in total. Maximum absolute errors were 0.000000209 in normalised weights and 0.0000153 in the auxiliary field. The test uses the same decoded PCM in both implementations. The archive's file decoder, real cache files and live edit path remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r762` on the iTunes evidence volume. [Stereo replay](../../tools/fidelity/arm_transient_stereo.py)
 
+### Native magnetic fit
+
+R763 adds the Swift fitter to TDJCore. It accepts prepared events, guide marks and the saved grid. It reproduces TDJ1's three tempo searches, weighted phase selection and whole-beat anchor adjustment. Its result carries the anchor in 44.1 kHz ticks. It reuses one phase buffer and checks for cancellation during the search.
+
+The compiled fitter matched all 131 archive results, including tempo limits, pickup marks, sparse events, the saved-grid fallback, weighted events and stereo analysis records. It handled tracks with up to 2,048 prepared events. The iOS ARM64 type check and the cancellation check passed. The benchmark measured medians of 1.98 ms, 10.96 ms and 55.82 ms for 128, 512 and 2,048 events on the Mac. A remainder shortcut increased the largest median to 57.90 ms, so the Swift fitter uses the standard remainder operation.
+
+The current editor still uses the waveform-based fit. Connecting the prepared-event cache and applying the fitted grid without delaying audio or touch remain open. The Mac benchmark measures the standalone fit and gives no A10X timing. Logs are under `fidelity-reruns/2026-12-08-r763` on the iTunes evidence volume. [Native fitter](../../Replica/Sources/TDJCore/MagneticGridFit.swift) · [Archive comparison](../../tools/fidelity/compare_native_magnetic_grid.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
