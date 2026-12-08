@@ -801,6 +801,18 @@ TDJ1 uses the exact cue sample without a loop. With a loop active, it installs t
 
 GenErik uses the same frame rule for stream preparation and the immediate playing Hotcue. A cue at Loop Out starts directly at Loop In. Nine core tests and four interface tests passed on `c26d93f33`. The checks cover the exact playable frame, continued playback after pad release and preserved loop, Sync and Flux state. The iOS ARM64 C syntax check passed with the existing `TDJLoopRecorder.h` conversion warning. Logs and failed boundary probes are in `TestBuilds/r676/`.
 
+#### Playing Hotcue pre-roll at source boundaries
+
+R784 compared 28 unity-rate boundary cases on app source `33b1bb108cef52236b722d0e03a90ea32eee936a`. The archive ran every case with all four Sync and Flux combinations. GenErik ran each case with resident audio and a prepared stream. Both host paths produced identical samples and uninterrupted output in these fixtures.
+
+The original requests the cue, then starts the replacement read 255 source frames earlier. Its position report stays at the cue while that read is behind it. At Loop In, the first read begins before the loop. At exact Loop Out, the new voice pre-rolls into that boundary and wraps to Loop In on the third 128-frame callback. A cue one frame above Loop Out uses Loop In for the pre-roll target. GenErik's existing seek reads directly from its resolved position.
+
+At track start, the archived replacement voice contributes no samples for two callbacks in this fixture. With a cue at frame 254, it contributes no samples for one callback. The replay measures the replacement voice and leaves the outgoing voice's mixed contribution open.
+
+Five additional archive cases supplied settled resampling rates from 0.5× to 2× at an interior cue. All five kept the same 255-source-frame pre-roll. They changed the rate at which the read advanced. The fixture supplies the settled rate and decoded PCM. Key Lock, rate changes during a seek and the original two-voice mix remain open.
+
+The new probe, original replay and paired timing regression ran off-device. Application source stayed at the R783 revision. The retained logs are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r784/`. [Boundary comparison](../../tools/fidelity/compare_playing_hotcue_boundaries.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
