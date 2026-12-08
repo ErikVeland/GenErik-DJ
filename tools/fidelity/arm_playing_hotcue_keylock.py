@@ -3,6 +3,7 @@
 from itertools import groupby, product
 import json
 from struct import unpack
+import sys
 
 from arm_hotcue_launch import arm, beat, deck, get, message, pair, put, root, voice
 from arm_key_lock_cache import CHUNK_FRAMES
@@ -18,6 +19,8 @@ TIMING = root + 0x8640
 CUE_LIST = root + 0x8650
 CUE = root + 0x8680
 REPLY = root + 0x8700
+RATE_UPDATE = root + 0x8740
+DISPLAY_REPORT = root + 0x8750
 
 
 class HotcueMix(ScratchMix):
@@ -40,7 +43,7 @@ class HotcueMix(ScratchMix):
         put(TIMING, CLOCK, phase, 0)
         self.archive.call(0x34780, CONTROLLER, message, TIMING, REPLY)
 
-    def mix_case(self, speed, key_lock, ready, lift, sync=False, flux=False):
+    def mix_case(self, speed, key_lock, ready, lift, sync=False, flux=False, recovery=False):
         self.install(speed, key_lock)
         allocate = self.archive.allocate
         outgoing, incoming = self.renderer, allocate(0x500)
@@ -113,12 +116,14 @@ class HotcueMix(ScratchMix):
             for chunk in range(locked_chunk - 2, locked_chunk + 5):
                 self.cache_block(1, chunk, speed, TAG * 2)
 
-        blocks, mixed = [], []
-        for index in range(CAPTURE_BLOCKS):
+        capture_blocks = 352 if recovery else CAPTURE_BLOCKS
+        blocks, mixed, control_updates = [], [], []
+        for index in range(capture_blocks):
             frame = event + index * BLOCK
             put(CLOCK + 0x24, *words(frame))
             if index == ready:
-                for chunk in range(first_chunk - 1, first_chunk + 5):
+                past_capture = (raw_start + capture_blocks * BLOCK) // CHUNK_FRAMES + 2
+                for chunk in range(first_chunk - 1, max(first_chunk + 5, past_capture)):
                     self.cache_block(0, chunk, 1, TAG)
             if index == lift:
                 self.pad(0xA6, frame)
@@ -126,6 +131,18 @@ class HotcueMix(ScratchMix):
                 assert self.source_requests() == requests
                 assert arm.mem_read(voice + 0x168, 1)[0] == key_lock
             old_pcm, mix = render(frame, replacement=True)
+            if recovery and index in (48, 176, 288):
+                updated_rate = {48: speed, 176: 1.125, 288: speed}[index]
+                put(RATE_UPDATE, float_word(updated_rate))
+                self.archive.call(0x17FE18, deck, RATE_UPDATE, CLOCK)
+                assert get(voice + 0x124)[0] == float_word(updated_rate)
+                control_updates.append({"callback": index, "voice_rate": updated_rate})
+            if recovery and index % 6 == 0:
+                self.archive.call(0x17F468, deck, CLOCK, DISPLAY_REPORT)
+            if recovery:
+                assert arm.mem_read(voice + 0x100, 1)[0] == 1
+                assert arm.mem_read(voice + 0x168, 1)[0] == key_lock
+                assert self.source_requests() == requests
             mixed.extend(mix)
             blocks.append({
                 "outgoing_samples": sum(sample != 0 for sample in old_pcm),
@@ -136,31 +153,50 @@ class HotcueMix(ScratchMix):
             })
 
         assert pair(*get(outgoing + 0xC, 2)) > old_before_seek
-        assert [row["outgoing_samples"] for row in blocks] == [BLOCK, BLOCK - 1] + [0] * (CAPTURE_BLOCKS - 2)
+        assert [row["outgoing_samples"] for row in blocks] == [BLOCK, BLOCK - 1] + [0] * (capture_blocks - 2)
         assert not any(row["replacement_samples"] for row in blocks[:ready])
         assert blocks[ready]["replacement_samples"] > 0
         assert [row["replacement_cursor"] for row in blocks] == [
-            raw_start + index * BLOCK for index in range(1, CAPTURE_BLOCKS + 1)
+            raw_start + index * BLOCK for index in range(1, capture_blocks + 1)
         ]
         assert abs(blocks[-1]["minimum"] - TAG) <= 2 and abs(blocks[-1]["maximum"] - TAG) <= 2
         assert self.source_requests() == requests
+        restart_requests = []
+        if recovery:
+            for index, row in enumerate(blocks[3:], start=3):
+                assert abs(row["minimum"] - TAG) <= 2 and abs(row["maximum"] - TAG) <= 2, (index, row)
+            self.archive.call(0x17FEAA, deck)
+            assert arm.mem_read(voice + 0x100, 1)[0] == 0
+            assert arm.mem_read(voice + 0x168, 1)[0] == 1
+            self.requests.clear()
+            restart_frame = event + capture_blocks * BLOCK
+            put(CLOCK + 0x24, *words(restart_frame))
+            self.archive.call(0x1791E0, voice, CLOCK, 8 * beat, 0, stack_args=(2 * beat, 0, 0))
+            restart_requests = self.source_requests()
+            assert len(restart_requests) == 1, restart_requests
+            source, _, rate, kind = restart_requests[0]
+            assert (source, rate, kind) == (SOURCE, word_float(float_word(speed)), 3), restart_requests
         longest_silence = max((sum(1 for _ in samples) for silent, samples in groupby(
             mixed, lambda sample: sample == 0) if silent), default=0)
         return {"rate": speed, "key_lock": key_lock, "ready_callback": ready, "lift_callback": lift,
                 "sync": sync, "flux": flux,
                 "play_requests": initial, "seek_requests": requests, "longest_zero_run": longest_silence,
-                "blocks": blocks}
+                "blocks": blocks, "control_updates": control_updates, "restart_requests": restart_requests}
 
 
 def main():
     archive = ArchiveStretch(b"")
     try:
         replay = HotcueMix(archive)
-        cases = [replay.mix_case(speed, 1, ready, lift)
-                 for speed, ready, lift in product((0.8, 1.25, 1.5), (0, 1, 2, 4), (0, 5))]
-        cases.extend(replay.mix_case(speed, 0, ready, 1) for speed, ready in product((0.8, 1.25), (0, 2, 4)))
-        cases.extend(replay.mix_case(1.25, 1, 1, 5, sync, flux)
-                     for sync, flux in product((False, True), repeat=2))
+        if "--recovery" in sys.argv[2:]:
+            cases = [replay.mix_case(speed, 1, 0, 5, sync, flux, recovery=True)
+                     for speed, (sync, flux) in product((0.8, 1.25, 1.5), ((False, False), (True, True)))]
+        else:
+            cases = [replay.mix_case(speed, 1, ready, lift)
+                     for speed, ready, lift in product((0.8, 1.25, 1.5), (0, 1, 2, 4), (0, 5))]
+            cases.extend(replay.mix_case(speed, 0, ready, 1) for speed, ready in product((0.8, 1.25), (0, 2, 4)))
+            cases.extend(replay.mix_case(1.25, 1, 1, 5, sync, flux)
+                         for sync, flux in product((False, True), repeat=2))
         expected = {0: 0, 1: 0, 2: 1, 4: 257}
         assert all(case["longest_zero_run"] == expected[case["ready_callback"]] for case in cases)
         print(json.dumps({"sample_rate": RATE, "callback_frames": BLOCK, "cases": cases}, indent=2))
