@@ -40,17 +40,38 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double) throws -> [Float] 
     #expect(abs(crossings - 100) <= 2)
 }
 
-@Test func reverseGrainCapturesAudioAndReengagementCannotReplayItsOldCapture() throws {
+@Test func reverseGrainWaitsForTheColdBarAndUsesThePadRate() throws {
     let samples = (0..<24000).flatMap { frame -> [Float] in
-        let value: Float = frame < 4000 ? 0.25 : 0
+        let tag = Float(frame) * 0.000006 + 0.1
+        return [tag, -tag]
+    }
+    for x in [0.25, 0.75] {
+        let (core, g) = try dlcRig(samples)
+        try core.setMasterBPM(120)
+        try core.setEffect(PerformanceEffect.reverseGrain.rawValue, slot: 0, x: x, y: 1, enabled: true, deck: .a)
+        try core.play(deck: .a, generation: g)
+        let before = core.renderOffline(frames: 15999)
+        #expect(abs(before.left[8000] - samples[2 * 8000] * 0.5) < 0.000001)
+        #expect(abs(before.left[15998] - samples[2 * 15998] * 0.5) < 0.000001)
+        let pressed = core.renderOffline(frames: 1200)
+        let slope = Double(pressed.left[1100] - pressed.left[100]) / 1000
+        #expect(abs(slope / -0.000003 - (0.01 + 0.99 * x)) < 0.001)
+        #expect(core.snapshot()?.a.sourceFrame == 17199)
+    }
+}
+
+@Test func reverseGrainCapturesAudioAndReengagementCannotReplayItsOldCapture() throws {
+    let samples = (0..<32000).flatMap { frame -> [Float] in
+        let value: Float = frame < 16000 ? 0.25 : 0
         return [value, -value]
     }
     let (core, g) = try dlcRig(samples)
+    try core.setMasterBPM(120)
     try core.setEffect(PerformanceEffect.reverseGrain.rawValue, slot: 0, x: 0.5, y: 1, enabled: true, deck: .a)
     try core.play(deck: .a, generation: g)
-    let captured = core.renderOffline(frames: 6000)
+    let captured = core.renderOffline(frames: 18000)
     #expect(captured.left.suffix(1000).allSatisfy { abs($0 - 0.125) < 0.000001 })
-    #expect(core.snapshot()?.a.sourceFrame == 6000)
+    #expect(core.snapshot()?.a.sourceFrame == 18000)
     try core.play(deck: .a, generation: g)
     let held = core.renderOffline(frames: 1000)
     #expect(held.left.allSatisfy { abs($0 - 0.125) < 0.000001 })
@@ -60,6 +81,36 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double) throws -> [Float] 
     let recaptured = core.renderOffline(frames: 5000)
     #expect(recaptured.left.allSatisfy { abs($0) < 0.0000001 })
     #expect(recaptured.right.allSatisfy { abs($0) < 0.0000001 })
+}
+
+@Test func reverseGrainArmedWhileStoppedLetsNewAudioThrough() throws {
+    let (core, g) = try dlcRig((0..<64000).map { $0.isMultiple(of: 2) ? 0.25 : -0.25 })
+    try core.setMasterBPM(120)
+    try core.setEffect(PerformanceEffect.reverseGrain.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    _ = core.renderOffline(frames: 18000)
+    try core.play(deck: .a, generation: g)
+    let played = core.renderOffline(frames: 2000)
+    #expect(played.left[128..<450].allSatisfy { abs($0 - 0.125) < 0.000001 })
+    let minimum = try #require(played.left.dropFirst(128).min())
+    #expect(minimum > 0.11)
+}
+
+@Test func reverseGrainInvalidatesTheCaptureWhenATrackLoads() throws {
+    let (core, g) = try dlcRig((0..<64000).map { $0.isMultiple(of: 2) ? 0.25 : -0.25 })
+    try core.setMasterBPM(120)
+    let kind = PerformanceEffect.reverseGrain.rawValue
+    try core.setEffect(kind, slot: 0, x: 0.5, y: 1, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: g)
+    _ = core.renderOffline(frames: 18000)
+    try core.play(deck: .a, generation: g)
+    _ = core.renderOffline(frames: 512)
+    let quiet = try core.load(
+        PCMAsset(interleavedStereo: Array(repeating: 0, count: 40000), sampleRate: 8000),
+        deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: quiet)
+    let reloaded = core.renderOffline(frames: 17000)
+    #expect(reloaded.left.allSatisfy { abs($0) < 0.0000001 })
+    #expect(reloaded.right.allSatisfy { abs($0) < 0.0000001 })
 }
 
 @Test func iceverbHasADiffuseStereoTailAfterPause() throws {
