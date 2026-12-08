@@ -122,9 +122,41 @@ private func mixerPair() throws -> SampleTransport {
     let cut = core.renderOffline(frames: 1024)
     #expect(abs(cut.left.last! + 0.006) < 0.00005)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 1) }
-    let restored = core.renderOffline(frames: 1024)
+    _ = core.renderOffline(frames: 1024)
+    let restored = core.renderOffline(frames: 1)
     #expect(abs(restored.left.last! - 0.06) < 1e-6)
     #expect(core.snapshot()?.a.mixer.volume == 0.3)
+}
+
+@Test(arguments: [
+    (64, -3.751, -0.519),
+    (128, -3.860, -0.008),
+    (256, -3.916, 0.996),
+    (512, -3.945, 0.996),
+])
+func deckEQGainSpansTheCallbackAndCentreUsesTheBlendClock(
+    frames: Int, boostEnd: Double, centreEnd: Double
+) throws {
+    let rate = 44_100.0
+    let level: Float = 0.05
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: [level, 0], count: 8192).flatMap { $0 },
+                             sampleRate: rate)
+    let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    try core.setMixer(.low, value: 0)
+    _ = core.renderOffline(frames: 1024)
+    try core.setMixer(.low, value: 2)
+    let boosted = core.renderOffline(frames: frames)
+    #expect(abs(Double(boosted.left[0] / level) + 0.100) < 0.003)
+    #expect(abs(Double(boosted.left[frames / 2] / level) + 0.629) < 0.003)
+    #expect(abs(Double(boosted.left[frames - 1] / level) - boostEnd) < 0.003)
+    _ = core.renderOffline(frames: frames)
+    try core.setMixer(.low, value: 1)
+    let returning = core.renderOffline(frames: frames)
+    #expect(abs(Double(returning.left[frames - 1] / level) - centreEnd) < 0.004)
+    _ = core.renderOffline(frames: 256)
+    #expect(core.renderOffline(frames: 1).left[0] == level)
 }
 
 @Test(arguments: [

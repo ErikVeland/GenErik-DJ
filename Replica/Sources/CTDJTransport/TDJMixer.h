@@ -178,15 +178,21 @@ typedef struct {
 } eq_channel;
 
 typedef struct {
-    double position;
-    ramp gain;
+    double position, current, target;
+    double sample, step;
+    bool moving;
 } eq_band;
 
 typedef struct {
     eq_band low, mid, high;
-    ramp wet;
+    double wet, wet_step;
+    bool active;
     eq_channel main[2], bypass[2];
 } deck_eq;
+
+// Gain table indices use 1/64 dB steps. The low endpoint includes the gain lookup's rounding.
+enum { EQ_LOWEST_DB_STEP = -1283, EQ_HIGHEST_DB_STEP = 768 };
+static const double eq_blend_limit = 255.0 / 256;
 
 static eq_crossover eq_crossover_init(double rate, double cutoff) {
     double k = tan(M_PI * fmin(cutoff / rate, 0.45));
@@ -201,7 +207,7 @@ static double eq_recurrence(const eq_crossover *cross, const eq_history *history
 }
 
 static double eq_process(const eq_crossover *low_cross, const eq_crossover *high_cross, eq_channel *channel,
-                         double input, double low, double mid, double high, double wet) {
+                         double input, double low, double mid, double high, double wet, double dry) {
     double low_state = eq_recurrence(low_cross, &channel->low, input);
     double low_twice = 2 * channel->low.previous;
     double low_sum = low_state + channel->low.older;
@@ -216,24 +222,48 @@ static double eq_process(const eq_crossover *low_cross, const eq_crossover *high
     channel->high = (eq_history){high_state, channel->high.previous};
     // The active EQ sums the middle band with inverted low and high bands.
     double filtered = middle * mid - bass * low - treble * high;
-    return input + wet * (filtered - input);
+    return dry * input + wet * filtered;
 }
 
-static void eq_set_band(deck_eq *eq, eq_band *band, double position, unsigned smoothing) {
+static void eq_set_band(eq_band *band, double position) {
     band->position = position;
     double travel = position - 1;
     double db = floor(64 * (travel < 0 ? -20 : 12) * travel * travel) / 64;
-    double gain = pow(10, db / 20);
-    if (gain != band->gain.target)
-        ramp_set(&band->gain, gain, smoothing);
-    double active = eq->low.gain.target != 1 || eq->mid.gain.target != 1 || eq->high.gain.target != 1;
-    if (active != eq->wet.target) {
-        if (eq->wet.value == 0) {
-            memset(eq->main, 0, sizeof(eq->main));
-            memset(eq->bypass, 0, sizeof(eq->bypass));
-        }
-        ramp_set(&eq->wet, active, smoothing);
+    band->target = pow(10, db / 20);
+}
+
+static double eq_gain_index(double gain) {
+    double quantized = floor(gain * 2048) / 2048;
+    return 1280 * log10(quantized) - EQ_LOWEST_DB_STEP;
+}
+
+static void eq_prepare_band(eq_band *band, unsigned frames, bool logarithmic) {
+    band->moving = band->current != band->target;
+    if (band->moving) {
+        double end = logarithmic ? eq_gain_index(band->target) : band->target;
+        band->sample = logarithmic ? eq_gain_index(band->current) : band->current;
+        band->step = (end - band->sample) / frames;
+        band->current = band->target;
     }
+}
+
+static void eq_prepare(deck_eq *eq, unsigned frames, double blend_step) {
+    bool engaged = eq->low.target != 1 || eq->mid.target != 1 || eq->high.target != 1;
+    eq->active = eq->wet != 0 || engaged;
+    if (!eq->active || !frames)
+        return;
+    eq->wet_step = eq->wet == (engaged ? eq_blend_limit : 0) ? 0 : (engaged ? blend_step : -blend_step);
+    eq_prepare_band(&eq->low, frames, true);
+    eq_prepare_band(&eq->mid, frames, false);
+    eq_prepare_band(&eq->high, frames, true);
+}
+
+static double eq_next_gain(eq_band *band, const double *table) {
+    if (!band->moving)
+        return band->current;
+    double sample = band->sample;
+    band->sample += band->step;
+    return table ? table[(unsigned)sample] : sample;
 }
 
 typedef struct {
@@ -249,6 +279,8 @@ typedef struct {
     ramp crossfader, master, monitor, cue_mix;
     ramp sharp_mix, sharp_left, sharp_right;
     eq_crossover eq_low, eq_high;
+    double eq_blend_step;
+    double eq_gain_table[EQ_HIGHEST_DB_STEP - EQ_LOWEST_DB_STEP + 1];
     unsigned smoothing;
     channel_filter_curve filter_curve;
 } mixer;
@@ -256,6 +288,9 @@ static void mixer_init(mixer *m, double rate, double gain) {
     m->smoothing = (unsigned)fmax(1, rate * 0.005);
     m->eq_low = eq_crossover_init(rate, 300);
     m->eq_high = eq_crossover_init(rate, 4000);
+    m->eq_blend_step = 44100 / (rate * 256);
+    for (int step = EQ_LOWEST_DB_STEP; step <= EQ_HIGHEST_DB_STEP; ++step)
+        m->eq_gain_table[step - EQ_LOWEST_DB_STEP] = pow(10, step / 1280.0);
     ramp_set(&m->crossfader, 0.5, 0);
     ramp_set(&m->sharp_mix, 0, 0);
     ramp_set(&m->sharp_left, 0, 0);
@@ -269,10 +304,7 @@ static void mixer_init(mixer *m, double rate, double gain) {
         ramp_set(&d->volume, i < 2 ? 1 : 0, 0);
         ramp_set(&d->gain, 1, 0);
         ramp_set(&d->crossfader_assignment, (i & 1) == 0 ? -1 : 1, 0);
-        d->eq.low.position = d->eq.mid.position = d->eq.high.position = 1;
-        ramp_set(&d->eq.low.gain, 1, 0);
-        ramp_set(&d->eq.mid.gain, 1, 0);
-        ramp_set(&d->eq.high.gain, 1, 0);
+        d->eq.low = d->eq.mid = d->eq.high = (eq_band){.position = 1, .current = 1, .target = 1};
         d->filter.feedback.value = 2;
         channel_filter_coefficients(&d->filter, &m->filter_curve);
     }
@@ -286,25 +318,30 @@ static void mixer_process_split(mixer *m, int index, double *l, double *r, doubl
     mixer_deck *d = &m->decks[index];
     deck_eq *eq = &d->eq;
     double gain = ramp_next(&d->gain);
-    double wet = 0, low = 1, mid = 1, high = 1;
-    if (eq->wet.value || eq->wet.remaining) {
-        wet = ramp_next(&eq->wet);
-        low = ramp_next(&eq->low.gain);
-        mid = ramp_next(&eq->mid.gain);
-        high = ramp_next(&eq->high.gain);
+    double wet = 1, dry_mix = 0, low = 1, mid = 1, high = 1;
+    if (eq->active) {
+        if (eq->wet_step) {
+            // TDJ1 masks the blend weights to 255 steps during the transition callback.
+            wet = eq->wet;
+            dry_mix = eq_blend_limit - wet;
+            eq->wet = fmin(eq_blend_limit, fmax(0, wet + eq->wet_step));
+        }
+        low = eq_next_gain(&eq->low, m->eq_gain_table);
+        mid = eq_next_gain(&eq->mid, NULL);
+        high = eq_next_gain(&eq->high, m->eq_gain_table);
     }
     double samples[2] = {*l * gain, *r * gain};
     channel_filter *filter = &d->filter;
     bool filtering = channel_filter_step(filter, &m->filter_curve);
     for (int ch = 0; ch < 2; ++ch) {
         double x = samples[ch];
-        if (wet)
-            x = eq_process(&m->eq_low, &m->eq_high, &eq->main[ch], x, low, mid, high, wet);
+        if (eq->active)
+            x = eq_process(&m->eq_low, &m->eq_high, &eq->main[ch], x, low, mid, high, wet, dry_mix);
         samples[ch] = filtering ? channel_filter_sample(filter, x, filter->state[0][ch]) : x;
         if (dry) {
             double y = dry[ch] * gain;
-            if (wet)
-                y = eq_process(&m->eq_low, &m->eq_high, &eq->bypass[ch], y, low, mid, high, wet);
+            if (eq->active)
+                y = eq_process(&m->eq_low, &m->eq_high, &eq->bypass[ch], y, low, mid, high, wet, dry_mix);
             dry[ch] = filtering ? channel_filter_sample(filter, y, filter->state[1][ch]) : y;
         }
     }
