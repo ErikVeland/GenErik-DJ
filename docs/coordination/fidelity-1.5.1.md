@@ -86,6 +86,27 @@ The two-deck test rebuilt A, then B, then A after the retrigger. A four-deck dia
 
 The 45-second host replay had the same PCM checksum as the staggered baseline. The paced repeat met all 16,875 deadlines. Its longest callback took 1.983 ms of the 2.667 ms budget. It handled 42,704 commands without queue or clock errors. The ARM64 syntax check retained the existing loop recorder warning. Paired TDJ1 scratch-return audio and A10X timing remain open. Logs are in `TestBuilds/r747/`.
 
+### Key Lock pitch and first-block audio
+
+R749 runs the archived TDJ1 deck stretch setup at `0x18C4EC`, pre-roll at `0x18C5AE` and stereo output at `0x18CB0E`. It supplies the decoded source and uses macOS Accelerate for the DSP imports. The original uses a 4,096-frame FFT window at 44.1 kHz. With the wrapper's override flag clear, the measured lookahead is 2,048 frames at 0.8× and 1.25×, and 1,024 frames at 0.6× and 1.4×.
+
+The replay feeds the original and GenErik PCM from the same source frames. The left channel carries 440 Hz and the right carries 997 Hz. Across both channels and all four rates, settled pitch stays within 0.2% of the source pitch. Settled RMS differs between apps by less than 1%. The GenErik Key Lock off control follows each requested speed.
+
+The first 512 frames differ. At 1.4×, the original's right channel starts at 44% of its settled RMS. GenErik starts at approximately 100%. An initial audibility assertion failed on the original at 1.25×. The final probe checks for silent output and retains the measured difference. It establishes fresh-start behaviour for the two processors. The full live scratch-release path, a matched music transient and A10X timing remain open.
+
+The GenErik probe uses application source `36aa4757c`. No product code changed. Logs and the initial assertion failure are in `TestBuilds/r749/`. [Paired Key Lock probe](../../tools/fidelity/compare_key_lock.py)
+
+To repeat the comparison, use the extracted ARMv7 executable and a Python environment with Unicorn installed. Run these commands from the repository root.
+
+```sh
+mkdir -p TestBuilds/r749
+xcrun clang++ -std=c++17 -O3 -dynamiclib \
+  -I Replica/Sources/CTDJTransport/include -I Replica/Sources/CTDJTransport/Vendor \
+  Replica/Sources/CTDJTransport/TDJKeylock.cpp -framework Accelerate \
+  -o TestBuilds/r749/gen-keylock.dylib
+python3 -B tools/fidelity/compare_key_lock.py "$TDJ1_EXE" TestBuilds/r749/gen-keylock.dylib
+```
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
