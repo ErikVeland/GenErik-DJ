@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Key Lock level during a saved-loop Flux fade
+
+R854 tests two ways to recover level when the old and new Key Lock voices have different phase. GenErik uses a shared stereo gain based on the difference between the two signals. Aligned samples keep the linear fade. The gain stays at or below the equal-power value, and added gain stops at full scale. This applies when the full outgoing Key Lock tail is ready.
+
+Across the 48 paired lifts on music, the median dip in the third 64-frame slice fell from 3.95 to 1.54 dB. TDJ1 measured 0.03 dB in that slice. The mean absolute level error across the four slices fell from 3.31 to 2.72 dB. Fixed equal-power gain measured 2.92 dB in the same comparison.
+
+The 48-case headroom sweep includes two source offsets per excerpt. The final candidate kept the baseline count of 41 samples above full scale and the same maximum amplitude. Fixed equal-power gain produced 118 above-full-scale samples. The largest sample-to-sample step in the paired music handoffs rose from 0.260 to 0.367 of full scale. Listening is still open for these transients and for the remaining differences in the stretch output.
+
+All 48 paired lifts matched the TDJ1 source request and deadline again. All 35 focused Mac tests, the 171 cache timing cases and the 192 file-start cases passed. The 128-frame varispeed seam replay was byte-exact with R852. The gain check covers aligned and opposing channels, fade endpoints and full scale. The iOS ARM64 syntax check retained the existing recorder warning. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r854/final/`. A10X listening and callback headroom remain open.
+
 ### Stereo music through a saved-loop Flux handoff
 
 R853 plays the “...In The End” and “I Like It” excerpts from R837 through the original stretch cache and deck mixer. GenErik uses the same 44.1 kHz, signed 16-bit stereo input in the production transport. The replay covers 0.8×, 1.25× and 1.5×, Sync off and on, and 64- and 128-frame callbacks. Each lift has a Flux-off control at the same output frames.

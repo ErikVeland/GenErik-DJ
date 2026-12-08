@@ -145,6 +145,7 @@ typedef struct {
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
     double promoted_outgoing_gain, promoted_outgoing_step;
+    double overlap_power, overlap_difference;
     double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
@@ -1262,6 +1263,27 @@ static void prepare_retired_loop_segment(hotcue_transition *tail, unsigned frame
         tail->outgoing_frame = tdj_loop_wrap_position(tail->outgoing_frame, voice->start, voice->end);
 }
 
+static double promoted_overlap_gain(hotcue_transition *fade, double left, double right, double incoming, double outgoing) {
+    double old_l = fade->outgoing_l, old_r = fade->outgoing_r;
+    double power = left * left + right * right + old_l * old_l + old_r * old_r;
+    double delta_l = left - old_l, delta_r = right - old_r;
+    double difference = delta_l * delta_l + delta_r * delta_r;
+    double follow = fmin(1.0, 8.0 / fade->length);
+    fade->overlap_power += follow * (power - fade->overlap_power);
+    fade->overlap_difference += follow * (difference - fade->overlap_difference);
+    if (incoming <= 0 || outgoing <= 0 || fade->overlap_power <= 1e-12 || fade->overlap_difference <= 0)
+        return 1;
+
+    // Keep the linear fade for aligned samples. Limit recovery to the equal-power gain.
+    double separation = fmin(1, fade->overlap_difference / fade->overlap_power);
+    double total = incoming + outgoing;
+    double gain = total / sqrt(total * total - 2 * incoming * outgoing * separation);
+    double peak = fmax(fabs(left * incoming + old_l * outgoing), fabs(right * incoming + old_r * outgoing));
+    if (peak * gain > 1)
+        gain = fmax(1, 1 / peak);
+    return gain;
+}
+
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
                        unsigned callback_frames, double reference_block, double step, bool segment_boundary, bool incoming_ready,
                        double *left, double *right) {
@@ -1358,9 +1380,14 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         incoming = 0;
         outgoing = t->promoted_release ? t->promoted_outgoing_gain : 1;
     } else {
-        if (t->promoted_release)
+        if (t->promoted_release) {
             outgoing = fmax(0, t->promoted_outgoing_gain - incoming);
-        else if (t->continuous)
+            if (t->tail_count == t->length) {
+                double gain = promoted_overlap_gain(t, *left, *right, incoming, outgoing);
+                incoming *= gain;
+                outgoing *= gain;
+            }
+        } else if (t->continuous)
             outgoing = 1 - incoming;
         else if (!t->scratch_press && !t->scratch_release && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
