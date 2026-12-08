@@ -8,9 +8,9 @@ private func dlcRig(_ samples: [Float], rate: Double = 8000) throws -> (SampleTr
     let g = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a, grid: nil, synced: false)
     return (core, g)
 }
-private func dlcTone(_ effect: PerformanceEffect?, x: Double) throws -> [Float] {
+private func dlcTone(_ effect: PerformanceEffect?, x: Double, frequency: Double = 200) throws -> [Float] {
     let samples = (0..<24000).flatMap { frame -> [Float] in
-        let value = Float(0.3 * sin(2 * .pi * 200 * Double(frame) / 8000))
+        let value = Float(0.3 * sin(2 * .pi * frequency * Double(frame) / 8000))
         return [value, -value]
     }
     let (core, g) = try dlcRig(samples)
@@ -29,15 +29,44 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double) throws -> [Float] 
         let neutral = try dlcTone(.transposeStretch, x: position)
         #expect(zip(dry, neutral).allSatisfy { abs($0 - $1) < 0.000001 })
     }
-    let shifted = Array(try dlcTone(.transposeStretch, x: 1).dropFirst(8000))
+    let shifted = Array(try dlcTone(.transposeStretch, x: 1, frequency: 400).dropFirst(8000))
     let crossings = zip(shifted, shifted.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
-    #expect(abs(crossings - 400) <= 2)
+    #expect(abs(crossings - 800) <= 2)
 }
 
 @Test func transposeAtTheLeftQuarterLowersOneOctave() throws {
     let shifted = Array(try dlcTone(.transposeStretch, x: 0.25).dropFirst(8000))
     let crossings = zip(shifted, shifted.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
-    #expect(abs(crossings - 100) <= 2)
+    // The overlapping grains produce 93 rising crossings in the archived render.
+    #expect(abs(crossings - 93) <= 2)
+}
+
+@Test func transposeUsesWarmHistoryOnTouchAndClearsItOnTrackLoad() throws {
+    let samples = [Float](repeating: 0.125, count: 16000)
+    let (core, g) = try dlcRig(samples)
+    let kind = PerformanceEffect.transposeStretch.rawValue
+    try core.setEffect(kind, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
+    try core.play(deck: .a, generation: g)
+    let history = core.renderOffline(frames: 2000)
+    #expect(history.left[1999] == 0.0625)
+    try core.setEffect(kind, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    let touch = core.renderOffline(frames: 400)
+    #expect(touch.left[0] == 0.0625)
+    #expect(abs(touch.left[399] - 0.09375) < 0.00001)
+    try core.setEffect(kind, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
+    _ = core.renderOffline(frames: 32)
+    let lifted = core.renderOffline(frames: 32)
+    #expect(lifted.left[31] == 0.0625)
+    try core.setEffect(kind, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    _ = core.renderOffline(frames: 200)
+    let silent = [Float](repeating: 0, count: 16000)
+    try core.play(deck: .a, generation: g)
+    let next = try core.load(PCMAsset(interleavedStereo: silent, sampleRate: 8000),
+                             deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: next)
+    let replaced = core.renderOffline(frames: 1600)
+    #expect(replaced.left.dropFirst(64).allSatisfy { $0 == 0 })
+    #expect(core.snapshot()?.a.sourceFrame == 1600)
 }
 
 @Test func reverseGrainWaitsForTheColdBarAndUsesThePadRate() throws {

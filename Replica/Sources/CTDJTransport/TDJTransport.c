@@ -2367,7 +2367,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER || kind == TDJ_EFFECT_BEATMASHER ||
             kind == TDJ_EFFECT_DIGITAL_LOFI) {
             ramp_set(&f->wet, 0, 0);
-        } else if (kind == TDJ_EFFECT_REVERSE_GRAIN) {
+        } else if (kind == TDJ_EFFECT_REVERSE_GRAIN || kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
             if (changed_kind)
                 ramp_set(&f->wet, 0, 0);
         } else if (fx_is_dedicated_filter(kind)) {

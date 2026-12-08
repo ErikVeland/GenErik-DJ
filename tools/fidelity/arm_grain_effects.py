@@ -114,6 +114,51 @@ def render_tagged(effect, start, count):
     return left, right, output
 
 
+def check_transpose_audio(effect, probe):
+    level = 1048576
+    q24 = 16777216
+    for x, amount, press, bar in (
+        (0.25, 1, 0, 88200), (0.75, 1, 0, 120000), (1, 1, 0, 88200),
+        (0.25, 1, 16000, 88200), (0.75, 0.5, 16000, 88200), (1, 1, 16000, 88200),
+        (0.75, 0, 16000, 88200),
+    ):
+        effect.start(False, x, amount, bar, False)
+        assert get(effect.effect + 0xB8)[0] + 1 == 6880
+        release = press + 32000
+        commands = bytearray()
+        native = []
+        for start, end, enabled in ((0, press, False), (press, release, True), (release, release + 1024, False)):
+            effect.enable(enabled)
+            for position in range(start, end, 512):
+                count = min(512, end - position)
+                left, right, output = render_tagged(effect, position, count)
+                native.extend(zip(*output))
+                commands.extend(pack("<IIddd", count, enabled, 44100 * 240 / bar, x, amount))
+                for frame in zip(left, right):
+                    commands.extend(pack("<ii", *frame))
+        result = run([probe, "44100", "transpose"], input=commands, capture_output=True, check=True)
+        actual = list(iter_unpack("<2f", result.stdout))
+        assert len(actual) == len(native)
+        gain_error, error_frame = max(
+            (abs(native[i][1] - actual[i][1] * q24) / level, i) for i in range(512, release))
+        assert gain_error < 0.003, (x, amount, press, gain_error, error_frame)
+        assert all(r * q24 == level and l * q24 == 16 * (i + 1)
+                   for i, (l, r) in enumerate(actual[:max(press, 6879)]))
+        for i in range(release + 256, release + 1024):
+            assert (actual[i][0] * q24, actual[i][1] * q24) == (16 * (i + 1), level)
+        for i in range(release + 512, release + 1024):
+            assert native[i] == (16 * (i + 1), level), (i, native[i])
+        stationary = range(release - 12000, release)
+        native_delay = sum(i + 1 - native[i][0] / native[i][1] * (level / 16) for i in stationary)
+        actual_delay = sum(i + 1 - actual[i][0] / actual[i][1] * (level / 16) for i in stationary)
+        native_delay /= len(stationary)
+        actual_delay /= len(stationary)
+        assert abs(native_delay - actual_delay) < 12, (x, amount, press, native_delay, actual_delay)
+        print(f"Transpose x={x:g} y={amount:g} press={press}: "
+              f"peak gain error {gain_error:.6f}, mean delay archive {native_delay:.2f}, renderer {actual_delay:.2f}.",
+              flush=True)
+
+
 def check_reverse(effect, evidence):
     for bar in (22050, 32768, 88200):
         effect.start(True, 0.5, 1, bar, False)
@@ -173,10 +218,13 @@ def check_reverse(effect, evidence):
 
 
 if __name__ == "__main__":
-    destination = Path(argv[3]) if len(argv) > 3 else None
-    if destination:
-        destination.mkdir(exist_ok=True, parents=True)
     check_factory()
     grain_effect = NativeGrainEffect()
     check_transpose(grain_effect, argv[2])
-    check_reverse(grain_effect, destination)
+    if len(argv) > 3 and argv[3] == "--transpose-audio":
+        check_transpose_audio(grain_effect, argv[2])
+    else:
+        destination = Path(argv[3]) if len(argv) > 3 else None
+        if destination:
+            destination.mkdir(exist_ok=True, parents=True)
+        check_reverse(grain_effect, destination)
