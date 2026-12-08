@@ -270,7 +270,9 @@ extension SourceControl {
             if target.position == loopStart {
                 target.position = tdj_prepared_hotcue_preroll(loopStart, state.sourceSampleRate ?? snapshot.sampleRate)
             }
-            return [target, release]
+            var lead = release
+            lead.position = tdj_prepared_hotcue_preroll(release.position, state.sourceSampleRate ?? snapshot.sampleRate)
+            return state.phase == .queued ? [target, release, lead] : [target, lead]
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             if preview {
                 prepareHotcueEntry(at: position, quantum: quantum, loopEnd: loopEnd)

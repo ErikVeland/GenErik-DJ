@@ -8,6 +8,14 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Replacement pre-roll after a promoted Flux lift
+
+R846 starts the replacement from 255 reference frames before its exit cue. The replacement starts before the deadline when enough time remains, or at lift when the pad stays down until the deadline. The outgoing loop keeps its source cursor through the overlap. The deck clears the loop at the scheduled beat. The stream planner covers both cursors before playback needs them.
+
+The comparison covered 42 cases at 44.1 kHz with 64-, 96- and 128-frame callbacks. Thirty-eight had playable reference PCM. The 12 synced Flux cases with playable reference audio settled within 0.012 source frame of TDJ1. R845 measured a difference of up to 255 frames. The lowest signal across those cases stayed above 0.060 of full scale on a 0.125 constant source. Resident and streamed output agreed, and the peer deck stayed sample-exact.
+
+All 32 focused Mac tests, 16 paired stopped auditions and 18 paired timing cases passed. The iOS ARM64 syntax check retained the existing recorder conversion warning. The largest settled unsynced difference was 2.971 frames. GenErik keeps its playable fallback when the archive's early-release request precedes the file. Other playback rates, lift near a loop seam, and paired A10X checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r846/`. [Paired release probe](../../tools/fidelity/compare_saved_loop_release.py)
+
 ### Flux lift during an audible queued preview
 
 R845 compared 22 saved-loop lifts after Play took over the preview at 44.1 kHz. The fixture used 128-frame callbacks with both Flux settings. It lifted before the first report, during pre-roll, at the queued beat and after it. Resident and streamed GenErik output matched, and the peer deck stayed sample-exact. For Flux off, the archived voice kept the loop and the largest paired constant-signal difference was 0.000484 of full scale.

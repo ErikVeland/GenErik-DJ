@@ -106,8 +106,7 @@ def render_until(renderer_address, start, end, block):
 
 
 def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, callbacks, prior_playback, span,
-                                slicing_lift, launch_phase, audio, outgoing_audio):
-    block = 128
+                                slicing_lift, launch_phase, audio, outgoing_audio, block):
     origin = 430080
     frames_per_beat = sample_rate // 2
     launch = origin + delay
@@ -200,7 +199,7 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
         assert get(deck + 0x1C, 4) == (2 * beat, 0, 2 * beat + span, 0)
         if audio is not None:
             for frame in range(now, max(now, launch) + 1024, block):
-                capture_audio_block(audio, frame, renderer)
+                capture_audio_block(audio, frame, renderer, block)
             return {"lift": now - origin, "source": None, "deadline": None, "fresh_report": fresh}
         print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=retained")
         return
@@ -232,8 +231,8 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
         assert pair(*get(resume_renderer + 0xC, 2)) == source - 255
         if source >= 0:
             for frame in range(now, max(now, deadline) + 1024, block):
-                capture_audio_block(outgoing_audio, frame, renderer)
-                capture_audio_block(audio, frame, resume_renderer, add=True)
+                capture_audio_block(outgoing_audio, frame, renderer, block)
+                capture_audio_block(audio, frame, resume_renderer, block, add=True)
         return {"lift": now - origin, "source": source, "deadline": deadline - origin, "fresh_report": fresh,
                 "report_frame": rendered, "report_clock": last_stamp - origin if last_stamp else None}
     if fresh:
@@ -524,7 +523,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         if play_release_callbacks is not None:
             return check_prepared_play_release(
                 calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks, prior_playback, span,
-                slicing_lift, launch_phase, audio, outgoing_audio,
+                slicing_lift, launch_phase, audio, outgoing_audio, block_frames,
             )
         if preview_cue is not None:
             return check_prepared_preview(calls, reads, preview_cue, seek, delay, audio, block_frames)

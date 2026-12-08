@@ -206,7 +206,8 @@ import Testing
         _ = playback.core.renderOffline(frames: 1)
         model.refreshPlayback()
         #expect(model.playbackSnapshot?.a.loopEnabled == false)
-        #expect(model.playbackSnapshot?.a.sourceFrame == 12001)
+        let resumed = try #require(model.playbackSnapshot?.a.sourceFrame)
+        #expect(abs(resumed - (12001 + preRoll.rounded() - preRoll)) < 0.00001)
     }
     await model.finishForShutdown()
 }
@@ -235,7 +236,9 @@ import Testing
     model.refreshPlayback()
     let released = try #require(model.playbackSnapshot?.a)
     #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
-    #expect(abs(released.sourceFrame - (10501 + (512.0 - 255) * 8000 / 44100)) < 0.00001)
+    let preRoll = 255.0 * 8000 / 44100
+    let exitFrame = 10501 + 512.0 * 8000 / 44100 - preRoll + preRoll.rounded() - preRoll
+    #expect(abs(released.sourceFrame - exitFrame) < 0.00001)
     await model.finishForShutdown()
 }
 
@@ -280,6 +283,7 @@ import Testing
         let playing = try #require(model.playbackSnapshot?.a)
         #expect(playing.phase == .playing && !playing.loopEnabled && !playing.jumpPending)
         #expect(playing.lastStartOutputFrame == 4000)
+        #expect(abs(playing.sourceFrame - (10064 - 255.0 * 8000 / 44100)) < 0.00001)
         #expect(audio.left.allSatisfy { $0 > 0.01 })
         await model.finishForShutdown()
         return
