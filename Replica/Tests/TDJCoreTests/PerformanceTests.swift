@@ -24,12 +24,50 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     core.processControlsWhileIdle()
     let release = SourceControl.releaseControllerScratch(
         deck: .a, generation: generation, outgoingRate: -0.5, snapshot: core.snapshot())
-    guard case .controllerScratchResume(_, _, let entry, _, let deadline) = release else {
+    guard case .controllerScratchResume(_, _, let entry, _, let deadline, false) = release else {
         Issue.record("Expected the scheduled scratch release")
         return
     }
     #expect(entry == 50_257)
     #expect(deadline == 88_655)
+}
+
+@Test(arguments: [false, true], [false, true])
+func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 96, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: true)
+    try core.setMasterBPM(120)
+    try core.setKeylock(keylock, deck: .a, generation: generation)
+    try core.play(deck: .a, generation: generation)
+    let reportFrame = early ? 93_713 : 88_400
+    _ = core.renderOffline(frames: reportFrame)
+    try core.perform(.flux, deck: .a, generation: generation)
+    try core.perform(.touch, deck: .a, generation: generation, value: 50_000, touchRate: 0.5)
+    core.processControlsWhileIdle()
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: -0.5, snapshot: core.snapshot())
+    guard case .controllerScratchResume(_, _, let entry, _, let deadline, true) = release else {
+        Issue.record("Expected the synced scratch release")
+        return
+    }
+    #expect(entry == (keylock ? 54_870 : 54_921))
+    #expect(deadline == (early ? 98_970 : 87_945))
+    let before = try #require(core.snapshot())
+    let targets = release.preparationTargets(snapshot: before, deck: .a, frames: 150_000)
+    #expect(targets.first?.position == entry)
+    #expect(targets.last?.position == before.a.sourceFrame)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    if early {
+        _ = core.renderOffline(frames: Int(deadline) - reportFrame)
+        #expect(core.snapshot()?.a.touchActive == true)
+        _ = core.renderOffline(frames: 1)
+    }
+    let after = try #require(core.snapshot()).a
+    #expect(after.synced && after.fluxEnabled && !after.touchActive && after.phase == .playing)
+    #expect(after.sourceFrame == entry + (early ? 1.25 : 0))
 }
 
 @Test(arguments: [false, true], [false, true])
@@ -57,7 +95,7 @@ func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool)
     try core.submit(release)
     core.processControlsWhileIdle()
     if !nearEnd {
-        guard case .controllerScratchResume(_, _, _, _, let deadline) = release else {
+        guard case .controllerScratchResume(_, _, _, _, let deadline, false) = release else {
             Issue.record("Expected the scheduled scratch release")
             return
         }

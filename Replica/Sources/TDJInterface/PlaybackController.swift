@@ -1716,7 +1716,7 @@ extension PlaybackController {
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
-            case .parkSlicingHotcue(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _):
+            case .parkSlicingHotcue(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _):
                 self = .touchRelease(deck)
             case .performance(let action, let deck, _, _, _, let enabled, _, _, _, _):
                 switch (action, enabled) {
@@ -1889,7 +1889,7 @@ extension PlaybackController {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
         case .performance(.touch, let deck, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
-             .controllerScratchResume(let deck, _, _, _, _),
+             .controllerScratchResume(let deck, _, _, _, _, _),
              .ordinaryFreeze(_, let deck, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)

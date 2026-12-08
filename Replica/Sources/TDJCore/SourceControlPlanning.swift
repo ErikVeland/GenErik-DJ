@@ -12,7 +12,7 @@ extension SourceControl {
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .controllerScratchResume(let deck, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
+            .controllerScratchResume(let deck, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -27,7 +27,7 @@ extension SourceControl {
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .controllerScratchResume(_, let generation, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
+            .controllerScratchResume(_, let generation, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -277,8 +277,9 @@ extension SourceControl {
                 }
                 target.reserveContinuing = state.fluxEnabled
             }
-        case .controllerScratchResume(_, let generation, let entry, let rate, _):
-            guard !state.synced, state.touchActive, state.touchWasPlaying, !state.loopEnabled,
+        case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced):
+            guard state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil && entry < Double(frames)),
+                state.touchActive, state.touchWasPlaying, !state.loopEnabled,
                 !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
                 rate.isFinite, abs(rate) <= 1, entry.isFinite, entry >= 0
             else {

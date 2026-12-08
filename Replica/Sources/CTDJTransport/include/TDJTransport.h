@@ -82,6 +82,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_SUPERSLICER_RELEASE -5
 #define TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE -6
 #define TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME -7
+#define TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME -8
 #define TDJ_TOUCH_WITH_RATE 3
 #define TDJ_TOUCH_FOLLOWS_POSITION 4
 #define TDJ_TOUCH_ORDINARY_FREEZE 5
@@ -265,6 +266,9 @@ double tdj_grid_edit_loop_frame(double frame, double start, double end);
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_playing_hotcue_preroll(double cue, double sample_rate);
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock);
+double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
+                                                 double anchor, double speed, bool keylock);
+double tdj_controller_synced_scratch_resume_delay(double beat, double bpm, double output_rate);
 double tdj_loop_wrap_position(double frame, double start, double end);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
