@@ -331,9 +331,10 @@ static void simultaneous_keylock_return_checks() {
     auto *asset = tdj_asset_create(source.data(), source.size() / 2, 48000);
     assert(asset);
 
-    enum class Return { Live, StopDuringRaw, StopAfterReturn, PanicAfterReturn, ParkedRateChange };
+    enum class Return { Live, RetriggerWhileWaiting, StopDuringRaw, StopAfterReturn, PanicAfterReturn, ParkedRateChange };
     for (Return action : {Return::Live, Return::StopDuringRaw, Return::StopAfterReturn, Return::PanicAfterReturn,
-                          Return::ParkedRateChange}) {
+                          Return::ParkedRateChange, Return::RetriggerWhileWaiting}) {
+        const bool live = action == Return::Live || action == Return::RetriggerWhileWaiting;
         auto *e = tdj_engine_create(48000, 1);
         assert(e);
         unsigned prime_mask = 0;
@@ -353,7 +354,7 @@ static void simultaneous_keylock_return_checks() {
         if (action != Return::StopDuringRaw && action != Return::ParkedRateChange)
             for (int deck = 0; deck < 2; ++deck)
                 command(e, TDJ_RATE, deck, 1);
-        if (action != Return::Live) {
+        if (!live) {
             if (action == Return::PanicAfterReturn)
                 command(e, TDJ_PANIC);
             else
@@ -371,23 +372,32 @@ static void simultaneous_keylock_return_checks() {
         const auto before = snapshot(e);
         prime_mask = 0;
         const auto first = render(e, block);
-        assert(prime_mask == (action == Return::Live ? 1u : 3u));
+        assert(prime_mask == (live ? 1u : 3u));
         const auto after = snapshot(e);
         assert(after.a.keylock && after.b.keylock);
         assert(after.a.state == TDJ_PLAYING && after.b.state == TDJ_PLAYING);
         assert(after.a.source_frame == before.a.source_frame + block * step &&
                after.b.source_frame == before.b.source_frame + block * step);
+        if (action == Return::RetriggerWhileWaiting) {
+            command(e, TDJ_RATE, 0, -.5);
+            command(e, TDJ_RATE, 0, 1);
+        }
         prime_mask = 0;
         const auto second = render(e, block);
-        assert(prime_mask == (action == Return::Live ? 2u : 0u));
-        if (action == Return::Live) {
+        assert(prime_mask == (live ? 2u : 0u));
+        if (live) {
             for (const auto *channel : {&first.l, &first.r, &second.l, &second.r})
                 assert(std::all_of(channel->begin(), channel->end(), [](float x) { return x > .1f && x < .5f; }));
+        }
+        if (action == Return::RetriggerWhileWaiting) {
+            prime_mask = 0;
+            render(e, block);
+            assert(prime_mask == 1u);
         }
         tdj_engine_destroy(e);
     }
     tdj_asset_destroy(asset);
-    puts("Live scratch return staggers both rebuilds. Stop, Panic and parked rate changes keep the next Play immediate.");
+    puts("Live scratch return gives waiting decks priority. Stop, Panic and parked rate changes keep Play immediate.");
 }
 
 static void busy_configuration_check() {
