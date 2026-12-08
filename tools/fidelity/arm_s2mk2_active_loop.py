@@ -87,7 +87,7 @@ class LoopedScratch(FileStartRelease):
             assert get(voice + 0x124)[0] == float_word(new_speed)
         return master, new_speed
 
-    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False, edit=None):
+    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8, speed=1, keylock=False, edit=None, fast=False):
         self.held = False
         self.voice_names, self.cache_reads = {}, []
         self.prepare_mixer(ReleaseTiming(rate=speed), keylock, SOURCE_LENGTH, 0)
@@ -101,6 +101,9 @@ class LoopedScratch(FileStartRelease):
         cache_start, cache_end = (int(float32(frame / cache_rate)) for frame in (LOOP_START, LOOP_END))
         self.warm_cache(0, LOOP_START, 1)
         self.warm_cache(0, LOOP_END, 1)
+        if fast:
+            for frame in range(LOOP_START, LOOP_END, 4 * CHUNK_FRAMES):
+                self.warm_cache(0, frame, 1)
         if keylock:
             self.warm_cache(1, cache_start, cache_rate)
             self.warm_cache(1, cache_end, cache_rate)
@@ -131,7 +134,10 @@ class LoopedScratch(FileStartRelease):
             change = first + callback * block
             self.set_loop_clock(change, master)
             master, speed = self.change_tempo(lane, target, change, master, speed, 120, synced)
-            held += self.capture(change, block, hold_callbacks - callback)
+            held += self.capture(change, block, hold_callbacks - callback - (4 if fast else 0))
+            if fast:
+                self.platter_rate = -0.5 if rate < 0 else 0.5
+                held += self.capture(first + (hold_callbacks - 4) * block, block, 4)
         else:
             held = self.capture(first, block, hold_callbacks)
         lift = first + hold_callbacks * block
@@ -156,7 +162,7 @@ class LoopedScratch(FileStartRelease):
         after = self.capture(lift, block, 8)
         return dict(report=report, block=block, rate=rate, synced=synced, flux=flux, entry=entry, held=held,
                     first=first, lift=lift, speed=speed, keylock=keylock, constant_pcm=self.constant_pcm,
-                    press_speed=press_speed, edit=edit,
+                    press_speed=press_speed, edit=edit, fast=fast,
                     resume=resume, deadline=pair(*get(self.resumed + 0x190, 2)) - lift,
                     requests=list(self.requests), after=after)
 
@@ -253,7 +259,7 @@ def compare_speed_audio(case, binary, streamed):
     mode = "--scratch-release-flux-loop"
     if edit:
         args += edit
-        mode = "--scratch-release-moving-tempo"
+        mode = "--scratch-release-fast-scratch" if case["fast"] else "--scratch-release-moving-tempo"
     output = subprocess.check_output([str(binary), mode, *map(str, args)], text=True)
     rows = list(DictReader(output.splitlines()))
     assert len(rows) == (hold + 8) * width
@@ -285,8 +291,10 @@ def compare_speed_audio(case, binary, streamed):
     if edit:
         archived_reports = [part["report"] for part in case["held"]]
         native_reports = [int(rows[index * width]["report"]) for index in range(hold)]
-        assert native_reports == archived_reports, (args, native_reports, archived_reports)
+        cursor_error = max(abs(native - archived) for native, archived in zip(native_reports, archived_reports))
+        metrics["held_report_error"] = cursor_error
         metrics["held_reports"] = native_reports
+        assert cursor_error <= (1 if case["fast"] else 0), (args, native_reports, archived_reports)
     if not keylock:
         assert max(metrics["press_audio_error"], metrics["press_seam_error"]) < 0.00005, (args, metrics)
         assert metrics["release_audio_error"] < 0.00025, (args, metrics)
@@ -306,11 +314,14 @@ def main():
     parser.add_argument("--flux-clock", action="store_true")
     parser.add_argument("--speed-audio", action="store_true")
     parser.add_argument("--moving-tempo", action="store_true")
+    parser.add_argument("--fast-scratch", action="store_true")
     args = parser.parse_args()
     if args.speed_audio and (args.native is None or args.flux_clock or args.release):
         parser.error("--speed-audio requires --native and runs its own clock and mixer checks.")
-    if args.moving_tempo and (args.native is None or args.speed_audio or args.flux_clock or args.release):
-        parser.error("--moving-tempo requires --native and runs its own comparison.")
+    if (args.moving_tempo or args.fast_scratch) and (
+        args.native is None or args.speed_audio or args.flux_clock or args.release or args.moving_tempo and args.fast_scratch
+    ):
+        parser.error("Select one tempo comparison and pass --native.")
     archive = ArchiveStretch(b"")
     archive.imports[0x5D05CC] = signed_remainder
     probe = LoopedScratch(archive)
@@ -324,14 +335,17 @@ def main():
             sync_threshold = product((44844, 44849, 45124, 45398, 45404), (64, 96, 128), (0,),
                                      (False, True), (True,), (8,))
             matrix = chain(loop_edges, sync_threshold)
-        if args.moving_tempo:
+        if args.moving_tempo or args.fast_scratch:
             probe.constant_pcm = True
-            for report, width, rate, lane, change in product(
-                (44370, 66086), (64, 96, 128), (-0.5, 0.5), ("local", "master"), (0.8, 1.25)
-            ):
+            reports = (53000, 66086) if args.fast_scratch else (44370, 66086)
+            rates = (-8, -4.25, -3.5, 3.5, 4.25, 8) if args.fast_scratch else (-0.5, 0.5)
+            changes = (0.75, 1.25) if args.fast_scratch else (0.8, 1.25)
+            for report, width, rate, lane, change in product(reports, (64, 96, 128), rates, ("local", "master"), changes):
                 synced = lane == "master"
                 value = 120 * change if synced else change
-                case = probe.measure_loop(report, width, rate, synced, True, 8, 1, False, (lane, 4, value))
+                hold = 12 if args.fast_scratch else 8
+                case = probe.measure_loop(report, width, rate, synced, True, hold, 1, False, (lane, 4, value),
+                                          fast=args.fast_scratch)
                 case["native"] = [compare_speed_audio(case, args.native, stream) for stream in (False, True)]
                 print(json.dumps({key: item for key, item in case.items() if key not in ("held", "after")}), flush=True)
             return

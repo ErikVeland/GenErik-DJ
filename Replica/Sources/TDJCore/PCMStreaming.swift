@@ -83,6 +83,7 @@ public struct PCMSourceTarget: Equatable, Sendable {
     public var keylock: Bool
     public var reserveContinuing: Bool
     var bidirectionalScratch = false
+    var scratchReserveRate = 0.0
     var stutter: StutterSequence?
     public init(
         position: Double, speed: Double = 1, performanceRate: Double = 1, loopStart: Double = 0, loopEnd: Double = 0,
@@ -108,6 +109,7 @@ public struct PCMSourceTarget: Equatable, Sendable {
         result.keylock = keylock ? 1 : 0
         result.reserve_continuing = reserveContinuing ? 1 : 0
         result.bidirectional_scratch = bidirectionalScratch ? 1 : 0
+        result.scratch_reserve_rate = scratchReserveRate
         if let stutter { result.stutter = stutter.native }
         return result
     }

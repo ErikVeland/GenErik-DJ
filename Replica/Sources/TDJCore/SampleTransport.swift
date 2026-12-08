@@ -290,6 +290,8 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let keylock: Bool
     public let sourceFrame: Double
     let scratchReportFrame: Double?
+    private let scratchReserve: Double?
+    var scratchReserveRate: Double { scratchReserve ?? 0 }
     let scratchFluxEntry: Double?
     let scratchFluxDeadline: UInt64?
     public var waveformFrame: Double {
@@ -353,6 +355,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
             bpm: value.source_bpm, anchorFrame: value.grid_anchor, sampleRate: value.source_sample_rate,
             downbeatOffset: Int(value.grid_downbeat))
         sourceFrame = value.source_frame
+        scratchReserve = value.scratch_reserve_rate > 0 ? value.scratch_reserve_rate : nil
         scratchReportFrame = touchActive && value.scratch_report_frame.isFinite ? value.scratch_report_frame : nil
         scratchFluxEntry = touchActive && value.scratch_flux_entry.isFinite ? value.scratch_flux_entry : nil
         scratchFluxDeadline = scratchFluxEntry.map { _ in value.scratch_flux_deadline }

@@ -55,7 +55,7 @@ typedef struct {
     bool loop_enabled, flux_enabled, touch_active, jump_pending, touch_was_playing, slice_play_promoted;
     bool slice_play_preparing, ordinary_freeze, s2mk2_scratch;
     double loop_start, loop_end, continuing, performance_rate, jump_frame, jump_beat;
-    double scratch_source_rate;
+    double scratch_source_rate, scratch_reserve_rate;
     double touch_start, touch_end, touch_loop_frame, pending_touch_end, pending_loop_end, pending_loop_position;
     bool jump_loop, loop_rolling, hotcue_loop_tail;
     bool grid_click, grid_click_position_valid;
@@ -90,7 +90,7 @@ typedef struct {
     _Atomic double position, scratch_report, bpm, local_bpm, target, rate, lead;
     _Atomic double scratch_flux_entry;
     _Atomic uint64_t scratch_flux_deadline;
-    _Atomic double source_sample_rate, grid_anchor;
+    _Atomic double source_sample_rate, grid_anchor, scratch_reserve_rate;
     _Atomic int32_t grid_downbeat;
     _Atomic uint32_t map_count;
     _Atomic int32_t map_downbeat;
@@ -135,7 +135,7 @@ typedef struct {
 
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
-    double scratch_step, scratch_rate, incoming_preroll;
+    double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool outgoing_loop_edge;
@@ -1367,6 +1367,7 @@ static tdj_stream_target stream_target(deck *d, double master) {
                                .continuing_position = d->continuing,
                                .keylock = d->keylock,
                                .bidirectional_scratch = uses_scratch_filter(d),
+                               .scratch_reserve_rate = d->scratch_reserve_rate,
                                .reserve_continuing = (d->flux_enabled || d->loop_rolling) && (d->loop_enabled || d->touch_active)};
 }
 static bool append_request(tdj_stream_request *r, const tdj_stream_request *extra) {
@@ -2460,6 +2461,7 @@ static void publish(tdj_engine *e) {
             }
         }
         atomic_store(&p->scratch_report, scratch_report);
+        atomic_store(&p->scratch_reserve_rate, uses_scratch_filter(d) ? d->scratch_reserve_rate : 0);
         atomic_store(&p->scratch_flux_entry, scratch_flux_entry);
         atomic_store(&p->scratch_flux_deadline, scratch_flux_deadline);
         atomic_store(&p->bpm, d->bpm);
@@ -2613,6 +2615,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->slice_play_preparing, 0);
         atomic_init(&p->ordinary_freeze, 0);
         atomic_init(&p->performance_rate, 1);
+        atomic_init(&p->scratch_reserve_rate, 0);
         atomic_init(&p->volume, i < 2 ? 1 : 0);
         atomic_init(&p->gain, 1);
         atomic_init(&p->low, 1);
@@ -4041,11 +4044,13 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (with_rate && (!isfinite(c.touch_rate) || (!absolute_rate && fabs(c.touch_rate) > 4)))
             return TDJ_INVALID;
         double scratch_speed = s2mk2_scratch ? source_rate(e, d) : 1;
-        double platter_rate = absolute_rate
-            ? fmax(-4 * scratch_speed, fmin(4 * scratch_speed, c.touch_rate))
-            : c.touch_rate * scratch_speed;
-        if (absolute_rate)
-            c.touch_rate = platter_rate / scratch_speed;
+        double platter_rate = absolute_rate ? c.touch_rate : c.touch_rate * scratch_speed;
+        if (absolute_rate) {
+            if (fabs(platter_rate) > 512.0 * 96000 / 555)
+                return TDJ_INVALID;
+            c.touch_rate = fmax(-4, fmin(4, platter_rate / scratch_speed));
+        }
+        double reserve_rate = absolute_rate ? tdj_controller_scratch_reserve_rate(platter_rate) : 0;
         if (!c.flag && !d->touch_active && !d->slice_play_preparing) {
             d->pending_touch_rate_valid = false;
             return TDJ_OK;
@@ -4066,6 +4071,10 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (same_pending || same_active) {
                 deck proposed = *d;
                 proposed.s2mk2_scratch = s2mk2_scratch;
+                if (s2mk2_scratch && d->s2mk2_scratch)
+                    proposed.scratch_reserve_rate = fmax(reserve_rate, d->scratch_reserve_rate);
+                else
+                    proposed.scratch_reserve_rate = reserve_rate;
                 if (same_pending) {
                     proposed.pending_touch_rate = c.touch_rate;
                     proposed.pending_touch_rate_valid = true;
@@ -4087,6 +4096,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                         d->scratch_encoder_position = 0;
                     }
                     d->scratch_source_rate = platter_rate;
+                    d->scratch_reserve_rate = proposed.scratch_reserve_rate;
                     if (c.scratch_encoder_position_valid)
                         d->scratch_encoder_position = c.scratch_encoder_position;
                 }
@@ -4128,6 +4138,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.position = entry;
             proposed.touch_active = true;
             proposed.s2mk2_scratch = s2mk2_scratch;
+            proposed.scratch_reserve_rate = reserve_rate;
             proposed.touch_start = c.value;
             proposed.touch_end = c.value2;
             proposed.stutter = c.stutter;
@@ -4189,6 +4200,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->s2mk2_scratch = s2mk2_scratch;
             if (s2mk2_scratch) {
                 d->scratch_source_rate = platter_rate;
+                d->scratch_reserve_rate = reserve_rate;
                 transition->scratch = (scratch_filter){0};
                 transition->motion = (scratch_motion){.last_position = scratch_entry, .signed_head = scratch_press,
                     .press_report = d->position, .report_cursor = round(scratch_entry * 44100 / d->asset->rate),
@@ -4419,6 +4431,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                     .outgoing_r = filtered_scratch ? (double)transition->scratch.right.x1 / SCRATCH_FILTER_SCALE
                                                    : transition->last_r,
                     .scratch_rate = c.value2,
+                    .scratch_reserve_rate = d->scratch_reserve_rate,
                     .scratch_step = (filtered_scratch ? transition->motion.read_rate : c.value2) *
                                     d->asset->rate / e->rate,
                     .incoming_preroll = signed_entry && !before_file ? c.value3 : 0,
@@ -5294,7 +5307,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double speed = source_rate(e, d);
                 double platter = held_scratch ? d->scratch_source_rate : fade->scratch_rate;
                 double source_step = d->asset->rate / e->rate;
-                scratch_segment(motion, platter, 4 * speed, source_step, frames);
+                double reserve_rate = held_scratch ? d->scratch_reserve_rate : fade->scratch_reserve_rate;
+                scratch_segment(motion, platter, fmax(4 * speed, reserve_rate), source_step, frames);
                 scratch_filter_update(&transition->scratch, platter, e->rate);
                 float read_step = (float)(motion->read_rate * source_step);
                 double position = held_scratch ? d->position : fade->outgoing_frame;
@@ -5764,6 +5778,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                         if (hotcue->scratch_release) {
                             outgoing.performance_rate = hotcue->scratch_step < 0 ? -1 : 1;
                             outgoing.bidirectional_scratch = hotcue->filtered_scratch;
+                            outgoing.scratch_reserve_rate = hotcue->scratch_reserve_rate;
                         }
                         tdj_stream_request tail;
                         if (tdj_stream_plan(d->asset, &outgoing, e->frame + 1, e->decks[j].generation, false, &tail) > 0)
@@ -5899,6 +5914,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .peak = atomic_load(&p->peak),
                                 .source_frame = atomic_load(&p->position),
                                 .scratch_report_frame = atomic_load(&p->scratch_report),
+                                .scratch_reserve_rate = atomic_load(&p->scratch_reserve_rate),
                                 .scratch_flux_entry = atomic_load(&p->scratch_flux_entry),
                                 .scratch_flux_deadline = atomic_load(&p->scratch_flux_deadline),
                                 .source_bpm = atomic_load(&p->bpm),
