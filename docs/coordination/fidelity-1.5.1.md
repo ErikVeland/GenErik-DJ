@@ -867,6 +867,16 @@ An explicit deck Stop at `0x17FEAA` clears the direct-render state. The ordinary
 
 In six Mac comparisons, GenErik produces the same PCM from resident and streamed sources. With Key Lock on, the 440 Hz test tone stays within 0.003 Hz of its original pitch across the scheduled rate changes. With Key Lock off, the tone follows the selected rate. The archive fixture establishes the cache route and cursor under its fixed clock. Paired musical PCM, the original controller's live clock updates and A10X playback remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r791/`. [Archive replay](../../tools/fidelity/arm_playing_hotcue_keylock.py)
 
+#### Pitch after a playing Hotcue under the mixer clock
+
+R792 feeds a 440 Hz tone to the archived mixer with Key Lock and Sync enabled. The native mixer call at `0x190174` gets the immediate rate and reference inputs from separate clock fields. The probe varies both inputs and uses the scale from the clock writer at `0x16E6FC`.
+
+In seven 160-callback replays, the pad still requests the unity-rate cache. The mixer then resamples its audio. When both clock inputs call for the same sustained rate, the tone settles at 352, 440, 550 or 660 Hz for rates of 0.8×, 1×, 1.25× and 1.5×. Source frames advance at the corresponding rate. When only the immediate rate changes and the reference still calls for 1×, pitch bends during the transition and settles at 440 Hz. All seven mixes stay audible.
+
+Eight Mac cases apply a master tempo change after a synced playing Hotcue. GenErik follows the new rate and preserves the pitch within 0.007 Hz of 440 Hz once settled with Key Lock on. With Key Lock off, pitch follows the new rate. Resident and streamed PCM match exactly. All 40 earlier archive cases reproduce their results exactly.
+
+The archive probe controls the mixer inputs directly. The audio callback reads those inputs from the provider attached through `0x16F4F2`. The live TDJ1 controls that drive the provider, paired musical recordings and A10X playback remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r792/`. [Tonal replay](../../tools/fidelity/arm_playing_hotcue_pitch.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
