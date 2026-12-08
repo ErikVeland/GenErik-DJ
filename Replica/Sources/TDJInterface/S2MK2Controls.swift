@@ -25,6 +25,7 @@ struct S2MK2Controls {
         var next = 0
         var count = 0
         var coasting = false
+        var encoderPosition: Int64 = 0
 
         func moving(at now: ContinuousClock.Instant) -> Bool {
             guard let lastMotion else { return false }
@@ -33,9 +34,10 @@ struct S2MK2Controls {
 
         var rate: Double { samples.sum() / Double(max(1, count)) }
 
-        mutating func move(_ ticks: Int, timestamp: Int, alternate: Bool, now: ContinuousClock.Instant) -> Double? {
+        mutating func move(_ ticks: Int, timestamp: Int, alternate: Bool, now: ContinuousClock.Instant) -> Double {
             let elapsed = (timestamp - self.timestamp) & 0x3fffff
-            guard elapsed > 0 else { return nil }
+            encoderPosition &+= Int64(ticks)
+            guard elapsed > 0 else { return rate }
             self.timestamp = timestamp
             if let lastMotion, now - lastMotion >= S2MK2Controls.scratchIdle {
                 samples = .zero
@@ -222,10 +224,10 @@ struct S2MK2Controls {
                 events.append(.scratchEnd(deck))
             }
             let wasScratching = touched.contains(deck) || scratchClocks[side].coasting
-            if wasScratching, ticks != 0, let rate = scratchClocks[side].move(
-                ticks, timestamp: wheel >> 10, alternate: held(16, 0x80), now: now)
-            {
-                events.append(.scratchRate(deck, rate, coasting: scratchClocks[side].coasting))
+            if wasScratching, ticks != 0 {
+                let rate = scratchClocks[side].move(ticks, timestamp: wheel >> 10, alternate: held(16, 0x80), now: now)
+                events.append(.scratchRate(deck, rate, coasting: scratchClocks[side].coasting,
+                                           encoderPosition: scratchClocks[side].encoderPosition))
             }
             if !held(0x0a, touchMask), touched.remove(deck) != nil {
                 if scratchClocks[side].moving(at: now), abs(scratchClocks[side].rate) > 3 {

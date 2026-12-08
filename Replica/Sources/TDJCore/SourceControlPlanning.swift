@@ -12,7 +12,7 @@ extension SourceControl {
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .controllerScratchMotion(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(let deck, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -27,7 +27,7 @@ extension SourceControl {
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .controllerScratchMotion(_, let generation, _, _), .controllerScratchResume(_, let generation, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
+            .controllerScratchMotion(_, let generation, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -277,22 +277,28 @@ extension SourceControl {
                 }
                 target.reserveContinuing = state.fluxEnabled
             }
-        case .controllerScratchMotion(_, let generation, let frame, let rate):
+        case .controllerScratchMotion(_, let generation, let frame, let rate, _):
             return Self.performance(.touch, deck, generation, value: frame, end: 0, enabled: true,
                                     quantum: 0, touchRate: rate)
-                .preparationTargets(snapshot: snapshot, deck: deck, frames: frames)
-        case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced):
-            let pastFile = entry >= Double(frames)
-            guard state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
+                .preparationTargets(snapshot: snapshot, deck: deck, frames: frames).map {
+                    var scratch = $0
+                    scratch.bidirectionalScratch = true
+                    return scratch
+                }
+        case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced, let encoderPosition):
+            guard let entry, state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
                 state.touchActive, state.touchWasPlaying, !state.loopEnabled,
                 !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
                 rate.isFinite, abs(rate) <= 1, entry.isFinite, synced || entry >= 0
             else {
-                return Self.releaseControllerScratch(deck: deck, generation: generation, outgoingRate: rate, snapshot: nil)
+                return Self.performance(.touch, deck, generation, value: Self.controllerScratchReleaseValue,
+                                        end: rate, enabled: false, quantum: 0)
                     .preparationTargets(snapshot: snapshot, deck: deck, frames: frames)
             }
+            let pastFile = entry >= Double(frames)
             var outgoing = target
             outgoing.performanceRate = rate < 0 ? -1 : 1
+            outgoing.bidirectionalScratch = encoderPosition != nil
             outgoing.keylock = false
             outgoing.reserveContinuing = false
             if pastFile { return [outgoing] }

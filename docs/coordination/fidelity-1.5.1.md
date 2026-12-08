@@ -1072,6 +1072,16 @@ In 155 paired callbacks with zero count input, GenErik's cursor differed from th
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r812/`. [Archived motion replay](../../tools/fidelity/arm_s2mk2_held_motion.py) · [Native cursor probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Native held platter motion and gain
+
+R813 sends the cumulative signed encoder position with S2 MK2 scratch commands. The renderer takes the difference once per audio callback. It applies the 22-segment correction and ten-segment mean to the scratch cursor. The latest platter speed still controls the filter and the near-zero gain ramp. Source preparation covers both directions while the averaged cursor changes direction.
+
+The cursor stayed within 2.58 source frames of the archived renderer across 620 paired callbacks at 44.1 kHz. The runs covered five callback sizes, resident and streamed audio, and motion with and without encoder counts. Streamed runs recorded zero missing output frames and zero source read misses. The unity and near-zero gain fixture and eight filter and release cases matched the reference for all checked samples. Twenty focused Swift tests passed. The earlier scratch and gain probes passed, and all 24 Hotcue renders matched the previous source.
+
+GenErik retains the encoder movement when two reports have the same timestamp. It reuses the last finite speed because TDJ1 can emit infinity in that case. The cursor match uses GenErik's existing interpolator. Paired scratch audio, exact source interpolation and sustained A10X performance remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r813/`. [Archive and native cursor replay](../../tools/fidelity/arm_s2mk2_held_motion.py) · [Native filter and release probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

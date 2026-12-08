@@ -43,6 +43,7 @@ typedef struct {
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
     uint64_t scratch_resume_at;
+    int64_t scratch_encoder_position;
     double scratch_resume_position, scratch_resume_rate;
     bool scratch_resume_synced;
     int32_t state;
@@ -116,7 +117,7 @@ typedef struct {
 
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
-    double scratch_step;
+    double scratch_step, scratch_rate;
     unsigned age, length, first_block, tail_count, tail_read;
     bool hold_cue, read_outgoing, continuous, scratch_release, filtered_scratch;
 } hotcue_transition;
@@ -137,7 +138,18 @@ typedef struct {
     float speed, target, cutoff;
 } scratch_filter;
 
-enum { SCRATCH_FILTER_SCALE = 1 << 24 };
+enum {
+    SCRATCH_FILTER_SCALE = 1 << 24, SCRATCH_GAIN_ONE = 32767,
+    SCRATCH_RATE_WINDOW = 10, SCRATCH_CORRECTION_WINDOW = 22,
+};
+
+typedef struct {
+    int64_t consumed_position;
+    float reference, correction, error_sum, rates[SCRATCH_RATE_WINDOW];
+    double read_rate;
+    unsigned correction_count, rate_count;
+    int gain, gain_target, gain_step;
+} scratch_motion;
 
 // Output history survives source changes. Musical position remains in deck.
 typedef struct {
@@ -146,6 +158,7 @@ typedef struct {
     bool pending, playing;
     hotcue_transition hotcue;
     scratch_filter scratch;
+    scratch_motion motion;
 } dry_transition;
 
 enum { SYNC_LEGACY = 0, SYNC_TEMPO_ONLY, SYNC_BAR };
@@ -960,8 +973,10 @@ static void scratch_filter_update(scratch_filter *filter, double speed, double r
 }
 
 static inline double scratch_filter_sample(const scratch_filter *filter, scratch_filter_channel *channel,
-                                           double sample) {
+                                           double sample, int gain) {
     int64_t x = (int64_t)(fmin(64, fmax(-64, sample)) * SCRATCH_FILTER_SCALE);
+    if (gain != SCRATCH_GAIN_ONE + 1)
+        x = (x * gain) >> 15;
     int64_t y = (filter->b0 * x + filter->b1 * channel->x1 + filter->b2 * channel->x2 -
                  filter->a1 * channel->y1 - filter->a2 * channel->y2) >> 24;
     channel->x2 = channel->x1;
@@ -975,17 +990,53 @@ static bool uses_scratch_filter(const deck *d) {
     return d->touch_active && d->s2mk2_scratch && !d->braking && !d->vocal_mode && !stem_active(d);
 }
 
+static void scratch_segment(scratch_motion *motion, double platter_rate, double rate_limit,
+                            double source_step, unsigned frames) {
+    float reported = (float)platter_rate;
+    const float encoder_scale = 1.6108843088150024f;
+    float error = motion->reference / encoder_scale - reported;
+    motion->error_sum += error;
+    if (++motion->correction_count == SCRATCH_CORRECTION_WINDOW) {
+        motion->correction = motion->error_sum / SCRATCH_CORRECTION_WINDOW;
+        motion->error_sum = 0;
+        motion->correction_count = 0;
+    }
+
+    unsigned history = motion->rate_count < SCRATCH_RATE_WINDOW ? motion->rate_count++ : SCRATCH_RATE_WINDOW - 1;
+    memmove(motion->rates + 1, motion->rates, history * sizeof(*motion->rates));
+    motion->rates[0] = reported + motion->correction;
+    float sum = 0;
+    for (unsigned i = 0; i < motion->rate_count; ++i)
+        sum += motion->rates[i];
+    double rate = fmax(-rate_limit, fmin(rate_limit, sum / motion->rate_count));
+    motion->read_rate = fabs(rate) * source_step * frames < 0.5 ? 0 : rate;
+
+    motion->gain = motion->gain_target;
+    motion->gain_target = fabs((double)reported) < 0.03 ? 0 : SCRATCH_GAIN_ONE;
+    motion->gain_step = (motion->gain_target - motion->gain) / (int)frames;
+}
+
+static inline void scratch_filter_pair(dry_transition *transition, double *left, double *right) {
+    scratch_filter *filter = &transition->scratch;
+    scratch_motion *motion = &transition->motion;
+    int gain = motion->gain == SCRATCH_GAIN_ONE && !motion->gain_step ? SCRATCH_GAIN_ONE + 1 : motion->gain;
+    motion->gain += motion->gain_step;
+    *left = scratch_filter_sample(filter, &filter->left, *left, gain);
+    *right = scratch_filter_sample(filter, &filter->right, *right, gain);
+}
+
 static void mix_hotcue(dry_transition *transition, const hotcue_keylock_tail *tail, const deck *d, unsigned callback_frames,
                        double reference_block, double step, bool incoming_ready, double *left, double *right) {
     hotcue_transition *t = &transition->hotcue;
-    scratch_filter *filter = &transition->scratch;
     if (t->scratch_release && t->age == t->length) {
         double gain = 1 - 1.0 / t->length;
         *left *= gain;
         *right *= gain;
         if (t->filtered_scratch) {
-            *left += scratch_filter_sample(filter, &filter->left, 0);
-            *right += scratch_filter_sample(filter, &filter->right, 0);
+            double old_l = 0, old_r = 0;
+            scratch_filter_pair(transition, &old_l, &old_r);
+            *left += old_l;
+            *right += old_r;
         }
         return;
     }
@@ -1032,10 +1083,8 @@ static void mix_hotcue(dry_transition *transition, const hotcue_keylock_tail *ta
         }
     }
     double old_l = t->outgoing_l * outgoing, old_r = t->outgoing_r * outgoing;
-    if (t->filtered_scratch) {
-        old_l = scratch_filter_sample(filter, &filter->left, old_l);
-        old_r = scratch_filter_sample(filter, &filter->right, old_r);
-    }
+    if (t->filtered_scratch)
+        scratch_filter_pair(transition, &old_l, &old_r);
     *left = *left * incoming + old_l;
     *right = *right * incoming + old_r;
 }
@@ -1079,6 +1128,7 @@ static tdj_stream_target stream_target(deck *d, double master) {
                                .stutter = d->touch_active ? d->stutter : (tdj_stutter_sequence){0},
                                .continuing_position = d->continuing,
                                .keylock = d->keylock,
+                               .bidirectional_scratch = uses_scratch_filter(d),
                                .reserve_continuing = (d->flux_enabled || d->loop_rolling) && (d->loop_enabled || d->touch_active)};
 }
 static bool append_request(tdj_stream_request *r, const tdj_stream_request *extra) {
@@ -1123,6 +1173,7 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
         tdj_stream_target release = t;
         release.position = fmax(0, d->scratch_resume_position);
         release.performance_rate = 1;
+        release.bidirectional_scratch = false;
         release.reserve_continuing = false;
         tdj_stream_request pending;
         status = tdj_stream_plan(d->asset, &release, e->frame + 1, d->generation, false, &pending);
@@ -1208,6 +1259,7 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     if (d->scratch_resume_at && d->scratch_resume_position < d->asset->frames) {
         t.position = fmax(0, d->scratch_resume_position);
         t.performance_rate = 1;
+        t.bidirectional_scratch = false;
         t.reserve_continuing = false;
         out[1] = (tdj_stream_future){t, 2, 0, pending_timeline, pending_timeline};
         return 2;
@@ -3596,6 +3648,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                                (c.value2 == 0 || c.value == d->touch_start) && same_stutter(&c.stutter, &d->stutter);
             if (same_pending || same_active) {
                 deck proposed = *d;
+                proposed.s2mk2_scratch = s2mk2_scratch;
                 if (same_pending) {
                     proposed.pending_touch_rate = c.touch_rate;
                     proposed.pending_touch_rate_valid = true;
@@ -3609,8 +3662,16 @@ static int apply(tdj_engine *e, tdj_command c) {
                 int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
                 if (status != TDJ_OK)
                     return status;
-                if (s2mk2_scratch && !d->s2mk2_scratch)
-                    e->transitions[c.deck].scratch = (scratch_filter){0};
+                bool keeps_scratch = d->s2mk2_scratch && s2mk2_scratch;
+                if (s2mk2_scratch) {
+                    if (!keeps_scratch) {
+                        e->transitions[c.deck].scratch = (scratch_filter){0};
+                        e->transitions[c.deck].motion = (scratch_motion){0};
+                        d->scratch_encoder_position = 0;
+                    }
+                    if (c.scratch_encoder_position_valid)
+                        d->scratch_encoder_position = c.scratch_encoder_position;
+                }
                 d->s2mk2_scratch = s2mk2_scratch;
                 if (same_pending) {
                     d->pending_touch_rate = c.touch_rate;
@@ -3630,7 +3691,10 @@ static int apply(tdj_engine *e, tdj_command c) {
                             e->running = true;
                         }
                     }
-                    set_performance_rate(e, c.deck, c.touch_rate, false);
+                    if (keeps_scratch && uses_scratch_filter(d))
+                        d->performance_rate = c.touch_rate;
+                    else
+                        set_performance_rate(e, c.deck, c.touch_rate, false);
                 }
                 return TDJ_OK;
             }
@@ -3639,6 +3703,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             double entry = touch_entry(c.value, c.value2, with_rate ? c.touch_rate : 1);
             proposed.position = entry;
             proposed.touch_active = true;
+            proposed.s2mk2_scratch = s2mk2_scratch;
             proposed.touch_start = c.value;
             proposed.touch_end = c.value2;
             proposed.stutter = c.stutter;
@@ -3685,8 +3750,11 @@ static int apply(tdj_engine *e, tdj_command c) {
             }
             d->touch_active = true;
             d->s2mk2_scratch = s2mk2_scratch;
-            if (s2mk2_scratch)
+            if (s2mk2_scratch) {
                 e->transitions[c.deck].scratch = (scratch_filter){0};
+                e->transitions[c.deck].motion = (scratch_motion){0};
+                d->scratch_encoder_position = c.scratch_encoder_position_valid ? c.scratch_encoder_position : 0;
+            }
             d->ordinary_freeze = false;
             if (d->slice_play_preparing && !timed_slice)
                 d->last_start = e->frame;
@@ -3754,7 +3822,13 @@ static int apply(tdj_engine *e, tdj_command c) {
                         d->scratch_resume_position = waiting.scratch_resume_position;
                         d->scratch_resume_rate = waiting.scratch_resume_rate;
                         d->scratch_resume_synced = synced_resume;
-                        set_performance_rate(e, c.deck, waiting.performance_rate, false);
+                        if (uses_scratch_filter(d)) {
+                            if (c.scratch_encoder_position_valid)
+                                d->scratch_encoder_position = c.scratch_encoder_position;
+                            d->performance_rate = waiting.performance_rate;
+                        } else {
+                            set_performance_rate(e, c.deck, waiting.performance_rate, false);
+                        }
                     }
                     if (status != TDJ_SOURCE_CAPACITY)
                         return status;
@@ -3838,23 +3912,26 @@ static int apply(tdj_engine *e, tdj_command c) {
             } else if (ends_file) {
                 deck outgoing = *d;
                 outgoing.scratch_resume_at = 0;
-                outgoing.touch_active = false;
+                outgoing.touch_active = uses_scratch_filter(d);
+                outgoing.flux_enabled = false;
                 outgoing.keylock = false;
                 outgoing.performance_rate = c.value2 / source_rate(e, d);
                 int status = stream_validate(e, c.deck, &outgoing, e->bpm, c.preparation_ticket, c.generation);
                 if (status != TDJ_OK)
                     return status;
             }
+            bool filtered_scratch = uses_scratch_filter(d);
+            if (filtered_scratch && c.scratch_encoder_position_valid)
+                proposed.scratch_encoder_position = c.scratch_encoder_position;
             proposed.scratch_keylock_return = proposed.state == TDJ_PLAYING &&
-                                               (d->scratch_keylock_return || d->performance_rate != 1);
-            if (d->performance_rate != 1)
+                (d->scratch_keylock_return || d->performance_rate != 1 || filtered_scratch);
+            if (d->performance_rate != 1 || filtered_scratch)
                 proposed.scratch_keylock_return_frame = e->frame;
             dry_transition *transition = &e->transitions[c.deck];
             bool fade_scratch = controller_scratch_release && (proposed.state == TDJ_PLAYING || ends_file) &&
                 transition->playing && !transition->hotcue.length && !d->stream_failed && !d->vocal_mode &&
                 !stem_active(d) && !tdj_keylock_spectral(e->keylocks[c.deck]);
             double scratch_frame = d->position;
-            bool filtered_scratch = uses_scratch_filter(d);
             *d = proposed;
             if (!any_deck_active(e) && e->running) {
                 advance_clock_epoch(e);
@@ -3870,7 +3947,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                                                    : transition->last_l,
                     .outgoing_r = filtered_scratch ? (double)transition->scratch.right.x1 / SCRATCH_FILTER_SCALE
                                                    : transition->last_r,
-                    .scratch_step = c.value2 * d->asset->rate / e->rate,
+                    .scratch_rate = c.value2,
+                    .scratch_step = (filtered_scratch ? transition->motion.read_rate : c.value2) *
+                                    d->asset->rate / e->rate,
                     .length = (unsigned)fmax(2, round(256 * e->rate / 44100)),
                     .read_outgoing = true, .scratch_release = true, .filtered_scratch = filtered_scratch,
                 };
@@ -4542,7 +4621,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     for (int i = 0; i < mix_decks; ++i) {
         e->mix.decks[i].peak = 0;
         deck *d = &e->decks[i];
-        if (count <= 128 && d->scratch_keylock_return && d->scratch_keylock_return_frame < oldest_keylock_return &&
+        if (count <= 128 && !uses_scratch_filter(d) && d->scratch_keylock_return &&
+            d->scratch_keylock_return_frame < oldest_keylock_return &&
             d->state == TDJ_PLAYING && !d->stream_starved && !d->braking && d->performance_rate == 1 &&
             d->keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
             waiting_keylock_deck = i;
@@ -4686,11 +4766,21 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition_request(e, i, 0);
             transition->playing = playing;
             bool held_scratch = playing && uses_scratch_filter(d);
-            scratch_filter *filter = &transition->scratch;
-            if ((segment_boundary || !filter->cutoff) && (held_scratch || (fade->length && fade->filtered_scratch))) {
-                double platter = held_scratch ? d->performance_rate * source_rate(e, d)
-                                              : fade->scratch_step * e->rate / d->asset->rate;
-                scratch_filter_update(filter, platter, e->rate);
+            scratch_motion *motion = &transition->motion;
+            if (segment_boundary && (held_scratch || (fade->length && fade->filtered_scratch))) {
+                if (!f) {
+                    double counts = (double)d->scratch_encoder_position - motion->consumed_position;
+                    motion->consumed_position = d->scratch_encoder_position;
+                    motion->reference = (float)(counts * (128 * e->rate / 44100) / count);
+                }
+                double speed = source_rate(e, d);
+                double platter = held_scratch ? d->performance_rate * speed : fade->scratch_rate;
+                unsigned frames = count - f < hotcue_segment_frames ? count - f : hotcue_segment_frames;
+                double source_step = d->asset->rate / e->rate;
+                scratch_segment(motion, platter, 4 * speed, source_step, frames);
+                scratch_filter_update(&transition->scratch, platter, e->rate);
+                if (!held_scratch)
+                    fade->scratch_step = motion->read_rate * source_step;
             }
             if (!playing) {
                 if (d->slice_play_preparing || (d->slice_play_promoted && waiting_for_slice(d))) {
@@ -4791,7 +4881,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             bool render_keylock = d->keylock && !d->scratch_resume_at;
             // Keep both decks moving while the short callback rebuilds one scratch return.
-            if (d->scratch_keylock_return && !d->stream_starved && !d->braking && d->performance_rate == 1) {
+            if (!held_scratch && d->scratch_keylock_return && !d->stream_starved && !d->braking && d->performance_rate == 1) {
                 if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
                     render_keylock = !scratch_keylock_started &&
                                      (waiting_keylock_deck < 0 || waiting_keylock_deck == i);
@@ -4801,7 +4891,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->scratch_keylock_return = false;
             }
             float source_l, source_r, bypass_l = 0, bypass_r = 0;
-            if (d->stream_starved)
+            if (d->stream_starved || (held_scratch && motion->read_rate == 0))
                 source_l = source_r = 0;
             else if (d->braking)
                 brake_sample(e, i, wrap_start, wrap_end, &source_l, &source_r, &bypass_l, &bypass_r);
@@ -4830,7 +4920,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     source_r =
                         d->asset->samples[2 * at + 1] * (1 - fraction) + d->asset->samples[2 * next + 1] * fraction;
                 }
-                if (d->performance_rate == 0)
+                if (!held_scratch && d->performance_rate == 0)
                     source_l = source_r = 0;
                 else if (d->stem_split) {
                     float al, ar, bl, br;
@@ -4885,10 +4975,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 }
             }
             double dl = source_l + bypass_l, dr = source_r + bypass_r;
-            if (held_scratch) {
-                dl = scratch_filter_sample(filter, &filter->left, dl);
-                dr = scratch_filter_sample(filter, &filter->right, dr);
-            }
+            if (held_scratch)
+                scratch_filter_pair(transition, &dl, &dr);
             double step = d->asset->rate / e->rate * source_rate(e, d);
             if (transition->hotcue.length)
                 mix_hotcue(transition, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
@@ -4938,8 +5026,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 cr += tick;
             } else if (d->grid_click)
                 d->grid_click_position_valid = false;
-            bool loop_lead_in = d->loop_enabled && d->position < d->loop_start && d->performance_rate == 1;
-            d->position += step * d->performance_rate * (d->braking ? d->brake_rate : 1);
+            bool loop_lead_in = !held_scratch && d->loop_enabled && d->position < d->loop_start && d->performance_rate == 1;
+            d->position += held_scratch ? d->asset->rate / e->rate * motion->read_rate
+                                        : step * d->performance_rate * (d->braking ? d->brake_rate : 1);
             if (transition->hotcue.hold_cue && d->position >= transition->hotcue.cue)
                 transition->hotcue.hold_cue = false;
             if (d->hotcue_loop_tail && d->position >= d->asset->frames)
@@ -5083,8 +5172,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                         outgoing.position = hotcue->outgoing_frame;
                         outgoing.keylock = false;
                         outgoing.reserve_continuing = false;
-                        if (hotcue->scratch_release)
+                        if (hotcue->scratch_release) {
                             outgoing.performance_rate = hotcue->scratch_step < 0 ? -1 : 1;
+                            outgoing.bidirectional_scratch = hotcue->filtered_scratch;
+                        }
                         tdj_stream_request tail;
                         if (tdj_stream_plan(d->asset, &outgoing, e->frame + 1, e->decks[j].generation, false, &tail) > 0)
                             (void)append_request(&part, &tail);

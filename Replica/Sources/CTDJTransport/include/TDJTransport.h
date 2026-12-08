@@ -188,6 +188,8 @@ typedef struct {
     uint64_t id, generation, reference_generation, scratch_resume_output_frame;
     double value, value2, value3;
     double touch_rate;
+    int64_t scratch_encoder_position;
+    bool scratch_encoder_position_valid;
     tdj_stutter_sequence stutter;
     double load_loop_start, load_loop_end;
     tdj_asset *asset;

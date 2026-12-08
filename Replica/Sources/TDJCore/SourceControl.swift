@@ -76,8 +76,9 @@ public enum SourceControl: Sendable {
     case playingHotcue(Double, DeckID, UInt64)
     case ordinaryFreeze(Double, DeckID, UInt64, subdivision: Double, quantum: Double, retarget: Bool = false)
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
-    case controllerScratchMotion(DeckID, UInt64, frame: Double, rate: Double)
-    case controllerScratchResume(DeckID, UInt64, entry: Double, outgoingRate: Double, outputFrame: UInt64, synced: Bool)
+    case controllerScratchMotion(DeckID, UInt64, frame: Double, rate: Double, encoderPosition: Int64? = nil)
+    case controllerScratchResume(DeckID, UInt64, entry: Double?, outgoingRate: Double, outputFrame: UInt64,
+                                 synced: Bool, encoderPosition: Int64? = nil)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
         touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil)
@@ -86,7 +87,7 @@ public enum SourceControl: Sendable {
     package static let controllerScratchReleaseValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE)
 
     package static func releaseControllerScratch(
-        deck: DeckID, generation: UInt64, outgoingRate: Double, snapshot: PlaybackSnapshot?
+        deck: DeckID, generation: UInt64, outgoingRate: Double, snapshot: PlaybackSnapshot?, encoderPosition: Int64? = nil
     ) -> Self {
         if let snapshot {
             let state = snapshot[deck]
@@ -103,7 +104,8 @@ public enum SourceControl: Sendable {
                         let frame = UInt64(exactly: max(0, Double(snapshot.outputFrame) + delay))
                     {
                         return .controllerScratchResume(deck, generation, entry: entry,
-                                                        outgoingRate: outgoingRate, outputFrame: frame, synced: true)
+                                                        outgoingRate: outgoingRate, outputFrame: frame, synced: true,
+                                                        encoderPosition: encoderPosition)
                     }
                 } else if !state.synced {
                     let entry = tdj_controller_scratch_resume_frame(state.sourceFrame, sampleRate, state.speed, state.keylock)
@@ -116,12 +118,13 @@ public enum SourceControl: Sendable {
                     let frame = delay.isFinite && delay > 0 && delay < snapshot.sampleRate
                         ? snapshot.outputFrame + UInt64(delay) : snapshot.outputFrame
                     return .controllerScratchResume(deck, generation, entry: max(0, entry),
-                                                    outgoingRate: outgoingRate, outputFrame: frame, synced: false)
+                                                    outgoingRate: outgoingRate, outputFrame: frame, synced: false,
+                                                    encoderPosition: encoderPosition)
                 }
             }
         }
-        return .performance(.touch, deck, generation, value: controllerScratchReleaseValue,
-                            end: outgoingRate, enabled: false, quantum: 0)
+        return .controllerScratchResume(deck, generation, entry: nil, outgoingRate: outgoingRate,
+                                        outputFrame: 0, synced: false, encoderPosition: encoderPosition)
     }
 
     public static func parkTouchRelease(deck: DeckID, generation: UInt64) -> Self {
@@ -262,19 +265,27 @@ public enum SourceControl: Sendable {
             deck(id, generation)
             result.value = loopStart
             result.value2 = loopEnd
-        case .controllerScratchMotion(let id, let generation, let frame, let rate):
+        case .controllerScratchMotion(let id, let generation, let frame, let rate, let encoderPosition):
             result.kind = TDJ_TOUCH
             result.flag = TDJ_TOUCH_S2MK2_RATE
             deck(id, generation)
             result.value = frame
             result.touch_rate = rate
-        case .controllerScratchResume(let id, let generation, let entry, let rate, let frame, let synced):
+            result.scratch_encoder_position = encoderPosition ?? 0
+            result.scratch_encoder_position_valid = encoderPosition != nil
+        case .controllerScratchResume(let id, let generation, let entry, let rate, let frame, let synced, let encoderPosition):
             result.kind = TDJ_TOUCH
             deck(id, generation)
-            result.value = Double(synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME)
+            if let entry {
+                result.value = Double(synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME)
+                result.value3 = entry
+                result.scratch_resume_output_frame = frame
+            } else {
+                result.value = Self.controllerScratchReleaseValue
+            }
             result.value2 = rate
-            result.value3 = entry
-            result.scratch_resume_output_frame = frame
+            result.scratch_encoder_position = encoderPosition ?? 0
+            result.scratch_encoder_position_valid = encoderPosition != nil
         case .performance(
             let action, let id, let generation, let value, let end, let enabled, let quantum, let touchRate,
             let followsPosition, let stutter):
