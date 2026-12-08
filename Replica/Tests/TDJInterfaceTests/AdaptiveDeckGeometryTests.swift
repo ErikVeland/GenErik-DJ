@@ -59,14 +59,16 @@ func invalidPhoneGeometryUsesTheStandardPresentation(invalidEdge: Double) {
 @Test func frontDeckSlideCanReachCAndDAndKeepsTheEndsBounded() {
     var slide = FrontDeckSlideState()
     for (start, expected) in [(0, 1), (1, 2), (2, 3), (3, 3)] {
-        #expect(slide.begin(selected: start, deckCount: 4, width: 375))
+        let beganSlide = slide.begin(selected: start, deckCount: 4, width: 375)
+        #expect(beganSlide)
         slide.update(horizontal: -375, vertical: 0)
         let settlement = UUID()
         slide.end(velocity: 0, settlementID: settlement)
         #expect(slide.complete(settlementID: settlement) == expected)
     }
 
-    #expect(slide.begin(selected: 2, deckCount: 4, width: 375))
+    let beganReturn = slide.begin(selected: 2, deckCount: 4, width: 375)
+    #expect(beganReturn)
     slide.update(horizontal: 175, vertical: 0)
     #expect(slide.offset(deck: 2, width: 375) == 175)
     let settlement = UUID()
@@ -74,7 +76,8 @@ func invalidPhoneGeometryUsesTheStandardPresentation(invalidEdge: Double) {
     slide.reset(selected: 0)
     #expect(slide.complete(settlementID: settlement) == nil)
     #expect(slide.position == 0)
-    #expect(!slide.begin(selected: 2, deckCount: 2, width: 375))
+    let beganInvalidSlide = slide.begin(selected: 2, deckCount: 2, width: 375)
+    #expect(!beganInvalidSlide)
 }
 
 @Test(arguments: [50.0, 76, 150, 200]) func duoPreviewStripsShareTheShorterDeckLimit(lower: Double) {
