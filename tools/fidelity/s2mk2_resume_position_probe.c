@@ -655,9 +655,79 @@ static void capture_held_motion(tdj_asset *asset, unsigned block, bool with_coun
     tdj_engine_destroy(engine);
 }
 
+static void capture_interpolation(float *pcm, unsigned case_id, unsigned block, const double *rates, unsigned count,
+                                  bool streamed, bool release) {
+    tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                .max_output_frames = 512, .reserved = TDJ_STREAM_COMPACT_POOL};
+    int32_t status;
+    tdj_asset *asset = streamed
+        ? tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, pcm, &status)
+        : tdj_asset_create(pcm, source_frames, sample_rate);
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(asset && engine);
+    uint64_t ticket = 0;
+    if (streamed) {
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 24576, .end = release ? 152000 : 81920, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        assert(ticket && tdj_asset_service(asset, 64) >= 0);
+        assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    }
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 35025 - block, .value2 = 120,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[512], right[512];
+    assert(tdj_render(engine, block, left, right));
+    assert(snapshot(engine).a.source_frame == 35025);
+    for (unsigned i = 0; i < count; ++i) {
+        tdj_snapshot before = snapshot(engine);
+        if (!release || i < 6) {
+            submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE,
+                                         .value = before.a.source_frame, .touch_rate = rates[i]});
+        } else if (i == 6) {
+            submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                         .value2 = 0.5, .value3 = 95256,
+                                         .scratch_resume_output_frame = before.output_frame + 56});
+        }
+        assert(tdj_render(engine, block, left, right));
+        for (unsigned frame = 0; frame < block; ++frame)
+            printf("%u,%d,%u,%.9g,%.9g\n", case_id, streamed, i * block + frame, left[frame], right[frame]);
+    }
+    if (streamed) {
+        tdj_stream_telemetry telemetry;
+        tdj_asset_stream_telemetry(asset, &telemetry);
+        assert(telemetry.missing_output_frames == 0 && telemetry.source_read_misses == 0);
+    }
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--scratch-interpolation")) {
+        for (uint64_t frame = 0; frame < source_frames; ++frame) {
+            int sample = (int)((frame * 412237 + frame * frame * 651023) % 1048576) - 524288;
+            samples[2 * frame] = samples[2 * frame + 1] = frame < 60000 ? (float)sample / 16777216 : 0;
+        }
+        const double positive[] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
+        const double negative[] = {-0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5};
+        const double reversals[] = {0.5, 0.5, -0.5, -0.5, -1, -1, 1, 1, 1, 0, -1, -0.25};
+        const double fast_reverse[] = {-1.5, -1.5, -1.5, -1.5, -1.5};
+        const double release[] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0, 0, 0, 0};
+        puts("case,streamed,frame,left,right");
+        for (unsigned streamed = 0; streamed < 2; ++streamed) {
+            capture_interpolation(samples, 0, 64, positive, sizeof(positive) / sizeof(*positive), streamed, false);
+            capture_interpolation(samples, 1, 128, negative, sizeof(negative) / sizeof(*negative), streamed, false);
+            capture_interpolation(samples, 2, 128, reversals, sizeof(reversals) / sizeof(*reversals), streamed, false);
+            capture_interpolation(samples, 3, 512, fast_reverse, sizeof(fast_reverse) / sizeof(*fast_reverse), streamed, false);
+            capture_interpolation(samples, 4, 128, release, sizeof(release) / sizeof(*release), streamed, true);
+        }
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--held-motion")) {
         for (unsigned i = 0; i < 2 * source_frames; ++i)
             samples[i] = 0.25f;

@@ -199,15 +199,20 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     _ = model.playback.core.renderOffline(frames: 4096)
     model.refreshPlayback()
     #expect(abs(try #require(model.playbackSnapshot).a.speed - 1.25) < 1e-9)
+    func scratchEntry(from position: Double, rate: Double) -> Double {
+        let whole = position.rounded(.towardZero)
+        let phase = Float(position - whole)
+        let step = Float(rate * track.analysis.sampleRate / model.playback.core.sampleRate)
+        return whole + Double((0..<128).reduce(phase) { cursor, _ in cursor + step })
+    }
     model.applyController(.jogTouchA, value: 1)
     for rate in [0.5, -0.5] {
-        let expectedDelta = (rate > 0 ? 64.0 : 0) * track.analysis.sampleRate / model.playback.core.sampleRate
         model.applyControllerScratchRate(rate, deck: .a)
         let before = try #require(model.playback.core.snapshot()).a
         _ = model.playback.core.renderOffline(frames: 128)
         let after = try #require(model.playback.core.snapshot()).a
         #expect(after.touchActive)
-        #expect(abs(after.sourceFrame - before.sourceFrame - expectedDelta) < 1e-8)
+        #expect(abs(after.sourceFrame - scratchEntry(from: before.sourceFrame, rate: max(0, rate))) < 1e-8)
         model.refreshPlayback()
     }
     let moving = try #require(model.playback.core.snapshot()).a
@@ -236,7 +241,7 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     let later = try #require(model.playback.core.snapshot()).a
     #expect(later.touchActive)
     let sourceFrames = 128 * track.analysis.sampleRate / model.playback.core.sampleRate
-    #expect(abs(later.sourceFrame - coasting.sourceFrame - 1.5 * sourceFrames) < 1e-8)
+    #expect(abs(later.sourceFrame - scratchEntry(from: coasting.sourceFrame, rate: 1.5)) < 1e-8)
     model.refreshPlayback()
     if !synced {
         try model.playback.setKeylock(false, deck: .a)

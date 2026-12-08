@@ -144,9 +144,10 @@ enum {
 };
 
 typedef struct {
-    int64_t consumed_position;
-    float reference, correction, error_sum, rates[SCRATCH_RATE_WINDOW];
-    double read_rate;
+    int64_t consumed_position, source_center;
+    float reference, correction, error_sum, rates[SCRATCH_RATE_WINDOW], phase, source_step;
+    double read_rate, last_position;
+    bool cursor_valid;
     unsigned correction_count, rate_count;
     int gain, gain_target, gain_step;
 } scratch_motion;
@@ -1016,6 +1017,87 @@ static void scratch_segment(scratch_motion *motion, double platter_rate, double 
     motion->gain_step = (motion->gain_target - motion->gain) / (int)frames;
 }
 
+static void scratch_cursor_begin(scratch_motion *motion, double position, float step) {
+    if (motion->cursor_valid && motion->last_position == position) {
+        int64_t whole = (int64_t)motion->phase;
+        motion->source_center += whole;
+        motion->phase -= whole;
+        if (motion->source_step)
+            motion->phase = copysignf(motion->phase, motion->source_step);
+    } else {
+        motion->source_center = (int64_t)position;
+        motion->phase = (float)(position - motion->source_center);
+        motion->cursor_valid = true;
+    }
+    if (step < 0 && motion->phase > 0)
+        motion->phase = 0;
+    motion->source_step = step;
+    motion->last_position = position;
+}
+
+static inline double scratch_cursor_next(scratch_motion *motion) {
+    motion->phase += motion->source_step;
+    motion->last_position = motion->source_center + (double)motion->phase;
+    return motion->last_position;
+}
+
+static bool scratch_read(const deck *d, const scratch_motion *motion, double start, double end, bool required,
+                         float *left, float *right) {
+    int64_t whole = (int64_t)motion->phase;
+    double fraction = fabs(motion->phase - whole);
+    int direction = motion->source_step < 0 ? -1 : 1;
+    int64_t frame = motion->source_center + llabs(whole) * direction - (direction < 0);
+    unsigned count = fraction == 0 ? 1 : 4;
+    int64_t last = frame + direction * ((int)count - 1);
+    int64_t low = direction > 0 ? frame : last, high = direction > 0 ? last : frame;
+    float taps[8];
+    const float *pcm = NULL;
+    if (low >= 0 && high < d->asset->frames && (end <= start || (low >= start && high < end))) {
+        uint32_t available;
+        if (!d->asset->stream)
+            pcm = d->asset->samples + 2 * low;
+        else {
+            pcm = tdj_stream_render_span(d->asset, low, &available);
+            if (available < count)
+                pcm = NULL;
+        }
+    }
+    if (!pcm) {
+        for (unsigned i = 0; i < count; ++i) {
+            int64_t at = low + i;
+            if (end > start)
+                at = (int64_t)tdj_loop_wrap_position(at, start, end);
+            uint64_t source = (uint64_t)fmax(0, fmin(d->asset->frames - 1, at));
+            if (d->asset->stream && required) {
+                tdj_stream_render_read_stereo(d->asset, source, &taps[2 * i], &taps[2 * i + 1]);
+            } else {
+                uint32_t available;
+                const float *tap = d->asset->stream ? tdj_stream_render_span(d->asset, source, &available)
+                                                    : d->asset->samples + 2 * source;
+                if (!tap)
+                    return false;
+                taps[2 * i] = tap[0];
+                taps[2 * i + 1] = tap[1];
+            }
+        }
+        pcm = taps;
+    }
+    if (count == 1) {
+        *left = pcm[0];
+        *right = pcm[1];
+        return true;
+    }
+    if (direction < 0)
+        pcm += 6;
+
+    double x = fraction, x1 = x - 1, x2 = x - 2, x3 = x - 3;
+    double a = -x1 * x2 * x3 / 6, b = x * x2 * x3 * 0.5;
+    double c = -x * x1 * x3 * 0.5, fourth = x * x1 * x2 / 6;
+    *left = a * pcm[0] + b * pcm[2 * direction] + c * pcm[4 * direction] + fourth * pcm[6 * direction];
+    *right = a * pcm[1] + b * pcm[2 * direction + 1] + c * pcm[4 * direction + 1] + fourth * pcm[6 * direction + 1];
+    return true;
+}
+
 static inline void scratch_filter_pair(dry_transition *transition, double *left, double *right) {
     scratch_filter *filter = &transition->scratch;
     scratch_motion *motion = &transition->motion;
@@ -1045,6 +1127,14 @@ static void mix_hotcue(dry_transition *transition, const hotcue_keylock_tail *ta
     if (t->tail_read < t->tail_count) {
         t->outgoing_l = tail->left[t->tail_read];
         t->outgoing_r = tail->right[t->tail_read++];
+    } else if (t->read_outgoing && t->filtered_scratch) {
+        scratch_motion *motion = &transition->motion;
+        float l = 0, r = 0;
+        if (!motion->source_step || scratch_read(d, motion, 0, 0, false, &l, &r)) {
+            t->outgoing_l = l;
+            t->outgoing_r = r;
+        }
+        t->outgoing_frame = scratch_cursor_next(motion);
     } else if (t->read_outgoing && t->outgoing_frame >= 0 && t->outgoing_frame < d->asset->frames) {
         uint64_t at = (uint64_t)t->outgoing_frame;
         uint64_t next = at + 1 < d->asset->frames ? at + 1 : at;
@@ -4779,8 +4869,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double source_step = d->asset->rate / e->rate;
                 scratch_segment(motion, platter, 4 * speed, source_step, frames);
                 scratch_filter_update(&transition->scratch, platter, e->rate);
+                float read_step = (float)(motion->read_rate * source_step);
+                scratch_cursor_begin(motion, held_scratch ? d->position : fade->outgoing_frame, read_step);
                 if (!held_scratch)
-                    fade->scratch_step = motion->read_rate * source_step;
+                    fade->scratch_step = read_step;
             }
             if (!playing) {
                 if (d->slice_play_preparing || (d->slice_play_promoted && waiting_for_slice(d))) {
@@ -4890,12 +4982,16 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (render_keylock || !d->keylock)
                     d->scratch_keylock_return = false;
             }
+            if (held_scratch && d->position != motion->last_position)
+                scratch_cursor_begin(motion, d->position, motion->source_step);
             float source_l, source_r, bypass_l = 0, bypass_r = 0;
             if (d->stream_starved || (held_scratch && motion->read_rate == 0))
                 source_l = source_r = 0;
             else if (d->braking)
                 brake_sample(e, i, wrap_start, wrap_end, &source_l, &source_r, &bypass_l, &bypass_r);
-            else if (d->performance_rate != 1 || held_scratch) {
+            else if (held_scratch)
+                scratch_read(d, motion, wrap_start, wrap_end, true, &source_l, &source_r);
+            else if (d->performance_rate != 1) {
                 uint64_t at = (uint64_t)fmax(0, fmin(d->asset->frames - 1, floor(d->position)));
                 uint64_t next = at + 1 < d->asset->frames ? at + 1 : at;
                 double fraction = d->position - floor(d->position);
@@ -4920,7 +5016,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     source_r =
                         d->asset->samples[2 * at + 1] * (1 - fraction) + d->asset->samples[2 * next + 1] * fraction;
                 }
-                if (!held_scratch && d->performance_rate == 0)
+                if (d->performance_rate == 0)
                     source_l = source_r = 0;
                 else if (d->stem_split) {
                     float al, ar, bl, br;
@@ -5027,8 +5123,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             } else if (d->grid_click)
                 d->grid_click_position_valid = false;
             bool loop_lead_in = !held_scratch && d->loop_enabled && d->position < d->loop_start && d->performance_rate == 1;
-            d->position += held_scratch ? d->asset->rate / e->rate * motion->read_rate
-                                        : step * d->performance_rate * (d->braking ? d->brake_rate : 1);
+            if (held_scratch)
+                d->position = scratch_cursor_next(motion);
+            else
+                d->position += step * d->performance_rate * (d->braking ? d->brake_rate : 1);
             if (transition->hotcue.hold_cue && d->position >= transition->hotcue.cue)
                 transition->hotcue.hold_cue = false;
             if (d->hotcue_loop_tail && d->position >= d->asset->frames)

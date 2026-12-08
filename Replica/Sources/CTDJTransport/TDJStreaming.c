@@ -723,6 +723,8 @@ const float *tdj_stream_render_span(void *context, uint64_t frame, uint32_t *cou
         if (slot < 0)
             return NULL;
         data = s->pool + (size_t)slot * TDJ_STREAM_BLOCK_FRAMES * 2;
+        s->reader_data = data;
+        s->reader_block = block;
     }
     uint32_t offset = (uint32_t)(frame % TDJ_STREAM_BLOCK_FRAMES);
     uint64_t remaining = a->frames - frame;
