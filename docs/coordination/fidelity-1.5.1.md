@@ -813,6 +813,16 @@ Five additional archive cases supplied settled resampling rates from 0.5Ã— to 2Ã
 
 The new probe, original replay and paired timing regression ran off-device. Application source stayed at the R783 revision. The retained logs are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r784/`. [Boundary comparison](../../tools/fidelity/compare_playing_hotcue_boundaries.py)
 
+#### Playing Hotcue voice handoff
+
+R785 starts an outgoing voice through the archived seek route and lets its fade settle. A second Hotcue replaces that voice. The replay runs both renderers into the same stereo buffer at 44.1 kHz and records the outgoing signal before the incoming renderer adds to it. The fixture supplies constant decoded PCM, neutral filters and 64-, 96- or 128-frame callbacks.
+
+In all 54 archive cases the outgoing gain falls linearly from 255/256 to zero at output frame 255. At cues with valid pre-roll, the incoming signal begins at frame one. For the interior cue with 128-frame callbacks, the mixed signal dips 1.20 dB before it returns to its steady level. With a cue at the start of the file, the mix contains one silent sample at 64 and 128 frames per callback and 33 at 96 frames per callback. The original can skip an entire callback when the new voice starts before valid PCM.
+
+All 18 corresponding Mac cases held steady gain at 128 frames per callback. Resident and prepared streaming samples agreed. The reference deck continued throughout the capture, and the stream reported no missing output. The existing 18 paired timing cases and the R784 boundary cases passed again. The 256-frame archive attempt had unequal left and right samples in the replay adapter and remains open.
+
+This evidence covers the unity-rate voice handoff. It leaves Key Lock, cold-stream admission, physical output and A10X load open. The app source is the same as R783. The archive's near-start silence conflicts with the project's continuous-audio requirement. Any implementation needs to retain the outgoing signal until playable incoming audio is available. Logs and per-sample data are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r785/`. [Voice-mix comparison](../../tools/fidelity/compare_playing_hotcue_mix.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
