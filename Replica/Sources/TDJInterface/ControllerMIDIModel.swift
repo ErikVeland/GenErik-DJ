@@ -119,7 +119,7 @@ extension ReplicaModel {
                 let coasting = s2MK2Coasting.remove(deck) != nil
                 guard playbackSnapshot?[deck].generation == generation else { return }
                 if coasting {
-                    finishControllerJogTouch(deck)
+                    finishControllerJogTouch(deck, outgoingRate: 0)
                 } else {
                     applyControllerScratchRate(0, deck: deck)
                 }
@@ -131,7 +131,9 @@ extension ReplicaModel {
     func handleS2MK2Scratch(_ event: S4MK2Event, now: ContinuousClock.Instant) -> Bool {
         switch event {
         case .scratchEnd(let deck):
-            if s2MK2Coasting.contains(deck) { finishControllerJogTouch(deck) }
+            if s2MK2Coasting.contains(deck) { finishControllerJogTouch(deck, outgoingRate: 0) }
+        case .scratchRelease(let deck, let rate, let encoderPosition):
+            finishControllerJogTouch(deck, outgoingRate: rate, encoderPosition: encoderPosition)
         case .scratchLift(let deck):
             if controllerJogTouched.contains(deck), playbackSnapshot?[deck].touchActive == true,
                 let deadline = s2MK2ScratchDeadlines[deck], deadline > now

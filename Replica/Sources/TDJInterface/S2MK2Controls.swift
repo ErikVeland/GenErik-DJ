@@ -230,11 +230,13 @@ struct S2MK2Controls {
                                            encoderPosition: scratchClocks[side].encoderPosition))
             }
             if !held(0x0a, touchMask), touched.remove(deck) != nil {
-                if scratchClocks[side].moving(at: now), abs(scratchClocks[side].rate) > 3 {
+                let clock = scratchClocks[side]
+                let rate = clock.moving(at: now) ? clock.rate : 0
+                if abs(rate) > 3 {
                     scratchClocks[side].coasting = true
                     events.append(.scratchLift(deck))
                 } else {
-                    events.append(.action(touch, deck, 0))
+                    events.append(.scratchRelease(deck, rate, encoderPosition: clock.encoderPosition))
                 }
             } else if pressed(0x0a, touchMask), !editing {
                 if !scratchClocks[side].coasting {

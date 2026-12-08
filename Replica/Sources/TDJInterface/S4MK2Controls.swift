@@ -80,6 +80,7 @@ enum S4MK2Event: Equatable {
     case tempoDelta(DeckID, Double)
     case scratchRate(DeckID, Double, coasting: Bool, encoderPosition: Int64? = nil)
     case scratchLift(DeckID)
+    case scratchRelease(DeckID, Double, encoderPosition: Int64)
     case scratchEnd(DeckID)
     case clockMaster(DeckID?)
     case browseMode(Bool)

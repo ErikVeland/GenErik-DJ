@@ -3945,7 +3945,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         } else if (d->touch_active || d->slice_play_preparing) {
             bool controller_scratch_release =
                 (c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE || scheduled_scratch_release(c.value)) &&
-                isfinite(c.value2) && fabs(c.value2) <= 1 && d->touch_active && d->touch_was_playing &&
+                isfinite(c.value2) && fabs(c.value2) <= (d->s2mk2_scratch ? 3 : 1) &&
+                d->touch_active && d->touch_was_playing &&
                 !d->loop_enabled && !d->ordinary_freeze && !d->slice_play_preparing && !slice_touch(d);
             bool synced_resume = c.value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
             bool projected_scratch_release = controller_scratch_release && scheduled_scratch_release(c.value) &&
@@ -3960,7 +3961,8 @@ static int apply(tdj_engine *e, tdj_command c) {
                 (before_file || deadline > e->frame)) {
                 double until = (double)(deadline - e->frame);
                 double last_scratch_frame = d->position + c.value2 * until * d->asset->rate / e->rate;
-                if ((before_file || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames) {
+                bool signed_scratch = uses_scratch_filter(d) && e->transitions[c.deck].motion.signed_head;
+                if ((before_file || signed_scratch || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames) {
                     deck waiting = *d;
                     waiting.scratch_resume_at = deadline;
                     waiting.scratch_resume_position = c.value3;
@@ -4078,8 +4080,11 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (d->performance_rate != 1 || filtered_scratch)
                 proposed.scratch_keylock_return_frame = e->frame;
             dry_transition *transition = &e->transitions[c.deck];
+            hotcue_transition *previous_fade = &transition->hotcue;
+            bool outgoing_finished = !previous_fade->length ||
+                (previous_fade->scratch_press && previous_fade->age + 1 >= previous_fade->length);
             bool fade_scratch = controller_scratch_release && (proposed.state == TDJ_PLAYING || ends_file) &&
-                transition->playing && !transition->hotcue.length && !d->stream_failed && !d->vocal_mode &&
+                transition->playing && outgoing_finished && !d->stream_failed && !d->vocal_mode &&
                 !stem_active(d) && !tdj_keylock_spectral(e->keylocks[c.deck]);
             double scratch_frame = filtered_scratch && transition->motion.signed_head && d->position == 0
                 ? fmin(0, transition->motion.last_position) : d->position;

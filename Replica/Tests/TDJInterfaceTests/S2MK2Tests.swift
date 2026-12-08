@@ -100,7 +100,7 @@ func s2MK2ScratchUsesHardwareTimingAndFiveMovingSamples(alternate: Bool, deck: D
         for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: word >> (byte * 8)) }
         return controls.consume(report, now: epoch + .milliseconds(ms)).filter {
             switch $0 {
-            case .scratchRate, .action(.jogTouchA, _, _), .action(.jogTouchB, _, _),
+            case .scratchRate, .scratchRelease, .action(.jogTouchA, _, _), .action(.jogTouchB, _, _),
                 .action(.wheelJogA, _, _), .action(.wheelJogB, _, _): true
             default: false
             }
@@ -130,7 +130,12 @@ func s2MK2ScratchUsesHardwareTimingAndFiveMovingSamples(alternate: Bool, deck: D
     expectRate(send(3, 6744, 38), 2 / 5000, encoderPosition: 7)
     let release = send(5, 7744, 39, touched: false)
     expectRate(Array(release.prefix(1)), 4 / 5000, encoderPosition: 9)
-    #expect(release.last == .action(touch, deck, 0))
+    guard case .scratchRelease(let releasedDeck, let releasedRate, encoderPosition: 9) = release.last else {
+        Issue.record("Expected a scheduled scratch release")
+        return
+    }
+    #expect(releasedDeck == deck)
+    #expect(abs(releasedRate - 4 / 5000 * scale) < 1e-9)
     #expect(send(5, 7744, 40) == [.action(touch, deck, 1)])
     expectRate(send(7, 8744, 41), 2 / 1000, encoderPosition: 2)
     expectRate(send(8, 8744, 42), 2 / 1000, encoderPosition: 3)
@@ -316,6 +321,36 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     _ = model.handleS2MK2Scratch(.scratchEnd(.a), now: beforeWaveform)
     #expect(model.playbackSnapshot?.a.touchActive == true)
     model.perform(.touch, deck: .a, enabled: false)
+    if !synced {
+        try model.playback.setFreeRate(1, deck: .a)
+        try model.playback.play(.a)
+        for rate in [0.0, -0.5, 1.5] {
+            _ = model.playback.core.renderOffline(frames: 1024)
+            try model.playback.perform(.jump, deck: .a, value: 0)
+            model.refreshPlayback()
+            #expect(model.handleS2MK2Scratch(.action(.jogTouchA, .a, 1), now: .now))
+            let pressed = try #require(model.playback.core.snapshot())
+            #expect(pressed.a.sourceFrame == 0)
+            #expect(pressed.a.touchActive && pressed.a.touchWasPlaying)
+            let release = SourceControl.releaseControllerScratch(
+                deck: .a, generation: pressed.a.generation, outgoingRate: rate, snapshot: pressed, encoderPosition: 0)
+            guard case .controllerScratchResume(_, _, let entry?, _, let deadline, false, _) = release else {
+                Issue.record("Expected a scheduled lift from the file start")
+                return
+            }
+            let delay = Int(deadline - pressed.outputFrame)
+            #expect(delay > 0)
+            #expect(model.handleS2MK2Scratch(.scratchRelease(.a, rate, encoderPosition: 0), now: .now))
+            #expect(model.playback.core.snapshot()?.a.touchActive == true)
+            _ = model.playback.core.renderOffline(frames: delay)
+            #expect(model.playback.core.snapshot()?.a.touchActive == true)
+            _ = model.playback.core.renderOffline(frames: 1)
+            let resumed = try #require(model.playback.core.snapshot()).a
+            #expect(!resumed.touchActive)
+            #expect(resumed.phase == .playing)
+            #expect(abs(resumed.sourceFrame - entry - track.analysis.sampleRate / model.playback.core.sampleRate) < 1e-8)
+        }
+    }
     await model.finishForShutdown()
 }
 
@@ -372,7 +407,7 @@ func s2MK2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool) async throws
     bytes[9] = 0
     #expect(controls.consume(bytes) == [
         .scratchRate(.b, 0, coasting: false, encoderPosition: 1),
-        .action(.jogTouchB, .b, 0),
+        .scratchRelease(.b, 0, encoderPosition: 1),
     ])
 }
 
