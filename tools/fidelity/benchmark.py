@@ -151,6 +151,18 @@ def compare(args, rubric):
             else:
                 open_case("T05", "The settled unity-rate playing Hotcue tags agree. Full stored-loop release and "
                           "paired PCM at other rates remain open.")
+            audition = run_command(
+                [sys.executable, HERE / "compare_saved_loop_audition.py", args.reference, timing_binary],
+                args.output / "paired-saved-loop-audition.log")
+            audition_complete = audition is not None and audition.returncode == 0
+            reference_logs["saved_loop_audition"] = audition_complete
+            if audition_complete:
+                rows = json.loads(audition.stdout)
+                distance = max(abs(row["native_minus_archive_source_frames"]) for row in rows)
+                if distance > 1:
+                    prior = evidence["T05"]["evidence"] + " " if evidence["T05"]["status"] == "different" else ""
+                    check("T05", False, prior + f"In {len(rows)} paired prepared-loop previews the parked cue and "
+                          f"loop bounds agree. The first audible source position differs by up to {distance:.1f} frames.")
             stops = compared["stop_cases"]
             difference = max(case["distance_frames"] for case in stops)
             if difference > 1e-4:
