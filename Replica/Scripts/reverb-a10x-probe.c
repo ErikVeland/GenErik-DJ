@@ -154,6 +154,10 @@ static void initialise(performance_fx *effect, double rate, int kind) {
     effect->x = 0.65;
     effect->y = 0.5;
     effect->enabled = true;
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+    if (kind == TDJ_EFFECT_REVERB)
+        fx_set_room_feed(effect, true, effect->y);
+#endif
     fx_prepare(effect, rate, 120);
     ramp_set(&effect->wet, effect->y, 0);
 }
@@ -161,12 +165,40 @@ static void initialise(performance_fx *effect, double rate, int kind) {
 static void change(performance_fx *effect, double rate, int kind, double x, double wet, bool enabled) {
     if (kind != effect->kind)
         fx_reset(effect);
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+    if (kind == TDJ_EFFECT_REVERB)
+        fx_set_room_feed(effect, enabled, wet);
+    double amount = kind == TDJ_EFFECT_ICEVERB ? fmin(0.5, wet) : wet;
+#else
+    double amount = wet;
+#endif
     effect->kind = kind;
     effect->x = x;
     effect->y = wet;
     effect->enabled = enabled;
-    ramp_set(&effect->wet, enabled ? wet : 0, effect->smoothing);
+    ramp_set(&effect->wet, enabled ? amount : 0, effect->smoothing);
     fx_prepare(effect, rate, 120);
+}
+
+static void prepare_network(stereo_reverb *v, double x, bool ice, unsigned smoothing) {
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+    (void)smoothing;
+    reverb_prepare(v, x, ice);
+#else
+    reverb_prepare(v, x, ice, smoothing);
+#endif
+}
+
+static void process_network(stereo_reverb *v, bool ice, const double input[2], double output[2]) {
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+    if (ice) {
+        reverb_process_iceverb(v, input, output, true, 0.5);
+        return;
+    }
+#else
+    (void)ice;
+#endif
+    reverb_process(v, input, output);
 }
 
 static int layout_kind(unsigned layout, unsigned slot) {
@@ -178,10 +210,25 @@ static int layout_kind(unsigned layout, unsigned slot) {
 }
 
 static uint64_t invariant_failures;
-static double largest_gain_injection_norm, largest_motion_norm;
+static double largest_gain_injection_norm, largest_motion_norm, largest_room_loop_norm;
 
 static void check_reverb_invariants(const stereo_reverb *v, bool initial) {
-#ifdef A10X_REVERB_INVARIANTS
+#if defined(A10X_REVERB_INVARIANTS) && defined(TDJ_REVERB_NATIVE_NETWORK)
+    for (unsigned i = 0; i < 8; i++) {
+        double pole = v->room_poles[i];
+        double loop = sqrt(8) * fabs(v->room_gain[i]) / (1 - pole);
+        largest_room_loop_norm = fmax(largest_room_loop_norm, loop * loop);
+        invariant_failures += !isfinite(loop) || loop > 1 + 1e-11 || pole < 0 || pole >= 1;
+        invariant_failures += !isfinite(v->room_feedback[i]);
+        invariant_failures += v->tank[i].cursor >= v->tank[i].length || v->tank[i].valid > v->tank[i].length;
+        if (initial)
+            invariant_failures += loop != 0;
+    }
+    double first = v->iceverb_pole, second = v->iceverb_second_pole;
+    invariant_failures += !isfinite(first) || !isfinite(second) || fabs(second) > 1 || fabs(first) > 1 - second;
+    invariant_failures += !isfinite(v->iceverb_feed) || !isfinite(v->iceverb_level);
+    invariant_failures += v->room_return_cursor >= v->room_quantum || v->room_return_valid > v->room_quantum;
+#elif defined(A10X_REVERB_INVARIANTS)
     for (unsigned i = 0; i < 8; i++) {
         double gain = v->coefficient[REVERB_MID_GAIN][i];
         double injection = v->coefficient[REVERB_INJECTION_GAIN][i];
@@ -270,6 +317,7 @@ static unsigned safety(void) {
                 for (unsigned slot = 0; slot < 6; slot++) {
                     fx_reset(&effects[slot]);
                     effects[slot].transition = 0;
+                    change(&effects[slot], rate, effects[slot].kind, effects[slot].x, 0, true);
                     ramp_set(&effects[slot].wet, 0, 0);
                     for (unsigned n = 0; n < 64; n++) {
                         double dry_left = 0.17 * noise(n, slot), dry_right = 0.12 * noise(n, slot + 31);
@@ -291,23 +339,31 @@ static unsigned safety(void) {
             exit(4);
         check_reverb_invariants(&positive, true);
         audit_phase = 1;
-        reverb_prepare(&positive, 1, true, 0);
-        reverb_prepare(&negative, 1, true, 0);
-        reverb_prepare(&scaled, 1, true, 0);
+        bool ice = true;
+        prepare_network(&positive, 1, ice, 0);
+        prepare_network(&negative, 1, ice, 0);
+        prepare_network(&scaled, 1, ice, 0);
         for (unsigned n = 0; n < (unsigned)(rate * 0.6); n++) {
             if (n % 127 == 0) {
                 double x = (double)((n / 127) % 11) / 10;
-                reverb_prepare(&positive, x, n & 256, (unsigned)(rate * 0.04));
-                reverb_prepare(&negative, x, n & 256, (unsigned)(rate * 0.04));
-                reverb_prepare(&scaled, x, n & 256, (unsigned)(rate * 0.04));
+                bool next_ice = (n & 256) != 0;
+                if (next_ice != ice) {
+                    reverb_reset(&positive);
+                    reverb_reset(&negative);
+                    reverb_reset(&scaled);
+                    ice = next_ice;
+                }
+                prepare_network(&positive, x, ice, (unsigned)(rate * 0.04));
+                prepare_network(&negative, x, ice, (unsigned)(rate * 0.04));
+                prepare_network(&scaled, x, ice, (unsigned)(rate * 0.04));
             }
             double input[2] = {0.2 * noise(n, 71), 0.2 * noise(n, 113)};
             double inverse[2] = {-input[0], -input[1]}, amplified[2] = {input[0] * 64, input[1] * 64};
             double out[2], opposite[2], louder[2];
             audit_phase = 2;
-            reverb_process(&positive, input, out);
-            reverb_process(&negative, inverse, opposite);
-            reverb_process(&scaled, amplified, louder);
+            process_network(&positive, ice, input, out);
+            process_network(&negative, ice, inverse, opposite);
+            process_network(&scaled, ice, amplified, louder);
             check_reverb_invariants(&positive, false);
             audit_phase = 1;
             polarity_error = fmax(polarity_error, fmax(fabs(out[0] + opposite[0]), fabs(out[1] + opposite[1])));
@@ -322,12 +378,12 @@ static unsigned safety(void) {
            "wet_mismatches\":%llu,\"polarity_error\":%.17g,\"amplitude_homogeneity_error\":%.17g,\"peak\":%.17g,\"rt_"
            "allocations\":%llu,\"rt_deallocations\":%llu,\"largest_rt_memset_bytes\":%zu,\"render_expensive_math_"
            "calls\":%llu,\"invariant_failures\":%llu,\"largest_gain_injection_squared_norm\":%.17g,\"largest_motion_"
-           "squared_norm\":%.17g}\n",
+           "squared_norm\":%.17g,\"largest_room_loop_squared_norm\":%.17g}\n",
            cases, (unsigned long long)frames, (unsigned long long)invalid, (unsigned long long)stale_reset,
            (unsigned long long)bypass_mismatch, polarity_error, linearity_error, peak,
            (unsigned long long)rt_allocations, (unsigned long long)rt_deallocations, largest_rt_clear,
            (unsigned long long)render_expensive_math, (unsigned long long)invariant_failures,
-           largest_gain_injection_norm, largest_motion_norm);
+           largest_gain_injection_norm, largest_motion_norm, largest_room_loop_norm);
     return invalid || stale_reset || bypass_mismatch || polarity_error > 1e-8 || linearity_error > 1e-8 ||
            rt_allocations || rt_deallocations || invariant_failures;
 }
@@ -344,12 +400,12 @@ static unsigned long_decay(void) {
             if (!reverb_init(&reverb, rate))
                 exit(4);
             audit_phase = 1;
-            reverb_prepare(&reverb, 1, true, 0);
+            prepare_network(&reverb, 1, true, 0);
             for (unsigned n = 0; n < (unsigned)(rate * 60); n++) {
                 double value = scenario ? (n < (unsigned)(rate * 0.25) ? 0.25 : 0) : (n == 0 ? 0.5 : 0);
                 double input[2] = {value, value}, out[2];
                 audit_phase = 2;
-                reverb_process(&reverb, input, out);
+                process_network(&reverb, true, input, out);
                 invalid += !isfinite(out[0]) || !isfinite(out[1]);
                 peak = fmax(peak, fmax(fabs(out[0]), fabs(out[1])));
                 energy[(unsigned)(n / (rate * 10))] += out[0] * out[0] + out[1] * out[1];
@@ -370,9 +426,10 @@ static unsigned long_decay(void) {
     }
     printf("],\"invalid_samples\":%llu,\"increasing_late_ten_second_bins\":%llu,\"maximum_last_to_first_energy_ratio\":"
            "%.17g,\"peak\":%.17g,\"invariant_failures\":%llu,\"largest_gain_injection_squared_norm\":%.17g,\"largest_"
-           "motion_squared_norm\":%.17g,\"rt_allocations\":%llu,\"rt_deallocations\":%llu}\n",
+           "motion_squared_norm\":%.17g,\"largest_room_loop_squared_norm\":%.17g,\"rt_allocations\":%llu,"
+           "\"rt_deallocations\":%llu}\n",
            (unsigned long long)invalid, (unsigned long long)increasing_late_bins, maximum_final_to_initial_energy, peak,
-           (unsigned long long)invariant_failures, largest_gain_injection_norm, largest_motion_norm,
+           (unsigned long long)invariant_failures, largest_gain_injection_norm, largest_motion_norm, largest_room_loop_norm,
            (unsigned long long)rt_allocations, (unsigned long long)rt_deallocations);
     return invalid || increasing_late_bins || invariant_failures || rt_allocations || rt_deallocations;
 }
@@ -394,17 +451,17 @@ static unsigned constructors(void) {
         if (!accepted)
             continue;
         check_reverb_invariants(&reverb, true);
-        reverb_prepare(&reverb, 0.7, true, 64);
+        prepare_network(&reverb, 0.7, true, 64);
         for (unsigned n = 0; n < 4096; n++) {
             double input[2] = {n == 0 ? 0.5 : 0, n == 0 ? 0.5 : 0}, out[2];
-            reverb_process(&reverb, input, out);
+            process_network(&reverb, true, input, out);
             nonfinite += !isfinite(out[0]) || !isfinite(out[1]);
             check_reverb_invariants(&reverb, false);
         }
         reverb_reset(&reverb);
         for (unsigned n = 0; n < 4096; n++) {
             double input[2] = {0, 0}, out[2];
-            reverb_process(&reverb, input, out);
+            process_network(&reverb, true, input, out);
             stale += out[0] != 0 || out[1] != 0;
         }
         free(reverb.storage);
@@ -441,7 +498,11 @@ static unsigned release_contract(void) {
             audit_phase = 1;
             excite_effect(&effect, rate, kind);
             float *allocation = effect.reverb.storage;
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+            double captured = 1;
+#else
             double captured = effect.wet.value;
+#endif
             change(&effect, rate, kind, effect.x, effect.y, false);
             double left = 0, right = 0;
             fx_process(&effect, rate, 120, 0, &left, &right);
@@ -459,13 +520,21 @@ static unsigned release_contract(void) {
             unsigned remaining = effect.reverb_tail_frames;
             change(&effect, rate, kind, 1, effect.y, false);
             extended_deadline += remaining != effect.reverb_tail_frames;
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+            double return_before = effect.wet.value;
+            unsigned valid_before = effect.reverb.tank[0].valid;
+#else
             double return_before = effect.reverb_return.value;
+#endif
             change(&effect, rate, kind, effect.x, 0.4, true);
             left = right = 0;
             fx_process(&effect, rate, 120, 0, &left, &right);
             double expected_wet = return_before + (0.4 - return_before) / effect.smoothing;
             maximum_reengage_error = fmax(maximum_reengage_error, fabs(effect.wet.value - expected_wet));
             bad_reengage += fabs(effect.wet.value - expected_wet) > 1e-12 || effect.reverb_tail_active;
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+            bad_reengage += effect.reverb.tank[0].valid < valid_before;
+#endif
             duplicated_state += allocation != effect.reverb.storage;
             excite_effect(&effect, rate, kind);
             change(&effect, rate, kind, effect.x, effect.y, false);
@@ -485,14 +554,23 @@ static unsigned release_contract(void) {
             stale_after_zero += effect.reverb_tail_active || !effect.dormant;
             excite_effect(&effect, rate, kind);
             change(&effect, rate, kind, effect.x, effect.y, false);
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+            double seconds = kind == TDJ_EFFECT_ICEVERB ? 4.5 + 4.603 * effect.y : fmin(10, 0.2 + 20 * effect.x);
+            unsigned limit = (unsigned)(rate * seconds);
+#else
             unsigned limit = (unsigned)ceil(rate * fmin(30, 1.5 * effect.reverb.decay_seconds + 0.12));
             bad_deadline_bound += effect.reverb_tail_limit != limit;
+#endif
             for (unsigned n = 0; n < limit + 64; n++) {
                 double dry_left = n >= limit ? 0.2 * noise(n, 23) : 0;
                 double dry_right = n >= limit ? 0.2 * noise(n, 51) : 0;
                 left = dry_left;
                 right = dry_right;
                 fx_process(&effect, rate, 120, 0, &left, &right);
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+                if (n == 0)
+                    bad_deadline_bound += effect.reverb_tail_frames != limit - 1;
+#endif
                 if (n >= limit)
                     stale_after_deadline += left != dry_left || right != dry_right;
                 invalid += !isfinite(left) || !isfinite(right);
@@ -573,11 +651,18 @@ static unsigned render(const char *directory, bool full_wet) {
         stereo_reverb reverb = {0};
         if (!reverb_init(&reverb, rate))
             exit(4);
-        reverb_prepare(&reverb, sizes[scenario], scenario == 3, 0);
+        bool ice = scenario == 3;
+        prepare_network(&reverb, sizes[scenario], ice, 0);
+        if (ice) {
+            for (unsigned n = 0; n < 4096; n++) {
+                double silence[2] = {0, 0}, out[2];
+                process_network(&reverb, ice, silence, out);
+            }
+        }
         FILE *file = audio_file(directory, names[scenario]);
         for (unsigned n = 0; n < (unsigned)(rate * 12); n++) {
             double input[2] = {n == 0 ? 0.5 : 0, n == 0 ? 0.5 : 0}, out[2];
-            reverb_process(&reverb, input, out);
+            process_network(&reverb, ice, input, out);
             write_pair(file, out);
         }
         fclose(file);
@@ -589,6 +674,9 @@ static unsigned render(const char *directory, bool full_wet) {
         initialise(&effect, rate, TDJ_EFFECT_REVERB);
         effect.x = 0.72;
         effect.y = full_wet ? 1 : 0.65;
+#ifdef TDJ_REVERB_NATIVE_NETWORK
+        fx_set_room_feed(&effect, true, effect.y);
+#endif
         fx_prepare(&effect, rate, 120);
         ramp_set(&effect.wet, effect.y, 0);
         for (unsigned n = 0; n < 4800; n++) {

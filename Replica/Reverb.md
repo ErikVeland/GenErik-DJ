@@ -1,5 +1,9 @@
 # A10X reverb implementation
 
+The current Reverb and Iceverb renderers follow the measured TDJ1 networks. [Current fidelity record](../docs/coordination/fidelity-1.5.1.md#reverb-feedback-network)
+
+This page records the earlier A10X reverb candidate and the baseline used by the native validation workflow.
+
 This candidate develops Reverb and Iceverb for the minimum 10.5-inch iPad Pro (2017/A10X). Its aim is a denser, more musical space within a fixed processing budget. The existing audio deadlines and exact 20 ms control-completion gate remain unchanged. Better-device variants can be developed later; this implementation does not change sound quality in response to CPU load.
 
 The change is based on `546ef6fa65e904fb58ee8d3c803fc5ce4a6048be`. Reverb production changes are confined to `Sources/CTDJTransport/TDJReverb.h` and `TDJEffects.h`. Explicit Swift type annotations in `DeckToolViews.swift` and the Mac/iOS paths in `LocalMusicLibrary.swift` resolve existing compiler ambiguities exposed by the complete Apple build. Public effect IDs, saved X/Y values, three slots per deck and the existing touch/lock controls remain compatible. An existing saved preset will use the revised sound.

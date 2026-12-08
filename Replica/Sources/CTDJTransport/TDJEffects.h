@@ -216,6 +216,12 @@ static double fx_slice_read(const performance_fx *f, double position, int channe
     double b = f->buffer[2 * ((f->slice_start + next) % f->capacity) + channel];
     return a + (b - a) * t;
 }
+static void fx_set_room_feed(performance_fx *f, bool enabled, double amount) {
+    reverb_set_room_feed(&f->reverb, enabled ? amount : 0);
+    if (!enabled && !f->enabled && f->reverb_tail_active && f->y > 0 && amount == 0)
+        ramp_set(&f->reverb_return, 0, f->smoothing);
+}
+
 static void fx_process_reverb(performance_fx *f, double *l, double *r) {
     bool iceverb = f->kind == TDJ_EFFECT_ICEVERB;
     double previous_wet = f->wet.value;
