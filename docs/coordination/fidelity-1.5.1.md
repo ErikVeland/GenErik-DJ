@@ -135,6 +135,14 @@ The replay holds the worker and supplies tagged PCM at chosen callback boundarie
 
 This measures the replacement voice before mixing. The outgoing scratch voice's contribution and real worker latency still need a paired measurement. GenErik retains its audible short-callback fallback under the project's continuous-audio requirement. No app code changed. The replay, raw probes and earlier fixture diagnostics are in `tools/fidelity/arm_scratch_release_cache.py` and `TestBuilds/r752/`.
 
+### TDJ1 mixed scratch return and readiness delay
+
+R753 registers the outgoing scratch voice through `0x17B980` and sends the R752 lift message. It renders both slots through the archived callback at `0x194C40` into the same stereo buffer. The fixture supplies distinct PCM tags for unity and 1.25×. It runs at 44.1 kHz with 128-frame callbacks. The test changes the callback that receives the prepared 1.25× PCM.
+
+The outgoing voice contributes across both of the first two callbacks after the transition begins, then stops. Its fade follows the same timing in all five cases. When replacement audio is ready at the transition, the incoming and outgoing fades overlap. When exact-rate PCM arrives one callback later, the level dips and each sample still has a contribution. With two, three and four callbacks of delay, the longest zero runs are 1, 129 and 257 frames. The replacement clock advances during those waits.
+
+Physical worker latency, audible transitions on music, Flux and simultaneous two-deck releases remain open. Logs are in `TestBuilds/r753/`. [Mixed release replay](../../tools/fidelity/arm_scratch_release_mix.py)
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
