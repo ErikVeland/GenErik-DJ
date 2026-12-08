@@ -53,6 +53,31 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     #expect(core.snapshot()?.a.scratchReportFrame == 254)
 }
 
+@Test func s2MK2ScratchWrapsAnActiveLoopAtMixerSegmentBoundaries() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    try core.play(deck: .a, generation: generation)
+    try core.perform(.loop, deck: .a, generation: generation, value: 44_100, end: 66_150)
+    _ = core.renderOffline(frames: 1024)
+    try core.perform(.jump, deck: .a, generation: generation, value: 66_086)
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    let press = SourceControl.controllerScratchMotion(.a, generation, frame: 66_086, rate: 0.5, encoderPosition: 0)
+    #expect(press.preparationTargets(snapshot: before, deck: .a, frames: 150_000).first?.position == 65_830)
+    try core.submit(press)
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.a.sourceFrame == 65_830)
+    for _ in 0..<6 { _ = core.renderOffline(frames: 128) }
+    #expect(core.snapshot()?.a.sourceFrame == 66_214)
+    _ = core.renderOffline(frames: 128)
+    let wrapped = try #require(core.snapshot()).a
+    #expect(wrapped.sourceFrame == 44_228)
+    #expect(wrapped.touchActive && wrapped.loopEnabled)
+    #expect(wrapped.loopStart == 44_100 && wrapped.loopEnd == 66_150)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) throws {
     let core = try SampleTransport(sampleRate: 44_100)

@@ -342,12 +342,19 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
                        : 2;
     double back = history + (t->bidirectional_scratch || t->performance_rate < 0 ? travel : 0) + 2;
     ahead += t->bidirectional_scratch || t->performance_rate >= 0 ? travel : 0;
+    double lo = t->loop_start, hi = t->loop_end, length = hi - lo;
+    if (wrap && length > 0 && t->bidirectional_scratch) {
+        double first = position - back, end = position + ahead + 2;
+        // A scratch segment can read past either loop edge before it wraps.
+        if ((first < lo && !add_range(a, r, first, fmin(lo, end))) ||
+            (end > hi && !add_range(a, r, fmax(hi, first), end)))
+            return false;
+    }
     if (reserve) {
         back = fmax(back, s->config.backward_seconds * a->rate);
         ahead = fmax(ahead, s->config.forward_seconds * a->rate);
     }
     double first = position - back, end = position + ahead + 2;
-    double lo = t->loop_start, hi = t->loop_end, length = hi - lo;
     if (!wrap || length <= 0)
         return add_range(a, r, first, end);
     bool ordinary_read = !t->bidirectional_scratch && t->performance_rate == 1;
@@ -358,7 +365,8 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
             return true;
         first = lo;
     }
-    if (!ordinary_read && (position < lo || position >= hi) && !add_range(a, r, position, position + 2))
+    if (!ordinary_read && !t->bidirectional_scratch &&
+        (position < lo || position >= hi) && !add_range(a, r, position, position + 2))
         return false;
     if (end - first >= length)
         return add_range(a, r, lo, hi + 1);
@@ -499,7 +507,10 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
         }
         r.maximum = block_union(intervals, fixed.count);
         block_interval envelope = clipped_blocks(a, position - back, position + ahead + 2);
-        if (loop)
+        if (loop && target->bidirectional_scratch)
+            envelope = clipped_blocks(a, fmin(target->loop_start, position - back),
+                                      fmax(target->loop_end + 1, position + ahead + 2));
+        else if (loop)
             envelope = clipped_blocks(a, fmin(target->loop_start, position), fmax(target->loop_end + 1, position + 2));
         r.envelope_first = envelope.first;
         r.envelope_end = envelope.end;
@@ -513,7 +524,12 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
         uint64_t width = span_blocks(a, back + ahead + 3, 2);
         r.maximum = fmin(width, envelope.end - envelope.first);
         bool ordinary_read = !target->bidirectional_scratch && target->performance_rate == 1;
-        if (position < target->loop_start && ordinary_read) {
+        if (target->bidirectional_scratch) {
+            double first = fmin(target->loop_start, position) - back;
+            double end = fmax(target->loop_end, position) + ahead + 2;
+            envelope = clipped_blocks(a, first, end);
+            r.maximum = fmin(2 * width, envelope.end - envelope.first);
+        } else if (position < target->loop_start && ordinary_read) {
             envelope = clipped_blocks(a, position - back, target->loop_end + 1);
             r.maximum = fmin(width + 1, envelope.end - envelope.first);
         } else if (!ordinary_read && (position < target->loop_start || position >= target->loop_end)) {
