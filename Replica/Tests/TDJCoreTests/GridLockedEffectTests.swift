@@ -43,18 +43,51 @@ private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) 
     #expect(effect.gridBeats(x: .nan) == nil)
 }
 
-@Test func flangerIsClearlyAudibleAndAddsEnergyOnTopOfTheDryTrack() throws {
-    let input = noise(24000)
-    let dry = try gridRender(input, effect: nil, x: 0, frames: 16000)
-    let flanged = try gridRender(input, effect: .flanger, x: 0, frames: 16000)
-    let span = 2000..<16000
-    #expect(energy(flanged[span]) > energy(dry[span]) * 1.2)
-    let squaredDifferences: [Double] = zip(flanged[span], dry[span]).map { pair -> Double in
-        let delta = Double(pair.0 - pair.1)
-        return delta * delta
-    }
-    let difference: Double = squaredDifferences.reduce(0, +)
-    #expect(difference > energy(dry[span]) * 0.2)
+@Test(arguments: [64, 512]) func flangerDryGainRecoversOnLift(block: Int) throws {
+    let rate = block == 64 ? 44100.0 : 48000.0
+    let core = try SampleTransport(sampleRate: rate)
+    let input = (0..<4096).flatMap { _ -> [Float] in [0, 0.2] }
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: input, sampleRate: rate), deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    let dry = core.renderOffline(frames: 512).right[511]
+    #expect(dry > 0.05)
+    let effect = PerformanceEffect.flanger.rawValue
+    try core.setEffect(effect, slot: 0, x: 1, y: 0.6, enabled: true, deck: .a)
+    _ = core.renderOffline(frames: 512)
+    let partial = core.renderOffline(frames: 128)
+    #expect(partial.right.allSatisfy { abs($0 - 0.4 * dry) < 0.00002 })
+    try core.setEffect(effect, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    _ = core.renderOffline(frames: 512)
+    let full = core.renderOffline(frames: 128)
+    #expect(full.left.allSatisfy { $0 == 0 })
+    #expect(full.right.allSatisfy { $0 == 0 })
+    try core.setEffect(effect, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
+    let released = (0..<(512 / block)).flatMap { _ in core.renderOffline(frames: block).right }
+    #expect(released[0] == 0)
+    #expect(released[128] > 0.4 * dry && released[128] < 0.6 * dry)
+    #expect(abs(released[511] - dry) < 0.005 * dry)
+    #expect(zip(released, released.dropFirst()).allSatisfy { abs($0 - $1) <= 0.004 * dry })
+    #expect(core.renderOffline(frames: 64).right.allSatisfy { $0 == dry })
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test func flangerReturnsTheSameLeftInputEchoInBothChannels() throws {
+    let rate = 44100.0
+    let core = try SampleTransport(sampleRate: rate)
+    var input = [Float](repeating: 0, count: 4096 * 2)
+    input[1024 * 2] = 0.2
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: input, sampleRate: rate), deck: .a, grid: nil, synced: false)
+    try core.setEffect(PerformanceEffect.flanger.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    let audio = core.renderOffline(frames: 1024)
+    let difference = zip(audio.left, audio.right).map { abs($0 - $1) }.max() ?? 0
+    #expect(difference == 0)
+    #expect(audio.left[512] == 0)
+    #expect(audio.left[528..<600].contains { abs($0) > 0.015 })
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
 @Test func beatmasherRepeatsTheSliceRecordedFromTheNextGridLine() throws {

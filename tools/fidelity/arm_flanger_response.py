@@ -65,11 +65,14 @@ class NativeFlanger(FixedDelay):
         arm.mem_write(self.effect, bytes(0x200))
         self.call(0x19F704, self.effect, count=1_000_000)
         assert get(self.effect)[0] == 0x7A2DC8
+        self.set_period(bar)
+        self.pad(x, y)
+        self.enable(True)
+
+    def set_period(self, bar):
         low, high = unpack("<II", pack("<d", bar))
         put(stack, high)
         self.call(0x19FC04, self.effect, 0, 0, low)
-        self.pad(x, y)
-        self.enable(True)
 
     def pad(self, x, y):
         self.call(0x19FC6E, self.effect, float_word(x), float_word(y))
