@@ -282,7 +282,8 @@ extension SourceControl {
                 && !state.loopEnabled && !state.jumpPending && state.performanceRate == 1
             let sampleRate = state.sourceSampleRate ?? snapshot.sampleRate
             let entry = beginsHandoff
-                ? max(0, tdj_controller_scratch_press_frame(state.sourceFrame, sampleRate, state.sourceBPM))
+                ? max(0, tdj_controller_scratch_press_frame(
+                    state.sourceFrame, sampleRate, state.grid?.bpm ?? 0, state.grid?.anchorFrame ?? 0))
                 : frame
             let scratch = Self.performance(.touch, deck, generation, value: entry, end: 0, enabled: true,
                                            quantum: 0, touchRate: rate)

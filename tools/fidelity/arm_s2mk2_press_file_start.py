@@ -6,12 +6,12 @@ from itertools import product
 import json
 from pathlib import Path
 
-from arm_hotcue_launch import arm, beat, deck, entries, get, message, pair, put, regs
+from arm_hotcue_launch import arm, beat, deck, entries, get, message, pair, put, regs, voice
 from arm_s2mk2_mixer_release import CACHE_READ
 from arm_s2mk2_release_voice import DECK_HANDLERS, ReleaseTiming
 from arm_s2mk2_scratch_press import PRESS, RATE, SOURCE_LENGTH, PlayingPress, press_entry
 from arm_scratch_release_cache import CLOCK, CONTROLLER, REPLY, words
-from compare_key_lock import ArchiveStretch
+from compare_key_lock import ArchiveStretch, float_word
 
 
 class FileStartPress(PlayingPress):
@@ -25,7 +25,7 @@ class FileStartPress(PlayingPress):
         put(get(CONTROLLER + 4)[0] + 0x24, *words(frame))
         put(entries, CLOCK, 4 * beat + round((frame - RATE) * beat / (RATE / 2)), 0)
 
-    def start_press(self, report, block):
+    def start_press(self, report, block, bpm=120, anchor=0):
         self.held, self.gain_updates, self.pending_gain, self.gain_samples = False, [], None, 0
         self.prepare_mixer(ReleaseTiming(rate=1), False, SOURCE_LENGTH, 0)
         self.warm_cache(0, pair(*get(self.outgoing + 0x0C, 2)), 1)
@@ -35,6 +35,9 @@ class FileStartPress(PlayingPress):
             _, warm, _ = self.render(RATE + offset, block)
         first = RATE + ((1023 // block) + 1) * block
         self.set_clock(first)
+        if bpm != 120 or anchor:
+            put(voice + 0xC4, float_word(bpm))
+            put(voice + 0x160, *words(round(anchor * 10_000_000 / RATE)))
         put(self.outgoing + 0x0C, *words(report))
         put(self.mixer + 0x1C20, *words(report))
         put(self.mixer + 0x3C20, *words(first))
@@ -42,12 +45,12 @@ class FileStartPress(PlayingPress):
         self.requests.clear()
         self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
         entry = pair(*get(self.incoming + 0x0C, 2))
-        expected_entry = press_entry(report)
+        expected_entry = press_entry(report, bpm, anchor)
         assert entry == expected_entry, (report, entry, expected_entry)
         return first, warm[-1], entry
 
-    def measure_at_start(self, report, block, rate):
-        first, plateau, entry = self.start_press(report, block)
+    def measure_at_start(self, report, block, rate, bpm=120, anchor=0):
+        first, plateau, entry = self.start_press(report, block, bpm, anchor)
         self.held = True
         self.platter_rate = rate
         rows = []
