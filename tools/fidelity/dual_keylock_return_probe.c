@@ -81,11 +81,13 @@ static tdj_asset *load(tdj_engine *engine, double rate, double speed, unsigned d
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 7);
+    assert(argc == 7 || argc == 8);
     unsigned rate = (unsigned)atoi(argv[1]), block = (unsigned)atoi(argv[2]), locked = (unsigned)atoi(argv[3]);
     bool streamed = atoi(argv[4]) != 0;
     unsigned delay = (unsigned)atoi(argv[5]), audible = (unsigned)atoi(argv[6]);
-    assert((rate == 44100 || rate == 48000) && block && block <= maximum_block && locked < 4 && delay < block);
+    unsigned change = argc == 8 ? (unsigned)atoi(argv[7]) : 0;
+    assert((rate == 44100 || rate == 48000) && block && block <= maximum_block && locked < 4 && delay < 4 * block);
+    assert(change <= 2 && (!change || delay > block));
     tdj_engine *engine = tdj_engine_create(rate, 1);
     assert(engine);
     const tdj_keylock_trace trace = {(tdj_callback_metrics *)engine, trace_clock, trace_cpu, trace_prime};
@@ -120,6 +122,11 @@ int main(int argc, char **argv) {
 
     puts("callback,frame,left,right,prime_mask,prime_count,prime_a,prime_b,source_a,source_b");
     for (unsigned callback = 0; callback < 8; callback++) {
+        if (callback == 1 && change == 1)
+            send(engine, (tdj_command){.kind = TDJ_FREE_RATE, .deck = 1, .value = 1.125});
+        if (callback == 1 && change == 2)
+            send(engine, (tdj_command){.kind = TDJ_TOUCH, .deck = 1, .flag = TDJ_TOUCH_S2MK2_ABSOLUTE_RATE,
+                                      .value = held.b.source_frame});
         prime_mask = prime_count = 0;
         prime_frames[0] = prime_frames[1] = -1;
         assert(tdj_render(engine, block, left, right));
@@ -128,7 +135,8 @@ int main(int argc, char **argv) {
                 assert(tdj_asset_service(assets[deck], 64) >= 0);
         tdj_snapshot state;
         assert(tdj_read_snapshot(engine, &state));
-        assert(!state.a.touch_active && !state.b.touch_active);
+        bool waiting = (callback + 1) * block <= delay;
+        assert(state.a.touch_active == waiting && state.b.touch_active == (waiting || change == 2));
         for (unsigned frame = 0; frame < block; frame++)
             printf("%u,%u,%.9g,%.9g,%u,%u,%.10g,%.10g,%.10g,%.10g\n", callback, frame,
                    left[frame], right[frame], prime_mask, prime_count, prime_frames[0], prime_frames[1],
