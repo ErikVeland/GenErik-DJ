@@ -893,6 +893,14 @@ The probe feeds the captured inputs to three playing Hotcue replays after one ne
 
 The tempo command's downstream playback effect, physical wheel calibration and paired iPad recordings remain open. The standalone mixer fixture needs the neutral callback to start the incoming renderer. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r794/`. [Controller clock replay](../../tools/fidelity/arm_hotcue_controller_clock.py)
 
+#### Tempo fader dispatch during a playing Hotcue
+
+R795 replays the S2 MK2 mapping's tempo command through the archived queue, command dispatcher and transport after an ordinary playing Hotcue. The first unforced fader report establishes the physical baseline. Later movement adds the change in normalised fader position times the deck's pitch range to the existing setting. An identical report sends no rate update. The deck constructor sets the default range to 8%.
+
+All 16 archive cases passed across both decks, Sync on and off, and 8% and 16% ranges. With Sync off, the command changes the selected voice's rate. With Sync on, it writes the master BPM and updates the other synced deck's ratio. A selected deck at 150 BPM moves to 145.2 BPM for a half-range decrease on the 8% setting. The archive keeps Key Lock enabled and issues no further source-cache request in this fixed-clock Hotcue replay.
+
+GenErik's transport reached the corresponding local and master rates in 16 native Mac cases. With Key Lock enabled, the settled 440 Hz tone stayed within 0.007 Hz of its original pitch. Resident and streamed output matched exactly. GenErik's S2 MK2 path uses pickup and an absolute tempo assignment. The archived path preserves the current tempo as the anchor for physical fader movement. Raw hardware polarity and paired A10X audio remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r795/`. [Tempo command replay](../../tools/fidelity/arm_hotcue_tempo_fader.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
