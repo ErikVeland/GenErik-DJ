@@ -58,9 +58,38 @@ enum GridPhaseRelease {
     static func interval(from start: Double, to end: Double, width: Double, span: Double, sampleRate: Double) -> Double {
         let clockRate = FixedGridOriginEdit.clockRate
         let points = (Float(start * width) - Float(end * width)).rounded(.towardZero)
-        let ticksPerPoint = (span / sampleRate * clockRate / width).rounded(.towardZero)
-        let seconds = Float(Double(points) * ticksPerPoint / clockRate)
+        let ticksPerColumn = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: sampleRate)
+        let seconds = Float(Double(points) * ticksPerColumn / clockRate)
         return (Double(seconds) * clockRate).rounded(.towardZero)
+    }
+
+    static func guideTimestamps(center: Double, width: Double, span: Double, grid: BeatGrid) -> (left: Double, right: Double) {
+        let centerTicks = (center / grid.sampleRate * FixedGridOriginEdit.clockRate).rounded(.towardZero)
+        let guideColumn = GridWaveformCoordinates.firstGuideColumn(width: width)
+        let ticksPerColumn = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: grid.sampleRate)
+        let left = centerTicks + guideColumn * ticksPerColumn
+        return (left, left + FixedGridOriginEdit.waveformTicks(for: 4, bpm: grid.bpm))
+    }
+
+    static func usesMagneticFit(interval: Double, guides: (left: Double, right: Double)) -> Bool {
+        let clockRate = FixedGridOriginEdit.clockRate
+        // TDJ1 converts each timestamp before it subtracts the guide positions.
+        let period = (guides.right / clockRate - guides.left / clockRate) * 0.25
+        return period > 0 && abs(interval / clockRate) > period * 0.15
+    }
+}
+
+private enum GridWaveformCoordinates {
+    static func column(at point: Float, width: Double) -> Double {
+        Double((point - Float(width) / 2).rounded(.towardZero))
+    }
+
+    static func firstGuideColumn(width: Double) -> Double {
+        column(at: Float(GridInspectionViewport.guideStart) * Float(width), width: width)
+    }
+
+    static func ticksPerColumn(width: Double, span: Double, sampleRate: Double) -> Double {
+        (span / sampleRate * FixedGridOriginEdit.clockRate / width).rounded(.towardZero)
     }
 }
 
@@ -68,11 +97,10 @@ enum GridWaveformTap {
     static func interval(at x: Double, width: Double, span: Double, grid: BeatGrid) -> Int? {
         guard (0...1).contains(x), width.isFinite, width > 0, span.isFinite, span > 0 else { return nil }
         let point = Float(x * width)
-        let left = Float(GridInspectionViewport.guideStart) * Float(width)
-        let pivot = Float(width) / 2
-        let ticksPerColumn = (span / grid.sampleRate * FixedGridOriginEdit.clockRate / width).rounded(.towardZero)
-        let columnsFromGuide = (point - pivot).rounded(.towardZero) - (left - pivot).rounded(.towardZero)
-        let ticksFromGuide = Double(columnsFromGuide) * ticksPerColumn
+        let ticksPerColumn = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: grid.sampleRate)
+        let columnsFromGuide = GridWaveformCoordinates.column(at: point, width: width)
+            - GridWaveformCoordinates.firstGuideColumn(width: width)
+        let ticksFromGuide = columnsFromGuide * ticksPerColumn
         let guideTicks = FixedGridOriginEdit.waveformTicks(for: 4, bpm: grid.bpm)
         guard ticksPerColumn > 0, ticksFromGuide >= 0, ticksFromGuide <= guideTicks else {
             return nil
@@ -752,12 +780,16 @@ enum GridWaveformTap {
         var translation = max(-1, min(1, delta))
         var displacement = translation * span
         var phaseInterval: Double?
-        if event.phase == .ended, initialGrid != nil, initialTiming?.adaptive == nil, model.canEditGrid(deck),
+        var crossedMagneticCutoff: Bool?
+        if moved, event.phase == .ended, let grid = initialGrid, initialTiming?.adaptive == nil, model.canEditGrid(deck),
             let width = event.referenceWidth, width.isFinite, width > 0
         {
             let interval = GridPhaseRelease.interval(from: start.x, to: start.x + translation,
                 width: width, span: span, sampleRate: track.analysis.sampleRate)
             phaseInterval = interval
+            let guides = GridPhaseRelease.guideTimestamps(center: model.viewport[deck] ?? center,
+                width: width, span: span, grid: grid)
+            crossedMagneticCutoff = GridPhaseRelease.usesMagneticFit(interval: interval, guides: guides)
             displacement = -interval / FixedGridOriginEdit.clockRate * track.analysis.sampleRate
             translation = displacement / span
         }
@@ -773,9 +805,9 @@ enum GridWaveformTap {
         if event.phase == .ended {
             if moved {
                 let period = initialGrid?.framesPerBeat ?? .infinity
-                finishGridGesture(model, deck: deck, span: span,
-                    magnetize: carriedGridEdit != nil || abs(displacement) > 0.15 * period, edit: carriedGridEdit ?? .phase,
-                    phaseInterval: phaseInterval)
+                let magnetic = crossedMagneticCutoff ?? (abs(displacement) > 0.15 * period)
+                finishGridGesture(model, deck: deck, span: span, magnetize: carriedGridEdit != nil || magnetic,
+                    edit: carriedGridEdit ?? .phase, phaseInterval: phaseInterval)
             } else if gridDragSpan == nil, remaining.isEmpty, let width = event.referenceWidth,
                 model.gridInspectionZoom[deck] != nil, model.canEditGrid(deck),
                 let timing = model.gridInspectionTiming(deck), timing.adaptive == nil,
