@@ -134,6 +134,11 @@ func waveformGridTapCommitsTheSignedGuideIntervalAtRelease(width: Double, point 
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(40.17, 14_936_521.0), (110.16, 5_446_622.0)])
+func waveformTapUsesTheRendererBeatPeriod(bpm: Double, ticks: Double) {
+    #expect(FixedGridOriginEdit.waveformTicks(for: 1, bpm: bpm) == ticks)
+}
+
 @Test @MainActor func waveformGridTapDoesNotFollowPinchCancelOrGridLock() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
