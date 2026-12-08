@@ -241,9 +241,9 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test(arguments: [(0.8, 318), (1.25, 204), (1.5, 170)])
+@Test(arguments: [(0.8, 318, 419430), (1.25, 204, 655360), (1.5, 170, 786432)])
 @MainActor func preparedLoopAuditionUsesTheSelectedVarispeed(
-    replay: (speed: Double, referenceLead: Double)
+    replay: (speed: Double, referenceLead: Double, fixedStep: Double)
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -261,7 +261,7 @@ import Testing
     _ = playback.core.renderOffline(frames: 128)
     model.refreshPlayback()
     let held = try #require(model.playbackSnapshot?.a)
-    let expected = 10000 - replay.referenceLead * 8000 / 44100 + 128 * replay.speed
+    let expected = 10000 - replay.referenceLead * 8000 / 44100 + 128 * replay.fixedStep / 524288
     #expect(held.touchActive && held.loopEnabled && !held.keylock)
     #expect(abs(held.sourceFrame - expected) < 0.00001)
     #expect(model.finishHotcuePad(slot: 0, deck: .a))

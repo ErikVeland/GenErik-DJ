@@ -144,9 +144,24 @@ def compare_cache_replay(probe, archive_path):
     return rows
 
 
+def verify_seams(rows):
+    assert rows, "The seam replay did not produce any cases."
+    for row in rows:
+        archive, native = row["archive"], row["native"]
+        assert (native["source"], native["deadline"]) == (archive["source"], archive["deadline"]), row
+        assert row["native_fade_floor"] > 0, row
+        assert abs(row["settled_source_difference"]) < 1, row
+        assert row["overlap_tag_peak"] < 1, row
+
+
 if __name__ == "__main__":
     if len(argv) > 4 and argv[3] == "--cache-replay":
         print(json.dumps(compare_cache_replay(argv[2], argv[4]), indent=2))
     else:
-        print(json.dumps(compare(argv[2], int(argv[3]) if len(argv) > 3 else 128,
-                                 "--seam" in argv[4:], "--varispeed" in argv[4:]), indent=2))
+        options = argv[4:]
+        verify = "--verify-seam" in options
+        rows = compare(argv[2], int(argv[3]) if len(argv) > 3 else 128,
+                       "--seam" in options or verify, "--varispeed" in options)
+        if verify:
+            verify_seams(rows)
+        print(json.dumps(rows, indent=2))
