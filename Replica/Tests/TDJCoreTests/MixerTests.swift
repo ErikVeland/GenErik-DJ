@@ -119,12 +119,36 @@ private func mixerPair() throws -> SampleTransport {
     #expect(audio.left.allSatisfy { abs($0 - 0.2) < 1e-6 })
     try core.setMixer(.volume, value: 0.3)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 0) }
-    let killed = core.renderOffline(frames: 1024)
-    #expect(abs(killed.left.last!) < 1e-6)
+    let cut = core.renderOffline(frames: 1024)
+    #expect(abs(cut.left.last! + 0.006) < 0.00005)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 1) }
     let restored = core.renderOffline(frames: 1024)
     #expect(abs(restored.left.last! - 0.06) < 1e-6)
     #expect(core.snapshot()?.a.mixer.volume == 0.3)
+}
+
+@Test(arguments: [
+    (MixerParameter.low, 2.0, 100.0, 11.733),
+    (.mid, 2.0, 2500.0, 10.914),
+    (.high, 2.0, 10_000.0, 11.722),
+    (.low, 0.0, 100.0, -14.046),
+    (.mid, 0.0, 1000.0, -13.119),
+    (.high, 0.0, 10_000.0, -13.900),
+])
+func deckEQMatchesArchivedResponse(band: MixerParameter, position: Double, frequency: Double, decibels: Double) throws {
+    let rate = 44_100.0
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    let tone = (0..<44_100).map { Float(0.08 * sin(2 * .pi * frequency * Double($0) / rate)) }
+    let asset = try PCMAsset(interleavedStereo: tone.flatMap { [$0, 0] }, sampleRate: rate)
+    let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    try core.setMixer(band, value: position, deck: .a)
+    _ = core.renderOffline(frames: 2048)
+    let audio = core.renderOffline(frames: 8820)
+    let power = audio.left.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(audio.left.count)
+    let actual = 10 * log10(power / (0.08 * 0.08 / 2))
+    #expect(abs(actual - decibels) < 0.08)
+    #expect(audio.right.allSatisfy { $0 == 0 })
 }
 
 @Test func filterCutsFrequencyAndRetainsResonanceWhenBypassed() throws {

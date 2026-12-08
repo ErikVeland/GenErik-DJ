@@ -2752,9 +2752,9 @@ static void publish(tdj_engine *e) {
         mixer_deck *m = &e->mix.decks[i];
         atomic_store(&p->volume, m->volume.target);
         atomic_store(&p->gain, m->gain.target);
-        atomic_store(&p->low, m->low.target);
-        atomic_store(&p->mid, m->mid.target);
-        atomic_store(&p->high, m->high.target);
+        atomic_store(&p->low, m->eq.low.position);
+        atomic_store(&p->mid, m->eq.mid.position);
+        atomic_store(&p->high, m->eq.high.position);
         atomic_store(&p->cue, m->cue.target);
         atomic_store(&p->filter_x, m->filter_x);
         atomic_store(&p->filter_y, m->filter_y);
@@ -3495,6 +3495,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         mixer *m = &e->mix;
         mixer_deck *d = &m->decks[c.deck];
         ramp *r = NULL;
+        eq_band *band = NULL;
         double lower = 0, upper = 1;
         switch (c.flag) {
         case TDJ_MIX_CROSSFADE:
@@ -3517,15 +3518,15 @@ static int apply(tdj_engine *e, tdj_command c) {
             upper = 4;
             break;
         case TDJ_MIX_LOW:
-            r = &d->low;
+            band = &d->eq.low;
             upper = 2;
             break;
         case TDJ_MIX_MID:
-            r = &d->mid;
+            band = &d->eq.mid;
             upper = 2;
             break;
         case TDJ_MIX_HIGH:
-            r = &d->high;
+            band = &d->eq.high;
             upper = 2;
             break;
         case TDJ_MIX_CUE:
@@ -3553,6 +3554,8 @@ static int apply(tdj_engine *e, tdj_command c) {
             return TDJ_INVALID;
         if (r)
             ramp_set(r, c.value, m->smoothing);
+        else if (band)
+            eq_set_band(&d->eq, band, c.value, m->smoothing);
         else {
             if (c.flag == TDJ_MIX_FILTER_X)
                 d->filter_x = c.value;
@@ -5448,7 +5451,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (mix != d->stem_mix || split != d->stem_split || (split && sends != d->stem_sends)) {
                 bool reset = mix != d->stem_mix || split != d->stem_split;
                 if (split != d->stem_split)
-                    e->mix.decks[index].bypass = (mixer_bypass){0};
+                    memset(e->mix.decks[index].eq.bypass, 0, sizeof(e->mix.decks[index].eq.bypass));
                 d->stem_mix = mix;
                 d->stem_sends = sends;
                 d->stem_split = split;
