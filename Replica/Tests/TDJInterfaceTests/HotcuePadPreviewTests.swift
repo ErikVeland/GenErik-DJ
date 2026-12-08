@@ -236,8 +236,7 @@ import Testing
     model.refreshPlayback()
     let released = try #require(model.playbackSnapshot?.a)
     #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
-    let preRoll = 255.0 * 8000 / 44100
-    let exitFrame = 10501 + 512.0 * 8000 / 44100 - preRoll + preRoll.rounded() - preRoll
+    let exitFrame = (58140.0 - 255) * 8000 / 44100 + 47
     #expect(abs(released.sourceFrame - exitFrame) < 0.00001)
     await model.finishForShutdown()
 }

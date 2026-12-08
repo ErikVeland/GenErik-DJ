@@ -257,7 +257,15 @@ extension SourceControl {
                     let beat = tdj_promoted_hotcue_exit_beat(timing.beat(atFrame: position) - offset, span)
                     position = timing.frame(atBeat: beat + offset)
                 } else {
-                    position += 512.0 / 44100.0 * (state.sourceSampleRate ?? snapshot.sampleRate) * state.speed
+                    let age = Double(snapshot.outputFrame - (snapshot.clockAnchorFrame ?? 0))
+                    let delay = tdj_promoted_hotcue_unsynced_delay(age, snapshot.masterBPM, snapshot.sampleRate)
+                    let rate = state.sourceSampleRate ?? snapshot.sampleRate
+                    if state.adaptiveMap == nil {
+                        position = tdj_promoted_hotcue_unsynced_frame(position, loopStart, rate, state.speed,
+                            state.grid?.bpm ?? 0, state.grid?.anchorFrame ?? 0, delay, snapshot.sampleRate)
+                    } else {
+                        position += delay * rate / snapshot.sampleRate * state.speed
+                    }
                 }
                 if position.isFinite, position >= 0, position < Double(frames) {
                     release.position = position

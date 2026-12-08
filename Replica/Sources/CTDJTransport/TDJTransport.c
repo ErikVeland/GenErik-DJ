@@ -235,7 +235,7 @@ struct tdj_engine {
     tdj_message messages[MESSAGE_CAPACITY];
     _Atomic unsigned message_write, message_read;
     atomic_flag render_busy;
-    _Atomic uint64_t snapshot_sequence, published_frame;
+    _Atomic uint64_t snapshot_sequence, published_frame, published_clock_anchor_frame;
     _Atomic double published_bpm, published_beat;
     _Atomic int32_t published_running;
     atomic_deck published[TDJ_DECK_COUNT];
@@ -2377,6 +2377,27 @@ double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span) {
     return round(loop_span * 4096) > 2456 ? ceil(reported) : floor(reported);
 }
 
+double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double output_rate) {
+    if (bpm <= 0)
+        return round(512 * output_rate / 44100);
+    double reference_frame = round(elapsed * 44100 / output_rate);
+    float scaled = (float)(reference_frame + 512) * 4096 / 44100 * (float)bpm;
+    double tick = trunc(scaled / 60.0);
+    double deadline = trunc(tick / 4096 * 60 / (double)(float)bpm * 44100);
+    return fmax(0, round(deadline * output_rate / 44100) - elapsed);
+}
+
+double tdj_promoted_hotcue_unsynced_frame(double position, double loop_start, double source_rate, double speed,
+                                         double source_bpm, double anchor, double delay, double output_rate) {
+    double report = fmax(loop_start, position + source_rate / 44100);
+    double report_time = trunc(report * 10000000 / source_rate);
+    double projected = report_time + trunc(trunc(delay * 10000000 / output_rate) * (float)speed);
+    double anchor_time = source_bpm > 0 ? round(anchor * 10000000 / source_rate) : 0;
+    double time_per_tick = 600000000 / ((source_bpm > 0 ? source_bpm : 120) * 4096);
+    double tick = trunc((projected - anchor_time) / time_per_tick + 0.5);
+    return scratch_grid_frame(tick, anchor_time, time_per_tick) * source_rate / 44100;
+}
+
 static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, deck *d) {
     if (!deck_active(d) || d->touch_active || d->braking || d->loop_rolling || d->jump_pending ||
         !d->flux_enabled || !d->loop_enabled)
@@ -2394,7 +2415,6 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     if (d->loop_start != loop_start || d->loop_end != loop_end)
         return TDJ_OK;
 
-    const double release_seconds = 512.0 / 44100.0;
     bool quantized = d->synced && d->bpm > 0;
     double clock = beat_now(e);
     if (keep_loop) {
@@ -2415,7 +2435,8 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         }
         return status;
     }
-    double deadline = quantized ? ceil(clock - 1e-9) : clock + release_seconds * e->bpm / 60;
+    double delay = quantized ? 0 : tdj_promoted_hotcue_unsynced_delay(e->frame - e->epoch_frame, e->bpm, e->rate);
+    double deadline = quantized ? ceil(clock - 1e-9) : clock + delay * e->bpm / (60 * e->rate);
     dry_transition *transition = &e->transitions[c->deck];
     bool prepared_preview = transition->preview_fade || transition->preview_started;
     bool early_preview = prepared_preview && d->position < d->loop_start;
@@ -2426,8 +2447,11 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
             double span = deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start);
             double beat = tdj_promoted_hotcue_exit_beat(deck_beat(d, position) - downbeat, span);
             position = deck_frame(d, beat + downbeat);
+        } else if (!d->map.count) {
+            position = tdj_promoted_hotcue_unsynced_frame(d->position, d->loop_start, d->asset->rate,
+                source_rate(e, d), d->bpm, d->anchor, delay, e->rate);
         } else {
-            position += release_seconds * d->asset->rate * source_rate(e, d);
+            position += delay * d->asset->rate / e->rate * source_rate(e, d);
         }
         if (!isfinite(position) || position < 0 || position >= d->asset->frames)
             position = d->position;
@@ -2562,6 +2586,7 @@ static void publish(tdj_engine *e) {
     atomic_fetch_add(&e->snapshot_sequence, 1);
     double beat = beat_now(e);
     atomic_store(&e->published_frame, e->frame);
+    atomic_store(&e->published_clock_anchor_frame, e->epoch_frame);
     atomic_store(&e->published_paired_frames, e->paired_frames);
     atomic_store(&e->published_centred_paired_frames, e->centred_paired_frames);
     atomic_store(&e->published_bpm, e->bpm);
@@ -2756,6 +2781,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     atomic_init(&e->message_read, 0);
     atomic_init(&e->snapshot_sequence, 0);
     atomic_init(&e->published_frame, 0);
+    atomic_init(&e->published_clock_anchor_frame, 0);
     atomic_init(&e->published_bpm, 120);
     atomic_init(&e->published_beat, 0);
     atomic_init(&e->published_running, 0);
@@ -6241,6 +6267,7 @@ bool tdj_read_snapshot(tdj_engine *e, tdj_snapshot *out) {
                               .centred_paired_frames = atomic_load(&e->published_centred_paired_frames),
                               .sample_rate = e->rate,
                               .output_frame = atomic_load(&e->published_frame),
+                              .clock_anchor_frame = atomic_load(&e->published_clock_anchor_frame),
                               .crossfader = atomic_load(&e->published_crossfader),
                               .master_gain = atomic_load(&e->published_master),
                               .monitor_gain = atomic_load(&e->published_monitor),

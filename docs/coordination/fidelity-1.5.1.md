@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Unsynced clock for a promoted Flux lift
+
+R847 recovered the clock conversion in the original ordinary loop release. TDJ1 adds 512 frames on its 44.1 kHz clock, converts the result to whole ticks, and converts the tick back to an output frame. The replacement source projects the last renderer report to that deadline and rounds it on the source grid. GenErik applies the same conversion and shares the clock anchor with stream preparation.
+
+All 1,296 scalar deadline comparisons matched across 18 tempos, four clock origins and 18 release offsets. The 56-case audio replay covers 64-, 96- and 128-frame callbacks. All 12 unsynced Flux cases matched the registered deadline and source frame exactly. After the fade, the largest paired source error was 0.045 frame. The synced results stayed within 0.012 frame. Resident and streamed GenErik PCM matched, and the peer deck stayed sample-exact.
+
+The paired fixture aligns the reference clock phase at preview launch. All 32 focused Mac tests, 16 stopped audition pairs and 18 paired timing checks passed. The first archive regression run found that a release before the clock anchor can round later. The corrected check allows either direction and all archived Hotcue cases passed. The iOS ARM64 syntax check retained the existing recorder warning.
+
+The benchmark keeps T05 open for other playback rates, loop seams and remaining recall paths. The scalar clock matrix and paired audio are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r847/`. [Archived clock probe](../../tools/fidelity/arm_promoted_flux_clock.py)
+
 ### Replacement pre-roll after a promoted Flux lift
 
 R846 starts the replacement from 255 reference frames before its exit cue. The replacement starts before the deadline when enough time remains, or at lift when the pad stays down until the deadline. The outgoing loop keeps its source cursor through the overlap. The deck clears the loop at the scheduled beat. The stream planner covers both cursors before playback needs them.

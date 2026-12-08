@@ -180,6 +180,10 @@ def compare(args, rubric):
                     prior = evidence["T05"]["evidence"] + " " if evidence["T05"]["status"] == "different" else ""
                     check("T05", False, prior + "The rendered source position after a promoted Flux lift "
                           f"differs by up to {max(differences):.1f} frames in {len(differences)} paired cases.")
+                elif differences and evidence["T05"]["status"] == "unverified":
+                    open_case("T05", "The unity-rate playing Hotcue and prepared-loop auditions agree. "
+                              f"All {len(differences)} promoted Flux lifts with playable reference PCM agree "
+                              "within one source frame after the fade. Other rates and loop seams remain open.")
             stops = compared["stop_cases"]
             difference = max(case["distance_frames"] for case in stops)
             if difference > 1e-4:
