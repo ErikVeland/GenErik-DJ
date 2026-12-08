@@ -201,8 +201,8 @@
                     try playback.adjustTempo(by: percent, deck: deck)
                     refreshPlayback()
                 } catch { status = error.localizedDescription }
-            case .scratchRate(let deck, let rate):
-                applyControllerScratchRate(rate, deck: deck)
+            case .scratchRate, .scratchLift, .scratchEnd:
+                break
             case .record:
                 guard self[keyPath: stateKey].recordingTask == nil, !recordingFinishing else { return }
                 self[keyPath: stateKey].recordingTask = Task { [weak self] in

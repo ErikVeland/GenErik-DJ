@@ -100,6 +100,7 @@ extension ReplicaModel {
     }
 
     func cancelS2MK2ScratchIdle(_ deck: DeckID) {
+        s2MK2Coasting.remove(deck)
         s2MK2ScratchDeadlines[deck] = nil
         s2MK2ScratchTasks.removeValue(forKey: deck)?.cancel()
     }
@@ -114,12 +115,49 @@ extension ReplicaModel {
                 guard s2MK2ScratchDeadlines[deck] == deadline else { continue }
                 s2MK2ScratchDeadlines[deck] = nil
                 s2MK2ScratchTasks[deck] = nil
-                if playbackSnapshot?[deck].generation == generation {
+                let coasting = s2MK2Coasting.remove(deck) != nil
+                guard playbackSnapshot?[deck].generation == generation else { return }
+                if coasting {
+                    finishControllerJogTouch(deck)
+                } else {
                     applyControllerScratchRate(0, deck: deck)
                 }
                 return
             }
         }
+    }
+
+    func handleS2MK2Scratch(_ event: S4MK2Event, now: ContinuousClock.Instant) -> Bool {
+        switch event {
+        case .scratchEnd(let deck):
+            if s2MK2Coasting.contains(deck) { finishControllerJogTouch(deck) }
+        case .scratchLift(let deck):
+            if controllerJogTouched.contains(deck), playbackSnapshot?[deck].touchActive == true,
+                let deadline = s2MK2ScratchDeadlines[deck], deadline > now
+            {
+                s2MK2Coasting.insert(deck)
+            } else {
+                finishControllerJogTouch(deck)
+            }
+        case .scratchRate(let deck, let rate, let coasting):
+            guard acceptControllerInput(), controllerJogTouched.contains(deck),
+                let state = playbackSnapshot?[deck],
+                !coasting || (s2MK2Coasting.contains(deck) && state.touchActive)
+            else { return true }
+            applyControllerScratchRate(rate, deck: deck)
+            armS2MK2ScratchIdle(deck, deadline: now + S2MK2Controls.scratchIdle, generation: state.generation)
+        case .action(let action, let deck, let value) where action == .jogTouchA || action == .jogTouchB:
+            if value == 0 {
+                finishControllerJogTouch(deck)
+            } else if s2MK2Coasting.contains(deck), playbackSnapshot?[deck].touchActive == true {
+                s2MK2Coasting.remove(deck)
+            } else {
+                return false
+            }
+        default:
+            return false
+        }
+        return true
     }
 
     /**
