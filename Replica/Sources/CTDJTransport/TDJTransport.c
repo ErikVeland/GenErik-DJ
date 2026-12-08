@@ -1047,7 +1047,7 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
     int status = tdj_stream_plan(d->asset, &t, e->frame + 1, d->generation, reserve, r);
     if (status < 0)
         return status;
-    if (d->scratch_resume_at) {
+    if (d->scratch_resume_at && d->scratch_resume_position < d->asset->frames) {
         tdj_stream_target release = t;
         release.position = fmax(0, d->scratch_resume_position);
         release.performance_rate = 1;
@@ -1133,7 +1133,7 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     bool continuing = moving && ((d->touch_active && d->touch_was_playing) || (d->loop_enabled && !d->touch_active));
     tdj_stream_target t = stream_target(d, master);
     out[0] = (tdj_stream_future){t, moving, continuing, timeline, timeline};
-    if (d->scratch_resume_at) {
+    if (d->scratch_resume_at && d->scratch_resume_position < d->asset->frames) {
         t.position = fmax(0, d->scratch_resume_position);
         t.performance_rate = 1;
         t.reserve_continuing = false;
@@ -3647,13 +3647,14 @@ static int apply(tdj_engine *e, tdj_command c) {
                 !d->loop_enabled && !d->ordinary_freeze && !d->slice_play_preparing && !slice_touch(d);
             bool synced_resume = c.value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
             bool projected_scratch_release = controller_scratch_release && scheduled_scratch_release(c.value) &&
-                synced_resume == d->synced && (!synced_resume || (!d->map.count && d->bpm > 0 && c.value3 < d->asset->frames)) &&
+                synced_resume == d->synced && (!synced_resume || (!d->map.count && d->bpm > 0)) &&
                 !d->jump_pending && isfinite(c.value3) && (synced_resume || c.value3 >= 0);
+            bool ends_file = projected_scratch_release && c.value3 >= d->asset->frames;
             bool before_file = projected_scratch_release && c.value3 < 0;
             uint64_t deadline = c.scratch_resume_output_frame;
             if (before_file && deadline <= e->frame)
                 deadline = e->frame ? e->frame : 1;
-            if (projected_scratch_release && d->state == TDJ_PLAYING && c.value3 < d->asset->frames &&
+            if (projected_scratch_release && d->state == TDJ_PLAYING &&
                 (before_file || deadline > e->frame)) {
                 double until = (double)(deadline - e->frame);
                 double last_scratch_frame = d->position + c.value2 * until * d->asset->rate / e->rate;
@@ -3697,8 +3698,12 @@ static int apply(tdj_engine *e, tdj_command c) {
                     proposed.last_start = e->frame;
             }
             if (projected_scratch_release) {
-                if (c.value3 < d->asset->frames)
+                if (ends_file) {
+                    proposed.position = d->asset->frames;
+                    proposed.state = TDJ_ENDED;
+                } else {
                     proposed.position = c.value3;
+                }
                 proposed.continuing = proposed.position;
             } else if (releasing_slice && stays_playing) {
                 if (d->loop_enabled) {
@@ -3745,13 +3750,22 @@ static int apply(tdj_engine *e, tdj_command c) {
                 int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
                 if (status != TDJ_OK)
                     return status;
+            } else if (ends_file) {
+                deck outgoing = *d;
+                outgoing.scratch_resume_at = 0;
+                outgoing.touch_active = false;
+                outgoing.keylock = false;
+                outgoing.performance_rate = c.value2 / source_rate(e, d);
+                int status = stream_validate(e, c.deck, &outgoing, e->bpm, c.preparation_ticket, c.generation);
+                if (status != TDJ_OK)
+                    return status;
             }
             proposed.scratch_keylock_return = proposed.state == TDJ_PLAYING &&
                                                (d->scratch_keylock_return || d->performance_rate != 1);
             if (d->performance_rate != 1)
                 proposed.scratch_keylock_return_frame = e->frame;
             dry_transition *transition = &e->transitions[c.deck];
-            bool fade_scratch = controller_scratch_release && proposed.state == TDJ_PLAYING &&
+            bool fade_scratch = controller_scratch_release && (proposed.state == TDJ_PLAYING || ends_file) &&
                 transition->playing && !transition->hotcue.length && !d->stream_failed && !d->vocal_mode &&
                 !stem_active(d) && !tdj_keylock_spectral(e->keylocks[c.deck]);
             double scratch_frame = d->position;
@@ -3761,6 +3775,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 e->running = false;
             }
             if (fade_scratch) {
+                transition->playing = !ends_file;
                 transition->pending = false;
                 transition->remaining = 0;
                 transition->hotcue = (hotcue_transition){
@@ -4583,6 +4598,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 int pair = mic.z2 ? i : i - 2;
                 double zero_l = line ? live[pair * 2] : 0;
                 double zero_r = line ? live[pair * 2 + 1] : 0;
+                if (d->asset && d->state == TDJ_ENDED && transition->hotcue.length && transition->hotcue.scratch_release)
+                    mix_hotcue(&transition->hotcue, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
+                               0, true, &zero_l, &zero_r);
                 transition_sample(transition, &zero_l, &zero_r);
                 mixer_process_deck(&e->mix, i, &zero_l, &zero_r);
                 double fx_bpm, fx_beat;

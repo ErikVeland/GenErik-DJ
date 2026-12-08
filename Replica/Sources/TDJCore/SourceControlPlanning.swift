@@ -278,7 +278,8 @@ extension SourceControl {
                 target.reserveContinuing = state.fluxEnabled
             }
         case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced):
-            guard state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil && entry < Double(frames)),
+            let pastFile = entry >= Double(frames)
+            guard state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),
                 state.touchActive, state.touchWasPlaying, !state.loopEnabled,
                 !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
                 rate.isFinite, abs(rate) <= 1, entry.isFinite, synced || entry >= 0
@@ -290,7 +291,8 @@ extension SourceControl {
             outgoing.performanceRate = rate < 0 ? -1 : 1
             outgoing.keylock = false
             outgoing.reserveContinuing = false
-            target.position = entry < Double(frames) ? max(0, entry) : state.sourceFrame
+            if pastFile { return [outgoing] }
+            target.position = max(0, entry)
             target.continuingPosition = target.position
             target.performanceRate = 1
             target.reserveContinuing = false

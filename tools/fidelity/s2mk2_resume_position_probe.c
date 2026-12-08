@@ -58,13 +58,15 @@ static void measure(tdj_asset *asset, double speed, bool sync, bool flux, bool l
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = projected ? TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME : 0,
                                  .value2 = -0.5, .value3 = projected ? entry : 0});
     tdj_snapshot release = snapshot(engine);
-    assert(release.output_frame == command_frame && release.a.state == TDJ_PLAYING && !release.a.touch_active);
+    bool terminal = projected && !sync && entry >= source_frames;
+    assert(release.output_frame == command_frame && release.a.state == (terminal ? TDJ_ENDED : TDJ_PLAYING) &&
+           !release.a.touch_active);
     assert(tdj_render(engine, block_frames, left, right));
     tdj_snapshot after = snapshot(engine);
     if (release.a.source_frame + block_frames * speed < source_frames)
         assert(fabs(after.a.source_frame - release.a.source_frame - block_frames * speed) < 1e-6);
     if (projected && !sync) {
-        assert(release.a.source_frame == (entry < source_frames ? entry : scratch_source));
+        assert(release.a.source_frame == fmin(entry, source_frames));
         assert(release.a.continuing_frame == release.a.source_frame);
     } else if (!sync && !flux) {
         assert(release.a.source_frame == scratch_source);
@@ -331,9 +333,81 @@ static void measure_file_start(tdj_asset *asset, unsigned block, double rate, bo
     tdj_engine_destroy(engine);
 }
 
+static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool lock, bool streamed, int deadline_offset) {
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(engine);
+    uint64_t ticket = 0;
+    if (streamed) {
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = source_frames - 16000, .end = source_frames, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        assert(ticket && tdj_asset_service(asset, 64) >= 0);
+        assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    }
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = source_frames - 2000, .value2 = 120,
+                                 .flag = sync | (lock ? 8 : 0), .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[256], right[256];
+    assert(tdj_render(engine, block, left, right));
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = source_frames - 100,
+                                 .touch_rate = 0.5});
+    uint64_t first = snapshot(engine).output_frame;
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value2 = -0.5, .value3 = source_frames,
+                                 .value = sync ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                 .scratch_resume_output_frame = (uint64_t)((int64_t)first + deadline_offset)});
+    if (deadline_offset > 0) {
+        assert(snapshot(engine).a.touch_active);
+        assert(tdj_render(engine, (unsigned)deadline_offset, left, right));
+        assert(snapshot(engine).a.touch_active);
+    }
+    for (unsigned rendered = 0; rendered < 256 + block;) {
+        unsigned count = 256 + block - rendered < block ? 256 + block - rendered : block;
+        assert(tdj_render(engine, count, left, right));
+        tdj_deck_snapshot after = snapshot(engine).a;
+        assert(after.state == TDJ_ENDED && !after.touch_active && after.synced == sync);
+        assert(after.source_frame == source_frames && after.continuing_frame == source_frames);
+        for (unsigned i = 0; i < count; ++i) {
+            bool fading = rendered + i < 255;
+            assert((left[i] > 0) == fading && (right[i] > 0) == fading);
+        }
+        rendered += count;
+    }
+    if (streamed) {
+        tdj_stream_telemetry telemetry;
+        tdj_asset_stream_telemetry(asset, &telemetry);
+        assert(telemetry.missing_output_frames == 0);
+    }
+    printf("{\"block\":%u,\"sync\":%d,\"keylock\":%d,\"streamed\":%d,\"offset\":%d}\n",
+           block, sync, lock, streamed, deadline_offset);
+    tdj_engine_destroy(engine);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--file-end")) {
+        for (unsigned i = 0; i < 2 * source_frames; ++i)
+            samples[i] = 0.2f;
+        tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
+        assert(asset);
+        for (unsigned block = 64; block <= 256; block *= 2)
+            for (unsigned flags = 0; flags < 4; ++flags) {
+                measure_file_end(asset, block, flags & 1, flags & 2, false, -1);
+                measure_file_end(asset, block, flags & 1, flags & 2, false, 25);
+            }
+        tdj_asset_destroy(asset);
+        tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                    .max_output_frames = 256, .reserved = TDJ_STREAM_COMPACT_POOL};
+        int32_t status;
+        asset = tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, samples, &status);
+        assert(asset);
+        measure_file_end(asset, 128, true, true, true, 25);
+        tdj_asset_destroy(asset);
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--file-start")) {
         for (unsigned i = 0; i < 2 * source_frames; ++i)
             samples[i] = 0.2f;
