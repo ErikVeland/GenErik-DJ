@@ -28,7 +28,7 @@ public enum PerformanceEffect: Int, CaseIterable, Sendable {
         case .delay: return 0.25 * pow(2, (x * 4).rounded())
         case .flanger: return tdj_flanger_period_beats(x)
         case .gater: return tdj_gater_period_beats(x)
-        case .beatmasher: return pow(2, (x * 3).rounded() - 3)
+        case .beatmasher: return tdj_beatmasher_period_beats(x)
         default: return nil
         }
     }
