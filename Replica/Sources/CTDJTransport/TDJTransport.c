@@ -117,12 +117,28 @@ typedef struct {
     bool pending;
 } stream_claim;
 
+enum {
+    LOOP_RESAMPLE_BITS = 19, LOOP_RESAMPLE_ONE = 1 << LOOP_RESAMPLE_BITS,
+    LOOP_BLEND_ONE = 1 << 15,
+};
+
+typedef struct {
+    uint32_t phase, read_back;
+} loop_resampler;
+
+typedef struct {
+    loop_resampler resampler;
+    double read_frame, start, end;
+    uint32_t step;
+} retired_loop_voice;
+
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
     double scratch_step, scratch_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool outgoing_loop_edge;
+    retired_loop_voice loop_voice;
 } hotcue_transition;
 
 // A 256-frame fade at 44.1 kHz takes at most 2230 frames at the Key Lock ceiling of 384 kHz.
@@ -167,6 +183,8 @@ typedef struct {
     hotcue_transition hotcue, press_tail;
     scratch_filter scratch;
     scratch_motion motion;
+    loop_resampler loop_playback;
+    uint64_t loop_playback_frame;
 } dry_transition;
 
 enum { SYNC_LEGACY = 0, SYNC_TEMPO_ONLY, SYNC_BAR };
@@ -1143,6 +1161,30 @@ static inline void scratch_filter_pair(dry_transition *transition, double *left,
     *right = scratch_filter_sample(filter, &filter->right, *right, gain, entry_gain);
 }
 
+static uint32_t loop_resample_step(tdj_engine *e, deck *d) {
+    float step = (float)(source_rate(e, d) * d->asset->rate / e->rate) * LOOP_RESAMPLE_ONE;
+    return step >= 1 && step < 0x1p31f ? (uint32_t)step : 0;
+}
+
+static uint64_t advance_loop_resampler(loop_resampler *resampler, uint32_t step, unsigned frames) {
+    uint64_t last = resampler->phase + (uint64_t)(frames - 1) * step;
+    uint64_t required = (last >> LOOP_RESAMPLE_BITS) + 2;
+    uint64_t next = last + step;
+    uint64_t consumed = next >> LOOP_RESAMPLE_BITS;
+    resampler->phase = next & (LOOP_RESAMPLE_ONE - 1);
+    resampler->read_back = required > consumed ? (uint32_t)(required - consumed) : 0;
+    return consumed;
+}
+
+static void prepare_retired_loop_segment(hotcue_transition *tail, unsigned frames) {
+    retired_loop_voice *voice = &tail->loop_voice;
+    voice->read_frame = tail->outgoing_frame - voice->resampler.read_back
+        + (double)voice->resampler.phase / LOOP_RESAMPLE_ONE;
+    tail->outgoing_frame += (double)advance_loop_resampler(&voice->resampler, voice->step, frames);
+    if (tail->outgoing_frame >= voice->end)
+        tail->outgoing_frame = tdj_loop_wrap_position(tail->outgoing_frame, voice->start, voice->end);
+}
+
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
                        unsigned callback_frames, double reference_block, double step, bool segment_boundary, bool incoming_ready,
                        double *left, double *right) {
@@ -1160,15 +1202,22 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         }
         return;
     }
+    if (t->loop_voice.step && (segment_boundary || !t->first_block) && t->read_outgoing) {
+        if (!t->first_block && t->outgoing_frame < d->asset->rate / 44100)
+            t->outgoing_silence = (unsigned)fmin(callback_frames, reference_block);
+        prepare_retired_loop_segment(t, (unsigned)fmin(callback_frames, reference_block));
+    }
     if (!t->first_block) {
         t->first_block = (unsigned)fmin(callback_frames, reference_block);
-        if (t->scratch_press && t->read_outgoing && t->outgoing_frame < d->asset->rate / 44100)
+        if (!t->loop_voice.step && t->scratch_press && t->read_outgoing &&
+            t->outgoing_frame < d->asset->rate / 44100)
             t->outgoing_silence = t->first_block;
     }
     if (t->outgoing_silence) {
         --t->outgoing_silence;
         t->outgoing_l = t->outgoing_r = 0;
-        t->outgoing_frame += step;
+        if (!t->loop_voice.step)
+            t->outgoing_frame += step;
     } else if (t->tail_read < t->tail_count) {
         t->outgoing_l = tail->left[t->tail_read];
         t->outgoing_r = tail->right[t->tail_read++];
@@ -1180,9 +1229,16 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             t->outgoing_r = r;
         }
         t->outgoing_frame = scratch_cursor_next(motion);
-    } else if (t->read_outgoing && t->outgoing_frame >= 0 && t->outgoing_frame < d->asset->frames) {
+    } else if (t->read_outgoing && (t->loop_voice.step ||
+               (t->outgoing_frame >= 0 && t->outgoing_frame < d->asset->frames))) {
+        retired_loop_voice *loop = &t->loop_voice;
         double frame = t->outgoing_frame;
-        if (t->scratch_press && d->loop_enabled) {
+        if (loop->step) {
+            if (loop->read_frame >= loop->end)
+                loop->read_frame = tdj_loop_wrap_position(loop->read_frame, loop->start, loop->end);
+            frame = fmax(0, loop->read_frame);
+            loop->read_frame += (double)loop->step / LOOP_RESAMPLE_ONE;
+        } else if (t->scratch_press && d->loop_enabled) {
             // The retired playback voice reads one source frame behind its loop cursor.
             if (t->outgoing_loop_edge && !segment_boundary)
                 frame = d->loop_end;
@@ -1191,7 +1247,9 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         }
         uint64_t at = (uint64_t)frame;
         uint64_t next = at + 1 < d->asset->frames ? at + 1 : at;
-        if (d->loop_enabled && next >= d->loop_end)
+        if (loop->step && next >= loop->end)
+            next = (uint64_t)loop->start;
+        else if (!loop->step && d->loop_enabled && next >= d->loop_end)
             next = (uint64_t)d->loop_start;
         uint32_t available;
         const float *a = d->asset->stream ? tdj_stream_render_span(d->asset, at, &available)
@@ -1200,13 +1258,17 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
                                          : d->asset->samples + 2 * next;
         if (a && b) {
             double fraction = frame - at;
+            if (loop->step)
+                fraction = (unsigned)(fraction * LOOP_BLEND_ONE) / (double)LOOP_BLEND_ONE;
             t->outgoing_l = a[0] + (b[0] - a[0]) * fraction;
             t->outgoing_r = a[1] + (b[1] - a[1]) * fraction;
         }
-        t->outgoing_frame += t->scratch_release ? t->scratch_step : step;
-        if (d->loop_enabled && t->outgoing_frame >= d->loop_end) {
-            t->outgoing_frame = frame_in_loop(d, t->outgoing_frame);
-            t->outgoing_loop_edge = t->scratch_press;
+        if (!loop->step) {
+            t->outgoing_frame += t->scratch_release ? t->scratch_step : step;
+            if (d->loop_enabled && t->outgoing_frame >= d->loop_end) {
+                t->outgoing_frame = frame_in_loop(d, t->outgoing_frame);
+                t->outgoing_loop_edge = t->scratch_press;
+            }
         }
     }
     double incoming = (double)(t->scratch_release ? t->incoming_age : t->age) / t->length;
@@ -3247,6 +3309,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         *d = proposed;
         e->transitions[c.deck].hotcue = (hotcue_transition){0};
         e->transitions[c.deck].press_tail.length = 0;
+        e->transitions[c.deck].loop_playback_frame = 0;
         d->stem_mix = TDJ_STEM_DEFAULT;
         d->stem_sends = UINT32_MAX;
         d->stem_split = false;
@@ -4051,8 +4114,18 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->touch_loop_frame = proposed.touch_loop_frame;
             }
             hotcue_transition press_tail = {0};
-            if (scratch_press)
+            if (scratch_press) {
                 press_tail = playing_voice_tail(e, c.deck);
+                if (press_tail.read_outgoing && d->loop_enabled && !d->keylock &&
+                    !d->map.count && !d->groove.mode && e->frame && transition->loop_playback_frame == e->frame) {
+                    uint32_t step = loop_resample_step(e, d);
+                    if (step) {
+                        press_tail.outgoing_frame = floor(d->position);
+                        press_tail.loop_voice = (retired_loop_voice){.resampler = transition->loop_playback,
+                            .start = d->loop_start, .end = d->loop_end, .step = step};
+                    }
+                }
+            }
             d->touch_active = true;
             d->s2mk2_scratch = s2mk2_scratch;
             if (s2mk2_scratch) {
@@ -5122,6 +5195,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition_request(e, i, 0);
             transition->playing = playing;
             bool held_scratch = playing && uses_scratch_filter(d);
+            if (segment_boundary && playing && d->asset && d->loop_enabled && !d->touch_active && !d->keylock &&
+                !d->braking && !d->stream_starved && !d->jump_pending && !d->map.count && !d->groove.mode &&
+                d->performance_rate == 1) {
+                unsigned frames = count - f < hotcue_segment_frames ? count - f : hotcue_segment_frames;
+                loop_resampler *resampler = &transition->loop_playback;
+                if (transition->loop_playback_frame != e->frame || e->frame == 0)
+                    resampler->phase = (uint32_t)((d->position - floor(d->position)) * LOOP_RESAMPLE_ONE);
+                uint32_t step = loop_resample_step(e, d);
+                if (step) {
+                    advance_loop_resampler(resampler, step, frames);
+                    transition->loop_playback_frame = e->frame + frames;
+                }
+            }
             if (segment_boundary && (held_scratch || (fade->length && fade->filtered_scratch))) {
                 unsigned frames = count - f < hotcue_segment_frames ? count - f : hotcue_segment_frames;
                 if (held_scratch && !d->scratch_resume_at)
