@@ -98,7 +98,7 @@ public enum SourceControl: Sendable {
                         state.sourceFrame, sampleRate, grid.bpm, grid.anchorFrame, state.speed, state.keylock)
                     let delay = tdj_controller_synced_scratch_resume_delay(
                         snapshot.masterBeat, snapshot.masterBPM, snapshot.sampleRate)
-                    if entry.isFinite, entry >= 0, delay.isFinite,
+                    if entry.isFinite, delay.isFinite,
                         let frame = UInt64(exactly: max(0, Double(snapshot.outputFrame) + delay))
                     {
                         return .controllerScratchResume(deck, generation, entry: entry,

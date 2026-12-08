@@ -15,6 +15,24 @@ from compare_key_lock import ArchiveStretch, float_word
 
 class CallbackRelease(NativeGridRelease):
     def capture(self, timing, key_lock, block, callback_delay):
+        result = self.render_release(timing, key_lock, block, callback_delay)
+        blocks = result["blocks"]
+        onset = next(row["first_incoming_sample"] for row in blocks if row["first_incoming_sample"] is not None)
+        onset_block = next(row for row in blocks if row["first_incoming_sample"] is not None)
+        first = result["first_callback"]
+        boundary = result["planned_boundary"]
+        assert onset == max(first, boundary) + 1
+        assert onset_block["incoming_before"] == result["planned_cache_frame"]
+        assert all(row["silent_samples"] == 0 for row in blocks)
+        assert all(row["outgoing_samples"] == 0 for row in blocks if row["output"] >= max(first, boundary) + 256)
+        result["first_audible_incoming"] = onset
+        return result
+
+    def prepare_incoming(self, entry, timing, key_lock):
+        for chunk in range(entry // CHUNK_FRAMES - 1, entry // CHUNK_FRAMES + 6):
+            self.cache_block(int(key_lock), chunk, timing.rate if key_lock else 1, TAG)
+
+    def render_release(self, timing, key_lock, block, callback_delay, callbacks=4):
         outgoing, incoming = self.prepare(True, key_lock, timing)
         allocate = self.archive.allocate
         context = allocate(0x200)
@@ -48,11 +66,10 @@ class CallbackRelease(NativeGridRelease):
         entry = pair(*get(incoming + 0xC, 2))
         assert get(incoming + 0x1C0)[0] == 18
         assert boundary == pair(*get(outgoing + 0x198, 2))
-        for chunk in range(entry // CHUNK_FRAMES - 1, entry // CHUNK_FRAMES + 6):
-            self.cache_block(int(key_lock), chunk, timing.rate if key_lock else 1, TAG)
+        self.prepare_incoming(entry, timing, key_lock)
 
         blocks = []
-        for frame in range(first, max(first, boundary) + 4 * block, block):
+        for frame in range(first, max(first, boundary) + callbacks * block, block):
             before = pair(*get(incoming + 0xC, 2))
             old, mixed = render(frame, True)
             after = pair(*get(incoming + 0xC, 2))
@@ -61,15 +78,9 @@ class CallbackRelease(NativeGridRelease):
                            "first_incoming_sample": frame + changed[0] if changed else None,
                            "outgoing_samples": sum(x != 0 for x in old), "peak": max(mixed),
                            "silent_samples": sum(x == 0 for x in mixed)})
-        onset = next(row["first_incoming_sample"] for row in blocks if row["first_incoming_sample"] is not None)
-        onset_block = next(row for row in blocks if row["first_incoming_sample"] is not None)
-        assert onset == max(first, boundary) + 1
-        assert onset_block["incoming_before"] == entry
-        assert all(row["silent_samples"] == 0 for row in blocks)
-        assert all(row["outgoing_samples"] == 0 for row in blocks if row["output"] >= max(first, boundary) + 256)
         return {"timing": asdict(timing), "key_lock": key_lock, "block_frames": block,
                 "first_callback": first, "planned_boundary": boundary, "planned_cache_frame": entry,
-                "first_audible_incoming": onset, "blocks": blocks}
+                "blocks": blocks}
 
 
 def main():

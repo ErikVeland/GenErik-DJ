@@ -70,6 +70,38 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     #expect(after.sourceFrame == entry + (early ? 1.25 : 0))
 }
 
+@Test func s2MK2SyncedScratchKeepsTheLeadInBeforeTheFile() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 96, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: true)
+    try core.setMasterBPM(120)
+    try core.setKeylock(true, deck: .a, generation: generation)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 88_400)
+    try core.perform(.touch, deck: .a, generation: generation, value: 0, touchRate: 0.5)
+    core.processControlsWhileIdle()
+    let snapshot = try #require(core.snapshot())
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: -0.5, snapshot: snapshot)
+    guard case .controllerScratchResume(_, _, let entry, _, let deadline, true) = release else {
+        Issue.record("Expected a synced lead-in")
+        return
+    }
+    #expect(entry == -255)
+    #expect(deadline == 87_945)
+    #expect(release.preparationTargets(snapshot: snapshot, deck: .a, frames: 150_000).first?.position == 0)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    for _ in 0..<2 {
+        _ = core.renderOffline(frames: 128)
+        #expect(core.snapshot()?.a.touchActive == true)
+    }
+    _ = core.renderOffline(frames: 1)
+    let after = try #require(core.snapshot()).a
+    #expect(!after.touchActive && after.synced && after.sourceFrame == 66.25)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool) throws {
     let (core, generation) = try performanceRig()
