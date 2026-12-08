@@ -4,11 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { rate = 44100, frames = 220500, block = 128 };
+enum { rate = 44100, frames = 220500, block = 128, music_postroll = 4096 };
 enum { preview, playing_hotcue, stop, prepared_loop_preview, prepared_loop_preview_flux,
        promoted_loop_preview, promoted_loop_preview_flux };
 static bool constant_source;
 static bool capture_peer_cue;
+static int16_t *music_samples;
 static unsigned callback_frames = block;
 
 static float tag(uint64_t frame) {
@@ -18,8 +19,13 @@ static float tag(uint64_t frame) {
 static int32_t decode(void *context, uint64_t first, uint32_t count, float *stereo) {
     (void)context;
     for (uint32_t frame = 0; frame < count; ++frame) {
-        stereo[2 * frame] = constant_source ? 0.125f : tag(first + frame);
-        stereo[2 * frame + 1] = 0;
+        if (music_samples) {
+            stereo[2 * frame] = music_samples[2 * (first + frame)] / 32768.0f;
+            stereo[2 * frame + 1] = music_samples[2 * (first + frame) + 1] / 32768.0f;
+        } else {
+            stereo[2 * frame] = constant_source ? 0.125f : tag(first + frame);
+            stereo[2 * frame + 1] = 0;
+        }
     }
     return TDJ_STREAM_READY;
 }
@@ -65,8 +71,14 @@ static void render(tdj_engine *engine, unsigned count, bool capture) {
             tdj_render(engine, length, left, right);
         if (capture) {
             for (unsigned frame = 0; frame < length; ++frame) {
-                float channels[] = {left[frame], capture_peer_cue ? cue_right[frame] : right[frame]};
-                require(fwrite(channels, sizeof(float), 2, stdout) == 2, "Cannot write captured PCM.");
+                float channels[] = {left[frame], capture_peer_cue ? cue_right[frame] : right[frame], 0};
+                size_t width = 2;
+                if (music_samples) {
+                    channels[1] = right[frame];
+                    channels[2] = cue_right[frame];
+                    width = 3;
+                }
+                require(fwrite(channels, sizeof(float), width, stdout) == width, "Cannot write captured PCM.");
             }
         }
         count -= length;
@@ -157,6 +169,17 @@ int main(int argc, char **argv) {
         loop_end = loop_start + length;
     }
 
+    const char *music_path = getenv("GENERIK_FIDELITY_MUSIC_PCM16");
+    if (music_path) {
+        require(promoted_preview && keylock, "Choose a promoted preview with Key Lock for music.");
+        FILE *music = fopen(music_path, "rb");
+        require(music != NULL, "Cannot open input PCM.");
+        music_samples = malloc(2 * frames * sizeof(*music_samples));
+        require(music_samples != NULL, "Cannot allocate input PCM.");
+        require(fread(music_samples, sizeof(*music_samples), 2 * frames, music) == 2 * frames,
+                "Input PCM is shorter than the fixture.");
+        fclose(music);
+    }
     float *input = calloc(2 * frames, sizeof(*input));
     require(input != NULL, "Cannot allocate the test signal.");
     decode(NULL, 0, frames, input);
@@ -206,6 +229,8 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
     }
+    if (music_samples)
+        submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_VOLUME, .value = 0});
     if (flux)
         submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
     if (playing)
@@ -222,13 +247,16 @@ int main(int argc, char **argv) {
 
     tdj_snapshot release = {0};
     if (promoted_preview) {
-        render(engine, capture, false);
+        render(engine, capture, music_samples != NULL);
         submit(engine, (tdj_command){.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE,
                                      .value = cue, .value3 = quantum});
         submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
                                      .value = loop_start, .value2 = loop_end});
         require(tdj_read_snapshot(engine, &release), "Cannot read the promoted release request.");
-        render(engine, synced ? (unsigned)(rate * 60 / master) + 1025 : 1536, true);
+        unsigned postroll = synced ? (unsigned)(rate * 60 / master) + 1025 : 1536;
+        if (music_samples)
+            postroll += music_postroll;
+        render(engine, postroll, true);
     } else {
         render(engine, capture, true);
     }
@@ -260,5 +288,6 @@ int main(int argc, char **argv) {
     tdj_engine_destroy(engine);
     tdj_asset_destroy(source);
     tdj_asset_destroy(peer);
+    free(music_samples);
     return 0;
 }

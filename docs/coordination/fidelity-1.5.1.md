@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Stereo music through a saved-loop Flux handoff
+
+R853 plays the “...In The End” and “I Like It” excerpts from R837 through the original stretch cache and deck mixer. GenErik uses the same 44.1 kHz, signed 16-bit stereo input in the production transport. The replay covers 0.8×, 1.25× and 1.5×, Sync off and on, and 64- and 128-frame callbacks. Each lift has a Flux-off control at the same output frames.
+
+All 48 Flux lifts matched the original source request and deadline. The 48 controls kept their loop. GenErik's resident and prepared streamed PCM matched sample for sample. The peer deck kept an exact cue signal. Neither engine produced a silent frame in the measured windows.
+
+The level during the handoff differs. In the third 64-frame slice of the fade, GenErik's median level was 3.95 dB below its held-loop control. The TDJ1 median was 0.03 dB below its control. The short windows also show stereo and level differences before lift. The largest settled side-to-mid difference after a Flux lift was 3.40 dB. This establishes a difference in the stereo output in addition to the matching transport timing.
+
+R853 adds the paired replay and leaves the app's mixer and stretch engine as they were. The 171 tagged cache cases and earlier audition and timing fixtures reproduced byte for byte. The measurement uses prepared, local audio. Listening acceptance and callback headroom on the A10X remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r853/`. [Stereo music replay](../../tools/fidelity/compare_saved_loop_stereo.py).
+
 ### Varispeed loop wrap during a Flux handoff
 
 R852 traces the outgoing voice as it crosses Loop Out during the fade. TDJ1 advances its source cursor in 19-bit fixed-point steps. At 0.8×, the difference accumulated over a loop and changed the interpolation across Loop Out. A shorter callback also exposed a beatgrid rounding change that moved one unsynced return by five source frames.
