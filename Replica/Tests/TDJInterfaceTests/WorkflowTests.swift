@@ -217,6 +217,53 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     model.stopAudio()
 }
 
+@Test @MainActor func protectedLibraryLoadKeepsTheQueuedStartUntilExplicitCancellation() async throws {
+    let (model, root) = try await makeModel()
+    defer {
+        model.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let current = try #require(model.library.tracks.first)
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    await model.importFiles([base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-b-128.wav")])
+    let replacement = try #require(model.library.tracks.first { $0.id != current.id })
+    model.load(trackID: current.id, deck: .a)
+    model.load(trackID: current.id, deck: .b)
+    await model.flushWrites()
+    model.pressPlay(deck: .a)
+    await model.flushTransportRequests()
+    _ = model.playback.core.renderOffline(frames: 48000)
+    model.refreshPlayback()
+    model.pressPlay(deck: .b)
+    await model.flushTransportRequests()
+    let before = try #require(model.playbackSnapshot)
+    try #require(before.b.phase == .queued && before.b.targetBeat != nil)
+
+    #expect(LoadDeckTargets().protectedLoadTarget(armedDirection: .b) { before[$0].phase } == .b)
+    model.load(trackID: replacement.id, deck: .b)
+    await model.flushWrites()
+    #expect(model.status == TransportError.protectedDeck.localizedDescription)
+    #expect(model.loaded[.b] == current.id)
+    #expect(model.playbackSnapshot?.b.generation == before.b.generation)
+    #expect(model.playbackSnapshot?.b.phase == .queued)
+    #expect(model.playbackSnapshot?.b.sourceFrame == before.b.sourceFrame)
+    #expect(model.playbackSnapshot?.b.targetBeat == before.b.targetBeat)
+
+    model.pressPlay(deck: .b)
+    await model.flushTransportRequests()
+    #expect(model.playbackSnapshot?.b.phase == .paused)
+    #expect(model.playbackSnapshot?.b.sourceFrame == before.b.sourceFrame)
+    #expect(model.playbackSnapshot?.b.targetBeat == nil)
+    model.load(trackID: replacement.id, deck: .b)
+    await model.flushWrites()
+    #expect(model.loaded[.b] == replacement.id)
+    #expect(model.playbackSnapshot?.b.generation != before.b.generation)
+    #expect(model.playbackSnapshot?.b.phase.active == false)
+    #expect(model.playbackSnapshot?.a.generation == before.a.generation)
+    #expect(model.playbackSnapshot?.a.phase == .playing)
+}
+
 @Test @MainActor func selectionAndArtworkUsePerformerPolicyWithoutLoading() async throws {
     let (model, root) = try await makeModel()
     defer { try? FileManager.default.removeItem(at: root) }
