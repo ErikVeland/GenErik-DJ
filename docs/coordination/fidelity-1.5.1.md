@@ -266,6 +266,16 @@ Eighty archive checks matched the predicted coefficients exactly. Across 42 pair
 
 The isolated six-slot Mac workload took 37 ns per stereo frame at held settings and 42–47 ns during motion. The previous renderer took 40–41 ns held and 44–50 ns during motion. Physical touch, paired listening and A10X callback cost remain open. Logs and comparison samples are in `TestBuilds/r732/`.
 
+### Transpose Stretch pitch and Reverse Grain capture
+
+R733 follows the installed Transpose and Reverse entries to types 28 and 29. It runs the selected constructors at `0x1a9d24` and `0x1a6b46`. Transpose interpolates two pitch tables and rounds to a quarter semitone. The centre band passes at unity. X = 0.25 lowers the pitch 12 semitones. X = 0.75 raises it six. The nominal window falls from 146 ms through 80 ms to 45 ms.
+
+GenErik source `a39e6840f` uses the same pitch map for the renderer, pad label and Key Match. Key Match uses the inverse map to select the pad position. Unity skips grain reads and keeps the input history ready. Across 547 paired controls, the exact equal-temperament ratios differed from the archive by at most 0.002661 semitones. All 11 focused core tests and three production label checks passed. The isolated six-slot centre workload took 32–33 ns per stereo frame. The previous renderer took 183–185 ns. Complete grain overlap, press and lift still need comparison. A10X timing remains open.
+
+For Reverse Grain, three cold captures stayed dry before the first full bar of whole-beat frames. A 22,050-frame bar primed at frame 22,047 because the renderer truncates the beat length first. The six tagged sweeps read backwards. The settled rate control rises from 0.01 to 1.0 times normal speed. The tested 1,024-frame callbacks returned to dry on the callback after lift. Warm retouch, repeat windows and the matching GenErik renderer remain open.
+
+AddressSanitizer and UndefinedBehaviorSanitizer passed the probe checks. The iOS ARM64 syntax check retained the existing loop recorder warning. The separate Iceverb pause-tail test failed on both the previous source and the candidate. Logs and tagged audio are in `TestBuilds/r733/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
