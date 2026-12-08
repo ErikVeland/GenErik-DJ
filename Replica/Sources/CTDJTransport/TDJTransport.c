@@ -26,6 +26,11 @@
 enum { LOOP_EXPORT_IDLE, LOOP_EXPORT_WAITING, LOOP_EXPORT_READY, LOOP_EXPORT_UNAVAILABLE };
 
 typedef struct {
+    uint64_t deadline;
+    double position, speed, loop_start, loop_end;
+} prepared_scratch_return;
+
+typedef struct {
     uint64_t generation, first, capacity;
     unsigned deck;
     _Atomic uint64_t published;
@@ -43,6 +48,7 @@ typedef struct {
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
     uint64_t scratch_resume_at;
+    prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
     double scratch_resume_position, scratch_resume_rate;
     bool scratch_resume_synced;
@@ -274,6 +280,7 @@ static bool valid_deck_command(const tdj_engine *e, int index) {
 }
 
 static void reset_deck_keylock(tdj_engine *e, int index) {
+    e->decks[index].scratch_prime.deadline = 0;
     tdj_keylock_reset(e->keylocks[index]);
     if (e->decks[index].stem_split) {
         tdj_keylock *bypass = atomic_load_explicit(&e->stem_keylocks[index], memory_order_acquire);
@@ -1422,6 +1429,58 @@ static bool append_request(tdj_stream_request *r, const tdj_stream_request *extr
     *r = combined;
     return true;
 }
+static bool matching_scratch_prime(tdj_engine *e, deck *d, uint64_t deadline, double position) {
+    const prepared_scratch_return *prepared = &d->scratch_prime;
+    return !d->recovery_active && !d->recovery_mixing && prepared->deadline &&
+           prepared->deadline == deadline && prepared->position == position &&
+           prepared->speed == source_rate(e, d) && prepared->loop_start == (d->loop_enabled ? d->loop_start : 0) &&
+           prepared->loop_end == (d->loop_enabled ? d->loop_end : 0);
+}
+
+static bool can_prepare_scratch_return(tdj_engine *e, deck *d, uint64_t earliest) {
+    return d->scratch_resume_at && d->scratch_resume_at >= earliest && d->asset && d->keylock &&
+           d->state == TDJ_PLAYING && uses_scratch_filter(d) && !d->stem_split && !d->stream_starved &&
+           !d->stream_failed && !d->map.count && !d->groove.mode && !d->jump_pending &&
+           !d->recovery_armed && !d->recovery_active && !d->recovery_mixing &&
+           d->scratch_resume_position >= 0 && d->scratch_resume_position < d->asset->frames &&
+           fabs(source_rate(e, d) - 1) > 1e-12;
+}
+
+static bool should_prepare_scratch_pair(tdj_engine *e, uint64_t earliest) {
+    deck *a = &e->decks[0], *b = &e->decks[1];
+    return a->scratch_resume_at == b->scratch_resume_at &&
+           can_prepare_scratch_return(e, a, earliest) && can_prepare_scratch_return(e, b, earliest) &&
+           !matching_scratch_prime(e, b, b->scratch_resume_at, b->scratch_resume_position);
+}
+
+static void prepare_second_scratch_return(tdj_engine *e) {
+    deck *d = &e->decks[1];
+    tdj_stream_target target = stream_target(d, e->bpm);
+    target.position = d->scratch_resume_position;
+    target.performance_rate = 1;
+    target.bidirectional_scratch = false;
+    target.reserve_continuing = false;
+    tdj_asset *asset = d->asset;
+    if (asset->stream) {
+        tdj_stream_request request;
+        if (tdj_stream_read_failed(asset) ||
+            tdj_stream_plan(asset, &target, e->frame + 1, d->generation, false, &request) <= 0 ||
+            !tdj_stream_covers(asset, &request))
+            return;
+    }
+    double speed = source_rate(e, d);
+    tdj_keylock_prepare_return(e->keylocks[1], asset->samples, asset,
+                               asset->stream ? tdj_stream_render_read_stereo : NULL,
+                               asset->stream ? tdj_stream_render_span : NULL, asset->frames, asset->rate,
+                               target.position, speed, target.loop_start, target.loop_end);
+    if (asset->stream && tdj_stream_read_failed(asset)) {
+        reset_deck_keylock(e, 1);
+        return;
+    }
+    d->scratch_prime = (prepared_scratch_return){d->scratch_resume_at, target.position, speed,
+                                                 target.loop_start, target.loop_end};
+}
+
 static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj_stream_request *r) {
     tdj_stream_target t = stream_target(d, master);
     int status = tdj_stream_plan(d->asset, &t, e->frame + 1, d->generation, reserve, r);
@@ -4050,6 +4109,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_TOUCH) {
+        bool keep_prepared_return = false;
         bool absolute_rate = c.flag == TDJ_TOUCH_S2MK2_ABSOLUTE_RATE;
         bool s2mk2_contact = c.flag == TDJ_TOUCH_S2MK2_CONTACT || absolute_rate;
         bool s2mk2_scratch = s2mk2_contact || c.flag == TDJ_TOUCH_S2MK2_RATE;
@@ -4417,6 +4477,13 @@ static int apply(tdj_engine *e, tdj_command c) {
                 (d->scratch_keylock_return || d->performance_rate != 1 || filtered_scratch);
             if (d->performance_rate != 1 || filtered_scratch)
                 proposed.scratch_keylock_return_frame = e->frame;
+            keep_prepared_return = projected_scratch_release && filtered_scratch && !signed_entry &&
+                proposed.state == TDJ_PLAYING && d->keylock && !d->stem_split && !d->stream_failed &&
+                matching_scratch_prime(e, d, e->frame, proposed.position);
+            if (keep_prepared_return) {
+                proposed.scratch_keylock_return = false;
+                proposed.scratch_prime.deadline = 0;
+            }
             dry_transition *transition = &e->transitions[c.deck];
             hotcue_transition *previous_fade = &transition->hotcue;
             bool scratch_press_fade = filtered_scratch && previous_fade->scratch_press && previous_fade->length;
@@ -4462,7 +4529,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 transition_request(e, c.deck, 0);
             }
         }
-        if (!with_rate || !d->jump_pending)
+        if ((!with_rate || !d->jump_pending) && !keep_prepared_return)
             reset_deck_keylock(e, c.deck);
         return TDJ_OK;
     }
@@ -4650,8 +4717,11 @@ static void controls(tdj_engine *e) {
             if (valid_deck_command(e, c.deck)) {
                 deck *d = &e->decks[c.deck];
                 if (d->scratch_resume_at && c.kind == TDJ_TOUCH &&
-                    (c.flag || !scheduled_scratch_release(c.value)))
+                    (c.flag || !scheduled_scratch_release(c.value))) {
                     d->scratch_resume_at = 0;
+                    if (d->scratch_prime.deadline)
+                        reset_deck_keylock(e, c.deck);
+                }
                 if (d->scratch_resume_at && (c.kind == TDJ_JUMP || c.kind == TDJ_SEEK)) {
                     d->scratch_resume_at = 0;
                     d->touch_active = false;
@@ -5139,6 +5209,12 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
     }
     bool scratch_keylock_started = false;
+    uint64_t prime_counts[2];
+    bool may_prepare_return = count && count <= 128 && mix_decks == 2 &&
+        !e->decks[0].stem_split && !e->decks[1].stem_split && should_prepare_scratch_pair(e, e->frame + count);
+    if (may_prepare_return)
+        for (int i = 0; i < 2; ++i)
+            prime_counts[i] = tdj_keylock_prime_count(e->keylocks[i]);
     // Retain a master contribution through control-only drains. Zero means no contribution.
     uint64_t master_audio_frames[TDJ_DECK_COUNT] = {0};
     unsigned centred_frames = 0;
@@ -5756,6 +5832,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             e->running = false;
         }
     }
+    if (may_prepare_return && !scratch_keylock_started &&
+        prime_counts[0] == tdj_keylock_prime_count(e->keylocks[0]) &&
+        prime_counts[1] == tdj_keylock_prime_count(e->keylocks[1]) &&
+        should_prepare_scratch_pair(e, e->frame))
+        prepare_second_scratch_return(e);
     if (loop)
         atomic_store_explicit(&e->loop_recorder_status, loop_recorder_state(loop), memory_order_relaxed);
     if (count && bass_running)

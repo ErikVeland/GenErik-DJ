@@ -1356,6 +1356,16 @@ All 20 native settings and both source modes passed. The streamed runs reported 
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r839/`. [Dual return replay](../../tools/fidelity/compare_dual_keylock_return.py).
 
+#### Prepare simultaneous scheduled Key Lock returns
+
+R840 prepares Deck B's Key Lock processor during an earlier short callback when both platter returns have the same scheduled frame. The current scratch remains audible according to the platter motion. Preparation uses the exact incoming cue and requires decoded source coverage. It runs after live audio and only takes a callback that had no Key Lock rebuild.
+
+At the return frame, Deck B uses the prepared output if the cue, clock, speed and loop bounds still match. Deck A can use the current callback's rebuild. A retouch cancels the preparation. A tempo edit invalidates the prepared audio and allows another preparation when the deadline leaves time.
+
+All 54 native cases passed at 44.1 and 48 kHz with 64, 96 and 128-frame callbacks. The scheduled pairs matched their solo Key Lock controls sample for sample in both source modes. The tests cover a tempo edit with and without time to prepare again and a retouch before the return. They observed at most one rebuild per short callback. The 28 immediate and archive cases reproduced R839 byte for byte. All 31 focused Swift tests and the ARM64 syntax checks passed.
+
+Immediate returns still use the existing short-callback fallback. Cold-cache preparation and paired A10X audio and deadline checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r840/`. [Dual return replay](../../tools/fidelity/compare_dual_keylock_return.py).
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)

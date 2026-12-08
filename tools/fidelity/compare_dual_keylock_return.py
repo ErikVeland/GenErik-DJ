@@ -56,8 +56,10 @@ def archive_cases():
         archive.accelerate.close()
 
 
-def native_render(path, rate, block, mask, streamed, delay, audible):
+def native_render(path, rate, block, mask, streamed, delay, audible, change=0):
     args = [str(path), *map(str, (rate, block, mask, streamed, delay, audible))]
+    if change:
+        args.append(str(change))
     pcm = subprocess.check_output(args, text=True)
     rows = list(DictReader(pcm.splitlines()))
     assert len(rows) == 8 * block
@@ -96,11 +98,58 @@ def native_cases(path):
                    a_error=a_error, b_wet_error=b_wet_error, b_dry_error=b_dry_error)
 
 
+def prepared_cases(path):
+    for rate, block, wait in product((44100, 48000), (64, 96, 128), (1, 1.5, 2)):
+        delay = int(block * wait)
+        for audible in (1, 2):
+            both = native_render(path, rate, block, 3, 0, delay, audible)
+            streamed = native_render(path, rate, block, 3, 1, delay, audible)
+            solo = native_render(path, rate, block, audible, 0, delay, audible)
+            assert both == streamed
+            assert [int(row["prime_count"]) for row in both[::block]] == [
+                int(i in (0, delay // block)) for i in range(8)]
+            primes = [int(row["prime_mask"]) for row in both[::block]]
+            assert primes[0] == 2 and primes[delay // block] == 1, (rate, block, delay, primes)
+            assert both[0]["prime_b"] == solo[delay]["prime_b"] or audible == 1
+            for a, s in zip(both, solo, strict=True):
+                assert (a["left"], a["right"], a["source_a"], a["source_b"]) == (
+                    s["left"], s["right"], s["source_a"], s["source_b"]), (rate, block, delay, audible, a, s)
+            yield dict(rate=rate, block=block, delay=delay, audible=audible, prime_masks=primes)
+    for rate, block, change in product((44100, 48000), (64, 96, 128), (1, 2)):
+        delay = block + block // 2
+        both = native_render(path, rate, block, 3, 0, delay, 2, change)
+        assert both == native_render(path, rate, block, 3, 1, delay, 2, change)
+        primes = [int(row["prime_mask"]) for row in both[::block]]
+        assert primes[:3] == ([2, 1, 2] if change == 1 else [2, 1, 0])
+        if change == 1:
+            assert both[block * 2]["prime_b"] == both[block]["source_b"]
+            assert both[0]["prime_b"] != both[block * 2]["prime_b"]
+        else:
+            assert all(float(row["left"]) == float(row["right"]) == 0 for row in both)
+        yield dict(rate=rate, block=block, delay=delay, change=change, prime_masks=primes)
+
+    for rate, block in product((44100, 48000), (64, 96, 128)):
+        delay = 2 * block
+        both = native_render(path, rate, block, 3, 0, delay, 2, 1)
+        assert both == native_render(path, rate, block, 3, 1, delay, 2, 1)
+        solo = native_render(path, rate, block, 2, 0, delay, 2, 1)
+        primes = [int(row["prime_mask"]) for row in both[::block]]
+        assert primes == [2, 2, 1, 0, 0, 0, 0, 0]
+        assert all((a["left"], a["right"], a["source_b"]) == (b["left"], b["right"], b["source_b"])
+                   for a, b in zip(both, solo, strict=True))
+        yield dict(rate=rate, block=block, delay=delay, change=1, prime_masks=primes)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native", required=True, type=Path)
+    parser.add_argument("--prepared", action="store_true")
     args = parser.parse_args()
+    if args.prepared:
+        for case in prepared_cases(args.native):
+            print(json.dumps(case), flush=True)
+        return
     for case in native_cases(args.native):
         print(json.dumps(dict(engine="native", **case)), flush=True)
     for case in archive_cases():

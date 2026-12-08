@@ -148,6 +148,7 @@ struct tdj_keylock {
     size_t stagedCapacity = 0;
     tdj_keylock_trace trace{};
     uint32_t traceDeck = 0;
+    uint64_t primes = 0;
     std::array<const float *, 2> stage(Input input, int count) {
         float *left = stagedInput.data(), *right = left + stagedCapacity;
         input.useSpans = input.spanReader != nullptr;
@@ -389,6 +390,7 @@ struct tdj_keylock {
         mix = 0;
     }
     void prime(Input input, double speed) {
+        ++primes;
         // Warm from actual cached history. outputSeek's synthetic reversed
         // pre-roll can cause large gain spikes on continuous tones after resets.
         // The discarded output ends at the requested position. The input cursor
@@ -533,6 +535,23 @@ extern "C" unsigned tdj_keylock_copy_tail(tdj_keylock *p, unsigned count, float 
     }
     return static_cast<unsigned>(total);
 }
+extern "C" uint64_t tdj_keylock_prime_count(const tdj_keylock *p) {
+    return p->primes;
+}
+extern "C" void tdj_keylock_prepare_return(tdj_keylock *p, const float *samples, void *context,
+                                            tdj_source_reader reader, tdj_source_span_reader spans, uint64_t frames,
+                                            double rate, double position, double speed, double start, double end) {
+    Input input{samples, frames, position, rate / p->outputRate};
+    input.context = context;
+    input.reader = reader;
+    input.spanReader = spans;
+    input.loopStart = start;
+    input.loopEnd = end;
+    input.loopLeadIn = position < start;
+    p->reset();
+    p->fill(input, speed);
+}
+
 extern "C" bool tdj_keylock_limits(double rate, int *input, int *output, int *seek) {
     tdj_keylock *p = tdj_keylock_create(rate);
     if (!p)
