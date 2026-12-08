@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Saved-loop audition at the file start
+
+R851 compares prepared saved-loop auditions with Loop In between frame zero and frame 517. The archive advances a signed cursor while the current mixer segment starts before the file. The next segment with a valid read starts the fade. GenErik now keeps that signed cursor for the fixed-grid preview. The display shows Loop In, and the stream planner requests only playable frames.
+
+The baseline started up to 512 output frames early and chose 26 different Flux source frames. The 192 paired renders matched the first audible frame. All 96 Flux lifts after the preview became audible matched the source request and deadline. The cases cover Sync and Key Lock on and off, 0.8× and 1.25×, and 64- and 128-frame callbacks at 44.1 kHz. Resident and streamed GenErik PCM matched, and the peer stayed sample-exact.
+
+All 35 focused Mac tests passed, including pad lift and Stop before the first read. All 171 Key Lock regression pairs reproduced R850. The iOS ARM64 syntax check passed with the existing loop recorder warning.
+
+The original's full mixer and stretch output on music still need paired checks. The lift from a preview with no playable read keeps GenErik's playable-position fallback. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r851/`. [Paired file-start replay](../../tools/fidelity/compare_saved_loop_file_start.py).
+
 ### Saved-loop Flux handoff with Key Lock
 
 R850 runs the archived prepared-loop preview and the promoted pad lift through the native cache router and mixer. At 0.8×, 1.25× and 1.5×, TDJ1 reads the stretched cache for both voices when Key Lock is on. With Key Lock off, it reads the unity cache. Distinct PCM tags confirm each route. With Flux off, lift keeps the preview voice.
