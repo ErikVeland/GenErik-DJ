@@ -12,6 +12,37 @@ private func performanceRig() throws -> (SampleTransport, UInt64) {
     _ = core.acknowledgements()
     return (core, generation)
 }
+
+@Test(arguments: [false, true], [false, true])
+func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool) throws {
+    let (core, generation) = try performanceRig()
+    try core.setSync(false, deck: .a, generation: generation)
+    try core.setFreeRate(1.25, deck: .a, generation: generation)
+    try core.setKeylock(keylock, deck: .a, generation: generation)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 1200)
+    try core.perform(.flux, deck: .a, generation: generation)
+    let reported = nearEnd ? 31_980.0 : 2000.0
+    try core.perform(.touch, deck: .a, generation: generation, value: reported, touchRate: 0.5)
+    core.processControlsWhileIdle()
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: -0.5, snapshot: core.snapshot())
+    _ = core.renderOffline(frames: 16)
+    let moved = try #require(core.snapshot())
+    #expect(moved.a.sourceFrame != reported)
+    let entry = reported + (keylock ? 257 : 308) * 8000 / 44100
+    let expected = nearEnd ? moved.a.sourceFrame : entry
+    let targets = release.preparationTargets(snapshot: moved, deck: .a, frames: 32_000)
+    #expect(targets.first?.position == expected)
+    #expect(targets.last?.position == moved.a.sourceFrame)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot()).a
+    #expect(after.phase == .playing && !after.touchActive && after.fluxEnabled)
+    #expect(after.sourceFrame == expected)
+    #expect(after.continuingFrame == expected)
+}
+
 @Test func performanceLoopWrapsAndFluxReturnsToContinuingTime() throws {
     let (core, g) = try performanceRig()
     try core.play(deck: .a, generation: g)

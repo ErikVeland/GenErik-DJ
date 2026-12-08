@@ -1396,6 +1396,10 @@ double tdj_playing_hotcue_preroll(double cue, double sample_rate) {
     return fmax(0, cue - 254 * sample_rate / 44100);
 }
 
+double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock) {
+    return position + (512 - 255 / (keylock ? 1 : speed)) * sample_rate / 44100;
+}
+
 double tdj_grid_edit_loop_frame(double frame, double start, double end) {
     // Keep beat-to-frame roundoff from turning a loop edge into a lead-in.
     double tolerance = 8 * DBL_EPSILON * fmax(1, end);
@@ -3580,9 +3584,12 @@ static int apply(tdj_engine *e, tdj_command c) {
                 e->running = true;
             }
         } else if (d->touch_active || d->slice_play_preparing) {
-            bool controller_scratch_release = c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE &&
+            bool controller_scratch_release =
+                (c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE || c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME) &&
                 isfinite(c.value2) && fabs(c.value2) <= 1 && d->touch_active && d->touch_was_playing &&
                 !d->loop_enabled && !d->ordinary_freeze && !d->slice_play_preparing && !slice_touch(d);
+            bool projected_scratch_release = controller_scratch_release && c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME &&
+                !d->synced && isfinite(c.value3) && c.value3 >= 0;
             deck proposed = *d;
             proposed.touch_active = false;
             proposed.ordinary_freeze = false;
@@ -3602,7 +3609,11 @@ static int apply(tdj_engine *e, tdj_command c) {
                 if (waiting_for_slice(d) || d->slice_play_preparing)
                     proposed.last_start = e->frame;
             }
-            if (releasing_slice && stays_playing) {
+            if (projected_scratch_release) {
+                if (c.value3 < d->asset->frames)
+                    proposed.position = c.value3;
+                proposed.continuing = proposed.position;
+            } else if (releasing_slice && stays_playing) {
                 if (d->loop_enabled) {
                     // Keep the parent loop's playhead separate from the continuing track.
                     double frame = d->flux_enabled || promoted ? d->touch_loop_frame : d->position;

@@ -358,7 +358,18 @@ extension SourceControl {
                         || (state.touchActive && (value == Self.superSlicerReleaseValue
                         || (value == 0 && (heldLoop || pendingSlice))))
                     let promoted = state.slicePlayPreparing || state.slicePlayPromoted
-                    if releasingSlice, state.touchWasPlaying || promoted {
+                    if value == Self.controllerScratchResumeValue, !state.synced, state.touchActive,
+                        state.touchWasPlaying, !state.loopEnabled, !state.ordinaryFreezeActive, !state.slicePlayPreparing,
+                        !heldLoop, !pendingSlice, end.isFinite, abs(end) <= 1, quantum.isFinite, quantum >= 0
+                    {
+                        if quantum < Double(frames) { target.position = quantum }
+                        target.continuingPosition = target.position
+                        var outgoing = target
+                        outgoing.position = state.sourceFrame
+                        outgoing.performanceRate = end < 0 ? -1 : 1
+                        outgoing.keylock = false
+                        hotcueOutgoing = outgoing
+                    } else if releasingSlice, state.touchWasPlaying || promoted {
                         if state.loopEnabled {
                             var frame = state.sourceFrame
                             if state.fluxEnabled || promoted {
