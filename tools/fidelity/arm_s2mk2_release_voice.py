@@ -62,7 +62,7 @@ class S2ReleaseVoice(ScratchMix):
         arm.reg_write(regs[1], 0)
         return 0
 
-    def launch(self, handler, playing, key_lock, mode, timing):
+    def prepare(self, playing, key_lock, timing):
         if self.archive.cursor > self.base:
             arm.mem_write(self.base, bytes(self.archive.cursor - self.base))
             self.archive.cursor = self.base
@@ -92,11 +92,18 @@ class S2ReleaseVoice(ScratchMix):
         put(engine + 0x1C20, *words(timing.source_frame))
         put(engine + 0x3C20, *words(timing.command_frame - timing.report_age))
         put(CLOCK + 0x24, *words(timing.command_frame))
+        return outgoing, incoming
+
+    def dispatch(self, handler, mode):
         put(message, 0x26)
         self.mode = mode
         self.requests.clear()
         put(self.caches[0] + 0x30C30, 0, 0)
         self.archive.call(handler, CONTROLLER, message, entries, REPLY)
+
+    def launch(self, handler, playing, key_lock, mode, timing):
+        outgoing, incoming = self.prepare(playing, key_lock, timing)
+        self.dispatch(handler, mode)
         return outgoing, incoming
 
     def run(self, handler, playing, key_lock, mode, override):

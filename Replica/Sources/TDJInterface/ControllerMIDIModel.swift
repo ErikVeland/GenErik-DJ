@@ -91,12 +91,12 @@ extension ReplicaModel {
         performControllerJogTouch(deck, frame: state.sourceFrame, touchRate: rate)
     }
 
-    func finishControllerJogTouch(_ deck: DeckID) {
+    func finishControllerJogTouch(_ deck: DeckID, outgoingRate: Double? = nil) {
         cancelS2MK2ScratchIdle(deck)
         guard controllerJogTouched.contains(deck) else { return }
         resetControllerCountJog(deck, stop: true)
         controllerJogTouched.remove(deck)
-        performControllerJogTouch(deck, enabled: false)
+        performControllerJogTouch(deck, enabled: false, outgoingRate: outgoingRate)
     }
 
     func cancelS2MK2ScratchIdle(_ deck: DeckID) {
@@ -145,7 +145,7 @@ extension ReplicaModel {
                 !coasting || (s2MK2Coasting.contains(deck) && state.touchActive)
             else { return true }
             if coasting, abs(rate) <= 1, state.touchWasPlaying {
-                finishControllerJogTouch(deck)
+                finishControllerJogTouch(deck, outgoingRate: rate)
             } else {
                 applyControllerScratchRate(rate, deck: deck)
                 armS2MK2ScratchIdle(deck, deadline: now + S2MK2Controls.scratchIdle, generation: state.generation)
@@ -179,13 +179,14 @@ extension ReplicaModel {
      */
     private func performControllerJogTouch(
         _ deck: DeckID, frame: Double = 0, enabled: Bool = true, touchRate: Double? = nil,
-        followsPosition: Bool = false
+        followsPosition: Bool = false, outgoingRate: Double? = nil
     ) {
         let previous = controllerJogTouchCommandDeck
         controllerJogTouchCommandDeck = deck
         defer { controllerJogTouchCommandDeck = previous }
         perform(
-            .touch, deck: deck, value: frame, enabled: enabled, touchRate: touchRate, followsPosition: followsPosition)
+            .touch, deck: deck, value: outgoingRate == nil ? frame : SourceControl.controllerScratchReleaseValue,
+            end: outgoingRate ?? 0, enabled: enabled, touchRate: touchRate, followsPosition: followsPosition)
     }
 
     private func resetControllerCountJog(_ deck: DeckID, stop: Bool) {

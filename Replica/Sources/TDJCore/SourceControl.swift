@@ -81,6 +81,7 @@ public enum SourceControl: Sendable {
         touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil)
 
     package static let superSlicerReleaseValue = Double(TDJ_TOUCH_SUPERSLICER_RELEASE)
+    package static let controllerScratchReleaseValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE)
 
     public static func parkTouchRelease(deck: DeckID, generation: UInt64) -> Self {
         .performance(.touch, deck, generation, value: Double(TDJ_TOUCH_PARK_RELEASE),
