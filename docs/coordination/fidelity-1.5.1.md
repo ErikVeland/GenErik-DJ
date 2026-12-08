@@ -909,6 +909,16 @@ GenErik now interprets native S2 MK2 fader reports as relative changes at the ar
 
 All 12 archived report pairs passed. The 16 earlier Hotcue tempo replays reproduced their results. All 10 focused Mac tests passed, including full-queue accumulation after an active Hotcue with Sync on and off. The iOS arm64 parse passed. Paired physical S2 MK2 and A10X listening checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r796/`. [Raw input replay](../../tools/fidelity/arm_s2mk2_tempo_reports.py)
 
+#### Scratch speed from S2 MK2 input reports
+
+R797 sends 66-byte reports through the archived accessory reader and checks the rate, override and reference counts at the mixer. Each platter has a 10-bit position and a 22-bit timer. The report selects an 88.2 or 96 kHz timing clock. The archive measures the interval between moving reports and divides the count rate by 555. It averages up to five movement samples. A stationary report adds no sample.
+
+The archive held its last rate at 29 ms and set it to zero at 30 ms while contact stayed active. It cleared the samples and kept the window size, so the first move after idle contributed one fifth of its calculated rate to a full window. An ordinary release disabled the override immediately. Above an absolute rate of 3, the tested release kept the override active until the first 30 ms idle update.
+
+GenErik now uses the hardware timing scale, five-sample window and 30 ms idle deadline on both S2 MK2 decks. It converts the measured source speed to the transport rate so that Sync and the tempo fader do not scale platter motion. GenErik seeds the timer on touch and uses modular timer rollover. The archive uses signed subtraction at rollover and can contribute a small sample in the opposite direction. GenErik still ends fast scratches on lift. The archived fast-release tail and paired physical captures remain open.
+
+All 68 archive assertions, eight earlier clock traces and three earlier Hotcue audio cases passed. All 12 focused Mac tests passed. The new renderer cases measured forward and reverse source-frame motion with Sync on and off at 1.25× tempo. Both cases also confirmed that idle stopped the source cursor while contact stayed active. The iOS arm64 parse passed. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r797/`. [Raw scratch replay](../../tools/fidelity/arm_s2mk2_scratch_reports.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

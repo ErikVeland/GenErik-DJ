@@ -16,6 +16,31 @@ enum S2MK2AccessoryProtocol {
 }
 
 struct S2MK2Controls {
+    static let scratchIdle: Duration = .milliseconds(30)
+
+    private struct ScratchClock {
+        var timestamp = 0
+        var lastMotion: ContinuousClock.Instant?
+        var samples = SIMD8<Double>.zero
+        var next = 0
+        var count = 0
+
+        mutating func move(_ ticks: Int, timestamp: Int, alternate: Bool, now: ContinuousClock.Instant) -> Double? {
+            let elapsed = (timestamp - self.timestamp) & 0x3fffff
+            guard elapsed > 0 else { return nil }
+            self.timestamp = timestamp
+            if let lastMotion, now - lastMotion >= S2MK2Controls.scratchIdle {
+                samples = .zero
+            }
+            lastMotion = now
+            let ticksPerSecond: Double = alternate ? 96_000 : 88_200
+            samples[next] = Double(ticks) * ticksPerSecond / (555 * Double(elapsed))
+            next = (next + 1) % 5
+            count = min(5, count + 1)
+            return samples.sum() / Double(count)
+        }
+    }
+
     private static let centeredPots = Array(9...22) + [4, 5]
     private static let linearPots = [1, 2, 7, 8, 0]
     private static let mixer: [(ControllerAction, DeckID, Int)] = [
@@ -29,6 +54,7 @@ struct S2MK2Controls {
     private var calibration: [Int: NIControllerPotCalibration] = [:]
     private var previous: [UInt8]?
     private var tempoPositions: [Float?] = [nil, nil]
+    private var scratchClocks = [ScratchClock(), ScratchClock()]
     private var cueHeld: Set<DeckID> = []
     private(set) var touched: Set<DeckID> = []
     private(set) var bent: Set<DeckID> = []
@@ -79,7 +105,7 @@ struct S2MK2Controls {
         return Double(delta) * 8
     }
 
-    mutating func consume(_ bytes: [UInt8]) -> [S4MK2Event] {
+    mutating func consume(_ bytes: [UInt8], now: ContinuousClock.Instant = .now) -> [S4MK2Event] {
         guard bytes.count == S2MK2AccessoryProtocol.inputBytes else { return [] }
         let last = previous
         previous = bytes
@@ -174,24 +200,25 @@ struct S2MK2Controls {
             }
 
             let touchMask: UInt8 = left ? 1 : 2
+            let wheel = Self.wheel(bytes, side * 4)
             let released = !held(0x0a, touchMask) && touched.remove(deck) != nil
             if released { events.append(.action(touch, deck, 0)) }
             if pressed(0x0a, touchMask), !editing {
+                scratchClocks[side] = ScratchClock(timestamp: wheel >> 10)
                 touched.insert(deck)
                 events.append(.action(touch, deck, 1))
+                continue
             }
             guard let last, !released else { continue }
-            let wheel = Self.wheel(bytes, side * 4)
             let before = Self.wheel(last, side * 4)
-            let ticks = Self.delta(wheel & 1023, before & 1023, modulus: 1024)
+            let movement = (wheel & 1023) - (before & 1023)
+            let ticks = abs(movement) > 512 ? Self.delta(wheel & 1023, before & 1023, modulus: 1024) : movement
             guard ticks != 0 else { continue }
             if editing {
                 events.append(.native(.gridMove(deck, ticks)))
             } else if touched.contains(deck) {
-                let elapsed = ((wheel >> 10) - (before >> 10)) & 0x3fffff
-                if (1...25_000).contains(elapsed) {
-                    let rate = min(4, max(-4, Double(ticks) * 300 / Double(elapsed)))
-                    events.append(.action(left ? .jogA : .jogB, deck, 0.5 + rate / 8))
+                if let rate = scratchClocks[side].move(ticks, timestamp: wheel >> 10, alternate: held(16, 0x80), now: now) {
+                    events.append(.scratchRate(deck, rate))
                 }
             } else if !held(0x0a, touchMask) {
                 bent.insert(deck)

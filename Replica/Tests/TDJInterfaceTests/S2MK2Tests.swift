@@ -86,6 +86,107 @@ import Testing
     #expect(move(2000, 316) == [.tempoDelta(.a, 8), .tempoDelta(.b, 16)])
 }
 
+@Test(arguments: [false, true], DeckID.primary)
+func s2MK2ScratchUsesHardwareTimingAndFiveMovingSamples(alternate: Bool, deck: DeckID) {
+    var controls = S2MK2Controls()
+    var report = [UInt8](repeating: 0, count: 66)
+    let epoch = ContinuousClock.now
+    let offset = deck.leftSide ? 0 : 4
+    let touch: ControllerAction = deck.leftSide ? .jogTouchA : .jogTouchB
+    report[15] = alternate ? 0x80 : 0
+    func send(_ position: Int, _ timestamp: Int, _ ms: Int, touched: Bool = true) -> [S4MK2Event] {
+        report[9] = touched ? (deck.leftSide ? 1 : 2) : 0
+        let word = (timestamp << 10) | position
+        for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: word >> (byte * 8)) }
+        return controls.consume(report, now: epoch + .milliseconds(ms)).filter {
+            switch $0 {
+            case .scratchRate, .action(.jogTouchA, _, _), .action(.jogTouchB, _, _),
+                .action(.wheelJogA, _, _), .action(.wheelJogB, _, _): true
+            default: false
+            }
+        }
+    }
+    let scale = (alternate ? 96_000.0 : 88_200.0) / 555
+    func expectRate(_ input: [S4MK2Event], _ rate: Double) {
+        #expect(input.count == 1)
+        guard case .scratchRate(let actualDeck, let actualRate) = input.first else {
+            Issue.record("Expected a scratch rate")
+            return
+        }
+        #expect(actualDeck == deck)
+        #expect(abs(actualRate - rate * scale) < 1e-9)
+    }
+    let start = 0x3fff00
+    #expect(send(1020, start, 0, touched: false).isEmpty)
+    #expect(send(1020, start, 1) == [.action(touch, deck, 1)])
+    expectRate(send(1022, 744, 2), 2 / 1000)
+    #expect(send(1022, 1244, 3).isEmpty)
+    expectRate(send(1, 1744, 4), (2.0 + 3) / 2000)
+    expectRate(send(1022, 2744, 5), (2.0 + 3 - 3) / 3000)
+    expectRate(send(1019, 3744, 6), (2.0 + 3 - 3 - 3) / 4000)
+    expectRate(send(0, 4744, 7), (2.0 + 3 - 3 - 3 + 5) / 5000)
+    expectRate(send(1, 5744, 8), (3.0 - 3 - 3 + 5 + 1) / 5000)
+    expectRate(send(3, 6744, 38), 2 / 5000)
+    #expect(send(5, 7744, 39, touched: false) == [.action(touch, deck, 0)])
+    #expect(send(5, 7744, 40) == [.action(touch, deck, 1)])
+    expectRate(send(7, 8744, 41), 2 / 1000)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "scratch-rate-fixture", configurationID: "fixture", contentSHA256: try AudioAnalyzer.sha256(url: source),
+        sampleRate: 44_100, frameCount: 705_600, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Scratch fixture", mediaFilename: "source.wav", analysis: analysis)
+    try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent(track.mediaFilename))
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.load(trackID: track.id, deck: .a)
+    await model.flushWrites()
+
+    try model.playback.setSync(synced, deck: .a)
+    if synced {
+        try model.playback.setMasterBPM(150)
+    } else {
+        try model.playback.setFreeRate(1.25, deck: .a)
+    }
+    try model.playback.play(.a)
+    _ = model.playback.core.renderOffline(frames: 4096)
+    model.refreshPlayback()
+    #expect(abs(try #require(model.playbackSnapshot).a.speed - 1.25) < 1e-9)
+    model.applyController(.jogTouchA, value: 1)
+    for rate in [0.5, -0.5] {
+        let expectedDelta = 128 * rate * track.analysis.sampleRate / model.playback.core.sampleRate
+        model.applyControllerScratchRate(rate, deck: .a)
+        let before = try #require(model.playback.core.snapshot()).a
+        _ = model.playback.core.renderOffline(frames: 128)
+        let after = try #require(model.playback.core.snapshot()).a
+        #expect(after.touchActive)
+        #expect(abs(after.sourceFrame - before.sourceFrame - expectedDelta) < 1e-8)
+        model.refreshPlayback()
+    }
+    let moving = try #require(model.playback.core.snapshot()).a
+    model.armS2MK2ScratchIdle(.a, deadline: .now + S2MK2Controls.scratchIdle, generation: moving.generation)
+    await model.s2MK2ScratchTasks[.a]?.value
+    _ = model.playback.core.renderOffline(frames: 128)
+    let idle = try #require(model.playback.core.snapshot()).a
+    #expect(idle.touchActive)
+    #expect(idle.sourceFrame == moving.sourceFrame)
+    model.finishControllerJogTouch(.a)
+    #expect(model.playbackSnapshot?.a.touchActive == false)
+    #expect(model.playbackSnapshot?.a.synced == synced)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true]) @MainActor
 func s2MK2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)

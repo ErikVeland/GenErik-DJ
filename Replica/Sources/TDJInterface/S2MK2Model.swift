@@ -11,7 +11,8 @@
             connection.onFrame = { [weak self] frame in
                 guard let self else { return }
                 if frame.reportID == 1 {
-                    for event in s2MK2Controls.consume(frame.payload) { applyS2MK2Event(event) }
+                    let now = ContinuousClock.now
+                    for event in s2MK2Controls.consume(frame.payload, now: now) { applyS2MK2Event(event, now: now) }
                 } else {
                     s2MK2Controls.addCalibration(frame)
                 }
@@ -21,9 +22,17 @@
             do { try connection.start() } catch { s2MK2Status = error.localizedDescription }
         }
 
-        private func applyS2MK2Event(_ event: S4MK2Event) {
+        private func applyS2MK2Event(_ event: S4MK2Event, now: ContinuousClock.Instant) {
+            if case .action(let action, let deck, 0) = event, action == .jogTouchA || action == .jogTouchB {
+                finishControllerJogTouch(deck)
+                return
+            }
             guard acceptControllerInput() else { return }
             switch event {
+            case .scratchRate(let deck, let rate):
+                guard controllerJogTouched.contains(deck), let state = playbackSnapshot?[deck] else { return }
+                applyControllerScratchRate(rate, deck: deck)
+                armS2MK2ScratchIdle(deck, deadline: now + S2MK2Controls.scratchIdle, generation: state.generation)
             case .native(.mic):
                 toggleS2MK2Mic()
             case .pad(let deck, let slot, let held, let shifted)
@@ -104,9 +113,8 @@
 
         private func releaseS2MK2Controls() {
             stopS2MK2Mic()
-            for deck in s2MK2Controls.touched {
-                applyTraktorDeckAction(deck.leftSide ? .jogTouchA : .jogTouchB, deck: deck, value: 0, quantized: false)
-            }
+            for deck in DeckID.primary { cancelS2MK2ScratchIdle(deck) }
+            for deck in s2MK2Controls.touched { finishControllerJogTouch(deck) }
             for deck in DeckID.primary { releaseS4PerformanceContacts(deck, stateKey: \.s2MK2Performance) }
             for deck in s2MK2Controls.bent { resetControllerWheelJog(deck) }
             for deck in s2MK2Controls.gridEditing { endS2Grid(deck: deck, save: false) }
