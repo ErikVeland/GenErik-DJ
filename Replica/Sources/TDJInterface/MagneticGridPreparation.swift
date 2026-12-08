@@ -1,6 +1,11 @@
 import Foundation
 import TDJCore
 
+enum MagneticGridFollowUp: Equatable {
+    case origin(FixedGridOriginEdit)
+    case release(interval: Double, leftTicks: Double, preview: BeatGrid?)
+}
+
 extension ReplicaModel {
     func applyFixedGridOriginEdit(_ edit: FixedGridOriginEdit, deck: DeckID) {
         guard let trackID = loaded[deck], let saved = grid(deck) else { return }
@@ -8,7 +13,7 @@ extension ReplicaModel {
             loaded[$0] == trackID && pendingMagneticGridFits[$0] != nil
         }
         if let fittingDeck {
-            pendingMagneticGridFits[fittingDeck]?.originEdits.append(edit)
+            pendingMagneticGridFits[fittingDeck]?.followUps.append(.origin(edit))
             return
         }
         let edited = edit.applying(to: saved)
@@ -20,7 +25,10 @@ extension ReplicaModel {
         pending.task.cancel()
         playback.endMagneticGridFit(deck: deck, grid: nil)
         if gridGestureDraft[deck] == pending.preview { gridGestureDraft[deck] = nil }
-        let preview = pending.originEdits.reduce(pending.preview) { $1.applying(to: $0) }
+        let preview = pending.followUps.reduce(pending.preview) { grid, action in
+            if case let .origin(edit) = action { return edit.applying(to: grid) }
+            return grid
+        }
         return (preview, pending.edit)
     }
 
@@ -39,6 +47,32 @@ extension ReplicaModel {
         if gridGestureDraft[deck] != preview { gridGestureDraft[deck] = preview }
         let task = Task(priority: .userInitiated) { [weak self] in
             let fit = try? await source.events.fit(guide: guide, preview: preview, saved: saved)
+            var grid = fit ?? preview
+            var resolvedEdit: BeatGridEdit = fit == saved ? .phase : (fit == nil ? edit : .tempoFit)
+            var index = 0
+            while !Task.isCancelled, let pending = self?.pendingMagneticGridFits[deck],
+                pending.request == request, index < pending.followUps.count
+            {
+                let action = pending.followUps[index]
+                index += 1
+                switch action {
+                case let .origin(origin):
+                    grid = origin.applying(to: grid)
+                case let .release(interval, left, draft):
+                    let guides = (left: left, right: left + FixedGridOriginEdit.waveformTicks(for: 4, bpm: grid.bpm))
+                    if GridPhaseRelease.usesMagneticFit(interval: interval, guides: guides) {
+                        let guide = MagneticGridGuide(leftTicks: guides.left, rightTicks: guides.right, edit: .phase)
+                        if let result = try? await source.events.fit(guide: guide, preview: draft ?? grid, saved: grid),
+                            result != grid
+                        {
+                            grid = result
+                            resolvedEdit = .tempoFit
+                        }
+                    } else {
+                        grid = FixedGridOriginEdit.phaseDrag(ticks: interval).applying(to: grid)
+                    }
+                }
+            }
             guard !Task.isCancelled, let self, let pending = self.pendingMagneticGridFits[deck],
                 pending.request == request
             else { return }
@@ -51,9 +85,6 @@ extension ReplicaModel {
                 self.refreshPlayback()
                 return
             }
-            let fitted = fit ?? preview
-            let grid = pending.originEdits.reduce(fitted) { $1.applying(to: $0) }
-            let resolvedEdit: BeatGridEdit = fitted == saved ? .phase : (fit == nil ? edit : .tempoFit)
             if grid != saved { self.saveGrid(grid, deck: deck, edit: resolvedEdit) }
             self.playback.endMagneticGridFit(deck: deck, grid: grid)
             self.refreshPlayback()

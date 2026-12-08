@@ -984,17 +984,19 @@ enum GridWaveformTap {
         let interval = GridPhaseRelease.interval(from: continuation.origin, to: continuation.current,
             width: contactWidth, step: continuation.step)
         guard interval != 0 else { return }
-        let guideGrid = pending?.preview ?? saved
         let viewport = model.viewport[deck] ?? center
         let centerTicks = continuation.current == initial.first?.x ? continuation.pinchCenterTicks
             : (viewport / saved.sampleRate * FixedGridOriginEdit.clockRate).rounded(.towardZero)
         let guides = GridPhaseRelease.guideTimestamps(centerTicks: centerTicks, width: continuation.width,
-            step: continuation.step, bpm: guideGrid.bpm)
+            step: continuation.step, bpm: saved.bpm)
+        if pending != nil {
+            let draft = preview == pending?.preview ? nil : preview
+            model.pendingMagneticGridFits[deck]?.followUps.append(.release(interval: interval, leftTicks: guides.left, preview: draft))
+            return
+        }
         if GridPhaseRelease.usesMagneticFit(interval: interval, guides: guides) {
             let guide = MagneticGridGuide(leftTicks: guides.left, rightTicks: guides.right, edit: .phase)
-            let base = preview ?? guideGrid
-            let draft = pending?.originEdits.reduce(base) { $1.applying(to: $0) } ?? base
-            finishMagneticGridFit(model, deck: deck, guide: guide, preview: draft, saved: saved, edit: pending?.edit ?? .phase)
+            finishMagneticGridFit(model, deck: deck, guide: guide, preview: preview ?? saved, saved: saved, edit: .phase)
         } else {
             model.applyFixedGridOriginEdit(.phaseDrag(ticks: interval), deck: deck)
         }

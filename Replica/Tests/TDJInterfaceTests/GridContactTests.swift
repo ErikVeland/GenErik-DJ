@@ -364,7 +364,7 @@ func gridOriginEditsApplyInOrderAfterTheFittedGrid(tapDeck: DeckID, numberedSeco
         second = .waveform(2)
     }
     let edits: [FixedGridOriginEdit] = [.waveform(1), second]
-    #expect(model.pendingMagneticGridFits[.a]?.originEdits == edits)
+    #expect(model.pendingMagneticGridFits[.a]?.followUps == edits.map(MagneticGridFollowUp.origin))
     #expect(model.playback.core.snapshot()?.a.grid == grid)
     let start = pending.preview.anchorFrame
     let guide = MagneticGridGuide(start: start, end: start + 4 * pending.preview.framesPerBeat,
@@ -904,7 +904,9 @@ func fixedGridPinchSurvivorAppliesTheArchivedPhaseAfterThePinchFit(
     send(.ended, [end], ending: [survivor.id])
     if !settleFirst {
         #expect(model.pendingMagneticGridFits[.a]?.request == pinchFit.request)
-        #expect(model.pendingMagneticGridFits[.a]?.originEdits == (scenario.ticks == 0 ? [] : [edit]))
+        let releases = model.pendingMagneticGridFits[.a]?.followUps ?? []
+        #expect(releases.count == (scenario.ticks == 0 ? 0 : 1))
+        if case let .release(interval, _, _) = releases.first { #expect(interval == scenario.ticks) }
     }
     await model.flushWrites()
     let expected = edit.applying(to: base)
@@ -914,7 +916,8 @@ func fixedGridPinchSurvivorAppliesTheArchivedPhaseAfterThePinchFit(
     await model.finishForShutdown()
 }
 
-@Test @MainActor func fixedGridPinchSurvivorCanUseTheMagneticRouteAtFinalLift() async throws {
+@Test(arguments: [false, true]) @MainActor
+func fixedGridPinchSurvivorCanUseTheMagneticRouteAtFinalLift(settleFirst: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let grid = try await prepareMagneticContact(model: model, track: track)
@@ -934,13 +937,33 @@ func fixedGridPinchSurvivorAppliesTheArchivedPhaseAfterThePinchFit(
     send(.moved, pinched)
     send(.ended, pinched, ending: [2])
     let pinch = try #require(model.pendingMagneticGridFits[.a])
-    await pinch.task.value
+    if settleFirst { await pinch.task.value }
     send(.ended, [pinched[0]], ending: [1])
     let continuation = try #require(model.pendingMagneticGridFits[.a])
-    #expect(continuation.request != pinch.request)
-    #expect(continuation.originEdits.isEmpty)
+    #expect((continuation.request != pinch.request) == settleFirst)
+    #expect(continuation.followUps.count == (settleFirst ? 0 : 1))
     await model.flushWrites()
     #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func pendingPhaseReleaseUsesTheFirstFitsTempo() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    model.toggleGridEditing(deck: .a)
+    let first = MagneticGridGuide(leftTicks: 0, rightTicks: 16_666_666, edit: .tempoFit)
+    let started = model.startPreparedMagneticGridFit(deck: .a, guide: first, preview: grid, saved: grid, edit: .tempoFit)
+    try #require(started)
+    model.pendingMagneticGridFits[.a]?.followUps.append(.release(interval: -700_000, leftTicks: 60_000_000, preview: nil))
+    model.applyFixedGridOriginEdit(.waveform(1), deck: .a)
+    await model.flushWrites()
+    let saved = try #require(model.grid(.a))
+    #expect(saved.bpm == 144)
+    let archive = try BeatGrid(bpm: 144, anchorFrame: 36_750, sampleRate: grid.sampleRate)
+    let expected = FixedGridOriginEdit.waveform(1).applying(to: archive)
+    let bars = saved.beat(atFrame: expected.anchorFrame) / 4
+    #expect(abs(bars - bars.rounded()) < 0.00005)
     await model.finishForShutdown()
 }
 
