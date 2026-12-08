@@ -772,6 +772,39 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor func playingHotcuePreparesPrerollAcrossAColdBlockBoundary() async throws {
+        let (streamed, resident, root, _, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        for playback in [streamed, resident] {
+            try playback.play(.a)
+            _ = playback.core.renderOffline(frames: 512)
+        }
+        let cue = 532480.0
+        try streamed.jumpToPlayingHotcue(cue, deck: .a)
+        _ = streamed.snapshotAndMessages()
+        #expect(streamed.preparingSourceDecks.contains(.a))
+        let preparing = streamed.core.renderOffline(frames: 128)
+        let ongoing = resident.core.renderOffline(frames: 128)
+        #expect(preparing.left == ongoing.left && preparing.right == ongoing.right)
+        await streamed.flushSourcePreparations()
+        try resident.jumpToPlayingHotcue(cue, deck: .a)
+        await resident.flushSourcePreparations()
+
+        for block in 0..<4 {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            if block == 0 { #expect(streamed.core.snapshot()?.a.sourceFrame == cue) }
+        }
+        #expect((streamed.core.snapshot()?.a.sourceFrame ?? 0) > cue)
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func playingHotcueKeepsTheQueuedStreamedStutterSequence() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

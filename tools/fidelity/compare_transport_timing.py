@@ -85,8 +85,7 @@ def compare_seeks(probe):
     cue = 55125
     replay(False, 12500059, False, False, audio=archive)
     pcm, _, _, _, _, _ = host(probe, True, False, 0, 512, cue, len(archive))
-    # Check consecutive tags after both fades settle. The original ramp begins
-    # 255 frames before the cue. GenErik's crossfade starts at the cue.
+    # Check consecutive tags after both fades settle.
     settled = 384
     first_original = round((archive[settled] - 0.125) * (1 << 20))
     first_host = round((pcm[settled] - 0.125) * (1 << 20))

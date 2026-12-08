@@ -147,8 +147,10 @@ def compare(args, rubric):
                   "after removing the scheduled wait. Host resident and prepared streaming output agree.")
             if (offset := abs(compared["source_alignment"]["distance_frames"])) > 1:
                 check("T05", False,
-                      f"Unity-rate playing Hotcue audio differs by {offset} source frames after fade settlement. "
-                      "The original reads a pre-roll. GenErik switches directly to the cue.")
+                      f"Unity-rate playing Hotcue audio differs by {offset} source frames after fade settlement.")
+            else:
+                open_case("T05", "The settled unity-rate playing Hotcue tags agree. Full stored-loop release and "
+                          "paired PCM at other rates remain open.")
             stops = compared["stop_cases"]
             difference = max(case["distance_frames"] for case in stops)
             if difference > 1e-4:
