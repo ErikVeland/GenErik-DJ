@@ -269,7 +269,7 @@ double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double 
 double tdj_grid_edit_loop_frame(double frame, double start, double end);
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_playing_hotcue_preroll(double cue, double sample_rate);
-double tdj_controller_scratch_press_frame(double position, double sample_rate);
+double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm);
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock);
 double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
                                                  double anchor, double speed, bool keylock);

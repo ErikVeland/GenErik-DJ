@@ -25,6 +25,10 @@ GAIN_SCALE = 32768
 FADE_FRAMES = 256
 
 
+def press_entry(report):
+    return round(round(report * 8192 / RATE) * RATE / 8192) - 255
+
+
 class PlayingPress(MixerRelease):
     def __init__(self, archive):
         super().__init__(archive)
@@ -116,7 +120,7 @@ class PlayingPress(MixerRelease):
         self.requests.clear()
         self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
         entry = pair(*get(self.incoming + 0x0C, 2))
-        assert 251 <= report - entry <= 257, (report, entry)
+        assert entry == press_entry(report), (report, entry, press_entry(report))
         assert get(self.outgoing + 0x1C0)[0] == 17 and get(self.incoming + 0x1C0)[0] == 18
         assert bytes(arm.mem_read(self.outgoing + 0x1F4, 1)) == b"\0"
         assert bytes(arm.mem_read(self.incoming + 0x1F4, 1)) == b"\1"
@@ -185,9 +189,12 @@ def compare_native(cases, path, tolerance):
             master = float(row["gain"])
             expected = (archived["playback"][frame] + archived["scratch"][frame]) / archived["warmed_sample"]
             key = block, rate, key_lock, streamed, motion
+            report = float(row.get("source_report", archived["report"]))
+            preroll = float(row["preroll"])
             summary = summaries.setdefault(key, dict(block=block, rate=rate, key_lock=key_lock,
                 streamed=streamed, motion_callback=motion, frames=0,
-                archive_preroll=archived["report"] - archived["read_entry"], native_preroll=float(row["preroll"]),
+                archive_preroll=archived["report"] - archived["read_entry"], native_preroll=preroll,
+                source_report=report, expected_preroll=report - press_entry(report),
                 max_error=0.0, archived_last_nonzero=0, native_last_nonzero=0))
             summary["frames"] += 1
             summary["max_error"] = max(summary["max_error"], abs(master - expected))
@@ -198,7 +205,7 @@ def compare_native(cases, path, tolerance):
     if tolerance is not None:
         for result in summaries.values():
             assert result["max_error"] <= tolerance, result
-            assert abs(result["archive_preroll"] - result["native_preroll"]) <= 2, result
+            assert abs(result["expected_preroll"] - result["native_preroll"]) <= 0.00001, result
     return list(summaries.values())
 
 

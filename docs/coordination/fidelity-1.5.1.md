@@ -1108,9 +1108,19 @@ R816 starts an ordinary playing S2 MK2 scratch 255 source frames before the curr
 
 The archive and native comparison covered 144 resident and streamed cases and 103,680 output frames at 44.1 kHz. It varied callback size, deck rate, Key Lock and the first platter motion. The stationary press gave 255 audible tail samples. The read entry was within two source frames of TDJ1. Maximum normalized audio error was 0.000033 with Key Lock off and 0.00121 with it on. Streamed runs had zero missing reads. Twenty focused Swift tests passed. The previous scratch comparisons and all 24 Hotcue renders matched their previous output.
 
-GenErik limits pre-roll at the start of the file. Verify near-start playback and presses during active loops or other fades separately. Paired scratch audio and sustained A10X performance remain open.
+R817 covers pre-roll at the start of the file. Presses during active loops or other fades, paired scratch audio and sustained A10X performance remain open.
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r816/`. [Archive and native press replay](../../tools/fidelity/arm_s2mk2_scratch_press.py) · [Native audio probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
+#### S2 MK2 scratch press at the file start
+
+R817 matches the ordinary playing press entry at 44.1 kHz. TDJ1 rounds the mixer position to the nearest beat tick, rounds back to a whole source frame, then subtracts 255 frames. GenErik keeps negative pre-roll in the scratch renderer. The display and stream planner hold at the first valid frame.
+
+TDJ1 advances the silent cursor by the segment travel plus four source frames while a full read would cross the file start. The scratch voice can read from the next eligible segment. When the old playback cursor starts at zero, its fade begins with one silent mixer segment. The old voice can read during the first segment when it starts at frame one.
+
+The replay compared 84 archive cases with 168 resident and streamed cases across seven start positions, three callback sizes and four platter rates. All callback positions matched across 129,024 paired frames. Maximum normalized audio error was 0.0000373, with zero missing stream reads. The 144 ordinary press comparisons, 24 Hotcue renders and 20 focused Swift tests passed. Near-start release during the press fade, loop overlaps and paired hardware checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r817/`. [Archive and native file-start replay](../../tools/fidelity/arm_s2mk2_press_file_start.py)
 
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 

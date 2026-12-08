@@ -280,8 +280,9 @@ extension SourceControl {
         case .controllerScratchMotion(_, let generation, let frame, let rate, _):
             let beginsHandoff = state.phase == .playing && !state.touchActive && !state.braking
                 && !state.loopEnabled && !state.jumpPending && state.performanceRate == 1
+            let sampleRate = state.sourceSampleRate ?? snapshot.sampleRate
             let entry = beginsHandoff
-                ? tdj_controller_scratch_press_frame(state.sourceFrame, state.sourceSampleRate ?? snapshot.sampleRate)
+                ? max(0, tdj_controller_scratch_press_frame(state.sourceFrame, sampleRate, state.sourceBPM))
                 : frame
             let scratch = Self.performance(.touch, deck, generation, value: entry, end: 0, enabled: true,
                                            quantum: 0, touchRate: rate)
