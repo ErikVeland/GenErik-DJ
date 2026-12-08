@@ -102,6 +102,41 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     #expect(!after.touchActive && after.synced && after.sourceFrame == 66.25)
 }
 
+@Test func s2MK2SyncedScratchParksAtTheFileEndWhileTheOtherDeckPlays() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let frames = 305_000
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 2 * frames), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: true)
+    let otherGeneration = try core.load(asset, deck: .b, grid: grid, synced: false)
+    try core.play(deck: .b, generation: otherGeneration)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 88_400)
+    try core.perform(.flux, deck: .a, generation: generation)
+    try core.perform(.touch, deck: .a, generation: generation, value: 304_900, touchRate: 0.5)
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: -0.5, snapshot: before)
+    guard case .controllerScratchResume(_, _, let entry, _, let deadline, true) = release else {
+        Issue.record("Expected a synced scratch release")
+        return
+    }
+    #expect(entry == 308_445)
+    #expect(deadline == 87_945)
+    let targets = release.preparationTargets(snapshot: before, deck: .a, frames: UInt64(frames))
+    #expect(targets.map(\.position) == [304_900])
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let handoff = try #require(core.snapshot())
+    #expect(handoff.a.phase == .ended && handoff.a.synced && handoff.a.fluxEnabled && !handoff.a.touchActive)
+    #expect(handoff.a.sourceFrame == Double(frames) && handoff.a.continuingFrame == Double(frames))
+    _ = core.renderOffline(frames: 256)
+    let after = try #require(core.snapshot())
+    #expect(after.a.phase == .ended && after.b.phase == .playing && after.clockRunning)
+    #expect(after.b.sourceFrame - before.b.sourceFrame == 256)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool) throws {
     let (core, generation) = try performanceRig()
@@ -120,25 +155,24 @@ func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool)
     let moved = try #require(core.snapshot())
     #expect(moved.a.sourceFrame != reported)
     let entry = reported + (keylock ? 257 : 308) * 8000 / 44100
-    let expected = nearEnd ? moved.a.sourceFrame : entry
+    let expected = nearEnd ? 32_000 : entry
     let targets = release.preparationTargets(snapshot: moved, deck: .a, frames: 32_000)
-    #expect(targets.first?.position == expected)
+    #expect(targets.first?.position == (nearEnd ? moved.a.sourceFrame : expected))
     #expect(targets.last?.position == moved.a.sourceFrame)
     try core.submit(release)
     core.processControlsWhileIdle()
-    if !nearEnd {
-        guard case .controllerScratchResume(_, _, _, _, let deadline, false) = release else {
-            Issue.record("Expected the scheduled scratch release")
-            return
-        }
-        #expect(deadline == 1247)
-        #expect(deadline > moved.outputFrame)
-        _ = core.renderOffline(frames: Int(deadline - moved.outputFrame))
-        #expect(core.snapshot()?.a.touchActive == true)
-        _ = core.renderOffline(frames: 1)
+    guard case .controllerScratchResume(_, _, _, _, let deadline, false) = release else {
+        Issue.record("Expected the scheduled scratch release")
+        return
     }
+    #expect(deadline == 1247)
+    #expect(deadline > moved.outputFrame)
+    _ = core.renderOffline(frames: Int(deadline - moved.outputFrame))
+    #expect(core.snapshot()?.a.touchActive == true)
+    _ = core.renderOffline(frames: 1)
     let after = try #require(core.snapshot()).a
-    #expect(after.phase == .playing && !after.touchActive && after.fluxEnabled)
+    #expect(after.phase == (nearEnd ? .ended : .playing))
+    #expect(!after.touchActive && after.fluxEnabled)
     #expect(after.sourceFrame == expected + (nearEnd ? 0 : 1.25))
     #expect(after.continuingFrame == expected)
 }

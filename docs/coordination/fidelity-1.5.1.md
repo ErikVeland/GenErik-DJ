@@ -1004,6 +1004,16 @@ The archive replay also found 24 requests beyond the end of the file. Those case
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r805/`. [Archive replay and host comparison](../../tools/fidelity/arm_s2mk2_resume_edges.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Scratch release beyond the file
+
+R806 feeds the archived renderer's position and timestamp into the deck query. TDJ1 clears Play when the source report exceeds the file length. The first terminal query clamps the reported beat to the file end. A report exactly at the file length still reports Play. In all 48 renders with a planned entry beyond the file, the query reported stopped while the outgoing scratch was still audible.
+
+GenErik parks the deck at the exact file length when the planned handoff has no playable entry. It prepares only the outgoing scratch and keeps its 256-frame fade at 44.1 kHz. It treats an entry exactly at the file length as terminal because that entry has no next sample. The other deck retains its playback position and advances on the running clock.
+
+All 96 archived renders and 12 threshold checks passed. Twenty-five native terminal checks passed with early and late commands, and the streamed case had zero missing output frames. Eighteen focused Swift tests and the existing lead-in, deadline and fade checks passed. The original reporting lead for a release that starts inside the file and then reaches its end still needs comparison. Paired hardware audio remains open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r806/`. [Archived deck and audio replay](../../tools/fidelity/arm_s2mk2_resume_end.py) · [Native transport probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

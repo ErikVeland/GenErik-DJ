@@ -19,6 +19,8 @@ FILE_FRAMES = 300_000
 
 
 class FileEdgeRelease(CallbackRelease):
+    file_frames = FILE_FRAMES
+
     def prepare(self, playing, key_lock, timing):
         outgoing, self.incoming = super().prepare(playing, key_lock, timing)
         return outgoing, self.incoming
@@ -46,7 +48,7 @@ class FileEdgeRelease(CallbackRelease):
     def prepare_incoming(self, entry, timing, key_lock):
         cache_index = int(key_lock)
         rate = timing.rate if key_lock else 1
-        cache_end = int(FILE_FRAMES / rate)
+        cache_end = int(self.file_frames / rate)
         first = max(0, entry // CHUNK_FRAMES - 2)
         end = min(cache_end // CHUNK_FRAMES + 1, entry // CHUNK_FRAMES + 6)
         for chunk in range(first, end):
