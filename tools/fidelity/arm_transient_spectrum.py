@@ -21,6 +21,10 @@ FLUX_BINS = 80
 LONG_HOP = 8
 
 
+def processed_hops(sample_count):
+    return (sample_count // (HOP * LONG_HOP)) * LONG_HOP
+
+
 def read_floats(address, count):
     return unpack(f"<{count}f", arm.mem_read(address, count * 4))
 
@@ -112,7 +116,7 @@ def positive_flux(current, previous):
 def validate(probe, pcm, block):
     frames = probe.trace(pcm, block)
     window = half_hann()
-    assert len(frames) == len(pcm) // HOP, (len(frames), len(pcm))
+    assert len(frames) == processed_hops(len(pcm)), (len(frames), len(pcm))
     assert max(abs(left - right) for left, right in zip(window, probe.window, strict=True)) < 1e-7
     settings = fft_plan()
     padded = [0.0] * (WINDOW - HOP) + pcm
@@ -148,10 +152,10 @@ def main():
     try:
         fixtures = {
             "silence": ([0.0] * 1024, 997),
-            "tones_and_partial_hop": ([
+            "tones_and_partial_input_block": ([
                 0.1 + 0.4 * cos(2 * pi * index / 64) + 0.12 * sin(2 * pi * index * 79 / WINDOW)
                 + 0.13 * sin(2 * pi * index * 80 / WINDOW) + 0.15 * (-1) ** index
-                for index in range(2048 + 37)
+                for index in range(2048 + 333)
             ], 998),
             "shaped_noise_across_feature_flush": ([
                 noise.uniform(-0.6, 0.6) * (index % 637) / 637 for index in range(384 * HOP)

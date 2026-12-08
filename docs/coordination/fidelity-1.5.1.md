@@ -84,11 +84,21 @@ The replay starts after file decoding. A native detector comparison, real music 
 
 ### Transient spectral features
 
-R760 computes the features independently from 22.05 kHz mono PCM. TDJ1 begins with 448 zero samples and appends 64 samples before each 512-point FFT. It uses a half-amplitude symmetric Hann window and doubled real FFT magnitudes. It keeps 256 bins from DC through bin 255. The partial final hop in the test produced no analysis window.
+R760 computes the features independently from 22.05 kHz mono PCM. TDJ1 begins with 448 zero samples and appends 64 samples before each 512-point FFT. It uses a half-amplitude symmetric Hann window and doubled real FFT magnitudes. It keeps 256 bins from DC through bin 255. R761 verifies that the input path processes eight hops per complete 512-sample block. It discards an incomplete final input block.
 
 The detector at `0x35F5A8` compresses each magnitude with a polynomial approximation of `log10(1 + magnitude)`. It sums positive changes over bins 0 through 79. At `0x360B18`, it measures the change from the preceding window and, every eighth window, from the preceding long-interval window. The previous spectra start at zero.
 
 The independent FFT and feature calculation matched 432 windows across silence, tones and shaped noise. It covered the first archive feature-buffer flush. Maximum absolute errors were 0.00000763 in the FFT magnitudes, 0.00000213 after compression and 0.00000205 in the summed changes. Transient selection, timing and weighting after this stage still need an independent implementation. Logs and hashes are under `fidelity-reruns/2026-12-08-r760` on the iTunes evidence volume. [Spectral replay](../../tools/fidelity/arm_transient_spectrum.py)
+
+### Transient event selection and weighting
+
+R761 reproduces the event records from 22.05 kHz mono PCM. TDJ1 averages consecutive long-interval changes. For each block of 43 averaged values, it subtracts 1.25 times the block mean and clips the result at zero. At `0x361100`, a peak must exceed its three neighbours on each side. The archive moves the event back toward the steepest of the three rises leading into the peak. The adjusted peak supplies the weight.
+
+For a full block, `0x361338` refines the time using the strongest short-interval change in the local window. It takes the first when two changes have the same strength. The final partial envelope block keeps its coarse event times. At `0x35F6F0`, the archive records the positive difference between low-frequency energy after and before the event. It divides all weights by their largest value before removing events with exactly equal timestamps.
+
+From identical spectral signals, the independent calculation matched every event field in nine cases. From independently calculated spectra, it matched all 22 event times in four PCM cases. Maximum errors were 0.000000142 in normalised weights and 0.00000763 in the auxiliary field. All four cases produced the same grid writer arguments as the archive. A duplicate-time fixture kept the first candidate. A separate 42-record sort retained the later candidate, so equal-time ordering in larger vectors remains open.
+
+The replay covers synthetic input. Independent stereo preparation, real music and cache files, and integration with the live editor remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r761` on the iTunes evidence volume. [Event replay](../../tools/fidelity/arm_transient_events.py)
 
 ## Ordinary Synced Play
 
