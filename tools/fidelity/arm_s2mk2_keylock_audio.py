@@ -5,10 +5,11 @@ import ctypes as C
 from csv import DictReader
 from itertools import product
 import json
-from math import exp, isfinite, pi, sin, sqrt
+from math import cos, exp, isfinite, log10, pi, sin, sqrt
 from pathlib import Path
 from struct import pack, unpack
 import subprocess
+import wave
 
 from arm_hotcue_launch import arm, get, regs
 from arm_key_lock_cache import CHUNK_FRAMES, CacheReplay, SLOTS
@@ -16,6 +17,7 @@ from arm_s2mk2_active_loop import LOOP_END, LOOP_START, LoopedScratch, signed_re
 from arm_s2mk2_release_gain import GAIN, GAIN_RETURN, samples as mixer_samples
 from arm_s2mk2_scratch_press import RATE, SOURCE_LENGTH
 from compare_key_lock import ArchiveStretch, float_word
+from compare_key_lock_stereo import stereo_metrics
 
 
 PCM_SCALE = 16777216
@@ -61,10 +63,11 @@ def stretched_chunks(archive, speed):
 
 
 class MusicalScratch(LoopedScratch):
-    def __init__(self, archive, samples, stretched):
+    def __init__(self, archive, channels, stretched, stereo):
         super().__init__(archive)
-        self.samples = samples
+        self.channels = channels
         self.stretched = stretched
+        self.stereo_pcm = stereo
 
     def gain(self, cpu, address, size, data):
         super().gain(cpu, address, size, data)
@@ -97,22 +100,22 @@ class MusicalScratch(LoopedScratch):
         count = get(record + 0x1C)[0]
         if speed == 1:
             first = chunk * CHUNK_FRAMES
-            pcm = pack(f"<{count}i", *(sample * 512 for sample in self.samples[first:first + count]))
-            arm.mem_write(left, pcm)
-            if right != left:
-                arm.mem_write(right, pcm)
+            channels = tuple(pack(f"<{count}i", *(sample * 512 for sample in samples[first:first + count]))
+                             for samples in self.channels)
         else:
-            wet_left, _ = self.stretched[speed][chunk]
-            # Duplicate the archived left lane for the mono mixer fixture.
-            arm.mem_write(left, wet_left)
-            if right != left:
-                arm.mem_write(right, wet_left)
+            channels = self.stretched[speed][chunk]
+        arm.mem_write(left, channels[0])
+        if self.stereo_pcm:
+            assert left != right
+            arm.mem_write(right, channels[1])
+
 
 
 class NativeStretch:
-    def __init__(self, library, samples):
+    def __init__(self, library, channels):
         self.library = C.CDLL(str(library))
-        self.pcm = (C.c_float * (2 * len(samples)))(*(sample / 32768 for n in samples for sample in (n, n)))
+        self.pcm = (C.c_float * (2 * len(channels[0])))(
+            *(sample / 32768 for frame in zip(*channels) for sample in frame))
         fp = C.POINTER(C.c_float)
         self.library.tdj_keylock_create.argtypes = [C.c_double]
         self.library.tdj_keylock_create.restype = C.c_void_p
@@ -129,19 +132,20 @@ class NativeStretch:
         assert processor
         position = start
         left, right = C.c_float(), C.c_float()
-        samples = []
+        channels = ([], [])
         try:
             for _ in range(frames):
                 self.library.tdj_keylock_sample_loop(
                     processor, self.pcm, len(self.pcm) // 2, RATE, position, speed, True,
                     LOOP_START, LOOP_END, C.byref(left), C.byref(right))
-                samples.append(left.value)
+                channels[0].append(left.value)
+                channels[1].append(right.value)
                 position += speed
                 if position >= LOOP_END:
                     position = LOOP_START + (position - LOOP_END) % (LOOP_END - LOOP_START)
         finally:
             self.library.tdj_keylock_destroy(processor)
-        return samples
+        return channels
 
 
 def rms(values):
@@ -163,23 +167,51 @@ def compare(case, binary, source, streamed, independent):
     entry = case["resume"] * case["speed"]
     for row in rows[hold * width:]:
         assert abs(float(row["entry"]) - entry) < 1e-7 and int(row["deadline"]) == case["deadline"]
-    samples = [float(row["gain"]) * PROBE_REFERENCE / PCM_SCALE for row in rows]
-    native = samples[hold * width:]
-    archive = [sample / PCM_SCALE for callback in case["after"] for sample in callback["mixed"]]
-    assert all(map(isfinite, samples)) and all(map(isfinite, archive))
+    stereo = "mixed_right" in case["after"][0]
+    keys = (("gain", "mixed"), ("gain_r", "mixed_right")) if stereo else (("gain", "mixed"),)
+    native = [[float(row[column]) * PROBE_REFERENCE / PCM_SCALE for row in rows] for column, _ in keys]
+    archive = [[sample / PCM_SCALE for callback in case["held"] + case["after"] for sample in callback[key]]
+               for _, key in keys]
+    split = hold * width
     settled = ((256 + width - 1) // width) * width
-    assert rms(native[settled:]) > 0 and rms(archive[settled:]) > 0
-    result = dict(streamed=streamed, frames=len(native), release_archive_rms=rms(archive[:256]),
-                  release_native_rms=rms(native[:256]), settled_archive_rms=rms(archive[settled:]),
-                  settled_native_rms=rms(native[settled:]),
-                  waveform_error_rms=rms([a - b for a, b in zip(native[settled:], archive[settled:])]))
-    if independent:
-        wet = independent.render(entry, case["speed"], len(native))
-        gains = [min(i, 255) / 256 if i < settled else 1 for i in range(len(wet))]
-        result["standalone_error"] = max(abs(actual - sample * gain)
-                                         for actual, sample, gain in zip(native, wet, gains))
-        assert result["standalone_error"] < 2e-7, (args, result)
-    return result, samples
+    wet = independent.render(entry, case["speed"], 8 * width) if independent else None
+    results = []
+    for index, (n, a) in enumerate(zip(native, archive)):
+        assert all(map(isfinite, n)) and all(map(isfinite, a))
+        n, a = n[split:], a[split:]
+        assert rms(n[settled:]) > 0 and rms(a[settled:]) > 0
+        result = dict(streamed=streamed, frames=len(n), release_archive_rms=rms(a[:256]),
+                      release_native_rms=rms(n[:256]), settled_archive_rms=rms(a[settled:]),
+                      settled_native_rms=rms(n[settled:]),
+                      waveform_error_rms=rms([left - right for left, right in zip(n[settled:], a[settled:])]))
+        if wet is not None:
+            gains = [min(i, 255) / 256 if i < settled else 1 for i in range(len(n))]
+            result["standalone_error"] = max(abs(actual - sample * gain)
+                                             for actual, sample, gain in zip(n, wet[index], gains))
+            assert result["standalone_error"] < 2e-7, (args, result)
+        results.append(result)
+    result = results[0]
+    if stereo:
+        result["right"] = results[1]
+        for label, channels in (("archive", archive), ("native", native)):
+            result[f"{label}_stereo"] = stereo_metrics([channel[split + settled:] for channel in channels])
+            result[f"{label}_release_stereo"] = stereo_metrics([channel[split:split + 256] for channel in channels])
+    return result, native, archive
+
+
+def lane_dominance(channels, tones):
+    result = []
+    for index, samples in enumerate(channels):
+        tail = samples[-256:]
+        powers = []
+        for tone in tones:
+            omega = 2 * pi * tone / RATE
+            real = sum(sample * cos(omega * frame) for frame, sample in enumerate(tail))
+            imaginary = sum(sample * sin(omega * frame) for frame, sample in enumerate(tail))
+            powers.append(real * real + imaginary * imaginary)
+        assert powers[index] > 4 * powers[1 - index], (index, tones, powers)
+        result.append(10 * log10(powers[index] / powers[1 - index]))
+    return result
 
 
 def compare_moving_release(probe, args, independent):
@@ -194,22 +226,25 @@ def compare_moving_release(probe, args, independent):
         for rate in (-0.5, 0, 0.5):
             case = probe.measure_loop(report, width, rate, synced, True, hold, args.speed, True, edit)
             isolate = independent if rate == 0 and hold == 8 else None
-            resident, native = compare(case, args.native, args.source, False, isolate)
-            streamed, streamed_pcm = compare(case, args.native, args.source, True, None)
+            resident, native, archived = compare(case, args.native, args.source, False, isolate)
+            streamed, streamed_pcm, _ = compare(case, args.native, args.source, True, None)
             assert native == streamed_pcm
-            archived = [sample / PCM_SCALE for callback in case["held"] + case["after"] for sample in callback["mixed"]]
             returns[rate] = case["resume"], case["deadline"], native, archived, resident, streamed
-        entry, deadline, stationary_native, stationary_archive, _, _ = returns[0]
+        entry, deadline, stationary_native, stationary_archive, stationary, _ = returns[0]
+        if args.channel_tones:
+            stationary["archive_lane_dominance_db"] = lane_dominance(stationary_archive, args.channel_tones)
+            stationary["native_lane_dominance_db"] = lane_dominance(stationary_native, args.channel_tones)
         for rate in (-0.5, 0.5):
             cue, wait, native, archived, resident, streamed = returns[rate]
             assert (cue, wait) == (entry, deadline), (report, width, edit, hold, rate, returns[0][:2], (cue, wait))
-            differences = [abs((a - sa) - (n - sn))
-                           for a, sa, n, sn in zip(archived, stationary_archive, native, stationary_native)]
+            differences = [[abs((a - sa) - (n - sn)) for a, sa, n, sn in zip(ac, sac, nc, snc)]
+                           for ac, sac, nc, snc in zip(archived, stationary_archive, native, stationary_native)]
             split = width * hold
-            held_peak = max(differences[:split])
-            release_peak = max(differences[split:])
-            settled_peak = max(differences[split + 384:])
-            assert held_peak < 2e-7 and release_peak < 1e-6 and settled_peak < 2e-7, (
+            held_peak = max(max(channel[:split]) for channel in differences)
+            release_peak = max(max(channel[split:]) for channel in differences)
+            settled_peak = max(max(channel[split + 384:]) for channel in differences)
+            held_limit = 1e-6 if probe.stereo_pcm else 2e-7
+            assert held_peak < held_limit and release_peak < 1e-6 and settled_peak < 2e-7, (
                 report, width, edit, hold, rate, held_peak, release_peak, settled_peak)
             print(json.dumps(dict(report=report, width=width, synced=synced, hold=hold, edit=edit,
                                   initial_speed=args.speed, final_speed=final_speed, percussive=args.percussive,
@@ -226,17 +261,32 @@ def main():
     parser.add_argument("--keylock-library", type=Path, required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--speed", type=float, choices=(0.75, 1.25), required=True)
-    parser.add_argument("--percussive", action="store_true")
+    fixtures = parser.add_mutually_exclusive_group()
+    fixtures.add_argument("--percussive", action="store_true")
+    fixtures.add_argument("--stereo-wav", type=Path)
     parser.add_argument("--moving-tempo", action="store_true")
+    parser.add_argument("--channel-tones", nargs=2, type=float, metavar=("LEFT_HZ", "RIGHT_HZ"))
     args = parser.parse_args()
-    mono = source_pcm(args.percussive)
-    samples = pack(f"<{2 * len(mono)}h", *(sample for value in mono for sample in (value, value)))
+    if args.channel_tones and (not args.stereo_wav or not args.moving_tempo):
+        parser.error("--channel-tones requires --stereo-wav and --moving-tempo.")
+    if args.stereo_wav:
+        with wave.open(str(args.stereo_wav), "rb") as audio:
+            assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (2, 2, RATE)
+            samples = audio.readframes(SOURCE_LENGTH)
+        assert len(samples) == SOURCE_LENGTH * 4
+        decoded = unpack(f"<{2 * SOURCE_LENGTH}h", samples)
+        channels = decoded[::2], decoded[1::2]
+    else:
+        mono = source_pcm(args.percussive)
+        channels = mono, mono
+        samples = pack(f"<{2 * len(mono)}h", *(sample for value in mono for sample in (value, value)))
     args.source.write_bytes(samples)
     archive = ArchiveStretch(samples)
     archive.imports[0x5D05CC] = signed_remainder
-    independent = NativeStretch(args.keylock_library, mono)
+    independent = NativeStretch(args.keylock_library, channels)
     speeds = (0.75, 1.25) if args.moving_tempo else (args.speed,)
-    probe = MusicalScratch(archive, mono, {speed: stretched_chunks(archive, speed) for speed in speeds})
+    probe = MusicalScratch(archive, channels, {speed: stretched_chunks(archive, speed) for speed in speeds},
+                           stereo=args.stereo_wav is not None)
     try:
         if args.moving_tempo:
             compare_moving_release(probe, args, independent)
@@ -246,8 +296,8 @@ def main():
         ):
             case = probe.measure_loop(report, width, motion, sync, True, hold, args.speed, True)
             isolate = independent if motion == 0 and hold == 8 else None
-            resident, resident_pcm = compare(case, args.native, args.source, False, isolate)
-            streamed, streamed_pcm = compare(case, args.native, args.source, True, None)
+            resident, resident_pcm, _ = compare(case, args.native, args.source, False, isolate)
+            streamed, streamed_pcm, _ = compare(case, args.native, args.source, True, None)
             assert resident_pcm == streamed_pcm, (report, width, motion, sync, hold)
             print(json.dumps(dict(report=report, block=width, motion=motion, sync=sync, hold=hold,
                                   rate=args.speed, percussive=args.percussive, entry=case["resume"],
