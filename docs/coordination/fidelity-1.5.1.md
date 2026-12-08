@@ -116,6 +116,14 @@ The compiled fitter matched all 131 archive results, including tempo limits, pic
 
 The current editor still uses the waveform-based fit. Connecting the prepared-event cache and applying the fitted grid without delaying audio or touch remain open. The Mac benchmark measures the standalone fit and gives no A10X timing. Logs are under `fidelity-reruns/2026-12-08-r763` on the iTunes evidence volume. [Native fitter](../../Replica/Sources/TDJCore/MagneticGridFit.swift) · [Archive comparison](../../tools/fidelity/compare_native_magnetic_grid.py)
 
+### Native transient preparation
+
+R764 adds a streaming Swift detector to TDJCore. It consumes signed 16-bit stereo PCM at 44.1 kHz, uses the original half-rate filter and runs the short and long spectral-change stages with Accelerate. It keeps the PCM and spectral buffers bounded. The result retains the event times and weights used by the magnetic fitter.
+
+Eight cases matched the archived detector and grid writer. The four synthetic runs cover the standard reader block and three alternate block sizes. Two music selections ran as six-second and 24-second excerpts. All 279 event times and eight grid commits matched. The maximum absolute weight error was 0.000000417. The two 24-second excerpts each took 33–35 ms on the Mac in the final run. The iOS ARM64 type check passed. Host tests covered cancellation, malformed input, an incomplete tail and repeated finalisation.
+
+The app still needs to connect the detector to background audio preparation, persist its events and use them in the live editor. Duplicate-time ordering with the archive's large-vector sort and A10X timing remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r764` on the iTunes evidence volume. [Native detector](../../Replica/Sources/TDJCore/MagneticTransientDetector.swift) · [Archive comparison](../../tools/fidelity/compare_native_transient_detector.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
