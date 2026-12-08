@@ -20,7 +20,12 @@ class FileStartPress(PlayingPress):
         if address == CACHE_READ and self.renderer == self.incoming:
             self.reads.append(pair(cpu.reg_read(regs[1]), cpu.reg_read(regs[2])))
 
-    def measure_at_start(self, report, block, rate):
+    def set_clock(self, frame):
+        put(CLOCK + 0x24, *words(frame))
+        put(get(CONTROLLER + 4)[0] + 0x24, *words(frame))
+        put(entries, CLOCK, 4 * beat + round((frame - RATE) * beat / (RATE / 2)), 0)
+
+    def start_press(self, report, block):
         self.held, self.gain_updates, self.pending_gain, self.gain_samples = False, [], None, 0
         self.prepare_mixer(ReleaseTiming(rate=1), False, SOURCE_LENGTH, 0)
         self.warm_cache(0, pair(*get(self.outgoing + 0x0C, 2)), 1)
@@ -29,9 +34,7 @@ class FileStartPress(PlayingPress):
         for offset in range(0, 1024, block):
             _, warm, _ = self.render(RATE + offset, block)
         first = RATE + ((1023 // block) + 1) * block
-        put(CLOCK + 0x24, *words(first))
-        put(get(CONTROLLER + 4)[0] + 0x24, *words(first))
-        put(entries, CLOCK, 4 * beat + round((first - RATE) * beat / (RATE / 2)), 0)
+        self.set_clock(first)
         put(self.outgoing + 0x0C, *words(report))
         put(self.mixer + 0x1C20, *words(report))
         put(self.mixer + 0x3C20, *words(first))
@@ -41,6 +44,10 @@ class FileStartPress(PlayingPress):
         entry = pair(*get(self.incoming + 0x0C, 2))
         expected_entry = press_entry(report)
         assert entry == expected_entry, (report, entry, expected_entry)
+        return first, warm[-1], entry
+
+    def measure_at_start(self, report, block, rate):
+        first, plateau, entry = self.start_press(report, block)
         self.held = True
         self.platter_rate = rate
         rows = []
@@ -56,7 +63,7 @@ class FileStartPress(PlayingPress):
                 assert after == before + step and not scratch_audio and not self.reads
             rows.append(dict(before=before, after=after, first_read=self.reads[0] if self.reads else None,
                              first_audible=scratch_audio[0] if scratch_audio else None, mixed=mixed))
-        return dict(report=report, block=block, rate=rate, entry=entry, plateau=warm[-1], rows=rows)
+        return dict(report=report, block=block, rate=rate, entry=entry, plateau=plateau, rows=rows)
 
 
 def compare_native(cases, path, tolerance):
