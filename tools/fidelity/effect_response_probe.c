@@ -44,7 +44,8 @@ int main(int argc, char **argv) {
     bool lp = argc > 2 && strcmp(argv[2], "lp") == 0;
     bool reverse = argc > 2 && strcmp(argv[2], "reverse") == 0;
     bool transpose_motion = argc > 2 && strcmp(argv[2], "transpose-motion") == 0;
-    bool transpose = transpose_motion || (argc > 2 && strcmp(argv[2], "transpose") == 0);
+    bool transpose_gains = argc > 2 && strcmp(argv[2], "transpose-gains") == 0;
+    bool transpose = transpose_motion || transpose_gains || (argc > 2 && strcmp(argv[2], "transpose") == 0);
     double sample_scale = lofi || hp || lp || reverse || transpose ? 16777216.0 : gater ? 8388608.0 : 4194304.0;
     performance_fx fx = {0};
     if (!fx_init(&fx, rate))
@@ -82,7 +83,10 @@ int main(int argc, char **argv) {
             double l = input[0] / sample_scale;
             double r = input[1] / sample_scale;
             double beat = (relative_frame + frame) * control.bpm / (60 * rate);
-            fx_process(&fx, rate, control.bpm, beat, &l, &r);
+            if (transpose_gains)
+                fx_transpose_mix_next(&fx, &l, &r);
+            else
+                fx_process(&fx, rate, control.bpm, beat, &l, &r);
             if (!isfinite(l) || !isfinite(r)) {
                 status = 3;
                 goto stop;

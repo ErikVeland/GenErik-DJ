@@ -584,14 +584,27 @@ typedef struct {
     state_filter filter;
     digital_lofi_state lofi;
     bool dormant;
-    unsigned grain_history_frames, grain_fade_frames, grain_release_frames;
-    unsigned grain_until_retune;
-    bool grain_initial_neutral;
+    unsigned grain_history_frames, grain_fade_frames, grain_until_retune, grain_mix_remaining;
+    bool grain_initial_neutral, grain_has_engaged;
     double grain_phase, grain_pad, grain_tuned_pad, grain_pad_blend, grain_step, grain_frames_per_ms;
+    double grain_gain_step;
+    effect_gain_slew grain_dry, grain_wet;
     ramp grain_mix, grain_ratio, grain_window;
     transpose_reader grain[2];
     reverse_grain reverse;
 } performance_fx;
+
+static void fx_clear_grain_history(performance_fx *f) {
+    f->grain_phase = 0;
+    f->grain_dry = (effect_gain_slew){32767, 32767, false};
+    f->grain_wet = (effect_gain_slew){0};
+    f->grain_mix_remaining = 0;
+    f->grain_has_engaged = false;
+    ramp_set(&f->grain_mix, 0, 0);
+    f->cursor = 0;
+    f->written = 0;
+}
+
 static bool fx_init(performance_fx *f, double rate) {
     f->capacity = (unsigned)ceil(rate * 8) + 2;
     size_t bytes = (size_t)f->capacity * 2 * sizeof(float);
@@ -618,9 +631,10 @@ static bool fx_init(performance_fx *f, double rate) {
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
     f->grain_history_frames = (unsigned)fmax(1, round(rate * 0.156));
     f->grain_fade_frames = (unsigned)fmax(1, round(rate * 0.1));
-    f->grain_release_frames = (unsigned)fmax(1, round(rate * (256.0 / 44100)));
+    f->grain_gain_step = fmin(32768, 128 * 44100 / rate);
     f->grain_pad_blend = 1 - pow(0.99, 44100 / rate);
     f->grain_frames_per_ms = rate * 0.001;
+    fx_clear_grain_history(f);
     flanger_init(&f->flanger, rate);
     lofi_reset(&f->lofi, rate);
     reverse_init(&f->reverse, rate, f->capacity);
@@ -641,6 +655,10 @@ static void fx_destroy(performance_fx *f) {
     free(f->buffer);
     free(f->reverb.storage);
 }
+static bool fx_transpose_has_mix(const performance_fx *f) {
+    return f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH && (f->grain_wet.level > 0 || f->grain_dry.moving);
+}
+
 static void fx_transition(performance_fx *f) {
     bool room_active = f->kind == TDJ_EFFECT_REVERB && !f->dormant;
     bool flanger_active = f->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&f->flanger);
@@ -648,6 +666,7 @@ static void fx_transition(performance_fx *f) {
     bool beatmasher_active = f->kind == TDJ_EFFECT_BEATMASHER && f->beatmasher.wet.level > 0;
     bool lofi_active = f->kind == TDJ_EFFECT_DIGITAL_LOFI && lofi_has_mix(&f->lofi);
     if (f->wet.value <= 0 && !lofi_active && !flanger_active && !gater_active && !beatmasher_active && !room_active &&
+        !fx_transpose_has_mix(f) &&
         !(f->reverb_tail_active && f->reverb_return.value > 0))
         return;
     f->transition = f->smoothing;
@@ -663,12 +682,6 @@ static void fx_finish_output(performance_fx *f, double *l, double *r) {
     }
     f->previous[0] = *l;
     f->previous[1] = *r;
-}
-static void fx_clear_grain_history(performance_fx *f) {
-    f->grain_phase = 0;
-    ramp_set(&f->grain_mix, 0, 0);
-    f->cursor = 0;
-    f->written = 0;
 }
 static void fx_clear_processing_state(performance_fx *f) {
     if (f->kind == TDJ_EFFECT_FLANGER)
@@ -878,9 +891,17 @@ static void fx_begin_block(performance_fx *f, double amount, unsigned frames) {
     else if (f->kind == TDJ_EFFECT_TRANSPOSE_STRETCH) {
         fx_transpose_follow_pad(f);
         f->grain_until_retune = frames > TRANSPOSE_RETUNE_BLOCK ? TRANSPOSE_RETUNE_BLOCK : 0;
-        double target = f->enabled ? amount : 0;
-        if (f->wet.target != target)
-            ramp_set(&f->wet, target, f->grain_mix.value > 0 ? f->grain_release_frames : 0);
+        float y = f->enabled ? (float)amount : 0;
+        fx_gain_target(&f->grain_dry, 1 - y);
+        fx_gain_target(&f->grain_wet, y);
+        if (f->enabled && !f->grain_has_engaged) {
+            // The first touch uses the prepared amount. Later touches keep the current gains.
+            f->grain_dry.level = f->grain_dry.target;
+            f->grain_wet.level = f->grain_wet.target;
+            f->grain_dry.moving = f->grain_wet.moving = false;
+            f->grain_has_engaged = true;
+        }
+        f->grain_mix_remaining = frames;
     } else if (f->kind == TDJ_EFFECT_REVERSE_GRAIN)
         reverse_begin(&f->reverse, &f->wet, f->enabled, amount);
     else if (f->kind == TDJ_EFFECT_BEATMASHER) {
