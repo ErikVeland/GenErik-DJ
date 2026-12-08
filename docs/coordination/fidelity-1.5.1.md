@@ -1102,6 +1102,16 @@ The 1,536 native comparisons reproduce the remaining gap. For a stationary press
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r815/`. [Archive press replay](../../tools/fidelity/arm_s2mk2_scratch_press.py) · [Native press probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Native S2 MK2 press handoff
+
+R816 starts an ordinary playing S2 MK2 scratch 255 source frames before the current playhead at 44.1 kHz. The first accepted contact or motion command starts the handoff. The renderer fades the old playback voice over 256 output frames and applies the incoming gain before the scratch filter. Key Lock supplies a rendered tail for the old voice. The read and fade lengths scale with the relevant sample rates.
+
+The archive and native comparison covered 144 resident and streamed cases and 103,680 output frames at 44.1 kHz. It varied callback size, deck rate, Key Lock and the first platter motion. The stationary press gave 255 audible tail samples. The read entry was within two source frames of TDJ1. Maximum normalized audio error was 0.000033 with Key Lock off and 0.00121 with it on. Streamed runs had zero missing reads. Twenty focused Swift tests passed. The previous scratch comparisons and all 24 Hotcue renders matched their previous output.
+
+GenErik limits pre-roll at the start of the file. Verify near-start playback and presses during active loops or other fades separately. Paired scratch audio and sustained A10X performance remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r816/`. [Archive and native press replay](../../tools/fidelity/arm_s2mk2_scratch_press.py) · [Native audio probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

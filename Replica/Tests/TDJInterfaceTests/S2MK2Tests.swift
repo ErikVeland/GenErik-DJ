@@ -205,7 +205,11 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
         let step = Float(rate * track.analysis.sampleRate / model.playback.core.sampleRate)
         return whole + Double((0..<128).reduce(phase) { cursor, _ in cursor + step })
     }
-    model.applyController(.jogTouchA, value: 1)
+    let beforePress = try #require(model.playbackSnapshot).a.sourceFrame
+    #expect(model.handleS2MK2Scratch(.action(.jogTouchA, .a, 1), now: .now))
+    let pressed = try #require(model.playback.core.snapshot()).a
+    #expect(pressed.touchActive && pressed.touchWasPlaying)
+    #expect(abs(pressed.sourceFrame - max(0, beforePress - 255)) < 1e-8)
     for rate in [0.5, -0.5] {
         model.applyControllerScratchRate(rate, deck: .a)
         let before = try #require(model.playback.core.snapshot()).a

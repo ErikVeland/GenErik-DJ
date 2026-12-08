@@ -167,37 +167,55 @@ def hardware_press(archive):
         bridge.close()
 
 
-def compare_native(cases, path):
-    stationary = {case["block"]: case for case in cases
-                  if case["rate"] == 1 and not case["key_lock"] and case["motion_callback"] is None}
+def compare_native(cases, path, tolerance):
+    lookup = {(case["block"], case["rate"], case["key_lock"], case["motion_callback"]): case for case in cases}
+    summaries = {}
     with path.open() as stream:
-        captures = list(DictReader(stream))
-    result = []
-    for row in captures:
-        block = int(row["block"])
-        archived = stationary[block]
-        frame = int(row["frame"])
-        master = float(row["gain"])
-        expected = archived["playback"][frame] / archived["warmed_sample"]
-        result.append(dict(block=block, frame=frame, archive_preroll=archived["report"] - archived["read_entry"],
-                           native_preroll=float(row["preroll"]), archive_playback_gain=expected, native_gain=master,
-                           error=abs(master - expected)))
-    return result
+        for row in DictReader(stream):
+            block = int(row["block"])
+            key_lock = bool(int(row.get("key_lock", 0)))
+            rate = float(row.get("rate", 1))
+            streamed = bool(int(row.get("streamed", 0)))
+            motion = int(row.get("motion_callback", -1))
+            motion = None if motion < 0 else motion
+            archived = lookup[(block, rate, key_lock, motion)]
+            frame = int(row["frame"])
+            if frame >= len(archived["playback"]):
+                continue
+            master = float(row["gain"])
+            expected = (archived["playback"][frame] + archived["scratch"][frame]) / archived["warmed_sample"]
+            key = block, rate, key_lock, streamed, motion
+            summary = summaries.setdefault(key, dict(block=block, rate=rate, key_lock=key_lock,
+                streamed=streamed, motion_callback=motion, frames=0,
+                archive_preroll=archived["report"] - archived["read_entry"], native_preroll=float(row["preroll"]),
+                max_error=0.0, archived_last_nonzero=0, native_last_nonzero=0))
+            summary["frames"] += 1
+            summary["max_error"] = max(summary["max_error"], abs(master - expected))
+            if expected:
+                summary["archived_last_nonzero"] = frame + 1
+            if master:
+                summary["native_last_nonzero"] = frame + 1
+    if tolerance is not None:
+        for result in summaries.values():
+            assert result["max_error"] <= tolerance, result
+            assert abs(result["archive_preroll"] - result["native_preroll"]) <= 2, result
+    return list(summaries.values())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--host-capture", type=Path)
+    parser.add_argument("--sample-tolerance", type=float)
     args = parser.parse_args()
     archive = ArchiveStretch(b"")
     replay = PlayingPress(archive)
     try:
         cases = [replay.measure_press(block, rate, lock, moving) for block, rate, lock, moving in
-                 product((64, 128, 512), (0.8, 1, 1.25), (False, True), (None, 0, 1))]
+                 product((64, 96, 128, 512), (0.8, 1, 1.25), (False, True), (None, 0, 1))]
         result = dict(cases=cases)
         if args.host_capture:
-            result["native"] = compare_native(cases, args.host_capture)
+            result["native"] = compare_native(cases, args.host_capture, args.sample_tolerance)
         result["hardware_commands"] = hardware_press(archive)
         print(json.dumps(result, indent=2))
     finally:
