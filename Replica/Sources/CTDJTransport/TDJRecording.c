@@ -6,6 +6,7 @@
 enum { track_capacity = 4096 };
 typedef struct {
     uint64_t generation, start;
+    uint32_t observation_order;
     bool active, qualified;
 } tracklist_interval;
 
@@ -19,6 +20,7 @@ struct tdj_recording {
     tdj_recorded_track tracks[track_capacity], tracklist[track_capacity];
     uint32_t track_count;
     uint32_t tracklist_count;
+    uint32_t tracklist_observation_count;
     tracklist_interval intervals[4];
     uint64_t last_generation[4];
     bool tracks_overflowed, tracklist_overflowed;
@@ -69,6 +71,7 @@ void tdj_recording_start(tdj_recording *r) {
     atomic_store(&r->failed, false);
     r->track_count = 0;
     r->tracklist_count = 0;
+    r->tracklist_observation_count = 0;
     for (unsigned i = 0; i < 4; ++i) {
         r->last_generation[i] = 0;
         r->intervals[i] = (tracklist_interval){0};
@@ -114,6 +117,8 @@ static void update_tracklist(tdj_recording *r, const tdj_recording_tracklist_inp
         if (!interval->active) {
             interval->active = true;
             interval->start = frame;
+            if (!interval->observation_order)
+                interval->observation_order = ++r->tracklist_observation_count;
         }
         if (frame - interval->start <= input->eligibility_frames)
             continue;
@@ -122,7 +127,9 @@ static void update_tracklist(tdj_recording *r, const tdj_recording_tracklist_inp
             r->tracklist_overflowed = true;
             continue;
         }
-        r->tracklist[r->tracklist_count++] = (tdj_recorded_track){generation, interval->start, i};
+        r->tracklist[r->tracklist_count++] = (tdj_recorded_track){
+            .generation = generation, .frame = interval->start, .deck = i,
+            .observation_order = interval->observation_order};
     }
 }
 void tdj_recording_push_capture(tdj_recording *r, uint32_t frames, const float *left, const float *right,
@@ -156,7 +163,8 @@ void tdj_recording_push_capture(tdj_recording *r, uint32_t frames, const float *
                     r->tracks_overflowed = true;
                     continue;
                 }
-                r->tracks[r->track_count++] = (tdj_recorded_track){generations[i], w + offsets[i], i};
+                r->tracks[r->track_count++] =
+                    (tdj_recorded_track){.generation = generations[i], .frame = w + offsets[i], .deck = i};
             }
         }
         if (tracklist)

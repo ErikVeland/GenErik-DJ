@@ -208,15 +208,16 @@ public final class SetRecorder: @unchecked Sendable {
     private func qualifiedTracks() -> [(frame: UInt64, metadata: TrackMetadata, guid: UInt64)]? {
         let pointer = ring.nativeAudioRenderPointer
         guard !tdj_recording_tracklist_overflowed(pointer) else { return nil }
-        var tracks: [(frame: UInt64, metadata: TrackMetadata, guid: UInt64)] = []
+        var tracks: [(frame: UInt64, metadata: TrackMetadata, guid: UInt64, order: UInt32)] = []
         for index in 0..<tdj_recording_tracklist_count(pointer) {
             var event = tdj_recorded_track()
             guard tdj_recording_tracklist_entry(pointer, index, &event),
                 let metadata = trackMetadata["\(event.deck):\(event.generation)"], let guid = metadata.guid
             else { return nil }
-            tracks.append((event.frame, metadata, guid))
+            tracks.append((event.frame, metadata, guid, event.observation_order))
         }
-        return tracks
+        tracks.sort { $0.order < $1.order }
+        return tracks.map { ($0.frame, $0.metadata, $0.guid) }
     }
     private func trackLine(frame: UInt64, artist: String, title: String) -> String {
         let seconds = Int(Double(frame) / sampleRate)

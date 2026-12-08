@@ -114,6 +114,49 @@ import Testing
         if passesThreshold { try retainEvidence(result, format: .wav) }
     }
 
+    @Test func wavTracklistKeepsFirstObservationOrderAcrossAMuteAndReload() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rate = 8192.0
+        let core = try SampleTransport(sampleRate: rate)
+        let asset = try PCMAsset(
+            interleavedStereo: Array(repeating: 0.1, count: Int(rate) * 20 * 2), sampleRate: rate)
+        let a = try core.load(asset, deck: .a, grid: nil, synced: false)
+        let b = try core.load(asset, deck: .b, grid: nil, synced: false)
+        let recorder = try SetRecorder(directory: root, sampleRate: rate, buffer: core.recording)
+        recorder.registerTrack(deck: 0, generation: a, artist: "First artist", title: "First track", guid: 0x1234)
+        recorder.registerTrack(deck: 1, generation: b, artist: "Second artist", title: "Second track", guid: 0x5678)
+        func render(seconds: Int) {
+            for _ in 0..<(seconds * 8) { _ = core.renderOffline(frames: 1024) }
+        }
+        try core.play(deck: .a, generation: a)
+        render(seconds: 1)
+        try core.setMixer(.volume, value: 0, deck: .a)
+        try core.play(deck: .b, generation: b)
+        render(seconds: 2)
+        try core.setMixer(.volume, value: 1, deck: .a)
+        render(seconds: 6)
+        try core.play(deck: .a, generation: a)
+        core.processControlsWhileIdle()
+        let reloaded = try core.load(asset, deck: .a, grid: nil, synced: false)
+        recorder.registerTrack(deck: 0, generation: reloaded, artist: "First artist", title: "First track", guid: 0x1234)
+        try core.play(deck: .a, generation: reloaded)
+        render(seconds: 6)
+
+        let recording = try await recorder.finish()
+        let text = recording.deletingPathExtension().appendingPathExtension("txt")
+        let tags = try await RecordingExportMetadata.read(recording: recording, tracklist: text, artwork: metadata().artwork)
+        let result = try RecordingExport.run(source: recording, format: .wav, metadata: tags, directory: root)
+        let xml = try Data(contentsOf: result.tracklist)
+        #expect(xml == RecordingTracklist.xml([
+            .init(seconds: 3, artist: "First artist", title: "First track", guid: 0x1234),
+            .init(seconds: 1, artist: "Second artist", title: "Second track", guid: 0x5678),
+            .init(seconds: 9, artist: "First artist", title: "First track", guid: 0x1234),
+        ]))
+        #expect(try String(contentsOf: text, encoding: .utf8) ==
+            "00:00:00 - First artist - First track\n00:00:01 - Second artist - Second track\n00:00:09 - First artist - First track\n")
+    }
+
     @Test(arguments: RecordingExportFormat.allCases)
     func audioTagsAndSidecar(_ format: RecordingExportFormat) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("r510-\(format.rawValue)-\(UUID())")

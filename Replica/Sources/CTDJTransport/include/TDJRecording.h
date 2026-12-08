@@ -6,7 +6,7 @@
 typedef struct tdj_recording tdj_recording;
 typedef struct {
     uint64_t generation, frame;
-    uint32_t deck;
+    uint32_t deck, observation_order;
 } tdj_recorded_track;
 typedef struct {
     uint64_t generations[4];
