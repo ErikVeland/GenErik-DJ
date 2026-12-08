@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Prepared-loop preview pre-roll in GenErik
+
+R844 starts the prepared-loop preview fade from 255 reference frames before Loop In. The source read begins early when time remains before the queued beat. For a short wait, it starts at the pad press and completes the pre-roll after the beat. Play takeover retains the selected beat and the same voice. Pad lift or a second Play during the queue parks the saved cue. The waveform shows Loop In while the audio is still before it.
+
+All 16 paired cases matched the first audible output sample. The first audible source position was within 0.883 frame, and the largest settled difference was 0.021 frame. The resident and streamed outputs matched, and the peer deck stayed sample-exact. The paired timing regression also passed 18 Hotcue onsets and ten Stop cases. The playing Hotcue source tags still agree.
+
+All 32 focused Mac tests passed. They cover early audio during a queued preview, subsequent Play cancellation, Flux release and streamed preparation with Loop In on a cache block boundary. The iOS ARM64 syntax check passed with the existing recorder conversion warning. The first host build encountered edits to its inputs. The final build and test logs are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r844/`.
+
+The prepared-loop audition part of T05 now matches at unity rate in the paired fixture. T05 still needs promoted-release PCM, paired non-unity rates and file-edge cases. The full weighted benchmark and the A10X checks remain open for this source.
+
 ### Prepared saved-loop audition audio
 
 R843 compared 16 stopped saved-loop auditions at 44.1 kHz with 128-frame callbacks. The reference cue came from the TDJ1 cue creation and restore handlers. The fixtures cover a cue inside and outside the prepared loop, both Flux settings, and Sync waits of 64, 255 and 431 frames. The no-Sync cases start immediately. GenErik matched its resident and streamed PCM in every case. Both engines parked at the saved cue within one source frame and kept the same loop bounds after lift.

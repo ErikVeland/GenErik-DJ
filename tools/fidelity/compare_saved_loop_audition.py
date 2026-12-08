@@ -32,8 +32,9 @@ def compare(probe):
                audio=archive_constant, pcm_sample=lambda _: 0.125)
 
         operation = 4 if flux else 3
-        pcm, _, parked, low, high, launch = host(probe, operation, True, quantum, press, cue_frame, len(archive))
+        pcm, peer, parked, low, high, launch = host(probe, operation, True, quantum, press, cue_frame, len(archive))
         constant, *_ = host(probe, operation, True, quantum, press, cue_frame, len(archive), constant=True)
+        assert all(sample == 0.0625 for sample in peer)
         assert abs(launch - press - delay) <= 1, (quantum, press, launch, delay)
         assert [low, high] == [bound * FRAMES_PER_BEAT for bound in archived["loop_beats"]]
         assert abs(parked - archived["parked_time"] * sample_rate / 10_000_000) <= 1

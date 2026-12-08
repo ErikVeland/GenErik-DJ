@@ -411,8 +411,8 @@ import Testing
             reference.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
-        let loopStart = 44100.0
-        let loopEnd = 2 * loopStart
+        let loopStart = 49152.0
+        let loopEnd = loopStart + 44100
         let cue = 12 * 44100.0 + 481.25
         for controller in [streamed, reference] {
             try controller.perform(.loop, deck: .a, value: loopStart, end: loopEnd)

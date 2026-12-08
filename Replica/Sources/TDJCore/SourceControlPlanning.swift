@@ -77,6 +77,9 @@ extension SourceControl {
             }
             let looping = target.loopEnd > target.loopStart
             target.position = looping ? target.loopStart : bounded(position)
+            if looping, loopEnd == nil, !state.loopRolling {
+                target.position = tdj_prepared_hotcue_preroll(target.loopStart, state.sourceSampleRate ?? snapshot.sampleRate)
+            }
             target.performanceRate = 1
             target.continuingPosition = bounded(position)
             if promoted, loopEnd != nil, let timing = state.timing, timing.adaptive == nil,

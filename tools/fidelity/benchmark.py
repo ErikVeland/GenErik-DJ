@@ -163,6 +163,10 @@ def compare(args, rubric):
                     prior = evidence["T05"]["evidence"] + " " if evidence["T05"]["status"] == "different" else ""
                     check("T05", False, prior + f"In {len(rows)} paired prepared-loop previews the parked cue and "
                           f"loop bounds agree. The first audible source position differs by up to {distance:.1f} frames.")
+                elif evidence["T05"]["status"] == "unverified":
+                    open_case("T05", "The settled unity-rate playing Hotcue tags agree. "
+                              f"All {len(rows)} prepared-loop auditions match the first audible source frame within one "
+                              "frame and retain the parked cue and bounds. Promoted lift PCM and other rates remain open.")
             stops = compared["stop_cases"]
             difference = max(case["distance_frames"] for case in stops)
             if difference > 1e-4:

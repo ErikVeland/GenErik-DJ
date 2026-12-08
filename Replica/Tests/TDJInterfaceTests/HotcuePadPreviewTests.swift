@@ -170,8 +170,10 @@ import Testing
     }
     let preview = try #require(model.playbackSnapshot?.a)
     let entry = preparedLoop ? 10000 : hasReference ? 8000 : cue
+    let preRoll = 255.0 * 8000 / 44100
+    let auditionProgress = preparedLoop ? 67 - preRoll : 67
     #expect(preview.phase == (hasReference ? .queued : .playing))
-    #expect(preview.sourceFrame == entry + (hasReference ? 0 : 67))
+    #expect(abs(preview.sourceFrame - (entry + (hasReference ? 0 : auditionProgress))) < 0.00001)
     #expect(preview.touchActive && preview.fluxEnabled == flux && preview.loopEnabled == preparedLoop)
     if preparedLoop { #expect(preview.loopStart == 10000 && preview.loopEnd == 15000) }
     #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
@@ -193,7 +195,8 @@ import Testing
     let final = try #require(model.playbackSnapshot?.a)
     #expect(final.phase == (promote ? .playing : .paused))
     if hasReference && promote {
-        #expect(final.lastStartOutputFrame == 8000 && final.sourceFrame == entry + 32)
+        let expected = entry + 32 + (preparedLoop && !exitsOnLift ? preRoll.rounded() - preRoll : 0)
+        #expect(final.lastStartOutputFrame == 8000 && abs(final.sourceFrame - expected) < 0.00001)
     }
     if exitsOnLift && !hasReference {
         #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .stop)
@@ -232,7 +235,47 @@ import Testing
     model.refreshPlayback()
     let released = try #require(model.playbackSnapshot?.a)
     #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
-    #expect(abs(released.sourceFrame - (10501 + 512.0 * 8000 / 44100)) < 0.00001)
+    #expect(abs(released.sourceFrame - (10501 + (512.0 - 255) * 8000 / 44100)) < 0.00001)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true])
+@MainActor func preparedSavedLoopPreRollKeepsTheQueuedBeatAndParksOnCancellation(promote: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let cue = 18000.5
+    try playback.perform(.loop, deck: .a, value: 10000, end: 15000)
+    model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: 22000)]
+    model.performance.quantize = 1
+    let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
+    try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: reference, synced: true)
+    try playback.play(.b)
+    _ = playback.core.renderOffline(frames: 3980)
+    model.refreshPlayback()
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let preview = playback.core.renderOffline(frames: 12)
+    #expect(preview.left.contains { $0 > 0.01 })
+    model.refreshPlayback()
+    let queued = try #require(model.playbackSnapshot?.a)
+    #expect(queued.phase == .queued && queued.sourceFrame == 10000 && queued.targetBeat == 1)
+
+    if promote {
+        model.pressPlay(deck: .a, vinylStop: false)
+        #expect(model.playbackSnapshot?.a.phase == .queued && model.playbackSnapshot?.a.targetBeat == 1)
+        model.pressPlay(deck: .a, vinylStop: false)
+    } else {
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+    }
+    let audio = playback.core.renderOffline(frames: 64)
+    model.refreshPlayback()
+    let parked = try #require(model.playbackSnapshot?.a)
+    #expect(parked.phase == .paused && parked.sourceFrame == cue)
+    #expect(parked.loopEnabled && parked.loopStart == 10000 && parked.loopEnd == 15000)
+    #expect(audio.left.suffix(8).allSatisfy { $0 == 0 })
     await model.finishForShutdown()
 }
 
