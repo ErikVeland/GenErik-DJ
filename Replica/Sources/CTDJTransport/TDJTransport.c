@@ -43,7 +43,7 @@ typedef struct {
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame;
     int32_t state;
-    bool synced, keylock, has_started;
+    bool synced, keylock, has_started, scratch_keylock_return;
     groove_sync groove;
     tdj_beatgrid_map map;
     bool map_dirty;
@@ -638,8 +638,10 @@ static void set_performance_rate(tdj_engine *e, int index, double value) {
     deck *d = &e->decks[index];
     bool crossing = (d->performance_rate == 1) != (value == 1);
     bool silence_boundary = (d->performance_rate == 0) != (value == 0);
-    if (crossing)
+    if (crossing) {
         reset_deck_keylock(e, index);
+        d->scratch_keylock_return = value == 1;
+    }
     d->performance_rate = value;
     // Preserve emitted output across pipeline changes and held stops. Ordinary
     // nonzero raw-rate updates keep their continuous cursor and existing ramp.
@@ -3416,7 +3418,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->stutter_index = 0;
                 d->pending_stutter.count = 0;
                 if (with_rate)
-                    d->performance_rate = c.touch_rate;
+                    set_performance_rate(e, c.deck, c.touch_rate);
                 d->pending_touch_rate_valid = false;
             }
             // A contact can relocate the source or switch its playback pipeline.
@@ -3497,6 +3499,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 if (status != TDJ_OK)
                     return status;
             }
+            proposed.scratch_keylock_return |= d->performance_rate != 1;
             *d = proposed;
             if (!any_deck_active(e) && e->running) {
                 advance_clock_epoch(e);
@@ -4150,6 +4153,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         publish_bass_assist(e);
     for (int i = 0; i < mix_decks; ++i)
         e->mix.decks[i].peak = 0;
+    bool scratch_keylock_started = false;
     // Retain a master contribution through control-only drains. Zero means no contribution.
     uint64_t master_audio_frames[TDJ_DECK_COUNT] = {0};
     unsigned centred_frames = 0;
@@ -4330,6 +4334,16 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 wrap_start = d->recovery_start;
                 wrap_end = d->recovery_end;
             }
+            bool render_keylock = d->keylock;
+            // Keep both decks moving while the short callback rebuilds one scratch return.
+            if (d->scratch_keylock_return && !d->stream_starved && !d->braking && d->performance_rate == 1) {
+                if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
+                    render_keylock = !scratch_keylock_started;
+                    scratch_keylock_started = true;
+                }
+                if (render_keylock || !d->keylock)
+                    d->scratch_keylock_return = false;
+            }
             float source_l, source_r, bypass_l = 0, bypass_r = 0;
             if (d->stream_starved)
                 source_l = source_r = 0;
@@ -4371,11 +4385,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 }
             } else if (d->vocal_mode)
                 tdj_keylock_sample_stream(e->keylocks[i], d, vocal_read, d->asset->frames, d->asset->rate,
-                                         d->position, source_rate(e, d), d->keylock, wrap_start, wrap_end,
+                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
                                          &source_l, &source_r);
             else if (stem_active(d)) {
                 tdj_keylock_sample_stream(e->keylocks[i], d, stem_read, d->asset->frames, d->asset->rate,
-                                         d->position, source_rate(e, d), d->keylock, wrap_start, wrap_end,
+                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
                                          &source_l, &source_r);
                 if (d->stem_split)
                     stem_bypass_sample(atomic_load_explicit(&e->stem_keylocks[i], memory_order_relaxed),
@@ -4383,11 +4397,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             } else if (d->asset->stream)
                 tdj_keylock_sample_stream_spans(e->keylocks[i], d->asset, tdj_stream_render_read_stereo,
                                                 tdj_stream_render_span, d->asset->frames, d->asset->rate, d->position,
-                                                source_rate(e, d), d->keylock, wrap_start, wrap_end, &source_l,
+                                                source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
                                                 &source_r);
             else
                 tdj_keylock_sample_loop(e->keylocks[i], d->asset->samples, d->asset->frames, d->asset->rate,
-                                        d->position, source_rate(e, d), d->keylock, wrap_start, wrap_end, &source_l,
+                                        d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
                                         &source_r);
             if (d->asset->stream) {
                 bool failed = d->stream_starved || tdj_stream_read_failed(d->asset);
