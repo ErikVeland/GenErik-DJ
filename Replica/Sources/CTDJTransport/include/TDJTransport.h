@@ -87,6 +87,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_FOLLOWS_POSITION 4
 #define TDJ_TOUCH_ORDINARY_FREEZE 5
 #define TDJ_TOUCH_RETARGET_FREEZE 6
+#define TDJ_TOUCH_S2MK2_RATE 7
 #define TDJ_RATE 14
 #define TDJ_FX 15
 #define TDJ_FX_FREE_DELAY 128

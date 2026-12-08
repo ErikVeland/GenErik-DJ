@@ -12,7 +12,7 @@ extension SourceControl {
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .controllerScratchResume(let deck, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -27,7 +27,7 @@ extension SourceControl {
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .controllerScratchResume(_, let generation, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
+            .controllerScratchMotion(_, let generation, _, _), .controllerScratchResume(_, let generation, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -277,6 +277,10 @@ extension SourceControl {
                 }
                 target.reserveContinuing = state.fluxEnabled
             }
+        case .controllerScratchMotion(_, let generation, let frame, let rate):
+            return Self.performance(.touch, deck, generation, value: frame, end: 0, enabled: true,
+                                    quantum: 0, touchRate: rate)
+                .preparationTargets(snapshot: snapshot, deck: deck, frames: frames)
         case .controllerScratchResume(_, let generation, let entry, let rate, _, let synced):
             let pastFile = entry >= Double(frames)
             guard state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil),

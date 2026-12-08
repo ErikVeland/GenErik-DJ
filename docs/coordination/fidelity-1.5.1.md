@@ -1054,6 +1054,14 @@ GenErik still needs to carry the filter history through platter motion and relea
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r810/`. [Archived coefficient and mixer replay](../../tools/fidelity/arm_s2mk2_voice_filter.py) · [Native gain probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
 
+#### Scratch filter history at release
+
+R811 gives the native S2 MK2 scratch voice a stereo low-pass filter. The absolute platter rate sets the cutoff target. The mixer moves the cutoff by at most a factor of two per segment. When the slow-release fade begins, the outgoing voice keeps its filter history. The filter processes that voice after its gain ramp and continues through the rest of the final mixer segment. The replacement voice bypasses the scratch filter.
+
+The original mixer supplied all ten coefficient sets used in the 44.1 kHz fixture. All eight native cases matched the reference for the checked held and release samples. They cover both platter directions, in-memory and streamed audio, and release at a mixer boundary or 25 frames into a segment. The streamed cases reported zero missing output frames. The earlier renderer failed this fixture. The previous native scratch and gain cases and 19 focused Swift tests passed. The C source also passed the iOS arm64 syntax check.
+
+Paired scratch audio and A10X timing remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r811/`. [Native filter probe](../../tools/fidelity/s2mk2_resume_position_probe.c)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
