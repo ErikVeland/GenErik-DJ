@@ -793,9 +793,9 @@ enum GridWaveformTap {
             } else if gridDragSpan == nil, remaining.isEmpty, let width = event.referenceWidth,
                 model.gridInspectionZoom[deck] != nil, model.canEditGrid(deck),
                 let timing = model.gridInspectionTiming(deck), timing.adaptive == nil,
-                let beats = GridWaveformTap.interval(at: point.x, width: width, span: span, grid: timing.fixed)
+                let beats = GridWaveformTap.interval(at: point.x, width: width, span: span, grid: timing.fixed), beats != 0
             {
-                model.applyGridWaveformTap(beats, deck: deck)
+                model.applyFixedGridOriginEdit(.waveform(beats), deck: deck)
             }
             initial = []
         }

@@ -227,8 +227,36 @@ func acceptedGridWriteRefitsTheViewportOnTheDisplayClock(interrupted: Bool, held
     #expect(abs((fromNarrowerGuide?.center ?? .infinity) - (boundary + offset)) < 0.000001)
 }
 
-@Test(arguments: [DeckID.a, .b]) @MainActor
-func waveformGridTapsApplyInOrderAfterTheFittedGrid(tapDeck: DeckID) async throws {
+@Test(arguments: [0, 3], [0, 1, 2, 3]) @MainActor
+func numberedGridSelectionWritesTheArchivedBarOrigin(startingOffset: Int, interval: Int) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = try await prepareMagneticContact(model: model, track: track)
+    let rate = track.analysis.sampleRate
+    let bpm = 123.45
+    let origin = 88_201.0
+    let period = 60 / bpm * rate
+    let grid = try BeatGrid(
+        bpm: bpm, anchorFrame: origin - Double(startingOffset) * period,
+        sampleRate: rate, downbeatOffset: startingOffset)
+    model.saveGrid(grid, deck: .a)
+    let cue = origin + 1000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    model.chooseGridDownbeat(beat: startingOffset + interval + 4, deck: .a)
+    let expected = [88_201.0, 109_635, 131_068, 152_502][interval]
+    let edited = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(abs(edited.frame(atBeat: Double(edited.downbeatOffset)) - expected) < 0.000001)
+    #expect(edited.bpm == grid.bpm)
+    #expect(edited.downbeatOffset == startingOffset)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.flushWrites()
+    #expect(model.library.track(id: track.id)?.grid == edited)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
+func gridOriginEditsApplyInOrderAfterTheFittedGrid(tapDeck: DeckID, numberedSecond: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
@@ -244,18 +272,28 @@ func waveformGridTapsApplyInOrderAfterTheFittedGrid(tapDeck: DeckID) async throw
     let events = try #require(model.preparedMagneticGridEvents[.a]?.events)
     let span = 6 * grid.framesPerBeat
     let session = WaveformGestureSession()
-    for (id, x) in [(3, 0.4), (4, 0.55)] {
+    func tap(id: Int, x: Double) {
         let tap = SurfacePoint(id: id, x: x, y: 0.75)
         session.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: tapDeck, span: span)
         session.handle(.init(phase: .ended, points: [tap], ending: [id], referenceWidth: 936),
             model: model, deck: tapDeck, span: span)
     }
-    #expect(model.pendingMagneticGridFits[.a]?.waveformTaps == [1, 2])
+    tap(id: 3, x: 0.4)
+    let second: FixedGridOriginEdit
+    if numberedSecond {
+        model.chooseGridDownbeat(beat: grid.downbeatOffset + 6, deck: tapDeck)
+        second = .numbered(2, outputRate: model.playback.core.sampleRate)
+    } else {
+        tap(id: 4, x: 0.55)
+        second = .waveform(2)
+    }
+    let edits: [FixedGridOriginEdit] = [.waveform(1), second]
+    #expect(model.pendingMagneticGridFits[.a]?.originEdits == edits)
     #expect(model.playback.core.snapshot()?.a.grid == grid)
     let reference = try await events.fit(
         guideStart: pending.preview.anchorFrame, preview: pending.preview, saved: grid, edit: pending.edit)
     let fitted = try #require(reference)
-    let expected = GridWaveformTap.applying(2, to: GridWaveformTap.applying(1, to: fitted))
+    let expected = edits.reduce(fitted) { $1.applying(to: $0) }
     await model.flushWrites()
     #expect(model.playback.core.snapshot()?.a.grid == expected)
     #expect(model.playback.core.snapshot()?[tapDeck].grid == expected)
@@ -684,13 +722,14 @@ func magneticPinchKeepsTheSurvivingContactWhenFitFinishes(settleFirst: Bool) asy
     #expect(model.playback.core.snapshot()?.a.sourceFrame == before.sourceFrame)
     let downbeat = (grid.downbeatOffset + 1) % 4
     model.chooseGridDownbeat(beat: downbeat + 4, deck: .a)
-    #expect(model.playback.core.snapshot()?.a.grid?.downbeatOffset == downbeat)
+    let numbered = try #require(model.playback.core.snapshot()?.a.grid)
+    #expect(numbered.anchorFrame == shifted.anchorFrame + shifted.framesPerBeat)
+    #expect(numbered.downbeatOffset == shifted.downbeatOffset)
     #expect(model.playback.core.snapshot()?.a.sourceFrame == before.sourceFrame)
     #expect(model.editing.contains(.a))
     await model.flushWrites()
     model.toggleGridEditing(deck: .a)
-    #expect(model.library.track(id: track.id)?.grid?.anchorFrame == shifted.anchorFrame)
-    #expect(model.library.track(id: track.id)?.grid?.downbeatOffset == downbeat)
+    #expect(model.library.track(id: track.id)?.grid == numbered)
     await model.finishForShutdown()
 }
 
