@@ -117,7 +117,7 @@ public enum SourceControl: Sendable {
                     let delay = (lead + correction).rounded()
                     let frame = delay.isFinite && delay > 0 && delay < snapshot.sampleRate
                         ? snapshot.outputFrame + UInt64(delay) : snapshot.outputFrame
-                    return .controllerScratchResume(deck, generation, entry: max(0, entry),
+                    return .controllerScratchResume(deck, generation, entry: entry,
                                                     outgoingRate: outgoingRate, outputFrame: frame, synced: false,
                                                     encoderPosition: encoderPosition)
                 }

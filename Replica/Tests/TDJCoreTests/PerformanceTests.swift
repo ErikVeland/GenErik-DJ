@@ -102,6 +102,43 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     #expect(!after.touchActive && after.synced && after.sourceFrame == 66.25)
 }
 
+@Test(arguments: [13.0, 300.0], [false, true])
+func s2MK2UnsyncedScratchStartsTheFadeBeforeTheFirstRead(preroll: Double, keylock: Bool) throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 300_000), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    try core.setKeylock(keylock, deck: .a, generation: generation)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 1024)
+    let position = try #require(core.snapshot()?.a.sourceFrame)
+    try core.submit(.controllerScratchMotion(.a, generation, frame: position, rate: 0.5, encoderPosition: 0))
+    _ = core.renderOffline(frames: 512)
+    let before = try #require(core.snapshot())
+    let release = SourceControl.controllerScratchResume(
+        .a, generation, entry: -preroll, outgoingRate: 0.5, outputFrame: before.outputFrame + 56,
+        synced: false, encoderPosition: 0)
+    #expect(release.preparationTargets(snapshot: before, deck: .a, frames: 150_000).first?.position == 0)
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    #expect(core.snapshot()?.a.touchActive == true)
+    let boundary = core.renderOffline(frames: 128).left
+    let waiting = try #require(core.snapshot()).a
+    #expect(waiting.phase == .playing && !waiting.touchActive && waiting.sourceFrame == 0)
+    #expect(boundary[52] > 0 && boundary[120] < boundary[52])
+    let skipped = max(0, Int(ceil((preroll - 72) / 128)))
+    for _ in 0..<skipped {
+        _ = core.renderOffline(frames: 128)
+        #expect(core.snapshot()?.a.sourceFrame == 0)
+    }
+    let resumed = core.renderOffline(frames: 128).left
+    #expect(resumed[16] > 0)
+    if skipped > 0 {
+        #expect(resumed[0] == 0)
+    }
+    #expect(core.snapshot()?.a.sourceFrame == 200 + Double(skipped * 128) - preroll)
+}
+
 @Test func s2MK2SyncedScratchParksAtTheFileEndWhileTheOtherDeckPlays() throws {
     let core = try SampleTransport(sampleRate: 44_100)
     let frames = 305_000

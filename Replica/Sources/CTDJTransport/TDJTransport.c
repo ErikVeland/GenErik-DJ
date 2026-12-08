@@ -117,9 +117,9 @@ typedef struct {
 
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
-    double scratch_step, scratch_rate;
-    unsigned age, length, first_block, tail_count, tail_read, outgoing_silence;
-    bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch;
+    double scratch_step, scratch_rate, incoming_preroll;
+    unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
+    bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
 } hotcue_transition;
 
 // A 256-frame fade at 44.1 kHz takes at most 2230 frames at the Key Lock ceiling of 384 kHz.
@@ -1136,9 +1136,9 @@ static inline void scratch_filter_pair(dry_transition *transition, double *left,
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
                        unsigned callback_frames, double reference_block, double step, bool incoming_ready,
                        double *left, double *right) {
-    if ((t->scratch_press || t->scratch_release) && t->age == t->length) {
-        if (t->scratch_press)
-            return;
+    if (t->scratch_press && t->age == t->length)
+        return;
+    if (t->scratch_release && t->incoming_age == t->length) {
         double gain = 1 - 1.0 / t->length;
         *left *= gain;
         *right *= gain;
@@ -1189,8 +1189,8 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         if (d->loop_enabled && t->outgoing_frame >= d->loop_end)
             t->outgoing_frame = frame_in_loop(d, t->outgoing_frame);
     }
-    double incoming = (double)t->age / t->length;
-    double outgoing = 1 - (double)(t->age + 1) / t->length;
+    double incoming = (double)(t->scratch_release ? t->incoming_age : t->age) / t->length;
+    double outgoing = t->age < t->length ? 1 - (double)(t->age + 1) / t->length : 0;
     if (!incoming_ready) {
         // Keep the outgoing voice audible while the stream recovers.
         incoming = 0;
@@ -1200,7 +1200,9 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             outgoing = 1 - incoming;
         else if (!t->scratch_press && !t->scratch_release && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
-        if (++t->age == t->length) {
+        if (t->scratch_release && !t->incoming_silent)
+            ++t->incoming_age;
+        if (t->age < t->length && ++t->age == t->length) {
             if (t->scratch_press || t->scratch_release)
                 t->read_outgoing = false;
             else
@@ -3962,9 +3964,10 @@ static int apply(tdj_engine *e, tdj_command c) {
             bool synced_resume = c.value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
             bool projected_scratch_release = controller_scratch_release && scheduled_scratch_release(c.value) &&
                 synced_resume == d->synced && (!synced_resume || (!d->map.count && d->bpm > 0)) &&
-                !d->jump_pending && isfinite(c.value3) && (synced_resume || c.value3 >= 0);
+                !d->jump_pending && isfinite(c.value3) && (synced_resume || c.value3 >= 0 || uses_scratch_filter(d));
             bool ends_file = projected_scratch_release && c.value3 >= d->asset->frames;
-            bool before_file = projected_scratch_release && c.value3 < 0;
+            bool signed_entry = projected_scratch_release && c.value3 < 0;
+            bool before_file = signed_entry && synced_resume;
             uint64_t deadline = c.scratch_resume_output_frame;
             if (before_file && deadline <= e->frame)
                 deadline = e->frame ? e->frame : 1;
@@ -3973,7 +3976,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 double until = (double)(deadline - e->frame);
                 double last_scratch_frame = d->position + c.value2 * until * d->asset->rate / e->rate;
                 bool signed_scratch = uses_scratch_filter(d) && e->transitions[c.deck].motion.signed_head;
-                if ((before_file || signed_scratch || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames) {
+                if ((signed_entry || signed_scratch || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames) {
                     deck waiting = *d;
                     waiting.scratch_resume_at = deadline;
                     waiting.scratch_resume_position = c.value3;
@@ -4024,7 +4027,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                     proposed.position = d->asset->frames;
                     proposed.state = TDJ_ENDED;
                 } else {
-                    proposed.position = c.value3;
+                    proposed.position = fmax(0, c.value3);
                 }
                 proposed.continuing = proposed.position;
             } else if (releasing_slice && stays_playing) {
@@ -4123,8 +4126,10 @@ static int apply(tdj_engine *e, tdj_command c) {
                     .scratch_rate = c.value2,
                     .scratch_step = (filtered_scratch ? transition->motion.read_rate : c.value2) *
                                     d->asset->rate / e->rate,
+                    .incoming_preroll = signed_entry && !synced_resume ? c.value3 : 0,
                     .length = (unsigned)fmax(2, round(256 * e->rate / 44100)),
                     .read_outgoing = true, .scratch_release = true, .filtered_scratch = filtered_scratch,
+                    .incoming_silent = signed_entry && !synced_resume,
                 };
             } else {
                 transition_request(e, c.deck, 0);
@@ -4925,16 +4930,20 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             double volume = ramp_next(&e->mix.decks[i].volume), cue = ramp_next(&e->mix.decks[i].cue);
             dry_transition *transition = &e->transitions[i];
             hotcue_transition *fade = &transition->hotcue;
-            if (segment_boundary && (fade->scratch_press || fade->scratch_release) && fade->age == fade->length)
-                fade->length = 0;
+            if (segment_boundary && fade->length) {
+                if ((fade->scratch_press && fade->age == fade->length) ||
+                    (fade->scratch_release && fade->incoming_age == fade->length)) {
+                    fade->length = 0;
+                } else if (fade->scratch_release && (fade->age + 1 >= fade->length ||
+                           (fade->filtered_scratch && transition->motion.press_release_length &&
+                            !transition->motion.press_release_remaining))) {
+                    fade->filtered_scratch = false;
+                    fade->read_outgoing = false;
+                    fade->outgoing_l = fade->outgoing_r = 0;
+                }
+            }
             if (transition->press_tail.length && transition->press_tail.age == transition->press_tail.length)
                 transition->press_tail.length = 0;
-            if (segment_boundary && fade->filtered_scratch && transition->motion.press_release_length &&
-                !transition->motion.press_release_remaining) {
-                fade->filtered_scratch = false;
-                fade->read_outgoing = false;
-                fade->outgoing_l = fade->outgoing_r = 0;
-            }
             if (d->state == TDJ_PLAYING && !first_slice_read && (!isfinite(d->position) || d->position >= d->asset->frames))
                 d->state = TDJ_ENDED;
             if (d->braking && d->state != TDJ_PLAYING)
@@ -4955,7 +4964,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (held_scratch && !d->scratch_resume_at)
                     motion->press_release_length = 0;
                 if (held_scratch && fade->scratch_press && fade->age + 1 < fade->length &&
-                    d->scratch_resume_at > e->frame && d->scratch_resume_position >= 0 && !d->stream_failed) {
+                    d->scratch_resume_at > e->frame &&
+                    (d->scratch_resume_position >= 0 || !d->scratch_resume_synced) && !d->stream_failed) {
                     uint64_t until = d->scratch_resume_at - e->frame;
                     if (until < frames) {
                         // Reverse the scratch gain at the start of this segment.
@@ -5083,8 +5093,20 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 wrap_end = d->recovery_end;
             }
             bool render_keylock = d->keylock && !d->scratch_resume_at;
+            if (fade->length && fade->incoming_silent && (segment_boundary || !fade->age)) {
+                if (fade->incoming_preroll < 0) {
+                    // A partial mixer segment cannot read across the start of the file.
+                    unsigned frames = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
+                    fade->incoming_preroll += frames * d->asset->rate / e->rate * source_rate(e, d);
+                } else {
+                    d->position = d->continuing = fade->incoming_preroll;
+                    fade->incoming_silent = false;
+                }
+            }
+            bool incoming_silent = fade->length && fade->incoming_silent;
             // Keep both decks moving while the short callback rebuilds one scratch return.
-            if (!held_scratch && d->scratch_keylock_return && !d->stream_starved && !d->braking && d->performance_rate == 1) {
+            if (!held_scratch && !incoming_silent && d->scratch_keylock_return && !d->stream_starved &&
+                !d->braking && d->performance_rate == 1) {
                 if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
                     render_keylock = !scratch_keylock_started &&
                                      (waiting_keylock_deck < 0 || waiting_keylock_deck == i);
@@ -5099,7 +5121,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     scratch_cursor_begin(motion, d->position, motion->source_step);
             }
             float source_l, source_r, bypass_l = 0, bypass_r = 0;
-            if (d->stream_starved || (held_scratch && (!motion->source_step || motion->silent_frames)))
+            if (incoming_silent || d->stream_starved || (held_scratch && (!motion->source_step || motion->silent_frames)))
                 source_l = source_r = 0;
             else if (d->braking)
                 brake_sample(e, i, wrap_start, wrap_end, &source_l, &source_r, &bypass_l, &bypass_r);
@@ -5160,7 +5182,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
                                         &source_r);
             bool incoming_ready = true;
-            if (d->asset->stream) {
+            if (d->asset->stream && !incoming_silent) {
                 bool failed = d->stream_starved || tdj_stream_read_failed(d->asset);
                 incoming_ready = !failed;
                 if (failed) {
@@ -5239,7 +5261,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->grid_click_position_valid = false;
                 continue;
             }
-            if (cue_left && d->grid_click && cue > 0 && d->performance_rate > 0) {
+            if (!incoming_silent && cue_left && d->grid_click && cue > 0 && d->performance_rate > 0) {
                 double tick = grid_click_sample(d, e->rate, step) * cue;
                 cl += tick;
                 cr += tick;
@@ -5248,7 +5270,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             bool loop_lead_in = !held_scratch && d->loop_enabled && d->position < d->loop_start && d->performance_rate == 1;
             if (held_scratch)
                 d->position = fmax(0, scratch_cursor_next(motion));
-            else
+            else if (!incoming_silent)
                 d->position += step * d->performance_rate * (d->braking ? d->brake_rate : 1);
             if (transition->hotcue.hold_cue && d->position >= transition->hotcue.cue)
                 transition->hotcue.hold_cue = false;

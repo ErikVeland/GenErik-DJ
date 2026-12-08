@@ -1142,6 +1142,16 @@ Four additional runs used unsynced resume positions of −13 or −2 frames. The
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r819/`. [Controller and mixer lift replay](../../tools/fidelity/arm_s2mk2_release_file_start.py)
 
+#### Unsynced S2 MK2 resume before the file start
+
+R820 accepts signed S2 MK2 resume positions with Sync off. The outgoing scratch fades from the scheduled frame. The replacement advances its private cursor through silent mixer segments. Its gain starts rising in the first segment that can read PCM. The display and stream planner use valid file positions. TDJ1 can drop the old scratch filter at the segment boundary where its next input gain reaches zero.
+
+All 720 original and expanded press-to-lift pairs passed at 44.1 kHz, including the four negative-entry cases from R819. An extra 180 resident and streamed pairs used signed entries as early as −378 frames. They verified short and long silent lead-ins with an audible outgoing scratch. All 900 pairs used the original planned positions and deadlines. Maximum normalized audio error was 0.0000373 across 765,416 frames. Twenty-one focused Swift tests and 24 Hotcue regressions passed.
+
+The archived mixer reported its scratch cursor plus the remaining portion of the initial 255-frame travel allowance in all 460 pre-lift checks. The allowance falls with absolute travel. At unity tempo on the 120 BPM fixture, projecting that report 512 frames forward, rounding through the beat ticks and subtracting the 255-frame lead reproduced all 450 archive entries. GenErik still uses its visible cursor for this calculation. Matching that report, verifying non-unity projection, and paired hardware acceptance remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r820/`. [Controller and mixer lift replay](../../tools/fidelity/arm_s2mk2_release_file_start.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing

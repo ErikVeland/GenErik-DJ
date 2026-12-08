@@ -9,11 +9,12 @@ import subprocess
 
 from arm_hotcue_controller_clock import ControllerClock
 from arm_hotcue_launch import arm, deck, entries, get, message, pair, put, regs, voice
+from arm_s2mk2_mixer_release import CACHE_READ
 from arm_s2mk2_press_file_start import FileStartPress
 from arm_s2mk2_release_voice import DECK_HANDLERS
 from arm_s2mk2_release_gain import GAIN
 from arm_s2mk2_scratch_press import PRESS
-from arm_scratch_release_cache import CONTROLLER, REPLY
+from arm_scratch_release_cache import CONTROLLER, REPLY, words
 from compare_key_lock import ArchiveStretch, float_word
 
 
@@ -41,6 +42,13 @@ def controller_lifts(archive):
 
 
 class FileStartRelease(FileStartPress):
+    def mixer_bridge(self, cpu, address, size, data):
+        super().mixer_bridge(cpu, address, size, data)
+        if address == CACHE_READ and self.renderer == self.resumed and self.first_resume_read is None:
+            source = pair(cpu.reg_read(regs[1]), cpu.reg_read(regs[2]))
+            if source >= 0:
+                self.first_resume_read = dict(source=source, segment=pair(*get(self.context + 0x28, 2)))
+
     def gain(self, cpu, address, size, data):
         if address == GAIN and self.renderer in (self.outgoing, self.incoming, self.resumed):
             state, _, _, count = (cpu.reg_read(reg) for reg in regs)
@@ -62,18 +70,30 @@ class FileStartRelease(FileStartPress):
         put(deck + 0x190, float_word(1))
         self.reads = []
         self.gains = []
+        self.first_resume_read = None
 
-    def measure(self, report, block, rate, lift):
+    def measure(self, report, block, rate, lift, forced_report=None):
         first, plateau, press_entry = self.start_press(report, block)
         self.gains.clear()
         self.held, self.platter_rate = True, rate
         mixed = []
+        position, travelled = press_entry, 0
+        reports = []
         for i in range(lift):
             _, pcm, _ = self.render(first + i * block, block)
             mixed.extend(pcm)
+            raw = pair(*get(self.incoming + 0xC, 2))
+            travelled += abs(raw - position)
+            position = raw
+            reported = pair(*get(self.mixer + 0x1C20, 2))
+            assert reported == raw + max(0, 255 - travelled), (report, block, rate, i, raw, reported, travelled)
+            reports.append(dict(raw=raw, reported=reported, travelled=travelled))
         frame = first + lift * block
         self.set_clock(frame)
         raw_at_lift = pair(*get(self.incoming + 0xC, 2))
+        if forced_report is not None:
+            put(self.mixer + 0x1C20, *words(forced_report))
+            put(self.mixer + 0x3C20, *words(frame))
         source_report = pair(*get(self.mixer + 0x1C20, 2))
         self.requests.clear()
         put(message, CONTACT_END)
@@ -88,19 +108,29 @@ class FileStartRelease(FileStartPress):
         assert 253 <= boundary - frame <= 259 and self.requests[1][1] == entry
         self.held = False
         old_tail = []
-        for i in range((640 + block - 1) // block):
+        window = max(640, 640 - entry) if forced_report is not None else 640
+        for i in range((window + block - 1) // block):
             old, pcm, _ = self.render(frame + i * block, block)
             old_tail.extend(old)
             mixed.extend(pcm)
         assert not any(old_tail[max(0, 256 - lift * block):])
+        resume_read = self.first_resume_read
+        assert resume_read is not None and resume_read["source"] >= 0, (report, block, rate, lift, entry, resume_read)
+        if entry < 0:
+            first_read = boundary
+            while entry + first_read - boundary < 0:
+                offset = (first_read - first) % block
+                first_read += min(block - offset, 128 - offset % 128)
+            assert resume_read == dict(source=entry + first_read - boundary, segment=first_read)
         return dict(report=report, block=block, rate=rate, lift=lift, plateau=plateau, press_entry=press_entry,
                     raw_at_lift=raw_at_lift, source_report=source_report, delay=boundary - frame, entry=entry,
-                    first=first, old_tail=sum(value != 0 for value in old_tail), gain=self.gains, mixed=mixed)
+                    first=first, old_tail=sum(value != 0 for value in old_tail), gain=self.gains, mixed=mixed,
+                    window=window, resume_read=resume_read, pre_lift_reports=reports)
 
 
 def compare_native(case, binary, streamed):
     values = (case[k] for k in ("report", "block", "rate", "lift", "delay", "entry"))
-    args = [str(binary), "--scratch-release-file-start", *map(str, values), str(int(streamed))]
+    args = [str(binary), "--scratch-release-file-start", *map(str, values), str(int(streamed)), str(case["window"])]
     output = subprocess.check_output(args, text=True)
     gains = [float(row["gain"]) for row in csv.DictReader(output.splitlines())]
     expected = [value / case["plateau"] for value in case["mixed"]]
@@ -116,6 +146,7 @@ def main():
     parser.add_argument("--check-head-pairs", action="store_true")
     parser.add_argument("--block", action="append", type=int)
     parser.add_argument("--sample-tolerance", type=float)
+    parser.add_argument("--signed-entries", action="store_true")
     args = parser.parse_args()
     if (args.check_head_pairs or args.sample_tolerance is not None) and args.native is None:
         parser.error("Audio comparison requires --native")
@@ -125,10 +156,14 @@ def main():
     try:
         cases = []
         blocks = args.block or (64, 96, 128)
-        for report, block, rate, lift in product((0, 10, 100, 254, 256), blocks, (-0.5, 0, 0.5, 1.5), (0, 1, 2)):
-            if lift * block >= 256:
-                continue
-            record = probe.measure(report, block, rate, lift)
+        if args.signed_entries:
+            inputs = product((800,), blocks, (-0.5, 0.5), (0, 2, 4), (-270, -390, -640))
+        else:
+            inputs = (case for case in product((0, 10, 100, 254, 256), blocks, (-0.5, 0, 0.5, 1.5), (0, 1, 2))
+                      if case[1] * case[3] < 256)
+        for inputs_for_case in inputs:
+            report, block, rate, lift = inputs_for_case[:4]
+            record = probe.measure(*inputs_for_case)
             if args.native:
                 record["native"] = [compare_native(record, args.native, streamed) for streamed in (False, True)]
                 tolerance = args.sample_tolerance
