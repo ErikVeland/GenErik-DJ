@@ -3,7 +3,7 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
-@MainActor private func hotcueFixture(root: URL) async throws -> (ReplicaModel, Track) {
+@MainActor private func hotcueFixture(root: URL, preparedAsset: PCMAsset? = nil) async throws -> (ReplicaModel, Track) {
     let store = try WorkspaceStore(root: root)
     let analysis = AudioAnalysis(
         implementation: "hotcue-fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
@@ -15,7 +15,7 @@ import Testing
     try store.save(library)
     let playback = try PlaybackController(offline: true, sampleRate: 8000)
     let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
-    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 64000), sampleRate: 8000)
+    let asset = try preparedAsset ?? PCMAsset(interleavedStereo: [Float](repeating: 0.2, count: 64000), sampleRate: 8000)
     try await playback.load(track: track, store: store, deck: .a, preparedAsset: asset, synced: true)
     model.loaded[.a] = track.id
     model.refreshPlayback()
@@ -238,6 +238,41 @@ import Testing
     #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
     let exitFrame = (58140.0 - 255) * 8000 / 44100 + 47
     #expect(abs(released.sourceFrame - exitFrame) < 0.00001)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func promotedFluxReleaseKeepsItsPrerollThroughTheLoopSeam() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let pcm = [Float](repeating: 0.1, count: 22000) + [Float](repeating: 0.4, count: 42000)
+    let asset = try PCMAsset(interleavedStereo: pcm, sampleRate: 8000)
+    let (model, track) = try await hotcueFixture(root: root, preparedAsset: asset)
+    let playback = model.playback
+    try playback.setSync(false, deck: .a)
+    try playback.perform(.loop, deck: .a, value: 10000, end: 11000)
+    try playback.perform(.flux, deck: .a)
+    model.performance.cues[track.id] = [0: .init(frame: 18000, loopEnd: 22000)]
+    model.refreshPlayback()
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let level = try #require(playback.core.renderOffline(frames: 1016).left.last)
+    #expect(level > 0)
+    model.refreshPlayback()
+    model.pressPlay(deck: .a, vinylStop: false)
+    #expect(model.finishHotcuePad(slot: 0, deck: .a))
+
+    let overlap = playback.core.renderOffline(frames: 80)
+    model.refreshPlayback()
+    let waiting = try #require(model.playbackSnapshot?.a)
+    #expect(waiting.loopEnabled && waiting.jumpPending)
+    let lowest = try #require(overlap.left.min())
+    let endOfOverlap = try #require(overlap.left.suffix(8).min())
+    #expect(lowest > level * 0.9)
+    #expect(endOfOverlap > level * 2.3)
+    _ = playback.core.renderOffline(frames: 40)
+    model.refreshPlayback()
+    let released = try #require(model.playbackSnapshot?.a)
+    #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
     await model.finishForShutdown()
 }
 

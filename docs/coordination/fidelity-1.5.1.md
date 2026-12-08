@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Promoted Flux release across Loop Out
+
+R848 compares promoted Flux lift around Loop Out in half-beat and one-beat loops at 44.1 kHz. The 60 paired cases use 64-, 96- and 128-frame callbacks with Sync on and off. All release requests matched the archived output deadline and replacement source frame. Resident and streamed GenErik audio agreed, and the peer deck stayed sample-exact.
+
+The earlier build kept the correct request when the outgoing loop wrapped before the handoff. The seam smoother cleared the pending pre-roll, so the renderer executed an ordinary jump. The smoother now preserves the pending replacement through Loop Out. The transition still starts from the prepared source range and clears the loop at the deadline. GenErik keeps its existing loop-seam smoothing.
+
+The largest source-tag difference was 0.151 frame during the overlap and 0.062 frame after it. All 33 focused Mac tests and the paired audition, timing and ordinary release regressions passed. The first host test used fixed amplitude thresholds. The final test compares the overlap with the measured level before lift. The iOS ARM64 syntax check retained the existing recorder warning.
+
+The paired evidence and baseline replay are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r848/`. Other playback rates and paired A10X checks remain open. [Loop seam replay](../../tools/fidelity/compare_saved_loop_release.py)
+
 ### Unsynced clock for a promoted Flux lift
 
 R847 recovered the clock conversion in the original ordinary loop release. TDJ1 adds 512 frames on its 44.1 kHz clock, converts the result to whole ticks, and converts the tick back to an output frame. The replacement source projects the last renderer report to that deadline and rounds it on the source grid. GenErik applies the same conversion and shares the clock anchor with stream preparation.

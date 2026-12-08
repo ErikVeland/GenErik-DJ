@@ -997,14 +997,18 @@ static double frame_in_loop(const deck *d, double frame) {
 }
 
 static void smooth_loop_seam(tdj_engine *e, int index, double step) {
-    const deck *d = &e->decks[index];
+    deck *d = &e->decks[index];
     if (d->performance_rate != 1 || e->transitions[index].hotcue.length || tdj_keylock_spectral(e->keylocks[index]))
         return;
     // Limit the correction to a quarter loop.
     double period = (d->loop_end - d->loop_start) / fmax(1e-12, fabs(step));
     unsigned limit = (unsigned)fmin(ceil(e->rate * 0.002), floor(period / 4));
-    if (limit >= 2)
+    if (limit >= 2) {
+        bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED;
         transition_request(e, index, limit);
+        if (queued_exit)
+            d->promoted_exit = PROMOTED_EXIT_QUEUED;
+    }
 }
 
 static void scratch_filter_update(scratch_filter *filter, double speed, double rate) {
