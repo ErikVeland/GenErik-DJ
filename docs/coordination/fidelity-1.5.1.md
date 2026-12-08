@@ -282,7 +282,17 @@ GenErik keeps the displayed viewport when the second finger lands. It uses the f
 
 The Mac matched all 432 contact and preview comparisons across 72 archive joins, both contact orders and three source rates. The 2,160 pinch-scale comparisons passed again. All 88 focused host tests and the iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r780` on the iTunes evidence volume.
 
-The first-lift handler at `0xF5C50` promotes the second contact when the first lifts. The promoted contact's start and current point both come from its current point. If the second contact lifts, TDJ1 retains the first contact's stored start and current points. The next one-finger move and release still need an end-to-end comparison for each contact order. Paired iPad touch, display and audio checks remain open. [Archive join and first lift replay](../../tools/fidelity/arm_grid_pinch_handoff.py)
+The first-lift handler at `0xF5C50` promotes the second contact when the first lifts. The promoted contact's start and current point both come from its current point. If the second contact lifts, TDJ1 retains the first contact's stored start and current points. R781 follows both routes through the next release. Paired iPad touch, display and audio checks remain open. [Archive join and first lift replay](../../tools/fidelity/arm_grid_pinch_handoff.py)
+
+### Final release of the surviving Beat Fix contact
+
+R781 runs `0xF5720` for the first lift. It runs the optional move from `0xF54EE`, the final lift and the grid command that follows. The fixture supplies the Beat Fix layout, waveform state and the held contact records. The archived movement and phase-release packets both use the stored start and latest move. A short interval uses the direct grid writer. A longer interval uses the magnetic fit.
+
+When the original first contact survives, lifting it can save a phase edit even without another move. The 800-point reference case holds its last position 20 points left of its original start. With a 25,000-tick column step, TDJ1 writes a 50 ms phase change. When the second contact survives, the same lift with no movement produces a zero interval.
+
+GenErik keeps that original or promoted start for the final phase edit. The on-screen drag continues from the last pinch viewport. A short edit waits for a prepared pinch fit when the fit is still pending, then applies to the fitted grid. A longer drag follows the existing magnetic fit route. The ordering of a second magnetic fit under pending work and paired iPad audio and touch remain open. [Archive move and final release replay](../../tools/fidelity/arm_grid_pinch_continue.py)
+
+The Mac matched all 192 intervals and routes, including 113 direct writes, 51 magnetic fit routes and 28 zero intervals. The writer matched all 339 direct record frames across three source rates. All 23,328 guide and cutoff comparisons passed again. All 90 focused host tests and the iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r781` on the iTunes evidence volume.
 
 ## Ordinary Synced Play
 

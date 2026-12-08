@@ -863,8 +863,83 @@ func fixedGridPinchKeepsTheFirstContactAndTheDisplayedViewport(mirrored: Bool, l
     #expect(abs((model.viewport[.a] ?? 0) - expectedCenter) < 0.000001)
     await model.flushWrites()
     let fitted = model.playback.core.snapshot()?.a.grid
-    send(.ended, [survivor], ending: [survivor.id])
+    send(.cancelled, [survivor], ending: [survivor.id])
     #expect(model.playback.core.snapshot()?.a.grid == fitted)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(false, false, 357_140.0), (false, true, 142_855.0),
+                  (true, false, 0.0), (true, true, -178_570.0)], [false, true]) @MainActor
+func fixedGridPinchSurvivorAppliesTheArchivedPhaseAfterThePinchFit(
+    scenario: (liftFirst: Bool, moves: Bool, ticks: Double), settleFirst: Bool
+) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let cue = 12_000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    model.viewport[.a] = 9.000000025 * grid.sampleRate
+    var span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let width = 800.0
+    let session = WaveformGestureSession()
+    func point(_ id: Int, _ x: Double) -> SurfacePoint { .init(id: id, x: x, y: 0.5) }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending, referenceWidth: width),
+            model: model, deck: .a, span: span) { span = $0 }
+    }
+    let pinched = [point(1, 0.2375), point(2, 0.7625)]
+    send(.began, [point(1, 0.25), point(2, 0.75)])
+    send(.moved, pinched)
+    send(.ended, pinched, ending: [scenario.liftFirst ? 1 : 2])
+    let pinchFit = try #require(model.pendingMagneticGridFits[.a])
+    let guide = GridWaveformCoordinates.pinchGuide(centerTicks: 90_000_000, width: width, step: 35_714)
+    let base = try #require(PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: pinchFit.preview, saved: grid))
+    let edit = FixedGridOriginEdit.phaseDrag(ticks: scenario.ticks)
+    if settleFirst { await pinchFit.task.value }
+    let survivor = scenario.liftFirst ? pinched[1] : pinched[0]
+    let end = point(survivor.id, survivor.x + 5.9 / width)
+    if scenario.moves { send(.moved, [end]) }
+    send(.ended, [end], ending: [survivor.id])
+    if !settleFirst {
+        #expect(model.pendingMagneticGridFits[.a]?.request == pinchFit.request)
+        #expect(model.pendingMagneticGridFits[.a]?.originEdits == (scenario.ticks == 0 ? [] : [edit]))
+    }
+    await model.flushWrites()
+    let expected = edit.applying(to: base)
+    #expect(model.playback.core.snapshot()?.a.grid == expected)
+    #expect(model.library.track(id: track.id)?.grid == expected)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func fixedGridPinchSurvivorCanUseTheMagneticRouteAtFinalLift() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let cue = 12_000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    model.viewport[.a] = 9.000000025 * grid.sampleRate
+    let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let session = WaveformGestureSession()
+    func point(_ id: Int, _ x: Double) -> SurfacePoint { .init(id: id, x: x, y: 0.5) }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending, referenceWidth: 800),
+            model: model, deck: .a, span: span)
+    }
+    let pinched = [point(1, 0.17), point(2, 0.83)]
+    send(.began, [point(1, 0.25), point(2, 0.75)])
+    send(.moved, pinched)
+    send(.ended, pinched, ending: [2])
+    let pinch = try #require(model.pendingMagneticGridFits[.a])
+    await pinch.task.value
+    send(.ended, [pinched[0]], ending: [1])
+    let continuation = try #require(model.pendingMagneticGridFits[.a])
+    #expect(continuation.request != pinch.request)
+    #expect(continuation.originEdits.isEmpty)
+    await model.flushWrites()
     #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
     await model.finishForShutdown()
 }
