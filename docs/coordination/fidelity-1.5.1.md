@@ -202,7 +202,17 @@ GenErik now commits a fixed-grid waveform tap at lift. It checks the guide's sou
 
 The Mac matched all 1,068 archive comparisons at 44.1 and 48 kHz, including 708 nonzero origin writes. All 78 focused host tests passed, and the iOS ARM64 Swift parse passed. The first host run reproduced missing origin writes on tap release. A separate test reproduced a tap on Deck B cancelling Deck A's pending fit for the same track.
 
-Paired iPad checks remain open for contact routing at the guide edges, the viewport after the grid write, and audible timing. Archive and host evidence is under `fidelity-reruns/2026-12-08-r772` on the iTunes evidence volume. [Waveform contact tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+Paired iPad checks remain open for contact routing at the guide edges and audible timing. Archive and host evidence is under `fidelity-reruns/2026-12-08-r772` on the iTunes evidence volume. [Waveform contact tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+### Viewport after an accepted fixed-grid edit
+
+R773 traces the archived grid writer's notification at `0x61058`. It sends the BPM, downbeat and animation flag to the deck view. The receiver at `0xEED08–0xEED24` refits only when the editor is fully open. It fits the bar containing the current waveform centre. At an exact bar boundary, it uses the previous guide's position to choose between the two adjacent bars.
+
+The animator at `0xF7560` sets the target. Its display tick at `0xF6D90` interpolates the waveform position and scale linearly for 150 ms. The replay supplies the loaded grid, layout and display time. It checks 486 placements, 3,888 display samples and eight editor mode and animation-flag combinations. GenErik's placement and interpolation matched all 7,776 comparisons at 44.1 and 48 kHz. The maximum position difference was 1.22 ticks on the archive's 100 ns clock.
+
+GenErik uses the same display clock for this transition and the scrolling performance waveform. A held waveform contact finishes before the view refits. A new waveform or overview contact takes over from the last displayed position. Reduce Motion applies the destination immediately. The stopped deck retains its selected audio position. Physical timing and frame pacing remain open. Archive and host evidence is under `fidelity-reruns/2026-12-08-r773` on the iTunes evidence volume. [Viewport tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+The baseline host test reproduced six taps that saved a new grid and left the old bar on screen. All 80 focused host tests passed on the final source. The new cases checked the bar boundary, halfway position and zoom, a held contact, and interruption by a new touch. The iOS ARM64 Swift parse passed.
 
 ## Ordinary Synced Play
 

@@ -135,6 +135,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var gridLocked: Set<DeckID> = []
     @ObservationIgnored var gridWaveformContacts: [DeckID: ObjectIdentifier] = [:]
     @ObservationIgnored var gridViewportBeforeInspection: [DeckID: Double] = [:]
+    @ObservationIgnored weak var gridInspectionFrames: PerformanceDisplayFrames?
+    @ObservationIgnored var gridInspectionSettlements: [DeckID: GridInspectionSettlement] = [:]
     var gridInspectionZoom: [DeckID: Double] = [:]
     public var gridTapMode: Set<DeckID> = []
     public private(set) var detectingGrids: Set<DeckID> = []
@@ -1660,6 +1662,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         gridDraft[deck] = pendingPreparations[trackID]?.value.grid
         gridGestureDraft[deck] = nil
         gridViewportBeforeInspection[deck] = nil
+        stopGridInspectionMotion(deck: deck)
         gridInspectionZoom[deck] = nil
         editing.remove(deck)
         frozen.remove(deck)
@@ -2253,6 +2256,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private func commitFixedGrid(_ grid: BeatGrid, track: Track, destinations: Set<DeckID>) {
         var preparation =
             pendingPreparations[track.id]?.value ?? storedLibrary.track(id: track.id)?.preparation ?? track.preparation
+        let gridChanged = preparation.grid != grid
         preparation.adaptiveMap = nil
         preparation.gridMode = .fixed
         preparation.grid = grid
@@ -2269,7 +2273,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 committedPreparations[destination] = pin
             }
         }
-        for deck in destinations where loaded[deck] == track.id { gridDraft[deck] = grid }
+        for deck in destinations where loaded[deck] == track.id {
+            gridDraft[deck] = grid
+            if gridChanged { refitGridInspection(grid, deck: deck) }
+        }
         refreshSuggestions()
         synchronizeGridCue(trackID: track.id, grid: grid)
         let token = UUID()
@@ -2328,6 +2335,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     gridDraft[deck] = nil
                     gridGestureDraft[deck] = nil
                     gridViewportBeforeInspection[deck] = nil
+                    stopGridInspectionMotion(deck: deck)
                     gridInspectionZoom[deck] = nil
                     editing.remove(deck)
                     frozen.remove(deck)

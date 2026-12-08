@@ -116,6 +116,7 @@ func waveformGridTapCommitsTheSignedGuideIntervalAtRelease(width: Double, point 
     let cue = grid.anchorFrame + 1000.25
     model.jump(cue, deck: .a, quantized: false)
     model.toggleGridEditing(deck: .a)
+    let originalCenter = try #require(model.viewport[.a])
     let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
     let session = WaveformGestureSession()
     let touch = SurfacePoint(id: 1, x: x / width, y: 0.75)
@@ -126,6 +127,8 @@ func waveformGridTapCommitsTheSignedGuideIntervalAtRelease(width: Double, point 
     let expected = grid.anchorFrame + Double(beats) * grid.framesPerBeat
     #expect(model.playback.core.snapshot()?.a.grid?.anchorFrame == expected)
     #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    let visualBeats = beats > 2 ? beats - 4 : beats
+    #expect(abs((model.viewport[.a] ?? .infinity) - originalCenter - Double(visualBeats) * grid.framesPerBeat) < 0.000001)
     await model.flushWrites()
     #expect(model.library.track(id: track.id)?.grid?.anchorFrame == expected)
     await model.finishForShutdown()
@@ -158,6 +161,70 @@ func waveformGridTapCommitsTheSignedGuideIntervalAtRelease(width: Double, point 
         model: model, deck: .a, span: span)
     #expect(model.playback.core.snapshot()?.a.grid == grid)
     await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func acceptedGridWriteRefitsTheViewportOnTheDisplayClock(interrupted: Bool, held: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let cue = grid.anchorFrame + 1000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let frames = PerformanceDisplayFrames()
+    model.setGridInspectionFrames(frames)
+    defer { model.setGridInspectionFrames(nil) }
+    let before = try #require(model.viewport[.a])
+    let oldSeconds = model.waveformZoomSeconds(deck: .a)
+    let touch = SurfacePoint(id: 1, x: 0.5, y: 0.75)
+    let session = WaveformGestureSession()
+    let oldSpan = oldSeconds * grid.sampleRate
+    if held {
+        session.handle(.init(phase: .began, points: [touch], ending: []), model: model, deck: .a, span: oldSpan)
+    }
+    var edited = grid
+    try edited.setBPM(150)
+    model.saveGrid(edited, deck: .a, edit: .tempoFit)
+    #expect(model.viewport[.a] == before)
+    #expect(model.playback.core.snapshot()?.a.grid == edited)
+    if held {
+        guard case .waiting = model.gridInspectionSettlements[.a] else {
+            Issue.record("The accepted grid update moved the view during a held contact.")
+            return
+        }
+        session.handle(.init(phase: .ended, points: [touch], ending: [1]), model: model, deck: .a, span: oldSpan)
+    }
+    guard case let .moving(motion) = model.gridInspectionSettlements[.a] else {
+        Issue.record("The accepted grid update did not start a viewport transition.")
+        return
+    }
+    let target = edited.anchorFrame + (2 + 1.0 / 156) * edited.framesPerBeat
+    frames.deliverFrame(at: motion.start + 0.075)
+    let halfCenter = (before + target) / 2
+    let halfSeconds = 2 / (1 / oldSeconds + 1 / 2.4)
+    #expect(abs((model.viewport[.a] ?? .infinity) - halfCenter) < 0.000001)
+    #expect(abs(model.waveformZoomSeconds(deck: .a) - halfSeconds) < 0.000001)
+    if interrupted {
+        let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+        session.handle(.init(phase: .began, points: [touch], ending: []), model: model, deck: .a, span: span)
+        session.handle(.init(phase: .cancelled, points: [touch], ending: [1]), model: model, deck: .a, span: span)
+    }
+    frames.deliverFrame(at: motion.start + 0.151)
+    #expect(model.gridInspectionSettlements[.a] == nil)
+    #expect(abs((model.viewport[.a] ?? .infinity) - (interrupted ? halfCenter : target)) < 0.000001)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.flushWrites()
+    await model.finishForShutdown()
+}
+
+@Test func gridRefitUsesThePreviousGuideAtASharedBarBoundary() throws {
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 48_000, sampleRate: 48_000)
+    let boundary = grid.frame(atBeat: 4)
+    let offset = (2 + 1.0 / 156) * grid.framesPerBeat
+    let fromWiderGuide = GridInspectionViewport.fitted(from: boundary, grid: grid, priorSeconds: 4.2)
+    let fromNarrowerGuide = GridInspectionViewport.fitted(from: boundary, grid: grid, priorSeconds: 2.4)
+    #expect(abs((fromWiderGuide?.center ?? .infinity) - (grid.anchorFrame + offset)) < 0.000001)
+    #expect(abs((fromNarrowerGuide?.center ?? .infinity) - (boundary + offset)) < 0.000001)
 }
 
 @Test(arguments: [DeckID.a, .b]) @MainActor

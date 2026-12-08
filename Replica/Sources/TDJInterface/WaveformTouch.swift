@@ -218,6 +218,7 @@ enum GridWaveformTap {
         gridDragSpan = nil
         loopDrag = nil
         ignoringContacts = untilRelease
+        if ownsGrid { model.refitReleasedGridInspection(deck: deck) }
     }
 
     private func handleOrdinaryFreeze(
@@ -392,6 +393,7 @@ enum GridWaveformTap {
             if event.remaining.isEmpty,
                 model.gridWaveformContacts[deck] == ObjectIdentifier(self) {
                 model.gridWaveformContacts[deck] = nil
+                model.refitReleasedGridInspection(deck: deck)
             }
         }
         func frame(_ x: Double) -> Double { model.boundedFrame(center + (x - 0.5) * span, deck: deck) }
@@ -455,7 +457,10 @@ enum GridWaveformTap {
             activeTrack = model.loaded[deck]
             activeLoad = model.loadIdentity(deck)
             editingAtStart = model.editing.contains(deck)
-            if editingAtStart { model.gridWaveformContacts[deck] = ObjectIdentifier(self) }
+            if editingAtStart {
+                model.stopGridInspectionMotion(deck: deck)
+                model.gridWaveformContacts[deck] = ObjectIdentifier(self)
+            }
             frozenAtStart = model.frozen.contains(deck)
             superSlicerEnabledAtStart = superSlicerEnabled
             familyAtStart = model.superSlicerFamily(deck: deck)
