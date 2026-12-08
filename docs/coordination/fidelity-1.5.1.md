@@ -1857,3 +1857,13 @@ GenErik's analyzer on source `d355cde07` measured 79.99234 BPM with the original
 R659 adds the four ranges to Playback settings on app source `1ea35d9fb`. New analysis defaults to 68–135 BPM. Wide 60–200 BPM remains available. A saved preference applies to subsequent analysis and manual grid detection. Prepared tracks keep their saved results when the setting changes. The deep pass retains evidence outside the selected range for review and applies only eligible automatic tempo corrections.
 
 Four interface tests and six core tests passed, including five preset cases. They cover preference restore, file and recording imports, Music preparation, existing grid edits and deep tempo correction. The red run captured the former recording import default. An initial host run picked up a stale resource bundle. The passing run selected the current build's bundle. Logs are in `TestBuilds/r659/`. Paired automatic tempo, beat phase and downbeat checks remain open.
+
+## Audio session recovery after an interruption
+
+R857 replays the TDJ1 1.6.8.67 interruption listener at `0x297bac` and its RemoteIO handler at `0x29aeba`. It follows the actual engine and device vtables to the system calls for session activation and output start. The fixture supplies the notification, the existing device configuration and the system responses. On activation failure, it records the archived error branch before the platform exception unwinds. [ARM replay](../../tools/fidelity/arm_output_interruption.py)
+
+All 64 archived cases passed. TDJ1 attempts to reactivate only on interruption end, with the engine marked active and the output unit marked stopped. It starts the unit after successful activation. It takes the same path with either notification resume option. The begin notification does not call stop through this listener. GenErik explicitly suspends output on begin and retains its iPadOS resume-permission check on end.
+
+All 13 focused Mac tests passed. The new host fixture suspends Deck A 16 frames before Loop Out with Sync and Key Lock active. Deck B runs in one case and stays paused in the other. The first 512 output frames after restart match an uninterrupted render sample for sample. The initial run also showed that the meter peaks clear on suspension. The test now checks the retained transport fields independently of the meters.
+
+The A05 acceptance check still needs a common-clock capture from both apps. Measure the first audible source frame and confirm the resume decision on a real interruption. The replay establishes the archived control path. The host renderer establishes GenErik's software continuity across the output suspension. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r857/final/`.

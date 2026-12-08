@@ -113,6 +113,66 @@ func splitOutputBuildsFourDiscreteChannels(sampleRate: Double) throws {
 }
 
 @Test(arguments: [false, true]) @MainActor
+func outputRecoveryStartsAtTheNextSampleOnBothDecks(secondDeckPlaying: Bool) throws {
+    let controller = try PlaybackController(offline: true)
+    defer { controller.stopAudio() }
+    let reference = try SampleTransport(sampleRate: controller.core.sampleRate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: controller.core.sampleRate)
+    var leftDeck = [Float]()
+    var rightDeck = [Float]()
+    for frame in 0..<12_000 {
+        leftDeck.append(contentsOf: [Float(frame) / 16_000, 0])
+        rightDeck.append(contentsOf: [0, Float(12_000 - frame) / 16_000])
+    }
+    let assets = try [leftDeck, rightDeck].map {
+        try PCMAsset(interleavedStereo: $0, sampleRate: controller.core.sampleRate)
+    }
+    for core in [controller.core, reference] {
+        let a = try core.load(assets[0], deck: .a, grid: grid, synced: true, keylock: true)
+        let b = try core.load(assets[1], deck: .b, grid: grid, synced: false)
+        try core.seek(frame: 960, deck: .a, generation: a)
+        try core.seek(frame: 3600, deck: .b, generation: b)
+        try core.perform(.loop, deck: .a, generation: a, value: 900, end: 2000)
+        try core.play(deck: .a, generation: a)
+        if secondDeckPlaying { try core.play(deck: .b, generation: b) }
+        _ = core.renderOffline(frames: 1024)
+    }
+    let before = try #require(controller.core.snapshot())
+    #expect(before.a.phase == .playing)
+    #expect(before.a.loopEnabled)
+    #expect(before.a.synced)
+    #expect(before.a.keylock)
+    #expect(before.a.sourceFrame == 1984)
+    #expect(before.b.phase == (secondDeckPlaying ? .playing : .paused))
+    var restarts = 0
+    controller.handleOutputEvent(.interruptionBegan) { restarts += 1 }
+    controller.handleOutputEvent(.configurationChanged) { restarts += 1 }
+    #expect(restarts == 0)
+    let suspended = try #require(controller.core.snapshot())
+    for deck in [DeckID.a, .b] {
+        #expect(suspended[deck].sourceFrame == before[deck].sourceFrame)
+        #expect(suspended[deck].phase == before[deck].phase)
+        #expect(suspended[deck].synced == before[deck].synced)
+        #expect(suspended[deck].keylock == before[deck].keylock)
+        #expect(suspended[deck].loopEnabled == before[deck].loopEnabled)
+        #expect(suspended[deck].loopStart == before[deck].loopStart)
+        #expect(suspended[deck].loopEnd == before[deck].loopEnd)
+    }
+    #expect(suspended.masterBeat == before.masterBeat)
+
+    controller.handleOutputEvent(.interruptionEnded(shouldResume: true)) { restarts += 1 }
+    #expect(restarts == 1)
+    let actual = controller.core.renderOffline(frames: 512)
+    let expected = reference.renderOffline(frames: 512)
+    #expect(expected.left.contains { $0 != 0 })
+    #expect(expected.right.contains { $0 != 0 } == secondDeckPlaying)
+    #expect(actual.left == expected.left)
+    #expect(actual.right == expected.right)
+    #expect(controller.core.snapshot()?.a == reference.snapshot()?.a)
+    #expect(controller.core.snapshot()?.b == reference.snapshot()?.b)
+}
+
+@Test(arguments: [false, true]) @MainActor
 func outputRecoveryRetriesAndStopsAfterSuccessOrBudget(persistent: Bool) throws {
     let controller = try PlaybackController(offline: true)
     defer { controller.stopAudio() }
