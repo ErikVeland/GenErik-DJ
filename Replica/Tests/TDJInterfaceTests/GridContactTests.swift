@@ -4,6 +4,23 @@ import Testing
 
 @testable import TDJInterface
 
+@Test @MainActor func magneticGridPreparationYieldsWithoutHoldingDeckReadiness() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let gate = model.playback.core.performanceWorkGate
+    gate.setProtected(true)
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    #expect(model.playbackSnapshot?.a.phase == .ready)
+    #expect(!model.preparingTrack.contains(.a))
+    #expect(model.preparedMagneticGridEvents[.a] == nil)
+    let task = try #require(model.magneticGridPreparation[.a]?.task)
+    gate.setProtected(false)
+    await task.value
+    #expect(model.preparedMagneticGridEvents[.a]?.load == model.loadIdentity(.a))
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func extraGridContactCannotCommitAnUnrelatedPhaseShift() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }

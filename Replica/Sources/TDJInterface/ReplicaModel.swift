@@ -102,6 +102,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public private(set) var preparingWaveforms: Set<String> = []
     public private(set) var preparingSourceActions: Set<DeckID> = []
     @ObservationIgnored private var waveformWork: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var magneticGridPreparation: [DeckID: (load: UUID, request: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored var preparedMagneticGridEvents: [DeckID: (load: UUID, events: PreparedMagneticGridEvents)] = [:]
     @ObservationIgnored private var waveformRequests: [String: UUID] = [:]
     @ObservationIgnored private var waveformShutdown = false
     @ObservationIgnored private var loadedTrackCache: [DeckID: (String, Track?)] = [:]
@@ -524,6 +526,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         await cloudTask?.value
         pauseDeckRecall()
         waveformShutdown = true
+        let magneticTasks = magneticGridPreparation.values.map(\.task)
+        for task in magneticTasks { task.cancel() }
+        for task in magneticTasks { await task.value }
         for task in nativeWaveformTasks.values { task.cancel() }
         for task in Array(nativeWaveformTasks.values) { await task.value }
         for task in deckAnalysisTasks.values { task.cancel() }
@@ -1620,6 +1625,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         cancelNativeMusicAnalysis()
         deckAnalysisTasks[deck]?.cancel()
         nativeWaveformTasks[deck]?.cancel()
+        cancelMagneticGridPreparation(deck: deck)
         let token = UUID()
         let keyIntent = PendingLoadKey(trackID: trackID, stored: storedKey, effective: track.preparation.correctedKey)
         pendingLoadKeys = pendingLoadKeys.filter { $0.value.value != nil }
@@ -1821,6 +1827,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             if loadTokens[deck] == token, preparingPlayback.contains(deck) { preparingPlayback.remove(deck) }
             refreshPlayback()
+            if !waveformShutdown { scheduleMagneticGridPreparation(deck: deck) }
             if nativeMusic.loadOwners.isEmpty { startNativeMusicAnalysis() }
             scheduleDeckRecall()
         }
@@ -1951,6 +1958,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let accepted = LoadPreparation(token: token, track: updated, generation: generation)
                 self.loadPreparations[deck] = accepted
                 self.committedPreparations[deck] = accepted
+                if pin.track.analysis.contentSHA256 != updated.analysis.contentSHA256 {
+                    self.cancelMagneticGridPreparation(deck: deck)
+                }
+                if !self.waveformShutdown { self.scheduleMagneticGridPreparation(deck: deck) }
                 self.prepareWaveform(updated)
                 self.refreshPlayback()
                 if let barProgress, self.status == barProgress {
@@ -2283,6 +2294,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     resetControllerWheelJog(deck, restoreRate: false)
                     deckAnalysisTasks.removeValue(forKey: deck)?.cancel()
                     nativeWaveformTasks.removeValue(forKey: deck)?.cancel()
+                    cancelMagneticGridPreparation(deck: deck)
                     loadTokens[deck] = nil
                     loadPreparations[deck] = nil
                     committedPreparations[deck] = nil
