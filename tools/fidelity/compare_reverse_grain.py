@@ -149,6 +149,45 @@ def check_retouch(probe):
     print("Three warm retouches kept short, valid history and excluded the previous capture.")
 
 
+def check_amount_slew(effect, probe, evidence):
+    bar, level = 32768, 1 << 20
+    events = ((0, False, 1), (12288, True, 1), (bar, True, 1), (60300, True, 0.25),
+              (67049, True, 0.75), (71700, True, 0), (76200, True, 1),
+              (81099, False, 1), (83500, False, 0))
+    reference = None
+    for size in (32, 128, 512):
+        effect.start(True, 0.5, 1, bar, False)
+        tape, native = bytearray(), []
+        for (start, enabled, amount), (stop, _, _) in zip(events, events[1:]):
+            effect.pad(0.5, amount)
+            effect.enable(enabled)
+            right = level if start < bar else 0
+            for pos, count in blocks(start, stop, size):
+                native.extend(effect.render(pos, [level] * count, [right] * count)[1])
+                tape.extend(pack("<IIddd", count, enabled, 44100 * 240 / bar, 0.5, amount))
+                tape.extend(pack(f"<{count * 2}i", *([level, right] * count)))
+        output = run([probe, "44100", "reverse"], input=tape, capture_output=True, check=True).stdout
+        assert reference is None or output == reference
+        reference = output
+        actual = list(iter_unpack("<2f", output))
+        assert len(actual) == len(native) == events[-1][0]
+        assert all(l == level / Q24 for l, _ in actual)
+        error = 0
+        for (start, _, amount), (_, _, previous) in zip(events[3:7], events[2:6]):
+            duration = int(abs(amount - previous) * 256)
+            assert actual[start + duration - 1][1] == amount * level / Q24
+            assert abs(actual[start + duration - 2][1] - amount * level / Q24) == level / Q24 / 256
+            error = max(error, max(abs(native[i] / level - actual[i][1] * Q24 / level)
+                                   for i in range(start, start + 512)))
+        lift = events[-2][0]
+        assert all(r == 0 for _, r in actual[lift + 256:])
+        if evidence:
+            path = evidence / f"reverse-amount-{size}.s32-f32"
+            path.write_bytes(b"".join(pack("<if", ref, r) for ref, (_, r) in zip(native, actual)))
+        print(f"Amount block {size}: max active gain difference {error:.8f}.", flush=True)
+        assert error < 0.008, (size, error)
+
+
 if __name__ == "__main__":
     target = Path(argv[3]) if len(argv) > 3 else None
     if target:
@@ -169,4 +208,5 @@ if __name__ == "__main__":
         cases += 1
     print(f"{cases} paired timing, mix and release cases passed.")
     check_retouch(argv[2])
+    check_amount_slew(reverse, argv[2], target)
     check_seams(reverse, argv[2], target)

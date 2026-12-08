@@ -76,8 +76,13 @@ static void reverse_begin(reverse_grain *v, ramp *wet, bool enabled, double amou
         v->pressed = enabled;
     }
     double target = enabled && v->captured && !v->releasing ? amount : 0;
-    if (wet->target != target)
-        ramp_set(wet, target, v->fade_frames);
+    if (wet->target != target) {
+        unsigned frames = v->fade_frames;
+        // A held pad slews at a fixed gain per frame. Lift keeps the full dry return.
+        if (enabled && v->captured && !v->releasing)
+            frames = (unsigned)fmax(1, ceil(frames * fabs(target - wet->value)));
+        ramp_set(wet, target, frames);
+    }
 }
 
 static void reverse_record(reverse_grain *v, float *buffer, unsigned capacity, double l, double r) {
