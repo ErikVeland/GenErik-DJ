@@ -435,9 +435,129 @@ static void measure_scratch_gain(float *pcm, double output_rate, unsigned ahead,
     tdj_asset_destroy(asset);
 }
 
+typedef struct {
+    int64_t x1, x2, y1, y2;
+} reference_scratch_channel;
+
+static double reference_scratch(reference_scratch_channel *state, const int32_t c[5], double input) {
+    const double scale = 16777216;
+    int64_t x = (int64_t)(input * scale);
+    int64_t sum = c[0] * x + c[1] * state->x1 + c[2] * state->x2 - c[3] * state->y1 - c[4] * state->y2;
+    int64_t y = (int64_t)floor((double)sum / scale);
+    *state = (reference_scratch_channel){x, state->x1, y, state->y1};
+    return y / scale;
+}
+
+static void measure_scratch_filter(float *pcm, bool streamed, int direction, unsigned lead) {
+    const float old_l = 0.25f, old_r = -0.125f, new_l = 0.125f, new_r = 0.375f;
+    for (unsigned i = 0; i < source_frames; ++i) {
+        pcm[2 * i] = i < 60000 ? old_l : new_l;
+        pcm[2 * i + 1] = i < 60000 ? old_r : new_r;
+    }
+    int32_t status;
+    tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                .max_output_frames = 512, .reserved = TDJ_STREAM_COMPACT_POOL};
+    tdj_asset *asset = streamed
+        ? tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, pcm, &status)
+        : tdj_asset_create(pcm, source_frames, sample_rate);
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(asset && engine);
+    uint64_t ticket = 0;
+    if (streamed) {
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 35000, .end = 116000, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        assert(ticket && tdj_asset_service(asset, 64) >= 0);
+        assert(tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY);
+    }
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48000, .value2 = 120,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[512], right[512];
+    assert(tdj_render(engine, 512, left, right));
+    double level = left[511] / old_l;
+    assert(level > 0 && fabs(right[511] / old_r - level) < 1e-6);
+
+    // The archived mixer emits these coefficients at 44.1 kHz for this rate sweep.
+    const int32_t coefficients[][5] = {
+        {31223, 62447, 31223, -30659333, 14007012},
+        {115207, 230415, 115207, -27993326, 11676942},
+        {398491, 796982, 398491, -23211840, 8028589},
+        {1257110, 2514220, 1257110, -15184538, 3435764},
+        {2129750, 4259501, 2129750, -9644171, 1385957},
+        {706907, 1413814, 706907, -19779130, 5829543},
+        {213221, 426443, 213221, -25988964, 10064635},
+        {59413, 118827, 59413, -29560834, 13021274},
+    };
+    const unsigned sweep[] = {0, 1, 2, 3, 4, 5, 6, 7, 0, 0};
+    reference_scratch_channel l = {0}, r = {0};
+    double held_error = 0;
+    for (unsigned block = 0; block < sizeof(sweep) / sizeof(*sweep); ++block) {
+        double rate = (block >= 1 && block <= 4) ? 0.85 : 0.5;
+        submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE,
+                                     .value = block ? snapshot(engine).a.source_frame : 50000,
+                                     .touch_rate = direction * rate});
+        assert(tdj_render(engine, 128, left, right));
+        for (unsigned frame = 0; frame < 128; ++frame) {
+            double expected_l = reference_scratch(&l, coefficients[sweep[block]], old_l);
+            double expected_r = reference_scratch(&r, coefficients[sweep[block]], old_r);
+            if (block || frame >= 96) {
+                held_error = fmax(held_error, fabs(left[frame] / level - expected_l));
+                held_error = fmax(held_error, fabs(right[frame] / level - expected_r));
+            }
+        }
+    }
+    uint64_t output = snapshot(engine).output_frame;
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                 .value2 = direction * 0.5, .value3 = 61000, .scratch_resume_output_frame = output + lead});
+    assert(tdj_render(engine, 512, left, right));
+    unsigned end = lead + 256, next_segment = (end + 127) / 128 * 128;
+    double release_error = 0;
+    for (unsigned frame = 0; frame < 512; ++frame) {
+        double incoming = 0, outgoing = 1;
+        if (frame >= lead && frame < end) {
+            incoming = (frame - lead) / 256.0;
+            outgoing = 1 - incoming - 1.0 / 256;
+        } else if (frame >= end) {
+            incoming = frame < next_segment ? 255.0 / 256 : 1;
+            outgoing = 0;
+        }
+        double expected_l = incoming * new_l;
+        double expected_r = incoming * new_r;
+        if (frame < next_segment) {
+            expected_l += reference_scratch(&l, coefficients[0], old_l * outgoing);
+            expected_r += reference_scratch(&r, coefficients[0], old_r * outgoing);
+        }
+        release_error = fmax(release_error, fabs(left[frame] / level - expected_l));
+        release_error = fmax(release_error, fabs(right[frame] / level - expected_r));
+    }
+    printf("streamed %d, direction %+d, lead %u, held error %.9g, release error %.9g\n",
+           streamed, direction, lead, held_error, release_error);
+    fflush(stdout);
+    assert(held_error < 1e-6 && release_error < 1e-6);
+    if (streamed) {
+        tdj_stream_telemetry telemetry;
+        tdj_asset_stream_telemetry(asset, &telemetry);
+        assert(telemetry.missing_output_frames == 0);
+    }
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--scratch-filter")) {
+        for (unsigned streamed = 0; streamed < 2; ++streamed)
+            for (int direction = -1; direction <= 1; direction += 2) {
+                measure_scratch_filter(samples, streamed, direction, 0);
+                measure_scratch_filter(samples, streamed, direction, 25);
+            }
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--scratch-gain")) {
         const double rates[] = {44100, 48000};
         const unsigned leads[] = {0, 25, 56};
