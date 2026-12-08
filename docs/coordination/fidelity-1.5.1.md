@@ -86,6 +86,20 @@ The two-deck test rebuilt A, then B, then A after the retrigger. A four-deck dia
 
 The 45-second host replay had the same PCM checksum as the staggered baseline. The paced repeat met all 16,875 deadlines. Its longest callback took 1.983 ms of the 2.667 ms budget. It handled 42,704 commands without queue or clock errors. The ARM64 syntax check retained the existing loop recorder warning. Paired TDJ1 scratch-return audio and A10X timing remain open. Logs are in `TestBuilds/r747/`.
 
+### Key Lock on quantised slice switches
+
+R755 queues two decks to switch from a reverse slice to normal playback on the same quarter beat. Both decks enter the new slice at output frame 4,800. The previous renderer rebuilt both Key Lock processors in the same 128-frame callback because the queued switch bypassed the rate-change handler.
+
+The switch now uses the same rebuild scheduler as a direct touch. At 128 frames, Deck A rebuilds at source frame 90,000 when both decks enter the new slice. Deck B keeps advancing and rebuilds at frame 90,080 during the next callback. At 512 frames, both decks rebuild in the callback that starts the slice.
+
+The native regression and the existing live release, parked touch and retrigger checks passed. The four-deck diagnostic uses a trace that includes Decks C and D. The full mixer comparison matched 8,640,000 master and cue samples across 42,704 commands. The iOS ARM64 compile retained the existing loop recorder warning.
+
+The Swift run passed on source `7ae2129a9`. It covered both buffer sizes and the two existing trace tests. The initial fixture queued the second deck at Play. The final fixture starts both decks before the slice touches and leaves slice quantisation active.
+
+Both 45-second paced runs reproduced PCM checksum `a4aed79ae0716287`. Each had one wall-time deadline miss and zero thread CPU deadline misses. The longest callbacks took 3.405 ms and 3.469 ms of wall time. They used 0.149 ms and 0.293 ms of thread CPU. Paired TDJ1 audio and physical A10X timing remain open.
+
+Logs and the tested source hashes are under `fidelity-reruns/2026-12-08-r755` on the iTunes evidence volume.
+
 ### Key Lock pitch and first-block audio
 
 R749 runs the archived TDJ1 deck stretch setup at `0x18C4EC`, pre-roll at `0x18C5AE` and stereo output at `0x18CB0E`. It supplies the decoded source and uses macOS Accelerate for the DSP imports. The original uses a 4,096-frame FFT window at 44.1 kHz. With the wrapper's override flag clear, the measured lookahead is 2,048 frames at 0.8× and 1.25×, and 1,024 frames at 0.6× and 1.4×.
