@@ -191,7 +191,7 @@ GenErik DJ previews beat spacing during the pinch, applies the edit at first lif
 
 The editor commits the grid. The playback engine decides whether that edit moves the playhead. [Synced beatgrid edits](#synced-beatgrid-edits--7-december-2026).
 
-GenErik's magnetic fit uses attacks in the cached waveform and requires agreement across at least three beats. This approximates the original analysis fit at `0x5aa10`. It can change the proposed BPM by up to 10%. It keeps the manual fit when the cache lacks sufficient resolution or the hits disagree. Flex Grid keeps its existing map update and safety rules. The original analysis scoring and physical touch and audio response remain open.
+GenErik's magnetic fit uses attacks in the cached waveform and requires agreement across at least three beats. It can change the proposed BPM by up to 10%. It keeps the manual fit when the cache lacks sufficient resolution or the hits disagree. Flex Grid keeps its existing map update and safety rules. R756 recovered the original tempo scorer and verified differences in the grid it commits. Original event extraction, independent phase calculation and physical touch and audio response remain open. [Magnetic fit replay](../../docs/coordination/fidelity-1.5.1.md#magnetic-beatgrid-fit).
 
 Twelve Mac host checks passed for source `015108bf3`. They cover stationary and moving pinches, release, cancellation, the remaining contact, phase and downbeat timing, saved state, and the magnetic fit with consistent, sparse or conflicting attacks.
 
