@@ -1,5 +1,6 @@
 #ifndef TDJ_REVERB_H
 #define TDJ_REVERB_H
+#define TDJ_REVERB_NATIVE_NETWORK 1
 
 #include <limits.h>
 #include <stdint.h>

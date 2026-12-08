@@ -192,6 +192,14 @@ R722 traced the filter angle, wet level and input feed during simultaneous X and
 
 GenErik source `97ce05012` applies this smoothing, scales it with sample rate and keeps its existing fade at tail expiry. Six archived renders passed across both inputs and three callback sizes. The compiled host path matched 196,608 samples within 0.00000060 of the impulse level. The new transport test reproduced 28 differences on the baseline. All 16 focused core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Paired touch timing, tail expiry and A10X cost remain open. Logs are in `TestBuilds/r722/`.
 
+### Native Reverb and Iceverb validation
+
+R725 restored the native validation probe for the current Reverb and Iceverb renderers. The original probe referenced controls and fields from the earlier reverb design. Source `f0cdd55e6` shares the room-feed control between the transport and probe. The probe checks feedback bounds, stage indices, reset, release, re-engagement and explicit tail mute. It also runs the historical comparison build. [Validation command and baseline](../../Replica/Reverb.md#reproducible-checks)
+
+The paired Mac run passed 45 six-slot stress cases, six release cases, constructor checks and four 60-second decay cases. The probe processed 1,257,444 stereo frames with zero non-finite samples, stale output or render-time allocations in the audited code. AddressSanitizer and UndefinedBehaviorSanitizer passed. The Mac run used the platform's disabled leak detection setting. All 18 focused Swift core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning.
+
+Across three runs of the host benchmark, the candidate used 29–52% less wall time than the documented historical baseline across 18 workload and block-size combinations. The highest candidate median p99 was 20 µs for an isolated host block. Hardware processing cost and paired listening remain open. Logs and synthetic renders are in `TestBuilds/r725/paired-final/`.
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.

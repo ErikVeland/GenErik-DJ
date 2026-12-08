@@ -2345,21 +2345,16 @@ static int apply(tdj_engine *e, tdj_command c) {
         bool changed_kind = f->kind != kind;
         bool was_enabled = !changed_kind && f->enabled;
         bool reengaging = enabled && !was_enabled;
-        bool mute_room_tail = kind == TDJ_EFFECT_REVERB && !changed_kind && !enabled && !was_enabled &&
-                              f->reverb_tail_active && f->y > 0 && c.value2 == 0;
         if (changed_kind || (kind == TDJ_EFFECT_DELAY && reengaging && !f->dormant))
             fx_reset(f);
+        if (kind == TDJ_EFFECT_REVERB)
+            fx_set_room_feed(f, enabled, c.value2);
         f->kind = kind;
         f->x = c.value;
         f->y = c.value2;
         f->enabled = enabled;
         f->free_delay = (c.flag & TDJ_FX_FREE_DELAY) != 0;
         f->dotted_delay = kind == TDJ_EFFECT_DELAY && (c.flag & TDJ_FX_DOTTED_DELAY) != 0;
-        if (kind == TDJ_EFFECT_REVERB) {
-            reverb_set_room_feed(&f->reverb, enabled ? f->y : 0);
-            if (mute_room_tail)
-                ramp_set(&f->reverb_return, 0, f->smoothing);
-        }
         if (reengaging && kind == TDJ_EFFECT_REVERSE_GRAIN)
             fx_begin_capture(f);
         if (kind == TDJ_EFFECT_DELAY) {

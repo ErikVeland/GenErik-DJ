@@ -261,7 +261,8 @@ def main():
         plain = directory / "probe"
         audited = directory / "probe-audited"
         features = []
-        if "REVERB_INJECTION_GAIN" in (inputs / "TDJReverb.h").read_text():
+        reverb_header = (inputs / "TDJReverb.h").read_text()
+        if "TDJ_REVERB_NATIVE_NETWORK" in reverb_header or "REVERB_INJECTION_GAIN" in reverb_header:
             features.append("A10X_REVERB_INVARIANTS")
         if "reverb_tail_active" in (inputs / "TDJEffects.h").read_text():
             features.append("A10X_RELEASE_CONTRACT")
