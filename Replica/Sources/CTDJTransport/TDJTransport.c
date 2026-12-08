@@ -2390,7 +2390,8 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     }
 
     deck proposed = *d;
-    if (d->state == TDJ_QUEUED) {
+    bool audible_queue = d->state == TDJ_QUEUED && transition->preview_started;
+    if (d->state == TDJ_QUEUED && !audible_queue) {
         proposed.loop_enabled = false;
         proposed.position = proposed.continuing = position;
         proposed.target = deadline;
@@ -2399,12 +2400,12 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         proposed.jump_pending = proposed.jump_loop = true;
         proposed.jump_frame = proposed.pending_loop_position = position;
         proposed.pending_loop_end = 0;
-        proposed.jump_beat = deadline;
+        proposed.jump_beat = audible_queue ? fmax(d->target, deadline) : deadline;
     }
     int status = stream_validate(e, c->deck, &proposed, e->bpm, c->preparation_ticket, c->generation);
     if (status == TDJ_OK) {
         *d = proposed;
-        if (prepared_preview && proposed.state == TDJ_QUEUED)
+        if (prepared_preview && proposed.state == TDJ_QUEUED && !audible_queue)
             transition_request(e, c->deck, 0);
     }
     return status;

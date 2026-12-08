@@ -239,14 +239,17 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true])
-@MainActor func preparedSavedLoopPreRollKeepsTheQueuedBeatAndParksOnCancellation(promote: Bool) async throws {
+@Test(arguments: [(false, false), (true, false), (true, true)])
+@MainActor func preparedSavedLoopPreRollKeepsTheQueuedBeatThroughLiftOrCancellation(
+    gesture: (promote: Bool, flux: Bool)
+) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, track) = try await hotcueFixture(root: root)
     let playback = model.playback
     let cue = 18000.5
     try playback.perform(.loop, deck: .a, value: 10000, end: 15000)
+    if gesture.flux { try playback.perform(.flux, deck: .a) }
     model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: 22000)]
     model.performance.quantize = 1
     let reference = try PCMAsset(interleavedStereo: [Float](repeating: 0, count: 64000), sampleRate: 8000)
@@ -263,9 +266,25 @@ import Testing
     let queued = try #require(model.playbackSnapshot?.a)
     #expect(queued.phase == .queued && queued.sourceFrame == 10000 && queued.targetBeat == 1)
 
-    if promote {
+    if gesture.promote {
         model.pressPlay(deck: .a, vinylStop: false)
         #expect(model.playbackSnapshot?.a.phase == .queued && model.playbackSnapshot?.a.targetBeat == 1)
+    }
+    if gesture.flux {
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        await playback.flushSourcePreparations()
+        let exit = try #require(playback.core.snapshot()?.a)
+        #expect(exit.phase == .queued && exit.loopEnabled && exit.jumpPending && exit.targetBeat == 1)
+        let audio = playback.core.renderOffline(frames: 64)
+        model.refreshPlayback()
+        let playing = try #require(model.playbackSnapshot?.a)
+        #expect(playing.phase == .playing && !playing.loopEnabled && !playing.jumpPending)
+        #expect(playing.lastStartOutputFrame == 4000)
+        #expect(audio.left.allSatisfy { $0 > 0.01 })
+        await model.finishForShutdown()
+        return
+    }
+    if gesture.promote {
         model.pressPlay(deck: .a, vinylStop: false)
     } else {
         #expect(model.finishHotcuePad(slot: 0, deck: .a))
