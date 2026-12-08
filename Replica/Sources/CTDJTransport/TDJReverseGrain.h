@@ -4,9 +4,12 @@
 
 typedef struct {
     unsigned age, beat_frames, bar_frames, write, available, silent_frames;
-    unsigned length, newest, window, maximum_overlap, overlap_frames, fade_frames;
+    unsigned length, newest, window, maximum_overlap, fade_frames;
+    unsigned minimum_capture, idle_overlap, captured_overlap;
+    unsigned outgoing, incoming, next_start, overlap_remaining, hop_frames;
     unsigned history_limit;
-    double distance, next_distance, speed, target_speed, follow, overlap;
+    float overlap, overlap_follow, blend, outgoing_weight;
+    double speed, target_speed, follow;
     bool primed, pressed, captured, releasing;
 } reverse_grain;
 
@@ -16,6 +19,7 @@ static void reverse_reset(reverse_grain *v) {
         .maximum_overlap = v->maximum_overlap,
         .history_limit = v->history_limit,
         .follow = v->follow,
+        .overlap_follow = v->overlap_follow,
         .speed = 0.01,
         .target_speed = 0.01,
     };
@@ -27,6 +31,9 @@ static void reverse_init(reverse_grain *v, double rate, unsigned capacity) {
     // Leave enough space to collect new audio during the release fade.
     v->history_limit = capacity > v->fade_frames + 4 ? capacity - v->fade_frames - 4 : capacity;
     v->follow = 1 - pow(0.99, 44100 / rate);
+    // Use the equivalent per-frame coefficient for a 64-frame archive ramp.
+    // This keeps grain timing independent of the audio callback size.
+    v->overlap_follow = (float)(1 - pow(1 - 64 * 0.0002, 44100 / (64 * rate)));
     reverse_reset(v);
 }
 
@@ -45,10 +52,18 @@ static unsigned reverse_window(unsigned last_frame, unsigned beat_frames) {
     return (unsigned)(window > last_frame ? (window + 1) / 2 : window);
 }
 
+static unsigned reverse_overlap(const reverse_grain *v, unsigned window) {
+    unsigned half = (window + 1) / 2;
+    return half < v->maximum_overlap ? half : v->maximum_overlap;
+}
+
 static void reverse_prepare(reverse_grain *v, double rate, double bpm, double x) {
     v->beat_frames = (unsigned)fmax(1, floor(rate * 60 / fmax(30, bpm)));
     v->bar_frames = 4 * v->beat_frames;
     v->target_speed = 0.01 + 0.99 * x;
+    unsigned window = reverse_window(0, v->beat_frames);
+    v->minimum_capture = window > 4 ? window : 4;
+    v->idle_overlap = reverse_overlap(v, window);
 }
 
 static void reverse_begin(reverse_grain *v, ramp *wet, bool enabled, double amount) {
@@ -88,9 +103,10 @@ static void reverse_latch(reverse_grain *v, unsigned capacity) {
     unsigned window = reverse_window(v->length - 1, v->beat_frames);
     unsigned usable = v->length - 1;
     v->window = window < usable ? window : usable;
-    unsigned overlap = (v->window + 1) / 2;
-    v->overlap_frames = overlap < v->maximum_overlap ? overlap : v->maximum_overlap;
-    v->distance = v->next_distance = v->overlap = 0;
+    v->captured_overlap = reverse_overlap(v, v->window);
+    v->outgoing = v->incoming = v->next_start = v->overlap_remaining = v->hop_frames = 0;
+    v->blend = 0;
+    v->outgoing_weight = 1;
     v->captured = true;
 }
 
@@ -98,21 +114,34 @@ static unsigned reverse_index(const reverse_grain *v, unsigned capacity, unsigne
     return back <= v->newest ? v->newest - back : v->newest + capacity - back;
 }
 
-static void reverse_read(const reverse_grain *v, const float *buffer, unsigned capacity, double distance,
-                         double sample[2]) {
-    unsigned last = v->length - 1;
-    double position = fmin(distance, last);
-    unsigned base = (unsigned)position;
-    double t = position - base;
-    unsigned previous = 2 * reverse_index(v, capacity, base ? base - 1 : 0);
-    unsigned centre = 2 * reverse_index(v, capacity, base);
-    unsigned next = 2 * reverse_index(v, capacity, base < last ? base + 1 : last);
-    unsigned after = 2 * reverse_index(v, capacity, base + 2 < last ? base + 2 : last);
-    for (int ch = 0; ch < 2; ch++) {
-        double a = buffer[previous + ch], b = buffer[centre + ch];
-        double c = buffer[next + ch], d = buffer[after + ch];
-        sample[ch] = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+static void reverse_advance_grains(reverse_grain *v) {
+    unsigned overlap = (unsigned)fmaxf(1, roundf(v->overlap));
+    if (overlap > v->captured_overlap)
+        overlap = v->captured_overlap;
+    if (!v->hop_frames) {
+        v->hop_frames = v->overlap_remaining = overlap;
+        return;
     }
+    unsigned last = v->length - 1;
+    if (v->outgoing < last)
+        v->outgoing++;
+    if (v->incoming < last)
+        v->incoming++;
+    if (!--v->overlap_remaining) {
+        v->outgoing = v->incoming;
+        // Wrap when the next grain would cross the repeat end. Carry its overshoot into both clocks.
+        unsigned end = v->next_start + v->hop_frames;
+        if (end > v->window) {
+            v->next_start = end - v->window;
+            v->incoming = v->next_start;
+        } else {
+            v->incoming = v->next_start;
+            v->next_start += (unsigned)round(v->hop_frames * v->speed);
+        }
+        v->outgoing_weight = v->blend;
+        v->hop_frames = v->overlap_remaining = overlap;
+    }
+    v->blend = fmaxf(0, 1 - v->outgoing_weight * v->overlap_remaining / overlap);
 }
 
 static void reverse_sample(reverse_grain *v, ramp *wet, float *buffer, unsigned capacity, double amount,
@@ -130,11 +159,10 @@ static void reverse_sample(reverse_grain *v, ramp *wet, float *buffer, unsigned 
 
     if (v->releasing && wet->value == 0)
         v->captured = v->releasing = false;
-    // Play live audio until both interpolation and the next repeat have valid samples.
-    unsigned minimum = reverse_window(0, v->beat_frames);
-    if (minimum < 4)
-        minimum = 4;
-    if (v->pressed && !v->captured && v->primed && v->available >= minimum &&
+    unsigned target_overlap = v->captured ? v->captured_overlap : v->idle_overlap;
+    v->overlap += (target_overlap - v->overlap) * v->overlap_follow;
+    // Play live audio until a repeat has enough valid history.
+    if (v->pressed && !v->captured && v->primed && v->available >= v->minimum_capture &&
         v->available > v->silent_frames) {
         reverse_latch(v, capacity);
         ramp_set(wet, amount, v->fade_frames);
@@ -145,32 +173,16 @@ static void reverse_sample(reverse_grain *v, ramp *wet, float *buffer, unsigned 
     if (!v->captured)
         return;
 
-    double outgoing[2];
-    if (mix > 0)
-        reverse_read(v, buffer, capacity, v->distance, outgoing);
-    double step = 1.0 / v->overlap_frames;
-    if (v->overlap == 0 && v->distance >= v->window - v->overlap_frames * v->speed) {
-        v->next_distance = 0;
-        v->overlap = step;
-    } else if (v->overlap > 0) {
-        if (mix > 0) {
-            double incoming[2];
-            reverse_read(v, buffer, capacity, v->next_distance, incoming);
-            double weight = v->overlap * v->overlap * (3 - 2 * v->overlap);
-            for (int ch = 0; ch < 2; ch++)
-                outgoing[ch] += (incoming[ch] - outgoing[ch]) * weight;
-        }
-        v->next_distance += v->speed;
-        v->overlap += step;
-        if (v->overlap >= 1) {
-            v->distance = v->next_distance - v->speed;
-            v->overlap = 0;
-        }
-    }
-    v->distance += v->speed;
+    // Lift returns from the last blended source position while recording the next capture.
+    if (!v->releasing)
+        reverse_advance_grains(v);
     if (mix > 0) {
-        *l += (outgoing[0] - *l) * mix;
-        *r += (outgoing[1] - *r) * mix;
+        unsigned a = 2 * reverse_index(v, capacity, v->outgoing);
+        unsigned b = 2 * reverse_index(v, capacity, v->incoming);
+        double left = buffer[a] + (buffer[b] - buffer[a]) * v->blend;
+        double right = buffer[a + 1] + (buffer[b + 1] - buffer[a + 1]) * v->blend;
+        *l += (left - *l) * mix;
+        *r += (right - *r) * mix;
     }
 }
 

@@ -1,8 +1,9 @@
-"""Compare Reverse Grain capture timing, pace and repeat size against TDJ1."""
+"""Compare Reverse Grain capture, grain overlap and lift against TDJ1."""
 
 from itertools import product
 from math import isfinite
 from pathlib import Path
+from statistics import mean, median
 from struct import iter_unpack, pack
 from subprocess import run
 from sys import argv
@@ -77,10 +78,6 @@ def paired(effect, probe, bar, x, y, block_size, evidence):
     assert max(frame[1] for frame in candidate) <= 2097152 / Q24
     if block_size == 128 and y == 1:
         assert max(frame[1] for frame in native[bar:bar + 1024]) > 2097152 * 1.5
-    if y == 1:
-        expected_rate = 0.01 + 0.99 * x
-        slope = (candidate[measure + 1024][0] - candidate[measure][0]) * Q24 / 16384
-        assert abs(slope + expected_rate) < 0.0001, (bar, x, slope)
 
     if evidence:
         path = evidence / f"reverse-{bar}-{x:g}-{y:g}-{block_size}.s32-f32"
@@ -88,6 +85,50 @@ def paired(effect, probe, bar, x, y, block_size, evidence):
             for signal, reference, output in zip(source, native, candidate):
                 file.write(pack("<4i2f", *signal, *reference, *output))
     return candidate
+
+
+def check_seams(effect, probe, evidence):
+    # Use a frame tag on the left and a gain reference on the right.
+    # The limits cover the measured differences from TDJ1's callback-dependent overlap.
+    cases = (
+        (22050, 8268, 0.25, 128, 15),
+        (32768, 12288, 0.5, 128, 20),
+        (32768, 12288, 0.75, 512, 350),
+        (32768, 12288, 1, 128, 25),
+        (88200, 33075, 0, 256, 12),
+        (88200, 33075, 0.5, 512, 12),
+        (32768, 36864, 0.5, 128, 12),
+    )
+    level = 1 << 20
+    for bar, press, x, size, mean_limit in cases:
+        capture = max(press, 4 * (bar // 4) - 1)
+        end = capture + 84000
+        effect.start(True, x, 1, bar, False)
+        tape = bytearray()
+        native = []
+        for start, stop, enabled in ((0, press, False), (press, end, True)):
+            effect.enable(enabled)
+            for pos, count in blocks(start, stop, size):
+                left, right, output = render_tagged(effect, pos, count)
+                native.extend(zip(*output))
+                tape.extend(pack("<IIddd", count, enabled, 44100 * 240 / bar, x, 1))
+                tape.extend(pack(f"<{2 * count}i", *(v for pair in zip(left, right) for v in pair)))
+        result = run([probe, "44100", "reverse"], input=tape, capture_output=True, check=True)
+        actual = list(iter_unpack("<2f", result.stdout))
+        assert len(actual) == len(native) == end
+        assert all(right == level / Q24 for _, right in actual)
+        errors = [abs((l / r - a / b) * level / 16)
+                  for (l, r), (a, b) in zip(native[capture + 2800:], actual[capture + 2800:])
+                  if abs(r / level - 1) < 0.003]
+        assert len(errors) >= 75000, (bar, press, x, size, len(errors))
+        metrics = mean(errors), median(errors)
+        print(f"Seams {bar}/{press}, X={x:g}, block {size}: {len(errors)} samples, "
+              f"mean {metrics[0]:.3f}, median {metrics[1]:.3f} frames.", flush=True)
+        if evidence:
+            path = evidence / f"reverse-seams-{bar}-{press}-{x:g}-{size}.s32-f32"
+            path.write_bytes(b"".join(pack("<2i2f", *ref, *candidate)
+                                      for ref, candidate in zip(native, actual)))
+        assert metrics[0] < mean_limit and metrics[1] < 35, (bar, press, x, size, metrics)
 
 
 def check_retouch(probe):
@@ -126,5 +167,6 @@ if __name__ == "__main__":
     for amount in (0, 0.5):
         paired(reverse, argv[2], 32768, 0.5, amount, 128, target)
         cases += 1
-    print(f"{cases} paired timing, rate, mix and release cases passed.")
+    print(f"{cases} paired timing, mix and release cases passed.")
     check_retouch(argv[2])
+    check_seams(reverse, argv[2], target)

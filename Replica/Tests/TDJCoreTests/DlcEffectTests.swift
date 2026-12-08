@@ -97,6 +97,7 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double, frequency: Double 
         let tag = Float(frame) * 0.000006 + 0.1
         return [tag, -tag]
     }
+    var meanTags: [Double] = []
     for x in [0.25, 0.75] {
         let (core, g) = try dlcRig(samples)
         try core.setMasterBPM(120)
@@ -106,10 +107,14 @@ private func dlcTone(_ effect: PerformanceEffect?, x: Double, frequency: Double 
         #expect(abs(before.left[8000] - samples[2 * 8000] * 0.5) < 0.000001)
         #expect(abs(before.left[15998] - samples[2 * 15998] * 0.5) < 0.000001)
         let pressed = core.renderOffline(frames: 1200)
-        let slope = Double(pressed.left[1100] - pressed.left[100]) / 1000
-        #expect(abs(slope / -0.000003 - (0.01 + 0.99 * x)) < 0.001)
+        // The first reader moves backwards one frame per sample at both pad positions.
+        let firstGrainDelta = pressed.left[128] - pressed.left[64]
+        #expect(abs(firstGrainDelta + 64 * 0.000003) < 0.000001)
+        let settled = pressed.left[800..<1200]
+        meanTags.append(settled.reduce(0) { $0 + Double($1) } / Double(settled.count))
         #expect(core.snapshot()?.a.sourceFrame == 17199)
     }
+    #expect(meanTags[0] > meanTags[1])
 }
 
 @Test func reverseGrainCapturesAudioAndReengagementCannotReplayItsOldCapture() throws {
