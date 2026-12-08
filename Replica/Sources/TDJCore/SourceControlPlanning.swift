@@ -281,7 +281,7 @@ extension SourceControl {
             guard state.synced == synced, !synced || (state.adaptiveMap == nil && state.grid != nil && entry < Double(frames)),
                 state.touchActive, state.touchWasPlaying, !state.loopEnabled,
                 !state.ordinaryFreezeActive, !state.slicePlayPreparing, !heldLoop, !state.jumpPending,
-                rate.isFinite, abs(rate) <= 1, entry.isFinite, entry >= 0
+                rate.isFinite, abs(rate) <= 1, entry.isFinite, synced || entry >= 0
             else {
                 return Self.releaseControllerScratch(deck: deck, generation: generation, outgoingRate: rate, snapshot: nil)
                     .preparationTargets(snapshot: snapshot, deck: deck, frames: frames)
@@ -290,7 +290,7 @@ extension SourceControl {
             outgoing.performanceRate = rate < 0 ? -1 : 1
             outgoing.keylock = false
             outgoing.reserveContinuing = false
-            target.position = entry < Double(frames) ? entry : state.sourceFrame
+            target.position = entry < Double(frames) ? max(0, entry) : state.sourceFrame
             target.continuingPosition = target.position
             target.performanceRate = 1
             target.reserveContinuing = false

@@ -1049,7 +1049,7 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
         return status;
     if (d->scratch_resume_at) {
         tdj_stream_target release = t;
-        release.position = d->scratch_resume_position;
+        release.position = fmax(0, d->scratch_resume_position);
         release.performance_rate = 1;
         release.reserve_continuing = false;
         tdj_stream_request pending;
@@ -1134,7 +1134,7 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     tdj_stream_target t = stream_target(d, master);
     out[0] = (tdj_stream_future){t, moving, continuing, timeline, timeline};
     if (d->scratch_resume_at) {
-        t.position = d->scratch_resume_position;
+        t.position = fmax(0, d->scratch_resume_position);
         t.performance_rate = 1;
         t.reserve_continuing = false;
         out[1] = (tdj_stream_future){t, 2, 0, pending_timeline, pending_timeline};
@@ -3648,14 +3648,18 @@ static int apply(tdj_engine *e, tdj_command c) {
             bool synced_resume = c.value == TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME;
             bool projected_scratch_release = controller_scratch_release && scheduled_scratch_release(c.value) &&
                 synced_resume == d->synced && (!synced_resume || (!d->map.count && d->bpm > 0 && c.value3 < d->asset->frames)) &&
-                !d->jump_pending && isfinite(c.value3) && c.value3 >= 0;
+                !d->jump_pending && isfinite(c.value3) && (synced_resume || c.value3 >= 0);
+            bool before_file = projected_scratch_release && c.value3 < 0;
+            uint64_t deadline = c.scratch_resume_output_frame;
+            if (before_file && deadline <= e->frame)
+                deadline = e->frame ? e->frame : 1;
             if (projected_scratch_release && d->state == TDJ_PLAYING && c.value3 < d->asset->frames &&
-                c.scratch_resume_output_frame > e->frame) {
-                double until = (double)(c.scratch_resume_output_frame - e->frame);
+                (before_file || deadline > e->frame)) {
+                double until = (double)(deadline - e->frame);
                 double last_scratch_frame = d->position + c.value2 * until * d->asset->rate / e->rate;
-                if (last_scratch_frame >= 0 && last_scratch_frame < d->asset->frames) {
+                if ((before_file || last_scratch_frame >= 0) && last_scratch_frame < d->asset->frames) {
                     deck waiting = *d;
-                    waiting.scratch_resume_at = c.scratch_resume_output_frame;
+                    waiting.scratch_resume_at = deadline;
                     waiting.scratch_resume_position = c.value3;
                     waiting.scratch_resume_rate = c.value2;
                     waiting.performance_rate = c.value2 / source_rate(e, d);
@@ -3671,6 +3675,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                         return status;
                 }
             }
+            projected_scratch_release = projected_scratch_release && !before_file;
             deck proposed = *d;
             proposed.scratch_resume_at = 0;
             proposed.touch_active = false;
@@ -4513,7 +4518,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             deck *d = &e->decks[i];
             if (d->scratch_resume_at && e->frame >= d->scratch_resume_at) {
                 d->scratch_resume_at = 0;
-                if (d->state == TDJ_PLAYING && d->touch_active) {
+                if (d->state == TDJ_PLAYING && d->touch_active && d->scratch_resume_position < 0 &&
+                    d->synced && !d->map.count && !d->loop_enabled) {
+                    // Advance the pre-roll clock. Keep the scratch audible until a file read can start.
+                    unsigned segment = (unsigned)fmin(count - f, fmax(1, round(128 * e->rate / 44100)));
+                    d->scratch_resume_position += segment * d->asset->rate / e->rate * source_rate(e, d);
+                    d->scratch_resume_at = e->frame + segment;
+                } else if (d->state == TDJ_PLAYING && d->touch_active) {
                     tdj_command release = {.kind = TDJ_TOUCH, .deck = i, .generation = d->generation,
                                            .value = d->scratch_resume_synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
                                                                              : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
