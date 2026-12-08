@@ -5668,7 +5668,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (d->slice_play_promoted)
                     d->last_start = e->frame;
             }
-            double volume = ramp_next(&e->mix.decks[i].volume), cue = ramp_next(&e->mix.decks[i].cue);
+            double volume = mixer_volume_gain(ramp_next(&e->mix.decks[i].volume));
+            double cue = ramp_next(&e->mix.decks[i].cue);
             hotcue_transition *fade = &transition->hotcue;
             scratch_motion *motion = &transition->motion;
             bool scratch_loop = motion->signed_head && d->loop_enabled && uses_scratch_filter(d);
