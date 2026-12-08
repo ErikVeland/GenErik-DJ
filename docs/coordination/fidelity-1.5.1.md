@@ -1238,6 +1238,16 @@ With Key Lock off, the maximum normalised release difference outside seam smooth
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r828/`. [Active loop mixer comparison](../../tools/fidelity/arm_s2mk2_active_loop.py)
 
+#### Retired S2 MK2 playback voice at Loop Out
+
+R829 carries fractional source phase and the required earlier samples from each mixer segment. On an ordinary S2 MK2 press in a fixed-grid loop with Key Lock off, the fading playback voice takes those values and the loop bounds. It interpolates across Loop Out before it finishes the fade. The release preserves the same playback voice when lift overlaps the press fade. Normal playback retains its seam smoothing.
+
+All 1,296 non-unity pairs matched the replacement entry and deadline. With Key Lock off, the maximum normalised error at the retired voice seam fell from 0.087560 to 0.000020. The short-hold release error outside normal seam smoothing fell from 0.029493 to 0.000038. The 288 natural-approach pairs, 78 additional rate and callback checks, 504 unity-rate pairs and 12 focused Swift tests passed.
+
+Key Lock PCM, the replacement voice's ordinary seam smoothing, tempo changes during contact and paired A10X checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r829/`. [Active loop mixer comparison](../../tools/fidelity/arm_s2mk2_active_loop.py)
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)

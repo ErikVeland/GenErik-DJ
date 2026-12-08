@@ -240,6 +240,9 @@ def compare_speed_audio(case, binary, streamed):
             else:
                 name = "release_audio_error"
         metrics[name] = max(metrics[name], error)
+    if not keylock:
+        assert max(metrics["press_audio_error"], metrics["press_seam_error"]) < 0.00005, (args, metrics)
+        assert metrics["release_audio_error"] < 0.00025, (args, metrics)
     metrics["release_gain_at_256"] = native_audio[hold * width + 256]
     if case["rate"] == 0 and hold * width > 256:
         original_onset = next(i for i, sample in enumerate(archive_audio[hold * width:]) if sample)
