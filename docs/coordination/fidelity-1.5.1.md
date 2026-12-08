@@ -1866,6 +1866,14 @@ The host run passed 26 core cases and five interface cases. It covered exact-bou
 
 R657 cross-checked the retained XML and the saved NML collection. Of 1,039 recorded entries, 781 have a GUID that also appears as a Music persistent ID in the collection. Of those, 780 also have the same title and artist after case and whitespace normalisation. This confirms the native-ID format in the matched rows. ID differences and tracks absent from the collection still need a paired run.
 
+### WAV tracklist order after a mute
+
+R862 runs the archived row update at `0x20cc54` and the export pass at `0x20ce58` up to the XML writer. The row key includes both words of the track ID and the loaded deck identity. A new qualifying load of the same track can add another row. [Archive replay](../../tools/fidelity/arm_recording_tracklist_order.py)
+
+In all eight cases the exporter retained the row order from first observation. In the mute cases, Deck A reached the five-second threshold after Deck B. The exported rows still listed Deck A first, at second 3, followed by Deck B at second 1. All 27 retained exports were chronological in the saved sets. Five contained repeated GUIDs. The controlled replay establishes the order for a case the saved sets did not exhibit.
+
+The baseline Mac test reproduced the opposite XML row order. GenErik now captures the order of first observation and sorts the qualified rows on the file writer. Each row keeps the start of its qualifying interval. The native row remains 24 bytes. The focused export case also checks that the timed text still follows audible playback and that a new load can repeat a GUID. All 17 focused Mac tests passed. A paired capture of the original observation cadence remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r862/`.
+
 ## Music analysis and recommendations
 
 R648 passed four matching variants and two linked-collection checks. The matching pass retained validated Traktor tempo and key data. The failure in the later structure pass did not discard that data. The app code came from `c0a467c52`. Local logs are in `TestBuilds/r648/`.
