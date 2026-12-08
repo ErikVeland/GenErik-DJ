@@ -186,6 +186,14 @@ The numbered control `0xA9` takes a separate route through `0x335B0` and `0x586F
 
 GenErik still routes only its numbered beat buttons to the downbeat editor. Its fixed-grid button updates the downbeat index within the bar. The waveform path needs the guide hit area, signed origin edit and edge routing. Paired captures must check the guide line placement and touch-to-audio timing. Archive traces and logs are under `fidelity-reruns/2026-12-08-r770` on the iTunes evidence volume.
 
+### Four-beat guide when the editor opens
+
+R771 replays the editor entry at `0xF1800` through the guide placement call at `0xF1AD4`. The archive selects the bar containing the current waveform position. The next bar starts at its first beat, including when the waveform position lands exactly on that beat. A guide endpoint can lie before the first audio frame. TDJ1 places the four beats across two thirds of the waveform, with room to see the adjoining beats. The replay passed 1,008 placements across three tempos, three waveform widths and four bar origins. It supplies the renderer's position and bounds and stops before drawing.
+
+GenErik now fits the current fixed-grid bar when the editor opens. The editor has its own zoom and restores the performance zoom on close. The magnetic fit starts from the bar at the left guide position. Flex Grid retains its own inspection behavior. Physical iPad placement, the waveform tap hit area and the signed-origin edit remain open. [Guide entry and zoom tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+The original GenErik host run failed the entry, file-edge and zoom checks. All 75 focused host tests passed serially on the final source, and the iOS ARM64 Swift parse passed. The parallel run exhausted playback memory in streamed fixtures. A separate baseline run reproduced an old test expectation that applied an A/B track edit to empty decks C and D. The corrected test checks both loaded and empty decks. Archive and host evidence is under `fidelity-reruns/2026-12-08-r771` on the iTunes evidence volume.
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)

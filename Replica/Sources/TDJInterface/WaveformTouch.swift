@@ -707,7 +707,7 @@ enum GridPhaseRelease {
             }
             if remaining.count < 2 {
                 if model.pendingMagneticGridFits[deck] == nil {
-                    finishGridGesture(model, deck: deck, magnetize: true, edit: .tempoFit)
+                    finishGridGesture(model, deck: deck, span: pinch.span, magnetize: true, edit: .tempoFit)
                 }
                 gridPinch = nil
                 initial = remaining
@@ -748,7 +748,7 @@ enum GridPhaseRelease {
         if event.phase == .ended {
             if moved {
                 let period = initialGrid?.framesPerBeat ?? .infinity
-                finishGridGesture(model, deck: deck,
+                finishGridGesture(model, deck: deck, span: span,
                     magnetize: carriedGridEdit != nil || abs(displacement) > 0.15 * period, edit: carriedGridEdit ?? .phase)
             }
             initial = []
@@ -765,7 +765,7 @@ enum GridPhaseRelease {
     }
 
     private func finishGridGesture(
-        _ model: ReplicaModel, deck: DeckID, magnetize: Bool, edit: BeatGridEdit = .phase
+        _ model: ReplicaModel, deck: DeckID, span: Double, magnetize: Bool, edit: BeatGridEdit = .phase
     ) {
         guard var preview = model.gridGestureDraft.removeValue(forKey: deck), model.canEditGrid(deck),
             let committed = model.grid(deck), let baseline = gridEditBaseline,
@@ -777,7 +777,9 @@ enum GridPhaseRelease {
         if magnetize, initialTiming?.adaptive == nil {
             let guide = initialGrid ?? baseline
             let beatOne = Double(guide.downbeatOffset)
-            let barBeat = beatOne + 4 * ((guide.beat(atFrame: center) - beatOne) / 4).rounded()
+            let guidePosition = model.gridInspectionZoom[deck] == nil ? center :
+                center + (GridInspectionViewport.guideStart - 0.5) * span
+            let barBeat = beatOne + 4 * ((guide.beat(atFrame: guidePosition) - beatOne) / 4).rounded()
             let guideStart = preview.frame(atBeat: barBeat)
             if model.startPreparedMagneticGridFit(deck: deck, guideStart: guideStart,
                                                   preview: preview, saved: committed, edit: edit) { return }

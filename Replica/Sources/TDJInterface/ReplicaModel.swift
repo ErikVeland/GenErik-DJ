@@ -135,6 +135,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var gridLocked: Set<DeckID> = []
     @ObservationIgnored var gridWaveformContacts: [DeckID: ObjectIdentifier] = [:]
     @ObservationIgnored var gridViewportBeforeInspection: [DeckID: Double] = [:]
+    var gridInspectionZoom: [DeckID: Double] = [:]
     public var gridTapMode: Set<DeckID> = []
     public private(set) var detectingGrids: Set<DeckID> = []
     @ObservationIgnored var gridDetectionTasks: [DeckID: Task<Void, Never>] = [:]
@@ -1131,6 +1132,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     func waveformZoomSeconds(deck: DeckID) -> Double {
+        if pendingNativeSelection[deck] == nil, let seconds = gridInspectionZoom[deck] { return seconds }
         let zoom = waveformZoom[deck]
         guard pendingNativeSelection[deck] == nil, let zoom, zoom.loadID == loadIdentity(deck) else {
             return WaveformLayers.defaultSeconds(bpm: nil)
@@ -1140,6 +1142,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 
     func setWaveformZoomSeconds(_ seconds: Double, deck: DeckID, loadID: UUID?) {
         guard let loadID, loadID == loadIdentity(deck), pendingNativeSelection[deck] == nil else { return }
+        if gridInspectionZoom[deck] != nil {
+            gridInspectionZoom[deck] = seconds
+            return
+        }
         waveformZoom[deck] = (loadID, seconds)
     }
 
@@ -1654,6 +1660,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         gridDraft[deck] = pendingPreparations[trackID]?.value.grid
         gridGestureDraft[deck] = nil
         gridViewportBeforeInspection[deck] = nil
+        gridInspectionZoom[deck] = nil
         editing.remove(deck)
         frozen.remove(deck)
         frozenOnLoad.remove(deck)
@@ -2321,6 +2328,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     gridDraft[deck] = nil
                     gridGestureDraft[deck] = nil
                     gridViewportBeforeInspection[deck] = nil
+                    gridInspectionZoom[deck] = nil
                     editing.remove(deck)
                     frozen.remove(deck)
                     frozenOnLoad.remove(deck)

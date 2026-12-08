@@ -46,15 +46,25 @@ struct FrozenWaveformScale {
 }
 
 enum GridInspectionViewport {
+    static let guideStart = 155.0 / 936
+
     static func start(current: Double?, playhead: Double?, timing: BeatTiming?, frameCount: Int64)
-        -> (previous: Double, center: Double)
+        -> (previous: Double, center: Double, zoomSeconds: Double?)
     {
         let previous = current.flatMap { $0.isFinite ? $0 : nil }
             ?? playhead.flatMap { $0.isFinite ? $0 : nil } ?? 0
         guard let timing, frameCount > 0,
             let beatOne = timing.nearestDownbeatFrame(to: previous, within: 0..<Double(frameCount))
-        else { return (previous, previous) }
-        return (previous, beatOne)
+        else { return (previous, previous, nil) }
+        guard timing.adaptive == nil else { return (previous, beatOne, nil) }
+        let grid = timing.fixed
+        let barOrigin = grid.frame(atBeat: Double(grid.downbeatOffset))
+        let barLength = 4 * grid.framesPerBeat
+        let left = barOrigin + floor((previous - barOrigin) / barLength) * barLength
+        let span = 6 * grid.framesPerBeat
+        let center = left + (0.5 - guideStart) * span
+        guard center.isFinite, span.isFinite else { return (previous, beatOne, nil) }
+        return (previous, center, span / grid.sampleRate)
     }
 }
 
@@ -213,6 +223,7 @@ extension ReplicaModel {
         if editing.contains(deck) {
             gridGestureDraft[deck] = nil
             editing.remove(deck)
+            gridInspectionZoom[deck] = nil
             let previous = gridViewportBeforeInspection.removeValue(forKey: deck)
             if let previous, frozen.contains(deck) || previewing.contains(deck) {
                 viewport[deck] = previous
@@ -224,6 +235,7 @@ extension ReplicaModel {
                 current: viewport[deck], playhead: waveformPlayback(deck)?.sourceFrame, timing: timing(deck),
                 frameCount: track(deck)?.analysis.frameCount ?? 0)
             gridViewportBeforeInspection[deck] = inspection.previous
+            gridInspectionZoom[deck] = inspection.zoomSeconds
             loadedWaveformPresentations[deck] = nil
             editing.insert(deck)
             viewport[deck] = inspection.center
