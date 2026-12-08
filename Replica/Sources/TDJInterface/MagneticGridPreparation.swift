@@ -2,12 +2,26 @@ import Foundation
 import TDJCore
 
 extension ReplicaModel {
+    func applyGridWaveformTap(_ beats: Int, deck: DeckID) {
+        guard beats != 0, let trackID = loaded[deck], let saved = grid(deck) else { return }
+        let fittingDeck = pendingMagneticGridFits[deck] != nil ? deck : DeckID.allCases.first {
+            loaded[$0] == trackID && pendingMagneticGridFits[$0] != nil
+        }
+        if let fittingDeck {
+            pendingMagneticGridFits[fittingDeck]?.waveformTaps.append(beats)
+            return
+        }
+        let edited = GridWaveformTap.applying(beats, to: saved)
+        if edited != saved { saveGrid(edited, deck: deck, edit: .phase) }
+    }
+
     @discardableResult func cancelPendingMagneticGridFit(deck: DeckID) -> (preview: BeatGrid, edit: BeatGridEdit)? {
         guard let pending = pendingMagneticGridFits.removeValue(forKey: deck) else { return nil }
         pending.task.cancel()
         playback.endMagneticGridFit(deck: deck, grid: nil)
         if gridGestureDraft[deck] == pending.preview { gridGestureDraft[deck] = nil }
-        return (pending.preview, pending.edit)
+        let preview = pending.waveformTaps.reduce(pending.preview) { GridWaveformTap.applying($1, to: $0) }
+        return (preview, pending.edit)
     }
 
     func startPreparedMagneticGridFit(
@@ -25,7 +39,9 @@ extension ReplicaModel {
         if gridGestureDraft[deck] != preview { gridGestureDraft[deck] = preview }
         let task = Task(priority: .userInitiated) { [weak self] in
             let fit = try? await source.events.fit(guideStart: guideStart, preview: preview, saved: saved, edit: edit)
-            guard !Task.isCancelled, let self, self.pendingMagneticGridFits[deck]?.request == request else { return }
+            guard !Task.isCancelled, let self, let pending = self.pendingMagneticGridFits[deck],
+                pending.request == request
+            else { return }
             self.pendingMagneticGridFits[deck] = nil
             if self.gridGestureDraft[deck] == preview { self.gridGestureDraft[deck] = nil }
             guard self.loadIdentity(deck) == load, self.track(deck)?.analysis.contentSHA256 == content,
@@ -35,12 +51,14 @@ extension ReplicaModel {
                 self.refreshPlayback()
                 return
             }
-            let grid = fit ?? preview
-            if grid != saved { self.saveGrid(grid, deck: deck, edit: fit == nil ? edit : .tempoFit) }
+            let fitted = fit ?? preview
+            let grid = pending.waveformTaps.reduce(fitted) { GridWaveformTap.applying($1, to: $0) }
+            let resolvedEdit: BeatGridEdit = fitted == saved ? .phase : (fit == nil ? edit : .tempoFit)
+            if grid != saved { self.saveGrid(grid, deck: deck, edit: resolvedEdit) }
             self.playback.endMagneticGridFit(deck: deck, grid: grid)
             self.refreshPlayback()
         }
-        pendingMagneticGridFits[deck] = (request, preview, edit, task)
+        pendingMagneticGridFits[deck] = (request, preview, edit, [], task)
         return true
     }
 

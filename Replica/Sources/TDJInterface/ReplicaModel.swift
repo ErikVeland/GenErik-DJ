@@ -105,7 +105,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var magneticGridPreparation: [DeckID: (load: UUID, request: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored var preparedMagneticGridEvents: [DeckID: (load: UUID, events: PreparedMagneticGridEvents)] = [:]
     @ObservationIgnored var pendingMagneticGridFits:
-        [DeckID: (request: UUID, preview: BeatGrid, edit: BeatGridEdit, task: Task<Void, Never>)] = [:]
+        [DeckID: (request: UUID, preview: BeatGrid, edit: BeatGridEdit, waveformTaps: [Int], task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var waveformRequests: [String: UUID] = [:]
     @ObservationIgnored private var waveformShutdown = false
     @ObservationIgnored private var loadedTrackCache: [DeckID: (String, Track?)] = [:]

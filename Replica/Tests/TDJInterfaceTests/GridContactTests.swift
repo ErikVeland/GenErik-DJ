@@ -104,6 +104,99 @@ func phaseReleaseUsesTheGuideCutoffAfterWholePointRounding(points: Double) async
     #expect(contact.point(id: 2, location: CGPoint(x: 325, y: 125), frame: first)?.x == 0.5)
 }
 
+@Test(arguments: [
+    (936.0, 153.75, 0), (936.0, 154.5, -1), (936.0, 155.0, -1), (936.0, 156.0, 0),
+    (936.0, 250.0, 0), (936.0, 325.0, 1), (936.0, 475.0, 2), (936.0, 635.0, 3),
+    (936.0, 779.0, 3), (936.0, 780.0, 0), (624.0, 520.0, 4), (624.0, 521.0, 0),
+]) @MainActor
+func waveformGridTapCommitsTheSignedGuideIntervalAtRelease(width: Double, point x: Double, beats: Int) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let cue = grid.anchorFrame + 1000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let session = WaveformGestureSession()
+    let touch = SurfacePoint(id: 1, x: x / width, y: 0.75)
+    session.handle(.init(phase: .began, points: [touch], ending: []), model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .ended, points: [touch], ending: [1], referenceWidth: width),
+        model: model, deck: .a, span: span)
+    let expected = grid.anchorFrame + Double(beats) * grid.framesPerBeat
+    #expect(model.playback.core.snapshot()?.a.grid?.anchorFrame == expected)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.flushWrites()
+    #expect(model.library.track(id: track.id)?.grid?.anchorFrame == expected)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func waveformGridTapDoesNotFollowPinchCancelOrGridLock() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    model.jump(grid.anchorFrame + 1000, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
+    let session = WaveformGestureSession()
+    let first = SurfacePoint(id: 1, x: 0.40, y: 0.75)
+    let second = SurfacePoint(id: 2, x: 0.65, y: 0.75)
+    session.handle(.init(phase: .began, points: [first], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .began, points: [first, second], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .ended, points: [first, second], ending: [2]), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .ended, points: [first], ending: [1], referenceWidth: 936),
+        model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    session.handle(.init(phase: .began, points: [first], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .cancelled, points: [first], ending: [1]), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .ended, points: [first], ending: [1], referenceWidth: 936),
+        model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    model.gridLocked.insert(.a)
+    session.handle(.init(phase: .began, points: [first], ending: []), model: model, deck: .a, span: span)
+    session.handle(.init(phase: .ended, points: [first], ending: [1], referenceWidth: 936),
+        model: model, deck: .a, span: span)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [DeckID.a, .b]) @MainActor
+func waveformGridTapsApplyInOrderAfterTheFittedGrid(tapDeck: DeckID) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
+    let cue = 12_000.25
+    if tapDeck == .b {
+        model.load(trackID: track.id, deck: .b)
+        await model.playbackLoads?.value
+        model.toggleGridEditing(deck: .b)
+    }
+    model.jump(cue, deck: .a, quantized: false)
+    releaseMagneticDrag(model: model, grid: grid)
+    let pending = try #require(model.pendingMagneticGridFits[.a])
+    let events = try #require(model.preparedMagneticGridEvents[.a]?.events)
+    let span = 6 * grid.framesPerBeat
+    let session = WaveformGestureSession()
+    for (id, x) in [(3, 0.4), (4, 0.55)] {
+        let tap = SurfacePoint(id: id, x: x, y: 0.75)
+        session.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: tapDeck, span: span)
+        session.handle(.init(phase: .ended, points: [tap], ending: [id], referenceWidth: 936),
+            model: model, deck: tapDeck, span: span)
+    }
+    #expect(model.pendingMagneticGridFits[.a]?.waveformTaps == [1, 2])
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    let reference = try await events.fit(
+        guideStart: pending.preview.anchorFrame, preview: pending.preview, saved: grid, edit: pending.edit)
+    let fitted = try #require(reference)
+    let expected = GridWaveformTap.applying(2, to: GridWaveformTap.applying(1, to: fitted))
+    await model.flushWrites()
+    #expect(model.playback.core.snapshot()?.a.grid == expected)
+    #expect(model.playback.core.snapshot()?[tapDeck].grid == expected)
+    #expect(model.library.track(id: track.id)?.grid == expected)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true], [BeatGridEdit.phase, .tempoFit]) @MainActor
 func gridReleaseWithUnavailableCacheUsesTheEmptyEventFit(corrupt: Bool, edit: BeatGridEdit) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)

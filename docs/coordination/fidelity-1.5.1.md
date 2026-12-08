@@ -184,15 +184,25 @@ The 72 waveform cases cover negative one through positive four beats, three temp
 
 The numbered control `0xA9` takes a separate route through `0x335B0` and `0x586FA`. It accepts four indices, skips index zero and dispatches indices one through three to `0x5B5F0`. Index four is out of range for this control. Both commands are gated when the deck's grid lock is set. The replay covers five numbered selections and two locked controls. [ARM replay](../../tools/fidelity/arm_grid_tap_write.py)
 
-GenErik still routes only its numbered beat buttons to the downbeat editor. Its fixed-grid button updates the downbeat index within the bar. The waveform path needs the guide hit area, signed origin edit and edge routing. Paired captures must check the guide line placement and touch-to-audio timing. Archive traces and logs are under `fidelity-reruns/2026-12-08-r770` on the iTunes evidence volume.
+At R770, only GenErik's numbered beat buttons edited the downbeat. R772 adds the waveform tap path below. Archive traces and logs are under `fidelity-reruns/2026-12-08-r770` on the iTunes evidence volume.
 
 ### Four-beat guide when the editor opens
 
 R771 replays the editor entry at `0xF1800` through the guide placement call at `0xF1AD4`. The archive selects the bar containing the current waveform position. The next bar starts at its first beat, including when the waveform position lands exactly on that beat. A guide endpoint can lie before the first audio frame. TDJ1 places the four beats across two thirds of the waveform, with room to see the adjoining beats. The replay passed 1,008 placements across three tempos, three waveform widths and four bar origins. It supplies the renderer's position and bounds and stops before drawing.
 
-GenErik now fits the current fixed-grid bar when the editor opens. The editor has its own zoom and restores the performance zoom on close. The magnetic fit starts from the bar at the left guide position. Flex Grid retains its own inspection behavior. Physical iPad placement, the waveform tap hit area and the signed-origin edit remain open. [Guide entry and zoom tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+GenErik now fits the current fixed-grid bar when the editor opens. The editor has its own zoom and restores the performance zoom on close. The magnetic fit starts from the bar at the left guide position. Flex Grid retains its own inspection behavior. Physical iPad placement remains open. [Guide entry and zoom tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
 
 The original GenErik host run failed the entry, file-edge and zoom checks. All 75 focused host tests passed serially on the final source, and the iOS ARM64 Swift parse passed. The parallel run exhausted playback memory in streamed fixtures. A separate baseline run reproduced an old test expectation that applied an A/B track edit to empty decks C and D. The corrected test checks both loaded and empty decks. Archive and host evidence is under `fidelity-reruns/2026-12-08-r771` on the iTunes evidence volume.
+
+### Signed grid edit on waveform tap release
+
+R772 connects the settled guide's coordinate map at `0xE50C8`, the single-contact release at `0xF5A30–0xF5B68`, and the signed origin writer. The replay supplies the layout and the contact source timestamp from the archived coordinate map. It checks the emitted message before the existing grid translator processes it. At 936 points wide, x = 780 falls outside the source-time gate. At 624 points wide, x = 520 passes the gate and sends four beats. The archive suppresses the tap message when its movement flag is set. [ARM release replay](../../tools/fidelity/arm_grid_tap_release.py)
+
+GenErik now commits a fixed-grid waveform tap at lift. It checks the guide's source-time bounds before it selects the signed beat interval. A zero interval skips the write. The numbered buttons keep their separate selection path. If a magnetic fit is pending, waveform taps apply in order to its result, including taps on a second loaded copy of the track. The existing grid update passes the resolved edit to playback and preparation storage.
+
+The Mac matched all 1,068 archive comparisons at 44.1 and 48 kHz, including 708 nonzero origin writes. All 78 focused host tests passed, and the iOS ARM64 Swift parse passed. The first host run reproduced missing origin writes on tap release. A separate test reproduced a tap on Deck B cancelling Deck A's pending fit for the same track.
+
+Paired iPad checks remain open for contact routing at the guide edges, the viewport after the grid write, and audible timing. Archive and host evidence is under `fidelity-reruns/2026-12-08-r772` on the iTunes evidence volume. [Waveform contact tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
 
 ## Ordinary Synced Play
 
