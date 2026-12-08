@@ -6,7 +6,7 @@ typedef struct {
     double level;
     unsigned target;
     bool moving;
-} flanger_gain;
+} effect_gain_slew;
 
 typedef struct {
     float rate_scale;
@@ -16,7 +16,7 @@ typedef struct {
     int64_t input_position, feedback_position, input_step, feedback_step;
     int64_t period, phase;
     unsigned quantum, block_remaining, chunk_remaining, chunk_length;
-    flanger_gain dry, wet;
+    effect_gain_slew dry, wet;
     bool active;
 } flanger_state;
 
@@ -27,8 +27,8 @@ static void flanger_reset(flanger_state *v) {
     v->written = 0;
     v->input_position = v->feedback_position = 0;
     v->phase = 0;
-    v->dry = (flanger_gain){32767, 32767, false};
-    v->wet = (flanger_gain){0};
+    v->dry = (effect_gain_slew){32767, 32767, false};
+    v->wet = (effect_gain_slew){0};
     v->block_remaining = v->chunk_remaining = 0;
     v->active = false;
     memset(v->previous_input, 0, sizeof(v->previous_input));
@@ -51,7 +51,7 @@ static void flanger_init(flanger_state *v, double rate) {
     flanger_reset(v);
 }
 
-static void flanger_target(flanger_gain *gain, float amount) {
+static void fx_gain_target(effect_gain_slew *gain, float amount) {
     unsigned target = (unsigned)(amount * 32767.0f);
     if (gain->target != target) {
         gain->target = target;
@@ -60,7 +60,7 @@ static void flanger_target(flanger_gain *gain, float amount) {
     }
 }
 
-static double flanger_gain_next(flanger_gain *gain, double step, bool block_end) {
+static double fx_gain_next(effect_gain_slew *gain, double step, bool block_end) {
     if (!gain->moving)
         return gain->target >= 32640 ? 1 : gain->target / 32768.0;
     unsigned level = (unsigned)gain->level & ~127u;
@@ -75,8 +75,8 @@ static double flanger_gain_next(flanger_gain *gain, double step, bool block_end)
 
 static void flanger_begin_block(flanger_state *v, bool enabled, double amount, unsigned frames) {
     float y = enabled ? (float)amount : 0;
-    flanger_target(&v->dry, 1.0f - y);
-    flanger_target(&v->wet, 0.75f * y);
+    fx_gain_target(&v->dry, 1.0f - y);
+    fx_gain_target(&v->wet, 0.75f * y);
     v->block_remaining = frames;
     v->chunk_remaining = 0;
     v->active = frames && (enabled || v->wet.level >= 1);
@@ -145,7 +145,7 @@ static void flanger_process(flanger_state *v, float *buffer, double *l, double *
     if (!v->active) {
         // Short callbacks can finish the wet fade first. Finish the dry fade without moving the tap.
         if (v->dry.moving) {
-            double dry = flanger_gain_next(&v->dry, v->gain_step, !--v->block_remaining);
+            double dry = fx_gain_next(&v->dry, v->gain_step, !--v->block_remaining);
             *l *= dry;
             *r *= dry;
         }
@@ -171,8 +171,8 @@ static void flanger_process(flanger_state *v, float *buffer, double *l, double *
     v->previous_output[1] = v->previous_output[0];
     v->previous_output[0] = filtered;
     bool block_end = !--v->block_remaining;
-    double dry = flanger_gain_next(&v->dry, v->gain_step, block_end);
-    double wet = filtered * flanger_gain_next(&v->wet, v->gain_step, block_end);
+    double dry = fx_gain_next(&v->dry, v->gain_step, block_end);
+    double wet = filtered * fx_gain_next(&v->wet, v->gain_step, block_end);
     *l = *l * dry + wet;
     *r = *r * dry + wet;
     v->feedback_position += v->feedback_step;
@@ -192,6 +192,157 @@ static void flanger_process(flanger_state *v, float *buffer, double *l, double *
         if (v->phase >= v->period)
             v->phase %= v->period;
     }
+}
+
+typedef struct {
+    double bar, gain_step, edge_gain;
+    int64_t period, pending_period, open_frames, elapsed, remaining;
+    unsigned align_frames, align_length, edge, block_remaining;
+    uint32_t noise;
+    state_filter noise_filter;
+    effect_gain_slew dry, wet;
+    bool enabled, active;
+} gater_state;
+
+double tdj_gater_period_beats(double x) {
+    static const double divisions[] = {1, 0.5, 0.25, 0.125};
+    unsigned band = (unsigned)((float)fmin(1, fmax(0, x)) * 4);
+    return divisions[band < 4 ? band : 3];
+}
+
+static void gater_reset(gater_state *g) {
+    g->elapsed = g->remaining = 0;
+    g->dry = (effect_gain_slew){32767, 32767, false};
+    g->wet = (effect_gain_slew){0};
+    g->noise_filter.integrator1[0] = g->noise_filter.integrator2[0] = 0;
+    g->noise = UINT32_C(72791231);
+    g->align_frames = g->align_length;
+    g->block_remaining = 0;
+    g->active = g->enabled = false;
+}
+
+static void gater_init(gater_state *g, double rate) {
+    g->gain_step = fmin(32768, 128 * 44100 / rate);
+    g->edge = (unsigned)fmax(1, round(256 * rate / 44100));
+    g->edge_gain = 32767.0 / g->edge;
+    g->align_length = (unsigned)(10 * rate);
+    gater_reset(g);
+}
+
+static void gater_prepare(gater_state *g, double rate, double bpm, double x, bool changed_x) {
+    double bar = rate * 240 / fmax(1, bpm);
+    if (g->bar != bar) {
+        g->bar = bar;
+        g->align_frames = g->align_length;
+    }
+    g->pending_period = (int64_t)fmax(1, floor(bar) * (tdj_gater_period_beats(x) * 0.25));
+    if (!changed_x)
+        return;
+    double center = fmin(rate * 0.48, 200 * pow(80, (float)x));
+    // Keep the low-pass response and use integrator state for stable cutoff changes.
+    state_filter *filter = &g->noise_filter;
+    ramp_set(&filter->frequency, tan(M_PI * center / rate), 0);
+    ramp_set(&filter->damping, 1.0 / 8, 0);
+    filter_step(filter);
+}
+
+static void gater_set_period(gater_state *g, int64_t period) {
+    g->period = period;
+    g->open_frames = (int64_t)fmax(2 * g->edge, (int64_t)(2.0f * (float)period / 3));
+    g->pending_period = 0;
+}
+
+static void gater_begin_block(gater_state *g, bool enabled, double amount, unsigned frames) {
+    float y = enabled ? (float)amount : 0;
+    fx_gain_target(&g->dry, 1 - y);
+    fx_gain_target(&g->wet, y);
+    if (enabled && !g->enabled) {
+        if (g->pending_period)
+            gater_set_period(g, g->pending_period);
+        g->elapsed = g->remaining = 0;
+    }
+    g->enabled = enabled;
+    g->active = frames && (enabled || g->wet.level >= 1);
+    g->block_remaining = frames;
+    g->align_frames = g->align_frames > frames ? g->align_frames - frames : 0;
+}
+
+static bool gater_has_mix(const gater_state *g) {
+    return g->wet.level > 0 || g->dry.moving;
+}
+
+static int64_t gater_next_edge(const gater_state *g, int64_t frame, int64_t period) {
+    double bar_index = floor(frame / g->bar);
+    int64_t bar_start = (int64_t)(bar_index * g->bar);
+    int64_t step = (frame - bar_start) / period + 1;
+    if (step * period + period > (int64_t)g->bar)
+        return (int64_t)((bar_index + 1) * g->bar);
+    return bar_start + step * period;
+}
+
+static void gater_start_pulse(gater_state *g, double beat) {
+    int64_t frame = llround(beat * g->bar * 0.25);
+    int64_t next = g->pending_period;
+    if (next == g->period)
+        g->pending_period = next = 0;
+    if (next && g->align_frames) {
+        // After a clock change, wait for a full pulse on the requested grid.
+        int64_t duration = gater_next_edge(g, frame, next) - frame;
+        int64_t quarter = next / 4;
+        if (next - quarter < duration && duration < next + quarter) {
+            gater_set_period(g, next);
+            g->remaining = duration;
+        } else {
+            g->remaining = g->period;
+        }
+    } else if (next) {
+        float ratio = (float)next / (float)g->period;
+        bool multiple = (ratio > 1.99 && ratio < 2.01) || (ratio > 3.98 && ratio < 4.02);
+        int64_t bar_start = (int64_t)(floor(frame / g->bar) * g->bar);
+        int64_t offset = (frame - bar_start) % next;
+        if (!multiple || offset == 0 || next <= offset + g->edge / 8)
+            gater_set_period(g, next);
+    }
+    if (!g->remaining) {
+        int64_t next_edge = gater_next_edge(g, frame, g->period);
+        if (next_edge - frame < g->period / 2)
+            next_edge = gater_next_edge(g, next_edge, g->period);
+        g->remaining = next_edge > frame ? next_edge - frame : g->period;
+    }
+    g->elapsed = 0;
+}
+
+static void gater_process(gater_state *g, double beat, double *l, double *r) {
+    if (!g->block_remaining)
+        return;
+    bool block_end = !--g->block_remaining;
+    if (!g->active && !g->dry.moving)
+        return;
+    double dry = fx_gain_next(&g->dry, g->gain_step, block_end);
+    if (!g->active) {
+        *l *= dry;
+        *r *= dry;
+        return;
+    }
+    if (!g->remaining)
+        gater_start_pulse(g, beat);
+    int64_t age = g->elapsed++;
+    int64_t before_close = g->open_frames - age;
+    int64_t edge = age < before_close ? age : before_close;
+    double gate = edge <= 0 ? 0 : edge >= g->edge ? 32767 : (int)(edge * g->edge_gain);
+    gate /= 32768;
+    g->remaining--;
+
+    // Shape procedurally generated noise with the same gate as the stereo signal.
+    g->noise = g->noise * UINT32_C(1664525) + UINT32_C(1013904223);
+    double noise = (g->noise >> 8) * (gate / (8 * 16777216.0));
+    double filtered = filter_sample(&g->noise_filter, noise, 0);
+
+    double wet = fx_gain_next(&g->wet, g->gain_step, block_end);
+    double mix = dry + gate * wet;
+    double texture = filtered * wet;
+    *l = *l * mix + texture;
+    *r = *r * mix + texture;
 }
 
 // Independent processors for the deck FX slots.
@@ -216,7 +367,7 @@ typedef struct {
     unsigned delay_tail_frames;
     double delay_feedback, delay_b0, delay_a1, delay_a2, delay_history[2][2];
     unsigned tap_distance, tap_next, tap_fade, tap_length;
-    double gate_envelope;
+    gater_state gater;
     state_filter filter;
     unsigned hold_frames, hold_remaining;
     double quantization, held[2];
@@ -254,6 +405,7 @@ static bool fx_init(performance_fx *f, double rate) {
     f->reverb_tail_fade = (unsigned)fmax(1, rate * 0.020);
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
     flanger_init(&f->flanger, rate);
+    gater_init(&f->gater, rate);
     double delay_angle = 2 * M_PI * 100 / rate;
     double delay_cosine = cos(delay_angle);
     double delay_alpha = sin(delay_angle) * 0.5;
@@ -272,7 +424,9 @@ static void fx_destroy(performance_fx *f) {
 static void fx_transition(performance_fx *f) {
     bool room_active = f->kind == TDJ_EFFECT_REVERB && !f->dormant;
     bool flanger_active = f->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&f->flanger);
-    if (f->wet.value <= 0 && !flanger_active && !room_active && !(f->reverb_tail_active && f->reverb_return.value > 0))
+    bool gater_active = f->kind == TDJ_EFFECT_GATER && gater_has_mix(&f->gater);
+    if (f->wet.value <= 0 && !flanger_active && !gater_active && !room_active &&
+        !(f->reverb_tail_active && f->reverb_return.value > 0))
         return;
     f->transition = f->smoothing;
     f->transition_from[0] = f->previous[0];
@@ -300,7 +454,8 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->delay_tail_frames = 0;
     memset(f->delay_history, 0, sizeof(f->delay_history));
     f->tap_distance = f->tap_next = f->tap_fade = 0;
-    f->gate_envelope = 0;
+    if (f->kind == TDJ_EFFECT_GATER)
+        gater_reset(&f->gater);
     reverb_reset(&f->reverb);
     ramp_set(&f->reverb_return, 0, 0);
     f->reverb_tail_frames = 0;
@@ -360,10 +515,12 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         v->period = period;
         return;
     }
+    if (f->kind == TDJ_EFFECT_GATER) {
+        gater_prepare(&f->gater, rate, bpm, f->x, previous_x != f->x || previous_kind != f->kind);
+        return;
+    }
     f->gate_multiplier = exp2(round(f->x * 4));
-    f->division = f->kind == TDJ_EFFECT_GATER        ? exp2(round(f->x * 4) - 5)
-                  : f->kind == TDJ_EFFECT_BEATMASHER ? exp2(round(f->x * 3) - 3)
-                                                     : 1;
+    f->division = f->kind == TDJ_EFFECT_BEATMASHER ? exp2(round(f->x * 3) - 3) : 1;
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
                    : f->kind == TDJ_EFFECT_BEATMASHER           ? f->frames_per_beat * f->division
                                                                 : f->frames_per_beat * f->gate_multiplier * 0.25;
@@ -403,6 +560,16 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     }
 }
 #include "TDJDlcEffects.h"
+
+static void fx_begin_block(performance_fx *f, double amount, unsigned frames) {
+    if (!frames)
+        return;
+    if (f->kind == TDJ_EFFECT_FLANGER)
+        flanger_begin_block(&f->flanger, f->enabled, amount, frames);
+    else if (f->kind == TDJ_EFFECT_GATER)
+        gater_begin_block(&f->gater, f->enabled, amount, frames);
+}
+
 // Slices and reverse captures keep recording while bypassed, so engagement never repeats silence.
 static void fx_record_bypassed(performance_fx *f, double l, double r) {
     double dry[2] = {l, r};
@@ -494,6 +661,11 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         fx_finish_output(f, l, r);
         return;
     }
+    if (f->kind == TDJ_EFFECT_GATER) {
+        gater_process(&f->gater, beat, l, r);
+        fx_finish_output(f, l, r);
+        return;
+    }
     if (f->kind == TDJ_EFFECT_REVERB || f->kind == TDJ_EFFECT_ICEVERB) {
         fx_process_reverb(f, l, r);
         return;
@@ -523,12 +695,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
             f->tap_fade = f->tap_length;
         }
     }
-    double cycle = beat / f->division, phase = cycle - floor(cycle);
-    if (f->kind == TDJ_EFFECT_GATER) {
-        // Open for the first half of each grid division, with 64-sample edges.
-        double gate = phase < 0.5 ? 1 : 0;
-        f->gate_envelope += fmax(-1.0 / 64, fmin(1.0 / 64, gate - f->gate_envelope));
-    }
+    double cycle = beat / f->division;
     double slice_position = 0;
     if (f->kind == TDJ_EFFECT_BEATMASHER) {
         double line = floor(cycle);
@@ -586,9 +753,7 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
                 added = past;
             }
             f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
-        } else if (f->kind == TDJ_EFFECT_GATER)
-            effect = dry * f->gate_envelope;
-        else if (f->kind == TDJ_EFFECT_BEATMASHER) {
+        } else if (f->kind == TDJ_EFFECT_BEATMASHER) {
             if (f->slice_state != 3) {
                 f->buffer[2 * f->cursor + ch] = (float)dry;
                 f->held[ch] = dry;

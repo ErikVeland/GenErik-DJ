@@ -220,9 +220,9 @@ private final class EffectDisplayChanges: @unchecked Sendable {
 @Test @MainActor func effectPadLabelShowsNameAndSelectedGridDivision() {
     let slot = EffectSlotDisplay()
     slot.publish(.init(kind: PerformanceEffect.gater.rawValue, x: 0.75, y: 0.5, enabled: true, locked: false))
-    #expect(slot.padLabel == "Gater · 1/4 beat")
+    #expect(slot.padLabel == "Gater · 1/8 beat")
     slot.publish(.init(kind: PerformanceEffect.gater.rawValue, x: 0, y: 0.5, enabled: true, locked: false))
-    #expect(slot.padLabel == "Gater · 1/32 beat")
+    #expect(slot.padLabel == "Gater · 1 beat")
     slot.publish(.init(kind: PerformanceEffect.flanger.rawValue, x: 1, y: 0.5, enabled: true, locked: false))
     #expect(slot.padLabel == "Flanger · 1/4 beat")
     slot.publish(.init(kind: PerformanceEffect.flanger.rawValue, x: 0.6, y: 0.5, enabled: true, locked: false))
