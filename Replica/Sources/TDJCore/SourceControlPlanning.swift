@@ -279,7 +279,7 @@ extension SourceControl {
             }
         case .controllerScratchMotion(_, let generation, let frame, let rate, _):
             let beginsHandoff = state.phase == .playing && !state.touchActive && !state.braking
-                && !state.loopEnabled && !state.jumpPending && state.performanceRate == 1
+                && !state.jumpPending && state.performanceRate == 1
             let sampleRate = state.sourceSampleRate ?? snapshot.sampleRate
             let entry = beginsHandoff
                 ? max(0, tdj_controller_scratch_press_frame(

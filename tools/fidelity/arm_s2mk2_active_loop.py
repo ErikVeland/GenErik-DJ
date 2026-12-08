@@ -1,0 +1,148 @@
+"""Trace platter contact and release on an active loop in the archived mixer."""
+
+import argparse
+from csv import DictReader
+from itertools import product
+import json
+from pathlib import Path
+from struct import pack
+import subprocess
+
+from arm_hotcue_launch import arm, beat, deck, entries, get, message, pair, put, regs, voice
+from arm_key_lock_cache import CHUNK_FRAMES
+from arm_s2mk2_mixer_release import CACHE_READ
+from arm_s2mk2_release_file_start import CONTACT_END, FileStartRelease
+from arm_s2mk2_release_voice import DECK_HANDLERS, ReleaseTiming
+from arm_s2mk2_scratch_press import PRESS, RATE, SOURCE_LENGTH, press_entry
+from arm_scratch_release_cache import CONTROLLER, REPLY, words
+from compare_key_lock import ArchiveStretch
+
+
+LOOP_START, LOOP_END = 44100, 66150
+
+
+def signed_remainder(low, high, divisor_low, divisor_high):
+    value, divisor = pair(low, high), pair(divisor_low, divisor_high)
+    result = abs(value) % abs(divisor)
+    return words(-result if value < 0 else result)
+
+
+class LoopedScratch(FileStartRelease):
+    def cache_block(self, index, chunk, speed, tag):
+        super().cache_block(index, chunk, speed, tag)
+        cache = self.caches[index]
+        slot = get(cache + 0x30B94)[0] - 1
+        record = cache + 0x25000 + slot * 0x30
+        address, length = get(record + 8)[0], get(record + 0x1C)[0]
+        frames = (44000 + frame // 4 for frame in range(chunk * CHUNK_FRAMES, chunk * CHUNK_FRAMES + length))
+        arm.mem_write(address, pack(f"<{length}i", *frames))
+
+    def mixer_bridge(self, cpu, address, size, data):
+        super().mixer_bridge(cpu, address, size, data)
+        if address == CACHE_READ and self.renderer in self.voice_names:
+            frame = pair(cpu.reg_read(regs[1]), cpu.reg_read(regs[2]))
+            self.cache_reads.append([self.voice_names[self.renderer], frame])
+
+    def capture(self, start, block, callbacks):
+        result = []
+        for i in range(callbacks):
+            self.cache_reads = []
+            _, mixed, _ = self.render(start + i * block, block)
+            result.append(dict(cursors={name: pair(*get(addr + 0xC, 2)) for addr, name in self.voice_names.items()},
+                               report=pair(*get(self.mixer + 0x1C20, 2)), mixed=mixed, reads=self.cache_reads))
+        return result
+
+    def measure_loop(self, report, block, rate, synced, flux):
+        self.held = False
+        self.voice_names, self.cache_reads = {}, []
+        self.prepare_mixer(ReleaseTiming(rate=1), False, SOURCE_LENGTH, 0)
+        self.warm_cache(0, LOOP_START, 1)
+        self.warm_cache(0, LOOP_END, 1)
+        arm.mem_write(deck + 0xBC, b"\1")
+        for index in range(0, 1024, block):
+            self.render(RATE + index, block)
+        arm.mem_write(deck + 0x14, bytes((synced, 1, flux)))
+        arm.mem_write(voice + 0x144, b"\1")
+        put(deck + 0x1C, *words(2 * beat), *words(3 * beat))
+        put(voice + 0x1B4, *words(2 * beat), *words(3 * beat))
+        self.archive.call(0x194A96, self.outgoing, *words(LOOP_START), LOOP_END, stack_args=(0,))
+        first = RATE + ((1023 // block) + 1) * block
+        self.set_clock(first)
+        put(self.outgoing + 0xC, *words(report))
+        put(self.mixer + 0x1C20, *words(report))
+        put(self.mixer + 0x3C20, *words(first))
+        put(message, PRESS)
+        self.requests.clear()
+        self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
+        self.voice_names = {self.outgoing: "playback", self.incoming: "scratch", self.resumed: "resume"}
+        entry = pair(*get(self.incoming + 0xC, 2))
+        assert entry == press_entry(report)
+        assert [request[1] for request in self.requests] == [entry, LOOP_START, entry + 255]
+        self.held, self.platter_rate = True, rate
+        held = self.capture(first, block, 8)
+        lift = first + 8 * block
+        self.set_clock(lift)
+        self.requests.clear()
+        put(message, CONTACT_END)
+        self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
+        assert not self.requests
+        self.dispatch(DECK_HANDLERS[0], 1)
+        resume = pair(*get(self.resumed + 0xC, 2))
+        assert get(self.resumed + 0x1C0)[0] == 19
+        assert pair(*get(self.resumed + 0x1C, 2)) == LOOP_START
+        assert pair(*get(self.resumed + 0x24, 2)) == LOOP_END
+        assert arm.mem_read(deck + 0x15, 1) == b"\1"
+        if not synced and not flux:
+            projected = self.requests[0][1]
+            expected = press_entry(projected)
+            if not LOOP_START <= expected + 255 < LOOP_END:
+                expected = LOOP_START - 255
+            assert resume == expected, (report, block, rate, projected, resume, expected)
+        self.held = False
+        after = self.capture(lift, block, 8)
+        return dict(report=report, block=block, rate=rate, synced=synced, flux=flux, entry=entry, held=held,
+                    resume=resume, deadline=pair(*get(self.resumed + 0x190, 2)) - lift,
+                    requests=list(self.requests), after=after)
+
+
+def compare_native(case, binary, streamed):
+    args = (case["report"], case["block"], case["rate"], int(streamed))
+    output = subprocess.check_output([str(binary), "--scratch-press-loop", *map(str, args)], text=True)
+    rows = list(DictReader(output.splitlines()))
+    assert len(rows) == 8 * case["block"]
+    stats = dict(streamed=streamed, frames=len(rows), audio_error=0, cursor_error=0, report_error=0)
+    for row in rows:
+        callback = case["held"][int(row["callback"])]
+        frame = int(row["frame"])
+        stats["audio_error"] = max(stats["audio_error"], abs(float(row["gain"]) - callback["mixed"][frame] / 61726))
+        stats["cursor_error"] = max(stats["cursor_error"], abs(float(row["cursor"]) - callback["cursors"]["scratch"]))
+        stats["report_error"] = max(stats["report_error"], abs(float(row["report"]) - callback["report"]))
+    assert stats["audio_error"] < 0.00004 and stats["cursor_error"] == stats["report_error"] == 0, (args, stats)
+    return stats
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--native", type=Path)
+    args = parser.parse_args()
+    archive = ArchiveStretch(b"")
+    archive.imports[0x5D05CC] = signed_remainder
+    probe = LoopedScratch(archive)
+    try:
+        cases = []
+        matrix = product((44100, 44164, 44340, 44356, 44370, 66086, 66145), (64, 96, 128), (-0.5, 0, 0.5),
+                         (False, True), (False, True))
+        for inputs in matrix:
+            case = probe.measure_loop(*inputs)
+            if args.native and not case["synced"] and not case["flux"]:
+                case["native"] = [compare_native(case, args.native, streamed) for streamed in (False, True)]
+            cases.append(case)
+        print(json.dumps(dict(cases=cases), indent=2))
+    finally:
+        probe.close()
+        archive.accelerate.close()
+
+
+if __name__ == "__main__":
+    main()

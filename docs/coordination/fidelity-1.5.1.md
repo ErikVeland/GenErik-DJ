@@ -1174,6 +1174,16 @@ Twenty-two focused Swift tests passed, including a check that preparation and pl
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r822/`. [Press geometry and mixer replay](../../tools/fidelity/arm_s2mk2_press_grid.py)
 
+#### S2 MK2 platter press on an active loop
+
+R823 keeps the loop during platter contact and starts the standard scratch pre-roll. The held scratch reads through a loop edge within a mixer segment. At the next segment, reverse motion wraps a cursor below Loop In and forward motion wraps a cursor beyond Loop Out. A cursor exactly at Loop Out can start the segment there. The old playback voice continues its own loop and preserves the final pre-wrap sample when it crosses inside a segment.
+
+Stream preparation includes the samples just outside the loop that the scratch voice can read before wrapping. All 126 native press pairs matched the archived cursor and reported position across 96,768 frames at 44.1 kHz with Sync and Flux off. The largest normalized audio error was 0.0000318. The stream runs had zero missing reads. Twenty-three focused Swift tests passed. The 720 unlooped press-to-lift pairs and 24 Hotcue renders also passed.
+
+The 252 archive traces cover all four Sync and Flux combinations. They retain the loop on release. With both settings off, TDJ1 projects the reported position forward and starts the replacement from its usual pre-roll. When the rounded target falls outside the loop, it uses Loop In for that cue. With Sync or Flux on, the replay produced different source entries or deadlines. The native loop release rules, paired mixer checks with Sync and Flux on, and hardware acceptance remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r823/`. [Active loop press and lift replay](../../tools/fidelity/arm_s2mk2_active_loop.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
