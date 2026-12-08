@@ -160,9 +160,9 @@ class ArchiveStretch:
         arm.emu_start(address | 1, sentinel, count=150_000_000)
         assert arm.reg_read(UC_ARM_REG_PC) == sentinel, f"Instruction limit at {address:#x}"
 
-    def render(self, speed):
+    def render(self, speed, chunk=CHUNK, blocks=BLOCKS):
         arm.mem_write(WRAPPER, bytes(0x50))
-        put(CHUNK_POINTER, CHUNK)
+        put(CHUNK_POINTER, chunk)
         put(SPEED_POINTER, float_word(speed))
         self.reads.clear()
         self.call(0x18C4EC, WRAPPER)
@@ -172,7 +172,7 @@ class ArchiveStretch:
         preroll = self.reads.copy()
         buffers = [self.allocate(BLOCK * 4) for _ in TONES]
         channels = [[], []]
-        for _ in range(BLOCKS):
+        for _ in range(blocks):
             self.call(0x18CB0E, WRAPPER, READER, *buffers, stack_args=(BLOCK, 0, float_word(speed), 0, 0, 0))
             for channel, address in zip(channels, buffers):
                 samples = unpack(f"<{BLOCK}i", arm.mem_read(address, BLOCK * 4))
@@ -184,7 +184,7 @@ class ArchiveStretch:
         }
 
 
-def render_gen(dylib, pcm, speed, source_start, enabled):
+def render_gen(dylib, pcm, speed, source_start, enabled, blocks=BLOCKS):
     library = C.CDLL(dylib)
     pointer = C.POINTER(C.c_float)
     library.tdj_keylock_create.argtypes = [C.c_double]
@@ -199,7 +199,7 @@ def render_gen(dylib, pcm, speed, source_start, enabled):
     processor = library.tdj_keylock_create(RATE)
     assert processor
     try:
-        for frame in range(BLOCK * BLOCKS):
+        for frame in range(BLOCK * blocks):
             library.tdj_keylock_sample(
                 processor, pcm, SOURCE_FRAMES, RATE, source_start + frame * speed, speed, enabled, *outputs,
             )

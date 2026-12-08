@@ -393,6 +393,18 @@ xcrun clang++ -std=c++17 -O3 -dynamiclib \
 python3 -B tools/fidelity/compare_key_lock.py "$TDJ1_EXE" TestBuilds/r749/gen-keylock.dylib
 ```
 
+### Key Lock transient timing and stereo balance
+
+R836 compares the archive stretch wrapper and GenErik's standalone renderer at 0.6×, 0.8×, 1.25× and 1.4×. Both receive the same signed 16-bit stereo source at 44.1 kHz. Each measurement covers 25,600 output frames. The replay uses a fresh start and a start with 4,400 output frames of warm-up. The inputs are synthetic attacks and two excerpts from the local library, from “...In The End” at 76.25 seconds and “I Like It” at 29.5 seconds.
+
+Across the two excerpts, the largest side-to-mid difference was 0.42 dB. The largest left-to-right balance difference was 0.23 dB. Per-channel RMS could differ by 1.38 dB. The strongest match to the source amplitude envelope differed between engines by up to 512 frames, about 11.6 ms. The GenErik envelope followed the source more closely in 14 of 16 music comparisons. Device and touch latency still require paired capture.
+
+Across 32 synthetic attacks, the median width containing 90% of attack energy ranged from 218 to 586 frames in the warm archive cases. GenErik's medians ranged from 85 to 128 frames. The fresh cases showed the same pattern. Both engines passed the established stereo pitch and settled level checks.
+
+A separate GenErik build used a 4,096-sample window and 1,024-sample hop at 44.1 kHz. That build reduced the largest fresh music envelope offset between the engines from 512 to 448 frames. Its other results were mixed. At 1.4× the synthetic attack envelope correlation with the source fell from 0.987 to 0.935. The experiment stays out of the app. Paired listening, live tempo edits on stereo music and A10X timing remain open.
+
+The evidence, excerpt hashes and experiment source are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r836/`. [Stereo stretch replay](../../tools/fidelity/compare_key_lock_stereo.py).
+
 ### TDJ1 stretch cache and overlap
 
 R750 runs the archived chunk request at `0x18B0CE` with the repository stereo tone fixture. The replay uses the original cache lookup, two stretch processors, the unity renderer and the non-unity renderer. It supplies the cache capacity, requests and decoded PCM.
