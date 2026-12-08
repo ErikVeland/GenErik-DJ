@@ -286,6 +286,16 @@ Seventeen archived window sizes matched exactly. Twenty paired runs checked the 
 
 The isolated six-slot Mac workload took 36–37 ns per stereo frame. The previous renderer took 199–201 ns. Exact per-sample overlap, paired listening, physical touch and A10X callback cost remain open. Logs and tagged audio are in `TestBuilds/r734/`. [Paired comparison](../../tools/fidelity/compare_reverse_grain.py)
 
+### Transpose Stretch history, overlap and lift
+
+R735 traces the sample path at `0x1aa098`. TDJ1 records history while the slot is bypassed. It holds a cold slot dry for 6,880 samples at 44.1 kHz at both tested tempos. A warm touch starts a 100 ms blend. The two cubic readers run half a window apart. The grain window follows X. Y scales the blend. The tested archive callbacks returned to dry by the callback after lift.
+
+GenErik source `d324e6e55` uses two readers, the measured window curve and the recovered overlap weights. It prepares grain parameters per callback and retains history between touches. It clears that history on load and eject. The dry return completes in 256 samples at 44.1 kHz across callback boundaries. Unity stays dry.
+
+Seven paired replays matched the engagement gain within 0.28% of the input level. Settled mean read delays differed by at most 10.65 samples. Four tone checks measured the overlap modulation. The initial host run failed two assertions that counted crossings as pure pitch. The revised checks use the measured archive counts. All 26 focused Swift tests passed. AddressSanitizer and UndefinedBehaviorSanitizer passed. Four sample rates produced identical output at 31- and 511-frame callback sizes. The iOS ARM64 syntax check retained the existing loop recorder warning.
+
+Exact reader phase during pad motion, paired listening, physical touch and A10X callback cost remain open. Logs, tagged traces and Mac workload timings are in `TestBuilds/r735/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
