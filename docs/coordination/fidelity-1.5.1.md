@@ -324,6 +324,14 @@ Across 32-, 128- and 512-frame callbacks, all 32,523 gain pairs matched the arch
 
 The six-slot Mac workload took 62–66 ns per stereo frame with active readers, compared with 67–70 ns before. The dry centre remained in the same range. Exact grain phase in other callback patterns, paired listening and A10X cost remain open. Evidence is in `TestBuilds/r739/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
 
+### Gater and stem sends
+
+R740 found that both older stem-send tests stopped during Gater's first open pulse. At 120 BPM and 48 kHz, the one-beat setting first closes at frame 16,000. The archive also adds the same filtered noise to both channels. An absolute level check during the open pulse includes that noise.
+
+The fixtures in `8f614a13c` measure full and half sends during a closed pulse and use the stereo difference after the opening fade. They verify that a track replacement rejects the old generation's send command and that the unsent path remains audible at 0.85× with Key Lock. Removing the bypass path caused both tests to fail. Removing the generation guard caused the stale-command test to fail. Application source stayed the same.
+
+All 42 focused host tests passed. The archive comparison passed 33 control checks, 19 stereo timing cases and four noise comparisons. Across 1,187,056 frames, the largest measured gate-envelope difference was 0.00000012 of the fixture level. Paired listening and A10X performance remain open. Evidence is in `TestBuilds/r740/`. [Gater comparison](../../tools/fidelity/compare_gater.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
