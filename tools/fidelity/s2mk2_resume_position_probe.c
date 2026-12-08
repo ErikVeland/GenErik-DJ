@@ -704,9 +704,46 @@ static void capture_interpolation(float *pcm, unsigned case_id, unsigned block, 
     tdj_asset_destroy(asset);
 }
 
+static void capture_playing_press(tdj_asset *asset, unsigned block) {
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    assert(engine);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48000, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[512], right[512];
+    for (unsigned offset = 0; offset < 1024; offset += block)
+        assert(tdj_render(engine, block, left, right));
+    float warm = left[block - 1];
+    assert(warm > 0);
+    double report = snapshot(engine).a.source_frame;
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_S2MK2_RATE,
+                                 .value = report, .touch_rate = 0, .scratch_encoder_position_valid = true});
+    tdj_snapshot pressed = snapshot(engine);
+    assert(pressed.a.touch_active && pressed.a.touch_was_playing);
+    for (unsigned offset = 0; offset < 512; offset += block) {
+        assert(tdj_render(engine, block, left, right));
+        for (unsigned frame = 0; frame < block; ++frame)
+            printf("%u,%u,%.9g,%.9g\n", block, offset + frame, left[frame] / warm,
+                   report - pressed.a.source_frame);
+    }
+    tdj_engine_destroy(engine);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--scratch-press")) {
+        for (unsigned i = 0; i < source_frames * 2; ++i)
+            samples[i] = 0.25f;
+        tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
+        assert(asset);
+        puts("block,frame,gain,preroll");
+        capture_playing_press(asset, 64);
+        capture_playing_press(asset, 128);
+        capture_playing_press(asset, 512);
+        tdj_asset_destroy(asset);
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--scratch-interpolation")) {
         for (uint64_t frame = 0; frame < source_frames; ++frame) {
             int sample = (int)((frame * 412237 + frame * frame * 651023) % 1048576) - 524288;
