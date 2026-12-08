@@ -1196,6 +1196,16 @@ Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-0
 
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
+#### S2 MK2 release clock in an active loop with Flux on
+
+R825 traced the clock from platter contact to the replacement voice. TDJ1 stores the source beat tick and the corresponding master clock frame at contact. On lift, it advances the source beat from that anchor. With Sync on, TDJ1 applies the master half-beat phase if it differs by less than 0.0125 beats. The calculation uses the final command clock. The earlier read on the same release can differ by one tick.
+
+The source cue can land exactly on Loop Out. TDJ1 retains that cue for the cache lead-in. A cue past Loop Out wraps into the loop. The replacement voice starts on the first available mixer segment in the tested cases. Its deadline includes the 255-frame cache lead-in.
+
+All 606 archive comparisons matched the exact entry and deadline for a one-beat loop at 120 BPM and 44.1 kHz. The check varies platter direction, hold duration, loop position, callback size and Sync. Another 36 checks bracket Loop Out, and 12 check holds up to one second. The native Flux-off regression still matches all 252 mixer pairs within its established audio tolerance. The Flux-on transport change, unequal source and master tempos, Key Lock and paired hardware comparison remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r825/`. [Active loop mixer replay](../../tools/fidelity/arm_s2mk2_active_loop.py)
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)
