@@ -308,6 +308,43 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true])
+@MainActor func promotedFluxLiftUsesTheSilentFileStartReport(keylock: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, track) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let cue = 18000.5
+    try playback.setSync(false, deck: .a)
+    try playback.setKeylock(keylock, deck: .a)
+    try playback.setFreeRate(0.8, deck: .a)
+    try playback.perform(.loop, deck: .a, value: 0, end: 4000)
+    try playback.perform(.flux, deck: .a)
+    model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: 22000)]
+    model.refreshPlayback()
+
+    model.pressHotcuePad(slot: 0, deck: .a)
+    await playback.flushSourcePreparations()
+    let lead = playback.core.renderOffline(frames: 16)
+    #expect(lead.left.allSatisfy { $0 == 0 } && lead.right.allSatisfy { $0 == 0 })
+    model.refreshPlayback()
+    let held = try #require(model.playbackSnapshot?.a)
+    let exit = try #require(held.earlyPreviewExitFrame)
+    #expect(held.sourceFrame == 0 && held.preparedPreviewFrame == nil)
+    #expect(exit > 0 && exit < 4000)
+
+    model.pressPlay(deck: .a, vinylStop: false)
+    #expect(model.finishHotcuePad(slot: 0, deck: .a))
+    await playback.flushSourcePreparations()
+    let pending = try #require(playback.core.snapshot()?.a)
+    #expect(pending.jumpPending && pending.pendingLoopPosition == exit)
+    let audio = playback.core.renderOffline(frames: 256)
+    #expect(audio.left.contains { $0 != 0 })
+    let playing = try #require(playback.core.snapshot()?.a)
+    #expect(playing.phase == .playing && !playing.loopEnabled && playing.sourceFrame > exit)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func promotedFluxReleaseKeepsItsPrerollThroughTheLoopSeam() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

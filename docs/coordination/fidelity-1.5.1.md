@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Saved-loop Flux lift during silent file pre-roll
+
+R856 compares lift after a file-start preview renders a callback but before it produces audio. TDJ1 reports a source position during the silent segment. GenErik now uses that report for the release and stream preparation. If the outgoing voice's first readable segment overlaps its retirement, it leaves that segment silent. A replacement that starts before the file advances its signed cursor and fades in from the first readable segment.
+
+All 540 paired cases with a playable TDJ1 destination matched its source request, deadline and first audible sample. The baseline matched 52 source requests and 280 onsets. The replay covers half-beat and one-beat loops, four speeds, Sync and Key Lock off and on, and 64-, 96- and 128-frame callbacks at 44.1 kHz.
+
+In the other 396 cases TDJ1 requested a position before the file. GenErik keeps its playable Loop In fallback and matches the deadline. Resident and prepared streamed GenErik output matched, and the peer stayed sample-exact in all 936 cases.
+
+All 37 focused Mac tests passed, including the silent report and release with Key Lock off and on. The 48 prior-report, 171 cache timing and 192 file-start regressions kept their matches. The iOS ARM64 syntax check passed with the existing recorder warning. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r856/`. Paired A10X playback and touch verification remain open. [Silent lift replay](../../tools/fidelity/compare_saved_loop_silent_flux.py).
+
 ### Unsynced saved-loop Flux lift before the first callback
 
 R855 plays and stops the same deck, then presses a saved-loop pad, Play and Flux lift before the preview renders. TDJ1 projects the previous stopped playback report to the release deadline. GenErik now retains that report for the loaded track and shares the projected destination with stream preparation.
