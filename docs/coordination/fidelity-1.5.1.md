@@ -689,7 +689,15 @@ R868 traced the archived software output stage at `0x16EA80`. The Cue/Master kno
 
 GenErik now uses that software routing and timing. Its monitor preview and external input paths remain separate. The archive passed 125 steady settings and four combined moves. All 58 selected Mac tests passed, including the four archived transition fixtures, cue isolation, preview, auxiliary inputs and audio routing. The iOS ARM64 syntax check reported the existing loop recorder conversion warning. [ARM replay](../../tools/fidelity/arm_output_buses.py)
 
-The recorder call in the same archived stage received the complete stereo mix before the speaker and headphone gains in every case. GenErik still feeds its recorder from the speaker output. Moving its recording tap and checking the capture boundary remain open, along with paired listening and A10X timing. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r868/`.
+The recorder call in the same archived stage received the complete stereo mix before the speaker and headphone gains in every case. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r868/`.
+
+### Recording before speaker gain
+
+R869 moves GenErik's recording tap to the mixed stereo bus before speaker gain. A speaker mute leaves the recording and its track events intact. Channel faders, crossfader, effects and the mixed auxiliary inputs still affect the captured signal. The headphone cue stays separate.
+
+The audio callback reserves space for the full block and writes directly into the ring. It publishes PCM and track events after the last frame. Stop prevents further reservations and the file worker waits for any accepted block. An overflow rejects the full block and reports the number of dropped frames.
+
+The archived replay passed 125 settings and four moves. The new Mac regression reproduced missed audio and a late track event on the baseline. All 28 selected Mac tests passed, including the recording and WAV tracklist exports, rollover, cue isolation and auxiliary input. The native fixture passed 1,000 stop races and 1,000 overflow and restart checks with address and undefined behaviour sanitizers. The iOS ARM64 syntax check reported the existing loop recorder conversion warning. Paired recording and A10X timing remain open. Logs and the native fixture are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r869/`.
 
 ### Deck EQ audio response
 

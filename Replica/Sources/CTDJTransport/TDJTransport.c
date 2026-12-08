@@ -15,6 +15,7 @@
 #include "TDJAsset.h"
 #include "TDJAuxiliary.h"
 #include "TDJLoopRecorder.h"
+#include "TDJRecordingBlock.h"
 #include "TDJPattern.h"
 #include "TDJTimecode.h"
 #include "TDJMk2Position.h"
@@ -5562,6 +5563,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     unsigned hotcue_segment_frames = (unsigned)fmax(1, round(128 * e->rate / 44100));
     unsigned preview_fade_length = prepared_hotcue_fade_length(e->rate);
     uint32_t next_hotcue_segment = 0;
+    tdj_recording_block capture = tdj_recording_begin_block(recording, count);
     for (uint32_t f = 0; f < count; ++f) {
         bool segment_boundary = f == next_hotcue_segment;
         if (segment_boundary)
@@ -6074,7 +6076,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             audible[i] = level > 1e-7 && (fabs(dl) + fabs(dr)) > 1e-7;
             if (!master_audio_frames[i] && audible[i] && master > 1e-7 && !d->touch_active && !preview_lead)
                 master_audio_frames[i] = e->frame + 1;
-            if (recording && recorded_offsets[i] == UINT32_MAX && audible[i] && master > 1e-7) {
+            if (capture.samples && recorded_offsets[i] == UINT32_MAX && audible[i]) {
                 recorded_offsets[i] = f;
                 recorded_generations[i] = d->generation;
             }
@@ -6198,6 +6200,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         if (loop && (loop->armed || loop->recording || loop->playing || loop->mix.remaining || loop->mix.target != 0))
             loop_recorder_render(loop, beat_now(e), e->bpm / (60 * e->rate), e->mix.smoothing, &l, &r);
+        if (capture.samples)
+            tdj_recording_write_frame(&capture, (float)l, (float)r);
         left[f] = (float)(l * master);
         right[f] = (float)(r * master);
         if (cue_left) {
@@ -6216,6 +6220,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             advance_clock_epoch(e);
             e->running = false;
         }
+    }
+    if (capture.samples) {
+        tdj_recording_tracklist_input tracklist = {.eligibility_frames = (uint64_t)(5 * e->rate)};
+        for (int i = 0; i < e->deck_count; ++i) {
+            deck *d = &e->decks[i];
+            mixer_deck *channel = &e->mix.decks[i];
+            double cross_gain = mixer_crossfader_gain_at(channel->crossfader_assignment.value, crossfader);
+            tracklist.generations[i] = d->asset ? d->generation : 0;
+            if (d->state == TDJ_PLAYING && channel->volume.value * cross_gain > 0.005)
+                tracklist.active_decks |= 1u << i;
+        }
+        tdj_recording_finish_block(recording, &capture, recorded_generations, recorded_offsets,
+                                   (unsigned)e->deck_count, &tracklist);
     }
     if (may_prepare_return && !scratch_keylock_started &&
         prime_counts[0] == tdj_keylock_prime_count(e->keylocks[0]) &&
@@ -6315,19 +6332,6 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             tdj_stream_release_claim(c->asset, c->ticket);
             memset(c, 0, sizeof(*c));
         }
-    }
-    if (recording && count && tdj_recording_is_capturing(recording)) {
-        tdj_recording_tracklist_input tracklist = {.eligibility_frames = (uint64_t)(5 * e->rate)};
-        for (int i = 0; i < e->deck_count; ++i) {
-            deck *d = &e->decks[i];
-            mixer_deck *channel = &e->mix.decks[i];
-            double cross_gain = mixer_crossfader_gain_at(channel->crossfader_assignment.value, crossfader);
-            tracklist.generations[i] = d->asset ? d->generation : 0;
-            if (d->state == TDJ_PLAYING && channel->volume.value * cross_gain > 0.005)
-                tracklist.active_decks |= 1u << i;
-        }
-        tdj_recording_push_capture(recording, count, left, right, recorded_generations, recorded_offsets,
-                                   (unsigned)e->deck_count, &tracklist);
     }
     e->centred_paired_frames += centred_frames;
     for (int i = 0; i < e->deck_count; ++i) {

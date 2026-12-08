@@ -5,7 +5,7 @@ import Testing
 
 @testable import TDJCore
 
-@Test func setRecordingMatchesRenderedMasterAndTransfersAsAIFF() async throws {
+@Test func setRecordingMatchesPreSpeakerMixAndTransfersAsAIFF() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let core = try SampleTransport()
@@ -21,7 +21,9 @@ import Testing
     _ = core.renderOffline(frames: 512)  // Excluded pre-recording audio.
     let recorder = try SetRecorder(directory: root, sampleRate: core.sampleRate, buffer: core.recording)
     var expected: [Float] = []
-    for count in [127, 512, 4096, 37] { expected += core.renderOffline(frames: count).left }
+    for count in [127, 512, 4096, 37] {
+        expected += core.renderOffline(frames: count).left.map { 2 * $0 }
+    }
     let url = try await recorder.finish()
     _ = core.renderOffline(frames: 1000)  // Excluded post-recording audio.
     let transferred = root.appendingPathComponent("Transferred.aiff")
@@ -42,6 +44,44 @@ import Testing
         #expect(abs(buffer.floatChannelData![1][i] + value) < 0.000001)
     }
     #expect(SetRecorder.savedRecordings(in: root).count == 2)
+}
+
+@Test func setRecordingKeepsTheMixWhenSpeakersMuteAndOmitsHeadphoneCue() throws {
+    let rate = 44_100.0
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    let main = Array(repeating: [Float(0.25), Float(-0.125)], count: 4096).flatMap { $0 }
+    let cue = Array(repeating: [Float(-0.5), Float(0.75)], count: 4096).flatMap { $0 }
+    let a = try core.load(PCMAsset(interleavedStereo: main, sampleRate: rate), deck: .a, grid: nil, synced: false)
+    let b = try core.load(PCMAsset(interleavedStereo: cue, sampleRate: rate), deck: .b, grid: nil, synced: false)
+    try core.setMixer(.volume, value: 0, deck: .b)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderBusesOffline(frames: 512)
+    try core.setMixer(.master, value: 0)
+    _ = core.renderBusesOffline(frames: 512)
+
+    core.recording.start()
+    let silentSpeakers = core.renderBusesOffline(frames: 128)
+    #expect(silentSpeakers.left.allSatisfy { $0 == 0 } && silentSpeakers.right.allSatisfy { $0 == 0 })
+    #expect(silentSpeakers.cueRight.allSatisfy { $0 == 0.375 })
+    try core.setMixer(.master, value: 0.25)
+    _ = core.renderBusesOffline(frames: 128)
+    let quietSpeakers = core.renderBusesOffline(frames: 64)
+    #expect(quietSpeakers.left.allSatisfy { $0 == 0.0625 })
+    core.recording.stop()
+    _ = core.renderBusesOffline(frames: 64)
+
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 320))
+    #expect(core.recording.read(into: buffer) == 320)
+    #expect(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: 320).allSatisfy { $0 == 0.25 })
+    #expect(UnsafeBufferPointer(start: buffer.floatChannelData![1], count: 320).allSatisfy { $0 == -0.125 })
+    let ring = core.recording.nativeAudioRenderPointer
+    var track = tdj_recorded_track()
+    #expect(tdj_recording_track_count(ring) == 1)
+    #expect(tdj_recording_track(ring, 0, &track))
+    #expect(track.generation == a && track.frame == 0)
 }
 
 @Test func recordingOverflowRetainsIncompleteFileAndRejectsSuccess() async throws {
@@ -165,8 +205,8 @@ import Testing
     let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 639))
     try file.read(into: buffer)
     for (index, sample) in accepted.enumerated() {
-        #expect(abs(buffer.floatChannelData![0][index] - sample) < 0.000001)
-        #expect(abs(buffer.floatChannelData![1][index] - sample) < 0.000001)
+        #expect(abs(buffer.floatChannelData![0][index] - 2 * sample) < 0.000001)
+        #expect(abs(buffer.floatChannelData![1][index] - 2 * sample) < 0.000001)
     }
 }
 
