@@ -276,6 +276,16 @@ For Reverse Grain, three cold captures stayed dry before the first full bar of w
 
 AddressSanitizer and UndefinedBehaviorSanitizer passed the probe checks. The iOS ARM64 syntax check retained the existing loop recorder warning. The separate Iceverb pause-tail test failed on both the previous source and the candidate. Logs and tagged audio are in `TestBuilds/r733/`. [Paired replay](../../tools/fidelity/arm_grain_effects.py)
 
+### Reverse Grain capture, repeats and lift
+
+R734 traces the selected Reverse renderer at `0x1a6c9c` and its sample path at `0x1a71f4`. A cold press starts a fresh capture and waits for the bar of whole-beat frames. A warm press uses the audio recorded since the previous capture reset. The repeat length uses a power-of-two count of quarter beats derived from the available capture. X sets the backward rate from 0.01× to 1.0×. Y blends the held audio with the live signal.
+
+GenErik source `33e96453f` uses the archived capture gate, window size and rate. It reads the existing slot buffer and crossfades between repeat readers. A complementary fade keeps the source level steady through press and lift. A short retouch passes live audio until enough fresh samples are available. A stopped deck armed with Reverse Grain can start playback while a new capture fills. Loading a track invalidates the previous capture.
+
+Seventeen archived window sizes matched exactly. Twenty paired runs checked the capture boundary, rate, steady mix and lift. Three warm retouch checks and 25 focused Swift tests passed. The previous renderer failed the cold-bar and pad-rate checks. AddressSanitizer and UndefinedBehaviorSanitizer passed the paired runs and 2,052,900 additional frames across five sample rates. The iOS ARM64 syntax check retained the existing loop recorder warning.
+
+The isolated six-slot Mac workload took 36–37 ns per stereo frame. The previous renderer took 199–201 ns. Exact per-sample overlap, paired listening, physical touch and A10X callback cost remain open. Logs and tagged audio are in `TestBuilds/r734/`. [Paired comparison](../../tools/fidelity/compare_reverse_grain.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
