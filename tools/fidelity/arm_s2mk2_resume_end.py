@@ -34,7 +34,7 @@ class EndReport(FileEdgeRelease):
                     active_before=active_before, deck_playing=bool(arm.reg_read(regs[0])),
                     file_end=bool(arm.mem_read(voice + 0x174, 1)[0]))
 
-    def render_at_end(self, length, timing, key_lock, block):
+    def render_at_end(self, length, timing, key_lock, block, poll_every=1):
         self.file_frames = length
         call = self.archive.call
         reports = []
@@ -45,7 +45,8 @@ class EndReport(FileEdgeRelease):
                 context = args[1]
                 report = pair(*get(get(context + 0x38)[0], 2))
                 stamp = pair(*get(get(context + 0x3C)[0], 2))
-                reports.append(self.poll(stamp, report, call))
+                poll_due = (len(reports) + 1) % poll_every == 0
+                reports.append(self.poll(stamp, report, call) if poll_due else None)
 
         self.archive.call = observe
         try:
@@ -55,7 +56,7 @@ class EndReport(FileEdgeRelease):
         duration_beat = pair(*get(voice + 0x50, 2))
         assert len(reports) == len(result["blocks"])
         for row in reports:
-            if not row["active_before"]:
+            if row is None or not row["active_before"]:
                 continue
             assert row["deck_playing"] == (row["source_report"] <= length), row
             if not row["deck_playing"]:
@@ -63,7 +64,7 @@ class EndReport(FileEdgeRelease):
         cache_length = length / (timing.rate if key_lock else 1)
         terminal = result["planned_cache_frame"] >= cache_length
         if terminal:
-            assert any(row["file_end"] and not row["deck_playing"] for row in reports)
+            assert any(row and row["file_end"] and not row["deck_playing"] for row in reports)
             assert all(row["first_incoming_sample"] is None for row in result["blocks"])
             assert any(row["outgoing_samples"] for row in result["blocks"][:3])
             assert result["blocks"][-1]["silent_samples"] == block

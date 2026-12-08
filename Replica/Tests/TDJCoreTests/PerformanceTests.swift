@@ -137,6 +137,37 @@ func s2MK2SyncedScratchUsesTheArchivedHalfBeatEntry(keylock: Bool, early: Bool) 
     #expect(after.b.sourceFrame - before.b.sourceFrame == 256)
 }
 
+@Test func s2MK2ScratchFinishesItsFadeAfterTheIncomingAudioEnds() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    let frames = 150_000
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 2 * frames), sampleRate: 44_100)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 44_100)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 88_400)
+    try core.perform(.touch, deck: .a, generation: generation, value: Double(frames - 300), touchRate: 0.5)
+    core.processControlsWhileIdle()
+    let report = try #require(core.snapshot())
+    let release = SourceControl.releaseControllerScratch(
+        deck: .a, generation: generation, outgoingRate: -0.5, snapshot: report)
+    guard case .controllerScratchResume(_, _, let entry, _, let deadline, false) = release else {
+        Issue.record("Expected a scratch release")
+        return
+    }
+    #expect(entry == Double(frames - 43))
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    _ = core.renderOffline(frames: Int(deadline - report.outputFrame))
+    #expect(core.snapshot()?.a.touchActive == true)
+    let inside = core.renderOffline(frames: 43).left
+    #expect(inside.allSatisfy { $0 > 0 })
+    let ended = try #require(core.snapshot()).a
+    #expect(ended.phase == .ended && ended.sourceFrame == Double(frames) && ended.continuingFrame == Double(frames))
+    let tail = core.renderOffline(frames: 256).left
+    #expect(tail.prefix(212).allSatisfy { $0 > 0 })
+    #expect(tail.dropFirst(212).allSatisfy { $0 == 0 })
+}
+
 @Test(arguments: [false, true], [false, true])
 func s2MK2ProjectedReleaseKeepsItsPreparedPosition(keylock: Bool, nearEnd: Bool) throws {
     let (core, generation) = try performanceRig()

@@ -4584,9 +4584,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 brake_clear(e, i);
             groove_update(e, d, true, groove_auxiliary_clock);
             bool playing = d->state == TDJ_PLAYING;
+            bool scratch_fade = transition->hotcue.length && transition->hotcue.scratch_release;
+            bool ended_scratch_fade = d->asset && d->state == TDJ_ENDED && scratch_fade;
             if (playing)
                 d->has_started = true;
-            if (playing != transition->playing)
+            if (playing != transition->playing && !ended_scratch_fade)
                 transition_request(e, i, 0);
             transition->playing = playing;
             if (!playing) {
@@ -4598,7 +4600,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 int pair = mic.z2 ? i : i - 2;
                 double zero_l = line ? live[pair * 2] : 0;
                 double zero_r = line ? live[pair * 2 + 1] : 0;
-                if (d->asset && d->state == TDJ_ENDED && transition->hotcue.length && transition->hotcue.scratch_release)
+                if (ended_scratch_fade)
                     mix_hotcue(&transition->hotcue, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
                                0, true, &zero_l, &zero_r);
                 transition_sample(transition, &zero_l, &zero_r);
@@ -4884,6 +4886,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             if (d->position >= d->asset->frames) {
                 d->position = d->asset->frames;
+                if (scratch_fade)
+                    d->continuing = d->position;
                 d->state = TDJ_ENDED;
                 brake_clear(e, i);
             }

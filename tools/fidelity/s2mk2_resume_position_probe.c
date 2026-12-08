@@ -333,7 +333,8 @@ static void measure_file_start(tdj_asset *asset, unsigned block, double rate, bo
     tdj_engine_destroy(engine);
 }
 
-static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool lock, bool streamed, int deadline_offset) {
+static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool lock, bool streamed, int deadline_offset,
+                             unsigned playable) {
     tdj_engine *engine = tdj_engine_create(sample_rate, 1);
     assert(engine);
     uint64_t ticket = 0;
@@ -354,7 +355,7 @@ static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool l
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = source_frames - 100,
                                  .touch_rate = 0.5});
     uint64_t first = snapshot(engine).output_frame;
-    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value2 = -0.5, .value3 = source_frames,
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value2 = -0.5, .value3 = source_frames - playable,
                                  .value = sync ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
                                  .scratch_resume_output_frame = (uint64_t)((int64_t)first + deadline_offset)});
     if (deadline_offset > 0) {
@@ -366,8 +367,11 @@ static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool l
         unsigned count = 256 + block - rendered < block ? 256 + block - rendered : block;
         assert(tdj_render(engine, count, left, right));
         tdj_deck_snapshot after = snapshot(engine).a;
-        assert(after.state == TDJ_ENDED && !after.touch_active && after.synced == sync);
-        assert(after.source_frame == source_frames && after.continuing_frame == source_frames);
+        bool ended = rendered + count >= playable;
+        assert(after.state == (ended ? TDJ_ENDED : TDJ_PLAYING) && !after.touch_active && after.synced == sync);
+        assert(after.source_frame == (ended ? source_frames : source_frames - playable + rendered + count));
+        if (ended)
+            assert(after.continuing_frame == source_frames);
         for (unsigned i = 0; i < count; ++i) {
             bool fading = rendered + i < 255;
             assert((left[i] > 0) == fading && (right[i] > 0) == fading);
@@ -379,23 +383,24 @@ static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool l
         tdj_asset_stream_telemetry(asset, &telemetry);
         assert(telemetry.missing_output_frames == 0);
     }
-    printf("{\"block\":%u,\"sync\":%d,\"keylock\":%d,\"streamed\":%d,\"offset\":%d}\n",
-           block, sync, lock, streamed, deadline_offset);
+    printf("{\"block\":%u,\"sync\":%d,\"keylock\":%d,\"streamed\":%d,\"offset\":%d,\"playable\":%u}\n",
+           block, sync, lock, streamed, deadline_offset, playable);
     tdj_engine_destroy(engine);
 }
 
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
-    if (argc == 2 && !strcmp(argv[1], "--file-end")) {
+    if (argc == 2 && (!strcmp(argv[1], "--file-end") || !strcmp(argv[1], "--cross-file-end"))) {
+        bool cross_end = !strcmp(argv[1], "--cross-file-end");
         for (unsigned i = 0; i < 2 * source_frames; ++i)
             samples[i] = 0.2f;
         tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
         assert(asset);
         for (unsigned block = 64; block <= 256; block *= 2)
             for (unsigned flags = 0; flags < 4; ++flags) {
-                measure_file_end(asset, block, flags & 1, flags & 2, false, -1);
-                measure_file_end(asset, block, flags & 1, flags & 2, false, 25);
+                measure_file_end(asset, block, flags & 1, flags & 2, false, -1, cross_end ? 24 : 0);
+                measure_file_end(asset, block, flags & 1, flags & 2, false, 25, cross_end ? 193 : 0);
             }
         tdj_asset_destroy(asset);
         tdj_stream_config config = {.output_rate = sample_rate, .forward_seconds = 1, .backward_seconds = 0.25,
@@ -403,7 +408,7 @@ int main(int argc, char **argv) {
         int32_t status;
         asset = tdj_asset_open_decoder(source_frames, sample_rate, &config, decode, keep_fixture_pcm, samples, &status);
         assert(asset);
-        measure_file_end(asset, 128, true, true, true, 25);
+        measure_file_end(asset, 128, true, true, true, 25, cross_end ? 97 : 0);
         tdj_asset_destroy(asset);
         free(samples);
         return 0;
