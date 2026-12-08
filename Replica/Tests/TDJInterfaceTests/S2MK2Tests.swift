@@ -1,6 +1,7 @@
-import TDJCore
+import Foundation
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
 @Test func s2MK2NegotiatesFourCalibrationBlocksAndACombinedInputReport() throws {
@@ -47,6 +48,82 @@ import Testing
     #expect(events.contains(.native(.move(.a, 1, shifted: false))))
     #expect(events.contains(.native(.loopSize(.a, 2, shifted: false))))
     #expect(controls.consume(bytes).isEmpty)
+}
+
+@Test func s2MK2TempoFadersUseCalibratedRelativeMotion() {
+    var controls = S2MK2Controls()
+    var calibration = [UInt8](repeating: 0xff, count: 128)
+    func write(_ value: Int, to bytes: inout [UInt8], at offset: Int) {
+        bytes[offset] = UInt8(truncatingIfNeeded: value)
+        bytes[offset + 1] = UInt8(value >> 8)
+    }
+    for (offset, value) in [(108, 200), (110, 3800), (112, 300), (114, 3700)] {
+        write(value, to: &calibration, at: offset)
+    }
+    for index in 0..<4 {
+        controls.addCalibration(.init(
+            reportID: UInt8(0xd0 + index), payload: Array(calibration[index * 32..<(index + 1) * 32])))
+    }
+    var report = [UInt8](repeating: 0, count: 66)
+    func move(_ left: Int, _ right: Int) -> [S4MK2Event] {
+        write(left, to: &report, at: 22)
+        write(right, to: &report, at: 24)
+        return controls.consume(report).filter {
+            switch $0 {
+            case .tempoDelta, .pot(.tempoA, _, _), .pot(.tempoB, _, _): true
+            default: false
+            }
+        }
+    }
+    #expect(move(0, 0).isEmpty)
+    #expect(move(216, 316).isEmpty)
+    #expect(move(2000, 2000) == [.tempoDelta(.a, -8), .tempoDelta(.b, -8)])
+    #expect(move(2001, 2001).isEmpty)
+    #expect(move(2002, 2002).count == 2)
+    #expect(move(2000, 2000).count == 2)
+    #expect(move(3800, 3700) == [.tempoDelta(.a, -8), .tempoDelta(.b, -8)])
+    #expect(move(4095, 4095).isEmpty)
+    #expect(move(2000, 316) == [.tempoDelta(.a, 8), .tempoDelta(.b, 16)])
+}
+
+@Test(arguments: [false, true]) @MainActor
+func s2MK2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool) async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("source.wav"))
+    let digest = try AudioAnalyzer.sha256(url: source)
+    let playback = try PlaybackController(offline: true)
+    defer { playback.stopAudio() }
+    let fixtureDecks: [(DeckID, Double)] = [(.a, 120), (.b, 128)]
+    for (deck, bpm) in fixtureDecks {
+        let analysis = AudioAnalysis(
+            implementation: "relative-tempo-fixture", configurationID: "fixture", contentSHA256: digest,
+            sampleRate: 44100, frameCount: 705600, channelCount: 2, waveformFramesPerBin: 441, waveform: [],
+            bpm: bpm, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        let track = try Track(title: "Fader fixture", mediaFilename: "source.wav", analysis: analysis)
+        try await playback.load(track: track, store: store, deck: deck)
+    }
+    try playback.setSync(synced, deck: .a)
+    try playback.setSync(true, deck: .b)
+    try playback.setMasterBPM(150)
+    if !synced { try playback.setFreeRate(1.25, deck: .a) }
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 512)
+    try playback.jumpToPlayingHotcue(88_200, deck: .a)
+
+    for _ in 0..<127 { try playback.core.setMixer(.master, value: 0.5) }
+    #expect(throws: TransportError.queueFull) { try playback.core.setMixer(.master, value: 0.5) }
+    try playback.adjustTempo(by: -3, deck: .a)
+    try playback.adjustTempo(by: -1, deck: .a)
+    let final = try #require(playback.core.snapshot())
+    #expect(final.a.phase == .playing)
+    #expect(abs(final.a.speed - 1.21) < 1e-9)
+    #expect(abs(final.masterBPM - (synced ? 145.2 : 150)) < 1e-9)
+    #expect(abs(final.b.speed - final.masterBPM / 128) < 1e-9)
 }
 
 @Test func s2MK2ShiftedTransportAndJogReleaseDoNotLeakUnshiftedActions() {

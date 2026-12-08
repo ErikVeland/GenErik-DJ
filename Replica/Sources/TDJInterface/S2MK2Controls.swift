@@ -19,7 +19,7 @@ struct S2MK2Controls {
     private static let centeredPots = Array(9...22) + [4, 5]
     private static let linearPots = [1, 2, 7, 8, 0]
     private static let mixer: [(ControllerAction, DeckID, Int)] = [
-        (.crossfader, .a, 0), (.tempoA, .a, 1), (.tempoB, .b, 2), (.cueMix, .a, 3),
+        (.crossfader, .a, 0), (.cueMix, .a, 3),
         (.levelA, .a, 7), (.levelB, .b, 8),
         (.highA, .a, 17), (.midA, .a, 18), (.lowA, .a, 19),
         (.highB, .b, 20), (.midB, .b, 21), (.lowB, .b, 22),
@@ -28,6 +28,7 @@ struct S2MK2Controls {
     private var calibrationBytes: [UInt8] = []
     private var calibration: [Int: NIControllerPotCalibration] = [:]
     private var previous: [UInt8]?
+    private var tempoPositions: [Float?] = [nil, nil]
     private var cueHeld: Set<DeckID> = []
     private(set) var touched: Set<DeckID> = []
     private(set) var bent: Set<DeckID> = []
@@ -48,6 +49,7 @@ struct S2MK2Controls {
         for (index, pot) in Self.linearPots.enumerated() {
             setCalibration(pot, at: 108 + index * 4, center: nil, width: 4)
         }
+        tempoPositions = [nil, nil]
         calibrationBytes.removeAll()
     }
 
@@ -57,6 +59,24 @@ struct S2MK2Controls {
         guard minimum < maximum, maximum <= 4095 else { return }
         let midpoint = center.flatMap { minimum < $0 && $0 < maximum ? $0 : nil }
         calibration[pot] = .init(minimum: minimum, center: midpoint, maximum: maximum)
+    }
+
+    private mutating func tempoDelta(_ raw: Int, side: Int) -> Double? {
+        guard raw <= 4095 else { return nil }
+        let pot = calibration[side + 1]
+        let minimum = (pot?.minimum ?? 0) + 16
+        let maximum = (pot?.maximum ?? 4095) - 16
+        guard maximum > minimum else { return nil }
+        let calibrated = Float(min(maximum, max(minimum, raw)) - minimum) / Float(maximum - minimum)
+        let position = 1 - 2 * calibrated
+        guard let previous = tempoPositions[side] else {
+            tempoPositions[side] = position
+            return nil
+        }
+        let delta = position - previous
+        guard abs(Double(delta)) >= 0.001 else { return nil }
+        tempoPositions[side] = position
+        return Double(delta) * 8
     }
 
     mutating func consume(_ bytes: [UInt8]) -> [S4MK2Event] {
@@ -181,6 +201,11 @@ struct S2MK2Controls {
 
         for (action, deck, index) in Self.mixer {
             if let value = pot(index) { events.append(.pot(action, deck, value)) }
+        }
+        for (side, deck) in DeckID.primary.enumerated() {
+            if let delta = tempoDelta(Self.word(bytes, 22 + side * 2), side: side) {
+                events.append(.tempoDelta(deck, delta))
+            }
         }
         if let value = pot(4) { events.append(.native(.sampleGain(value))) }
         let browse = encoder(2, 0)
