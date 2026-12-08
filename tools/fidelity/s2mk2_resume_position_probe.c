@@ -390,9 +390,55 @@ static void measure_file_end(tdj_asset *asset, unsigned block, bool sync, bool l
     tdj_engine_destroy(engine);
 }
 
+static void measure_scratch_gain(float *pcm, double output_rate, unsigned ahead, bool incoming) {
+    for (unsigned i = 0; i < source_frames; ++i)
+        pcm[2 * i] = pcm[2 * i + 1] = (i >= 60000) == incoming ? 0.25f : 0;
+    tdj_asset *asset = tdj_asset_create(pcm, source_frames, sample_rate);
+    tdj_engine *engine = tdj_engine_create(output_rate, 1);
+    assert(asset && engine);
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = 48000, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    float left[128], right[128];
+    assert(tdj_render(engine, 128, left, right));
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 50000, .touch_rate = 0.5});
+    assert(tdj_render(engine, 128, left, right));
+    double plateau = left[127];
+    uint64_t start = snapshot(engine).output_frame;
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                 .value2 = -0.5, .value3 = 61000, .scratch_resume_output_frame = start + ahead});
+    float samples[4 * 128];
+    for (unsigned offset = 0; offset < sizeof(samples) / sizeof(*samples); offset += 128)
+        assert(tdj_render(engine, 128, samples + offset, right));
+    if (incoming)
+        plateau = samples[4 * 128 - 1];
+    assert(plateau > 0);
+    unsigned duration = (unsigned)round(256 * output_rate / sample_rate);
+    double largest = 0;
+    for (unsigned frame = 0; frame < duration; ++frame) {
+        double reference = incoming ? (double)frame / duration : 1 - (double)(frame + 1) / duration;
+        largest = fmax(largest, fabs(samples[ahead + frame] / plateau - reference));
+    }
+    printf("rate %.0f, lead %u, incoming %d, maximum gain error %.9g\n", output_rate, ahead, incoming, largest);
+    fflush(stdout);
+    assert(largest < 1e-6);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+}
+
 int main(int argc, char **argv) {
     float *samples = malloc(2 * source_frames * sizeof(*samples));
     assert(samples);
+    if (argc == 2 && !strcmp(argv[1], "--scratch-gain")) {
+        const double rates[] = {44100, 48000};
+        const unsigned leads[] = {0, 25, 56};
+        for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
+            for (unsigned n = 0; n < sizeof(leads) / sizeof(*leads); ++n) {
+                measure_scratch_gain(samples, rates[r], leads[n], false);
+                measure_scratch_gain(samples, rates[r], leads[n], true);
+            }
+        free(samples);
+        return 0;
+    }
     if (argc == 2 && (!strcmp(argv[1], "--file-end") || !strcmp(argv[1], "--cross-file-end"))) {
         bool cross_end = !strcmp(argv[1], "--cross-file-end");
         for (unsigned i = 0; i < 2 * source_frames; ++i)

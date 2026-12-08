@@ -103,8 +103,8 @@ class MixerRelease(FileEdgeRelease):
         assert data == arm.mem_read(self.right, frames * 4)
         return self.old, list(unpack(f"<{frames}i", data)), self.segments
 
-    def measure(self, timing, key_lock, block, delay, length):
-        self.prepare_mixer(timing, key_lock, length, 0.5)
+    def measure(self, timing, key_lock, block, delay, length, *, platter_rate=0.5):
+        self.prepare_mixer(timing, key_lock, length, platter_rate)
         first = timing.command_frame + delay
         warm_callbacks = max(4, (512 + block - 1) // block)
         for frame in range(first - warm_callbacks * block, first, block):
