@@ -332,6 +332,20 @@ The fixtures in `8f614a13c` measure full and half sends during a closed pulse an
 
 All 42 focused host tests passed. The archive comparison passed 33 control checks, 19 stereo timing cases and four noise comparisons. Across 1,187,056 frames, the largest measured gate-envelope difference was 0.00000012 of the fixture level. Paired listening and A10X performance remain open. Evidence is in `TestBuilds/r740/`. [Gater comparison](../../tools/fidelity/compare_gater.py)
 
+### Reverse Grain overlap and repeat wrap
+
+R741 traced both sample readers at `0x1a8110` in the archived renderer. Each reads backward one frame per sample. The X position changes the distance between grain starts. A linear blend joins the two reads. At the repeat boundary, TDJ1 checks whether a whole grain fits and carries the excess distance into the next repeat. Both readers hold their positions on lift.
+
+GenErik source `96b8c81fe` follows those rules. It uses a fixed per-frame overlap coefficient based on the archived 64-frame ramp. This keeps grain timing stable across callback sizes. It keeps reads within the valid history and uses the existing complementary fade back to live audio.
+
+Seven tagged replays ran for 84,000 samples after capture. Six had mean source-position errors of 3.09 to 14.67 frames. One 512-frame callback case at X = 0.75 had a mean of 283.88 frames and a median of 21.44. The archive changes its overlap ramp with callback size. The earlier GenErik renderer had a mean error above 190 frames in every replay.
+
+All 17 window checks, 20 paired capture and lift runs, three warm retouches and 42 focused Swift tests passed. The first implementation failed the stopped-deck playback check. Correcting the repeat wrap cleared it. The old speed assertion assumed one reader at a fractional rate. The replacement test checks the first grain at reverse unity speed and confirms that X changes the source position after the first overlap.
+
+AddressSanitizer and UndefinedBehaviorSanitizer passed the paired runs and 1,737,710 additional stereo frames at five sample rates. The stress renders produced identical output at 31- and 511-frame callback sizes. The six-slot Mac median rose from 37 ns to 40–41 ns per stereo frame. The iOS ARM64 syntax check retained the existing loop recorder warning.
+
+Exact overlap during pad movement, paired listening and A10X timing remain open. Logs, failed runs, source hashes and tagged audio are in `TestBuilds/r741/`. [Paired replay](../../tools/fidelity/compare_reverse_grain.py)
+
 ## Browser, preparation and recording
 
 R653 uses the same protected state for the armed loader warning and the load command. Both queued and playing decks show a warning. VoiceOver identifies the queued status. The warning and existing edge taps passed the host checks. Physical touch and VoiceOver remain open.
