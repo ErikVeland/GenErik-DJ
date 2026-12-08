@@ -72,6 +72,16 @@ The archive loader at `0x6B380` reaches the vector reader at `0x2840E` and the e
 
 Three populated cases reproduced every event field byte for byte and returned 120 BPM with an anchor of 1,763 ticks. They cover the legacy vector with two Boost library versions and the wrapped vector with a separate payload. Two empty cases returned zero events. Changing the auxiliary values preserved the fit for this fixture. The audio-to-event calculation, real cache files and live GenErik integration remain open. Evidence is under `fidelity-reruns/2026-12-08-r758` on the iTunes evidence volume. [Cache replay](../../tools/fidelity/arm_magnetic_grid_cache.py)
 
+### PCM transient detection
+
+R759 starts with decoded PCM. The archive averages each 44.1 kHz stereo pair at `0x3443CE` and filters it to 22.05 kHz through `0x347FD6`. The detector at `0x35F424` advances a 512-sample window by 64 samples. It calculates spectral features through `0x360A6A` and `0x360B18`. The finaliser returns the records that the cache writer saves. The replay runs the archived detector with macOS Accelerate for imported vector and FFT operations.
+
+The synthetic kick train produced seven events with weights above 0.01 and one weaker event. The maximum onset error was 10.82 ms. The strongest event had weight 1. Every event in this fixture fell on a 128-sample boundary at 22.05 kHz. A single-sample impulse train at the same times produced zero events. Equal and opposite stereo channels also produced zero events. The left-only input matched a half-amplitude signal on both channels byte for byte.
+
+The mono detector returned identical records with input blocks of 997 and 4,096 frames. With identical stereo PCM and block sizes from 998 to 8,192 frames, the preprocessed samples and some event weights differed. All five stereo cases returned the same event times. The mono case and all five stereo cases committed 120.465 BPM and an anchor of 33,072 ticks at 44.1 kHz. Two full runs returned identical results.
+
+The replay starts after file decoding. A native detector comparison, real music and cache files, and integration with the live beatgrid editor remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r759` on the iTunes evidence volume. [PCM replay](../../tools/fidelity/arm_transient_detector.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
