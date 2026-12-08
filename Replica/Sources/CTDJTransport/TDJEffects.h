@@ -1,6 +1,199 @@
 #ifndef TDJ_EFFECTS_H
 #define TDJ_EFFECTS_H
 #include "TDJReverb.h"
+
+typedef struct {
+    double level;
+    unsigned target;
+    bool moving;
+} flanger_gain;
+
+typedef struct {
+    float rate_scale;
+    double gain_step, b0, a1, a2;
+    double previous_input[2], previous_output[2];
+    int history_size, initial_delay, cursor, written, input_end, input_origin;
+    int64_t input_position, feedback_position, input_step, feedback_step;
+    int64_t period, phase;
+    unsigned quantum, block_remaining, chunk_remaining, chunk_length;
+    flanger_gain dry, wet;
+    bool active;
+} flanger_state;
+
+static void flanger_reset(flanger_state *v) {
+    // The written count invalidates both histories without clearing the shared buffer.
+    v->cursor = v->initial_delay;
+    v->input_end = v->initial_delay;
+    v->written = 0;
+    v->input_position = v->feedback_position = 0;
+    v->phase = 0;
+    v->dry = (flanger_gain){32767, 32767, false};
+    v->wet = (flanger_gain){0};
+    v->block_remaining = v->chunk_remaining = 0;
+    v->active = false;
+    memset(v->previous_input, 0, sizeof(v->previous_input));
+    memset(v->previous_output, 0, sizeof(v->previous_output));
+}
+
+static void flanger_init(flanger_state *v, double rate) {
+    v->rate_scale = (float)(rate / 44100);
+    v->history_size = (int)fmax(3, round(511 * v->rate_scale));
+    v->initial_delay = (int)fmax(1, round(88 * v->rate_scale));
+    v->quantum = (unsigned)fmax(1, round(128 * v->rate_scale));
+    v->gain_step = fmin(32768, 128 * 44100 / rate);
+    double angle = 2 * M_PI * fmin(150, rate * 0.45) / rate;
+    double alpha = sin(angle) * 0.5;
+    double cosine = cos(angle);
+    double scale = 16777216;
+    v->b0 = trunc(scale * (1 + cosine) / (2 * (1 + alpha))) / scale;
+    v->a1 = trunc(scale * 2 * cosine / (1 + alpha)) / scale;
+    v->a2 = trunc(-scale * (1 - alpha) / (1 + alpha)) / scale;
+    flanger_reset(v);
+}
+
+static void flanger_target(flanger_gain *gain, float amount) {
+    unsigned target = (unsigned)(amount * 32767.0f);
+    if (gain->target != target) {
+        gain->target = target;
+        gain->level = (unsigned)gain->level & ~127u;
+        gain->moving = true;
+    }
+}
+
+static double flanger_gain_next(flanger_gain *gain, double step, bool block_end) {
+    if (!gain->moving)
+        return gain->target >= 32640 ? 1 : gain->target / 32768.0;
+    unsigned level = (unsigned)gain->level & ~127u;
+    double target = gain->target & ~127u;
+    gain->level += fmax(-step, fmin(step, target - gain->level));
+    if (block_end && gain->level == target) {
+        gain->level = gain->target;
+        gain->moving = false;
+    }
+    return level / 32768.0;
+}
+
+static void flanger_begin_block(flanger_state *v, bool enabled, double amount, unsigned frames) {
+    float y = enabled ? (float)amount : 0;
+    flanger_target(&v->dry, 1.0f - y);
+    flanger_target(&v->wet, 0.75f * y);
+    v->block_remaining = frames;
+    v->chunk_remaining = 0;
+    v->active = frames && (enabled || v->wet.level >= 1);
+}
+
+static bool flanger_has_mix(const flanger_state *v) {
+    return v->wet.level > 0 || v->dry.moving;
+}
+
+enum { flanger_fraction_bits = 19, flanger_fraction_unit = 1 << flanger_fraction_bits };
+
+static void flanger_begin_chunk(flanger_state *v) {
+#pragma clang fp contract(off)
+    unsigned frames = v->block_remaining < v->quantum ? v->block_remaining : v->quantum;
+    float phase = (float)v->phase / (float)v->period;
+    float triangle = phase < 0.25f ? 4 * phase
+                     : phase > 0.75f ? 4 * phase - 4
+                     : phase > 0.25f && phase < 0.75f ? 2 - 4 * phase
+                                                      : 0;
+    // The archived triangle returns zero at the exact quarter boundaries.
+    float tap = fmaxf(1, (88.0f - 72.0f * ((triangle + 1.0f) * 0.5f)) * v->rate_scale);
+    int feedback_lag = (v->cursor + v->history_size + 1 - (int)(v->feedback_position >> flanger_fraction_bits)) %
+                       v->history_size;
+    v->input_step = (int64_t)(((frames + (v->input_end - tap)) / frames) * flanger_fraction_unit);
+    v->feedback_step = (int64_t)(((frames + (feedback_lag - tap)) / frames) * flanger_fraction_unit);
+    v->input_origin = v->cursor - v->input_end;
+    v->chunk_remaining = v->chunk_length = frames;
+}
+
+static int flanger_wrap(int at, int size) {
+    if (at < 0)
+        at += size;
+    else if (at >= size)
+        at -= size;
+    if ((unsigned)at >= (unsigned)size) {
+        at %= size;
+        if (at < 0)
+            at += size;
+    }
+    return at;
+}
+
+static double flanger_sample(const flanger_state *v, const float *buffer, int at, int channel) {
+    if (v->written < v->history_size) {
+        int distance = v->cursor - at;
+        if (distance < 0 || (!distance && channel))
+            distance += v->history_size;
+        if (distance > v->written)
+            return 0;
+    }
+    return buffer[2 * at + channel];
+}
+
+static double flanger_read(const flanger_state *v, const float *buffer, int64_t position, int origin, int channel) {
+    int at = flanger_wrap(origin + (int)(position >> flanger_fraction_bits), v->history_size);
+    int next = at + 1 == v->history_size ? 0 : at + 1;
+    unsigned fraction = (unsigned)((uint64_t)position >> 4) & 32767u;
+    double a = flanger_sample(v, buffer, at, channel);
+    double b = flanger_sample(v, buffer, next, channel);
+    return (a * (32767u - fraction) + b * fraction) / 32768.0;
+}
+
+static void flanger_process(flanger_state *v, float *buffer, double *l, double *r) {
+    if (!v->block_remaining)
+        return;
+    if (!v->active) {
+        // Short callbacks can finish the wet fade first. Finish the dry fade without moving the tap.
+        if (v->dry.moving) {
+            double dry = flanger_gain_next(&v->dry, v->gain_step, !--v->block_remaining);
+            *l *= dry;
+            *r *= dry;
+        }
+        return;
+    }
+    if (!v->chunk_remaining)
+        flanger_begin_chunk(v);
+    unsigned offset = v->chunk_length - v->chunk_remaining;
+    int64_t input_position = v->input_position + offset * v->input_step;
+    // The wet path reads the left input. The second lane stores its feedback.
+    buffer[2 * v->cursor] = (float)*l;
+    double input = flanger_read(v, buffer, input_position, v->input_origin, 0);
+    double feedback = flanger_read(v, buffer, v->feedback_position, 0, 1);
+    double echo = input + 0.90625 * feedback;
+    buffer[2 * v->cursor + 1] = (float)echo;
+    v->cursor = flanger_wrap(v->cursor + 1, v->history_size);
+    if (v->written < v->history_size)
+        v->written++;
+    double filtered = v->b0 * (echo - 2 * v->previous_input[0] + v->previous_input[1]) +
+                      v->a1 * v->previous_output[0] + v->a2 * v->previous_output[1];
+    v->previous_input[1] = v->previous_input[0];
+    v->previous_input[0] = echo;
+    v->previous_output[1] = v->previous_output[0];
+    v->previous_output[0] = filtered;
+    bool block_end = !--v->block_remaining;
+    double dry = flanger_gain_next(&v->dry, v->gain_step, block_end);
+    double wet = filtered * flanger_gain_next(&v->wet, v->gain_step, block_end);
+    *l = *l * dry + wet;
+    *r = *r * dry + wet;
+    v->feedback_position += v->feedback_step;
+    if (!--v->chunk_remaining) {
+        // Keep the fractional input cursor when the next chunk moves its origin.
+        input_position += v->input_step;
+        int consumed = (int)(input_position >> flanger_fraction_bits) - 1;
+        v->input_end += (int)v->chunk_length;
+        if (consumed > 0) {
+            v->input_end -= consumed;
+            v->input_position = input_position - (int64_t)consumed * flanger_fraction_unit;
+        }
+        int64_t wrap = (int64_t)(v->history_size + 1) * flanger_fraction_unit;
+        if (v->feedback_position >= wrap)
+            v->feedback_position -= wrap;
+        v->phase += v->chunk_length;
+        if (v->phase >= v->period)
+            v->phase %= v->period;
+    }
+}
+
 // Independent processors for the deck FX slots.
 typedef struct {
     float *buffer;
@@ -14,6 +207,7 @@ typedef struct {
     unsigned smoothing, transition;
     double previous[2], transition_from[2];
     ramp wet;
+    flanger_state flanger;
     stereo_reverb reverb;
     ramp reverb_return;
     unsigned reverb_tail_frames, reverb_tail_fade;
@@ -59,6 +253,7 @@ static bool fx_init(performance_fx *f, double rate) {
     f->smoothing = (unsigned)fmax(1, rate * 0.005);
     f->reverb_tail_fade = (unsigned)fmax(1, rate * 0.020);
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
+    flanger_init(&f->flanger, rate);
     double delay_angle = 2 * M_PI * 100 / rate;
     double delay_cosine = cos(delay_angle);
     double delay_alpha = sin(delay_angle) * 0.5;
@@ -76,7 +271,8 @@ static void fx_destroy(performance_fx *f) {
 }
 static void fx_transition(performance_fx *f) {
     bool room_active = f->kind == TDJ_EFFECT_REVERB && !f->dormant;
-    if (f->wet.value <= 0 && !room_active && !(f->reverb_tail_active && f->reverb_return.value > 0))
+    bool flanger_active = f->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&f->flanger);
+    if (f->wet.value <= 0 && !flanger_active && !room_active && !(f->reverb_tail_active && f->reverb_return.value > 0))
         return;
     f->transition = f->smoothing;
     f->transition_from[0] = f->previous[0];
@@ -93,6 +289,8 @@ static void fx_finish_output(performance_fx *f, double *l, double *r) {
     f->previous[1] = *r;
 }
 static void fx_clear_processing_state(performance_fx *f) {
+    if (f->kind == TDJ_EFFECT_FLANGER)
+        flanger_reset(&f->flanger);
     memset(f->filter.integrator1, 0, sizeof(f->filter.integrator1));
     memset(f->filter.integrator2, 0, sizeof(f->filter.integrator2));
     f->hold_remaining = 0;
@@ -153,9 +351,17 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         return;
     }
     f->frames_per_beat = rate * 60 / fmax(30, bpm);
+    if (f->kind == TDJ_EFFECT_FLANGER) {
+        flanger_state *v = &f->flanger;
+        float bar = (float)floor(rate * 240 / fmax(1, bpm));
+        int64_t period = (int64_t)fmaxf(1, bar * (float)(tdj_flanger_period_beats(f->x) * 0.25));
+        if (v->period && v->period != period)
+            v->phase = (int64_t)(((float)v->phase / (float)v->period) * (float)period);
+        v->period = period;
+        return;
+    }
     f->gate_multiplier = exp2(round(f->x * 4));
-    f->division = f->kind == TDJ_EFFECT_FLANGER      ? tdj_flanger_period_beats(f->x)
-                  : f->kind == TDJ_EFFECT_GATER      ? exp2(round(f->x * 4) - 5)
+    f->division = f->kind == TDJ_EFFECT_GATER        ? exp2(round(f->x * 4) - 5)
                   : f->kind == TDJ_EFFECT_BEATMASHER ? exp2(round(f->x * 3) - 3)
                                                      : 1;
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
@@ -283,6 +489,11 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
 
 // beat and bpm belong to the deck's grid; synced decks pass the master clock.
 static void fx_process(performance_fx *f, double rate, double bpm, double beat, double *l, double *r) {
+    if (f->kind == TDJ_EFFECT_FLANGER) {
+        flanger_process(&f->flanger, f->buffer, l, r);
+        fx_finish_output(f, l, r);
+        return;
+    }
     if (f->kind == TDJ_EFFECT_REVERB || f->kind == TDJ_EFFECT_ICEVERB) {
         fx_process_reverb(f, l, r);
         return;
@@ -318,9 +529,6 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         double gate = phase < 0.5 ? 1 : 0;
         f->gate_envelope += fmax(-1.0 / 64, fmin(1.0 / 64, gate - f->gate_envelope));
     }
-    double flanger_back = 0;
-    if (f->kind == TDJ_EFFECT_FLANGER)
-        flanger_back = fmin(f->capacity - 3, fmax(3, (13 + 296 * (0.5 - 0.5 * cos(2 * M_PI * phase))) * rate / 44100));
     double slice_position = 0;
     if (f->kind == TDJ_EFFECT_BEATMASHER) {
         double line = floor(cycle);
@@ -378,11 +586,6 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
                 added = past;
             }
             f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
-        } else if (f->kind == TDJ_EFFECT_FLANGER) {
-            past = f->written >= (unsigned)ceil(flanger_back) + 2 ? fx_dlc_delay(f, flanger_back, ch) : 0;
-            additive = true;
-            added = past * 0.6;
-            f->buffer[2 * f->cursor + ch] = (float)(dry + past * 0.7);
         } else if (f->kind == TDJ_EFFECT_GATER)
             effect = dry * f->gate_envelope;
         else if (f->kind == TDJ_EFFECT_BEATMASHER) {
