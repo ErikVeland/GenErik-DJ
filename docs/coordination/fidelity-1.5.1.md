@@ -847,6 +847,16 @@ The 128-frame replay also matched wrap timing and settled PCM in 16 cases from 0
 
 Four native cold-cache cases retained the playing deck when admission failed. The retry matched resident PCM with zero missed samples after preparation. Four Swift checks passed for regular loop and Flux, loop Hotcue, Stop, and stopped preview. The first Swift test process stalled. On retry an existing queued-loop variant reported cold source, and both file-backed Hotcue tests exceeded their time limits in separate runs. The file-backed controller comparison remains open. The C syntax check for iOS ARM64 passed with the existing recorder conversion warning.
 
+#### Playing Hotcue from a locked voice
+
+R790 uses the archive's ordinary Play setup at `0x1791E0`, tablet pad handler at `0x34780` and mixer callback at `0x194C40`. All 34 cases passed over 6,144 output frames after each seek. The fixtures vary rate, Key Lock, cache availability and release timing, with additional Sync and Flux cases. They supply tagged PCM and a fixed 44.1 kHz output clock.
+
+Ordinary Play with Key Lock on requests PCM from the stretch cache at the selected rate. A playing Hotcue then requests unity-cache PCM 255 frames before the saved cue and again at the cue. The outgoing voice continues from its stretched cache and contributes 255 samples. The incoming voice uses the unity cache even when the fixture has prepared stretch-cache PCM at the destination. The Key Lock flag stays set. Pad release sends no follow-up cache request in the measured window.
+
+When the unity cache is ready on callback zero or one, the mix remains audible throughout the handoff. Readiness on callback two leaves one silent sample. Callback four leaves 257. These are controlled cache delays. A longer attempt initially hit a division by zero at callback 21. Supplying the fixed clock multiplier in the callback context resolved that fixture error.
+
+Six Mac cases used a 440 Hz source at 0.8×, 1.25× and 1.5× with Key Lock on and off. Resident and streamed output agreed. With Key Lock on, the settled pitch after the cue stayed within 0.002 Hz of 440 Hz. GenErik currently fades from its last mixed sample when the outgoing voice is spectral. The original's later transport updates, paired musical pitch and processed audio on the A10X remain open. Per-case requests, mix measurements and diagnostic attempts are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r790/`. [Key Lock Hotcue replay](../../tools/fidelity/arm_playing_hotcue_keylock.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
