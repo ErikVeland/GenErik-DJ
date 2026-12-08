@@ -76,13 +76,13 @@ public enum SourceControl: Sendable {
     case playingHotcue(Double, DeckID, UInt64)
     case ordinaryFreeze(Double, DeckID, UInt64, subdivision: Double, quantum: Double, retarget: Bool = false)
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
+    case controllerScratchResume(DeckID, UInt64, entry: Double, outgoingRate: Double, outputFrame: UInt64)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
         touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil)
 
     package static let superSlicerReleaseValue = Double(TDJ_TOUCH_SUPERSLICER_RELEASE)
     package static let controllerScratchReleaseValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE)
-    package static let controllerScratchResumeValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME)
 
     package static func releaseControllerScratch(
         deck: DeckID, generation: UInt64, outgoingRate: Double, snapshot: PlaybackSnapshot?
@@ -94,8 +94,16 @@ public enum SourceControl: Sendable {
                 state.touchEnd == 0, let sampleRate = state.sourceSampleRate, state.speed.isFinite, state.speed > 0
             {
                 let entry = tdj_controller_scratch_resume_frame(state.sourceFrame, sampleRate, state.speed, state.keylock)
-                return .performance(.touch, deck, generation, value: controllerScratchResumeValue,
-                                    end: outgoingRate, enabled: false, quantum: max(0, entry))
+                let lead = 256 * snapshot.sampleRate / 44100
+                let beat = snapshot.masterBeat
+                let beatTick = (beat * 4096).rounded() / 4096
+                let correction = snapshot.masterBPM > 0
+                    ? (beatTick - beat) * (60 * snapshot.sampleRate / snapshot.masterBPM) : 0
+                let delay = (lead + correction).rounded()
+                let frame = delay.isFinite && delay > 0 && delay < snapshot.sampleRate
+                    ? snapshot.outputFrame + UInt64(delay) : snapshot.outputFrame
+                return .controllerScratchResume(deck, generation, entry: max(0, entry),
+                                                outgoingRate: outgoingRate, outputFrame: frame)
             }
         }
         return .performance(.touch, deck, generation, value: controllerScratchReleaseValue,
@@ -240,6 +248,13 @@ public enum SourceControl: Sendable {
             deck(id, generation)
             result.value = loopStart
             result.value2 = loopEnd
+        case .controllerScratchResume(let id, let generation, let entry, let rate, let frame):
+            result.kind = TDJ_TOUCH
+            deck(id, generation)
+            result.value = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME)
+            result.value2 = rate
+            result.value3 = entry
+            result.scratch_resume_output_frame = frame
         case .performance(
             let action, let id, let generation, let value, let end, let enabled, let quantum, let touchRate,
             let followsPosition, let stutter):
