@@ -208,7 +208,7 @@ typedef struct {
 typedef struct {
     uint64_t generation, last_start_frame, last_master_audio_frame;
     int32_t state, synced, keylock, groove_sync;
-    double source_frame, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
+    double source_frame, scratch_report_frame, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
     double source_sample_rate, grid_anchor;
     tdj_beatgrid_map beatgrid;
     int32_t grid_downbeat;
@@ -271,6 +271,9 @@ double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_sta
 double tdj_playing_hotcue_preroll(double cue, double sample_rate);
 double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm);
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock);
+double tdj_controller_unsynced_scratch_resume_frame(double position, double sample_rate, double bpm,
+                                                   double anchor, double speed, bool keylock);
+double tdj_controller_unsynced_scratch_resume_delay(double beat, double bpm, double output_rate);
 double tdj_controller_synced_scratch_resume_frame(double position, double sample_rate, double bpm,
                                                  double anchor, double speed, bool keylock);
 double tdj_controller_synced_scratch_resume_delay(double beat, double bpm, double output_rate);
