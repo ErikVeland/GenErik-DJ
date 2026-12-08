@@ -264,6 +264,16 @@ The Mac matched 2,304 four-mark vectors exactly across 768 archive cases and thr
 
 Paired checks of the displayed waveform, touch and audio remain open. [Archive guide and fit replay](../../tools/fidelity/arm_grid_fit_release.py)
 
+### Beat Fix pinch scale and limits
+
+R779 runs the scale limits at `0xE5148`, the pinch placement at `0xF7560` and the waveform scale writer at `0xE1988`. The fixture supplies the two source timestamps at contact, the current contact positions and the layout. TDJ1 stores the time per waveform column in whole 100 ns ticks. It clamps the guide interval to 0.96–6 seconds and computes the viewport centre from the original source midpoint and the current screen midpoint. The tempo preview at `0xF698E` reads the stored column scale.
+
+GenErik now uses this placement for a fixed-grid pinch with captured contact geometry. On first lift, it uses the last displayed centre and scale for the fit. With an 800-point surface, the archive shows 9 seconds and 40 BPM when the fingers move together from a 1.5-second view. They show 1.44 seconds and 250 BPM when the fingers spread from a 6-second view. The two host fixtures also exercise lift and the retained stopped cue.
+
+The Mac matched the centre, scale and preview tempo in all 2,160 comparisons across 720 archive cases and three source rates. The 2,304 fit-mark comparisons and four saved-fit comparisons passed again. All 87 focused host tests and the iOS ARM64 Swift parse passed. Logs and fixtures are under `fidelity-reruns/2026-12-08-r779` on the iTunes evidence volume.
+
+Paired iPad display, touch and audio checks remain open. [Archive pinch preview replay](../../tools/fidelity/arm_grid_pinch_preview.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
