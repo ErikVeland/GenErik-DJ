@@ -1453,6 +1453,46 @@ static bool should_prepare_scratch_pair(tdj_engine *e, uint64_t earliest) {
            !matching_scratch_prime(e, b, b->scratch_resume_at, b->scratch_resume_position);
 }
 
+static bool ramp_at(const ramp *value, double target) {
+    return value->value == target && value->target == target;
+}
+
+static bool scratch_return_has_output(tdj_engine *e, int index, bool has_cue) {
+    const mixer *m = &e->mix;
+    const mixer_deck *channel = &m->decks[index];
+    if (has_cue && !ramp_at(&m->monitor, 0) && !ramp_at(&m->cue_mix, 1) && !ramp_at(&channel->cue, 0))
+        return true;
+    if (ramp_at(&channel->volume, 0) || ramp_at(&m->master, 0))
+        return false;
+    bool left_cut = ramp_at(&channel->crossfader_assignment, -1) && ramp_at(&m->crossfader, 1);
+    bool right_cut = ramp_at(&channel->crossfader_assignment, 1) && ramp_at(&m->crossfader, 0);
+    if (!(left_cut || right_cut) || e->decks[0].recovery_mix || e->decks[1].recovery_mix)
+        return true;
+    return mixer_crossfader_gain_at(channel->crossfader_assignment.value, mixer_current_crossfader_response(m)) > 0;
+}
+
+static uint64_t short_scratch_return_frame(tdj_engine *e, int index) {
+    deck *d = &e->decks[index];
+    if (!d->asset || d->state != TDJ_PLAYING || !d->keylock || d->braking || d->stream_starved ||
+        d->stem_split || fabs(source_rate(e, d) - 1) <= 1e-12)
+        return UINT64_MAX;
+    if (d->scratch_resume_at) {
+        if (can_prepare_scratch_return(e, d, e->frame) &&
+            !matching_scratch_prime(e, d, d->scratch_resume_at, d->scratch_resume_position))
+            return d->scratch_resume_at;
+    } else if (d->scratch_keylock_return && !d->touch_active && d->performance_rate == 1 &&
+               !e->transitions[index].hotcue.incoming_silent) {
+        return e->frame;
+    }
+    return UINT64_MAX;
+}
+
+static bool audible_second_return_first(tdj_engine *e, unsigned count, bool has_cue) {
+    uint64_t first = short_scratch_return_frame(e, 0);
+    return first < e->frame + count && short_scratch_return_frame(e, 1) == first &&
+           !scratch_return_has_output(e, 0, has_cue) && scratch_return_has_output(e, 1, has_cue);
+}
+
 static void prepare_second_scratch_return(tdj_engine *e) {
     deck *d = &e->decks[1];
     tdj_stream_target target = stream_target(d, e->bpm);
@@ -5208,6 +5248,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             oldest_keylock_return = d->scratch_keylock_return_frame;
         }
     }
+    if (waiting_keylock_deck < 0 && count && count <= 128 && mix_decks == 2 &&
+        (e->decks[0].scratch_keylock_return || e->decks[0].scratch_resume_at) &&
+        audible_second_return_first(e, count, cue_left != NULL))
+        waiting_keylock_deck = 1;
     bool scratch_keylock_started = false;
     uint64_t prime_counts[2];
     bool may_prepare_return = count && count <= 128 && mix_decks == 2 &&

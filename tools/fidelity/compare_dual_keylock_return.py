@@ -56,10 +56,12 @@ def archive_cases():
         archive.accelerate.close()
 
 
-def native_render(path, rate, block, mask, streamed, delay, audible, change=0):
+def native_render(path, rate, block, mask, streamed, delay, audible, change=0, route=0):
     args = [str(path), *map(str, (rate, block, mask, streamed, delay, audible))]
-    if change:
+    if change or route:
         args.append(str(change))
+    if route:
+        args.append(str(route))
     pcm = subprocess.check_output(args, text=True)
     rows = list(DictReader(pcm.splitlines()))
     assert len(rows) == 8 * block
@@ -140,14 +142,57 @@ def prepared_cases(path):
         yield dict(rate=rate, block=block, delay=delay, change=1, prime_masks=primes)
 
 
+def audible_priority_cases(path):
+    routes = (
+        ("volume_b", 1, 2, 2),
+        ("crossfader_a", 2, 3, 1),
+        ("crossfader_b", 3, 3, 2),
+        ("a_cued", 4, 3, 1),
+        ("master_in_headphones", 5, 3, 2),
+        ("moving_crossfader", 6, 3, 1),
+        ("no_cue_bus", 7, 3, 2),
+        ("cue_volume_zero", 8, 3, 2),
+        ("both_master", 9, 3, 1),
+        ("sharp_crossfader_b", 10, 3, 2),
+        ("a_bypasses_crossfader", 11, 3, 1),
+    )
+    for rate, block, partial, (name, route, audible, preferred) in product(
+        (44100, 48000), (64, 96, 128), (False, True), routes
+    ):
+        delay = block // 2 if partial else 0
+        pair = native_render(path, rate, block, 3, 0, delay, audible, route=route)
+        assert pair == native_render(path, rate, block, 3, 1, delay, audible, route=route)
+        masks = [int(row["prime_mask"]) for row in pair[::block]]
+        assert masks == [preferred, 3 - preferred, 0, 0, 0, 0, 0, 0], (name, rate, block, delay, masks)
+        if name not in ("a_cued", "moving_crossfader", "both_master", "a_bypasses_crossfader"):
+            solo = native_render(path, rate, block, preferred, 0, delay, audible, route=route)
+            for a, b in zip(pair, solo, strict=True):
+                for key in ("left", "right", "source_a", "source_b", "cue_left", "cue_right"):
+                    assert float(a[key]) == float(b[key]), (name, key, a, b)
+        if name == "a_cued":
+            solo = native_render(path, rate, block, preferred, 0, delay, audible, route=route)
+            assert any(float(row["cue_left"]) for row in pair)
+            assert [(float(row["cue_left"]), float(row["cue_right"])) for row in pair] == [
+                (float(row["cue_left"]), float(row["cue_right"])) for row in solo]
+        yield dict(rate=rate, block=block, delay=delay, route=name, prime_masks=masks)
+    for rate, block in product((44100, 48000), (64, 96, 128)):
+        retriggered = native_render(path, rate, block, 3, 0, 0, 3, change=3, route=3)
+        assert retriggered == native_render(path, rate, block, 3, 1, 0, 3, change=3, route=3)
+        masks = [int(row["prime_mask"]) for row in retriggered[::block]]
+        assert masks == [2, 1, 2, 0, 0, 0, 0, 0], (rate, block, masks)
+        yield dict(rate=rate, block=block, delay=0, route="older_return", prime_masks=masks)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native", required=True, type=Path)
     parser.add_argument("--prepared", action="store_true")
+    parser.add_argument("--audible-priority", action="store_true")
     args = parser.parse_args()
-    if args.prepared:
-        for case in prepared_cases(args.native):
+    if args.prepared or args.audible_priority:
+        cases = audible_priority_cases(args.native) if args.audible_priority else prepared_cases(args.native)
+        for case in cases:
             print(json.dumps(case), flush=True)
         return
     for case in native_cases(args.native):

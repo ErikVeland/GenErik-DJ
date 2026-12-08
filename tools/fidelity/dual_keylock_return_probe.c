@@ -7,6 +7,11 @@
 #include <string.h>
 
 enum { source_frames = 160000, maximum_block = 512 };
+enum {
+    fixture_cue, volume_only, crossfade_a, crossfade_b, crossfade_b_with_cue,
+    crossfade_b_master_blend, crossfade_b_moving, crossfade_b_without_monitor, crossfade_b_muted_cue, both_master,
+    crossfade_b_sharp, crossfade_b_bypass_a
+};
 
 static unsigned prime_mask;
 static unsigned prime_count;
@@ -81,13 +86,15 @@ static tdj_asset *load(tdj_engine *engine, double rate, double speed, unsigned d
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 7 || argc == 8);
+    assert(argc >= 7 && argc <= 9);
     unsigned rate = (unsigned)atoi(argv[1]), block = (unsigned)atoi(argv[2]), locked = (unsigned)atoi(argv[3]);
     bool streamed = atoi(argv[4]) != 0;
     unsigned delay = (unsigned)atoi(argv[5]), audible = (unsigned)atoi(argv[6]);
-    unsigned change = argc == 8 ? (unsigned)atoi(argv[7]) : 0;
+    unsigned change = argc >= 8 ? (unsigned)atoi(argv[7]) : 0;
+    unsigned route = argc == 9 ? (unsigned)atoi(argv[8]) : fixture_cue;
+    assert(route <= crossfade_b_bypass_a);
     assert((rate == 44100 || rate == 48000) && block && block <= maximum_block && locked < 4 && delay < 4 * block);
-    assert(change <= 2 && (!change || delay > block));
+    assert(change <= 3 && (!change || (change == 3 ? !delay : delay > block)));
     tdj_engine *engine = tdj_engine_create(rate, 1);
     assert(engine);
     const tdj_keylock_trace trace = {(tdj_callback_metrics *)engine, trace_clock, trace_cpu, trace_prime};
@@ -97,7 +104,25 @@ int main(int argc, char **argv) {
     for (unsigned deck = 0; deck < 2; deck++)
         if (!(audible & (1u << deck)))
             send(engine, (tdj_command){.kind = TDJ_MIXER, .deck = deck, .flag = TDJ_MIX_VOLUME, .value = 0});
-    float left[maximum_block], right[maximum_block];
+    bool cue_a = route == fixture_cue || route == crossfade_b_with_cue ||
+                 route == crossfade_b_master_blend || route == crossfade_b_without_monitor ||
+                 route == crossfade_b_muted_cue;
+    if (cue_a)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE, .value = 1});
+    if (route == fixture_cue)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
+    if (route == crossfade_b_master_blend)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE_BLEND, .value = 1});
+    if (route == crossfade_b_muted_cue)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 0});
+    if (route == crossfade_b_sharp)
+        tdj_mixer_set_sharp_crossfader(engine, true);
+    if (route == crossfade_b_bypass_a)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE_ASSIGNMENT, .value = 0});
+    if (route >= crossfade_a && route != crossfade_b_moving && route != both_master)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE, .value = route == crossfade_a ? 0 : 1});
+    float left[maximum_block], right[maximum_block], cue_left[maximum_block], cue_right[maximum_block];
+    bool render_cue = cue_a && route != crossfade_b_without_monitor;
     for (unsigned i = 0; i < 1024; i += block)
         assert(tdj_render(engine, block, left, right));
     for (unsigned deck = 0; deck < 2; deck++) {
@@ -120,16 +145,28 @@ int main(int argc, char **argv) {
                                   .value3 = entry[deck], .scratch_resume_output_frame = held.output_frame + delay});
     }
 
-    puts("callback,frame,left,right,prime_mask,prime_count,prime_a,prime_b,source_a,source_b");
+    if (route == crossfade_b_moving)
+        send(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE, .value = 1});
+
+    puts("callback,frame,left,right,prime_mask,prime_count,prime_a,prime_b,source_a,source_b,cue_left,cue_right");
     for (unsigned callback = 0; callback < 8; callback++) {
         if (callback == 1 && change == 1)
             send(engine, (tdj_command){.kind = TDJ_FREE_RATE, .deck = 1, .value = 1.125});
         if (callback == 1 && change == 2)
             send(engine, (tdj_command){.kind = TDJ_TOUCH, .deck = 1, .flag = TDJ_TOUCH_S2MK2_ABSOLUTE_RATE,
                                       .value = held.b.source_frame});
+        if (callback == 1 && change == 3) {
+            tdj_snapshot before;
+            assert(tdj_read_snapshot(engine, &before));
+            send(engine, (tdj_command){.kind = TDJ_TOUCH, .deck = 1, .flag = TDJ_TOUCH_S2MK2_ABSOLUTE_RATE,
+                                      .value = before.b.source_frame});
+            send(engine, (tdj_command){.kind = TDJ_TOUCH, .deck = 1, .value = TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
+                                      .value3 = entry[1]});
+        }
         prime_mask = prime_count = 0;
         prime_frames[0] = prime_frames[1] = -1;
-        assert(tdj_render(engine, block, left, right));
+        assert(tdj_render_buses(engine, block, left, right, render_cue ? cue_left : NULL,
+                                render_cue ? cue_right : NULL));
         for (unsigned deck = 0; deck < 2; deck++)
             if (streamed)
                 assert(tdj_asset_service(assets[deck], 64) >= 0);
@@ -138,9 +175,10 @@ int main(int argc, char **argv) {
         bool waiting = (callback + 1) * block <= delay;
         assert(state.a.touch_active == waiting && state.b.touch_active == (waiting || change == 2));
         for (unsigned frame = 0; frame < block; frame++)
-            printf("%u,%u,%.9g,%.9g,%u,%u,%.10g,%.10g,%.10g,%.10g\n", callback, frame,
+            printf("%u,%u,%.9g,%.9g,%u,%u,%.10g,%.10g,%.10g,%.10g,%.9g,%.9g\n", callback, frame,
                    left[frame], right[frame], prime_mask, prime_count, prime_frames[0], prime_frames[1],
-                   state.a.source_frame, state.b.source_frame);
+                   state.a.source_frame, state.b.source_frame, render_cue ? cue_left[frame] : 0,
+                   render_cue ? cue_right[frame] : 0);
     }
     tdj_engine_destroy(engine);
     for (unsigned deck = 0; deck < 2; deck++) {

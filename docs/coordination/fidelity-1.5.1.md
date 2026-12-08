@@ -1366,6 +1366,16 @@ All 54 native cases passed at 44.1 and 48 kHz with 64, 96 and 128-frame callback
 
 Immediate returns still use the existing short-callback fallback. Cold-cache preparation and paired A10X audio and deadline checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r840/`. [Dual return replay](../../tools/fidelity/compare_dual_keylock_return.py).
 
+#### Audible deck priority for simultaneous Key Lock returns
+
+R841 gives the available short-callback rebuild to Deck B when both returns are due on the same frame and Deck A has no audible master or cue route. The decision uses the settled mixer and crossfader positions. An audible cue, a moving crossfader or a deck that bypasses the crossfader preserves the usual order. An earlier waiting return retains priority over any new return.
+
+The replay covered 138 settings at 44.1 and 48 kHz with 64, 96 and 128-frame callbacks. These include both crossfader endpoints, the sharp curve, a muted channel, monitor level, cue blend and repeated returns. When a single deck reached the master, its PCM matched its separate Key Lock control sample for sample. Deck A's cue also matched its separate control when its master route was closed. Resident and streamed runs agreed, and neither source mode reported a continuity error.
+
+The one-rebuild budget remains active. All 54 scheduled cases, 28 immediate and archive cases and 37 focused Swift tests passed. The iOS ARM64 syntax check retained the existing recorder conversion warning. When both decks are audible and return immediately, one still uses the short fallback. Paired A10X checks remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r841/`. [Priority replay](../../tools/fidelity/compare_dual_keylock_return.py).
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)
