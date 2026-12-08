@@ -70,7 +70,7 @@ func invalidPhoneGeometryUsesTheStandardPresentation(invalidEdge: Double) {
     let beganReturn = slide.begin(selected: 2, deckCount: 4, width: 375)
     #expect(beganReturn)
     slide.update(horizontal: 175, vertical: 0)
-    #expect(slide.offset(deck: 2, width: 375) == 175)
+    #expect(abs(slide.offset(deck: 2, width: 375) - 175) < 0.000_001)
     let settlement = UUID()
     slide.end(velocity: 0, settlementID: settlement)
     slide.reset(selected: 0)
