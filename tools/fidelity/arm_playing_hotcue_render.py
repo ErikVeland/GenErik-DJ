@@ -50,7 +50,7 @@ adapter_addresses = {
 }
 
 
-def check_prepared_preview(calls, reads, record, seek, delay):
+def check_prepared_preview(calls, reads, record, seek, delay, audio, block_frames):
     launch_beat = 79424
     put(engine_clock, delay, 0, launch_beat, 0, 0x42F00000)
     put(voice + 0x1C4, engine_clock, engine)
@@ -58,15 +58,20 @@ def check_prepared_preview(calls, reads, record, seek, delay):
     put(stack, 2 * beat, 0, 3 * beat, 0, -100 * beat, -1)
     call(0x179638, voice, engine_clock, launch_beat, 0)
     assert calls[0][0] == "install"
+    assert pair(*calls[0][1][5:7]) == delay
     assert pair(*calls[0][1][9:11]) == loop_start
     assert (pair(*calls[0][1][11:13]), pair(*calls[0][1][13:15])) == (loop_start, loop_end)
     assert get(renderer + 0xC, 2) == (loop_start - 255, 0)
     assert arm.mem_read(voice + 0x144, 1) == b"\0"
 
-    for callback in range(10):
-        put(ctx + 0x28, 128 * callback, 0)
-        call(0x194C40, renderer, ctx, 0, 0)
-        if callback == 0 and delay:
+    for callback in range(max(10, ceil((delay + 512) / block_frames))):
+        frame = block_frames * callback
+        if audio is None:
+            put(ctx + 0x28, frame, 0)
+            call(0x194C40, renderer, ctx, 0, 0)
+        else:
+            capture_audio_block(audio, frame, block_frames=block_frames)
+        if callback == 0 and delay >= block_frames + 255:
             assert not reads
     assert reads and reads[0][0] == loop_start - 255, (delay, reads)
     assert pair(*get(output_position, 2)) > loop_start
@@ -90,6 +95,8 @@ def check_prepared_preview(calls, reads, record, seek, delay):
     assert get(deck + 0x1C, 4) == (2 * beat, 0, 3 * beat, 0)
     assert arm.mem_read(deck + 0x15, 1) == b"\1"
     assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
+    return {"first_read": reads[0][0], "parked_time": pair(*get(deck + 0x44, 2)),
+            "loop_beats": [pair(*get(deck + offset, 2)) / beat for offset in (0x1C, 0x24)]}
 
 
 def render_until(renderer_address, start, end, block):
@@ -505,8 +512,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             )
             return
         if preview_cue is not None:
-            check_prepared_preview(calls, reads, preview_cue, seek, delay)
-            return
+            return check_prepared_preview(calls, reads, preview_cue, seek, delay, audio, block_frames)
         event_frame = 0
         if outgoing_audio is not None:
             assert audio is not None and 64 <= block_frames <= 128

@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Prepared saved-loop audition audio
+
+R843 compared 16 stopped saved-loop auditions at 44.1 kHz with 128-frame callbacks. The reference cue came from the TDJ1 cue creation and restore handlers. The fixtures cover a cue inside and outside the prepared loop, both Flux settings, and Sync waits of 64, 255 and 431 frames. The no-Sync cases start immediately. GenErik matched its resident and streamed PCM in every case. Both engines parked at the saved cue within one source frame and kept the same loop bounds after lift.
+
+TDJ1 starts its 255-frame pre-roll as early as the pad press. With enough time before the queued beat, it reaches Loop In at that beat. When the wait is shorter, part of the pre-roll plays after the beat. GenErik waits for the queued beat, then fades in from Loop In. At the same audibility threshold, GenErik's first audible source frame was about 258 frames later in each case. For the 431-frame wait, TDJ1 became audible 252 output frames before the beat and GenErik became audible five frames after it.
+
+The comparison changes T05 to a confirmed difference based on prepared-loop audition. The playing Hotcue result from R842 still matches. The frozen rubric now records **38.60 match points**, **14.20 difference points** and **47.20 unverified points**. R843 used the same application binary and Mac test results as R842. All ten archive probe groups completed, and the existing archive Hotcue and release replay passed.
+
+The render work needs to account for the earlier voice without losing the selected beat, cue parking or a pending Play handoff. Promoted lift audio, other source rates and A10X behaviour still need paired checks. The score and per-case results are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r843/score/`. [Paired audition probe](../../tools/fidelity/compare_saved_loop_audition.py)
+
 ### Weighted benchmark after the Hotcue and scratch changes
 
 R842 reran the frozen 40-case rubric on local `main` at `d23dc2532f3a0116f1d82010d2ca4409bbf9a4fb` against TDJ1 1.6.8.67. All nine archive probe groups completed. The saved collection matched the R783 input hash. The reader retained all 5,999 entries and matched all ten sampled metadata records.

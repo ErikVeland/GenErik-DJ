@@ -5,6 +5,7 @@
 #include <string.h>
 
 enum { rate = 44100, frames = 220500, block = 128 };
+enum { preview, playing_hotcue, stop, prepared_loop_preview, prepared_loop_preview_flux };
 static bool constant_source;
 
 static float tag(uint64_t frame) {
@@ -113,7 +114,8 @@ int main(int argc, char **argv) {
         return 2;
     double free_rate = argc == 9 && !constant_source ? atof(argv[8]) : 1;
     int operation = atoi(argv[1]);
-    bool playing = operation != 0;
+    bool prepared_preview = operation == prepared_loop_preview || operation == prepared_loop_preview_flux;
+    bool playing = operation == playing_hotcue || operation == stop;
     bool loop = atoi(argv[2]) != 0;
     double quantum = atof(argv[3]);
     unsigned advance = (unsigned)atoi(argv[4]);
@@ -152,7 +154,7 @@ int main(int argc, char **argv) {
     require(source && peer && engine, "Cannot build the two-deck engine.");
 
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = source, .flag = synced,
-                                 .value = operation == 1 ? 46300 : 0, .value2 = 120,
+                                 .value = operation == playing_hotcue ? 46300 : 0, .value2 = 120,
                                  .load_loop_start = loop ? 44100 : 0, .load_loop_end = loop ? 66150 : 0,
                                  .preparation_ticket = ticket});
     if (ticket)
@@ -161,11 +163,13 @@ int main(int argc, char **argv) {
     submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
     if (free_rate != 1)
         submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = free_rate});
+    if (operation == prepared_loop_preview_flux)
+        submit(engine, (tdj_command){.kind = TDJ_FLUX});
     if (playing)
         submit(engine, (tdj_command){.kind = TDJ_PLAY});
     render(engine, advance, false);
 
-    if (operation == 2)
+    if (operation == stop)
         submit(engine, (tdj_command){.kind = TDJ_PLAY});
     else if (playing)
         submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_HOTCUE, .value = cue});
@@ -176,7 +180,16 @@ int main(int argc, char **argv) {
 
     tdj_snapshot snapshot;
     require(tdj_read_snapshot(engine, &snapshot), "Cannot read the final deck state.");
-    if (operation == 2)
+    if (prepared_preview) {
+        require(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_enabled,
+                "The prepared-loop preview did not become audible.");
+        submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_CUE_PARK,
+                                     .value2 = cue, .value3 = TDJ_TOUCH_CUE_PREVIEW_ONLY});
+        require(tdj_read_snapshot(engine, &snapshot), "Cannot read the preview release state.");
+        require(snapshot.a.state == TDJ_PAUSED && snapshot.a.loop_enabled,
+                "Preview release did not park the deck with its loop.");
+    }
+    if (operation == stop)
         require(snapshot.a.state == TDJ_PAUSED && snapshot.a.synced == synced, "Stop lost the parked state.");
     tdj_stream_telemetry telemetry = {0};
     if (streamed)
