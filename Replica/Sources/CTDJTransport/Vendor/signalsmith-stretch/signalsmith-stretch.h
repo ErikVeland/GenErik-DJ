@@ -79,6 +79,15 @@ struct SignalsmithStretch {
 
 		bands = int(stft.bands());
 		_channelBands.assign(bands*channels, Band());
+		phaseRotations.resize(bands);
+		// The rotation depends on the FFT size and interval, which are fixed here.
+		Complex rotation = std::polar(Sample(1), bandToFreq(0)*stft.defaultInterval()*Sample(2*M_PI));
+		Sample freqStep = bandToFreq(1) - bandToFreq(0);
+		const Complex rotationStep = std::polar(Sample(1), freqStep*stft.defaultInterval()*Sample(2*M_PI));
+		for (auto &binRotation : phaseRotations) {
+			binRotation = rotation;
+			rotation = _impl::mul(rotation, rotationStep);
+		}
 		
 		peaks.reserve(bands);
 		energy.resize(bands);
@@ -563,6 +572,7 @@ private:
 		Sample inputEnergy;
 	};
 	std::vector<Band> _channelBands;
+	std::vector<Complex> phaseRotations;
 	Band * bandsForChannel(int channel) {
 		return _channelBands.data() + channel*bands;
 	}
@@ -666,15 +676,10 @@ private:
 				int channel = int(step);
 				auto bins = bandsForChannel(channel);
 
-				Complex rot = std::polar(Sample(1), bandToFreq(0)*stft.defaultInterval()*Sample(2*M_PI));
-				Sample freqStep = bandToFreq(1) - bandToFreq(0);
-				Complex rotStep = std::polar(Sample(1), freqStep*stft.defaultInterval()*Sample(2*M_PI));
-				 
 				for (int b = 0; b < bands; ++b) {
 					auto &bin = bins[b];
-					bin.output = _impl::mul(bin.output, rot);
-					bin.prevInput = _impl::mul(bin.prevInput, rot);
-					rot = _impl::mul(rot, rotStep);
+					bin.output = _impl::mul(bin.output, phaseRotations[b]);
+					bin.prevInput = _impl::mul(bin.prevInput, phaseRotations[b]);
 				}
 				return;
 			}
@@ -720,22 +725,35 @@ private:
 			int c = int(step);
 			Band *bins = bandsForChannel(c);
 			auto *predictions = predictionsForChannel(c);
-			for (int b = 0; b < bands; ++b) {
-				auto mapPoint = outputMap[b];
-				int lowIndex = static_cast<int>(std::floor(mapPoint.inputBin));
-				Sample fracIndex = mapPoint.inputBin - lowIndex;
-
+			auto predict = [&](int b, Complex input, Complex previousInput, Sample energy) {
 				Prediction &prediction = predictions[b];
-				Sample prevEnergy = prediction.energy;
-				prediction.energy = getFractional<&Band::inputEnergy>(c, lowIndex, fracIndex);
-				prediction.energy *= std::max<Sample>(0, mapPoint.freqGrad); // scale the energy according to local stretch factor
-				prediction.input = getFractional<&Band::input>(c, lowIndex, fracIndex);
-
+				const Sample prevEnergy = prediction.energy;
+				prediction.energy = energy;
+				prediction.input = input;
 				auto &outputBin = bins[b];
-				Complex prevInput = getFractional<&Band::prevInput>(c, lowIndex, fracIndex);
-				Complex freqTwist = _impl::mul<true>(prediction.input, prevInput);
+				Complex freqTwist = _impl::mul<true>(prediction.input, previousInput);
 				Complex phase = _impl::mul(outputBin.output, freqTwist);
 				outputBin.output = phase/(std::max(prevEnergy, prediction.energy) + noiseFloor);
+			};
+			if (blockProcess.mappedFrequencies) {
+				for (int b = 0; b < bands; ++b) {
+					const auto mapPoint = outputMap[b];
+					const int lowIndex = static_cast<int>(std::floor(mapPoint.inputBin));
+					const Sample fraction = mapPoint.inputBin - lowIndex;
+					predict(b, getFractional<&Band::input>(c, lowIndex, fraction),
+						getFractional<&Band::prevInput>(c, lowIndex, fraction),
+						getFractional<&Band::inputEnergy>(c, lowIndex, fraction)*std::max<Sample>(0, mapPoint.freqGrad));
+				}
+			} else {
+				// Key Lock uses the same frequency bin. Keep the zero-fraction arithmetic.
+				const Band zero{};
+				for (int b = 0; b < bands; ++b) {
+					const auto &bin = bins[b];
+					const auto &next = b + 1 < bands ? bins[b + 1] : zero;
+					predict(b, bin.input + (next.input - bin.input)*Sample(0),
+						bin.prevInput + (next.prevInput - bin.prevInput)*Sample(0),
+						bin.inputEnergy + (next.inputEnergy - bin.inputEnergy)*Sample(0));
+				}
 			}
 			return;
 		}

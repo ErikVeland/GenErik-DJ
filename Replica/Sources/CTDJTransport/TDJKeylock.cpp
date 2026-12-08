@@ -205,6 +205,60 @@ struct tdj_keylock {
             return {left, right};
         }
 
+        if (roundToNearest && count >= 64 && (!input.reader || input.spanReader) && input.midSide && input.step == 1 &&
+            std::isfinite(input.start) && input.start >= 0 && input.frames < 4503599627370496ULL &&
+            (!loop || (input.start >= input.loopStart && input.start + count < input.loopEnd))) {
+            const double first = input.wrapPosition(input.start);
+            const double last = input.wrapPosition(input.start + (count - 1));
+            if (first >= 0 && last + 1 < input.frames) {
+                uint64_t at = static_cast<uint64_t>(first);
+                uint32_t available = 0;
+                const float *data = input.contiguousFrames(at, available);
+                if (data && available > static_cast<uint64_t>(count) && last < at + count &&
+                    static_cast<uint64_t>(last) == at + count - 1) {
+                    const auto base = vdupq_n_f64(input.start);
+                    const auto start = vdupq_n_f64(input.loopStart);
+                    int i = 0;
+                    for (; i + 4 <= count; i += 4) {
+                        const auto a = vld2q_f32(data + i * 2);
+                        const auto b = vld2q_f32(data + (i + 1) * 2);
+                        const auto maximum =
+                            vmaxq_f32(vmaxq_f32(vabsq_f32(a.val[0]), vabsq_f32(a.val[1])),
+                                      vmaxq_f32(vabsq_f32(b.val[0]), vabsq_f32(b.val[1])));
+                        if (vminvq_u32(vcleq_f32(maximum, vdupq_n_f32(1e10f))) != UINT32_MAX)
+                            break;
+                        const float64x2_t indices = {static_cast<double>(i), static_cast<double>(i + 1)};
+                        auto lo = vaddq_f64(base, indices);
+                        auto hi = vaddq_f64(base, vaddq_f64(indices, vdupq_n_f64(2)));
+                        if (loop) {
+                            lo = vaddq_f64(start, vsubq_f64(lo, start));
+                            hi = vaddq_f64(start, vsubq_f64(hi, start));
+                        }
+                        const auto atFrame = vaddq_f64(indices, vdupq_n_f64(static_cast<double>(at)));
+                        lo = vsubq_f64(lo, atFrame);
+                        hi = vsubq_f64(hi, vaddq_f64(atFrame, vdupq_n_f64(2)));
+                        const auto am = vmulq_n_f32(vaddq_f32(a.val[0], a.val[1]), 0.5f);
+                        const auto as = vmulq_n_f32(vsubq_f32(a.val[0], a.val[1]), 0.5f);
+                        const auto bm = vmulq_n_f32(vaddq_f32(b.val[0], b.val[1]), 0.5f);
+                        const auto bs = vmulq_n_f32(vsubq_f32(b.val[0], b.val[1]), 0.5f);
+                        auto interpolate = [lo, hi](float32x4_t firstValue, float32x4_t secondValue) {
+                            const auto delta = vsubq_f32(secondValue, firstValue);
+                            return vcombine_f32(
+                                vcvt_f32_f64(vfmaq_f64(vcvt_f64_f32(vget_low_f32(firstValue)),
+                                                       vcvt_f64_f32(vget_low_f32(delta)), lo)),
+                                vcvt_f32_f64(vfmaq_f64(vcvt_f64_f32(vget_high_f32(firstValue)),
+                                                       vcvt_f64_f32(vget_high_f32(delta)), hi)));
+                        };
+                        vst1q_f32(left + i, interpolate(am, bm));
+                        vst1q_f32(right + i, interpolate(as, bs));
+                    }
+                    for (; i < count; ++i)
+                        input.stereo(i, left[i], right[i]);
+                    return {left, right};
+                }
+            }
+        }
+
         if (roundToNearest && count >= 4 && (!input.reader || input.spanReader) && input.midSide && input.step > 0 &&
             input.step <= 1 && std::isfinite(input.start) && std::abs(input.start) + count < 4503599627370496.0 &&
             input.frames < 4503599627370496ULL && (!loop || (input.loopStart >= 0 && input.loopEnd <= input.frames))) {
