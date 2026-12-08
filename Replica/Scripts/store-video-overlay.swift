@@ -6,6 +6,7 @@ let arguments = CommandLine.arguments
 let width = Int(arguments[1])!
 let height = Int(arguments[2])!
 let output = URL(fileURLWithPath: arguments[3])
+let markURL = URL(fileURLWithPath: arguments[4])
 let header = width == 3840
 let bounds = CGRect(x: 0, y: 0, width: width, height: height)
 let colourSpace = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -40,26 +41,38 @@ drawGradient(header
     : [(0, 0.28), (0.22, 0.04), (0.37, 0.08), (0.44, 0.84), (0.57, 0.84), (0.69, 0.06), (0.88, 0.04), (1, 0.28)]
 )
 
-func hook(size: CGFloat) -> NSAttributedString {
-    let line = NSMutableAttributedString()
-    let style: [NSAttributedString.Key: Any] = [
+let playheadX = bounds.midX.rounded()
+bitmap.setFillColor(colour(0x00d8bb, alpha: 0.44).cgColor)
+bitmap.fill(CGRect(x: playheadX - 1, y: 0, width: 2, height: bounds.height))
+
+let markSource = CGImageSourceCreateWithURL(markURL as CFURL, nil)!
+let mark = CGImageSourceCreateImageAtIndex(markSource, 0, nil)!
+let markSize: CGFloat = header ? 722 : 544
+let markCentre: CGFloat = header ? 2281 : 1197
+let markBounds = CGRect(
+    x: markCentre - markSize / 2, y: bounds.midY - markSize / 2,
+    width: markSize, height: markSize
+)
+bitmap.saveGState()
+bitmap.clip(to: markBounds, mask: mark)
+bitmap.setFillColor(colour(0x8ae5df, alpha: 0.37).cgColor)
+bitmap.fill(markBounds)
+bitmap.restoreGState()
+
+func drawHookLine(_ text: String, size: CGFloat, ink: UInt32, centre: CGFloat) {
+    let line = NSAttributedString(string: text, attributes: [
         .font: NSFont.systemFont(ofSize: size, weight: .black),
-        .foregroundColor: colour(0xf2faff),
-        .kern: -size * 0.023,
-    ]
-    line.append(NSAttributedString(string: "DJ the ", attributes: style))
-    line.append(NSAttributedString(string: "Wave", attributes: style.merging([
-        .foregroundColor: colour(0x79f7e0),
-    ]) { _, accent in accent }))
-    return line
+        .foregroundColor: colour(ink),
+        .kern: -size * 0.03,
+    ])
+    let size = line.size()
+    let textCentre = bounds.midX - (header ? 102 : 70)
+    line.draw(at: CGPoint(x: textCentre - size.width / 2, y: centre - size.height / 2))
 }
 
-let idealSize: CGFloat = header ? 305 : 226
-let safeLineWidth: CGFloat = header ? 1510 : 1000
-let naturalWidth = hook(size: idealSize).size().width
-let line = hook(size: idealSize * min(1, safeLineWidth / naturalWidth))
-let size = line.size()
-line.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+let spacing: CGFloat = header ? 143 : 111
+drawHookLine("DJ the", size: header ? 365 : 275, ink: 0xf2faff, centre: bounds.midY + spacing)
+drawHookLine("Wave", size: header ? 412 : 316, ink: 0x79f7e0, centre: bounds.midY - spacing)
 
 let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.png.identifier as CFString, 1, nil)!
 CGImageDestinationAddImage(destination, bitmap.makeImage()!, nil)
