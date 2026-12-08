@@ -1268,6 +1268,16 @@ All 1,536 edited-clock comparisons matched the archive's cue and deadline. The 5
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r831/`. [Live tempo replay](../../tools/fidelity/arm_s2mk2_flux_geometry.py)
 
+#### Moving S2 MK2 platter during a tempo edit
+
+R832 replays forward and reverse platter motion through a tempo change during a Flux loop. TDJ1 keeps the same platter speed while the deck rate changes. Before the fix, GenErik's final held reports differed by 19 to 23 source frames at 44.1 kHz in the four baseline cases. The Flux release entry and deadline already matched.
+
+The S2 MK2 MIDI path now sends the platter speed in source units. The mixer retains that speed while contact is active. The callback also uses the new deck tempo if it accepts a jog packet and a tempo command together.
+
+All 96 mixer pairs matched the eight held reports, the release cue and its deadline. The constant PCM fixture used 64, 96 and 128 frame callbacks, two loop positions, both directions and rate changes to 0.8 and 1.25. It covered resident and streamed sources with Key Lock off. Maximum normalized audio error was 0.000033. The stream reported zero missing frames and reads. All 1,536 edited-clock regression checks and 27 focused host tests passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning.
+
+Moving-platter audio with Key Lock on, higher platter speeds and paired A10X checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r832/`. [Mixer replay](../../tools/fidelity/arm_s2mk2_active_loop.py).
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)

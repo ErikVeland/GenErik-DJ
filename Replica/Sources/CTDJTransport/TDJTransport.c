@@ -55,6 +55,7 @@ typedef struct {
     bool loop_enabled, flux_enabled, touch_active, jump_pending, touch_was_playing, slice_play_promoted;
     bool slice_play_preparing, ordinary_freeze, s2mk2_scratch;
     double loop_start, loop_end, continuing, performance_rate, jump_frame, jump_beat;
+    double scratch_source_rate;
     double touch_start, touch_end, touch_loop_frame, pending_touch_end, pending_loop_end, pending_loop_position;
     bool jump_loop, loop_rolling, hotcue_loop_tail;
     bool grid_click, grid_click_position_valid;
@@ -4027,7 +4028,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_TOUCH) {
-        bool s2mk2_contact = c.flag == TDJ_TOUCH_S2MK2_CONTACT;
+        bool absolute_rate = c.flag == TDJ_TOUCH_S2MK2_ABSOLUTE_RATE;
+        bool s2mk2_contact = c.flag == TDJ_TOUCH_S2MK2_CONTACT || absolute_rate;
         bool s2mk2_scratch = s2mk2_contact || c.flag == TDJ_TOUCH_S2MK2_RATE;
         if (c.flag != 0 && c.flag != 1 && c.flag != TDJ_TOUCH_WITH_RATE &&
             c.flag != TDJ_TOUCH_FOLLOWS_POSITION && !s2mk2_scratch)
@@ -4036,8 +4038,14 @@ static int apply(tdj_engine *e, tdj_command c) {
             return TDJ_INVALID;
         bool follows_position = c.flag == TDJ_TOUCH_FOLLOWS_POSITION;
         bool with_rate = c.flag == TDJ_TOUCH_WITH_RATE || follows_position || s2mk2_scratch;
-        if (with_rate && (!isfinite(c.touch_rate) || c.touch_rate < -4 || c.touch_rate > 4))
+        if (with_rate && (!isfinite(c.touch_rate) || (!absolute_rate && fabs(c.touch_rate) > 4)))
             return TDJ_INVALID;
+        double scratch_speed = s2mk2_scratch ? source_rate(e, d) : 1;
+        double platter_rate = absolute_rate
+            ? fmax(-4 * scratch_speed, fmin(4 * scratch_speed, c.touch_rate))
+            : c.touch_rate * scratch_speed;
+        if (absolute_rate)
+            c.touch_rate = platter_rate / scratch_speed;
         if (!c.flag && !d->touch_active && !d->slice_play_preparing) {
             d->pending_touch_rate_valid = false;
             return TDJ_OK;
@@ -4078,6 +4086,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                         e->transitions[c.deck].motion = (scratch_motion){0};
                         d->scratch_encoder_position = 0;
                     }
+                    d->scratch_source_rate = platter_rate;
                     if (c.scratch_encoder_position_valid)
                         d->scratch_encoder_position = c.scratch_encoder_position;
                 }
@@ -4179,6 +4188,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->touch_active = true;
             d->s2mk2_scratch = s2mk2_scratch;
             if (s2mk2_scratch) {
+                d->scratch_source_rate = platter_rate;
                 transition->scratch = (scratch_filter){0};
                 transition->motion = (scratch_motion){.last_position = scratch_entry, .signed_head = scratch_press,
                     .press_report = d->position, .report_cursor = round(scratch_entry * 44100 / d->asset->rate),
@@ -4272,6 +4282,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                         if (uses_scratch_filter(d)) {
                             if (c.scratch_encoder_position_valid)
                                 d->scratch_encoder_position = c.scratch_encoder_position;
+                            d->scratch_source_rate = c.value2;
                             d->performance_rate = waiting.performance_rate;
                         } else {
                             set_performance_rate(e, c.deck, waiting.performance_rate, false);
@@ -4434,6 +4445,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (status != TDJ_OK)
             return status;
         d->position = proposed.position;
+        if (uses_scratch_filter(d))
+            d->scratch_source_rate = c.value * source_rate(e, d);
         set_performance_rate(e, c.deck, c.value, false);
         return TDJ_OK;
     }
@@ -4589,7 +4602,8 @@ static void controls(tdj_engine *e) {
         bool same_touch = false, touch_noop = false;
         if (c.kind == TDJ_TOUCH && c.flag == 0 && c.value > TDJ_TOUCH_CUE_PARK && valid_deck_command(e, c.deck))
             touch_noop = !e->decks[c.deck].touch_active && !e->decks[c.deck].slice_play_preparing;
-        bool s2mk2_scratch = c.flag == TDJ_TOUCH_S2MK2_RATE || c.flag == TDJ_TOUCH_S2MK2_CONTACT;
+        bool s2mk2_scratch = c.flag == TDJ_TOUCH_S2MK2_RATE || c.flag == TDJ_TOUCH_S2MK2_CONTACT ||
+                             c.flag == TDJ_TOUCH_S2MK2_ABSOLUTE_RATE;
         if (c.kind == TDJ_TOUCH && (c.flag == TDJ_TOUCH_WITH_RATE || s2mk2_scratch) &&
             valid_deck_command(e, c.deck)) {
             deck *d = &e->decks[c.deck];
@@ -5278,7 +5292,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     motion->reference = (float)(counts * (128 * e->rate / 44100) / count);
                 }
                 double speed = source_rate(e, d);
-                double platter = held_scratch ? d->performance_rate * speed : fade->scratch_rate;
+                double platter = held_scratch ? d->scratch_source_rate : fade->scratch_rate;
                 double source_step = d->asset->rate / e->rate;
                 scratch_segment(motion, platter, 4 * speed, source_step, frames);
                 scratch_filter_update(&transition->scratch, platter, e->rate);

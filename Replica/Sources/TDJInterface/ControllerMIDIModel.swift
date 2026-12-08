@@ -86,10 +86,9 @@ extension ReplicaModel {
     }
 
     func applyControllerScratchRate(_ sourceRate: Double, deck: DeckID, encoderPosition: Int64? = nil) {
-        guard controllerJogTouched.contains(deck), let state = playbackSnapshot?[deck] else { return }
-        let rate = min(4, max(-4, sourceRate / max(0.001, state.speed)))
-        performControllerJogTouch(deck, frame: state.sourceFrame, touchRate: rate, s2MK2Scratch: true,
-                                  scratchEncoderPosition: encoderPosition)
+        guard sourceRate.isFinite, controllerJogTouched.contains(deck), let state = playbackSnapshot?[deck] else { return }
+        performControllerJogTouch(deck, frame: state.sourceFrame, touchRate: sourceRate, s2MK2Scratch: true,
+                                  scratchEncoderPosition: encoderPosition, absoluteScratchRate: true)
     }
 
     func finishControllerJogTouch(_ deck: DeckID, outgoingRate: Double? = nil, encoderPosition: Int64? = nil) {
@@ -194,7 +193,7 @@ extension ReplicaModel {
     private func performControllerJogTouch(
         _ deck: DeckID, frame: Double = 0, enabled: Bool = true, touchRate: Double? = nil,
         followsPosition: Bool = false, outgoingRate: Double? = nil, s2MK2Scratch: Bool = false,
-        scratchEncoderPosition: Int64? = nil
+        scratchEncoderPosition: Int64? = nil, absoluteScratchRate: Bool = false
     ) {
         let previous = controllerJogTouchCommandDeck
         controllerJogTouchCommandDeck = deck
@@ -202,7 +201,7 @@ extension ReplicaModel {
         perform(
             .touch, deck: deck, value: outgoingRate == nil ? frame : SourceControl.controllerScratchReleaseValue,
             end: outgoingRate ?? 0, enabled: enabled, touchRate: touchRate, followsPosition: followsPosition,
-            s2MK2Scratch: s2MK2Scratch, scratchEncoderPosition: scratchEncoderPosition)
+            s2MK2Scratch: s2MK2Scratch, scratchEncoderPosition: scratchEncoderPosition, absoluteScratchRate: absoluteScratchRate)
     }
 
     private func resetControllerCountJog(_ deck: DeckID, stop: Bool) {

@@ -17,33 +17,6 @@ from compare_key_lock import ArchiveStretch, float_word, word_float
 
 
 class FluxGeometry(LoopedScratch):
-    def set_geometry_clock(self, frame, report, master):
-        put(CLOCK + 0x24, *words(frame))
-        put(get(CONTROLLER + 4)[0] + 0x24, *words(frame))
-        clock_origin, beat_origin = get(CLOCK, 2), get(CLOCK + 8, 2)
-        tick = pair(*beat_origin) + round((frame - pair(*clock_origin)) * beat * master / (RATE * 60))
-        put(entries, CLOCK, *words(tick))
-        put(self.mixer + 0x1C20, *words(report))
-        put(self.mixer + 0x3C20, *words(frame))
-
-    def change_tempo(self, lane, value, frame, master, speed, bpm, synced):
-        if lane == "master":
-            new_clock = self.archive.allocate(20)
-            # Use the clock rebase from the archive's master tempo handler.
-            self.archive.call(0x173838, new_clock, CLOCK, float_word(value), *words(frame))
-            put(CLOCK, *get(new_clock, 5))
-            master = value
-            new_speed = master / bpm if synced else speed
-        else:
-            new_speed = value
-        if new_speed != speed:
-            arg = self.archive.allocate(4)
-            put(arg, float_word(new_speed))
-            put(deck + 0x190, float_word(new_speed))
-            self.archive.call(0x17FE18, deck, arg, CLOCK)
-            assert get(voice + 0x124)[0] == float_word(new_speed)
-        return master, new_speed
-
     def measure_geometry(self, bpm, master, anchor, length, hold, offset, synced, keylock, free_rate, edits=()):
         speed = master / bpm if synced else free_rate
         press_speed, press_master = speed, master
@@ -73,7 +46,7 @@ class FluxGeometry(LoopedScratch):
         put(self.outgoing + 0xC, *words(report))
 
         first = 1029
-        self.set_geometry_clock(RATE + first, report, master)
+        self.set_loop_clock(RATE + first, master, report)
         put(message, PRESS)
         self.requests.clear()
         self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
@@ -83,11 +56,11 @@ class FluxGeometry(LoopedScratch):
         flux_anchor = get(deck + 0xF0, 10)
         for lane, offset, value in edits:
             edit = RATE + first + offset
-            self.set_geometry_clock(edit, report, master)
+            self.set_loop_clock(edit, master, report)
             master, speed = self.change_tempo(lane, value, edit, master, speed, bpm, synced)
             assert get(deck + 0xF0, 10) == flux_anchor
         lift = first + hold
-        self.set_geometry_clock(RATE + lift, report, master)
+        self.set_loop_clock(RATE + lift, master, report)
         put(message, CONTACT_END)
         self.archive.call(DECK_HANDLERS[0], CONTROLLER, message, entries, REPLY)
         self.dispatch(DECK_HANDLERS[0], 1)
