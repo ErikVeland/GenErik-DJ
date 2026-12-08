@@ -634,19 +634,20 @@ static void effect_clock(tdj_engine *e, int index, double *bpm, double *beat) {
 }
 // Raw performance playback does not consume the spectral cursor. Invalidate it
 // when crossing that boundary so resumption reads the current source position.
-static void set_performance_rate(tdj_engine *e, int index, double value) {
+static void set_performance_rate(tdj_engine *e, int index, double value, bool repositioned) {
     deck *d = &e->decks[index];
     bool crossing = (d->performance_rate == 1) != (value == 1);
     bool silence_boundary = (d->performance_rate == 0) != (value == 0);
     if (crossing) {
-        reset_deck_keylock(e, index);
         d->scratch_keylock_return = value == 1 && d->state == TDJ_PLAYING;
         d->scratch_keylock_return_frame = e->frame;
     }
     d->performance_rate = value;
+    if (crossing || repositioned)
+        reset_deck_keylock(e, index);
     // Preserve emitted output across pipeline changes and held stops. Ordinary
     // nonzero raw-rate updates keep their continuous cursor and existing ramp.
-    if (crossing || silence_boundary)
+    if (crossing || silence_boundary || repositioned)
         transition_request(e, index, 0);
 }
 static void brake_clear(tdj_engine *e, int index) {
@@ -2293,7 +2294,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     d->stutter.count = d->pending_stutter.count = 0;
     d->jump_pending = false;
     d->pending_touch_rate_valid = false;
-    set_performance_rate(e, index, 1);
+    set_performance_rate(e, index, 1, false);
     d->scratch_keylock_return = false;
     d->continuing = d->position;
     if (!any_deck_active(e)) {
@@ -3345,7 +3346,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                             e->running = true;
                         }
                     }
-                    set_performance_rate(e, c.deck, c.touch_rate);
+                    set_performance_rate(e, c.deck, c.touch_rate, false);
                 }
                 return TDJ_OK;
             }
@@ -3421,7 +3422,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->stutter_index = 0;
                 d->pending_stutter.count = 0;
                 if (with_rate)
-                    set_performance_rate(e, c.deck, c.touch_rate);
+                    set_performance_rate(e, c.deck, c.touch_rate, false);
                 d->pending_touch_rate_valid = false;
             }
             // A contact can relocate the source or switch its playback pipeline.
@@ -3528,7 +3529,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (status != TDJ_OK)
             return status;
         d->position = proposed.position;
-        set_performance_rate(e, c.deck, c.value);
+        set_performance_rate(e, c.deck, c.value, false);
         return TDJ_OK;
     }
     if (c.kind == TDJ_FREE_RATE) {
@@ -4327,12 +4328,12 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->stutter_index = 0;
                 }
                 d->pending_stutter.count = 0;
+                double rate = d->performance_rate;
                 if (d->touch_active && d->pending_touch_rate_valid) {
-                    d->performance_rate = d->pending_touch_rate;
+                    rate = d->pending_touch_rate;
                     d->pending_touch_rate_valid = false;
                 }
-                reset_deck_keylock(e, i);
-                transition_request(e, i, 0);
+                set_performance_rate(e, i, rate, true);
             }
             double wrap_start = 0, wrap_end = 0;
             bool stuttering = d->touch_active && d->stutter.count;
