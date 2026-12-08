@@ -117,6 +117,14 @@ The non-unity records include an extra 255 frames after the 2,200-frame chunk. T
 
 These are source-cache results. The live scratch-release dispatcher and its audio handoff still need a paired test. No application code changed. Run the [cache replay](../../tools/fidelity/arm_key_lock_cache.py) with the TDJ1 executable as its first argument. Logs are in `TestBuilds/r750/`.
 
+### TDJ1 stretch preparation worker
+
+R751 runs the archived cache initializer at `0x18893A`. It captures the start routine that the initializer passes to `pthread_create` and runs that routine at `0x1888B4`. The replay supplies decoded stereo PCM and replaces OS thread, mutex and wait calls. The archive processes the request queue and increments its completion counter.
+
+The first supplied request at 1.25× prepares chunks 8 through 30. These 23 chunks cover 50,600 output frames at 44.1 kHz, plus the overlap in each cache record. A second request for the same range makes no source reads and advances the completion counter. The counter stays unchanged after the first request. Both requests drain before the worker waits for more work. All four shared chunks from the direct R750 replay match the worker output byte for byte. [Worker replay](../../tools/fidelity/arm_key_lock_worker.py)
+
+This confirms that the original can prepare pitch-corrected PCM on a source worker. The fixture supplies the request and leaves its live scratch-release origin and the renderer's behaviour on a cache miss open. No application code changed. Logs are in `TestBuilds/r751/`.
+
 ## Effects and overlapping gestures
 
 Host checks passed for filter attenuation, a recorded FX tail and the Key Lock unity-rate bypass. The verified tone and beat fixtures can seed paired measurements of filter movement, FX release tails and Key Lock pitch. Use the original and GenErik at the same source position, tempo ratio and effect setting. Include real transients for Key Lock and SuperSlicer Scratch, Brake and Pitch. Capture the contact order and audible release during Freeze, Loop Slicer, Loop Stutter and Flux with the mixer held. The established Stutter rows are one third, one half and one full slice. [Capture sessions C08–C10](../../Analysis/Traktor-DJ-1x/05-reference-capture-and-open-questions.md#capture-sessions) · [December gesture evidence](../../Analysis/Traktor-DJ-1x/17-gesture-fidelity.md#loop-stutter-touch-release-and-feedback--6-december-2026).
