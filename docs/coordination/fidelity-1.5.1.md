@@ -124,6 +124,14 @@ Eight cases matched the archived detector and grid writer. The four synthetic ru
 
 The app still needs to connect the detector to background audio preparation, persist its events and use them in the live editor. Duplicate-time ordering with the archive's large-vector sort and A10X timing remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r764` on the iTunes evidence volume. [Native detector](../../Replica/Sources/TDJCore/MagneticTransientDetector.swift) · [Archive comparison](../../tools/fidelity/compare_native_transient_detector.py)
 
+### Prepared magnetic grid cache
+
+R765 schedules transient preparation once the deck reports audio ready. A cache hit loads just the event list. A cache miss verifies the audio's content hash and converts decoded audio to 44.1 kHz stereo PCM in 8,192-frame blocks. It writes the complete event list atomically to a versioned, local cache. Native Music loads wait for verified analysis before using their content hash.
+
+Cold preparation yields while the performance gate or a deck touch protects playback. Replacing a deck cancels its outstanding request. The result must still belong to the same load and preparation request before the model retains it. The editor continues to use the existing waveform fit until the prepared-event path is connected. [Cache](../../Replica/Sources/TDJCore/MagneticGridEventCache.swift) · [Deck preparation](../../Replica/Sources/TDJInterface/MagneticGridPreparation.swift)
+
+The host build passed for TDJCore and TDJInterface. The 44.1 kHz stereo fixture matched all seven events from direct PCM analysis. Its cache worked with the source absent and rejected unverified Music identities. A separate 48 kHz mono check produced two events. In the offline load check, the deck reported Ready while the performance gate held cold work. The cache finished when the gate opened. The full package test build did not finish. Source hashes and logs are under `fidelity-reruns/2026-12-08-r765` on the iTunes evidence volume. Live editing and A10X timing remain open.
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
