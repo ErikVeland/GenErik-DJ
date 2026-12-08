@@ -857,6 +857,16 @@ When the unity cache is ready on callback zero or one, the mix remains audible t
 
 Six Mac cases used a 440 Hz source at 0.8×, 1.25× and 1.5× with Key Lock on and off. Resident and streamed output agreed. With Key Lock on, the settled pitch after the cue stayed within 0.002 Hz of 440 Hz. GenErik currently fades from its last mixed sample when the outgoing voice is spectral. The original's later transport updates, paired musical pitch and processed audio on the A10X remain open. Per-case requests, mix measurements and diagnostic attempts are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r790/`. [Key Lock Hotcue replay](../../tools/fidelity/arm_playing_hotcue_keylock.py)
 
+#### Rate updates after a playing Hotcue
+
+R791 extends the archived pad and mixer replay to 45,056 frames, about 1.02 seconds at 44.1 kHz. The six cases start at 0.8×, 1.25× or 1.5× with Key Lock on. Sync and Flux are either both off or both on. The source worker supplies tagged PCM and the mixer uses a fixed output clock multiplier.
+
+The deck rate handler at `0x17FE18` accepts the initial rate, changes it to 1.125× and restores the initial value. The display reader at `0x17F468` runs every sixth callback. The Key Lock flag stays on and the replacement stays in its direct-render state. It advances 128 unity-cache frames per callback and issues no further cache requests. There are no zero samples with the prepared cache.
+
+An explicit deck Stop at `0x17FEAA` clears the direct-render state. The ordinary voice Play setup at `0x1791E0` then requests the stretch cache at the restored rate in all six cases. The probe calls these transport routines directly. All 34 short cases match the previous replay, including the cold-cache gaps and pad release.
+
+In six Mac comparisons, GenErik produces the same PCM from resident and streamed sources. With Key Lock on, the 440 Hz test tone stays within 0.003 Hz of its original pitch across the scheduled rate changes. With Key Lock off, the tone follows the selected rate. The archive fixture establishes the cache route and cursor under its fixed clock. Paired musical PCM, the original controller's live clock updates and A10X playback remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r791/`. [Archive replay](../../tools/fidelity/arm_playing_hotcue_keylock.py)
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
