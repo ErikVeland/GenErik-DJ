@@ -179,41 +179,53 @@ func traktorPerformanceDecodesARealFiveTrackContainer() async throws {
 
 @Test func traktorPerformanceStemSendBypassesOnlyTheUnsentSignal() throws {
     let core = try SampleTransport(sampleRate: 48_000, outputGain: 1)
+    try core.setMasterBPM(120)
     func asset(_ left: Float, _ right: Float) throws -> PCMAsset {
         try PCMAsset(
-            interleavedStereo: (0..<12_000).flatMap { _ in [left, right] }, sampleRate: 48_000)
+            interleavedStereo: (0..<24_000).flatMap { _ in [left, right] }, sampleRate: 48_000)
     }
     let stem = try PCMAsset(master: asset(0.3, 0.3),
                             stems: [asset(0.3, 0), asset(0, 0.3), asset(0, 0), asset(0, 0)])
     let generation = try core.load(stem, deck: .a, grid: nil, synced: false)
     try core.play(deck: .a, generation: generation)
-    try core.setEffect(PerformanceEffect.gater.rawValue, slot: 0, x: 0, y: 1, enabled: true, deck: .a)
+    try core.setEffect(PerformanceEffect.gater.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    // The eighth-beat pulse opens for 2,000 of its 3,000 frames. Sample past the noise decay.
+    let closed = 2300..<2800
     core.setStemSends(.a, generation: generation, levels: 0xffff00ff)
-    let full = core.renderOffline(frames: 4096)
-    let gated = 1024..<4096
-    #expect(full.left[gated].contains { abs($0) < 0.05 })
-    #expect(full.right[gated].allSatisfy { abs($0 - 0.3) < 0.01 })
+    let attack = 512
+    _ = core.renderOffline(frames: attack)
+    let full = core.renderOffline(frames: 6000 - attack)
+    let fullClosed = (closed.lowerBound - attack)..<(closed.upperBound - attack)
+    #expect(full.left[fullClosed].allSatisfy { abs($0) < 0.001 })
+    #expect(full.right[fullClosed].allSatisfy { abs($0 - 0.3) < 0.001 })
+    let open = 100..<1100
+    // The stereo difference removes the Gater's shared noise during an open pulse.
+    #expect(zip(full.left[open], full.right[open]).allSatisfy { abs($0 - $1) < 0.0001 })
 
     core.setStemSends(.a, generation: generation, levels: 0xffff0080)
-    let half = core.renderOffline(frames: 2048)
-    #expect(half.left.dropFirst(512).contains { abs($0 - 0.15) < 0.03 })
-    #expect(half.right.dropFirst(512).allSatisfy { abs($0 - 0.3) < 0.01 })
+    let half = core.renderOffline(frames: 6000)
+    let unsent: Float = 0.3 * 127 / 255
+    #expect(half.left[closed].allSatisfy { abs($0 - unsent) < 0.001 })
+    #expect(half.right[closed].allSatisfy { abs($0 - 0.3) < 0.001 })
 
     try core.play(deck: .a, generation: generation)
     core.processControlsWhileIdle()
     let next = try core.load(stem, deck: .a, grid: nil, synced: false)
     try core.play(deck: .a, generation: next)
     core.setStemSends(.a, generation: generation, levels: 0)
-    let fresh = core.renderOffline(frames: 4096)
-    #expect(fresh.right[gated].contains { abs($0) < 0.05 })
+    let fresh = core.renderOffline(frames: 6000)
+    #expect(fresh.left[closed].allSatisfy { abs($0) < 0.001 })
+    #expect(fresh.right[closed].allSatisfy { abs($0) < 0.001 })
     core.setStemSends(.a, generation: next, levels: 0xffff00ff)
     core.setStemSends(.a, generation: generation, levels: UInt32.max)
-    let current = core.renderOffline(frames: 4096)
-    #expect(current.right[gated].allSatisfy { abs($0 - 0.3) < 0.01 })
+    let current = core.renderOffline(frames: 6000)
+    #expect(current.left[closed].allSatisfy { abs($0) < 0.001 })
+    #expect(current.right[closed].allSatisfy { abs($0 - 0.3) < 0.001 })
 }
 
 @Test func traktorPerformanceStemSendsKeepTheDryPathAtNonUnityTempo() throws {
     let core = try SampleTransport(sampleRate: 48_000, outputGain: 1)
+    try core.setMasterBPM(120)
     func tone(_ left: Float, _ right: Float) throws -> PCMAsset {
         let samples = (0..<48_000).flatMap { frame -> [Float] in
             let wave = Float(sin(Double(frame) * 2 * .pi * 440 / 48_000))
@@ -228,13 +240,14 @@ func traktorPerformanceDecodesARealFiveTrackContainer() async throws {
     try core.play(deck: .a, generation: generation)
     try core.setEffect(PerformanceEffect.gater.rawValue, slot: 0, x: 0, y: 1, enabled: true, deck: .a)
     core.setStemSends(.a, generation: generation, levels: 0xffff00ff)
-    let audio = core.renderOffline(frames: 12_288)
-    let body = 4096..<12_288
-    let leftEnergy = audio.left[body].reduce(0.0) { $0 + Double($1 * $1) }
-    let rightEnergy = audio.right[body].reduce(0.0) { $0 + Double($1 * $1) }
-    #expect(rightEnergy / Double(body.count) > 0.012)
-    #expect(leftEnergy < rightEnergy * 0.75)
-    #expect(try #require(core.snapshot()).a.sourceFrame > 10_000)
+    let audio = core.renderOffline(frames: 24_576)
+    // With no deck grid, the gate follows the master. The one-beat pulse closes at frame 16,000.
+    let closed = 18_000..<23_000
+    let leftEnergy = audio.left[closed].reduce(0.0) { $0 + Double($1 * $1) }
+    let rightEnergy = audio.right[closed].reduce(0.0) { $0 + Double($1 * $1) }
+    #expect(rightEnergy / Double(closed.count) > 0.012)
+    #expect(leftEnergy < rightEnergy * 0.02)
+    #expect(abs(try #require(core.snapshot()).a.sourceFrame - 24_576 * 0.85) < 0.001)
 }
 
 @Test func traktorPerformanceImportedPatternUsesPCMAndOriginalBeatOffset() throws {
