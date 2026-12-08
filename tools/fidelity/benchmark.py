@@ -167,6 +167,19 @@ def compare(args, rubric):
                     open_case("T05", "The settled unity-rate playing Hotcue tags agree. "
                               f"All {len(rows)} prepared-loop auditions match the first audible source frame within one "
                               "frame and retain the parked cue and bounds. Promoted lift PCM and other rates remain open.")
+            release = run_command(
+                [sys.executable, HERE / "compare_saved_loop_release.py", args.reference, timing_binary],
+                args.output / "paired-saved-loop-release.log")
+            release_complete = release is not None and release.returncode == 0
+            reference_logs["saved_loop_release"] = release_complete
+            if release_complete:
+                release_rows = json.loads(release.stdout)
+                differences = [abs(row["settled_source_difference"]) for row in release_rows
+                               if row["flux"] and "settled_source_difference" in row]
+                if differences and max(differences) > 1:
+                    prior = evidence["T05"]["evidence"] + " " if evidence["T05"]["status"] == "different" else ""
+                    check("T05", False, prior + "The rendered source position after a promoted Flux lift "
+                          f"differs by up to {max(differences):.1f} frames in {len(differences)} paired cases.")
             stops = compared["stop_cases"]
             difference = max(case["distance_frames"] for case in stops)
             if difference > 1e-4:

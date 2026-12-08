@@ -106,7 +106,7 @@ def render_until(renderer_address, start, end, block):
 
 
 def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, callbacks, prior_playback, span,
-                                slicing_lift, launch_phase):
+                                slicing_lift, launch_phase, audio, outgoing_audio):
     block = 128
     origin = 430080
     frames_per_beat = sample_rate // 2
@@ -198,6 +198,10 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
     if not flux:
         assert not release_calls
         assert get(deck + 0x1C, 4) == (2 * beat, 0, 2 * beat + span, 0)
+        if audio is not None:
+            for frame in range(now, max(now, launch) + 1024, block):
+                capture_audio_block(audio, frame, renderer)
+            return {"lift": now - origin, "source": None, "deadline": None, "fresh_report": fresh}
         print(f"sync={sync} flux={flux} delay={delay} callbacks={callbacks} loop=retained")
         return
 
@@ -224,6 +228,14 @@ def check_prepared_play_release(calls, reads, record, seek, sync, flux, delay, c
         if fresh or prior_playback:
             expected = rendered + deadline - last_stamp
             assert abs(source - expected) <= 9, (source, expected, rendered, deadline, last_stamp)
+    if audio is not None:
+        assert pair(*get(resume_renderer + 0xC, 2)) == source - 255
+        if source >= 0:
+            for frame in range(now, max(now, deadline) + 1024, block):
+                capture_audio_block(outgoing_audio, frame, renderer)
+                capture_audio_block(audio, frame, resume_renderer, add=True)
+        return {"lift": now - origin, "source": source, "deadline": deadline - origin, "fresh_report": fresh,
+                "report_frame": rendered, "report_clock": last_stamp - origin if last_stamp else None}
     if fresh:
         assert get(resume_renderer + 0xC, 2) == (source - 255, 0)
         previous_reads = len(reads)
@@ -381,6 +393,10 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         # Neutral coefficients for the renderer's two output filters.
         put(renderer + 0x134, 1 << 24)
         put(renderer + 0x160, 1 << 24)
+        if play_release_callbacks is not None:
+            call(0x18DBDE, resume_renderer + 0x78)
+            put(resume_renderer + 0x134, 1 << 24)
+            put(resume_renderer + 0x160, 1 << 24)
 
     # Supply source lookup, synthetic PCM and platform arithmetic adapters.
     # Run the archived voice replacement, registration, seek queue, and render callback.
@@ -506,11 +522,10 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             retain_audio(audio, launch + capture_frames)
             return
         if play_release_callbacks is not None:
-            check_prepared_play_release(
+            return check_prepared_play_release(
                 calls, reads, preview_cue, seek, sync, flux, delay, play_release_callbacks, prior_playback, span,
-                slicing_lift, launch_phase,
+                slicing_lift, launch_phase, audio, outgoing_audio,
             )
-            return
         if preview_cue is not None:
             return check_prepared_preview(calls, reads, preview_cue, seek, delay, audio, block_frames)
         event_frame = 0

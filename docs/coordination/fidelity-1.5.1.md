@@ -8,6 +8,16 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Flux lift during an audible queued preview
+
+R845 compared 22 saved-loop lifts after Play took over the preview at 44.1 kHz. The fixture used 128-frame callbacks with both Flux settings. It lifted before the first report, during pre-roll, at the queued beat and after it. Resident and streamed GenErik output matched, and the peer deck stayed sample-exact. For Flux off, the archived voice kept the loop and the largest paired constant-signal difference was 0.000484 of full scale.
+
+With Flux on, lifting 128 frames before the queued beat cut GenErik's audible preview to zero in both baseline cases. TDJ1 overlapped the preview with the replacement voice. GenErik now keeps the audible preview running through the scheduled handoff. The minimum signal in those paired brackets rose from zero to 0.062012 of full scale on a source with amplitude 0.125. TDJ1's minimum was 0.062010. The streaming plan covers the old preview range and the replacement destination.
+
+TDJ1's replacement fade can begin before its registered deadline. When lift lands at the deadline, the replacement starts its pre-roll from the lift instead. GenErik's settled source position still differs by up to 255 frames in those cases. The unsynced release deadlines in this comparison differ by two to three frames. In two early lifts with no position report, TDJ1 requested a negative source frame. The fixture records the request and excludes those cases from the paired PCM result. GenErik keeps its playable Loop In fallback. The benchmark keeps promoted Flux lift under T05.
+
+The first probe run exposed a Flux flag error in the native fixture. The corrected fixture verified both settings and reproduced all 16 stopped audition matches from R844. All 32 focused Mac tests, the archive Hotcue replay and the 18 paired timing cases passed. The iOS ARM64 syntax check retained the existing recorder conversion warning. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r845/`. [Paired release probe](../../tools/fidelity/compare_saved_loop_release.py)
+
 ### Prepared-loop preview pre-roll in GenErik
 
 R844 starts the prepared-loop preview fade from 255 reference frames before Loop In. The source read begins early when time remains before the queued beat. For a short wait, it starts at the pad press and completes the pre-roll after the beat. Play takeover retains the selected beat and the same voice. Pad lift or a second Play during the queue parks the saved cue. The waveform shows Loop In while the audio is still before it.

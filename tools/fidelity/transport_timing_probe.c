@@ -5,7 +5,8 @@
 #include <string.h>
 
 enum { rate = 44100, frames = 220500, block = 128 };
-enum { preview, playing_hotcue, stop, prepared_loop_preview, prepared_loop_preview_flux };
+enum { preview, playing_hotcue, stop, prepared_loop_preview, prepared_loop_preview_flux,
+       promoted_loop_preview, promoted_loop_preview_flux };
 static bool constant_source;
 
 static float tag(uint64_t frame) {
@@ -115,6 +116,8 @@ int main(int argc, char **argv) {
     double free_rate = argc == 9 && !constant_source ? atof(argv[8]) : 1;
     int operation = atoi(argv[1]);
     bool prepared_preview = operation == prepared_loop_preview || operation == prepared_loop_preview_flux;
+    bool promoted_preview = operation == promoted_loop_preview || operation == promoted_loop_preview_flux;
+    bool flux = operation == prepared_loop_preview_flux || operation == promoted_loop_preview_flux;
     bool playing = operation == playing_hotcue || operation == stop;
     bool loop = atoi(argv[2]) != 0;
     double quantum = atof(argv[3]);
@@ -163,8 +166,8 @@ int main(int argc, char **argv) {
     submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
     if (free_rate != 1)
         submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = free_rate});
-    if (operation == prepared_loop_preview_flux)
-        submit(engine, (tdj_command){.kind = TDJ_FLUX});
+    if (flux)
+        submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
     if (playing)
         submit(engine, (tdj_command){.kind = TDJ_PLAY});
     render(engine, advance, false);
@@ -176,10 +179,23 @@ int main(int argc, char **argv) {
     else
         submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
                                      .value = cue, .value3 = quantum});
-    render(engine, capture, true);
+
+    tdj_snapshot release = {0};
+    if (promoted_preview) {
+        render(engine, capture, false);
+        submit(engine, (tdj_command){.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE,
+                                     .value = cue, .value3 = quantum});
+        submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
+                                     .value = 44100, .value2 = 66150});
+        require(tdj_read_snapshot(engine, &release), "Cannot read the promoted release request.");
+        render(engine, synced ? rate / 2 + 1024 : 1536, true);
+    } else {
+        render(engine, capture, true);
+    }
 
     tdj_snapshot snapshot;
     require(tdj_read_snapshot(engine, &snapshot), "Cannot read the final deck state.");
+    require((bool)snapshot.a.flux_enabled == flux, "The fixture has the wrong Flux state.");
     if (prepared_preview) {
         require(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_enabled,
                 "The prepared-loop preview did not become audible.");
@@ -197,6 +213,9 @@ int main(int argc, char **argv) {
     fprintf(stderr, "%.9f %.9f %.9f %llu %llu\n", snapshot.a.source_frame, snapshot.a.loop_start,
             snapshot.a.loop_end, (unsigned long long)snapshot.a.last_start_frame,
             (unsigned long long)telemetry.missing_output_frames);
+    if (promoted_preview)
+        fprintf(stderr, "%d %.9f %.9f %.9f %.9f %d\n", release.a.jump_pending, release.a.pending_loop_position,
+                release.a.jump_beat, release.a.target_beat, release.a.source_frame, snapshot.a.loop_enabled);
     tdj_engine_destroy(engine);
     tdj_asset_destroy(source);
     tdj_asset_destroy(peer);
