@@ -113,8 +113,9 @@ typedef struct {
 
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
+    double scratch_step;
     unsigned age, length, first_block, tail_count, tail_read;
-    bool hold_cue, read_outgoing, continuous;
+    bool hold_cue, read_outgoing, continuous, scratch_release;
 } hotcue_transition;
 
 // A 256-frame fade at 44.1 kHz takes at most 2230 frames at the Key Lock ceiling of 384 kHz.
@@ -927,7 +928,7 @@ static void mix_hotcue(hotcue_transition *t, const hotcue_keylock_tail *tail, co
     if (t->tail_read < t->tail_count) {
         t->outgoing_l = tail->left[t->tail_read];
         t->outgoing_r = tail->right[t->tail_read++];
-    } else if (t->read_outgoing && t->outgoing_frame < d->asset->frames) {
+    } else if (t->read_outgoing && t->outgoing_frame >= 0 && t->outgoing_frame < d->asset->frames) {
         uint64_t at = (uint64_t)t->outgoing_frame;
         uint64_t next = at + 1 < d->asset->frames ? at + 1 : at;
         if (d->loop_enabled && next >= d->loop_end)
@@ -942,7 +943,7 @@ static void mix_hotcue(hotcue_transition *t, const hotcue_keylock_tail *tail, co
             t->outgoing_l = a[0] + (b[0] - a[0]) * fraction;
             t->outgoing_r = a[1] + (b[1] - a[1]) * fraction;
         }
-        t->outgoing_frame += step;
+        t->outgoing_frame += t->scratch_release ? t->scratch_step : step;
         if (d->loop_enabled && t->outgoing_frame >= d->loop_end)
             t->outgoing_frame = frame_in_loop(d, t->outgoing_frame);
     }
@@ -3579,6 +3580,9 @@ static int apply(tdj_engine *e, tdj_command c) {
                 e->running = true;
             }
         } else if (d->touch_active || d->slice_play_preparing) {
+            bool controller_scratch_release = c.value == TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE &&
+                isfinite(c.value2) && fabs(c.value2) <= 1 && d->touch_active && d->touch_was_playing &&
+                !d->loop_enabled && !d->ordinary_freeze && !d->slice_play_preparing && !slice_touch(d);
             deck proposed = *d;
             proposed.touch_active = false;
             proposed.ordinary_freeze = false;
@@ -3648,12 +3652,29 @@ static int apply(tdj_engine *e, tdj_command c) {
                                                (d->scratch_keylock_return || d->performance_rate != 1);
             if (d->performance_rate != 1)
                 proposed.scratch_keylock_return_frame = e->frame;
+            dry_transition *transition = &e->transitions[c.deck];
+            bool fade_scratch = controller_scratch_release && proposed.state == TDJ_PLAYING &&
+                transition->playing && !transition->hotcue.length && !d->stream_failed && !d->vocal_mode &&
+                !stem_active(d) && !tdj_keylock_spectral(e->keylocks[c.deck]);
+            double scratch_frame = d->position;
             *d = proposed;
             if (!any_deck_active(e) && e->running) {
                 advance_clock_epoch(e);
                 e->running = false;
             }
-            transition_request(e, c.deck, 0);
+            if (fade_scratch) {
+                transition->pending = false;
+                transition->remaining = 0;
+                transition->hotcue = (hotcue_transition){
+                    .outgoing_frame = scratch_frame,
+                    .outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
+                    .scratch_step = c.value2 * d->asset->rate / e->rate,
+                    .length = (unsigned)fmax(2, round(256 * e->rate / 44100)),
+                    .read_outgoing = true, .scratch_release = true,
+                };
+            } else {
+                transition_request(e, c.deck, 0);
+            }
         }
         if (!with_rate || !d->jump_pending)
             reset_deck_keylock(e, c.deck);
@@ -4799,6 +4820,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                         outgoing.position = hotcue->outgoing_frame;
                         outgoing.keylock = false;
                         outgoing.reserve_continuing = false;
+                        if (hotcue->scratch_release)
+                            outgoing.performance_rate = hotcue->scratch_step < 0 ? -1 : 1;
                         tdj_stream_request tail;
                         if (tdj_stream_plan(d->asset, &outgoing, e->frame + 1, e->decks[j].generation, false, &tail) > 0)
                             (void)append_request(&part, &tail);
