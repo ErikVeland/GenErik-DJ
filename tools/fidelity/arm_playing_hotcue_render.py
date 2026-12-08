@@ -314,7 +314,7 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
 def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
            prior_playback=False, span=beat, slicing_lift=None, launch_phase=None, audio=None,
            preview_launch=None, capture_frames=512, source_frames=1_000_000, pcm_sample=None,
-           playback_rate=1.0):
+           playback_rate=1.0, outgoing_audio=None, block_frames=128):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -356,7 +356,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     put(output_position, 0, 0)
     put(output_clock, 0, 0)
     # The native caller at 0x190016 stores the frame count before the output timestamp.
-    put(ctx + 0x20, 128, 0)
+    put(ctx + 0x20, block_frames, 0)
     put(ctx, left, right)
     put(ctx + 8, left, ctx + 0x100)
     put(ctx + 0x100, left, right)
@@ -457,7 +457,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
             calls.append(("resume unlooped", pair(r2, r3), pair(*get(sp, 2))))
             return
         elif address == 0x1947EC:
-            assert r0 in (renderer, resume_renderer, prior_renderer)
+            assert r0 in (renderer, old_renderer, resume_renderer, prior_renderer)
             put(r0 + 0x4C, r1)
         elif address == 0x194A3E:
             calls.append(("loop", r1, pair(r2, r3), pair(*get(sp, 2))))
@@ -505,6 +505,29 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         if preview_cue is not None:
             check_prepared_preview(calls, reads, preview_cue, seek, delay)
             return
+        event_frame = 0
+        if outgoing_audio is not None:
+            assert audio is not None and 64 <= block_frames <= 128
+            put(engine + 0x18, old_renderer, renderer)
+            put(old_renderer + 4, 0)
+            put(voice + 0x100, 0, 0)
+            put(voice + 0x1C4, engine_clock, engine)
+            call(0x18DBDE, old_renderer + 0x78)
+            put(old_renderer + 0x134, 1 << 24)
+            put(old_renderer + 0x160, 1 << 24)
+            # Settle the first voice's fade before seeking on the same audio clock.
+            write_pair(seek_at, round(46300 * 10_000_000 / sample_rate))
+            put(stack, 0, 0)
+            call(0x1806F4, deck, timeline, seek_at, 0)
+            event_frame = ceil(512 / block_frames) * block_frames
+            warm_audio = []
+            for frame in range(0, event_frame, block_frames):
+                capture_audio_block(warm_audio, frame, old_renderer, block_frames)
+            assert warm_audio[-1] != 0
+            calls.clear()
+            reads.clear()
+            write_pair(seek_at, seek)
+            put(engine_clock + 0x24, event_frame, 0)
         requested = round(seek * sample_rate / 10_000_000)
         entry = loop_start if loop and not loop_start <= requested <= loop_end else requested
         put(stack, 0, 0)
@@ -517,20 +540,27 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         assert pair(*get(renderer + 0xC, 2)) == entry - 255
 
         cursor, reported = [], []
-        for callback in range(5):
+        for frame in range(event_frame, event_frame + 5 * block_frames, block_frames):
             if audio is None:
-                put(ctx + 0x28, 128 * callback, 0)
+                put(ctx + 0x28, frame, 0)
                 call(0x194C40, renderer, ctx, 0, 0)
+            elif outgoing_audio is not None:
+                read_index = len(reads)
+                capture_audio_block(outgoing_audio, frame, old_renderer, block_frames)
+                del reads[read_index:]
+                capture_audio_block(audio, frame, renderer, block_frames, add=True)
             else:
-                capture_audio_block(audio, 128 * callback)
+                capture_audio_block(audio, frame, renderer, block_frames)
             cursor.append(pair(*get(renderer + 0xC, 2)))
             reported.append(pair(*get(output_position, 2)))
         preroll = entry - 255
-        read_count = floor(128 * playback_rate + 0.5) + 4
+        read_count = floor(block_frames * playback_rate + 0.5) + 4
         first_read = preroll + ceil(max(0, -preroll) / read_count) * read_count
         assert reads[0] == (first_read, read_count), reads
         assert get(renderer + 0x200, 2) == (1, 0)
-        if playback_rate != 1:
+        if block_frames != 128:
+            assert outgoing_audio is not None
+        elif playback_rate != 1:
             assert not loop and preroll >= 0
             for callback, position in enumerate(cursor, start=1):
                 assert abs(position - (preroll + callback * 128 * playback_rate)) < 1, cursor
@@ -562,12 +592,13 @@ def tagged_pcm(frame):
     return 0.125 + frame * (2 ** -20)
 
 
-def capture_audio_block(audio, frame):
-    for channel in (left, right):
-        arm.mem_write(channel, bytes(128 * 4))
+def capture_audio_block(audio, frame, selected=renderer, block_frames=128, *, add=False):
+    buffers = (scratch_left, scratch_right) if add else (left, right, scratch_left, scratch_right)
+    for channel in buffers:
+        arm.mem_write(channel, bytes(block_frames * 4))
     put(ctx + 0x28, frame, 0)
-    call(0x194C40, renderer, ctx, 0, 0)
-    outputs = [unpack("<128i", arm.mem_read(channel, 128 * 4)) for channel in (left, right)]
+    call(0x194C40, selected, ctx, 0, 0)
+    outputs = [unpack(f"<{block_frames}i", arm.mem_read(channel, block_frames * 4)) for channel in (left, right)]
     assert outputs[0] == outputs[1]
     audio.extend(sample / (1 << 24) for sample in outputs[0])
 

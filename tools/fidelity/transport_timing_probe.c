@@ -5,6 +5,7 @@
 #include <string.h>
 
 enum { rate = 44100, frames = 220500, block = 128 };
+static bool constant_source;
 
 static float tag(uint64_t frame) {
     return 0.125f + (float)frame / 1048576;
@@ -13,7 +14,7 @@ static float tag(uint64_t frame) {
 static int32_t decode(void *context, uint64_t first, uint32_t count, float *stereo) {
     (void)context;
     for (uint32_t frame = 0; frame < count; ++frame) {
-        stereo[2 * frame] = tag(first + frame);
+        stereo[2 * frame] = constant_source ? 0.125f : tag(first + frame);
         stereo[2 * frame + 1] = 0;
     }
     return TDJ_STREAM_READY;
@@ -107,7 +108,8 @@ static int sustained_return(unsigned count) {
 int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
         return sustained_return((unsigned)atoi(argv[2]));
-    if (argc != 8)
+    constant_source = argc == 9 && strcmp(argv[8], "constant") == 0;
+    if (argc != 8 && !constant_source)
         return 2;
     int operation = atoi(argv[1]);
     bool playing = operation != 0;
