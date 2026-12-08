@@ -236,6 +236,46 @@ func reverbFeedbackMatchesTheArchivedTail(reference: (x: Double, source: Int, le
     }
 }
 
+@Test func reverbPadMotionKeepsTheArchivedReflections() throws {
+    let rate = 44100.0
+    let first = 4096
+    let frames = first + 32768
+    let impulses = [0, 4096, 4352, 8256, 12288, 16448, 16640]
+    let archived = [
+        [(5333, -1026210), (5334, 147751), (9429, -560487), (9685, 0), (14762, 119121),
+         (16426, -129760), (17621, 0), (21781, -241675), (21973, -585145), (27306, 116231)],
+        [(5653, -981775), (9749, -539941), (14452, 123391), (16550, -121229),
+         (22101, -229106), (22293, -552588), (26996, 128427), (31000, 813)],
+    ]
+    var samples = [Float](repeating: 0, count: frames * 2)
+    for impulse in impulses {
+        samples[2 * (impulse + first)] = 0.25
+    }
+    let core = try SampleTransport(sampleRate: rate)
+    let deck = DeckID.a
+    let generation = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: deck, grid: nil)
+    let effect = PerformanceEffect.reverb.rawValue
+    try core.setEffect(effect, slot: 0, x: 0.2, y: 0.75, enabled: true, deck: deck)
+    try core.play(deck: deck, generation: generation)
+    _ = core.renderOffline(frames: first)
+    let original = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.2, y: 0, enabled: true, deck: deck)
+    let zero = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.5, y: 0, enabled: true, deck: deck)
+    let resized = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.5, y: 0, enabled: false, deck: deck)
+    let released = core.renderOffline(frames: 4096)
+    try core.setEffect(effect, slot: 0, x: 0.35, y: 0.6, enabled: true, deck: deck)
+    let pressed = core.renderOffline(frames: 16384)
+    let output = [original.left + zero.left + resized.left + released.left + pressed.left,
+                  original.right + zero.right + resized.right + released.right + pressed.right]
+    for (samples, reference) in zip(output, archived) {
+        for (frame, expected) in reference {
+            #expect(abs(Double(samples[frame]) / 0.125 - Double(expected) / 4_194_304) < 0.000005)
+        }
+    }
+}
+
 @Test func changingAReleasedReverbFadesWithoutReplayingItsHistory() throws {
     let rate = 48000.0
     var samples = [Float](repeating: 0, count: 48000 * 2 * 2)

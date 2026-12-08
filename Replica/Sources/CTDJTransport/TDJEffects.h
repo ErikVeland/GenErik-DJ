@@ -15,7 +15,7 @@ typedef struct {
     double previous[2], transition_from[2];
     ramp wet;
     stereo_reverb reverb;
-    ramp reverb_feed, reverb_return;
+    ramp reverb_return;
     unsigned reverb_tail_frames, reverb_tail_fade;
     bool reverb_was_enabled, reverb_tail_active;
     ramp delay_feed;
@@ -75,7 +75,8 @@ static void fx_destroy(performance_fx *f) {
     free(f->reverb.storage);
 }
 static void fx_transition(performance_fx *f) {
-    if (f->wet.value <= 0 && !(f->reverb_tail_active && f->reverb_return.value > 0))
+    bool room_active = f->kind == TDJ_EFFECT_REVERB && !f->dormant;
+    if (f->wet.value <= 0 && !room_active && !(f->reverb_tail_active && f->reverb_return.value > 0))
         return;
     f->transition = f->smoothing;
     f->transition_from[0] = f->previous[0];
@@ -103,7 +104,6 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->tap_distance = f->tap_next = f->tap_fade = 0;
     f->gate_envelope = 0;
     reverb_reset(&f->reverb);
-    ramp_set(&f->reverb_feed, 0, 0);
     ramp_set(&f->reverb_return, 0, 0);
     f->reverb_tail_frames = 0;
     f->reverb_was_enabled = false;
@@ -144,7 +144,7 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
     }
     if (f->kind == TDJ_EFFECT_REVERB || f->kind == TDJ_EFFECT_ICEVERB) {
         if (previous_x != f->x || previous_kind != f->kind)
-            reverb_prepare(&f->reverb, f->x, f->kind == TDJ_EFFECT_ICEVERB, (unsigned)fmax(1, rate * 0.04));
+            reverb_prepare(&f->reverb, f->x, f->kind == TDJ_EFFECT_ICEVERB);
         return;
     }
     f->frames_per_beat = rate * 60 / fmax(30, bpm);
@@ -221,20 +221,11 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
     double previous_wet = f->wet.value;
     if (f->enabled != f->reverb_was_enabled) {
         if (f->enabled) {
-            if (f->reverb_tail_active && !iceverb) {
-                double amount = f->wet.target;
-                ramp_set(&f->wet, f->reverb_return.value, 0);
-                ramp_set(&f->wet, amount, f->smoothing);
-            }
             f->reverb_tail_active = false;
             f->reverb_tail_frames = 0;
-            if (!iceverb)
-                ramp_set(&f->reverb_feed, 1, f->smoothing);
         } else {
-            if (!iceverb)
-                ramp_set(&f->reverb_feed, 0, f->smoothing);
-            if (previous_wet > 0 && f->y > 0) {
-                ramp_set(&f->reverb_return, iceverb ? 1 : previous_wet, 0);
+            if (iceverb ? previous_wet > 0 && f->y > 0 : !f->dormant) {
+                ramp_set(&f->reverb_return, 1, 0);
                 double seconds = iceverb ? 4.5 + 4.603 * f->y : fmin(10, 0.2 + 20 * f->x);
                 f->reverb_tail_frames = (unsigned)(f->reverb.rate * seconds);
                 f->reverb_tail_active = f->reverb_tail_frames > 0;
@@ -250,9 +241,9 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
         return;
     }
     f->dormant = false;
-    double amount = iceverb ? 1 : wet;
+    double amount = 1;
     if (f->reverb_tail_active) {
-        if (f->y <= 0 && f->reverb_return.target > 0) {
+        if (iceverb && f->y <= 0 && f->reverb_return.target > 0) {
             ramp_set(&f->reverb_return, 0, f->smoothing);
         } else if (f->reverb_tail_frames <= f->reverb_tail_fade && f->reverb_return.target > 0) {
             ramp_set(&f->reverb_return, 0, f->reverb_tail_frames);
@@ -264,7 +255,7 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
         double input[2] = {*l, *r};
         reverb_process_iceverb(&f->reverb, input, reverberated, f->enabled, fmin(0.5, f->y));
     } else {
-        double feed = ramp_next(&f->reverb_feed);
+        double feed = reverb_next_room_feed(&f->reverb);
         double input[2] = {*l * feed, *r * feed};
         reverb_process(&f->reverb, input, reverberated);
     }

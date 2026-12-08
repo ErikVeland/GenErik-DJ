@@ -2345,6 +2345,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         bool changed_kind = f->kind != kind;
         bool was_enabled = !changed_kind && f->enabled;
         bool reengaging = enabled && !was_enabled;
+        bool mute_room_tail = kind == TDJ_EFFECT_REVERB && !changed_kind && !enabled && !was_enabled &&
+                              f->reverb_tail_active && f->y > 0 && c.value2 == 0;
         if (changed_kind || (kind == TDJ_EFFECT_DELAY && reengaging && !f->dormant))
             fx_reset(f);
         f->kind = kind;
@@ -2353,6 +2355,11 @@ static int apply(tdj_engine *e, tdj_command c) {
         f->enabled = enabled;
         f->free_delay = (c.flag & TDJ_FX_FREE_DELAY) != 0;
         f->dotted_delay = kind == TDJ_EFFECT_DELAY && (c.flag & TDJ_FX_DOTTED_DELAY) != 0;
+        if (kind == TDJ_EFFECT_REVERB) {
+            reverb_set_room_feed(&f->reverb, enabled ? f->y : 0);
+            if (mute_room_tail)
+                ramp_set(&f->reverb_return, 0, f->smoothing);
+        }
         if (reengaging && kind == TDJ_EFFECT_REVERSE_GRAIN)
             fx_begin_capture(f);
         if (kind == TDJ_EFFECT_DELAY) {
@@ -4059,7 +4066,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (sends != UINT32_MAX && atomic_load_explicit(&e->stem_keylocks[index], memory_order_acquire))
                 for (unsigned slot = 0; slot < 3; ++slot) {
                     performance_fx *fx = &e->effects[index][slot];
-                    split |= fx->enabled || fx->wet.value > 0 || fx->reverb_tail_active;
+                    split |= fx->enabled || fx->wet.value > 0 || fx->reverb_tail_active ||
+                             (fx->kind == TDJ_EFFECT_REVERB && fx->reverb_was_enabled);
                 }
             if (mix != d->stem_mix || split != d->stem_split || (split && sends != d->stem_sends)) {
                 bool reset = mix != d->stem_mix || split != d->stem_split;
