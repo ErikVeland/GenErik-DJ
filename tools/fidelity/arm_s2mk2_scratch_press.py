@@ -104,7 +104,8 @@ class PlayingPress(MixerRelease):
 
     def warm_cache(self, index, frame, rate):
         cache = self.caches[index]
-        have = {get(cache + 0x25000 + n * 0x30 + 0x10)[0] for n in range(get(cache + 0x30B94)[0])}
+        records = (cache + 0x25000 + n * 0x30 for n in range(get(cache + 0x30B94)[0]))
+        have = {get(record + 0x10)[0] for record in records if get(record + 0x28)[0] == float_word(rate)}
         chunk = frame // CHUNK_FRAMES
         for n in range(max(0, chunk - 2), chunk + 5):
             if n not in have:
