@@ -779,6 +779,47 @@ func magneticPinchKeepsTheSurvivingContactWhenFitFinishes(settleFirst: Bool) asy
     await model.finishForShutdown()
 }
 
+@Test(arguments: [
+    (1.5, [0.11, 0.82], [0.35, 0.4], 50_725_000.0, 112_500.0, 40.0),
+    (6.0, [0.45, 0.55], [0.01, 0.98], 40_072_000.0, 18_000.0, 250.0),
+]) @MainActor
+func fixedGridPinchKeepsTheArchivedLimitsAtEachStartingZoom(
+    seconds: Double, first: [Double], last: [Double], centerTicks: Double, step: Double, bpm: Double
+) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let grid = try await prepareMagneticContact(model: model, track: track)
+    let cue = 12_000.25
+    model.jump(cue, deck: .a, quantized: false)
+    model.toggleGridEditing(deck: .a)
+    model.gridInspectionZoom[.a] = seconds
+    model.viewport[.a] = 4.000000025 * grid.sampleRate
+    let width = 800.0
+    var span = seconds * grid.sampleRate
+    let session = WaveformGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, _ positions: [Double], ending: Set<Int> = []) {
+        let points = positions.enumerated().map { SurfacePoint(id: $0.offset + 1, x: $0.element, y: 0.5) }
+        session.handle(.init(phase: phase, points: points, ending: ending, referenceWidth: width),
+            model: model, deck: .a, span: span) { span = $0 }
+    }
+    send(.began, first)
+    send(.moved, last)
+    let expectedSpan = step * width / 10_000_000 * grid.sampleRate
+    let expectedCenter = centerTicks / 10_000_000 * grid.sampleRate
+    #expect(abs(span - expectedSpan) < 0.000001)
+    #expect(abs((model.viewport[.a] ?? 0) - expectedCenter) < 0.000001)
+    #expect(model.gridGestureDraft[.a]?.bpm == bpm)
+    #expect(model.playback.core.snapshot()?.a.grid == grid)
+    send(.ended, [0.25, 0.75], ending: [2])
+    #expect(abs(span - expectedSpan) < 0.000001)
+    #expect(abs((model.viewport[.a] ?? 0) - expectedCenter) < 0.000001)
+    #expect(model.pendingMagneticGridFits[.a] != nil)
+    await model.flushWrites()
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    send(.ended, [0.25], ending: [1])
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func gridEditsTakeEffectBeforeDoneWithoutSeeking() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }

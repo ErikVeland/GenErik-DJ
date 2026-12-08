@@ -96,9 +96,67 @@ enum GridWaveformCoordinates {
     }
 
     static func pinchGuide(center: Double, width: Double, span: Double, sampleRate: Double) -> MagneticGridGuide {
-        let left = timestamp(at: GridInspectionViewport.guideStart, center: center, width: width, span: span, sampleRate: sampleRate)
-        let right = timestamp(at: GridInspectionViewport.guideEnd, center: center, width: width, span: span, sampleRate: sampleRate)
+        let centerTicks = (center / sampleRate * FixedGridOriginEdit.clockRate).rounded(.towardZero)
+        return pinchGuide(centerTicks: centerTicks, width: width, step: ticksPerColumn(width: width, span: span, sampleRate: sampleRate))
+    }
+
+    static func pinchGuide(centerTicks: Double, width: Double, step: Double) -> MagneticGridGuide {
+        let left = centerTicks + guideColumn(at: GridInspectionViewport.guideStart, width: width) * step
+        let right = centerTicks + guideColumn(at: GridInspectionViewport.guideEnd, width: width) * step
         return MagneticGridGuide(leftTicks: left, rightTicks: right, edit: .tempoFit)
+    }
+}
+
+struct FixedGridPinchGeometry {
+    struct Placement {
+        let centerTicks: Double
+        let ticksPerColumn: Double
+        let bpm: Double
+    }
+
+    private static let columnsPerSecond = 44_100.0 / 256
+    private static let clockRate = FixedGridOriginEdit.clockRate
+    let width: Double
+    private let firstTicks: Double
+    private let secondTicks: Double
+    private let guideWidth: Float
+    private let minimumScale: Float
+    private let maximumScale: Float
+
+    init(first: Double, second: Double, center: Double, width: Double, span: Double, sampleRate: Double) {
+        self.width = width
+        let base = (center / sampleRate * Self.clockRate).rounded(.towardZero)
+        let step = GridWaveformCoordinates.ticksPerColumn(width: width, span: span, sampleRate: sampleRate)
+        firstTicks = base + GridWaveformCoordinates.column(at: Float(first * width), width: width) * step
+        secondTicks = base + GridWaveformCoordinates.column(at: Float(second * width), width: width) * step
+        let left = Float(GridInspectionViewport.guideStart) * Float(width)
+        let right = Float(GridInspectionViewport.guideEnd) * Float(width)
+        guideWidth = right - left
+        minimumScale = Self.defaultBounds(Float(Double(guideWidth) / (6 * Self.columnsPerSecond)))
+        maximumScale = Self.defaultBounds(Float(Double(guideWidth) / (0.96 * Self.columnsPerSecond)))
+    }
+
+    func placement(first: Double, second: Double) -> Placement {
+        let firstPoint = Float(first * width)
+        let secondPoint = Float(second * width)
+        let sourceDistance = abs(secondTicks - firstTicks) / Self.clockRate
+        let scale = sourceDistance == 0 ? 1 : boundedScale(Float(Double(abs(secondPoint - firstPoint))
+            / (sourceDistance * Self.columnsPerSecond)))
+        let midpoint = ((firstTicks + secondTicks) / 2).rounded(.towardZero)
+        let offset = Float(width) / 2 - (firstPoint + secondPoint) / 2
+        let centerTicks = midpoint + (Double(offset) * Self.columnStep(scale)).rounded(.towardZero)
+        let step = Self.columnStep(boundedScale(scale))
+        let columnsPerSecond = Float(Self.clockRate / step)
+        let bpm = Float(Double(columnsPerSecond) * 60 / Double(guideWidth / 4))
+        return Placement(centerTicks: centerTicks, ticksPerColumn: step, bpm: Double(bpm))
+    }
+
+    private func boundedScale(_ scale: Float) -> Float { min(maximumScale, max(minimumScale, scale)) }
+
+    private static func defaultBounds(_ scale: Float) -> Float { min(16, max(0.09215, scale)) }
+
+    private static func columnStep(_ scale: Float) -> Double {
+        (1 / Double(scale) / columnsPerSecond * clockRate).rounded(.towardZero)
     }
 }
 
@@ -127,6 +185,8 @@ enum GridWaveformTap {
         let midpointOffset: Double
         let span: Double
         var lastSpan: Double
+        var geometry: FixedGridPinchGeometry?
+        var lastPlacement: FixedGridPinchGeometry.Placement?
     }
     private struct LoopDrag {
         enum Release { case held, oneLifted, finished }
@@ -726,8 +786,14 @@ enum GridWaveformTap {
                 if model.pendingMagneticGridFits[deck] == nil { model.gridGestureDraft[deck] = nil }
                 model.viewport[deck] = center
                 gridPinch = GridPinch(
-                    first: first.id, second: second.id, distance: max(0.01, abs(second.x - first.x)),
+                    first: first.id, second: second.id, distance: abs(second.x - first.x),
                     midpointOffset: (first.x + second.x) / 2 - 0.5, span: span, lastSpan: span)
+                if let width = event.referenceWidth, width.isFinite, width > 0,
+                    model.gridInspectionZoom[deck] != nil, initialTiming?.adaptive == nil, model.canEditGrid(deck)
+                {
+                    gridPinch?.geometry = FixedGridPinchGeometry(first: first.x, second: second.x, center: center,
+                        width: width, span: span, sampleRate: track.analysis.sampleRate)
+                }
                 return
             }
             guard var pinch = gridPinch,
@@ -735,37 +801,57 @@ enum GridWaveformTap {
                 let second = event.points.first(where: { $0.id == pinch.second }),
                 first.x.isFinite, second.x.isFinite
             else { return }
-            let distance = max(0.01, abs(second.x - first.x))
+            let distance = abs(second.x - first.x)
             let offset = (first.x + second.x) / 2 - 0.5
-            if distance != pinch.distance || offset != pinch.midpointOffset { rebaseGridGesture(model, deck: deck) }
+            let hasCapturedGeometry = pinch.geometry != nil
+            let separation = hasCapturedGeometry ? distance : max(0.01, distance)
+            let baselineSeparation = hasCapturedGeometry ? pinch.distance : max(0.01, pinch.distance)
+            let changed = separation != baselineSeparation || offset != pinch.midpointOffset
+            if changed, !hasCapturedGeometry || event.phase != .ended { rebaseGridGesture(model, deck: deck) }
             let editableGrid = model.canEditGrid(deck) ? initialGrid : nil
             let releasedGuide: MagneticGridGuide?
-            if remaining.count < 2, let width = event.referenceWidth, width.isFinite, width > 0 {
+            if remaining.count < 2, let geometry = pinch.geometry, let placement = pinch.lastPlacement {
+                releasedGuide = GridWaveformCoordinates.pinchGuide(centerTicks: placement.centerTicks,
+                    width: geometry.width, step: placement.ticksPerColumn)
+            } else if remaining.count < 2, let width = event.referenceWidth, width.isFinite, width > 0 {
                 releasedGuide = GridWaveformCoordinates.pinchGuide(center: model.viewport[deck] ?? center,
                     width: width, span: pinch.lastSpan, sampleRate: track.analysis.sampleRate)
             } else {
                 releasedGuide = nil
             }
             var scaled = pinch.span
-            if distance != pinch.distance {
-                let requested = pinch.span * (pinch.distance / distance)
-                scaled = WaveformZoom.frames(
-                    requested, sampleRate: track.analysis.sampleRate, frameCount: Double(track.analysis.frameCount))
-                if let grid = editableGrid {
-                    // TDJ1 fits four beats inside the guide and limits the fit to 40–250 BPM.
-                    scaled = min(pinch.span * max(1, grid.bpm / 40), max(pinch.span * min(1, grid.bpm / 250), scaled))
+            let view: Double
+            if let geometry = pinch.geometry {
+                if event.phase != .ended, changed || pinch.lastPlacement != nil {
+                    pinch.lastPlacement = geometry.placement(first: first.x, second: second.x)
                 }
+                if let placement = pinch.lastPlacement {
+                    let framesPerTick = track.analysis.sampleRate / FixedGridOriginEdit.clockRate
+                    scaled = placement.ticksPerColumn * geometry.width * framesPerTick
+                    view = placement.centerTicks * framesPerTick
+                } else {
+                    view = center
+                }
+            } else {
+                if separation != baselineSeparation {
+                    let requested = pinch.span * (baselineSeparation / separation)
+                    scaled = WaveformZoom.frames(
+                        requested, sampleRate: track.analysis.sampleRate, frameCount: Double(track.analysis.frameCount))
+                    if let grid = editableGrid {
+                        scaled = min(pinch.span * max(1, grid.bpm / 40), max(pinch.span * min(1, grid.bpm / 250), scaled))
+                    }
+                }
+                view = center + (pinch.midpointOffset * pinch.span - offset * scaled)
             }
             if scaled != pinch.lastSpan { onZoom(scaled) }
             pinch.lastSpan = scaled
             gridPinch = pinch
-            let view = center + (pinch.midpointOffset * pinch.span - offset * scaled)
-            model.viewport[deck] = model.boundedFrame(view, deck: deck)
+            model.viewport[deck] = pinch.geometry == nil ? model.boundedFrame(view, deck: deck) : view
             if let grid = editableGrid, scaled != pinch.span || view != center {
                 let ratio = scaled / pinch.span
                 let anchor = view + (grid.anchorFrame - center) * ratio
                 let proposed = try? BeatGrid(
-                    bpm: grid.bpm / ratio, anchorFrame: anchor, sampleRate: grid.sampleRate,
+                    bpm: pinch.lastPlacement?.bpm ?? grid.bpm / ratio, anchorFrame: anchor, sampleRate: grid.sampleRate,
                     downbeatOffset: grid.downbeatOffset)
                 if model.gridGestureDraft[deck] != proposed { model.gridGestureDraft[deck] = proposed }
             } else if model.pendingMagneticGridFits[deck] == nil, model.gridGestureDraft[deck] != nil {
