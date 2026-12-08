@@ -1,6 +1,32 @@
 import Foundation
 import TDJCore
 
+enum FixedGridOriginEdit: Equatable {
+    case waveform(Int)
+    case numbered(Int, outputRate: Double)
+
+    func applying(to grid: BeatGrid) -> BeatGrid {
+        switch self {
+        case let .waveform(beats):
+            return GridWaveformTap.applying(beats, to: grid)
+        case let .numbered(beats, outputRate):
+            guard (1...3).contains(beats), outputRate.isFinite, outputRate > 0 else { return grid }
+            let clockRate = 10_000_000.0
+            let recordRate = 44_100.0
+            let beatOne = grid.frame(atBeat: Double(grid.downbeatOffset))
+            let storedOrigin = (beatOne / grid.sampleRate * recordRate).rounded()
+            let originTicks = (storedOrigin / recordRate * clockRate).rounded(.towardZero)
+            let period = (60 / Double(Float(grid.bpm)) * clockRate).rounded(.towardZero)
+            let outputFramesPerBeat = (period / clockRate * outputRate + 0.5).rounded(.towardZero)
+            let interval = (outputFramesPerBeat * Double(beats) / outputRate * clockRate).rounded(.towardZero)
+            let newOrigin = ((originTicks + interval) / clockRate * recordRate + 0.5).rounded(.towardZero)
+            var edited = grid
+            try? edited.shiftWaveform(bySourceFrames: beatOne - newOrigin / recordRate * grid.sampleRate)
+            return edited
+        }
+    }
+}
+
 /// Controls carried over from the later cross-platform app, on top of the original touch toolkit.
 extension ReplicaModel {
     /// Tempo fader position in percent. Synced decks show the master tempo against the track tempo.
@@ -128,7 +154,13 @@ extension ReplicaModel {
         let frame = timing.frame(atBeat: Double(beat))
         guard let track = track(deck), (0..<Double(track.analysis.frameCount)).contains(frame) else { return }
         let downbeat = ((beat % 4) + 4) % 4
-        if downbeat != timing.downbeatOffset { selectDownbeat(deck: deck, beat: downbeat) }
+        guard downbeat != timing.downbeatOffset else { return }
+        if let preparation = gridPreparation(deck), preparation.gridMode != .fixed, preparation.adaptiveMap != nil {
+            selectDownbeat(deck: deck, beat: downbeat)
+        } else {
+            let interval = (downbeat - timing.downbeatOffset + 4) % 4
+            applyFixedGridOriginEdit(.numbered(interval, outputRate: playback.core.sampleRate), deck: deck)
+        }
     }
     func canEditGrid(_ deck: DeckID) -> Bool {
         !gridLocked.contains(deck) && gridPreparation(deck)?.gridLocked != true

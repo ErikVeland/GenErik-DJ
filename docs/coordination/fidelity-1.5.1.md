@@ -214,6 +214,18 @@ GenErik uses the same display clock for this transition and the scrolling perfor
 
 The baseline host test reproduced six taps that saved a new grid and left the old bar on screen. All 80 focused host tests passed on the final source. The new cases checked the bar boundary, halfway position and zoom, a held contact, and interruption by a new touch. The iOS ARM64 Swift parse passed.
 
+### Numbered downbeat selection writes the bar origin
+
+R774 replays the numbered grid worker at `0x5B5F0`. It reads the manual BPM when one exists and uses the saved BPM otherwise. It rounds one beat to an output sample before multiplying by the selected beat index. The worker converts that interval to 100 ns ticks and passes it to the direct grid writer. The writer stores the new origin in 44.1 kHz samples even when the output rate differs.
+
+The replay checked 315 origin writes across 44.1, 48 and 96 kHz output, with seven BPM inputs and positive and negative origins. In the 123.45 BPM fixture, a three-beat interval moves origin 88,201 to sample 152,503 at 44.1 kHz output and sample 152,502 at 48 kHz output. The previous GenErik button changed the beat index. With a starting offset of three, selecting the next beat could leave the saved origin in the preceding bar.
+
+GenErik's fixed-grid buttons now write the absolute bar origin. They pass the result through the existing cue, playback and viewport update. When a magnetic fit is pending, numbered selections and waveform taps apply in input order, including edits on another deck loaded with the same track. Archive and host evidence is under `fidelity-reruns/2026-12-08-r774` on the iTunes evidence volume. [Numbered selection tests](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
+
+GenErik matched all 1,890 origin comparisons across three source rates and two starting beat indices. All 81 focused host tests passed, and the iOS ARM64 Swift parse passed. The tests check the stopped cue, the saved grid, the no-op selection and mixed edits during a pending fit. Paired iPad touch and audio checks remain open.
+
+The same native record writer handles waveform taps. R772 supplied the sample rate to the isolated writer. Its 48 kHz writer cases do not establish that archived waveform taps save in 48 kHz units. The waveform edit on tracks with source rates other than 44.1 kHz needs a comparison against the full record conversion.
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)

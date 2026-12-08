@@ -2,16 +2,16 @@ import Foundation
 import TDJCore
 
 extension ReplicaModel {
-    func applyGridWaveformTap(_ beats: Int, deck: DeckID) {
-        guard beats != 0, let trackID = loaded[deck], let saved = grid(deck) else { return }
+    func applyFixedGridOriginEdit(_ edit: FixedGridOriginEdit, deck: DeckID) {
+        guard let trackID = loaded[deck], let saved = grid(deck) else { return }
         let fittingDeck = pendingMagneticGridFits[deck] != nil ? deck : DeckID.allCases.first {
             loaded[$0] == trackID && pendingMagneticGridFits[$0] != nil
         }
         if let fittingDeck {
-            pendingMagneticGridFits[fittingDeck]?.waveformTaps.append(beats)
+            pendingMagneticGridFits[fittingDeck]?.originEdits.append(edit)
             return
         }
-        let edited = GridWaveformTap.applying(beats, to: saved)
+        let edited = edit.applying(to: saved)
         if edited != saved { saveGrid(edited, deck: deck, edit: .phase) }
     }
 
@@ -20,7 +20,7 @@ extension ReplicaModel {
         pending.task.cancel()
         playback.endMagneticGridFit(deck: deck, grid: nil)
         if gridGestureDraft[deck] == pending.preview { gridGestureDraft[deck] = nil }
-        let preview = pending.waveformTaps.reduce(pending.preview) { GridWaveformTap.applying($1, to: $0) }
+        let preview = pending.originEdits.reduce(pending.preview) { $1.applying(to: $0) }
         return (preview, pending.edit)
     }
 
@@ -52,7 +52,7 @@ extension ReplicaModel {
                 return
             }
             let fitted = fit ?? preview
-            let grid = pending.waveformTaps.reduce(fitted) { GridWaveformTap.applying($1, to: $0) }
+            let grid = pending.originEdits.reduce(fitted) { $1.applying(to: $0) }
             let resolvedEdit: BeatGridEdit = fitted == saved ? .phase : (fit == nil ? edit : .tempoFit)
             if grid != saved { self.saveGrid(grid, deck: deck, edit: resolvedEdit) }
             self.playback.endMagneticGridFit(deck: deck, grid: grid)
