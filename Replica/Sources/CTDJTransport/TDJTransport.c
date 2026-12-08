@@ -2366,7 +2366,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 ramp_set(&f->delay_feed, 0, f->smoothing);
             }
         }
-        if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER) {
+        if (kind == TDJ_EFFECT_FLANGER || kind == TDJ_EFFECT_GATER || kind == TDJ_EFFECT_BEATMASHER) {
             ramp_set(&f->wet, 0, 0);
         } else if (kind != TDJ_EFFECT_DELAY || enabled || changed_kind) {
             double amount = kind == TDJ_EFFECT_ICEVERB ? fmin(0.5, f->y) : f->y;
@@ -2654,6 +2654,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         tdj_stream_mark_started(c.asset);
         reset_deck_keylock(e, c.deck);
         mixer_clear_track(&e->mix.decks[c.deck]);
+        for (unsigned slot = 0; slot < 3; slot++)
+            fx_new_track(&e->effects[c.deck][slot]);
         return TDJ_OK;
     }
     if (!d->asset || c.generation != d->generation)
@@ -2670,6 +2672,8 @@ static int apply(tdj_engine *e, tdj_command c) {
             e->paired_frames = e->centred_paired_frames = 0;
         reset_deck_keylock(e, c.deck);
         mixer_clear_track(&e->mix.decks[c.deck]);
+        for (unsigned slot = 0; slot < 3; slot++)
+            fx_new_track(&e->effects[c.deck][slot]);
         return TDJ_OK;
     }
     if (c.kind == TDJ_GRID_METRONOME) {
@@ -4066,6 +4070,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     split |= fx->enabled || fx->wet.value > 0 || fx->reverb_tail_active ||
                              (fx->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&fx->flanger)) ||
                              (fx->kind == TDJ_EFFECT_GATER && gater_has_mix(&fx->gater)) ||
+                             (fx->kind == TDJ_EFFECT_BEATMASHER && (fx->beatmasher.latched || fx->beatmasher.release)) ||
                              (fx->kind == TDJ_EFFECT_REVERB && fx->reverb_was_enabled);
                 }
             if (mix != d->stem_mix || split != d->stem_split || (split && sends != d->stem_sends)) {

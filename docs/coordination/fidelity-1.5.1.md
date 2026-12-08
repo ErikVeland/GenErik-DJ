@@ -234,7 +234,17 @@ R729 linked the Beatmasher menu entry to effect 21 and the `EfxBouncy` factory b
 
 Ninety-two archive checks passed across four tempos and the pad boundaries. The host C probe passed all 72 period checks across three sample rates. The previous source passed 12. The Swift baseline reported 19 division differences. Ten targeted Swift core tests and eleven focused pad-label checks passed on the candidate. The iOS ARM64 syntax check retained the existing loop-recorder warning. [ARM replay](../../tools/fidelity/arm_beatmasher_response.py)
 
-A 120 BPM replay pressed at frame 1,024 with the eighth-beat band selected. During the settled repeat, output frames 3,328–3,583 read input frames 572–827. Four amount settings confirmed the dry/loop mix and the return to live audio on lift. In the same press case, the first gain change moved from frame 2,752 to frame 2,560 as callbacks increased from 32 to 256 frames. A later press at frame 7,000 began its transition around frame 11,024. The correct capture selection, start envelope and lift timing still need to be implemented in GenErik. Logs and tagged input and output samples are in `TestBuilds/r729/`.
+A 120 BPM replay pressed at frame 1,024 with the eighth-beat band selected. During the settled repeat, output frames 3,328–3,583 read input frames 572–827. Four amount settings confirmed the dry/loop mix and the return to live audio on lift. In the same press case, the first gain change moved from frame 2,752 to frame 2,560 as callbacks increased from 32 to 256 frames. A later press at frame 7,000 began its transition around frame 11,024. R730 uses these captures to check GenErik's renderer. Logs and tagged samples are in `TestBuilds/r729/`.
+
+### Beatmasher capture, repeats and release
+
+R730 traced the archived enable path at `0x19c48a`, the renderer at `0x19cbdc` and the paired loop readers. A press in the first half of a half-beat cell can retain audio from the start of that cell. A late press waits for the next cell and captures from there. After the first repeat, new readers start at grid edges and crossfade with the outgoing reader. X changes update the period during the hold. Y blends the captured and live signals.
+
+GenErik source `65f11e7b2` stores the rolling history and captured loop in the existing effects buffer. A new track clears both. If the rolling history is too short to capture the current cell, the renderer uses the next cell. The start fade keeps live audio available during the archive's silent pre-roll in a long callback. The release fade runs across short callbacks to prevent a gain jump back to live audio.
+
+Thirteen paired cases cover all six divisions, early and late presses, an offset grid, pad motion and lift. They compared 410,280 stereo frames at 44.1 kHz. The peak sample difference was 0.00000082 outside the two intentional continuity adjustments. Fourteen focused Swift core tests passed. The reload case confirmed that the new track cannot play the previous track's held loop. AddressSanitizer and UndefinedBehaviorSanitizer passed on 941,410 frames across five rates. Previously captured Flanger and Gater renders matched byte for byte. The iOS syntax check retained the existing loop-recorder warning. [Paired comparison](../../tools/fidelity/compare_beatmasher.py)
+
+The isolated six-slot Mac workload used 32–34 ns per stereo frame. The previous renderer used 31–33 ns. A10X callback cost, paired listening and touch timing remain open. Logs and flagged comparison windows are in `TestBuilds/r730/`.
 
 ## Browser, preparation and recording
 

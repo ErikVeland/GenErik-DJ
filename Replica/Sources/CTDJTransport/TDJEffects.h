@@ -271,12 +271,12 @@ static bool gater_has_mix(const gater_state *g) {
     return g->wet.level > 0 || g->dry.moving;
 }
 
-static int64_t gater_next_edge(const gater_state *g, int64_t frame, int64_t period) {
-    double bar_index = floor(frame / g->bar);
-    int64_t bar_start = (int64_t)(bar_index * g->bar);
+static int64_t fx_next_grid_edge(double bar, int64_t frame, int64_t period) {
+    double bar_index = floor(frame / bar);
+    int64_t bar_start = (int64_t)(bar_index * bar);
     int64_t step = (frame - bar_start) / period + 1;
-    if (step * period + period > (int64_t)g->bar)
-        return (int64_t)((bar_index + 1) * g->bar);
+    if (step * period + period > (int64_t)bar)
+        return (int64_t)((bar_index + 1) * bar);
     return bar_start + step * period;
 }
 
@@ -287,7 +287,7 @@ static void gater_start_pulse(gater_state *g, double beat) {
         g->pending_period = next = 0;
     if (next && g->align_frames) {
         // After a clock change, wait for a full pulse on the requested grid.
-        int64_t duration = gater_next_edge(g, frame, next) - frame;
+        int64_t duration = fx_next_grid_edge(g->bar, frame, next) - frame;
         int64_t quarter = next / 4;
         if (next - quarter < duration && duration < next + quarter) {
             gater_set_period(g, next);
@@ -304,9 +304,9 @@ static void gater_start_pulse(gater_state *g, double beat) {
             gater_set_period(g, next);
     }
     if (!g->remaining) {
-        int64_t next_edge = gater_next_edge(g, frame, g->period);
+        int64_t next_edge = fx_next_grid_edge(g->bar, frame, g->period);
         if (next_edge - frame < g->period / 2)
-            next_edge = gater_next_edge(g, next_edge, g->period);
+            next_edge = fx_next_grid_edge(g->bar, next_edge, g->period);
         g->remaining = next_edge > frame ? next_edge - frame : g->period;
     }
     g->elapsed = 0;
@@ -345,6 +345,174 @@ static void gater_process(gater_state *g, double beat, double *l, double *r) {
     *r = *r * mix + texture;
 }
 
+typedef struct {
+    unsigned position;
+    double level;
+    bool playing, attacking, releasing;
+} beatmasher_reader;
+
+typedef struct {
+    double bar, envelope_step, amount;
+    unsigned history_size, history_cursor, history_written;
+    unsigned capture_size, captured, skip, until_pulse, period;
+    unsigned block_size, block_remaining, blend_wait, reader;
+    bool held, latched, release, clock_changed;
+    effect_gain_slew dry, wet;
+    beatmasher_reader readers[2];
+} beatmasher_state;
+
+static void beatmasher_reset(beatmasher_state *m) {
+    m->history_cursor = m->history_written = m->captured = 0;
+    m->skip = m->until_pulse = m->reader = m->block_remaining = m->blend_wait = 0;
+    m->held = m->latched = m->release = false;
+    m->readers[0] = m->readers[1] = (beatmasher_reader){0};
+    m->dry = (effect_gain_slew){32767, 32767, false};
+    m->wet = (effect_gain_slew){0};
+}
+
+static void beatmasher_init(beatmasher_state *m, double rate, unsigned capacity) {
+    m->history_size = (unsigned)fmin(capacity - 1, floor(rate * 0.5) + 1);
+    m->capture_size = capacity - m->history_size;
+    m->envelope_step = fmin(256, 44100 / rate);
+    beatmasher_reset(m);
+}
+
+static void beatmasher_prepare(beatmasher_state *m, double rate, double bpm, double divisions) {
+    double bar = rate * 240 / fmax(30, bpm);
+    float nominal = (float)floor(bar) * (float)(divisions * 0.25);
+    unsigned period = (unsigned)fmax(1, fmin(m->capture_size, fmin(6 * rate, fmax(1600 * rate / 44100, nominal))));
+    m->clock_changed |= bar != m->bar || period != m->period;
+    m->period = period;
+    m->bar = bar;
+}
+
+static void beatmasher_press(beatmasher_state *m, float *buffer, int64_t frame) {
+    int64_t bar_start = (int64_t)(floor(frame / m->bar) * m->bar);
+    unsigned phase = (unsigned)(frame - bar_start);
+    unsigned cell = (unsigned)fmax(1, floor(m->bar / 8));
+    unsigned prefix = phase % cell;
+    m->captured = 0;
+    m->reader = 0;
+    m->readers[0] = m->readers[1] = (beatmasher_reader){0};
+    m->latched = m->release = false;
+    if (prefix > cell / 2 || prefix > m->history_written || prefix >= m->capture_size) {
+        m->skip = m->until_pulse = cell - prefix;
+        return;
+    }
+    m->skip = 0;
+    m->until_pulse = m->period - phase % m->period;
+    unsigned first = (m->history_cursor + m->history_size - prefix) % m->history_size;
+    unsigned count = m->history_size - first;
+    if (count > prefix)
+        count = prefix;
+    float *capture = buffer + 2 * m->history_size;
+    memcpy(capture, buffer + 2 * first, count * 2 * sizeof(float));
+    memcpy(capture + 2 * count, buffer, (prefix - count) * 2 * sizeof(float));
+    m->captured = prefix;
+}
+
+static void beatmasher_release_reader(beatmasher_reader *reader, double step) {
+    if (reader->playing && !reader->releasing) {
+        reader->level = fmax(0, reader->level - step);
+        reader->releasing = true;
+    }
+}
+
+static void beatmasher_begin_audio(beatmasher_state *m, float *buffer, bool enabled, float y, double beat) {
+    int64_t frame = llround(beat * m->bar * 0.25);
+    for (unsigned index = 0; index < 2; index++) {
+        if (m->readers[index].level == 256)
+            m->readers[index].attacking = false;
+    }
+    if (enabled && !m->held)
+        beatmasher_press(m, buffer, frame);
+    else if (!enabled && m->held) {
+        m->release = m->latched;
+        for (unsigned index = 0; index < 2; index++) {
+            if (!m->readers[index].attacking)
+                beatmasher_release_reader(&m->readers[index], m->envelope_step);
+        }
+        m->latched = false;
+    } else if (enabled && m->latched && m->clock_changed) {
+        m->until_pulse = (unsigned)fmax(0, fx_next_grid_edge(m->bar, frame, m->period) - frame);
+    }
+    m->held = enabled;
+    m->clock_changed = false;
+    bool enters_this_block = enabled && !m->latched && m->until_pulse < m->block_size;
+    unsigned lead = (unsigned)ceil(256 / m->envelope_step);
+    // A longer callback can start the mix fade too far ahead of the first reader.
+    m->blend_wait = enters_this_block && m->until_pulse > lead ? m->until_pulse - lead + 1 : 0;
+    float wet = enabled && (m->latched || (enters_this_block && !m->blend_wait)) ? y : 0;
+    fx_gain_target(&m->dry, 1 - wet);
+    fx_gain_target(&m->wet, wet);
+}
+
+static void beatmasher_sample(beatmasher_state *m, float *buffer, bool enabled, double beat, double *l, double *r) {
+    if (!m->block_remaining)
+        return;
+    if (m->block_remaining == m->block_size)
+        beatmasher_begin_audio(m, buffer, enabled, (float)m->amount, beat);
+    bool block_end = !--m->block_remaining;
+    if (m->blend_wait && !--m->blend_wait) {
+        fx_gain_target(&m->dry, 1 - (float)m->amount);
+        fx_gain_target(&m->wet, (float)m->amount);
+    }
+    buffer[2 * m->history_cursor] = (float)*l;
+    buffer[2 * m->history_cursor + 1] = (float)*r;
+    if (++m->history_cursor == m->history_size)
+        m->history_cursor = 0;
+    if (m->history_written < m->history_size)
+        m->history_written++;
+    if (!m->held && !m->release)
+        return;
+
+    float *capture = buffer + 2 * m->history_size;
+    if (m->skip && m->held)
+        m->skip--;
+    else if (m->captured < m->capture_size) {
+        capture[2 * m->captured] = (float)*l;
+        capture[2 * m->captured + 1] = (float)*r;
+        m->captured++;
+    }
+    if (m->held && !m->until_pulse) {
+        beatmasher_release_reader(&m->readers[m->reader], m->envelope_step);
+        m->reader ^= 1;
+        m->readers[m->reader] = (beatmasher_reader){.playing = true, .attacking = true};
+        // The first wait belongs to the selected capture. Later repeats follow the bar grid.
+        int64_t frame = llround(beat * m->bar * 0.25);
+        int64_t duration = m->latched ? fx_next_grid_edge(m->bar, frame, m->period) - frame : m->period;
+        m->until_pulse = (unsigned)fmax(1, duration);
+        m->latched = true;
+    }
+    if (m->held)
+        m->until_pulse--;
+
+    double repeated[2] = {0, 0};
+    for (unsigned index = 0; index < 2; index++) {
+        beatmasher_reader *reader = &m->readers[index];
+        if (!reader->playing)
+            continue;
+        double level = 32767.0 / 32768;
+        if (reader->attacking || reader->releasing)
+            level *= fmin(255, (unsigned)reader->level) / 256.0;
+        unsigned position = reader->position++;
+        repeated[0] += level * (position < m->captured ? capture[2 * position] : *l);
+        repeated[1] += level * (position < m->captured ? capture[2 * position + 1] : *r);
+        if (reader->releasing) {
+            reader->level = fmax(0, reader->level - m->envelope_step);
+            reader->playing = reader->level > 0;
+        } else {
+            reader->level = fmin(256, reader->level + m->envelope_step);
+        }
+    }
+    double dry = fx_gain_next(&m->dry, m->envelope_step * 128, block_end);
+    double wet = fx_gain_next(&m->wet, m->envelope_step * 128, block_end);
+    *l = dry * *l + wet * repeated[0];
+    *r = dry * *r + wet * repeated[1];
+    if (m->release && !m->dry.moving && !m->wet.moving)
+        m->release = false;
+}
+
 // Independent processors for the deck FX slots.
 typedef struct {
     float *buffer;
@@ -368,17 +536,15 @@ typedef struct {
     double delay_feedback, delay_b0, delay_a1, delay_a2, delay_history[2][2];
     unsigned tap_distance, tap_next, tap_fade, tap_length;
     gater_state gater;
+    beatmasher_state beatmasher;
     state_filter filter;
     unsigned hold_frames, hold_remaining;
     double quantization, held[2];
     bool dormant;
-    unsigned grain_frames, grain_written, capture_frames, captured;
+    unsigned grain_frames, grain_written, capture_frames;
     double grain_ratio, grain_phase, capture_position;
     bool capture_ready;
-    // Grid-locked state. division is in beats; slices and reverse captures record while bypassed.
-    double division, slice_beat, last_line;
-    int slice_state;
-    unsigned slice_start, idle_write, idle_filled;
+    unsigned idle_write, idle_filled;
 } performance_fx;
 static bool fx_init(performance_fx *f, double rate) {
     f->capacity = (unsigned)ceil(rate * 8) + 2;
@@ -406,6 +572,7 @@ static bool fx_init(performance_fx *f, double rate) {
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
     flanger_init(&f->flanger, rate);
     gater_init(&f->gater, rate);
+    beatmasher_init(&f->beatmasher, rate, f->capacity);
     double delay_angle = 2 * M_PI * 100 / rate;
     double delay_cosine = cos(delay_angle);
     double delay_alpha = sin(delay_angle) * 0.5;
@@ -425,7 +592,8 @@ static void fx_transition(performance_fx *f) {
     bool room_active = f->kind == TDJ_EFFECT_REVERB && !f->dormant;
     bool flanger_active = f->kind == TDJ_EFFECT_FLANGER && flanger_has_mix(&f->flanger);
     bool gater_active = f->kind == TDJ_EFFECT_GATER && gater_has_mix(&f->gater);
-    if (f->wet.value <= 0 && !flanger_active && !gater_active && !room_active &&
+    bool beatmasher_active = f->kind == TDJ_EFFECT_BEATMASHER && f->beatmasher.wet.level > 0;
+    if (f->wet.value <= 0 && !flanger_active && !gater_active && !beatmasher_active && !room_active &&
         !(f->reverb_tail_active && f->reverb_return.value > 0))
         return;
     f->transition = f->smoothing;
@@ -456,6 +624,8 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->tap_distance = f->tap_next = f->tap_fade = 0;
     if (f->kind == TDJ_EFFECT_GATER)
         gater_reset(&f->gater);
+    if (f->kind == TDJ_EFFECT_BEATMASHER)
+        beatmasher_reset(&f->beatmasher);
     reverb_reset(&f->reverb);
     ramp_set(&f->reverb_return, 0, 0);
     f->reverb_tail_frames = 0;
@@ -463,13 +633,11 @@ static void fx_clear_processing_state(performance_fx *f) {
     f->reverb_tail_active = false;
     f->grain_written = 0;
     f->grain_phase = 0;
-    f->captured = 0;
     f->capture_frames = 0;
     f->capture_position = 0;
     f->capture_ready = false;
     f->cursor = 0;
     f->written = 0;
-    f->slice_state = 0;
     f->idle_write = 0;
     f->idle_filled = 0;
 }
@@ -480,6 +648,13 @@ static void fx_reset(performance_fx *f) {
     f->cursor = 0;
     f->written = 0;
     fx_clear_processing_state(f);
+}
+static void fx_new_track(performance_fx *f) {
+    if (f->kind == TDJ_EFFECT_BEATMASHER) {
+        beatmasher_reset(&f->beatmasher);
+        f->transition = 0;
+        f->previous[0] = f->previous[1] = 0;
+    }
 }
 double tdj_flanger_period_beats(double x) {
     static const double beats[] = {64, 32, 16, 8, 4, 2, 1.5, 1, 0.75, 0.5, 0.25};
@@ -524,27 +699,18 @@ static void fx_prepare(performance_fx *f, double rate, double bpm) {
         gater_prepare(&f->gater, rate, bpm, f->x, previous_x != f->x || previous_kind != f->kind);
         return;
     }
-    f->gate_multiplier = exp2(round(f->x * 4));
-    f->division = f->kind == TDJ_EFFECT_BEATMASHER ? tdj_beatmasher_period_beats(f->x) : 1;
     if (f->kind == TDJ_EFFECT_BEATMASHER) {
-        double span = f->frames_per_beat * f->division;
-        double bounded = fmin(6 * rate, fmax(1600 * rate / 44100, span));
-        if (bounded != span)
-            f->division = bounded / f->frames_per_beat;
+        beatmasher_prepare(&f->beatmasher, rate, bpm, tdj_beatmasher_period_beats(f->x));
+        return;
     }
+    f->gate_multiplier = exp2(round(f->x * 4));
     double delay = f->kind == TDJ_EFFECT_DELAY && f->free_delay ? rate * 0.025 * pow(80, f->x)
-                   : f->kind == TDJ_EFFECT_BEATMASHER           ? f->frames_per_beat * f->division
                                                                 : f->frames_per_beat * f->gate_multiplier * 0.25;
     if (f->dotted_delay) {
         delay = fmin(rate * (65536.0 / 44100), floor(rate * 240 / fmax(1, bpm)) * (3.0 / 16));
         f->delay_feedback = (int)(3276.0f + (float)f->x * 22937.0f) / 32768.0;
     }
     unsigned distance = (unsigned)fmax(1, fmin(f->capacity - 1, delay));
-    if (distance != f->distance && f->kind == TDJ_EFFECT_BEATMASHER && f->slice_state) {
-        f->slice_state = 1;
-        f->last_line = NAN;
-        fx_transition(f);
-    }
     f->distance = distance;
     if (f->kind == TDJ_EFFECT_DIGITAL_LOFI) {
         f->hold_frames = (unsigned)fmax(1, round(pow(fmax(1, rate / 100), f->x)));
@@ -579,30 +745,17 @@ static void fx_begin_block(performance_fx *f, double amount, unsigned frames) {
         flanger_begin_block(&f->flanger, f->enabled, amount, frames);
     else if (f->kind == TDJ_EFFECT_GATER)
         gater_begin_block(&f->gater, f->enabled, amount, frames);
+    else if (f->kind == TDJ_EFFECT_BEATMASHER) {
+        f->beatmasher.amount = amount;
+        f->beatmasher.block_remaining = f->beatmasher.block_size = frames;
+    }
 }
 
-// Slices and reverse captures keep recording while bypassed, so engagement never repeats silence.
+// Reverse captures keep recording while bypassed, so engagement can use recent audio.
 static void fx_record_bypassed(performance_fx *f, double l, double r) {
     double dry[2] = {l, r};
     if (f->kind == TDJ_EFFECT_REVERSE_GRAIN)
         fx_reverse_record(f, dry);
-    else if (f->kind == TDJ_EFFECT_BEATMASHER) {
-        f->buffer[2 * f->cursor] = (float)l;
-        f->buffer[2 * f->cursor + 1] = (float)r;
-        f->cursor = (f->cursor + 1) % f->capacity;
-        if (f->written < f->capacity)
-            f->written++;
-    }
-}
-static double fx_slice_read(const performance_fx *f, double position, int channel) {
-    unsigned length = f->capture_frames, at = (unsigned)position;
-    if (at >= length)
-        at = length - 1;
-    unsigned next = at + 1 < length ? at + 1 : 0;
-    double t = position - at;
-    double a = f->buffer[2 * ((f->slice_start + at) % f->capacity) + channel];
-    double b = f->buffer[2 * ((f->slice_start + next) % f->capacity) + channel];
-    return a + (b - a) * t;
 }
 static void fx_set_room_feed(performance_fx *f, bool enabled, double amount) {
     reverb_set_room_feed(&f->reverb, enabled ? amount : 0);
@@ -677,6 +830,11 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         fx_finish_output(f, l, r);
         return;
     }
+    if (f->kind == TDJ_EFFECT_BEATMASHER) {
+        beatmasher_sample(&f->beatmasher, f->buffer, f->enabled, beat, l, r);
+        fx_finish_output(f, l, r);
+        return;
+    }
     if (f->kind == TDJ_EFFECT_REVERB || f->kind == TDJ_EFFECT_ICEVERB) {
         fx_process_reverb(f, l, r);
         return;
@@ -704,28 +862,6 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         if (!f->tap_fade && f->tap_distance != distance) {
             f->tap_next = distance;
             f->tap_fade = f->tap_length;
-        }
-    }
-    double cycle = beat / f->division;
-    double slice_position = 0;
-    if (f->kind == TDJ_EFFECT_BEATMASHER) {
-        double line = floor(cycle);
-        if (!f->slice_state || (f->slice_state == 1 && !isfinite(f->last_line))) {
-            f->slice_state = 1;
-            f->last_line = line;
-        } else if (f->slice_state == 1 && line != f->last_line) {
-            // Record the slice that starts on this grid line while live audio passes.
-            f->slice_state = 2;
-            f->slice_start = f->cursor;
-            f->slice_beat = line * f->division;
-            f->captured = 0;
-            f->capture_frames = distance;
-        }
-        if (f->slice_state == 3) {
-            double offset = beat - f->slice_beat, span = f->division;
-            slice_position = (offset - floor(offset / span) * span) * f->frames_per_beat;
-            if (slice_position >= f->capture_frames)
-                slice_position = f->capture_frames - 1;
         }
     }
     if (f->kind == TDJ_EFFECT_DIGITAL_LOFI && !f->hold_remaining) {
@@ -764,21 +900,6 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
                 added = past;
             }
             f->buffer[2 * f->cursor + ch] = (float)(dry * delay_feed + feedback);
-        } else if (f->kind == TDJ_EFFECT_BEATMASHER) {
-            if (f->slice_state != 3) {
-                f->buffer[2 * f->cursor + ch] = (float)dry;
-                f->held[ch] = dry;
-                effect = dry;
-            } else {
-                effect = fx_slice_read(f, slice_position, ch);
-                unsigned edge = (unsigned)fmax(2, fmin(rate * 0.003, f->capture_frames * 0.125));
-                if (slice_position < edge) {
-                    double weight = slice_position / edge;
-                    weight = weight * weight * (3 - 2 * weight);
-                    effect = f->held[ch] * (1 - weight) + effect * weight;
-                }
-                f->held[ch] = effect;
-            }
         } else if (f->kind == TDJ_EFFECT_DIGITAL_LOFI)
             effect = f->held[ch];
         else if (f->kind == TDJ_EFFECT_HIGH_PASS || f->kind == TDJ_EFFECT_LOW_PASS)
@@ -795,14 +916,8 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         ramp_set(&f->wet, 0, f->smoothing);
     if (f->tap_fade && !--f->tap_fade)
         f->tap_distance = f->tap_next;
-    if (f->kind == TDJ_EFFECT_BEATMASHER && f->slice_state == 2 && ++f->captured >= f->capture_frames) {
-        f->slice_state = 3;
-        fx_transition(f);
-    }
     if (f->kind == TDJ_EFFECT_DIGITAL_LOFI && f->hold_remaining)
         f->hold_remaining--;
-    if (f->kind == TDJ_EFFECT_BEATMASHER && f->slice_state == 3)
-        return;
     f->cursor = (f->cursor + 1) % f->capacity;
     if (f->written < f->capacity)
         f->written++;
