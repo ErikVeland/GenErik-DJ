@@ -354,6 +354,10 @@ static void mixer_process_deck(mixer *m, int index, double *l, double *r) {
     mixer_process_split(m, index, l, r, NULL);
 }
 
+static inline double mixer_volume_gain(double position) {
+    return position * (0.25 + 0.75 * position);
+}
+
 typedef struct {
     double left, right;
 } crossfader_attenuation;

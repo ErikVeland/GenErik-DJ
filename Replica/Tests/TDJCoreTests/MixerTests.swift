@@ -48,6 +48,20 @@ private func mixerPair() throws -> SampleTransport {
     }
 }
 
+@Test(arguments: [(0.0, 0.0), (0.03125, 0.008544921875), (0.25, 0.109375),
+                  (0.5, 0.3125), (0.75, 0.609375), (1.0, 1.0)])
+func channelVolumeMatchesArchivedMasterGain(position: Double, gain: Double) throws {
+    let core = try mixerPair()
+    try core.setMixer(.cue, value: 1, deck: .a)
+    try core.setMixer(.volume, value: position, deck: .a)
+    try core.setMixer(.crossfader, value: 0.75)
+    let audio = core.renderBusesOffline(frames: 1024)
+    #expect(abs(Double(audio.left.last!) - 0.1 * gain) < 1e-6)
+    #expect(abs(audio.right.last! - 0.4) < 1e-6)
+    #expect(abs(audio.cueLeft.last! - 0.2) < 1e-6)
+    #expect(core.snapshot()?.a.mixer.volume == position)
+}
+
 @Test func sharpCrossfaderUsesTheArchivedCutoffAndRampsTheMaster() throws {
     let core = try mixerPair()
     core.setSharpCrossfaderEnabled(true)
@@ -120,11 +134,11 @@ private func mixerPair() throws -> SampleTransport {
     try core.setMixer(.volume, value: 0.3)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 0) }
     let cut = core.renderOffline(frames: 1024)
-    #expect(abs(cut.left.last! + 0.006) < 0.00005)
+    #expect(abs(cut.left.last! + 0.00285) < 0.00005)
     for band in [MixerParameter.low, .mid, .high] { try core.setMixer(band, value: 1) }
     _ = core.renderOffline(frames: 1024)
     let restored = core.renderOffline(frames: 1)
-    #expect(abs(restored.left.last! - 0.06) < 1e-6)
+    #expect(abs(restored.left.last! - 0.0285) < 1e-6)
     #expect(core.snapshot()?.a.mixer.volume == 0.3)
 }
 
