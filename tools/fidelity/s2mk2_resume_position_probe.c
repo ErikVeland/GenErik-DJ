@@ -293,7 +293,7 @@ static void measure_file_start(tdj_asset *asset, unsigned block, double rate, bo
         tdj_asset_release_preparation(asset, ticket);
     submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = 120});
     submit(engine, (tdj_command){.kind = TDJ_PLAY});
-    float left[256], right[256];
+    float left[512], right[512];
     assert(tdj_render(engine, 256, left, right));
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .flag = TDJ_TOUCH_WITH_RATE, .value = 100, .touch_rate = 0.5});
     uint64_t first = snapshot(engine).output_frame;
@@ -307,8 +307,10 @@ static void measure_file_start(tdj_asset *asset, unsigned block, double rate, bo
     unsigned start = deadline_offset > 0 ? (unsigned)deadline_offset : 0;
     unsigned handoff = start;
     while (entry + (handoff - start) * rate < 0) {
-        unsigned remaining = block - handoff % block;
-        handoff += remaining < 128 ? remaining : 128;
+        unsigned in_callback = handoff % block;
+        unsigned remaining = block - in_callback;
+        unsigned until_segment = 128 - in_callback % 128;
+        handoff += remaining < until_segment ? remaining : until_segment;
     }
     for (unsigned rendered = 0; rendered < handoff;) {
         unsigned count = handoff - rendered < block ? handoff - rendered : block;
@@ -413,7 +415,7 @@ int main(int argc, char **argv) {
         free(samples);
         return 0;
     }
-    if (argc == 2 && !strcmp(argv[1], "--file-start")) {
+    if (argc == 2 && (!strcmp(argv[1], "--file-start") || !strcmp(argv[1], "--mixer-file-start"))) {
         for (unsigned i = 0; i < 2 * source_frames; ++i)
             samples[i] = 0.2f;
         const unsigned blocks[] = {64, 96, 127, 160, 192, 256};
@@ -421,6 +423,14 @@ int main(int argc, char **argv) {
         const double rates[] = {0.8, 1, 1.25};
         tdj_asset *asset = tdj_asset_create(samples, source_frames, sample_rate);
         assert(asset);
+        if (!strcmp(argv[1], "--mixer-file-start")) {
+            for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
+                for (unsigned k = 0; k < 2; ++k)
+                    measure_file_start(asset, 512, rates[r], k, false, 25);
+            tdj_asset_destroy(asset);
+            free(samples);
+            return 0;
+        }
         for (unsigned n = 0; n < sizeof(blocks) / sizeof(*blocks); ++n)
             for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r)
                 for (unsigned k = 0; k < 2; ++k)
