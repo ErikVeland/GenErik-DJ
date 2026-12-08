@@ -972,11 +972,25 @@ int main(int argc, char **argv) {
     }
     bool project = argc >= 2 && !strcmp(argv[1], "--scratch-release-using-report");
     bool loop_release = argc == 8 && !strcmp(argv[1], "--scratch-release-loop");
-    bool flux_loop_release = (argc == 8 || argc == 11) && !strcmp(argv[1], "--scratch-release-flux-loop");
+    bool external_pcm = argc == 11 && !strcmp(argv[1], "--scratch-release-flux-pcm");
+    bool flux_loop_release = external_pcm ||
+        ((argc == 8 || argc == 11) && !strcmp(argv[1], "--scratch-release-flux-loop"));
     if ((argc == 6 && !strcmp(argv[1], "--scratch-press-loop")) || loop_release || flux_loop_release) {
-        bool constant_pcm = argc == 11 && atoi(argv[10]);
-        for (unsigned i = 0; i < source_frames; ++i)
-            samples[2 * i] = samples[2 * i + 1] = (constant_pcm ? 61728 : 44000 + i / 4) / 16777216.0f;
+        if (external_pcm) {
+            FILE *pcm = fopen(argv[10], "rb");
+            assert(pcm);
+            for (unsigned i = 0; i < source_frames * 2; ++i) {
+                int16_t sample;
+                assert(fread(&sample, sizeof(sample), 1, pcm) == 1);
+                samples[i] = sample / 32768.0f;
+            }
+            assert(fgetc(pcm) == EOF);
+            fclose(pcm);
+        } else {
+            bool constant_pcm = argc == 11 && atoi(argv[10]);
+            for (unsigned i = 0; i < source_frames; ++i)
+                samples[2 * i] = samples[2 * i + 1] = (constant_pcm ? 61728 : 44000 + i / 4) / 16777216.0f;
+        }
         unsigned block = (unsigned)atoi(argv[3]);
         assert(block > 0 && block <= 512);
         if (flux_loop_release)

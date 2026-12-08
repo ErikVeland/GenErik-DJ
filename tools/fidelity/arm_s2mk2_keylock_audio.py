@@ -1,0 +1,213 @@
+"""Compare the Flux loop mixer with archive-generated Key Lock PCM."""
+
+import argparse
+import ctypes as C
+from csv import DictReader
+from itertools import product
+import json
+from math import exp, isfinite, pi, sin, sqrt
+from pathlib import Path
+from struct import pack, unpack
+import subprocess
+
+from arm_hotcue_launch import arm, get, regs
+from arm_key_lock_cache import CHUNK_FRAMES, CacheReplay, SLOTS
+from arm_s2mk2_active_loop import LOOP_END, LOOP_START, LoopedScratch, signed_remainder
+from arm_s2mk2_release_gain import GAIN, GAIN_RETURN, samples as mixer_samples
+from arm_s2mk2_scratch_press import RATE, SOURCE_LENGTH
+from compare_key_lock import ArchiveStretch, float_word
+
+
+PCM_SCALE = 16777216
+PROBE_REFERENCE = 61728
+
+
+def source_pcm(percussive):
+    mono = []
+    for frame in range(SOURCE_LENGTH):
+        t = frame / RATE
+        tone = 3900 * sin(2 * pi * 440 * t) + 1700 * sin(2 * pi * 997 * t)
+        if percussive:
+            hit = (frame - LOOP_START - 32) % (RATE // 8) / RATE
+            attack = 8500 * exp(-75 * hit) * sin(2 * pi * (61 * hit + 10 * (1 - exp(-75 * hit))))
+            tone = tone * (0.45 + 0.3 * sin(2 * pi * t)) + attack
+        mono.append(round(tone))
+    return mono
+
+
+def stretched_chunks(archive, speed):
+    worker = CacheReplay(archive)
+    start = int(30_000 / speed) // CHUNK_FRAMES
+    stop = int(75_000 / speed) // CHUNK_FRAMES + 4
+    buffers = {}
+    for chunk in range(start, stop):
+        sequence = [("stretch", 0, chunk)]
+        if chunk == start:
+            sequence = [("pre-roll", 0, chunk)] + sequence
+        worker.read(chunk, speed, sequence)
+        for slot in range(SLOTS):
+            record = worker.records + slot * 0x30
+            if (arm.mem_read(record, 1)[0] and get(record + 0x10)[0] == chunk
+                    and get(record + 0x28)[0] == float_word(speed)):
+                length = get(record + 0x1C)[0]
+                channels = tuple(bytes(arm.mem_read(pointer, length * 4)) for pointer in get(record + 8, 2))
+                buffers[chunk] = channels
+                break
+        assert chunk in buffers
+    return buffers
+
+
+class MusicalScratch(LoopedScratch):
+    def __init__(self, archive, samples, stretched):
+        super().__init__(archive)
+        self.samples = samples
+        self.stretched = stretched
+
+    def gain(self, cpu, address, size, data):
+        super().gain(cpu, address, size, data)
+        if address == GAIN and self.renderer == self.resumed:
+            state, pcm, _, count = (cpu.reg_read(reg) for reg in regs)
+            mode, packed, _ = get(state, 3)
+            if mode == 1:
+                self.pending_resume_gain = pcm, mixer_samples(pcm, count), packed >> 16, packed & 0xFF80
+        elif address == GAIN_RETURN and self.pending_resume_gain is not None:
+            pcm, before, initial, target = self.pending_resume_gain
+            expected = tuple(value * min(target, initial + 128 * i) // 32768 for i, value in enumerate(before))
+            assert mixer_samples(pcm, len(before)) == expected
+            self.resume_gain_samples += len(before)
+            self.pending_resume_gain = None
+
+    def measure_loop(self, *args):
+        self.resume_gain_samples = 0
+        self.pending_resume_gain = None
+        result = super().measure_loop(*args)
+        assert self.resume_gain_samples and self.pending_resume_gain is None
+        result["archive_gain_samples"] = self.resume_gain_samples
+        return result
+
+    def cache_block(self, index, chunk, speed, tag):
+        super().cache_block(index, chunk, speed, tag)
+        cache = self.caches[index]
+        slot = get(cache + 0x30B94)[0] - 1
+        record = cache + 0x25000 + slot * 0x30
+        left, right = get(record + 8, 2)
+        count = get(record + 0x1C)[0]
+        if speed == 1:
+            first = chunk * CHUNK_FRAMES
+            pcm = pack(f"<{count}i", *(sample * 512 for sample in self.samples[first:first + count]))
+            arm.mem_write(left, pcm)
+            if right != left:
+                arm.mem_write(right, pcm)
+        else:
+            wet_left, _ = self.stretched[chunk]
+            # Duplicate the archived left lane for the mono mixer fixture.
+            arm.mem_write(left, wet_left)
+            if right != left:
+                arm.mem_write(right, wet_left)
+
+
+class NativeStretch:
+    def __init__(self, library, samples):
+        self.library = C.CDLL(str(library))
+        self.pcm = (C.c_float * (2 * len(samples)))(*(sample / 32768 for n in samples for sample in (n, n)))
+        fp = C.POINTER(C.c_float)
+        self.library.tdj_keylock_create.argtypes = [C.c_double]
+        self.library.tdj_keylock_create.restype = C.c_void_p
+        self.library.tdj_keylock_destroy.argtypes = [C.c_void_p]
+        self.library.tdj_keylock_destroy.restype = None
+        self.library.tdj_keylock_sample_loop.restype = None
+        self.library.tdj_keylock_sample_loop.argtypes = [
+            C.c_void_p, fp, C.c_uint64, C.c_double, C.c_double, C.c_double, C.c_bool,
+            C.c_double, C.c_double, fp, fp,
+        ]
+
+    def render(self, start, speed, frames):
+        processor = self.library.tdj_keylock_create(RATE)
+        assert processor
+        position = start
+        left, right = C.c_float(), C.c_float()
+        samples = []
+        try:
+            for _ in range(frames):
+                self.library.tdj_keylock_sample_loop(
+                    processor, self.pcm, len(self.pcm) // 2, RATE, position, speed, True,
+                    LOOP_START, LOOP_END, C.byref(left), C.byref(right))
+                samples.append(left.value)
+                position += speed
+                if position >= LOOP_END:
+                    position = LOOP_START + (position - LOOP_END) % (LOOP_END - LOOP_START)
+        finally:
+            self.library.tdj_keylock_destroy(processor)
+        return samples
+
+
+def rms(values):
+    return sqrt(sum(sample * sample for sample in values) / len(values))
+
+
+def compare(case, binary, source, streamed, independent):
+    width = case["block"]
+    hold = len(case["held"])
+    args = (case["report"], width, case["rate"], int(streamed), hold, int(case["synced"]),
+            case["speed"], 1, source)
+    output = subprocess.check_output([str(binary), "--scratch-release-flux-pcm", *map(str, args)], text=True)
+    rows = list(DictReader(output.splitlines()))
+    assert len(rows) == (hold + 8) * width
+    entry = case["resume"] * case["speed"]
+    for row in rows[hold * width:]:
+        assert abs(float(row["entry"]) - entry) < 1e-7 and int(row["deadline"]) == case["deadline"]
+    native = [float(row["gain"]) * PROBE_REFERENCE / PCM_SCALE for row in rows[hold * width:]]
+    archive = [sample / PCM_SCALE for callback in case["after"] for sample in callback["mixed"]]
+    assert all(map(isfinite, native)) and all(map(isfinite, archive))
+    settled = ((256 + width - 1) // width) * width
+    assert rms(native[settled:]) > 0 and rms(archive[settled:]) > 0
+    result = dict(streamed=streamed, frames=len(native), release_archive_rms=rms(archive[:256]),
+                  release_native_rms=rms(native[:256]), settled_archive_rms=rms(archive[settled:]),
+                  settled_native_rms=rms(native[settled:]),
+                  waveform_error_rms=rms([a - b for a, b in zip(native[settled:], archive[settled:])]))
+    if independent:
+        wet = independent.render(entry, case["speed"], len(native))
+        gains = [min(i, 255) / 256 if i < settled else 1 for i in range(len(wet))]
+        result["standalone_error"] = max(abs(actual - sample * gain)
+                                         for actual, sample, gain in zip(native, wet, gains))
+        assert result["standalone_error"] < 2e-7, (args, result)
+    return result, native
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--native", type=Path, required=True)
+    parser.add_argument("--keylock-library", type=Path, required=True)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--speed", type=float, choices=(0.75, 1.25), required=True)
+    parser.add_argument("--percussive", action="store_true")
+    args = parser.parse_args()
+    mono = source_pcm(args.percussive)
+    samples = pack(f"<{2 * len(mono)}h", *(sample for value in mono for sample in (value, value)))
+    args.source.write_bytes(samples)
+    archive = ArchiveStretch(samples)
+    archive.imports[0x5D05CC] = signed_remainder
+    independent = NativeStretch(args.keylock_library, mono)
+    probe = MusicalScratch(archive, mono, stretched_chunks(archive, args.speed))
+    try:
+        for report, width, motion, sync, hold in product(
+            (44100, 44370, 66086), (64, 96, 128), (-0.5, 0, 0.5), (False, True), (1, 8)
+        ):
+            case = probe.measure_loop(report, width, motion, sync, True, hold, args.speed, True)
+            isolate = independent if motion == 0 and hold == 8 else None
+            resident, resident_pcm = compare(case, args.native, args.source, False, isolate)
+            streamed, streamed_pcm = compare(case, args.native, args.source, True, None)
+            assert resident_pcm == streamed_pcm, (report, width, motion, sync, hold)
+            print(json.dumps(dict(report=report, block=width, motion=motion, sync=sync, hold=hold,
+                                  rate=args.speed, percussive=args.percussive, entry=case["resume"],
+                                  archive_gain_samples=case["archive_gain_samples"],
+                                  cache_reads=case["after"][0]["reads"], resident=resident, streamed=streamed)),
+                  flush=True)
+    finally:
+        probe.close()
+        archive.accelerate.close()
+
+
+if __name__ == "__main__":
+    main()

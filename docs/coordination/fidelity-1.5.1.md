@@ -1248,6 +1248,16 @@ Key Lock PCM, the replacement voice's ordinary seam smoothing, tempo changes dur
 
 Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r829/`. [Active loop mixer comparison](../../tools/fidelity/arm_s2mk2_active_loop.py)
 
+#### Key Lock audio on S2 MK2 Flux release
+
+R830 feeds the same signed 16-bit tones and synthetic percussion to TDJ1's archived stretch worker and GenErik's live renderer. The worker produces the actual cached samples for TDJ1's mixer. The archive comparison uses its left lane from the mono fixture. The replay checks two rates, three callback sizes, Sync on and off, both platter directions and stationary holds. It includes lifts during and after the press fade.
+
+All 864 resident and streamed comparisons matched the archived cache entry and release deadline. The native source modes produced identical samples. The archived incoming gain checks matched all 115,200 samples of the fixed-point ramp. In 72 stationary holds after the press fade, GenErik's mixer matched its standalone Key Lock output multiplied by the release envelope. The maximum absolute difference was 0.000000014 of full scale.
+
+The processors produce different waveforms before the fade. The archived worker also produces different samples for the same chunk and rate if it warms from a different earlier chunk. All 2,455 samples changed in each of the eight cache history comparisons. Record cache history with raw PCM comparisons. Matched-history tests on real music, transient timing and level, overlapping spectral tails and paired A10X playback remain open.
+
+Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r830/`. [Key Lock source and mixer replay](../../tools/fidelity/arm_s2mk2_keylock_audio.py)
+
 #### Saved-loop pad messages while playing
 
 R677 extended the archived pad replay to all 12 controller states with the Play flag set. The `0xa4` press emits an immediate seek in states 1, 2, 5, 6, 7, 8, 9 and 12. The other four states skip that seek. The `0xa5` empty-slot creation handler checks occupancy before it proceeds. It leaves the occupied slot alone. With these inputs, the `0xa6`, `0xa7` and `0xa8` release or reset messages leave the existing loop bounds in place. All 4,608 added cases passed, with Sync and Flux on and off, all four Quantize Size values and two slot indices. The original 4,096 cases and 16 Play handoffs also passed. Logs and exploratory probes are in `TestBuilds/r677/`. [ARM replay](../../tools/fidelity/arm_stored_loop_recall.py)
