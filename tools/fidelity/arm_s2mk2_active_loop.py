@@ -2,10 +2,11 @@
 
 import argparse
 from csv import DictReader
-from itertools import product
+from itertools import chain, product
 import json
+from math import floor
 from pathlib import Path
-from struct import pack
+from struct import pack, unpack
 import subprocess
 
 from arm_hotcue_launch import arm, beat, deck, entries, get, message, pair, put, regs, voice
@@ -52,7 +53,7 @@ class LoopedScratch(FileStartRelease):
                                report=pair(*get(self.mixer + 0x1C20, 2)), mixed=mixed, reads=self.cache_reads))
         return result
 
-    def measure_loop(self, report, block, rate, synced, flux):
+    def measure_loop(self, report, block, rate, synced, flux, hold_callbacks=8):
         self.held = False
         self.voice_names, self.cache_reads = {}, []
         self.prepare_mixer(ReleaseTiming(rate=1), False, SOURCE_LENGTH, 0)
@@ -79,8 +80,8 @@ class LoopedScratch(FileStartRelease):
         assert entry == press_entry(report)
         assert [request[1] for request in self.requests] == [entry, LOOP_START, entry + 255]
         self.held, self.platter_rate = True, rate
-        held = self.capture(first, block, 8)
-        lift = first + 8 * block
+        held = self.capture(first, block, hold_callbacks)
+        lift = first + hold_callbacks * block
         self.set_clock(lift)
         self.requests.clear()
         put(message, CONTACT_END)
@@ -101,8 +102,42 @@ class LoopedScratch(FileStartRelease):
         self.held = False
         after = self.capture(lift, block, 8)
         return dict(report=report, block=block, rate=rate, synced=synced, flux=flux, entry=entry, held=held,
+                    first=first, lift=lift,
                     resume=resume, deadline=pair(*get(self.resumed + 0x190, 2)) - lift,
                     requests=list(self.requests), after=after)
+
+
+def float32(value):
+    return unpack("<f", pack("<f", value))[0]
+
+
+def flux_loop_release(report, first, lift, synced):
+    """Predict the archived release for this fixture's fixed 120 BPM clocks."""
+    def master_tick(frame):
+        return 4 * beat + round((frame - RATE) * beat / (RATE / 2))
+
+    def master_frame(tick):
+        return RATE + int((tick - 4 * beat) / beat * 60 / 120 * RATE)
+
+    start = master_frame(master_tick(first))
+    master = master_tick(lift)
+    resume_time = master_frame(master)
+    elapsed = float32(float32(resume_time - start) * 120)
+    elapsed_ticks = int(float32(elapsed / float32(RATE / beat)) / 60)
+    continuing = round(report / (RATE / 2) * beat) + elapsed_ticks
+    if synced:
+        half = beat // 2
+        lower = continuing // half * half + master % half
+        closest = min((lower, lower + (half if lower < continuing else -half)),
+                      key=lambda tick: (abs(tick - continuing), -tick))
+        if float32(abs(closest - continuing) / beat) < 0.0125:
+            continuing = closest
+    wrapped = continuing
+    if not 2 * beat <= continuing <= 3 * beat:
+        wrapped = 2 * beat + (continuing - 2 * beat) % beat
+    source_time = int(wrapped / beat * 60 / 120 * 10_000_000)
+    cue = floor(source_time / (10_000_000 / RATE) + 0.5)
+    return cue - 255, resume_time - lift - 255
 
 
 def compare_native(case, binary, streamed, release=False):
@@ -145,7 +180,10 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--flux-clock", action="store_true")
     args = parser.parse_args()
+    if args.flux_clock and (args.native or args.release):
+        parser.error("--flux-clock checks the archive only.")
     archive = ArchiveStretch(b"")
     archive.imports[0x5D05CC] = signed_remainder
     probe = LoopedScratch(archive)
@@ -153,8 +191,19 @@ def main():
         cases = []
         matrix = product((44100, 44164, 44340, 44356, 44370, 66086, 66145), (64, 96, 128), (-0.5, 0, 0.5),
                          (False, True), (False, True))
+        if args.flux_clock:
+            loop_edges = product((44100, 44164, 44340, 44356, 44370, 64960, 66086, 66145), (64, 96, 128),
+                                 (-0.5, 0, 0.5), (False, True), (True,), (1, 8, 19, 32))
+            sync_threshold = product((44844, 44849, 45124, 45398, 45404), (64, 96, 128), (0,),
+                                     (False, True), (True,), (8,))
+            matrix = chain(loop_edges, sync_threshold)
         for inputs in matrix:
             case = probe.measure_loop(*inputs)
+            if args.flux_clock:
+                expected = flux_loop_release(case["report"], case["first"], case["lift"], case["synced"])
+                observed = case["resume"], case["deadline"]
+                assert expected == observed, (inputs, expected, observed)
+                case = {key: value for key, value in case.items() if key not in ("held", "after")}
             if args.native and not case["flux"] and (args.release or not case["synced"]):
                 case["native"] = [compare_native(case, args.native, streamed, args.release) for streamed in (False, True)]
             cases.append(case)
