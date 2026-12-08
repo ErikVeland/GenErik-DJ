@@ -82,6 +82,14 @@ The mono detector returned identical records with input blocks of 997 and 4,096 
 
 The replay starts after file decoding. A native detector comparison, real music and cache files, and integration with the live beatgrid editor remain open. Logs and hashes are under `fidelity-reruns/2026-12-08-r759` on the iTunes evidence volume. [PCM replay](../../tools/fidelity/arm_transient_detector.py)
 
+### Transient spectral features
+
+R760 computes the features independently from 22.05 kHz mono PCM. TDJ1 begins with 448 zero samples and appends 64 samples before each 512-point FFT. It uses a half-amplitude symmetric Hann window and doubled real FFT magnitudes. It keeps 256 bins from DC through bin 255. The partial final hop in the test produced no analysis window.
+
+The detector at `0x35F5A8` compresses each magnitude with a polynomial approximation of `log10(1 + magnitude)`. It sums positive changes over bins 0 through 79. At `0x360B18`, it measures the change from the preceding window and, every eighth window, from the preceding long-interval window. The previous spectra start at zero.
+
+The independent FFT and feature calculation matched 432 windows across silence, tones and shaped noise. It covered the first archive feature-buffer flush. Maximum absolute errors were 0.00000763 in the FFT magnitudes, 0.00000213 after compression and 0.00000205 in the summed changes. Transient selection, timing and weighting after this stage still need an independent implementation. Logs and hashes are under `fidelity-reruns/2026-12-08-r760` on the iTunes evidence volume. [Spectral replay](../../tools/fidelity/arm_transient_spectrum.py)
+
 ## Ordinary Synced Play
 
 R652 matched 1,460 source and clock target pairs against the TDJ1 deck scheduler. The cases cover the one-beat cutoff, fractional cues and positions before the downbeat. The comparison identifies source and clock targets with a fixed beat map. Fourteen host cases also passed, including exact restoration on queued cancellation. Both runs used app source `7fcf960f8`. The benchmark keeps the paired Stop and queue cancellation check open. Local evidence is in `TestBuilds/r652/`. [ARM replay](../../tools/fidelity/arm_synced_play.py)
