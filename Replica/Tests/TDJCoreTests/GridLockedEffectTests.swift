@@ -23,16 +23,6 @@ private func gridRender(_ samples: [Float], effect: PerformanceEffect?, x: Doubl
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
     return audio
 }
-private func noise(_ count: Int, level: Float = 0.2) -> [Float] {
-    var state: UInt32 = 0x1234_5678
-    return (0..<count).flatMap { _ -> [Float] in
-        state = state &* 1_664_525 &+ 1_013_904_223
-        let value = (Float(state >> 8) / Float(1 << 24) * 2 - 1) * level
-        return [value, value]
-    }
-}
-private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) { $0 + Double($1) * Double($1) } }
-
 @Test func flangerPeriodFollowsTheElevenArchivedPadBands() {
     let effect = PerformanceEffect.flanger
     let periods: [Double] = [64, 32, 16, 8, 4, 2, 1.5, 1, 0.75, 0.5, 0.25]
@@ -97,33 +87,64 @@ private func energy(_ samples: ArraySlice<Float>) -> Double { samples.reduce(0) 
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
-@Test func beatmasherRepeatsTheSliceRecordedFromTheNextGridLine() throws {
-    let input = noise(24000)
-    let dry = try gridRender(input, effect: nil, x: 0, frames: 6000).left
-    // x=1 selects 1/8 beat (500 frames). The slice starts on the line at frame 500.
-    let mashed = try gridRender(input, effect: .beatmasher, x: 1, frames: 6000).left
-    #expect(zip(mashed[100..<1000], dry[100..<1000]).allSatisfy { abs($0 - $1) < 0.000001 })
-    for repeatStart in [1000, 1500, 4500] {
-        let window = (repeatStart + 100)..<(repeatStart + 500)
-        #expect(window.allSatisfy { abs(mashed[$0] - dry[$0 - repeatStart + 500]) < 0.0001 })
-    }
-    #expect(energy(mashed[1100..<6000]) > energy(dry[1100..<6000]) * 0.5)
-}
-
-@Test func beatmasherEngagedLaterRepeatsLiveAudioRatherThanSilence() throws {
-    let input = noise(24000)
-    let core = try SampleTransport(sampleRate: 8000)
+private func beatmasherFixture() throws -> (SampleTransport, [Float]) {
+    let tags = (0..<24000).map { 0.1 + Float($0) * 0.00002 }
+    let input = tags.flatMap { [$0, -$0] }
+    let core = try SampleTransport(sampleRate: 44100)
     let generation = try core.load(
-        PCMAsset(interleavedStereo: input, sampleRate: 8000), deck: .a, grid: nil, synced: false)
+        PCMAsset(interleavedStereo: input, sampleRate: 44100), deck: .a, grid: nil, synced: false)
     try core.setMasterBPM(120)
     try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
     try core.play(deck: .a, generation: generation)
-    _ = core.renderOffline(frames: 4250)
+    return (core, tags)
+}
+
+@Test func beatmasherEarlyPressRepeatsAudioFromBeforeTheTouch() throws {
+    let (core, tags) = try beatmasherFixture()
+    let press = 1024
+    _ = core.renderOffline(frames: press)
     try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
-    let audio = core.renderOffline(frames: 2000).left
-    // Waits for the line at frame 4500, records 500 frames, then repeats them.
-    // Output is half scale: uniform noise at 0.1 has a mean square of 0.01/3.
-    #expect(energy(audio[1300..<2000]) > 0.8 * 700 * 0.01 / 3)
+    let audio = (0..<13).flatMap { _ in core.renderOffline(frames: 256).left }
+    #expect(abs(audio[2400 - press] - tags[2400] * 0.5) < 0.00001)
+    let difference = (3328..<3584).map { abs(audio[$0 - press] - tags[$0 - 2756] * 0.5) }.max() ?? 1
+    #expect(difference < 0.00001)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test func beatmasherLatePressWaitsForTheNextCellAndCompletesTheFadeOnLift() throws {
+    let (core, tags) = try beatmasherFixture()
+    let press = 7000
+    _ = core.renderOffline(frames: press)
+    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    let audio = (0..<40).flatMap { _ in core.renderOffline(frames: 256).left }
+    let lift = press + audio.count
+    #expect(abs(audio[10000 - press] - tags[10000] * 0.5) < 0.00001)
+    let difference = (14300..<14500).map { abs(audio[$0 - press] - tags[$0 - 2756] * 0.5) }.max() ?? 1
+    #expect(difference < 0.00002)
+    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: false, deck: .a)
+    let tail = (0..<5).flatMap { _ in core.renderOffline(frames: 64).left }
+    #expect(abs(tail[0] - (audio.last ?? 0)) < 0.002)
+    #expect(zip(tail, tail.dropFirst()).allSatisfy { abs($0 - $1) < 0.002 })
+    #expect(abs(tail[319] - tags[lift + 319] * 0.5) < 0.00001)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test func beatmasherDropsThePreviousTrackCaptureOnLoad() throws {
+    let (core, _) = try beatmasherFixture()
+    _ = core.renderOffline(frames: 1024)
+    try core.setEffect(PerformanceEffect.beatmasher.rawValue, slot: 0, x: 1, y: 1, enabled: true, deck: .a)
+    let original = core.renderOffline(frames: 3072).left
+    #expect((original.last ?? 0) > 0.04)
+    try core.stopAll()
+    let input = (0..<10000).flatMap { _ -> [Float] in [-0.3, 0.3] }
+    let generation = try core.load(
+        PCMAsset(interleavedStereo: input, sampleRate: 44100), deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    let replaced = (0..<16).flatMap { _ in core.renderOffline(frames: 256).left }
+    #expect(replaced.allSatisfy { $0 <= 0 })
+    #expect(replaced.contains { $0 < -0.12 })
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
 @Test func beatmasherUsesSixRecordedPadBands() {
