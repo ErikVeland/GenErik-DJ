@@ -109,8 +109,9 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
         return sustained_return((unsigned)atoi(argv[2]));
     constant_source = argc == 9 && strcmp(argv[8], "constant") == 0;
-    if (argc != 8 && !constant_source)
+    if (argc != 8 && argc != 9)
         return 2;
+    double free_rate = argc == 9 && !constant_source ? atof(argv[8]) : 1;
     int operation = atoi(argv[1]);
     bool playing = operation != 0;
     bool loop = atoi(argv[2]) != 0;
@@ -158,6 +159,8 @@ int main(int argc, char **argv) {
         tdj_asset_release_preparation(source, ticket);
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .deck = 1, .asset = peer, .value2 = 120});
     submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
+    if (free_rate != 1)
+        submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = free_rate});
     if (playing)
         submit(engine, (tdj_command){.kind = TDJ_PLAY});
     render(engine, advance, false);

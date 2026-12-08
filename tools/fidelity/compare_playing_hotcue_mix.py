@@ -20,9 +20,12 @@ def archive_mix(loop, cue, block):
     expected_fade = [LEVEL * max(0, 255 - index) / 256 for index in range(len(outgoing))]
     assert outgoing == expected_fade
     assert all(sample >= 0 for sample in incoming)
+    wrap = next((index * block for index, (frame, _) in enumerate(result["reads"])
+                 if loop and frame < result["first_read"]), None)
     return {
         "first_read": result["first_read"],
         "incoming_onset": next(index for index, sample in enumerate(incoming) if sample > 0),
+        "first_loop_wrap": wrap,
         "silent_samples": [index for index, sample in enumerate(mixed) if sample == 0],
         "minimum_gain": min(mixed) / LEVEL,
         "outgoing": outgoing,
@@ -46,8 +49,11 @@ def compare(probe):
         if block == 128:
             pcm, _, _, _, _, _ = host(probe, True, loop, 0, 512, cue, len(archive["mixed"]), constant=True)
             if loop or cue >= 255:
-                error = max(abs(actual - expected) for actual, expected in zip(pcm, archive["mixed"]))
-                assert error < 1e-5, (loop, cue, error)
+                wrap = archive["first_loop_wrap"]
+                for index, (actual, expected) in enumerate(zip(pcm, archive["mixed"])):
+                    smoothing = wrap is not None and wrap <= index < wrap + 90
+                    tolerance = LEVEL / 256 + 1e-5 if smoothing else 1e-5
+                    assert abs(actual - expected) < tolerance, (loop, cue, index, actual, expected)
             else:
                 assert all(sample > LEVEL * 0.99 for sample in pcm), (cue, min(pcm))
             row["host_minimum_gain"] = min(pcm) / LEVEL

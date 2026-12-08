@@ -429,8 +429,10 @@ func playingHotcueUsesTheActiveLoopBounds(synced: Bool, flux: Bool) throws {
     for (cue, destination) in cases {
         let before = try #require(core.snapshot())
         let control = SourceControl.playingHotcue(cue, .a, generation)
-        let target = try #require(control.preparationTargets(snapshot: before, deck: .a, frames: 32000).first)
+        let targets = control.preparationTargets(snapshot: before, deck: .a, frames: 32000)
+        let target = try #require(targets.first)
         #expect(abs(target.position - (destination - preroll)) < 1e-9)
+        #expect(targets.contains { $0.position == 12000 && $0.loopEnd == 0 })
 
         try core.submit(control)
         core.processControlsWhileIdle()

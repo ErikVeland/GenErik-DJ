@@ -29,6 +29,7 @@ pcm = 0x1030000
 arm.mem_map(engine, 0x40000)
 ctx, left, right, output_position, output_clock = range(0x1040000, 0x1045000, 0x1000)
 scratch_left, scratch_right = ctx + 0x400, ctx + 0x800
+resample_left, resample_right = 0x1045000, 0x1046000
 seek_at = root + 0x8000
 timeline = seek_at + 0x10
 engine_clock = seek_at + 0x30
@@ -314,7 +315,7 @@ def check_slicing_play_release(calls, reads, origin, launch, launch_beat, callba
 def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_callbacks=None,
            prior_playback=False, span=beat, slicing_lift=None, launch_phase=None, audio=None,
            preview_launch=None, capture_frames=512, source_frames=1_000_000, pcm_sample=None,
-           playback_rate=1.0, outgoing_audio=None, block_frames=128):
+           playback_rate=1.0, outgoing_audio=None, block_frames=128, playing_callbacks=5):
     arm.mem_write(root, bytes(0x9000))
     arm.mem_write(engine, bytes(0x39000))
     put(deck + 0x30, voices, voices + 4)
@@ -366,7 +367,8 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
     rate_word, = unpack("<I", pack("<f", playback_rate))
     put(ctx + 0x44, rate_word, 1, 0x3F800000)
     if audio is not None:
-        put(ctx, scratch_left, scratch_right, scratch_left, scratch_right)
+        # A slower read must keep its input intact while the output expands.
+        put(ctx, scratch_left, scratch_right, resample_left, resample_right)
         put(voice + 0xFC, 0x3F800000)
         call(0x18DBDE, renderer + 0x78)
         # Neutral coefficients for the renderer's two output filters.
@@ -540,7 +542,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         assert pair(*get(renderer + 0xC, 2)) == entry - 255
 
         cursor, reported = [], []
-        for frame in range(event_frame, event_frame + 5 * block_frames, block_frames):
+        for frame in range(event_frame, event_frame + playing_callbacks * block_frames, block_frames):
             if audio is None:
                 put(ctx + 0x28, frame, 0)
                 call(0x194C40, renderer, ctx, 0, 0)
@@ -558,7 +560,7 @@ def replay(loop, seek, sync, flux, *, preview_cue=None, delay=0, play_release_ca
         first_read = preroll + ceil(max(0, -preroll) / read_count) * read_count
         assert reads[0] == (first_read, read_count), reads
         assert get(renderer + 0x200, 2) == (1, 0)
-        if block_frames != 128:
+        if block_frames != 128 or playing_callbacks != 5:
             assert outgoing_audio is not None
         elif playback_rate != 1:
             assert not loop and preroll >= 0
@@ -593,7 +595,8 @@ def tagged_pcm(frame):
 
 
 def capture_audio_block(audio, frame, selected=renderer, block_frames=128, *, add=False):
-    buffers = (scratch_left, scratch_right) if add else (left, right, scratch_left, scratch_right)
+    scratch = (scratch_left, scratch_right, resample_left, resample_right)
+    buffers = scratch if add else (left, right) + scratch
     for channel in buffers:
         arm.mem_write(channel, bytes(block_frames * 4))
     put(ctx + 0x28, frame, 0)

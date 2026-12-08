@@ -835,6 +835,18 @@ The first cold-file test found that the live cache request dropped the outgoing 
 
 In the unity-rate boundary replay, the loop-tail cursor still differs by one frame. Full stored-loop release, processed outgoing audio with Key Lock or stems, paired non-unity PCM and A10X acceptance remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r786/`. [Voice-mix comparison](../../tools/fidelity/compare_playing_hotcue_mix.py)
 
+#### First loop wrap after a playing Hotcue
+
+R787 compared the rendered samples as well as the final cursor. The archived voice checks for wrap at the start of a render segment. A read cursor exactly at Loop Out gets another segment of tail audio. In the 128-frame fixture, a Hotcue one source frame before Loop Out wraps at output frame 384. GenErik previously started its seam at frame 255 in that case.
+
+GenErik now uses the archived segment boundary for the first wrap after an ordinary playing Hotcue. It keeps its short seam smoothing at the new boundary. The stream request includes enough PCM to read past Loop Out. When the tail would reach the end of the file, playback wraps into the active loop.
+
+All 30 paired unity-rate cases passed at 64-, 96- and 128-frame callbacks. They compare 12,340 source tags outside the seam smoothing. The final GenErik cursor points to the frame after the last matched sample. The archive replay reports the cursor before that final interpolation tap. The older one-frame cursor comparison therefore did not measure a one-frame error in the settled PCM. [Loop-tail comparison](../../tools/fidelity/compare_playing_hotcue_loop_tail.py)
+
+The 128-frame replay also matched wrap timing and settled PCM in 16 cases from 0.5× to 1.5× with Key Lock off. The initial fixture shared input and output scratch memory during resampling. Separate buffers removed repeated tags at slow rates. The largest remaining difference after smoothing was 0.047 source tag at 0.8×. The fixture supplies the settled rate and an affine input. Processed audio with Key Lock, full stored-loop release and paired A10X checks remain open. Logs and source tags are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r787/`.
+
+Four native cold-cache cases retained the playing deck when admission failed. The retry matched resident PCM with zero missed samples after preparation. Four Swift checks passed for regular loop and Flux, loop Hotcue, Stop, and stopped preview. The first Swift test process stalled. On retry an existing queued-loop variant reported cold source, and both file-backed Hotcue tests exceeded their time limits in separate runs. The file-backed controller comparison remains open. The C syntax check for iOS ARM64 passed with the existing recorder conversion warning.
+
 The playing seek that R675 found for saved-loop pads enters this same voice replacement path. It carries the old loop bounds through the tested render callbacks. The original saved-loop activation gesture and the stopped slicing handoff still need mapping. GenErik retains its existing saved-loop recall. Paired audio must check the exact Loop Out pre-roll, Flux exit and non-unity playback.
 
 #### Saved-loop pad messages while playing
