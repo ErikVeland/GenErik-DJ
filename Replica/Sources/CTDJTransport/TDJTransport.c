@@ -550,8 +550,8 @@ static double source_rate(tdj_engine *e, deck *d) {
 }
 
 static double prepared_hotcue_entry(deck *d, double cue, double master) {
-    double speed = d->keylock || d->map.count ? 1 : deck_source_rate(d, master);
-    return tdj_prepared_hotcue_preroll(cue, d->asset->rate, speed);
+    double speed = d->map.count ? 1 : deck_source_rate(d, master);
+    return tdj_prepared_hotcue_preroll(cue, d->asset->rate, speed, d->keylock);
 }
 
 /**
@@ -1937,9 +1937,14 @@ static unsigned prepared_hotcue_fade_length(double output_rate) {
     return (unsigned)fmax(1, round(255 * output_rate / 44100)) + 1;
 }
 
-double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed) {
+double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock) {
     float rate = isfinite(speed) && speed > 0 ? (float)speed : 1;
-    return fmax(0, loop_in - truncf(255 / rate) * sample_rate / 44100);
+    double lead = truncf(255 / rate);
+    if (keylock && rate != 1) {
+        double cache_frame = round(loop_in * 44100 / sample_rate / rate);
+        return fmax(0, (cache_frame - lead) * rate * sample_rate / 44100);
+    }
+    return fmax(0, loop_in - lead * sample_rate / 44100);
 }
 
 static void begin_promoted_loop_exit(tdj_engine *e, int index, unsigned length) {
@@ -2403,16 +2408,28 @@ double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double out
     return fmax(0, round(deadline * output_rate / 44100) - elapsed);
 }
 
-double tdj_prepared_hotcue_report(double position, double minimum_frame, double sample_rate, double speed, bool keylock) {
+double tdj_prepared_hotcue_report(double position, double loop_in, double sample_rate, double speed,
+                                  bool keylock, bool preview) {
     double reference_position = position * 44100 / sample_rate;
-    // The direct renderer reports the last interpolation footprint, including both taps.
+    if (keylock && (float)speed != 1) {
+        double lead = 0;
+        if (preview) {
+            double entry = tdj_prepared_hotcue_preroll(loop_in, sample_rate, speed, true);
+            double rendered = round((position - entry) * 44100 / sample_rate / (float)speed);
+            lead = fmax(0, 255 - fmax(0, rendered));
+        }
+        return (round(reference_position) + lead) * sample_rate / 44100;
+    }
+    // The direct renderer reports the last interpolation read, including both taps.
     double report = (keylock ? reference_position + 1 : floor(reference_position - speed) + 2) * sample_rate / 44100;
+    double minimum_frame = loop_in;
+    if (!keylock && fabs(speed - 1) > 1e-12)
+        minimum_frame = preview ? tdj_prepared_hotcue_preroll(loop_in, sample_rate, speed, false) + 255 * sample_rate / 44100 : 0;
     return fmax(minimum_frame, report);
 }
 
-double tdj_promoted_hotcue_unsynced_frame(double position, double minimum_frame, double source_rate, double speed,
-                                         double source_bpm, double anchor, double delay, double output_rate, bool keylock) {
-    double report = tdj_prepared_hotcue_report(position, minimum_frame, source_rate, speed, keylock);
+double tdj_promoted_hotcue_unsynced_frame(double report, double source_rate, double speed,
+                                         double source_bpm, double anchor, double delay, double output_rate) {
     double report_time = trunc(report * 10000000 / source_rate);
     double projected = report_time + trunc(trunc(delay * 10000000 / output_rate) * (float)speed);
     double anchor_time = source_bpm > 0 ? round(anchor * 10000000 / source_rate) : 0;
@@ -2466,21 +2483,22 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     double position = early_preview ? d->loop_start : d->position;
     bool audible_queue = d->state == TDJ_QUEUED && transition->preview_started;
     double speed = source_rate(e, d);
-    bool direct_varispeed = !d->keylock && !d->map.count && fabs(speed - 1) > 1e-12;
-    double report_floor = d->loop_start;
-    if (direct_varispeed)
-        report_floor = prepared_preview ? prepared_hotcue_entry(d, d->loop_start, e->bpm) + 255 * d->asset->rate / 44100 : 0;
-    if ((audible_queue && direct_varispeed) || (d->state == TDJ_PLAYING && e->frame > d->last_start)) {
+    bool unequal_rate = !d->map.count && fabs(speed - 1) > 1e-12;
+    if ((audible_queue && unequal_rate) || (d->state == TDJ_PLAYING && e->frame > d->last_start)) {
+        double report = d->position;
+        if (!d->map.count)
+            report = tdj_prepared_hotcue_report(d->position, d->loop_start, d->asset->rate, speed,
+                                               d->keylock, prepared_preview);
         if (quantized) {
-            if (direct_varispeed)
-                position = tdj_prepared_hotcue_report(d->position, report_floor, d->asset->rate, speed, false);
+            if (unequal_rate)
+                position = report;
             double downbeat = active_grid_downbeat(d);
             double span = deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start);
             double beat = tdj_promoted_hotcue_exit_beat(deck_beat(d, position) - downbeat, span);
             position = deck_frame(d, beat + downbeat);
         } else if (!d->map.count) {
-            position = tdj_promoted_hotcue_unsynced_frame(d->position, report_floor, d->asset->rate,
-                speed, d->bpm, d->anchor, delay, e->rate, d->keylock);
+            position = tdj_promoted_hotcue_unsynced_frame(report, d->asset->rate, speed, d->bpm,
+                                                         d->anchor, delay, e->rate);
         } else {
             position += delay * d->asset->rate / e->rate * speed;
         }

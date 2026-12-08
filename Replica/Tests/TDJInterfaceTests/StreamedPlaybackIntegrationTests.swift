@@ -404,7 +404,8 @@ import Testing
         #expect(streamed.sourcePreparationFailures == 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) @MainActor func coldHotcuePreviewsParksAndExitsThePreparedLoop() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [0.8, 1.0, 1.5])
+    @MainActor func coldHotcuePreviewsParksAndExitsThePreparedLoop(speed: Double) async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -415,6 +416,11 @@ import Testing
         let loopEnd = loopStart + 44100
         let cue = 12 * 44100.0 + 481.25
         for controller in [streamed, reference] {
+            try controller.setKeylock(true, deck: .a)
+            if speed != 1 {
+                try controller.setSync(false, deck: .a)
+                try controller.setFreeRate(speed, deck: .a)
+            }
             try controller.perform(.loop, deck: .a, value: loopStart, end: loopEnd)
             try controller.perform(.flux, deck: .a)
             await controller.flushSourcePreparations()
@@ -429,6 +435,7 @@ import Testing
         try reference.recallCue(.init(frame: cue), deck: .a, quantum: 1, preview: true)
         let preview = try #require(streamed.core.snapshot()?.a)
         #expect(preview.touchActive && preview.loopEnabled && preview.sourceFrame == loopStart)
+        #expect(preview.keylock && abs(preview.speed - speed) < 0.00001)
         let actual = streamed.core.renderOffline(frames: 512)
         let expected = reference.core.renderOffline(frames: 512)
         #expect(actual.left == expected.left && actual.right == expected.right)
