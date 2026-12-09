@@ -2247,7 +2247,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             peers[destination] = peer
                         }
                     }
-                    if !peers.isEmpty || fixedGridCommitted != nil {
+                    if !peers.isEmpty || fixedGridCommitted != nil || edit == .tapTempo {
                         let destinations = Set(peers.keys).union([deck])
                         try playback.reconcileGrid(grid, deck: deck, generation: generation, edit: edit, peers: peers) {
                             [weak self] in
@@ -2850,9 +2850,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let guide = MagneticGridGuide.taps(beatFixTaps.marks)
         let fallback = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: saved, saved: saved) ?? saved
         if startPreparedMagneticGridFit(
-            deck: deck, guide: guide, preview: fallback, saved: saved, edit: .tempoFit, lookupCachedEvents: true
+            deck: deck, guide: guide, preview: fallback, saved: saved, edit: .tapTempo, lookupCachedEvents: true
         ) { return }
-        if fallback != saved { saveGrid(fallback, deck: deck, edit: .tempoFit) }
+        if fallback != saved { saveGrid(fallback, deck: deck, edit: .tapTempo) }
     }
 
     public func tapTempo(deck: DeckID) {

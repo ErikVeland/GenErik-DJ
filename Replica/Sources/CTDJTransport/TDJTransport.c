@@ -254,6 +254,7 @@ struct tdj_engine {
     _Atomic uint64_t snapshot_sequence, published_frame, published_clock_anchor_frame;
     _Atomic double published_bpm, published_beat;
     _Atomic int32_t published_running;
+    _Atomic uint32_t published_tap_grid_clock_decks;
     atomic_deck published[TDJ_DECK_COUNT];
     stream_claim claims[TDJ_STREAM_MAX_TICKETS * TDJ_DECK_COUNT];
     auxiliary_mix auxiliary;
@@ -628,6 +629,27 @@ static bool groove_clock_in_use(tdj_engine *e) {
         if ((atomic_load_explicit(&e->pattern_settings[i], memory_order_relaxed) & 0x1f0000) > 0x100000)
             return true;
     return false;
+}
+
+static uint32_t tap_grid_clock_decks(tdj_engine *e) {
+    uint32_t eligible = 0, playing = 0;
+    for (int i = 0; i < e->deck_count; ++i) {
+        const deck *d = &e->decks[i];
+        if (d->state == TDJ_QUEUED)
+            return 0;
+        if (!d->asset || !d->synced || !(d->bpm > 0))
+            continue;
+        if (d->state == TDJ_PLAYING)
+            playing |= 1u << i;
+        if (d->state != TDJ_ENDED && !d->map.count && !d->touch_active && !d->braking &&
+            d->performance_rate == 1 && !d->jump_pending && !d->loop_rolling && !d->stream_failed)
+            eligible |= 1u << i;
+    }
+    if (playing & (playing - 1))
+        return 0;
+    if (playing)
+        eligible &= playing;
+    return eligible && !groove_clock_in_use(e) ? eligible : 0;
 }
 
 static double active_grid_downbeat(const deck *d) {
@@ -2999,6 +3021,7 @@ static void publish(tdj_engine *e) {
     atomic_store(&e->published_bpm, e->bpm);
     atomic_store(&e->published_beat, beat);
     atomic_store(&e->published_running, e->running);
+    atomic_store(&e->published_tap_grid_clock_decks, tap_grid_clock_decks(e));
     int visible_decks = microphone_channels(&e->auxiliary) >= 4 ? TDJ_DECK_COUNT : e->deck_count;
     atomic_store(&e->published_extra, visible_decks > 2);
     atomic_store(&e->published_crossfader, e->mix.crossfader.target);
@@ -3199,6 +3222,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     atomic_init(&e->published_bpm, 120);
     atomic_init(&e->published_beat, 0);
     atomic_init(&e->published_running, 0);
+    atomic_init(&e->published_tap_grid_clock_decks, 0);
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         e->decks[i].free_rate = 1;
         e->decks[i].performance_rate = 1;
@@ -3565,11 +3589,40 @@ static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed,
     proposed->pending_stutter.count = 0;
 }
 
-static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, deck *proposed, bool *reanchor) {
+static int prepare_grid_clock(tdj_engine *e, const tdj_command *c, double *master, bool *keep_source) {
+    *master = e->bpm;
+    *keep_source = false;
+    if (c->value3 != TDJ_GRID_EDIT_TAP_TEMPO || !(tap_grid_clock_decks(e) & (1u << c->deck)))
+        return TDJ_OK;
+    double tempo = e->bpm / e->decks[c->deck].bpm * c->value;
+    if (!isfinite(tempo) || tempo <= 0 || tempo > 1000)
+        return TDJ_INVALID;
+    for (int i = 0; i < e->deck_count; ++i) {
+        deck *d = &e->decks[i];
+        if (i != c->deck && !c->grid_peer_generations[i] && d->asset && d->keylock && d->synced &&
+            d->bpm > 0 && !supported_deck_keylock(d, tempo))
+            return TDJ_KEYLOCK_RANGE;
+    }
+    *master = tempo;
+    *keep_source = true;
+    return TDJ_OK;
+}
+
+static void commit_grid_clock(tdj_engine *e, double master) {
+    if (master == e->bpm)
+        return;
+    advance_clock_epoch(e);
+    rebase_scratch_flux_clocks(e, master, false);
+    e->bpm = master;
+    e->master_chosen = true;
+}
+
+static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, deck *proposed, bool *reanchor,
+                             double master, bool keep_source) {
     deck *d = &e->decks[index];
     if (!isfinite(c->value) || c->value <= 0 || !isfinite(c->value2) || c->flag < 0 || c->flag > 3)
         return TDJ_INVALID;
-    if (d->keylock && d->synced && !supported_keylock_rate(e->bpm / c->value))
+    if (d->keylock && d->synced && !supported_keylock_rate(master / c->value))
         return TDJ_KEYLOCK_RANGE;
     *proposed = *d;
     proposed->bpm = c->value;
@@ -3577,12 +3630,15 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
     proposed->anchor = c->value2;
     proposed->downbeat = c->flag;
     *reanchor = false;
+    if (keep_source)
+        return TDJ_OK;
     if (c->value3 == TDJ_GRID_EDIT_RESET) {
         if (index == c->deck)
             queue_grid_reset_alignment(e, index, proposed, c->id);
         return TDJ_OK;
     }
-    bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO;
+    bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO ||
+                  c->value3 == TDJ_GRID_EDIT_TAP_TEMPO;
     if (editor && d->bpm > 0 && !d->map.count)
         *reanchor = align_grid_edit(e, index, d, proposed, c->value3 == TDJ_GRID_EDIT_PHASE);
     else if (d->state == TDJ_PLAYING && !align_synced_position(proposed, beat_now(e)))
@@ -3633,20 +3689,25 @@ static int apply_grid_group(tdj_engine *e, const tdj_command *c) {
         if (generation && (i >= e->deck_count || !e->decks[i].asset || e->decks[i].generation != generation))
             return TDJ_STALE;
     }
+    double master;
+    bool keep_source;
+    int clock_status = prepare_grid_clock(e, c, &master, &keep_source);
+    if (clock_status != TDJ_OK)
+        return clock_status;
     for (int i = 0; i < e->deck_count; ++i) {
         if (i != c->deck && !c->grid_peer_generations[i])
             continue;
         proposed[i] = &proposals[i];
-        int status = prepare_grid_edit(e, c, i, proposed[i], &reanchor[i]);
+        int status = prepare_grid_edit(e, c, i, proposed[i], &reanchor[i], master, keep_source);
         if (status != TDJ_OK)
             return status;
         streamed |= proposed[i]->asset->stream != NULL;
-        status = stream_validate_change(e, i, proposed[i], e->bpm, deck_ticket(c, i), proposed[i]->generation, false);
+        status = stream_validate_change(e, i, proposed[i], master, deck_ticket(c, i), proposed[i]->generation, false);
         if (status != TDJ_OK)
             return status;
     }
-    if (streamed) {
-        int status = future_capacity(e, proposed, e->deck_count, e->bpm, 0);
+    if (streamed || master != e->bpm) {
+        int status = future_capacity(e, proposed, e->deck_count, master, 0);
         if (status != TDJ_OK)
             return status;
     }
@@ -3657,6 +3718,7 @@ static int apply_grid_group(tdj_engine *e, const tdj_command *c) {
         cancel_recovery(e, i);
         add_claim(e, e->decks[i].asset, deck_ticket(c, i), (unsigned)i, false);
     }
+    commit_grid_clock(e, master);
     return TDJ_OK;
 }
 
@@ -5351,14 +5413,19 @@ static int apply(tdj_engine *e, tdj_command c) {
         return apply_grid_group(e, &c);
     if (c.kind == TDJ_GRID) {
         deck proposed;
-        bool reanchor;
-        int status = prepare_grid_edit(e, &c, c.deck, &proposed, &reanchor);
+        bool reanchor, keep_source;
+        double master;
+        int status = prepare_grid_clock(e, &c, &master, &keep_source);
         if (status != TDJ_OK)
             return status;
-        status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+        status = prepare_grid_edit(e, &c, c.deck, &proposed, &reanchor, master, keep_source);
+        if (status != TDJ_OK)
+            return status;
+        status = stream_validate(e, c.deck, &proposed, master, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
         commit_grid_edit(e, c.deck, &proposed, reanchor);
+        commit_grid_clock(e, master);
         return TDJ_OK;
     }
     if (c.kind == TDJ_SEEK) {
@@ -6928,6 +6995,7 @@ bool tdj_read_snapshot(tdj_engine *e, tdj_snapshot *out) {
                               .master_bpm = atomic_load(&e->published_bpm),
                               .master_beat = atomic_load(&e->published_beat),
                               .clock_running = atomic_load(&e->published_running),
+                              .tap_grid_clock_decks = atomic_load(&e->published_tap_grid_clock_decks),
                               .a = read_deck(&e->published[0]),
                               .b = read_deck(&e->published[1])};
         value.extra_decks = atomic_load(&e->published_extra);

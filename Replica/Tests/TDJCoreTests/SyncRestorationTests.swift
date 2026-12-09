@@ -61,6 +61,131 @@ func soloSyncedGridEditDistinguishesPhaseFromTempoFit(kind: BeatGridEdit) throws
     #expect(abs(after.masterBeat - (before.masterBeat + (kind == .phase ? 1 : 0))) < 0.000001)
 }
 
+private enum TapGridCompanion: CaseIterable {
+    case parked, independent, synced
+}
+
+@Test(arguments: [(DeckID.a, false), (.a, true), (.b, false), (.b, true)], TapGridCompanion.allCases)
+private func tappedGridKeepsSoloAudioOrUsesThePairedTempoPath(
+    layout: (DeckID, Bool), companion: TapGridCompanion
+) throws {
+    let (deck, loop) = layout
+    let core = try SampleTransport(sampleRate: 8_000)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8_000)
+    let original = try BeatGrid(bpm: 96, anchorFrame: 0, sampleRate: 8_000)
+    let reference = try BeatGrid(bpm: 128, anchorFrame: 500, sampleRate: 8_000)
+    let changed = try BeatGrid(bpm: 120, anchorFrame: 250, sampleRate: 8_000)
+    try core.setMasterBPM(128)
+    let edited = try core.reserveLoad(
+        asset, deck: deck, grid: original, sourceFrame: 20_000, keylock: true,
+        loop: loop ? 16_000..<36_000 : nil, fluxEnabled: loop)
+    try core.submitPreparedLoad(generation: edited)
+    let other = try core.load(
+        asset, deck: deck.opposite, grid: reference, sourceFrame: 16_500, synced: companion != .independent)
+    core.setBeatLockEnabled(false)
+    try core.play(deck: deck, generation: edited)
+    if companion != .parked { try core.play(deck: deck.opposite, generation: other) }
+    _ = core.renderOffline(frames: 512)
+    let before = try #require(core.snapshot())
+    try #require(before[deck].phase == .playing)
+    #expect(before[deck.opposite].phase == (companion == .parked ? .ready : .playing))
+    let edit = SourceControl.grid(changed, deck, edited, edit: .tapTempo)
+    let target = try #require(edit.preparationTargets(snapshot: before, deck: deck, frames: asset.frames).first)
+    try core.submit(edit)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    let current = after[deck]
+    #expect(current.grid == changed && current.keylock && current.loopEnabled == loop && current.fluxEnabled == loop)
+    #expect(abs(after.masterBeat - before.masterBeat) < 1e-9)
+    #expect(current.loopStart == before[deck].loopStart && current.loopEnd == before[deck].loopEnd)
+    #expect(abs(current.sourceFrame - target.position) < 1e-8)
+    #expect(abs(current.speed - target.speed) < 1e-8)
+    let priorOther = before[deck.opposite]
+    let nextOther = after[deck.opposite]
+    #expect(nextOther.grid == priorOther.grid && nextOther.sourceFrame == priorOther.sourceFrame)
+    if companion == .synced {
+        #expect(after.masterBPM == 128 && current.speed == 128.0 / 120)
+        #expect(nextOther.speed == priorOther.speed)
+        #expect(current.sourceFrame != before[deck].sourceFrame)
+    } else {
+        #expect(after.masterBPM == 160 && current.speed == before[deck].speed)
+        #expect(current.sourceFrame == before[deck].sourceFrame && current.continuingFrame == before[deck].continuingFrame)
+        #expect(nextOther.speed == (companion == .parked ? 160.0 / 128 : priorOther.speed))
+    }
+    _ = core.renderOffline(frames: 128)
+    let rendered = try #require(core.snapshot())
+    #expect(abs(rendered[deck].sourceFrame - (current.sourceFrame + 128 * current.speed)) < 1e-7)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
+@Test @MainActor func tappedGridPreservesThePreparedStreamAndKeyLock() async throws {
+    let rate = 44_100.0
+    let core = try SampleTransport(sampleRate: rate)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pcm")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let pcm = [Float](repeating: 0.1, count: 2 * 220_500)
+    try pcm.withUnsafeBytes { try Data($0).write(to: url) }
+    let asset = try PCMAsset(streamedFile: url, frames: UInt64(pcm.count / 2), sampleRate: rate, outputSampleRate: rate)
+    let original = try BeatGrid(bpm: 96, anchorFrame: 0, sampleRate: rate)
+    let changed = try BeatGrid(bpm: 120, anchorFrame: 400, sampleRate: rate)
+    let source = 65_536.0
+    let loop = 60_000.0..<148_200
+    try core.setMasterBPM(128)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: original, sourceFrame: source, keylock: true,
+                                          loop: loop, fluxEnabled: true)
+    func prepare(_ targets: [PCMSourceTarget]) async throws -> UInt64 {
+        let deadline = ContinuousClock.now + .seconds(5)
+        return try await asset.prepareSources(targets, generation: generation) {
+            if ContinuousClock.now >= deadline { throw TransportError.sourceCold }
+        }
+    }
+    let loadTicket = try await prepare([.init(position: source, speed: 128.0 / 96, loopStart: loop.lowerBound,
+                                               loopEnd: loop.upperBound, continuingPosition: source,
+                                               keylock: true, reserveContinuing: true)])
+    try core.submitPreparedLoad(generation: generation, preparationTicket: loadTicket)
+    try core.play(deck: .a, generation: generation)
+    for _ in 0..<16 { _ = core.renderOffline(frames: 128) }
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.a.keylock && before.a.loopEnabled)
+    let command = SourceControl.grid(changed, .a, generation, edit: .tapTempo)
+    let targets = command.preparationTargets(snapshot: before, deck: .a, frames: asset.frames)
+    let ticket = try await prepare(targets)
+    let id = try core.submit(command, preparations: [.init(asset: asset, deck: .a, generation: generation, ticket: ticket)])
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(core.acknowledgements().contains { $0.commandID == id && $0.error == nil })
+    #expect(after.masterBPM == 160 && after.a.grid == changed && after.a.keylock)
+    #expect(after.a.sourceFrame == before.a.sourceFrame && after.a.speed == before.a.speed)
+    #expect(after.a.continuingFrame == before.a.continuingFrame)
+    for _ in 0..<16 { _ = core.renderOffline(frames: 128) }
+    #expect(!core.streamingSummary().continuityFailed)
+}
+
+@Test func tappedGridKeepsTheSharedClockAndAnAlreadyQueuedLaunch() throws {
+    let core = try SampleTransport(sampleRate: 8_000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8_000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8_000)
+    let a = try core.load(asset, deck: .a, grid: grid)
+    let b = try core.load(asset, deck: .b, grid: grid)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 4_000)
+    try core.play(deck: .b, generation: b)
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    try #require(before.b.phase == .queued)
+    let changed = try BeatGrid(bpm: 150, anchorFrame: 0, sampleRate: 8_000)
+    try core.submit(.grid(changed, .a, a, edit: .tapTempo))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.masterBPM == before.masterBPM && after.masterBeat == before.masterBeat)
+    #expect(after.a.grid == changed)
+    #expect(after.b.phase == .queued && after.b.targetBeat == before.b.targetBeat && after.b.sourceFrame == before.b.sourceFrame)
+    _ = core.renderOffline(frames: 12_001)
+    #expect(core.snapshot()?.b.lastStartOutputFrame == 16_000)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}
+
 private enum MasterGridChange: CaseIterable {
     case phase, downbeat, tempo
 }
