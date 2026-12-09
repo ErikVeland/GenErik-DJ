@@ -735,6 +735,14 @@ R665 replayed touch, movement and release in the archived XY pad at `0x3c5876`, 
 
 GenErik now follows that contact order on app source `ac27d29b4`. It skips mixer writes when only an older finger moves and keeps the existing protection for controller cutoff during a vertical sweep. The previous source failed three handoff assertions. Six focused interface tests passed on the new source, including cancellation, the locked-filter path and the shared effect pad. Logs are in `TestBuilds/r665/`. Physical contact timing and the cutoff and resonance sound still need paired checks.
 
+#### Filter pad release after UIKit cancellation
+
+R948 reruns the archive's UIKit bridge and filter pad handlers. The bridge forwards the affected contacts to the normal lift handler. The filter pad restores the surviving contact's stored coordinates. The last lift uses the last stored position even when UIKit supplies different lift coordinates. [Touch dispatch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py) · [Filter pad replay](../../tools/fidelity/arm_filter_contacts.py)
+
+GenErik now delivers UIKit cancellation as lift for the affected filter contacts. The survivor keeps the filter active. The last lift follows the existing Lock setting. A vertical move by the survivor still preserves a controller cutoff change. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r948`.
+
+The baseline lost the survivor in all four cases and bypassed the filter in both unlocked cases. With the fix, all 26 focused Mac cases passed. These include the new handoff cases, filter audio, panel input and Z1 crossfader recovery under queue pressure. The 12 archive dispatch cases, two filter sequences and iOS ARM64 Swift parse passed. Physical UIKit delivery and paired audio remain open.
+
 ### Channel filter response
 
 #### S4 MK2 filter knob
