@@ -810,7 +810,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     private let sessionID = UUID()
-    private var tapTempos: [DeckID: TapTempo] = [:]
+    private var adaptiveTapTempos: [DeckID: TapTempo] = [:]
+    private var beatFixTaps = BeatFixTapSequence()
     // Audio readiness has its own ordered tail; full-library persistence never gates a load.
     var playbackLoads: Task<Void, Never>?
     var preparationWrites: Task<Void, Never>?
@@ -2849,22 +2850,42 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             saveGrid(grid, deck: deck, edit: .tempoFit)
         } catch { status = error.localizedDescription }
     }
+    func canApplyBeatFixTaps(deck: DeckID) -> Bool {
+        canEditGrid(deck) && timing(deck)?.adaptive == nil && beatFixTaps.canApply
+    }
+
+    func clearBeatFixTaps(deck: DeckID) {
+        guard canEditGrid(deck) else { return }
+        beatFixTaps.clear()
+    }
+
+    func applyBeatFixTaps(deck: DeckID) {
+        guard canApplyBeatFixTaps(deck: deck), let saved = grid(deck),
+            let state = playback.core.snapshot()?[deck], state.phase != .queued,
+            state.generation == loadPreparations[deck]?.generation, !preparingPlayback.contains(deck)
+        else { return }
+        let guide = MagneticGridGuide.taps(beatFixTaps.marks)
+        let fallback = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: saved, saved: saved) ?? saved
+        if startPreparedMagneticGridFit(deck: deck, guide: guide, preview: fallback, saved: saved, edit: .tempoFit) { return }
+        if fallback != saved { saveGrid(fallback, deck: deck, edit: .tempoFit) }
+    }
+
     public func tapTempo(deck: DeckID) {
+        guard canEditGrid(deck), let saved = grid(deck) else { return }
+        guard let map = timing(deck)?.adaptive else {
+            guard let state = playback.core.snapshot()?[deck], state.generation == loadPreparations[deck]?.generation,
+                state.phase != .empty, !preparingPlayback.contains(deck)
+            else { return }
+            beatFixTaps.tap(sourceSeconds: state.sourceFrame / saved.sampleRate)
+            return
+        }
         do {
-            var tap = tapTempos[deck] ?? TapTempo()
+            var tap = adaptiveTapTempos[deck] ?? TapTempo()
             let bpm = try tap.tap(atMonotonicSeconds: ProcessInfo.processInfo.systemUptime)
-            tapTempos[deck] = tap
-            guard let bpm, let track = track(deck) else { return }
-            var changed =
-                try grid(deck)
-                ?? BeatGrid(bpm: bpm, anchorFrame: viewport[deck] ?? 0, sampleRate: track.analysis.sampleRate)
-            if let map = gridPreparation(deck)?.adaptiveMap, gridPreparation(deck)?.gridMode != .fixed,
-                let fixed = grid(deck)
-            {
-                try changed.setBPM(fixed.bpm * bpm / map.bpm(atFrame: viewport[deck] ?? 0))
-            } else {
-                try changed.setBPM(bpm)
-            }
+            adaptiveTapTempos[deck] = tap
+            guard let bpm else { return }
+            var changed = saved
+            try changed.setBPM(saved.bpm * bpm / map.bpm(atFrame: viewport[deck] ?? 0))
             saveGrid(changed, deck: deck, edit: .tempoFit)
         } catch { status = error.localizedDescription }
     }

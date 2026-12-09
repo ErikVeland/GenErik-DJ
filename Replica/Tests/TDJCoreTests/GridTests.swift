@@ -64,3 +64,22 @@ import Testing
     #expect(try tap.tap(atMonotonicSeconds: 1) == 120)
     #expect(throws: CoreError.insufficientTaps) { try tap.tap(atMonotonicSeconds: 1) }
 }
+
+@Test func beatFixTapsKeepTheArchiveCountAndIntervalRules() {
+    var taps = BeatFixTapSequence()
+    for seconds in [2.0, 2.5, 4, 4.5] { taps.tap(sourceSeconds: seconds) }
+    #expect(taps.marks == [2, 2.5, 4, 4.5])
+    #expect(taps.canApply)
+    taps.tap(sourceSeconds: 5)
+    #expect(!taps.canApply)
+    for seconds in [5.5, 6, 6.5] { taps.tap(sourceSeconds: seconds) }
+    #expect(taps.marks.count == 8 && taps.canApply)
+    taps.tap(sourceSeconds: 8.0001)
+    #expect(taps.marks == [Float(8.0001)])
+    taps.tap(sourceSeconds: 7.5)
+    for _ in 0..<3 { taps.tap(sourceSeconds: 7.5) }
+    #expect(taps.marks == [7.5, 7.5, 7.5, 7.5])
+    #expect(!taps.canApply)
+    taps.clear()
+    #expect(taps.marks.isEmpty && !taps.canApply)
+}
