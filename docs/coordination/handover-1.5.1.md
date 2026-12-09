@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Verify the live Sync landing with independent playing phases and a settled synced peer. R1035 finds a much larger seek in GenErik's live bar alignment on stereo music with Key Lock. Both engines keep the peer audible and stable. Paired music through simultaneous Stutter remains open. [Live Sync landing](fidelity-1.5.1.md#live-sync-button-on-stereo-music-with-key-lock) · [Steady two-deck exit](fidelity-1.5.1.md#two-deck-phase-after-steady-tempo-stutter-loop-off)
+1. Trace the original touch gesture that requests deliberate re-alignment on an already synced deck. R1036 keeps the first enable at the live source frame when a synced peer is playing. Paired music through simultaneous Stutter remains open. [First Sync press](fidelity-1.5.1.md#first-live-sync-press-with-a-playing-synced-peer) · [Steady two-deck exit](fidelity-1.5.1.md#two-deck-phase-after-steady-tempo-stutter-loop-off)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 

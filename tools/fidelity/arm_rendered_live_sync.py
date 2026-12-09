@@ -70,7 +70,7 @@ class LiveSyncMixer(StutterMixer):
         stereo = [unpack(f"<{block}i", arm.mem_read(buffer, block * 4)) for buffer in self.buffers[:2]]
         return list(zip(*stereo))
 
-    def prepare(self, tempo, locked, replacement_slots=2):
+    def make_engine(self, locked, replacement_slots):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.install(1, locked)
@@ -91,11 +91,18 @@ class LiveSyncMixer(StutterMixer):
             self.archive.call(0x194030, renderer, 2)
             for offset in (0x134, 0x160):
                 put(renderer + offset, 1 << 24)
-        event = 4 * 60 * 44100 // tempo
-        for index, (source, owner) in enumerate(zip(SOURCE_POSITIONS, self.voices), 1):
+        for index, owner in enumerate(self.voices, 1):
             put(owner + 4, index, 1)
             put(owner + 0x30, 32)
             arm.mem_write(owner + 0x100, b"\0")
+        self.queries, self.retirements, self.descriptors = [], [], []
+        return engine, outgoing, incoming
+
+    def prepare(self, tempo, locked, replacement_slots=2):
+        engine, outgoing, incoming = self.make_engine(locked, replacement_slots)
+        allocate = self.archive.allocate
+        event = 4 * 60 * 44100 // tempo
+        for index, source in enumerate(SOURCE_POSITIONS, 1):
             # Seed the audible outgoing voice from the renderer's source coordinate.
             command = allocate(0x84)
             put(command, index, 1, 0x7F, float_word(1))
@@ -107,7 +114,6 @@ class LiveSyncMixer(StutterMixer):
             arm.mem_write(command + 0x45, b"\1")
             arm.mem_write(command + 0x58, b"\1")
             self.archive.call(0x18F24A, engine, command)
-        self.queries, self.retirements, self.descriptors = [], [], []
         put(CLOCK + 0x10, float_word(tempo))
         put(CLOCK + 0x24, *words(event))
         for index, source in enumerate(SOURCE_POSITIONS, 1):

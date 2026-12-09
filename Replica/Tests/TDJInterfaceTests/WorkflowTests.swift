@@ -148,6 +148,52 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(model.playbackSnapshot?.a.sourceFrame == restored.a.sourceFrame)
 }
 
+@Test(arguments: [DeckID.a, .b], [96.0, 150.0])
+@MainActor func firstSyncPressWithAPlayingSyncedPeerKeepsTheSource(deck: DeckID, tempo: Double) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer {
+        model.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let peer: DeckID = deck == .a ? .b : .a
+    for id in [deck, peer] {
+        model.load(trackID: track.id, deck: id)
+        await model.flushWrites()
+        model.setSync(false, deck: id)
+        model.pressPlay(deck: id)
+    }
+    await model.playback.flushSourcePreparations()
+    let running = try #require(model.playback.core.snapshot())
+    let grid = try #require(running[deck].timing)
+    let peerGrid = try #require(running[peer].timing)
+    try model.playback.setMasterBPM(tempo)
+    try model.playback.perform(.jump, deck: deck, value: grid.frame(atBeat: 2.375))
+    try model.playback.perform(.jump, deck: peer, value: peerGrid.frame(atBeat: 3.75))
+    try model.playback.setSync(true, deck: peer)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot)
+    try #require(before[deck].phase == .playing && before[peer].phase == .playing)
+    try #require(!before[deck].synced && before[peer].synced)
+
+    model.toggleSync(deck: deck)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let enabled = try #require(model.playbackSnapshot)
+    #expect(enabled[deck].synced && enabled[deck].sourceFrame == before[deck].sourceFrame)
+    #expect(enabled[peer] == before[peer] && enabled.masterBeat == before.masterBeat)
+    #expect(enabled.masterBPM == tempo)
+    #expect(enabled.syncButtonNeedsAlignment(deck))
+
+    model.toggleSync(deck: deck)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let aligned = try #require(model.playbackSnapshot)
+    #expect(aligned[deck].synced && aligned[deck].sourceFrame != enabled[deck].sourceFrame)
+    #expect(!aligned.syncButtonNeedsAlignment(deck))
+}
+
 @Test @MainActor func developmentKeylockIsPerDeckAndSurvivesReloadWithoutChangingSync() async throws {
     let (model, root) = try await makeModel(offline: true)
     defer { try? FileManager.default.removeItem(at: root) }
