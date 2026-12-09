@@ -15,7 +15,7 @@ from compare_key_lock import float_word
 
 
 class TempoChange(StutterSequence):
-    def __init__(self, old_bpm, new_bpm, divisor, columns, step, elapsed, *, capture_audio=False):
+    def __init__(self, old_bpm, new_bpm, divisor, columns, step, elapsed, *, capture_audio=False, release_first=False):
         super().__init__(divisor, (1, columns), step, False, True, False)
         self.old_bpm, self.new_bpm = old_bpm, new_bpm
         self.elapsed = elapsed
@@ -25,6 +25,7 @@ class TempoChange(StutterSequence):
         self.deadline_frames = []
         self.voice_windows = []
         self.capture_audio = capture_audio
+        self.release_first = release_first
         self.descriptors = []
         self.direct_descriptors = []
         self.renderer_report = None
@@ -120,6 +121,8 @@ class TempoChange(StutterSequence):
     def check(self, mode, _):
         assert mode == 9
         self.touch(0xC2, 42, self.second_column)
+        if self.release_first:
+            self.touch(0xC4, 41, 1)
         if self.capture_audio:
             put(voice + 0xFC, float_word(1))
         old_clock, new_clock = self.master, root + 0x9A00
@@ -141,7 +144,7 @@ class TempoChange(StutterSequence):
         arm.mem_write(voice + 0x4C, b"\1")
         if self.capture_audio:
             controller_state = [(address, bytes(arm.mem_read(address, count)).hex()) for address, count in (
-                (deck + 0x14, 0x18), (voice + 0x30, 0xD0), (voice + 0x10C, 0xAC), (root + 0xC800, 0x500))]
+                (deck + 0x14, 0x18), (voice + 0x30, 0xD0), (voice + 0x10C, 0xB8), (root + 0xC800, 0x500))]
         self.editing = True
         put(stack, 0)
         call(0x182020, deck, old_clock, new_clock, edit_tick)
@@ -193,8 +196,9 @@ def compare_native(probe, plan):
 if __name__ == "__main__":
     initialize_modes()
     record, start, length = create_restored_cue(0, 6 * beat, 7 * beat)
-    if sys.argv[2:3] == ["--voices"]:
-        probe = TempoChange(*map(int, sys.argv[3:]), capture_audio=True)
+    if sys.argv[2:3] in (["--voices"], ["--release-voices"]):
+        probe = TempoChange(*map(int, sys.argv[3:]), capture_audio=True,
+                            release_first=sys.argv[2] == "--release-voices")
         print(json.dumps(replay(9, True, True, False, True, beat, 0, start, length, 0xA6,
                                 restored_cue=record, clock_probe=probe, press=0xC2)))
         sys.exit(0)
