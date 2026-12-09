@@ -722,6 +722,16 @@ The checks use the existing production paths. The hold fixture lets preparation 
 
 All 19 focused Mac cases, 196 archive slice and Cue checks, and the iOS ARM64 Swift parse passed. Both established Z1 framing checks also ran. The related Mac cases cover resident Stop re-entry, streamed Play promotion and queued cancellation under pressure.
 
+### Cold slice re-entry after the quarter beat
+
+R963 captures the TDJ1 slice command after Play, Stop and a move into another column. The dispatcher at `0x17B118` sends it to the voice setup at `0x18F24A`. The command carries output frame 322,411 and source frame 55,125 at 44.1 kHz. Setup requests the first source read at 54,870 and schedules the voice 255 frames before the output deadline.
+
+The standalone mixer probe at `0x194C40` did not reproduce audible output with the supplied cache. It needed a supplied voice state flag before the source cursor advanced. The replay needs the live slice voice state and a working ready-cache control before it can establish the late onset or compare sample output. The separate scratch-return control produced tagged PCM. Its timing applies to scratch return.
+
+GenErik's `PlaybackController` prepares the selected slice before sending its touch command. The renderer calculates the quarter beat when it accepts that command. The Mac fixture crosses the first deadline by 256 frames before it lets preparation submit. A held contact starts at the following quarter beat from the selected slice. Lift before admission cancels the audition. Both cases keep Deck B master sample-exact, with Deck A isolated on headphones. The same fixture covers on-time preparation and early lift.
+
+All 23 focused Mac cases and the iOS ARM64 Swift parse passed. The established archive regressions passed 100 slice comparisons and five mixed scratch returns. The check uses the existing production code. The host source, logs and archive probe are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r963`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

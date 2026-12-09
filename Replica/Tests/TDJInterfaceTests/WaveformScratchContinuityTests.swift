@@ -168,8 +168,10 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(liftsEarly: Bool) async throws {
+@Test(arguments: ["hold", "lift", "late", "late-lift"]) @MainActor
+func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async throws {
+    let delayed = action.hasPrefix("late")
+    let liftsEarly = action.hasSuffix("lift")
     let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
@@ -228,12 +230,28 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(liftsEarly: Bool) async th
     let loading = core.renderBusesOffline(frames: 128)
     #expect(loading.left == peerOnly.left && loading.right == peerOnly.right)
     #expect(loading.cueLeft.allSatisfy { $0 == 0 } && loading.cueRight.allSatisfy { $0 == 0 })
+    let originalDeadline = ceil(parked.masterBeat * 4) / 4
+    if delayed {
+        var clock = try #require(core.snapshot())
+        let frames = Int(ceil((originalDeadline - clock.masterBeat) * 60 / clock.masterBPM * core.sampleRate))
+        try #require(frames > 0 && frames <= 6000)
+        for offset in stride(from: 0, to: frames + 256, by: 128) {
+            let block = core.renderBusesOffline(frames: min(128, frames + 256 - offset))
+            #expect(block.cueLeft.allSatisfy { $0 == 0 } && block.cueRight.allSatisfy { $0 == 0 })
+            #expect(block.left.elementsEqual(peerOnly.left.prefix(block.left.count)))
+            #expect(block.right.elementsEqual(peerOnly.right.prefix(block.right.count)))
+        }
+        clock = try #require(core.snapshot())
+        #expect(clock.masterBeat > originalDeadline)
+        #expect(clock.a.sourceFrame == parked.a.sourceFrame && !clock.a.jumpPending)
+        #expect(playback.preparingSourceDecks.contains(.a))
+    }
     if liftsEarly { send(.ended, x: 0.8) }
     await playback.flushSourcePreparations()
 
     let armed = try #require(core.snapshot())
     #expect(armed.a.jumpPending == !liftsEarly && armed.a.touchActive == !liftsEarly)
-    let deadline = ceil(parked.masterBeat * 4) / 4
+    let deadline = originalDeadline + (delayed ? 0.25 : 0)
     if !liftsEarly {
         #expect(armed.a.pendingJumpFrame == coldFrame && armed.a.pendingJumpBeat == deadline)
     }
