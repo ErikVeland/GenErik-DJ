@@ -137,7 +137,7 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true]) @MainActor
-    func coldLoadKeepsTheOtherDeckSampleExact(replacing: Bool, keylock: Bool) async throws {
+    func coldLoadKeepsAudioAndRecordingSampleExact(replacing: Bool, keylock: Bool) async throws {
         let (streamed, control, root, playing, store) = try await fixture(streamReference: true)
         defer {
             streamed.stopAudio()
@@ -157,13 +157,44 @@ import Testing
             tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
         let incoming = try Track(title: "Cold peer", mediaFilename: incomingFile, analysis: analysis)
         if replacing { try await streamed.load(track: playing, store: store, deck: .b) }
-        for controller in [streamed, control] {
+        let actualTake = root.appendingPathComponent("loading")
+        let controlTake = root.appendingPathComponent("uninterrupted")
+        let z1 = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1")
+        for (controller, directory) in [(streamed, actualTake), (control, controlTake)] {
+            controller.updateOutputDevice([z1])
             try controller.setKeylock(keylock, deck: .a)
             try controller.setMasterBPM(132)
             await controller.flushSourcePreparations()
+            try controller.setMixer(.cueBlend, value: 0)
             try controller.setMixer(.cue, value: 1, deck: .a)
             try controller.play(.a)
             await controller.flushSourcePreparations()
+            try await controller.startRecording(directory: directory)
+        }
+        let startFrame = streamed.core.renderedOutputFrame
+        let format = try AudioOutputRoute.masterAndHeadphones.format(sampleRate: streamed.core.sampleRate, device: z1.name)
+        let callbackFrames: AVAudioFrameCount = 128
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: callbackFrames))
+        buffer.frameLength = callbackFrames
+        func makeSource(_ controller: PlaybackController) throws -> TDJNativeAudioSource {
+            let owner = controller.core.nativeAudioRenderOwnership(metrics: nil)
+            let source = try #require(TDJNativeAudioSource(
+                channels: 4, core: owner.engineHandle, recording: owner.recordingHandle, metrics: nil,
+                traceThreadCPU: false, validationSilence: false, keepAlive: owner))
+            try #require(source.makeNode(format: format) != nil)
+            return source
+        }
+        let loadedSource = try makeSource(streamed)
+        let controlSource = try makeSource(control)
+        func render(_ source: TDJNativeAudioSource) throws -> (channels: [[Float]], elapsed: UInt64) {
+            var time = AudioTimeStamp()
+            var silence: ObjCBool = false
+            let began = DispatchTime.now().uptimeNanoseconds
+            let status = source.renderBlock(&silence, &time, callbackFrames, buffer.mutableAudioBufferList)
+            let elapsed = DispatchTime.now().uptimeNanoseconds - began
+            try #require(status == noErr)
+            let channels = try #require(buffer.floatChannelData)
+            return ((0..<4).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(callbackFrames))) }, elapsed)
         }
         let activeGeneration = streamed.generations[.a]
         let parkedGeneration = streamed.generations[.b]
@@ -171,20 +202,18 @@ import Testing
         var heardCue = false
         var timings: [(String, UInt64, UInt64)] = []
         func compareCallback(_ stage: String) throws {
-            let began = DispatchTime.now().uptimeNanoseconds
-            let actual = streamed.core.renderBusesOffline(frames: 128)
-            let switched = DispatchTime.now().uptimeNanoseconds
-            let expected = control.core.renderBusesOffline(frames: 128)
-            timings.append((stage, switched - began, DispatchTime.now().uptimeNanoseconds - switched))
-            #expect(actual.left == expected.left && actual.right == expected.right)
-            #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
-            heardMaster = heardMaster || expected.left.contains { $0 != 0 }
-            heardCue = heardCue || expected.cueLeft.contains { $0 != 0 }
+            let actual = try render(loadedSource)
+            let expected = try render(controlSource)
+            timings.append((stage, actual.elapsed, expected.elapsed))
+            #expect(actual.channels == expected.channels)
+            heardMaster = heardMaster || expected.channels[0].contains { $0 != 0 }
+            heardCue = heardCue || expected.channels[2].contains { $0 != 0 }
             let state = try #require(streamed.core.snapshot())
             let baseline = try #require(control.core.snapshot())
             #expect(state.a.generation == activeGeneration && state.a.phase == .playing && state.a.keylock == keylock)
             #expect(state.a.sourceFrame == baseline.a.sourceFrame && state.masterBeat == baseline.masterBeat)
             #expect(state.masterBPM == 132 && state.outputFrame == baseline.outputFrame)
+            #expect(streamed.core.recording.capturedFrames == state.outputFrame - startFrame)
         }
 
         for _ in 0..<8 { try compareCallback("before") }
@@ -224,6 +253,26 @@ import Testing
         #expect(loaded.phase == .ready && loaded.sourceFrame == 0 && loaded.generation != parkedGeneration)
         #expect(streamed.core.streamingSummary().activeAssets == 2)
         #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
+        let recordedFrames = streamed.core.renderedOutputFrame - startFrame
+        for controller in [streamed, control] {
+            #expect(controller.core.recording.capturedFrames == recordedFrames)
+            #expect(controller.core.recording.droppedFrames == 0)
+            await controller.finishRecording()
+            #expect(controller.recordingError == nil)
+        }
+        func savedPCM(in directory: URL) throws -> [[Float]] {
+            let url = try #require(SetRecorder.savedRecordings(in: directory).first)
+            let file = try AVAudioFile(forReading: url)
+            #expect(file.length == Int64(recordedFrames))
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                      frameCapacity: AVAudioFrameCount(file.length)))
+            try file.read(into: buffer)
+            let channels = try #require(buffer.floatChannelData)
+            return (0..<2).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(buffer.frameLength))) }
+        }
+        let saved = try savedPCM(in: actualTake)
+        #expect(try saved == savedPCM(in: controlTake))
+        #expect(saved.contains { $0.contains { $0 != 0 } })
         for (stage, actual, expected) in timings where stage == "submitted" {
             print("Cold load replacing=\(replacing) keylock=\(keylock) blocks=\(timings.count) stage=\(stage) "
                 + "load_ns=\(actual) control_ns=\(expected) "

@@ -1681,6 +1681,14 @@ The local file decoder now reuses its audio buffer across reads. It copies the p
 
 The final Mac run prepared the same 720,896 bytes in 5.2–5.6 ms across all four peer-load cases. The native worker's longest service call in each case took 0.60–0.70 ms. Master and headphone PCM stayed sample-exact. All 11 focused Mac cases passed, including mono and stereo file seeks, native waveform PCM, a cold jump, reverse cancellation and prepared Key Lock. A native check confirmed that finite data publishes a table and a NaN fails the preparation ticket. The archived worker and 32 selection cases replayed successfully. The iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r939/`.
 
+### Cold peer load during recording
+
+R974 runs the TDJ1 browser replacement at `0x58896` and `0x418F0` between two output callbacks. The archive output stage at `0x16EA80` feeds the pre-speaker recorder at `0x1901BE`. Both deck destinations and 64-, 128- and 512-frame callbacks preserve the capture cursor, master and isolated headphone samples. The recording appends both tagged blocks in order. The load replay receives a prepared object and the mixer receives tagged PCM at its input. This check does not run the original file decoder or measure concurrent writer I/O. [Archive replay](../../tools/fidelity/arm_load_during_recording.py)
+
+The Mac fixture uses the production stream open and load submission paths, the native four-channel source, and the AIFF writer. It starts recording before the open and renders 128-frame callbacks through decode, preparation, submission and acceptance. The incoming deck stays stopped. The playing deck's source position, clock, master and isolated headphones match the uninterrupted control on every callback. The saved takes match sample for sample and contain every rendered frame.
+
+All four cases passed with an empty or parked target and Key Lock off or on at 1.1×. Submission callbacks took 19–37 µs on the Mac, compared with 13–31 µs for the uninterrupted control. All ten focused Mac cases, 47 archive checks and the iOS ARM64 Swift parse passed. Sustained writer load and physical Z1 and A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r974/`.
+
 ### Deck state on session recall
 
 R860 executes the archived session field reader, snapshot setter and launch application for both deck slots. The fixture supplies XML field values and a resolved clip. The launch load call uses `deckpos` as the deck slot. This field does not establish persistence of an audio source frame. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
