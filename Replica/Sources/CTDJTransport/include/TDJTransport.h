@@ -278,6 +278,8 @@ tdj_synced_play_entry tdj_stripe_preview_jump_plan(double tapped_beat, double re
 // Beat coordinates are relative to beat one. The end bound is exclusive.
 double tdj_grid_edit_beat_plan(double projected_beat, double clock_beat, double first_beat, double end_beat, bool looping);
 double tdj_grid_edit_loop_frame(double frame, double start, double end);
+tdj_synced_play_entry tdj_grid_reset_alignment_plan(double source_beat, double clock_beat, double first_beat,
+                                                   double end_beat, bool looping);
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_playing_hotcue_preroll(double cue, double sample_rate);
 double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock);

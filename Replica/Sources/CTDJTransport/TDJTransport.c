@@ -2022,6 +2022,15 @@ double tdj_grid_edit_beat_plan(double projected, double clock, double first, dou
     return 4 * fmax(earliest, fmin(latest, bar)) + phase;
 }
 
+tdj_synced_play_entry tdj_grid_reset_alignment_plan(double source_beat, double clock_beat, double first_beat,
+                                                   double end_beat, bool looping) {
+    double deadline = ceil(round(clock_beat * 4096) / 4096);
+    double target = tdj_grid_edit_beat_plan(source_beat, deadline, first_beat, end_beat, looping);
+    if (looping && isfinite(target))
+        target = tdj_loop_wrap_position(target, first_beat, end_beat);
+    return (tdj_synced_play_entry){target, deadline};
+}
+
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end) {
     return loop_enabled && (frame < loop_start || frame >= loop_end) ? loop_start : frame;
 }
@@ -3334,23 +3343,20 @@ static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed)
         !has_audible_reference(e, index, true))
         return;
 
-    double deadline = ceil(round(beat_now(e) * 4096) / 4096);
     double low = proposed->loop_enabled ? proposed->loop_start : 0;
     double high = proposed->loop_enabled ? proposed->loop_end : proposed->asset->frames;
     double projected = deck_beat(proposed, proposed->position) - proposed->downbeat;
-    double beat = tdj_grid_edit_beat_plan(projected, deadline, deck_beat(proposed, low) - proposed->downbeat,
-                                         deck_beat(proposed, high) - proposed->downbeat, proposed->loop_enabled);
-    if (!isfinite(beat))
-        return;
-
-    double target = deck_frame(proposed, beat + proposed->downbeat);
+    tdj_synced_play_entry plan = tdj_grid_reset_alignment_plan(
+        projected, beat_now(e), deck_beat(proposed, low) - proposed->downbeat,
+        deck_beat(proposed, high) - proposed->downbeat, proposed->loop_enabled);
+    double target = deck_frame(proposed, plan.source_beat + proposed->downbeat);
     if (proposed->loop_enabled && isfinite(target))
         target = frame_in_loop(proposed, target);
     if (!(target >= low && target < high))
         return;
 
     proposed->jump_frame = target;
-    proposed->jump_beat = deadline;
+    proposed->jump_beat = plan.reference_beat;
     proposed->jump_pending = true;
     proposed->jump_loop = false;
     proposed->pending_stutter.count = 0;
