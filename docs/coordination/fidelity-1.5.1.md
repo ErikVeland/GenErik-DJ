@@ -574,6 +574,16 @@ All five focused Mac cases passed. The 384 controller replays and 24 existing ho
 
 The replay observes the tempo request at the setter boundary. Native application of the tempo and the two-bus render through the takeover remain open. A renderer change also needs to account for an already queued start and active loop or Flux before changing the shared clock. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1001`. [Clock replay](../../tools/fidelity/arm_live_sync_clock.py) · [GenErik probe](../../tools/fidelity/live_sync_render_probe.c)
 
+#### Tempo application during live Sync takeover
+
+R1002 follows the tempo request from `0x416E8` through the native writer at `0x17398A`. TDJ1 stores the selected deck's tempo with the button's output frame. The active mixer clock keeps its previous tempo until the control pass at `0x4C084`. That pass consumes the request, calculates the clock at its frame plus 512, and reschedules the playing voice through the native voice installer.
+
+All 64 tagged renders stayed audible across both deck orders, Key Lock on and off, and 64- and 128-frame blocks. The starting master tempos were 96 and 150 BPM. The selected sources were 120 and 128 BPM. With the control pass held, replacement audio began at frames 781 to 783. When the pass ran with the press, replacement audio began at frame 257. When it ran 512 frames later, replacement audio began at frame 770. Running the pass at frame 1,024 preserved the earlier onset. Four or five further voice descriptors passed through the installer when the tempo request was consumed.
+
+After consumption, the sampled source advanced at unity with either Key Lock setting. Without consumption, the unlocked source kept the old master-to-source ratio. The locked fixture used prepared tagged cache data. It measures the voice handoff and cache reads. The control-pass times are explicit fixture inputs. The original application's normal control-pass cadence and the rendered response with a loop or another live contact remain open.
+
+GenErik's live bar Sync still aligns to the existing shared clock in this workflow. R1001 records the paired gap at the next Play. A production takeover must coordinate eligible reference selection, source preparation, shared clock acceptance and the audio transition at the renderer boundary. All 48 paired phase cases and 48 warm synced-peer replays matched their earlier results. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1002`. [Tempo and voice replay](../../tools/fidelity/arm_live_sync_tempo.py)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
