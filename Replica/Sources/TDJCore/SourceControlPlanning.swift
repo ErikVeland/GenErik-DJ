@@ -198,7 +198,11 @@ extension SourceControl {
                 target.loopEnd = 0
                 target.reserveContinuing = false
                 let release = state.loopRolling ? state.continuingFrame : loopExitPosition()
-                stripeExitPosition = release < Double(frames) ? release : state.sourceFrame
+                if release < Double(frames) {
+                    stripeExitPosition = release
+                } else if state.loopRolling {
+                    stripeExitPosition = state.sourceFrame
+                }
             }
             if state.phase == .playing, let timing = state.timing {
                 let downbeat = Double(timing.downbeatOffset)

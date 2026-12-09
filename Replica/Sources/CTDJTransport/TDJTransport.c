@@ -262,6 +262,11 @@ struct tdj_engine {
 };
 
 static bool deck_active(const deck *d) { return d->state == TDJ_PLAYING || d->state == TDJ_QUEUED; }
+static void end_deck_source(deck *d) {
+    d->state = TDJ_ENDED;
+    d->jump_pending = false;
+    d->jump_loop = false;
+}
 static bool ordinary_freeze_play_pending(const deck *d) {
     return d->ordinary_freeze && !d->touch_active &&
            (d->slice_play_preparing || (d->state == TDJ_QUEUED && d->slice_play_promoted));
@@ -4289,8 +4294,17 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.position = d->position;
             if (exit_loop) {
                 double release = d->loop_rolling ? d->continuing : loop_exit_position(d, clock_beat);
-                if (release < d->asset->frames)
+                if (release < d->asset->frames) {
                     proposed.position = release;
+                } else if (!d->loop_rolling) {
+                    proposed.position = proposed.continuing = d->asset->frames;
+                    proposed.pending_stutter.count = 0;
+                    end_deck_source(&proposed);
+                    *d = proposed;
+                    reset_deck_keylock(e, c.deck);
+                    transition_request(e, c.deck, 0);
+                    return TDJ_OK;
+                }
             }
             proposed.jump_frame = destination;
             proposed.jump_beat = execution_beat;
@@ -5393,12 +5407,6 @@ bool tdj_render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t
 #else
     return render_buses_internal(e, recording, count, left, right, cue_left, cue_right);
 #endif
-}
-
-static void end_deck_source(deck *d) {
-    d->state = TDJ_ENDED;
-    d->jump_pending = false;
-    d->jump_loop = false;
 }
 
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
