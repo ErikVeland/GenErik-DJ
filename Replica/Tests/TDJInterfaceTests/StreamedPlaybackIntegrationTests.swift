@@ -2147,6 +2147,82 @@ extension StreamedPlaybackIntegrationTests {
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func coldStutterLoopOffOwnsTheFinalLift(flux: Bool) async throws {
+        let (streamed, control, root, track, store) = try await fixture(bpm: 12)
+        let rate = 44_100.0
+        let gate = try LiveSyncReadGate(decoder: .file(url: store.mediaDirectory.appendingPathComponent(track.mediaFilename)))
+        defer {
+            gate.setPaused(false)
+            streamed.stopAudio()
+            control.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let asset = try gate.makeAsset(frames: UInt64(track.analysis.frameCount), rate: rate, outputRate: rate)
+        try await streamed.load(track: track, store: store, deck: .a, preparedAsset: asset, synced: true)
+        let grid = try BeatGrid(bpm: 12, anchorFrame: 0, sampleRate: rate)
+        let cue = try PCMAsset(
+            interleavedStereo: Array(repeating: [Float(0), -0.2], count: 8 * 44_100).flatMap { $0 },
+            sampleRate: rate)
+        for playback in [streamed, control] {
+            playback.setBeatLockEnabled(false)
+            try playback.setSync(true, deck: .a)
+            try playback.setMasterBPM(12)
+            if flux { try playback.perform(.flux, deck: .a) }
+            try playback.perform(.loop, deck: .a, value: 0, end: 44100)
+            await playback.flushSourcePreparations()
+            try playback.play(.a)
+            let peer = try playback.core.load(cue, deck: .b, grid: grid, synced: false)
+            try playback.core.play(deck: .b, generation: peer)
+            try playback.setMixer(.crossfader, value: 0)
+            try playback.setMixer(.cueBlend, value: 0)
+            try playback.setMixer(.cue, value: 1, deck: .b)
+            await playback.flushSourcePreparations()
+            _ = playback.core.renderBusesOffline(frames: 512)
+            try playback.perform(.touch, deck: .a, value: 22050, end: 22450,
+                                 touchRate: 1, restoresRetainedLoop: true)
+            await playback.flushSourcePreparations()
+            _ = playback.core.renderBusesOffline(frames: 128)
+            try playback.setMasterBPM(15)
+            await playback.flushSourcePreparations()
+        }
+        let before = try #require(streamed.core.snapshot())
+        try #require(before.a.phase == .playing && before.a.touchActive && before.a.loopEnabled && before.a.synced)
+        let preparations = streamed.sourcePreparationRequests
+        gate.setPaused(true)
+        try streamed.perform(.loop, deck: .a, enabled: false, quantum: 1)
+        _ = streamed.snapshotAndMessages()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !gate.hasWaitingRead && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(gate.hasWaitingRead)
+        #expect(streamed.sourcePreparationRequests == preparations + 1)
+        #expect(streamed.hasPendingTouchRelease(.a))
+
+        try streamed.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+        for _ in 0..<8 {
+            let actual = streamed.core.renderBusesOffline(frames: 128)
+            let expected = control.core.renderBusesOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+            #expect(actual.left.contains { abs($0) > 0.01 })
+            #expect(actual.cueLeft.allSatisfy { $0 == 0 } && actual.cueRight.allSatisfy { $0 < 0 })
+        }
+        let held = try #require(streamed.core.snapshot())
+        #expect(held.a.loopEnabled && held.a.touchActive && !held.a.jumpPending)
+        #expect(held.a.sourceFrame == control.core.snapshot()?.a.sourceFrame)
+
+        gate.setPaused(false)
+        await streamed.flushSourcePreparations()
+        let accepted = try #require(streamed.core.snapshot())
+        #expect(!accepted.a.loopEnabled && !accepted.a.touchActive && accepted.a.jumpPending && accepted.a.synced)
+        #expect(accepted.a.sourceFrame == held.a.sourceFrame)
+        #expect(accepted.a.pendingJumpFrame == grid.framesPerBeat)
+        #expect(!streamed.hasPendingTouchRelease(.a))
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
     @MainActor func coldLiveBarSyncKeepsBothBusesUntilTheReadIsReady(keylock: Bool, mixerPressure: Bool) async throws {
         let (streamed, control, root, track, store) = try await fixture(bpm: 24)
