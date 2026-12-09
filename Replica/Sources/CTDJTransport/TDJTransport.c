@@ -4875,6 +4875,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 transition->remaining = 0;
                 transition->hotcue = fade;
                 d->hotcue_loop_tail = proposed.hotcue_loop_tail;
+                d->keylock_enable_pending = d->keylock;
             } else {
                 transition_request(e, c.deck, 0);
             }
