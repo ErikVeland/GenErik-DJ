@@ -5542,7 +5542,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         }
         if (take_clock) {
             double current = beat_now(e);
-            double phase = deck_beat(d, position) - active_grid_downbeat(d);
+            double phase_position = d->loop_enabled && d->flux_enabled ? d->continuing : position;
+            double phase = deck_beat(d, phase_position) - active_grid_downbeat(d);
             double shift = fmod(phase - current, 4);
             if (fabs(shift) < 1e-9)
                 shift = 0;

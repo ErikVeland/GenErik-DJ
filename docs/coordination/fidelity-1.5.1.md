@@ -604,6 +604,16 @@ All 18 focused Mac cases passed. Both Key Lock settings kept master and headphon
 
 The archive setup activates the loop immediately before the press. A separate attempt to warm the loop earlier left gaps in the replay. The controller evidence establishes tempo, bounds and scheduled voices. Exact original wrap audio and the Flux dismissal after takeover remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1004`. [Archive loop replay](../../tools/fidelity/arm_live_sync_loop.py) · [Renderer checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
+#### Flux clock and Loop Out after live Sync takeover
+
+R1005 seeds TDJ1's continuing Flux clock before a live Sync press. The takeover at `0x181CA8` uses that clock for the shared bar phase. With Flux off, the replay uses the reported voice position. The 128 archive cases vary deck order, prior master tempo, Key Lock, Flux, the time of Loop Out and the continuing position. Half the cases clear the renderer loop flag as a separate diagnostic.
+
+With Flux on, Loop Out at `0x183100` reads the continuing beat from `0x20C160` and passes it to the release voice at `0x1790E8`. All 32 Flux cases with the loop flag retained installed a voice within 1.33 source frames of that request. The first descriptor carried a deadline 523 to 527 output frames after the input at 44.1 kHz. The replay does not render that transition. The Flux-off setup did not supply a valid local clock for the same path, so the exact original Flux-off destination remains open.
+
+GenErik previously used the audible loop position as the new shared phase. All four Flux cases reproduced the phase error. The renderer now uses the continuing position during Flux takeover, and the Sync indicator reads the same position. GenErik still exits to the current continuing position with Flux on and to the audible position with Flux off. Its Loop Out command timing is unchanged.
+
+All 22 focused Mac cases passed. They cover half- and one-beat loops, both Key Lock settings, master and cue continuity, streamed preparation and a queued Play deadline. All 16 prior archive loop cases matched their saved output. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical timing and rendered TDJ1 fade onset remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1005`. [Archive replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
