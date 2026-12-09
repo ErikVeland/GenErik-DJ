@@ -281,7 +281,11 @@ struct S4MK2FXUnit {
             case .gridMove(let deck, let ticks, let platterHeld):
                 moveS2Grid(deck: deck, ticks: ticks, s4PlatterHeld: platterHeld)
             case .gridDownbeat(let deck, let beat):
-                selectS2GridDownbeat(deck: deck, beat: beat)
+                if stateKey == \.s4Performance {
+                    selectS4GridBeat(deck: deck, beat: beat)
+                } else {
+                    selectS2GridDownbeat(deck: deck, beat: beat)
+                }
             case .loopMark(let deck, let end):
                 markS4Loop(deck, end: end, stateKey: stateKey)
             case .loopRecall(let deck, let stop):

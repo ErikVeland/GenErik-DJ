@@ -12,7 +12,7 @@ from arm_scratch_release_cache import double_words, increment
 from compare_key_lock import ArchiveStretch
 
 
-def replay(archive, grid_gestures=False, wheel_order=False):
+def replay(archive, grid_gestures=False, wheel_order=False, grid_pads=False):
     archive.imports[0x5D03DC] = increment
     archive.imports[0x5D01EC] = archive.allocate
     allocate = archive.allocate
@@ -136,6 +136,56 @@ def replay(archive, grid_gestures=False, wheel_order=False):
             assert not packets
         print("16 active grid gestures passed, including the 400 ms boundary and stripe restore.")
 
+    def verify_grid_pads():
+        archive.imports[0x5D01CC] = archive.runtime_noop
+        for side, ordinal, locked, shifted in product((0, 1), range(4), (0, 1), (0, 1)):
+            binding = allocate(8)
+            binding_type = (0x7A10C4 if side == 0 else 0x7A12C4) + ordinal * 0x40
+            put(binding, binding_type, listener + 0x28)
+            bit = (39 if side == 0 else 31) - ordinal
+            put(bindings + bit * 24 + 0x10, binding)
+            put(controller + 8, 10, 5)
+            put(controller + 0x48, 106666, 0)
+            arm.mem_write(controller + 0xBD, bytes((locked,)))
+            base = shifted << 3
+            mask = 0x80 >> ordinal
+            send(side, base)
+            for down, kind in ((True, 0xA9), (False, 0xAA)):
+                send(side, base | mask if down else base)
+                assert len(packets) == 1, (side, ordinal, down)
+                arm.mem_write(packet, packets.pop())
+                assert get(packet)[0] == kind
+                archive.call(0x32D996, packet, 2, field)
+                assert arm.reg_read(regs[0]) == 1 and get(field)[0] == side
+                archive.call(0x32D996, packet, 0x27, field)
+                assert arm.reg_read(regs[0]) == 1 and get(field)[0] == ordinal
+                archive.call(0x32DBF6, packet, 0x39, field)
+                assert arm.reg_read(regs[0]) == 1 and get(field)[0] & 0xFF == shifted
+                archive.call(0x32D2D0, reply)
+                archive.call(0x2A710, controller, packet, context, reply)
+                assert get(controller + 0x48, 2) == (106666, 0)
+                reply_kind = 0 if not down else ((0x3D if ordinal == 3 else 0x3E) if shifted and (not locked or ordinal == 3)
+                                                  else 0x37 if not shifted and not locked else 0)
+                assert get(reply)[0] == reply_kind, (side, ordinal, locked, shifted, get(reply)[0])
+                if reply_kind == 0x37:
+                    archive.call(0x32D996, reply, 0x58, field)
+                    assert arm.reg_read(regs[0]) == 1 and get(field)[0] == ordinal
+                    archive.call(0x32DC90, reply, 0x1A, field)
+                    assert arm.reg_read(regs[0]) == 0
+            send(side, 0)
+            if not locked and not shifted:
+                send(side, 8 | mask)
+                assert len(packets) == 1
+                arm.mem_write(packet, packets.pop())
+                archive.call(0x32DBF6, packet, 0x39, field)
+                assert arm.reg_read(regs[0]) == 1 and get(field)[0] & 0xFF == 1
+                send(side, 0)
+                assert len(packets) == 1
+                packets.clear()
+            put(bindings + bit * 24 + 0x10, 0)
+        print("64 S4 pad edges passed for numbered writes, Shift, lock and retained platter phase.")
+        print("8 same-report pad and Shift presses sampled the new Shift state.")
+
     def verify_wheel_order():
         nonlocal clock_time, feedback_side, feedback_value
         archive.imports[0x5D01DC] = archive.allocate
@@ -206,6 +256,9 @@ def replay(archive, grid_gestures=False, wheel_order=False):
         print("8 full report sequences passed for wheel routing across S4 stripe and grid modes.")
 
     try:
+        if grid_pads:
+            verify_grid_pads()
+            return
         if wheel_order:
             verify_wheel_order()
             return
@@ -246,6 +299,7 @@ def replay(archive, grid_gestures=False, wheel_order=False):
 if __name__ == "__main__":
     archive = ArchiveStretch([])
     try:
-        replay(archive, grid_gestures="--grid-gestures" in argv[2:], wheel_order="--wheel-order" in argv[2:])
+        replay(archive, grid_gestures="--grid-gestures" in argv[2:], wheel_order="--wheel-order" in argv[2:],
+               grid_pads="--grid-pads" in argv[2:])
     finally:
         archive.accelerate.close()

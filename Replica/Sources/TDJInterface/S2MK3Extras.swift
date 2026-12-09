@@ -14,6 +14,7 @@ struct S2GridContact {
     var preview: BeatGrid
     let anchor: Bool
     var usesS4Platter = false
+    var s4NumberedEdits: [Int] = []
     private(set) var s4PhaseTicks = 0.0
     private(set) var pendingS4PhaseTicks: Double?
 
@@ -128,6 +129,18 @@ extension ReplicaModel {
         gridDraft[deck] = contact.preview
     }
 
+    func selectS4GridBeat(deck: DeckID, beat: Int) {
+        guard var contact = s2Grids[deck] else { return }
+        guard contact.usesS4Platter else {
+            selectS2GridDownbeat(deck: deck, beat: beat)
+            return
+        }
+        guard (1...3).contains(beat) else { return }
+        contact.s4NumberedEdits.append(beat)
+        s2Grids[deck] = contact
+        settleS4GridWrites()
+    }
+
     func endS2Grid(deck: DeckID, save: Bool, s4: Bool = false) {
         if let generation = s2MetronomeGenerations.removeValue(forKey: deck) {
             try? playback.setGridMetronome(offset: nil, deck: deck, generation: generation)
@@ -137,7 +150,9 @@ extension ReplicaModel {
         if gridDraft[deck] == contact.preview { gridDraft[deck] = nil }
         guard save, let state = playbackSnapshot?[deck], state.generation == contact.generation else { return }
         if s4, contact.usesS4Platter {
-            guard contact.pendingS4PhaseTicks != nil || contact.s4GridForWrite(periodic: false) != nil else { return }
+            guard !contact.s4NumberedEdits.isEmpty || contact.pendingS4PhaseTicks != nil
+                || contact.s4GridForWrite(periodic: false) != nil
+            else { return }
             s4ClosedGrids[deck, default: []].append(contact)
             settleS4GridWrites()
         } else if contact.preview != contact.original, !state.phase.active,
@@ -149,13 +164,9 @@ extension ReplicaModel {
 
     func pollS4GridWrite(_ deck: DeckID) {
         guard s4ClosedGrids[deck] == nil,
-              var contact = s2Grids[deck], contact.usesS4Platter, let state = playback.core.snapshot()?[deck],
-              state.generation == contact.generation, state.permitsS4GridWrite,
-              state.adaptiveMap == nil, state.grid == contact.original,
-              !preparingPlayback.contains(deck), playback.generations[deck] == contact.generation,
+              var contact = s2Grids[deck], contact.usesS4Platter, contact.s4NumberedEdits.isEmpty,
               !playback.gridCommandPending(for: [deck]),
-              let preparation = gridPreparation(deck), !preparation.gridLocked,
-              preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+              let state = playback.core.snapshot()?[deck], canWriteS4Grid(contact, deck: deck, state: state)
         else { return }
         contact.restoreS4GridWrite()
         guard let grid = contact.s4GridForWrite(periodic: true) else {
@@ -196,20 +207,51 @@ extension ReplicaModel {
             }
             var contact = queue.removeFirst()
             s4ClosedGrids[deck] = queue.isEmpty ? nil : queue
-            guard state.generation == contact.generation, state.permitsS4GridWrite,
-                state.adaptiveMap == nil, state.grid == contact.original, !preparingPlayback.contains(deck),
-                playback.generations[deck] == contact.generation,
-                let preparation = gridPreparation(deck), !preparation.gridLocked,
-                preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+            guard canWriteS4Grid(contact, deck: deck, state: state) else { continue }
+            contact.restoreS4GridWrite()
+            if !contact.s4NumberedEdits.isEmpty {
+                let beat = contact.s4NumberedEdits.removeFirst()
+                queue.insert(contact, at: 0)
+                s4ClosedGrids[deck] = queue
+                writeS4NumberedEdit(beat, contact: contact, deck: deck)
+                continue
+            }
+            guard let grid = contact.s4GridForWrite(periodic: false) else { continue }
+            writeS4Grid(grid, contact: contact, deck: deck)
+        }
+
+        for deck in Array(s2Grids.keys) {
+            guard s4ClosedGrids[deck] == nil, var contact = s2Grids[deck], !contact.s4NumberedEdits.isEmpty,
+                !playback.gridCommandPending(for: [deck]), let state = playback.core.snapshot()?[deck],
+                canWriteS4Grid(contact, deck: deck, state: state)
             else { continue }
             contact.restoreS4GridWrite()
-            guard let grid = contact.s4GridForWrite(periodic: false) else { continue }
-            let prior = contact.original
-            let generation = contact.generation
-            saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
-                self?.rebaseS4GridContacts(from: prior, to: grid, deck: deck, generation: generation)
-            })
+            let beat = contact.s4NumberedEdits.removeFirst()
+            s2Grids[deck] = contact
+            writeS4NumberedEdit(beat, contact: contact, deck: deck)
         }
+    }
+
+    private func canWriteS4Grid(_ contact: S2GridContact, deck: DeckID, state: DeckPlaybackSnapshot) -> Bool {
+        guard state.generation == contact.generation, state.permitsS4GridWrite,
+            state.adaptiveMap == nil, state.grid == contact.original, !preparingPlayback.contains(deck),
+            playback.generations[deck] == contact.generation,
+            let preparation = gridPreparation(deck), !preparation.gridLocked
+        else { return false }
+        return preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+    }
+
+    private func writeS4NumberedEdit(_ beat: Int, contact: S2GridContact, deck: DeckID) {
+        let grid = FixedGridOriginEdit.numbered(beat, outputRate: playback.core.sampleRate).applying(to: contact.original)
+        if grid != contact.original {
+            writeS4Grid(grid, contact: contact, deck: deck)
+        }
+    }
+
+    private func writeS4Grid(_ grid: BeatGrid, contact: S2GridContact, deck: DeckID) {
+        saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
+            self?.rebaseS4GridContacts(from: contact.original, to: grid, deck: deck, generation: contact.generation)
+        })
     }
 
     private func rebaseS4GridContacts(from prior: BeatGrid, to grid: BeatGrid, deck: DeckID, generation: UInt64) {

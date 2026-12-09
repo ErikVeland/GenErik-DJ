@@ -401,7 +401,7 @@ struct S4MK2Controls {
                     let down = held(offset, mask)
                     guard down != (last[offset - 1] & mask != 0) else { continue }
                     if editing, slot < 4 {
-                        if down { events.append(.gridDownbeat(deck, slot)) }
+                        if down, !shifted || held(transport, 4) { events.append(.gridDownbeat(deck, slot)) }
                     } else {
                         events.append(.pad(deck, slot, held: down, shifted: shifted))
                     }

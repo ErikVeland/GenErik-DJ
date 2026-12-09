@@ -901,6 +901,12 @@ The archive writer used the detected origin when it had no manual override. It u
 
 All four Mac detected-grid cases updated both loaded copies and saved the same manual grid to the library. A separate case confirmed that an open draft cannot overwrite a newer renderer grid. Fourteen focused Mac tests and the iOS ARM64 syntax check passed. Paired continuation timing and physical A10X response remain open.
 
+R907 replays S4 numbered grid pads through the native button decoder and grid dispatcher. An unlocked, unshifted press writes a relative bar-origin change. Pad one leaves the origin in place. Pads two through four add one through three beats. Release writes no grid change. The numbered write leaves any platter phase pending. Sixty-four pad edges and eight simultaneous Shift and pad presses passed across both sides. [ARM replay](../../tools/fidelity/arm_s4mk2_shift_sync.py)
+
+GenErik now writes the numbered edit on press. It waits for an earlier grid write to settle and preserves the platter phase for the next periodic or exit write. The archive worker matched 24 intervals across three tempos and two output rates. A periodic write, pad press and exit wrote reference frames 88,670, 132,770 and 132,755 in both the archive and the delayed Mac case with the same track on both decks. [Origin replay](../../tools/fidelity/arm_s4mk2_grid_write_order.py)
+
+Twelve focused Mac tests and the iOS ARM64 syntax check passed. Shifted pad actions, paired continuation timing and physical controller response remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r907/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
