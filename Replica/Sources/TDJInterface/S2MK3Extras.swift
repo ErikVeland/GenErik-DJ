@@ -77,7 +77,7 @@ extension ReplicaModel {
         let snapshot = s4 ? playback.core.snapshot() : playbackSnapshot
         guard s4 || !arrangementPlaybackActive, let state = snapshot?[deck],
             !preparingPlayback.contains(deck), !editing.contains(deck),
-            let preparation = gridPreparation(deck), !preparation.gridLocked
+            let preparation = gridPreparation(deck)
         else {
             status = "Pause the deck and unlock its grid before editing."
             return
@@ -85,7 +85,8 @@ extension ReplicaModel {
         let s4Fixed = s4 && state.adaptiveMap == nil
             && (preparation.adaptiveMap == nil || preparation.gridMode == .fixed)
         let stopped = !arrangementPlaybackActive && !state.phase.active && !state.touchActive && !state.loopEnabled
-        guard s4Fixed ? state.permitsS4GridWrite && playback.generations[deck] == state.generation : stopped,
+        guard s4Fixed ? state.permitsS4GridWrite && playback.generations[deck] == state.generation
+                      : stopped && !preparation.gridLocked,
             let grid = s4Fixed ? state.grid : preparation.grid
         else {
             status = "Pause the deck and unlock its grid before editing."
@@ -108,7 +109,8 @@ extension ReplicaModel {
 
     func moveS2Grid(deck: DeckID, ticks: Int, s4PlatterHeld: Bool? = nil) {
         guard var contact = s2Grids[deck], !contact.anchor,
-            playbackSnapshot?[deck].generation == contact.generation
+            playbackSnapshot?[deck].generation == contact.generation,
+            s4PlatterHeld == nil || gridPreparation(deck)?.gridLocked == false
         else { return }
         guard (try? contact.move(ticks: ticks, s4PlatterHeld: s4PlatterHeld)) != nil else { return }
         s2Grids[deck] = contact
@@ -130,7 +132,7 @@ extension ReplicaModel {
     }
 
     func selectS4GridBeat(deck: DeckID, beat: Int) {
-        guard var contact = s2Grids[deck] else { return }
+        guard var contact = s2Grids[deck], gridPreparation(deck)?.gridLocked == false else { return }
         guard contact.usesS4Platter else {
             selectS2GridDownbeat(deck: deck, beat: beat)
             return

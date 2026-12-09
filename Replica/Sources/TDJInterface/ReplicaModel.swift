@@ -2298,19 +2298,24 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         refreshSuggestions()
         synchronizeGridCue(trackID: track.id, grid: grid)
+        persistGridPreparation(preparation, trackID: track.id) {
+            for deck in destinations where self.loaded[deck] == track.id && self.gridDraft[deck] == grid {
+                self.gridDraft[deck] = nil
+            }
+        }
+    }
+
+    private func persistGridPreparation(_ preparation: Preparation, trackID: String, didSave: (() -> Void)? = nil) {
         let token = UUID()
-        pendingPreparations[track.id] = (token, preparation)
+        pendingPreparations[trackID] = (token, preparation)
         let previous = preparationWrites
         preparationWrites = Task {
             await previous?.value
             do {
-                adoptLibrary(try await service.updatePreparation(trackID: track.id, preparation: preparation))
-                if pendingPreparations[track.id]?.token == token {
-                    pendingPreparations[track.id] = nil
-                    for destination in DeckID.allCases
-                    where loaded[destination] == track.id && gridDraft[destination] == grid {
-                        gridDraft[destination] = nil
-                    }
+                adoptLibrary(try await service.updatePreparation(trackID: trackID, preparation: preparation))
+                if pendingPreparations[trackID]?.token == token {
+                    pendingPreparations[trackID] = nil
+                    didSave?()
                 }
                 refreshSuggestions()
                 refreshPlayback()
@@ -2949,6 +2954,20 @@ extension ReplicaModel {
         guard var preparation = gridPreparation(deck) else { return }
         preparation.gridLocked = locked
         saveAdaptivePreparation(preparation, deck: deck, publish: false)
+    }
+    func toggleS4GridLock(deck: DeckID) {
+        guard !applyingGrids.contains(deck), !preparingPlayback.contains(deck),
+            let track = track(deck), var preparation = gridPreparation(deck),
+            let state = playback.core.snapshot()?[deck], state.grid != nil,
+            playback.generations[deck] == state.generation
+        else { return }
+        preparation.gridLocked.toggle()
+        for destination in DeckID.allCases where loaded[destination] == track.id {
+            if preparation.gridLocked { gridLocked.insert(destination) } else { gridLocked.remove(destination) }
+            loadPreparations[destination]?.track.preparation.gridLocked = preparation.gridLocked
+            committedPreparations[destination]?.track.preparation.gridLocked = preparation.gridLocked
+        }
+        persistGridPreparation(preparation, trackID: track.id)
     }
     public func undoGridCorrection(deck: DeckID) {
         guard let track = track(deck), gridPreparation(deck)?.gridLocked != true,
