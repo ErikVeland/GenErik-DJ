@@ -311,6 +311,7 @@ struct S4MK2Controls {
             }
             let deck = layers[side]
             let shifted = held(transport, 0x08)
+            let transportShifted = last.map { $0[transport - 1] & 8 != 0 } ?? false
             let navigating = !switched && navigatingStripeDecks.contains(deck)
             if shifted { shifts.insert(deck) }
 
@@ -331,9 +332,8 @@ struct S4MK2Controls {
             }
             let playPressed = pressed(transport, 1)
             if playPressed {
-                // TDJ1 processes the Play edge before the Shift edge in the same report.
-                let playShifted = last.map { $0[transport - 1] & 8 != 0 } ?? false
-                if playShifted {
+                // TDJ1 reads Shift after Play and Sync in the same report.
+                if transportShifted {
                     events.append(.action(left ? .keylockA : .keylockB, deck, 1))
                 } else {
                     events.append(!navigating && cueHeld.contains(deck)
@@ -342,7 +342,7 @@ struct S4MK2Controls {
             }
             if !held(transport, 2), cueHeld.remove(deck) != nil { events.append(.cue(deck, held: false)) }
             if pressed(transport, 4) {
-                if shifted {
+                if transportShifted {
                     if gridEditing.remove(deck) != nil {
                         events.append(.native(.gridEnd(deck)))
                     } else {

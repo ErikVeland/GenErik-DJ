@@ -214,6 +214,39 @@ func s4MK2ShiftPlayTogglesKeyLockOnTheSelectedLayer(left: Bool, outer: Bool) {
     #expect(transportEvents().isEmpty)
 }
 
+@Test(arguments: [false, true], [(false, false), (false, true), (true, false), (true, true)])
+func s4MK2ShiftSyncUsesThePreviousReportDuringStripePreview(left: Bool, shifts: (Bool, Bool)) {
+    let (previousShift, currentShift) = shifts
+    let deck: DeckID = left ? .a : .b
+    let offset = left ? 12 : 11
+    var report = [UInt8](repeating: 0, count: 98)
+    var controls = S4MK2Controls()
+    report[offset] = previousShift ? 8 : 0
+    _ = controls.consume(report, navigatingStripeDecks: [deck])
+
+    func syncEvents() -> [S4MK2Event] {
+        controls.consume(report, navigatingStripeDecks: [deck]).filter {
+            switch $0 {
+            case .action(.syncA, _, _), .action(.syncB, _, _), .gridToggle, .native(.gridEnd): true
+            default: false
+            }
+        }
+    }
+
+    report[offset] = currentShift ? 12 : 4
+    let expected: S4MK2Event = previousShift ? .gridToggle(deck) : .action(left ? .syncA : .syncB, deck, 1)
+    #expect(syncEvents() == [expected])
+    #expect(syncEvents().isEmpty)
+    report[offset] = currentShift ? 8 : 0
+    #expect(syncEvents().isEmpty)
+    if previousShift {
+        report[offset] = 8
+        #expect(syncEvents().isEmpty)
+        report[offset] = 12
+        #expect(syncEvents() == [.native(.gridEnd(deck))])
+    }
+}
+
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -819,6 +852,8 @@ func s4MK2ShiftPlayTogglesKeyLockOnTheSelectedLayer(left: Bool, outer: Bool) {
     bytes[14] = 0x20
     #expect(controls.consume(bytes).contains(.action(.jogTouchA, .a, 0)))
     #expect(controls.touched.isEmpty)
+    bytes[12] = 0x08
+    _ = controls.consume(bytes)
     bytes[12] = 0x0c
     #expect(controls.consume(bytes).contains(.gridToggle(.c)))
     bytes[12] = 0x80
