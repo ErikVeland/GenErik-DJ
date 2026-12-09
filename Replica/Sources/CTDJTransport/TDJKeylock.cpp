@@ -542,6 +542,9 @@ extern "C" unsigned tdj_keylock_copy_tail(tdj_keylock *p, unsigned count, float 
 extern "C" uint64_t tdj_keylock_prime_count(const tdj_keylock *p) {
     return p->primes;
 }
+extern "C" bool tdj_keylock_primed(const tdj_keylock *p) {
+    return p->primed;
+}
 extern "C" void tdj_keylock_prepare_return(tdj_keylock *p, const float *samples, void *context,
                                             tdj_source_reader reader, tdj_source_span_reader spans, uint64_t frames,
                                             double rate, double position, double speed, double start, double end) {
