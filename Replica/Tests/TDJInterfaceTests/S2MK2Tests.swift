@@ -384,8 +384,8 @@ func s2MK2ScratchSourceRateIsIndependentOfDeckTempo(synced: Bool) async throws {
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func s2MK2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool) async throws {
+@Test(arguments: [false, true], [false, true]) @MainActor
+func mk2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool, s4: Bool) async throws {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -415,12 +415,29 @@ func s2MK2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool) async throws
 
     for _ in 0..<127 { try playback.core.setMixer(.master, value: 0.5) }
     #expect(throws: TransportError.queueFull) { try playback.core.setMixer(.master, value: 0.5) }
-    try playback.adjustTempo(by: -3, deck: .a)
-    try playback.adjustTempo(by: -1, deck: .a)
+    let movements: [Double]
+    if s4 {
+        var controls = S4MK2Controls()
+        var report = [UInt8](repeating: 0, count: 98)
+        movements = [0, 778, 1032].flatMap { raw -> [Double] in
+            report[28] = UInt8(truncatingIfNeeded: raw)
+            report[29] = UInt8(raw >> 8)
+            return controls.consume(report).compactMap { event in
+                if case .tempoDelta(.a, let delta) = event { return delta }
+                return nil
+            }
+        }
+    } else {
+        movements = [-3, -1]
+    }
+    #expect(movements.count == 2)
+    #expect(abs(movements.reduce(0, +) + 4) < 0.002)
+    for movement in movements { try playback.adjustTempo(by: movement, deck: .a) }
+    let expectedRate = 1.25 + movements.reduce(0, +) / 100
     let final = try #require(playback.core.snapshot())
     #expect(final.a.phase == .playing)
-    #expect(abs(final.a.speed - 1.21) < 1e-9)
-    #expect(abs(final.masterBPM - (synced ? 145.2 : 150)) < 1e-9)
+    #expect(abs(final.a.speed - expectedRate) < 1e-9)
+    #expect(abs(final.masterBPM - (synced ? 120 * expectedRate : 150)) < 1e-9)
     #expect(abs(final.b.speed - final.masterBPM / 128) < 1e-9)
 }
 

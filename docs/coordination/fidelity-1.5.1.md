@@ -1223,6 +1223,12 @@ GenErik now interprets native S2 MK2 fader reports as relative changes at the ar
 
 All 12 archived report pairs passed. The 16 earlier Hotcue tempo replays reproduced their results. All 10 focused Mac tests passed, including full-queue accumulation after an active Hotcue with Sync on and off. The iOS arm64 parse passed. Paired physical S2 MK2 and A10X listening checks remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r796/`. [Raw input replay](../../tools/fidelity/arm_s2mk2_tempo_reports.py)
 
+#### Relative tempo from S4 MK2 input reports
+
+R879 traced the S4 MK2 fader callbacks at `0x157628` and `0x157696`. The original trims 16 counts from each calibrated endpoint and inverts increasing raw counts. The shared dispatcher uses the first report as a baseline and accumulates movement until the signed change reaches 0.001. With Sync off, it updates the selected deck's rate. With Sync on, it updates the master tempo and the other synced deck's ratio. The archive passed 8,192 raw positions, 6,938 signed messages and 24 dispatcher cases after a playing Hotcue. [ARM replay](../../tools/fidelity/arm_s4mk2_tempo_reports.py)
+
+GenErik uses the established relative tempo command at the default 8% range. Changing the selected S4 deck layer gives the physical fader a fresh baseline, which keeps the destination deck's current tempo. The baseline host test failed nine assertions. All 48 selected Mac tests passed, including decoded S4 motion through a full queue with Sync off and on. The 12 S2 report pairs, 16 S2 Hotcue replays and the iOS ARM64 syntax check passed. Physical fader feel and paired A10X timing remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r879/`.
+
 #### Scratch speed from S2 MK2 input reports
 
 R797 sends 66-byte reports through the archived accessory reader and checks the rate, override and reference counts at the mixer. Each platter has a 10-bit position and a 22-bit timer. The report selects an 88.2 or 96 kHz timing clock. The archive measures the interval between moving reports and divides the count rate by 555. It averages up to five movement samples. A stationary report adds no sample.

@@ -73,6 +73,30 @@ struct NIControllerPotCalibration {
     }
 }
 
+struct NIControllerTempoFader {
+    private var lastRaw: Int?
+    private var acceptedPosition: Float?
+
+    mutating func delta(_ raw: Int, calibration: NIControllerPotCalibration?) -> Double? {
+        guard raw <= 4095, raw != lastRaw else { return nil }
+        let minimum = (calibration?.minimum ?? 0) + 16
+        let maximum = (calibration?.maximum ?? 4095) - 16
+        guard maximum > minimum else { return nil }
+        lastRaw = raw
+        let clipped = min(maximum, max(minimum, raw))
+        let calibrated = Float(clipped - minimum) / Float(maximum - minimum)
+        let position = -(2 * calibrated - 1)
+        guard let previous = acceptedPosition else {
+            acceptedPosition = position
+            return nil
+        }
+        let change = position - previous
+        guard abs(Double(change)) >= 0.001 else { return nil }
+        acceptedPosition = position
+        return Double(change) * 8
+    }
+}
+
 enum S4MK2Event: Equatable {
     case action(ControllerAction, DeckID, Double)
     case pot(ControllerAction, DeckID, Double)
@@ -128,6 +152,7 @@ struct S4MK2Controls {
     private var calibrationBytes: [UInt8] = []
     private var calibration: [Int: NIControllerPotCalibration] = [:]
     private var previous: [UInt8]?
+    private var tempoFaders = [NIControllerTempoFader(), NIControllerTempoFader()]
     private(set) var layers = DeckID.primary
     private var cueHeld: Set<DeckID> = []
     private(set) var touched: Set<DeckID> = []
@@ -159,6 +184,7 @@ struct S4MK2Controls {
             let maximum = Self.word(calibrationBytes, offset + 2)
             if valid(minimum, maximum) { calibration[pot] = .init(minimum: minimum, center: nil, maximum: maximum) }
         }
+        tempoFaders = [NIControllerTempoFader(), NIControllerTempoFader()]
         calibrationBytes.removeAll()
     }
 
@@ -179,10 +205,10 @@ struct S4MK2Controls {
             let index = offset + 19
             return Self.delta(Int(bytes[index] >> shift & 15), Int(last[index] >> shift & 15), modulus: 16)
         }
-        func pot(_ offset: Int, force: Bool = false) -> Double? {
+        func pot(_ offset: Int) -> Double? {
             let index = offset + 19
             let value = Self.word(bytes, index)
-            guard value <= 4095, force || last.map({ Self.word($0, index) != value }) ?? true else { return nil }
+            guard value <= 4095, last.map({ Self.word($0, index) != value }) ?? true else { return nil }
             let range = calibration[(offset - 7) / 2] ?? .init(minimum: 16, center: 2048, maximum: 4080)
             return range.position(value)
         }
@@ -215,13 +241,14 @@ struct S4MK2Controls {
                 if gridEditing.remove(old) != nil { events.append(.native(.gridEnd(old))) }
                 layers[side] = left ? (old == .a ? .c : .a) : (old == .b ? .d : .b)
                 events.append(.layer(layers[side]))
+                tempoFaders[side] = NIControllerTempoFader()
             }
             let deck = layers[side]
             let shifted = held(transport, 0x08)
             if shifted { shifts.insert(deck) }
 
-            if let value = pot(left ? 0x09 : 0x0b, force: switched) {
-                events.append(.pot(left ? .tempoA : .tempoB, deck, value))
+            if let delta = tempoFaders[side].delta(Self.word(bytes, 28 + side * 2), calibration: calibration[side + 1]) {
+                events.append(.tempoDelta(deck, delta))
             }
             if pressed(channel, 0x10) {
                 events.append(.native(shifted ? .eject(deck) : .browser(.load(deck))))

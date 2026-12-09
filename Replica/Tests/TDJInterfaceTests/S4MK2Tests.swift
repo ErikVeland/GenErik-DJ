@@ -4,6 +4,47 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2TempoFadersUseRelativeMotionAndReanchorOnLayerChange() {
+    var controls = S4MK2Controls()
+    var calibration = [UInt8](repeating: 255, count: 192)
+    var bytes = [UInt8](repeating: 0, count: 98)
+    func write(_ value: Int, to report: inout [UInt8], at offset: Int) {
+        report[offset] = UInt8(truncatingIfNeeded: value)
+        report[offset + 1] = UInt8(value >> 8)
+    }
+    for (offset, value) in [(180, 200), (182, 3800), (184, 300), (186, 3700)] {
+        write(value, to: &calibration, at: offset)
+    }
+    for block in 0..<6 {
+        controls.addCalibration(.init(reportID: 0xD0 + UInt8(block), payload: Array(calibration[block * 32..<(block + 1) * 32])))
+    }
+    func move(_ left: Int, _ right: Int) -> [S4MK2Event] {
+        write(left, to: &bytes, at: 28)
+        write(right, to: &bytes, at: 30)
+        return controls.consume(bytes).filter {
+            switch $0 {
+            case .tempoDelta, .pot(.tempoA, _, _), .pot(.tempoB, _, _): true
+            default: false
+            }
+        }
+    }
+    #expect(move(0, 0).isEmpty)
+    #expect(move(216, 316).isEmpty)
+    #expect(move(2000, 2000) == [.tempoDelta(.a, -8), .tempoDelta(.b, -8)])
+    #expect(move(2001, 2001).isEmpty)
+    #expect(move(2002, 2002).count == 2)
+    #expect(move(2000, 2000).count == 2)
+    #expect(move(4095, 4095) == [.tempoDelta(.a, -8), .tempoDelta(.b, -8)])
+    bytes[14] = 0x20
+    #expect(move(216, 4095).isEmpty)
+    #expect(move(2000, 2000) == [.tempoDelta(.c, -8), .tempoDelta(.b, 8)])
+    bytes[14] = 0
+    #expect(move(2000, 2000).isEmpty)
+    bytes[14] = 0x20
+    #expect(move(216, 2000).isEmpty)
+    #expect(move(2000, 2000) == [.tempoDelta(.a, -8)])
+}
+
 @Test func s4MK2FadersReachTheirStopsBeforeTheRawEndpoints() {
     var controls = S4MK2Controls()
     var calibration = [UInt8](repeating: 255, count: 192)

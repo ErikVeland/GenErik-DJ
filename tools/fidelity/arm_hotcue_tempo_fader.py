@@ -12,8 +12,9 @@ from unicorn.arm_const import UC_ARM_REG_PC
 
 
 class TempoHotcue(HotcueMix):
-    def __init__(self, archive):
+    def __init__(self, archive, faders=TEMPO_FADERS):
         super().__init__(archive)
+        self.faders = faders
         self.provider = get(BRIDGE_POINTER)[0]
         self.queue = archive.allocate(0xCC00)
         self.mapping = archive.allocate(8)
@@ -86,13 +87,15 @@ class TempoHotcue(HotcueMix):
 
     def fader(self, slider):
         put(self.input, float_word(slider))
-        self.archive.call(TEMPO_FADERS[self.index], self.mapping, self.input)
+        self.archive.call(self.faders[self.index], self.mapping, self.input)
         self.archive.call(0x147D86, self.provider, self.message)
         assert arm.reg_read(regs[0]) == 1 and get(self.message)[0] == 0x1F
         self.archive.call(0x51290, self.host, self.message)
 
     def update_mixer_clock(self, _context, callback):
         if callback == 8:
+            self.fader(0.5001)
+            assert self.calls == []
             self.fader(self.slider)
             self.fader(self.slider)
             assert arm.mem_read(voice + 0x168, 1)[0] == 1
@@ -120,12 +123,12 @@ class TempoHotcue(HotcueMix):
                 "other_deck_ratio": word_float(get(peer + 0x190)[0])}
 
 
-def main():
+def main(faders=TEMPO_FADERS, sliders=(0.25, 0.75)):
     archive = ArchiveStretch(b"")
     try:
-        replay = TempoHotcue(archive)
+        replay = TempoHotcue(archive, faders)
         cases = []
-        for index, synced, pitch_range, slider in product((0, 1), (False, True), (8, 16), (0.25, 0.75)):
+        for index, synced, pitch_range, slider in product((0, 1), (False, True), (8, 16), sliders):
             replay.index, replay.synced, replay.pitch_range, replay.slider = index, synced, pitch_range, slider
             cases.append(replay.mix_case(replay.baseline, 1, 0, 5, sync=synced))
         print(json.dumps({"cases": cases}, indent=2))

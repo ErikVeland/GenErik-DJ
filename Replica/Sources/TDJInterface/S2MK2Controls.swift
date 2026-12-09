@@ -63,7 +63,7 @@ struct S2MK2Controls {
     private var calibrationBytes: [UInt8] = []
     private var calibration: [Int: NIControllerPotCalibration] = [:]
     private var previous: [UInt8]?
-    private var tempoPositions: [Float?] = [nil, nil]
+    private var tempoFaders = [NIControllerTempoFader(), NIControllerTempoFader()]
     private var scratchClocks = [ScratchClock(), ScratchClock()]
     private var cueHeld: Set<DeckID> = []
     private(set) var touched: Set<DeckID> = []
@@ -85,7 +85,7 @@ struct S2MK2Controls {
         for (index, pot) in Self.linearPots.enumerated() {
             setCalibration(pot, at: 108 + index * 4, center: nil, width: 4)
         }
-        tempoPositions = [nil, nil]
+        tempoFaders = [NIControllerTempoFader(), NIControllerTempoFader()]
         calibrationBytes.removeAll()
     }
 
@@ -95,24 +95,6 @@ struct S2MK2Controls {
         guard minimum < maximum, maximum <= 4095 else { return }
         let midpoint = center.flatMap { minimum < $0 && $0 < maximum ? $0 : nil }
         calibration[pot] = .init(minimum: minimum, center: midpoint, maximum: maximum)
-    }
-
-    private mutating func tempoDelta(_ raw: Int, side: Int) -> Double? {
-        guard raw <= 4095 else { return nil }
-        let pot = calibration[side + 1]
-        let minimum = (pot?.minimum ?? 0) + 16
-        let maximum = (pot?.maximum ?? 4095) - 16
-        guard maximum > minimum else { return nil }
-        let calibrated = Float(min(maximum, max(minimum, raw)) - minimum) / Float(maximum - minimum)
-        let position = 1 - 2 * calibrated
-        guard let previous = tempoPositions[side] else {
-            tempoPositions[side] = position
-            return nil
-        }
-        let delta = position - previous
-        guard abs(Double(delta)) >= 0.001 else { return nil }
-        tempoPositions[side] = position
-        return Double(delta) * 8
     }
 
     mutating func consume(_ bytes: [UInt8], now: ContinuousClock.Instant = .now) -> [S4MK2Event] {
@@ -257,7 +239,7 @@ struct S2MK2Controls {
             if let value = pot(index) { events.append(.pot(action, deck, value)) }
         }
         for (side, deck) in DeckID.primary.enumerated() {
-            if let delta = tempoDelta(Self.word(bytes, 22 + side * 2), side: side) {
+            if let delta = tempoFaders[side].delta(Self.word(bytes, 22 + side * 2), calibration: calibration[side + 1]) {
                 events.append(.tempoDelta(deck, delta))
             }
         }
