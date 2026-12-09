@@ -173,6 +173,7 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     "late-reverse", "late-reverse-lift", "late-pitch-up", "late-pitch-down",
     "armed-lift", "busy-armed-lift", "busy-armed-reverse-lift",
     "backlog-armed-lift", "backlog-armed-reverse-lift",
+    "local-rate-armed-lift", "local-rate-armed-reverse-lift",
 ]) @MainActor
 func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async throws {
     let delayed = action.hasPrefix("late")
@@ -180,12 +181,15 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     let liftsAfterArming = action.contains("armed")
     let fillsLiveQueue = action.hasPrefix("busy")
     let deferredPeerRate = action.hasPrefix("backlog")
+    let deferredLocalRate = action.hasPrefix("local-rate")
+    let deferredRateDeck: DeckID? = deferredLocalRate ? .a : deferredPeerRate ? .b : nil
     let cancelsBeforeArming = liftsEarly && !liftsAfterArming
     let family: SuperSlicerFamily? =
         action.contains("reverse") ? .turntablism : action.contains("pitch") ? .pitch : nil
     let row = action.hasSuffix("pitch-up") ? 0.1 : family != nil ? 0.9 : 0.5
     let sliceRate: Double = switch action {
-    case "late-reverse", "late-reverse-lift", "busy-armed-reverse-lift", "backlog-armed-reverse-lift": -1
+    case "late-reverse", "late-reverse-lift", "busy-armed-reverse-lift",
+        "backlog-armed-reverse-lift", "local-rate-armed-reverse-lift": -1
     case "late-pitch-up": 5468.0 / 4096
     case "late-pitch-down": 0.75
     default: 1
@@ -307,10 +311,10 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         }
         if liftsAfterArming {
             try #require(core.snapshot()?.a.jumpPending == true)
-            if deferredPeerRate {
+            if let deferredRateDeck {
                 for _ in 0..<127 { try core.setMixer(.high, value: 1) }
                 #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
-                try playback.setFreeRate(1.05, deck: .b)
+                try playback.setFreeRate(1.05, deck: deferredRateDeck)
                 for _ in 0..<127 { try core.setMixer(.high, value: 1) }
                 #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
                 try playback.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
@@ -343,10 +347,10 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         #expect(onset.cueLeft.allSatisfy { $0 == 0 } && onset.cueRight.allSatisfy { $0 == 0 })
         if fillsLiveQueue { send(.ended, x: 0.8, y: row) }
     }
-    if deferredPeerRate {
-        #expect(core.snapshot()?.b.speed == 1)
+    if let deferredRateDeck {
+        #expect(core.snapshot()?[deferredRateDeck].freeRate == 1)
         playback.maintainControlState()
-        #expect(core.snapshot()?.b.speed == 1.05)
+        #expect(core.snapshot()?[deferredRateDeck].freeRate == 1.05)
         send(.ended, x: 0.8, y: row)
     }
     #expect(playback.sourcePreparationFailures == 0 && !core.streamingSummary().continuityFailed)
