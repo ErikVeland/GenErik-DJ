@@ -31,8 +31,9 @@ private final class PinTestBarrier: @unchecked Sendable {
     }
 }
 
-private func pinTestWAV(_ file: URL, sample: UInt8) throws {
+private func pinTestWAV(_ file: URL, sample: UInt8, frameCount: Int) throws {
     var data = Data()
+    let byteCount = frameCount * 4
     func text(_ value: String) { data.append(contentsOf: value.utf8) }
     func word(_ value: UInt16) {
         var value = value.littleEndian
@@ -43,7 +44,7 @@ private func pinTestWAV(_ file: URL, sample: UInt8) throws {
         withUnsafeBytes(of: &value) { data.append(contentsOf: $0) }
     }
     text("RIFF")
-    long(36 + 192000)
+    long(UInt32(36 + byteCount))
     text("WAVEfmt ")
     long(16)
     word(1)
@@ -53,23 +54,26 @@ private func pinTestWAV(_ file: URL, sample: UInt8) throws {
     word(4)
     word(16)
     text("data")
-    long(192000)
-    data.append(Data(repeating: sample, count: 192000))
+    long(UInt32(byteCount))
+    data.append(Data(repeating: sample, count: byteCount))
     try data.write(to: file)
 }
 
 @MainActor private func pinTestFixture(
+    frameCount: Int = 48_000,
     prepareA: (inout Track) throws -> Void = { _ in }
 ) throws -> (model: ReplicaModel, root: URL, a: Track, b: Track) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = try WorkspaceStore(root: root)
     func track(_ name: String, sample: UInt8, bpm: Double) throws -> Track {
         let file = store.mediaDirectory.appendingPathComponent(name + ".wav")
-        try pinTestWAV(file, sample: sample)
+        try pinTestWAV(file, sample: sample, frameCount: frameCount)
         let analysis = AudioAnalysis(
             implementation: "Synthetic pin test", configurationID: "pin-synthetic",
-            contentSHA256: try AudioAnalyzer.sha256(url: file), sampleRate: 48000, frameCount: 48000, channelCount: 2,
-            waveformFramesPerBin: 512, waveform: (0..<94).map { _ in WaveformBin(minimum: 0, maximum: 0, rms: 0) },
+            contentSHA256: try AudioAnalyzer.sha256(url: file), sampleRate: 48000, frameCount: Int64(frameCount),
+            channelCount: 2,
+            waveformFramesPerBin: 512,
+            waveform: Array(repeating: WaveformBin(minimum: 0, maximum: 0, rms: 0), count: (frameCount + 511) / 512),
             bpm: bpm, beatAnchorFrame: 0, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: [])
         return try Track(title: name, mediaFilename: name + ".wav", analysis: analysis)
     }
@@ -1163,11 +1167,17 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
-@Test(arguments: DeckID.primary, [(false, true), (true, true), (false, false)])
-@MainActor func s4MK2ResetKeepsTheSharedClockAndOtherSyncedTrackRunning(deck: DeckID, scenario: (Bool, Bool)) async throws {
-    let (looping, audibleReference) = scenario
+@Test(arguments: DeckID.primary, [
+    (false, true, nil as Int?), (true, true, nil), (false, false, nil),
+    (false, true, -1), (false, true, 0), (false, true, 1),
+    (true, true, -1), (true, true, 0), (true, true, 1),
+])
+@MainActor func s4MK2ResetKeepsTheSharedClockAndOtherSyncedTrackRunning(
+    deck: DeckID, scenario: (Bool, Bool, Int?)
+) async throws {
+    let (looping, audibleReference, beatTickOffset) = scenario
     let edited = try BeatGrid(bpm: 144, anchorFrame: 4800, sampleRate: 48_000)
-    let fixture = try pinTestFixture { track in
+    let fixture = try pinTestFixture(frameCount: 96_000) { track in
         track.preparation = .init(grid: edited, gridIsManual: true)
     }
     defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -1190,8 +1200,16 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     model.refreshPlayback()
     if looping {
         let source = try #require(playback.core.snapshot())[deck].sourceFrame
-        model.setLoop(start: max(0, source - 2800), end: min(48_000, source + 9000), deck: deck)
+        model.setLoop(start: max(0, source - 2800), end: source + 9000, deck: deck)
         _ = playback.core.renderOffline(frames: 64)
+        model.refreshPlayback()
+    }
+    if let beatTickOffset {
+        let clock = try #require(playback.core.snapshot())
+        let framesPerBeat = 60 * clock.sampleRate / clock.masterBPM
+        let requestedBeat = ceil(clock.masterBeat) + Double(beatTickOffset) / 4096
+        let frames = Int(((requestedBeat - clock.masterBeat) * framesPerBeat).rounded())
+        _ = playback.core.renderOffline(frames: frames)
         model.refreshPlayback()
     }
     model.beginS2Grid(deck: deck, anchor: false, s4: true)
@@ -1221,6 +1239,11 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     let deadline = ceil((after.masterBeat * 4096).rounded() / 4096)
     try #require(after[deck].jumpPending)
     #expect(after[deck].pendingJumpBeat == deadline)
+    if let beatTickOffset {
+        let clockTicks = Int((before.masterBeat * 4096).rounded())
+        #expect(clockTicks % 4096 == (beatTickOffset + 4096) % 4096)
+        #expect(deadline == (beatTickOffset <= 0 ? before.masterBeat.rounded() : ceil(before.masterBeat)))
+    }
     let target = after[deck].pendingJumpFrame
     let grid = try #require(after[deck].grid)
     let downbeat = Double(grid.downbeatOffset)
@@ -1235,10 +1258,11 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
         let beat = grid.beat(atFrame: target) - downbeat
         #expect(abs((beat - deadline).truncatingRemainder(dividingBy: 4)) < 0.000001)
     }
-    let framesUntilBeat = Int(ceil((deadline - after.masterBeat) * 60 / after.masterBPM * after.sampleRate))
-    try #require(framesUntilBeat > 1)
-    _ = playback.core.renderOffline(frames: framesUntilBeat - 1)
-    #expect(playback.core.snapshot()?[deck].jumpPending == true)
+    let framesUntilBeat = max(0, Int(ceil((deadline - after.masterBeat) * 60 / after.masterBPM * after.sampleRate)))
+    if framesUntilBeat > 0 {
+        _ = playback.core.renderOffline(frames: framesUntilBeat - 1)
+        #expect(playback.core.snapshot()?[deck].jumpPending == true)
+    }
     _ = playback.core.renderOffline(frames: 4)
     let continued = try #require(playback.core.snapshot())
     #expect(!continued[deck].jumpPending && continued[deck].phase == .playing)

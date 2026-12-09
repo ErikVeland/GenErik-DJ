@@ -955,6 +955,10 @@ R918 fills GenErik's command queue before a cold streamed reset and after the st
 
 The first retry applied to all reconciled grid writes and changed two track-load cases. The final retry applies to explicit resets. Exact-boundary archive mixer ordering, Key Lock listening and physical response remain open.
 
+R919 passes the archived reset requests through the native voice queue and renders tagged audio from the command frame. One clock tick before the beat and exactly on it, the alignment cancels the continuation before it can contribute audio. One tick after the beat, the continuation plays first and alignment uses the next beat. The latter case starts mixing the alignment voice 254 output frames before its nominal deadline at 44.1 kHz. This is an audio lead, separate from the logical jump. [ARM mixer replay](../../tools/fidelity/arm_s4mk2_reset_mixer.py)
+
+The 72 mixer cases use prepared synthetic audio and the same mixer timing for requests from both decks. They cover unchanged and changed tempo, loops, and 64-, 128- and 256-frame callbacks. GenErik already matches the beat decision in the host tests. The first host fixture was shorter than two requested alignment positions. The final fixture extends both tracks past the alignment. All 32 Mac cases, the 72 existing archive reset cases and the iOS ARM64 syntax check passed. Matching the archive fade and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r919/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
