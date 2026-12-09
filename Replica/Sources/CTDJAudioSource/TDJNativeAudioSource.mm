@@ -2,7 +2,6 @@
 #if !__has_feature(objc_arc)
 #error "TDJNativeAudioSource requires Objective-C ARC"
 #endif
-#include "TDJMainCompressor.h"
 #include <atomic>
 #include <new>
 #include <cstring>
@@ -21,7 +20,6 @@ struct NativeSourceContext {
     uint32_t channels;
     bool traceCPU, validationSilence;
     std::atomic<uint32_t> mainCompressorEnabled{0};
-    tdj_main_compressor mainCompressor{1.0f, 0, 0, 0, 0};
     NativeSourceContext(tdj_engine *e, tdj_recording *r, tdj_callback_metrics *m, uint32_t c, bool trace, bool silence)
         : core(e), recording(r), metrics(m), channels(c), traceCPU(trace), validationSilence(silence) {}
 };
@@ -66,38 +64,28 @@ extern "C" __attribute__((noinline)) OSStatus tdj_native_source_render(NativeSou
     // CPU clock reads, using the earlier plain Mach timestamp at end[_cpu].
     if (metrics && context->traceCPU)
         (void)tdj_callback_metrics_begin_cpu(metrics);
-    bool rendered = false, invalid = false;
-    if (output->mNumberBuffers != context->channels || !output->mBuffers[0].mData || !output->mBuffers[1].mData)
-        invalid = true;
-    else if (context->channels == 4) {
-        if (!output->mBuffers[2].mData || !output->mBuffers[3].mData)
-            invalid = true;
-        else
-            rendered =
-                tdj_render_recorded_buses(context->core, context->recording, count, (float *)output->mBuffers[0].mData,
-                                          (float *)output->mBuffers[1].mData, (float *)output->mBuffers[2].mData,
-                                          (float *)output->mBuffers[3].mData);
-    } else if (context->channels == 2)
-        rendered =
-            tdj_render_recorded_buses(context->core, context->recording, count, (float *)output->mBuffers[0].mData,
-                                      (float *)output->mBuffers[1].mData, nullptr, nullptr);
-    else
-        invalid = true;
+    const bool split = context->channels == 4;
+    const bool invalid = output->mNumberBuffers != context->channels || !output->mBuffers[0].mData ||
+                         !output->mBuffers[1].mData ||
+                         (split && (!output->mBuffers[2].mData || !output->mBuffers[3].mData));
     if (invalid) {
         if (metrics)
             tdj_callback_metrics_failure(metrics);
         clear_output(output);
         *silence = YES;
     } else {
+        auto left = (float *)output->mBuffers[0].mData;
+        auto right = (float *)output->mBuffers[1].mData;
+        auto cueLeft = split ? (float *)output->mBuffers[2].mData : nullptr;
+        auto cueRight = split ? (float *)output->mBuffers[3].mData : nullptr;
+        const bool rendered = context->validationSilence
+            ? tdj_render_recorded_buses(context->core, context->recording, count, left, right, cueLeft, cueRight)
+            : tdj_render_device_buses(context->core, context->recording, count, left, right, cueLeft, cueRight,
+                                      context->mainCompressorEnabled.load(std::memory_order_relaxed) != 0);
         if (!rendered && metrics)
             tdj_callback_metrics_failure(metrics);
         if (context->validationSilence)
             clear_output(output);
-        else if (rendered)
-            tdj_main_compressor_process(
-                &context->mainCompressor, (float *)output->mBuffers[0].mData,
-                (float *)output->mBuffers[1].mData, count,
-                context->mainCompressorEnabled.load(std::memory_order_relaxed) != 0);
         *silence = context->validationSilence || !rendered ? YES : NO;
     }
     if (metrics) {
@@ -196,8 +184,6 @@ static void reap_source(NativeSourceRetirement *retirement, uint32_t delay_ms) {
 - (nullable AVAudioSourceNode *)makeNodeWithFormat:(AVAudioFormat *)format {
     if (_node || format.sampleRate <= 0)
         return nil;
-    tdj_main_compressor_init(&_context->mainCompressor, format.sampleRate,
-                             _context->mainCompressorEnabled.load(std::memory_order_relaxed) != 0);
     _node = [[AVAudioSourceNode alloc] initWithFormat:format renderBlock:_renderBlock];
     return _node;
 }

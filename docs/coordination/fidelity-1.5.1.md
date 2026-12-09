@@ -638,6 +638,16 @@ In two Mac baseline cases, an empty route report during an interruption cancelle
 
 All 65 focused Mac cases passed, including the 12 interruption cases. Both decks stayed at their saved source frames and kept the same master beat until the interruption ended. On the two paths that resumed, the first 128 frames of master and isolated headphones matched the uninterrupted host control sample for sample. The iOS ARM64 Swift parse passed. Physical notification order and the first audible frame on a Z1 remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r955`.
 
+### Master and recording continuity across a Z1 output rebuild
+
+R956 pairs the archived interruption decision at `0x297BAC` and `0x29AEBA` with the mixer at `0x16EA80`, the recording tap at `0x1901BE` and the cache copy at `0x18BE58`. In three checks at 64, 128 and 512 frames, the second tagged block followed the first in the same capture buffer. Master attenuation did not affect the recording, and independent cue audio stayed in the headphones. The interruption decision runs in a separate fixture. The replay supplies the next callback and does not model the operating system's route change. [Archive recording replay](../../tools/fidelity/arm_recording_backpressure.py)
+
+The GenErik baseline kept the take and cue intact, but its output node reset the speaker compressor on rebuild. Peak error against uninterrupted master output was 0.0745–0.0773 of full scale across four Mac cases. The compressor envelope now belongs to the transport and runs under its existing render guard. It still processes only the speaker master after recording and monitoring use their samples.
+
+The final native callback tests at 44.1 and 48 kHz compare the first 512 resumed frames. Master, cue and the finished AIFF match the uninterrupted control sample for sample, with either an enabled compressor or bypass selected at recovery. A callback on the closed source writes no samples and advances neither deck. The steady-state callback probe kept the same four-channel output hash across 2,048 blocks per revision while recording. Median Mac thread CPU time was 38.25 µs before and 38.13 µs after.
+
+All 36 focused Mac cases, 214 archive interruption and mixer checks, and 54,986 archived PCM16 comparisons passed. The standalone compressor checks passed at 44.1, 48 and 96 kHz. The iOS ARM64 syntax checks passed with the existing loop-recorder conversion warning. Physical route timing and A10X callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r956`.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)

@@ -1,9 +1,98 @@
 import AVFAudio
+import CTDJAudioSource
 import Foundation
 import TDJCore
 import Testing
 
 @testable import TDJInterface
+
+@Test(arguments: [44_100.0, 48_000.0], [false, true]) @MainActor
+func originalZ1RebuildPreservesRecordedTakeAndBothOutputBuses(sampleRate: Double, bypassOnRecovery: Bool) async throws {
+    let controller = try PlaybackController(offline: true, sampleRate: sampleRate)
+    let control = try PlaybackController(offline: true, sampleRate: sampleRate)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let actualDirectory = root.appendingPathComponent("reopened")
+    let expectedDirectory = root.appendingPathComponent("continuous")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let z1 = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1")
+    let format = try AudioOutputRoute.masterAndHeadphones.format(sampleRate: sampleRate, device: "Z1")
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+    buffer.frameLength = 512
+    func makeSource(_ playback: PlaybackController, enabled: Bool) throws -> TDJNativeAudioSource {
+        let owner = playback.core.nativeAudioRenderOwnership(metrics: nil)
+        let source = try #require(TDJNativeAudioSource(
+            channels: 4, core: owner.engineHandle, recording: owner.recordingHandle, metrics: nil,
+            traceThreadCPU: false, validationSilence: false, keepAlive: owner))
+        source.setMainCompressorEnabled(enabled)
+        try #require(source.makeNode(format: format) != nil)
+        return source
+    }
+    func render(_ source: TDJNativeAudioSource, silent: Bool = false) throws -> [[Float]] {
+        var timestamp = AudioTimeStamp()
+        var silence: ObjCBool = false
+        try #require(source.renderBlock(&silence, &timestamp, buffer.frameLength, buffer.mutableAudioBufferList) == noErr)
+        #expect(silence.boolValue == silent)
+        let channels = try #require(buffer.floatChannelData)
+        return (0..<4).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(buffer.frameLength))) }
+    }
+    for (playback, directory) in [(controller, actualDirectory), (control, expectedDirectory)] {
+        playback.updateOutputDevice([z1])
+        let core = playback.core
+        for deck in [DeckID.a, .b] {
+            let samples: [Float] = (0..<8192).flatMap { frame -> [Float] in
+                deck == .a ? [0.8 + Float(frame % 128) / 1024, 0] : [0, -0.25 - Float(frame % 128) / 2048]
+            }
+            let asset = try PCMAsset(interleavedStereo: samples, sampleRate: sampleRate)
+            let generation = try core.load(asset, deck: deck, grid: nil)
+            try core.play(deck: deck, generation: generation)
+        }
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .b)
+        try await playback.startRecording(directory: directory)
+    }
+    let oldSource = try makeSource(controller, enabled: true)
+    let uninterrupted = try makeSource(control, enabled: true)
+    for _ in 0..<4 { #expect(try render(oldSource) == render(uninterrupted)) }
+    let frame = controller.core.renderedOutputFrame
+    controller.handleOutputEvent(.interruptionBegan, outputs: [z1]) { Issue.record("Restarted during interruption") }
+    oldSource.suspendAndWait()
+    #expect(try render(oldSource, silent: true).flatMap { $0 }.allSatisfy { $0 == 0 })
+    #expect(controller.isRecording && controller.core.recording.capturedFrames == frame)
+    #expect(controller.core.renderedOutputFrame == frame)
+    var reopened: TDJNativeAudioSource?
+    controller.handleOutputEvent(.interruptionEnded(shouldResume: true), outputs: [z1]) {
+        reopened = try makeSource(controller, enabled: !bypassOnRecovery)
+    }
+    uninterrupted.setMainCompressorEnabled(!bypassOnRecovery)
+    let newSource = try #require(reopened)
+    let actual = try render(newSource)
+    let expected = try render(uninterrupted)
+    let peakDelta = zip(actual[0], expected[0]).map { abs($0 - $1) }.max() ?? 0
+    print("Master rebuild sample rate \(sampleRate), bypass \(bypassOnRecovery), peak delta \(peakDelta)")
+    #expect(peakDelta == 0)
+    #expect(actual[1] == expected[1] && actual[2] == expected[2] && actual[3] == expected[3])
+    #expect(actual[2].allSatisfy { $0 == 0 } && actual[3].allSatisfy { $0 < 0 })
+    #expect(controller.core.snapshot()?.a.sourceFrame == control.core.snapshot()?.a.sourceFrame)
+    #expect(controller.core.snapshot()?.b.sourceFrame == control.core.snapshot()?.b.sourceFrame)
+    #expect(controller.core.recording.capturedFrames == frame + 512)
+    #expect(controller.core.recording.droppedFrames == 0)
+    await controller.finishRecording()
+    await control.finishRecording()
+    func savedPCM(in directory: URL) throws -> [[Float]] {
+        let url = try #require(SetRecorder.savedRecordings(in: directory).first)
+        let file = try AVAudioFile(forReading: url)
+        #expect(file.length == Int64(frame + 512))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: pcm)
+        let channels = try #require(pcm.floatChannelData)
+        return (0..<2).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(pcm.frameLength))) }
+    }
+    let recorded = try savedPCM(in: actualDirectory)
+    #expect(try recorded == savedPCM(in: expectedDirectory))
+    #expect(recorded[0][Int(frame)] > expected[0][0])
+    #expect(recorded[1].suffix(512).allSatisfy { $0 == 0 })
+}
 
 @Test func z1OutputMatchesTheRearAndHeadphoneChannelLabels() throws {
     let format = try AudioOutputRoute.masterAndHeadphones.format(sampleRate: 48000, device: "Z1")

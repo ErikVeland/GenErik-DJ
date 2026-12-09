@@ -368,6 +368,8 @@ bool tdj_preview_push(tdj_engine *engine, const float *stereo, uint32_t count, d
 bool tdj_render_buses(tdj_engine *engine, uint32_t count, float *left, float *right, float *cue_left, float *cue_right);
 bool tdj_render_recorded_buses(tdj_engine *engine, tdj_recording *recording, uint32_t count, float *left, float *right,
                                float *cue_left, float *cue_right);
+bool tdj_render_device_buses(tdj_engine *engine, tdj_recording *recording, uint32_t count, float *left, float *right,
+                            float *cue_left, float *cue_right, bool main_compressor_enabled);
 #ifdef __cplusplus
 }
 #endif

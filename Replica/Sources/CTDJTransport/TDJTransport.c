@@ -10,6 +10,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include "TDJMixer.h"
+#include "TDJMainCompressor.h"
 #include "TDJBassAssist.h"
 #include "TDJEffects.h"
 #include "TDJAsset.h"
@@ -228,6 +229,8 @@ struct tdj_engine {
     _Atomic int sync_entry_policy;
     double rate, gain, bpm, epoch_ticks;
     mixer mix;
+    tdj_main_compressor main_compressor;
+    bool main_compressor_started;
     bass_assist bass;
     _Atomic int32_t bass_mode, bass_leader;
     _Atomic bool sharp_crossfader;
@@ -3187,6 +3190,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         tails[offset] = 0;
     tails[sizeof(e->hotcue_tails) - 1] = 0;
     e->rate = rate;
+    tdj_main_compressor_init(&e->main_compressor, rate, false);
     e->deck_count = 2;
     atomic_init(&e->sync_entry_policy, SYNC_LEGACY);
     atomic_init(&e->extra_prepared, false);
@@ -5822,32 +5826,43 @@ void tdj_external_input_mix(tdj_engine *e, double level, double cue_gain) {
 bool tdj_render(tdj_engine *e, uint32_t count, float *left, float *right) {
     return tdj_render_buses(e, count, left, right, NULL, NULL);
 }
+typedef enum { MAIN_OUTPUT_RAW, MAIN_OUTPUT_BYPASS, MAIN_OUTPUT_COMPRESS } main_output_mode;
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                                  float *cue_left, float *cue_right);
+                                  float *cue_left, float *cue_right, main_output_mode main_output);
 bool tdj_render_buses(tdj_engine *e, uint32_t count, float *left, float *right, float *cue_left, float *cue_right) {
     return tdj_render_recorded_buses(e, NULL, count, left, right, cue_left, cue_right);
 }
-bool tdj_render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                               float *cue_left, float *cue_right) {
+static bool render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
+                                  float *cue_left, float *cue_right, main_output_mode main_output) {
 #if defined(__aarch64__) || defined(__arm64__)
     if (!count)
-        return render_buses_internal(e, recording, count, left, right, cue_left, cue_right);
+        return render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output);
     uint64_t saved_fpcr;
     __asm__ volatile("mrs %0, fpcr" : "=r"(saved_fpcr));
     const uint64_t render_fpcr = saved_fpcr | (UINT64_C(1) << 24);
     if (render_fpcr != saved_fpcr)
         __asm__ volatile("msr fpcr, %0" ::"r"(render_fpcr) : "memory");
-    const bool rendered = render_buses_internal(e, recording, count, left, right, cue_left, cue_right);
+    const bool rendered = render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output);
     if (render_fpcr != saved_fpcr)
         __asm__ volatile("msr fpcr, %0" ::"r"(saved_fpcr) : "memory");
     return rendered;
 #else
-    return render_buses_internal(e, recording, count, left, right, cue_left, cue_right);
+    return render_buses_internal(e, recording, count, left, right, cue_left, cue_right, main_output);
 #endif
 }
 
+bool tdj_render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
+                               float *cue_left, float *cue_right) {
+    return render_recorded_buses(e, recording, count, left, right, cue_left, cue_right, MAIN_OUTPUT_RAW);
+}
+bool tdj_render_device_buses(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
+                            float *cue_left, float *cue_right, bool main_compressor_enabled) {
+    return render_recorded_buses(e, recording, count, left, right, cue_left, cue_right,
+                                 main_compressor_enabled ? MAIN_OUTPUT_COMPRESS : MAIN_OUTPUT_BYPASS);
+}
+
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
-                                  float *cue_left, float *cue_right) {
+                                  float *cue_left, float *cue_right, main_output_mode main_output) {
     if (count && (!left || !right || ((cue_left == NULL) != (cue_right == NULL))))
         return false;
     if (atomic_flag_test_and_set_explicit(&e->render_busy, memory_order_acquire)) {
@@ -6916,6 +6931,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         groove_update(e, &e->decks[i], false, groove_auxiliary_clock);
     }
     publish(e);
+    // Keep the envelope with the transport when the output graph is rebuilt.
+    if (count && main_output != MAIN_OUTPUT_RAW) {
+        const bool enabled = main_output == MAIN_OUTPUT_COMPRESS;
+        if (!e->main_compressor_started) {
+            e->main_compressor.blend = enabled ? 1.0f : 0.0f;
+            e->main_compressor_started = true;
+        }
+        tdj_main_compressor_process(&e->main_compressor, left, right, count, enabled);
+    }
     atomic_flag_clear_explicit(&e->render_busy, memory_order_release);
     return true;
 }
