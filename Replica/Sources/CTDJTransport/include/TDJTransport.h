@@ -94,6 +94,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_S2MK2_RATE 7
 #define TDJ_TOUCH_S2MK2_CONTACT 8
 #define TDJ_TOUCH_S2MK2_ABSOLUTE_RATE 9
+#define TDJ_TOUCH_FIXED_RATE_SLICE 10
 #define TDJ_RATE 14
 #define TDJ_FX 15
 #define TDJ_FX_FREE_DELAY 128
@@ -312,6 +313,7 @@ double tdj_controller_loop_scratch_resume_frame(double position, double sample_r
                                                 double speed, bool keylock, bool synced, double start, double end);
 double tdj_controller_synced_scratch_resume_delay(double beat, double bpm, double output_rate);
 double tdj_loop_wrap_position(double frame, double start, double end);
+double tdj_slice_phase_position(double start, double end, double elapsed, double rate);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);

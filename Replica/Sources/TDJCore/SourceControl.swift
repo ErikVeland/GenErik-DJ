@@ -83,7 +83,7 @@ public enum SourceControl: Sendable {
                                  synced: Bool, encoderPosition: Int64? = nil)
     case performance(
         PerformanceAction, DeckID, UInt64, value: Double, end: Double, enabled: Bool, quantum: Double,
-        touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil)
+        touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil, fixedRateSlice: Bool = false)
 
     package static let superSlicerReleaseValue = Double(TDJ_TOUCH_SUPERSLICER_RELEASE)
     package static let controllerScratchReleaseValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE)
@@ -176,7 +176,7 @@ public enum SourceControl: Sendable {
     }
 
     public var cueContinuationPark: Self? {
-        guard case .performance(.touch, let deck, let generation, let value, let end, false, let option, _, _, _) = self,
+        guard case .performance(.touch, let deck, let generation, let value, let end, false, let option, _, _, _, _) = self,
             value == Double(TDJ_TOUCH_CUE_CONTINUE)
         else { return nil }
         return .finishCueContact(
@@ -320,7 +320,7 @@ public enum SourceControl: Sendable {
             result.scratch_encoder_position_valid = encoderPosition != nil
         case .performance(
             let action, let id, let generation, let value, let end, let enabled, let quantum, let touchRate,
-            let followsPosition, let stutter):
+            let followsPosition, let stutter, let fixedRateSlice):
             result.kind = action.rawValue
             deck(id, generation)
             result.value = value
@@ -328,7 +328,10 @@ public enum SourceControl: Sendable {
             result.value3 = quantum
             result.flag = enabled ? 1 : 0
             if action == .touch, enabled, let touchRate {
-                result.flag = followsPosition ? TDJ_TOUCH_FOLLOWS_POSITION : TDJ_TOUCH_WITH_RATE
+                result.flag =
+                    if followsPosition { TDJ_TOUCH_FOLLOWS_POSITION }
+                    else if fixedRateSlice { TDJ_TOUCH_FIXED_RATE_SLICE }
+                    else { TDJ_TOUCH_WITH_RATE }
                 result.touch_rate = touchRate
                 if let stutter { result.stutter = stutter.native }
             }

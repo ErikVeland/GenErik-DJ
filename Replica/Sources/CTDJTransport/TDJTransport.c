@@ -1109,6 +1109,10 @@ double tdj_loop_wrap_position(double frame, double start, double end) {
     return start + (offset < 0 ? offset + length : offset);
 }
 
+double tdj_slice_phase_position(double start, double end, double elapsed, double rate) {
+    return tdj_loop_wrap_position(touch_entry(start, end, rate) + elapsed * rate, start, end);
+}
+
 static double frame_in_loop(const deck *d, double frame) {
     return tdj_loop_wrap_position(frame, d->loop_start, d->loop_end);
 }
@@ -4935,13 +4939,14 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         bool absolute_rate = c.flag == TDJ_TOUCH_S2MK2_ABSOLUTE_RATE;
         bool s2mk2_contact = c.flag == TDJ_TOUCH_S2MK2_CONTACT || absolute_rate;
         bool s2mk2_scratch = s2mk2_contact || c.flag == TDJ_TOUCH_S2MK2_RATE;
+        bool fixed_rate_slice = c.flag == TDJ_TOUCH_FIXED_RATE_SLICE;
         if (c.flag != 0 && c.flag != 1 && c.flag != TDJ_TOUCH_WITH_RATE &&
-            c.flag != TDJ_TOUCH_FOLLOWS_POSITION && !s2mk2_scratch)
+            c.flag != TDJ_TOUCH_FOLLOWS_POSITION && !s2mk2_scratch && !fixed_rate_slice)
             return TDJ_INVALID;
         if (s2mk2_scratch && (c.value2 != 0 || c.value3 != 0 || c.stutter.count))
             return TDJ_INVALID;
         bool follows_position = c.flag == TDJ_TOUCH_FOLLOWS_POSITION;
-        bool with_rate = c.flag == TDJ_TOUCH_WITH_RATE || follows_position || s2mk2_scratch;
+        bool with_rate = c.flag == TDJ_TOUCH_WITH_RATE || follows_position || s2mk2_scratch || fixed_rate_slice;
         if (with_rate && (!isfinite(c.touch_rate) || (!absolute_rate && fabs(c.touch_rate) > 4)))
             return TDJ_INVALID;
         double scratch_speed = s2mk2_scratch ? source_rate(e, d) : 1;
@@ -5060,14 +5065,15 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             double now = timed_slice ? beat_now(e) : 0;
             bool reentry = timed_slice && d->stopped_slice_contact && d->state == TDJ_PAUSED &&
                 !d->slice_play_preparing && d->loop_enabled && !d->map.count && d->bpm > 0 &&
-                c.value2 > c.value && with_rate && c.touch_rate == 1 && !c.stutter.count && !follows_position;
+                c.value2 > c.value && with_rate && (c.touch_rate == 1 || fixed_rate_slice) &&
+                !c.stutter.count && !follows_position;
             bool retry_reentry = reentry && c.has_slice_deadline && isfinite(c.slice_deadline);
             double slice_deadline = 0;
             if (timed_slice)
                 slice_deadline = retry_reentry ? c.slice_deadline : ceil(now / c.value3) * c.value3;
             if (retry_reentry && slice_deadline < now) {
                 double elapsed = (now - slice_deadline) * 60 * d->asset->rate / d->bpm;
-                entry = c.value + fmod(elapsed, c.value2 - c.value);
+                entry = tdj_slice_phase_position(c.value, c.value2, elapsed, c.touch_rate);
                 proposed.position = entry;
                 timed_slice = false;
             }
@@ -5552,7 +5558,7 @@ static void controls(tdj_engine *e) {
             touch_noop = !e->decks[c.deck].touch_active && !e->decks[c.deck].slice_play_preparing;
         bool s2mk2_scratch = c.flag == TDJ_TOUCH_S2MK2_RATE || c.flag == TDJ_TOUCH_S2MK2_CONTACT ||
                              c.flag == TDJ_TOUCH_S2MK2_ABSOLUTE_RATE;
-        if (c.kind == TDJ_TOUCH && (c.flag == TDJ_TOUCH_WITH_RATE || s2mk2_scratch) &&
+        if (c.kind == TDJ_TOUCH && (c.flag == TDJ_TOUCH_WITH_RATE || c.flag == TDJ_TOUCH_FIXED_RATE_SLICE || s2mk2_scratch) &&
             valid_deck_command(e, c.deck)) {
             deck *d = &e->decks[c.deck];
             same_touch =

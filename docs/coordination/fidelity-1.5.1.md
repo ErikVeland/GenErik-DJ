@@ -742,6 +742,14 @@ The host fixture uses original Z1 MODE and Cue reports while Deck B plays. It co
 
 All 25 focused Mac cases and 332 archive cases passed. The iOS ARM64 Swift parse passed. The C syntax check passed with the existing loop recorder conversion warning. The first combined Mac run stopped before it returned results. The rerun passed the two queued Play checks under command pressure. Logs and the failing baseline are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r964`.
 
+### Retain Reverse and Pitch phase through a cold read
+
+R965 captures each changed-column command after TDJ1 Play and Stop. It registers the original effect source bank at `0x174FA0` before installing the voice at `0x18F24A`. The mixer at `0x194C40` then reads the correct signed row rate. The fixture supplies a source-frame tag on the left and a steady gain reference on the right. Each of 36 paired renders compares a ready cache with the same cache supplied 257 frames after the deadline. Once audible, the largest tag difference at the same output frame is 0.014 source frames. Both Flux settings and both Stop timings pass at 64, 128 and 256 frames per callback. [Archive mixer replay](../../tools/fidelity/arm_cold_waveform_slice_render.py)
+
+The GenErik baseline held Reverse, Pitch Up and Pitch Down until the following quarter beat. The waveform gesture now marks these as fixed-rate rows. The worker and renderer share the same signed source calculation. It advances the slice by the elapsed beats at the row rate and wraps it within the selected region. The existing source coverage check still gates admission.
+
+The archived ready-cache Reverse was 511 frames behind its command position at the deadline. The two Pitch rows had smaller offsets that varied with callback size. This change matches late-read phase relative to GenErik's warm entry. It preserves GenErik's existing warm positions and slice bounds. Absolute pre-roll, Brake, Scratch, adaptive grids and physical timing remain open. All 30 focused Mac cases passed in the serial rerun. The held rows entered at the signed source phase. Lift cancelled the delayed Reverse and Deck B master matched its control sample for sample. The 36 paired row comparisons, 40 Slice regressions and 288 mixed-row archive checks passed. The iOS ARM64 Swift parse and C syntax check passed with the existing C loop recorder warning. Logs and the failing baseline are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r965`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

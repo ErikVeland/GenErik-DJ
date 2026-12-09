@@ -12,7 +12,7 @@ extension SourceControl {
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -27,7 +27,7 @@ extension SourceControl {
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _):
+            .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -39,6 +39,11 @@ extension SourceControl {
 
     /// Conservative preparation only. The C consumer validates and schedules the action.
     public func preparationTargets(snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64) -> [PCMSourceTarget] {
+        preparationTargets(snapshot: snapshot, deck: deck, frames: frames, sliceDeadline: nil)
+    }
+    package func preparationTargets(
+        snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64, sliceDeadline: Double?
+    ) -> [PCMSourceTarget] {
         guard self.deck == nil || self.deck == deck || gridPeers[deck] != nil, frames > 0 else { return [] }
         let state = snapshot[deck]
         guard state.phase != .empty else { return [] }
@@ -413,7 +418,7 @@ extension SourceControl {
             hotcueOutgoing = outgoing
             preservePending = false
         case .performance(
-            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter):
+            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter, _):
             switch action {
             case .jump:
                 target.position = bounded(value)
@@ -475,6 +480,12 @@ extension SourceControl {
                     if !state.touchActive && !state.loopEnabled { target.continuingPosition = state.sourceFrame }
                     target.reserveContinuing = state.fluxEnabled
                     if let touchRate { target.performanceRate = touchRate }
+                    if let deadline = sliceDeadline, deadline < snapshot.masterBeat, end > value,
+                        let sourceRate = state.sourceSampleRate, state.sourceBPM > 0
+                    {
+                        let elapsed = (snapshot.masterBeat - deadline) * 60 * sourceRate / state.sourceBPM
+                        target.position = tdj_slice_phase_position(value, end, elapsed, touchRate ?? 1)
+                    }
                 } else {
                     target.stutter = nil
                     target.performanceRate = 1
@@ -580,7 +591,7 @@ extension SourceControl {
                 let range = lower..<upper
                 if let aligned = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: beat, within: range) {
                     target.position = aligned
-                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _) = self,
+                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _, _) = self,
                     let entry = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: 0, within: range)
                 {
                     target.position = entry
