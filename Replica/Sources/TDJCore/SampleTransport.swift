@@ -276,6 +276,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let pendingLoopEnd: Double
     let pendingLoopPosition: Double?
     public let pendingJumpIsLoop: Bool
+    let pendingGridReset: Bool?
     public let pendingTouchRate: Double
     public let pendingTouchRateValid: Bool
     public let generation: UInt64
@@ -343,6 +344,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         pendingTouchEnd = value.pending_touch_end
         pendingLoopEnd = value.pending_loop_end
         pendingJumpIsLoop = value.jump_loop != 0
+        pendingGridReset = value.jump_grid_reset != 0 ? true : nil
         pendingLoopPosition = jumpPending && pendingJumpIsLoop ? value.pending_loop_position : nil
         pendingTouchRate = value.pending_touch_rate
         pendingTouchRateValid = value.pending_touch_rate_valid != 0

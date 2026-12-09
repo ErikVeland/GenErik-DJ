@@ -228,7 +228,7 @@ typedef struct {
     double loop_start, loop_end, continuing_frame, performance_rate;
     double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     double pending_loop_position;
-    int32_t touch_was_playing, jump_loop, slice_play_promoted, slice_play_preparing, ordinary_freeze;
+    int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
     tdj_stutter_sequence stutter, pending_stutter;

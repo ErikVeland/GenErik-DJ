@@ -336,6 +336,10 @@ static double travel_rate(const tdj_stream_target *target) {
         : target->source_speed * fmax(1, fabs(target->performance_rate));
 }
 
+static double grid_reset_preroll(const tdj_stream_target *target, double step, double output_rate) {
+    return target->grid_reset_preroll ? round(255 * output_rate / 44100) * step * target->source_speed : 0;
+}
+
 static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve, double position, bool wrap,
                           uint32_t maximum_frames, tdj_stream_request *r) {
     tdj_stream *s = a->stream;
@@ -345,7 +349,7 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
     if (!isfinite(travel))
         return add_range(a, r, 0, (double)a->frames);
     bool stretch = !t->bidirectional_scratch && t->keylock && t->performance_rate == 1;
-    double history = stretch ? s->seek_length * step : 0;
+    double history = fmax(stretch ? s->seek_length * step : 0, grid_reset_preroll(t, step, s->config.output_rate));
     double ahead = stretch
                        ? (s->input_latency + speed * s->output_latency + 64 * speed + 2) * step
                        : 2;
@@ -492,7 +496,8 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
     double step = a->rate / s->config.output_rate, speed = target->source_speed;
     double travel = frames * step * travel_rate(target);
     bool stretch = !target->bidirectional_scratch && target->keylock && target->performance_rate == 1;
-    double history = stretch ? s->seek_length * step : 0;
+    double history = fmax(stretch ? s->seek_length * step : 0,
+                          grid_reset_preroll(target, step, s->config.output_rate));
     double ahead = stretch
                        ? (s->input_latency + speed * s->output_latency + 64 * speed + 2) * step
                        : 2;

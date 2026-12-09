@@ -85,6 +85,106 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     }
 }
 
+@Test(arguments: [64, 128, 256], [false, true])
+@MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, streamed: Bool) async throws {
+    let rate = block == 128 ? 48_000.0 : 44_100.0
+    let framesPerBeat = rate / 2
+    let destination = 65_536
+    let core = try SampleTransport(sampleRate: rate)
+    var pcm = [Float](repeating: 0, count: 176_400 * 2)
+    for frame in 0..<(pcm.count / 2) {
+        if ((destination - 2000)..<(destination + 2000)).contains(frame) {
+            pcm[frame * 2 + 1] = 0.125
+        } else {
+            pcm[frame * 2] = 0.125
+        }
+    }
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pcm")
+    defer { if streamed { try? FileManager.default.removeItem(at: url) } }
+    let asset: PCMAsset
+    if streamed {
+        try pcm.withUnsafeBytes { try Data($0).write(to: url) }
+        asset = try PCMAsset(streamedFile: url, frames: UInt64(pcm.count / 2), sampleRate: rate, outputSampleRate: rate)
+    } else {
+        asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+    }
+    let loop = 4_000..<(4_000 + 4 * framesPerBeat)
+    let a = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: 8_000, synced: false,
+                                 loop: streamed ? loop : nil)
+    func prepare(_ targets: [PCMSourceTarget]) async throws -> UInt64 {
+        let deadline = ContinuousClock.now + .seconds(5)
+        return try await asset.prepareSources(targets, generation: a) {
+            if ContinuousClock.now >= deadline { throw TransportError.sourceCold }
+        }
+    }
+    let loadTicket = streamed
+        ? try await prepare([.init(position: 8_000, loopStart: loop.lowerBound, loopEnd: loop.upperBound)]) : 0
+    try core.submitPreparedLoad(generation: a, preparationTicket: loadTicket)
+    let b = try core.load(stereoAsset(rate: rate, left: 0.0625, right: 0), deck: .b, grid: grid)
+    try core.setMasterBPM(120)
+    for (deck, generation) in [(DeckID.a, a), (.b, b)] {
+        try core.setSync(false, deck: deck, generation: generation)
+        try core.setKeylock(false, deck: deck, generation: generation)
+        try core.play(deck: deck, generation: generation)
+    }
+    _ = core.renderOffline(frames: block)
+    try core.setSync(true, deck: .a, generation: a)
+    try core.setSync(true, deck: .b, generation: b)
+    _ = core.renderOffline(frames: block)
+    let clock = try #require(core.snapshot())
+    try #require(clock.a.phase == .playing && clock.b.phase == .playing)
+    let afterBeat = ceil(clock.masterBeat) + 1 / 4096.0
+    _ = core.renderOffline(frames: Int(((afterBeat - clock.masterBeat) * framesPerBeat).rounded()))
+    let before = try #require(core.snapshot())
+    let deadlineBeat = ceil(before.masterBeat)
+    let alignment = try BeatGrid(bpm: 120, anchorFrame: Double(destination) - deadlineBeat * framesPerBeat,
+                                 sampleRate: rate)
+    let reset = SourceControl.grid(alignment, .a, a, edit: .reset)
+    let targets = reset.preparationTargets(snapshot: before, deck: .a, frames: asset.frames)
+    #expect(targets.count == 2 && targets.last?.gridResetPreroll == true)
+    if streamed {
+        let ticket = try await prepare(targets)
+        try core.submit(reset, preparations: [.init(asset: asset, deck: .a, generation: a, ticket: ticket)])
+    } else {
+        try core.submit(reset)
+    }
+    core.processControlsWhileIdle()
+    let accepted = try #require(core.snapshot())
+    try #require(accepted.a.jumpPending && accepted.a.pendingJumpBeat == deadlineBeat)
+    try #require(abs(accepted.a.pendingJumpFrame - Double(destination)) < 0.000001)
+    let untilBeat = Int(((deadlineBeat - before.masterBeat) * framesPerBeat).rounded())
+
+    var left: [Float] = []
+    var right: [Float] = []
+    while right.count < untilBeat {
+        let callback = core.renderOffline(frames: min(block, untilBeat - right.count))
+        left += callback.left
+        right += callback.right
+    }
+    let boundary = try #require(core.snapshot())
+    #expect(boundary.a.jumpPending)
+    #expect(boundary.a.sourceFrame < Double(destination - 2000))
+    let settled = core.renderOffline(frames: 512)
+    let incomingLevel = try #require(settled.right.last)
+    let referenceLevel = try #require(settled.left.last)
+    let outgoingLevel = try #require(left.first) - referenceLevel
+    try #require(incomingLevel > 0 && outgoingLevel > 0)
+    let fade = Int((255 * rate / 44_100).rounded()) + 1
+    #expect(right[..<(untilBeat - fade + 2)].allSatisfy { $0 == 0 })
+    for offset in [2 - fade, -3 * fade / 4, -fade / 2, -fade / 4, -1] {
+        let incomingGain = right[untilBeat + offset] / incomingLevel
+        let outgoingGain = (left[untilBeat + offset] - referenceLevel) / outgoingLevel
+        #expect(abs(incomingGain - Float(fade - 1 + offset) / Float(fade)) < 0.002)
+        #expect(abs(outgoingGain - Float(-offset) / Float(fade)) < 0.002)
+    }
+    let continued = try #require(core.snapshot())
+    #expect(!continued.a.jumpPending && continued.a.phase == .playing && continued.b.phase == .playing)
+    #expect(continued.a.loopEnabled == streamed)
+    #expect(abs(continued.a.sourceFrame - Double(destination + 512)) < 0.000001)
+    #expect(!core.streamingSummary().continuityFailed)
+}
+
 @Test func aTempoChangeKeepsPhaseAndRetimesTheMusicalTarget() throws {
     let (core, a, b) = try pair()
     try core.play(deck: .a, generation: a)
