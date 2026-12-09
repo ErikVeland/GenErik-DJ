@@ -4,6 +4,7 @@
 #include <sched.h>
 
 enum { track_capacity = 4096 };
+enum { capture_open = 1u, capture_copying = 2u, capture_armed = 4u };
 typedef struct {
     uint64_t generation, start;
     uint32_t observation_order;
@@ -14,7 +15,6 @@ struct tdj_recording {
     float *samples;
     uint32_t capacity;
     _Atomic uint64_t read, write, dropped;
-    // Bit 0 permits capture; bit 1 identifies a callback already copying.
     _Atomic unsigned gate;
     _Atomic bool failed;
     tdj_recorded_track tracks[track_capacity], tracklist[track_capacity];
@@ -63,7 +63,7 @@ void tdj_recording_destroy(tdj_recording *r) {
         free(r);
     }
 }
-void tdj_recording_start(tdj_recording *r) {
+static void reset_capture(tdj_recording *r) {
     prepare_storage_pages(r);
     atomic_store(&r->read, 0);
     atomic_store(&r->write, 0);
@@ -78,18 +78,29 @@ void tdj_recording_start(tdj_recording *r) {
     }
     r->tracks_overflowed = false;
     r->tracklist_overflowed = false;
-    atomic_store_explicit(&r->gate, 1, memory_order_release);
+}
+void tdj_recording_start(tdj_recording *r) {
+    reset_capture(r);
+    atomic_store_explicit(&r->gate, capture_open, memory_order_release);
+}
+void tdj_recording_arm_start(tdj_recording *r) {
+    atomic_store_explicit(&r->gate, capture_armed, memory_order_release);
+}
+void tdj_recording_start_armed(tdj_recording *r) {
+    reset_capture(r);
+    unsigned expected = capture_armed;
+    atomic_compare_exchange_strong_explicit(&r->gate, &expected, capture_open, memory_order_release, memory_order_relaxed);
 }
 void tdj_recording_request_stop(tdj_recording *r) {
-    atomic_fetch_and_explicit(&r->gate, ~1u, memory_order_acq_rel);
+    atomic_fetch_and_explicit(&r->gate, ~(unsigned)(capture_open | capture_armed), memory_order_acq_rel);
 }
 void tdj_recording_stop(tdj_recording *r) {
     tdj_recording_request_stop(r);
-    while (atomic_load_explicit(&r->gate, memory_order_acquire) & 2u)
+    while (atomic_load_explicit(&r->gate, memory_order_acquire) & capture_copying)
         sched_yield();
 }
 bool tdj_recording_is_capturing(const tdj_recording *r) {
-    return (atomic_load_explicit(&r->gate, memory_order_relaxed) & 1u) != 0;
+    return (atomic_load_explicit(&r->gate, memory_order_relaxed) & capture_open) != 0;
 }
 void tdj_recording_push(tdj_recording *r, uint32_t frames, const float *left, const float *right) {
     tdj_recording_push_tracks(r, frames, left, right, NULL, NULL);
@@ -144,9 +155,10 @@ void tdj_recording_push_capture(tdj_recording *r, uint32_t frames, const float *
 }
 
 tdj_recording_block tdj_recording_begin_block(tdj_recording *r, uint32_t frames) {
-    unsigned expected = 1;
+    unsigned expected = capture_open;
     if (!r || !frames || atomic_load_explicit(&r->gate, memory_order_relaxed) != expected ||
-        !atomic_compare_exchange_strong_explicit(&r->gate, &expected, 3, memory_order_acquire, memory_order_relaxed))
+        !atomic_compare_exchange_strong_explicit(&r->gate, &expected, capture_open | capture_copying,
+                                                 memory_order_acquire, memory_order_relaxed))
         return (tdj_recording_block){0};
     uint64_t w = atomic_load_explicit(&r->write, memory_order_relaxed);
     uint64_t rd = atomic_load_explicit(&r->read, memory_order_acquire);
@@ -154,7 +166,7 @@ tdj_recording_block tdj_recording_begin_block(tdj_recording *r, uint32_t frames)
     if (frames > available) {
         atomic_fetch_add_explicit(&r->dropped, frames - available, memory_order_relaxed);
         // End capture at the first lost frame. Keep the gate owned until the prefix is published.
-        atomic_fetch_and_explicit(&r->gate, available ? ~1u : 0u, memory_order_release);
+        atomic_fetch_and_explicit(&r->gate, available ? capture_copying : 0u, memory_order_release);
         if (!available)
             return (tdj_recording_block){0};
         frames = available;
@@ -187,7 +199,7 @@ void tdj_recording_finish_block(tdj_recording *r, const tdj_recording_block *blo
     if (tracklist)
         update_tracklist(r, tracklist, block->start, decks);
     atomic_store_explicit(&r->write, block->start + block->frames, memory_order_release);
-    atomic_fetch_and_explicit(&r->gate, ~2u, memory_order_release);
+    atomic_fetch_and_explicit(&r->gate, capture_open, memory_order_release);
 }
 uint32_t tdj_recording_track_count(const tdj_recording *r) {
     return r->track_count;

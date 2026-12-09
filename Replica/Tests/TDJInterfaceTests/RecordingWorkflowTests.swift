@@ -1,8 +1,74 @@
+import AVFoundation
 import Foundation
 @testable import TDJInterface
 import Testing
 
 @testable import TDJCore
+
+@Test(.timeLimit(.minutes(1))) @MainActor
+func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = try PlaybackController(offline: true)
+    let core = playback.core
+    let rate = core.sampleRate
+    let master = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.25), -0.125], count: 4096).flatMap { $0 },
+                              sampleRate: rate)
+    let cue = try PCMAsset(interleavedStereo: Array(repeating: [Float(0), 0.375], count: 4096).flatMap { $0 },
+                           sampleRate: rate)
+    let a = try core.load(master, deck: .a, grid: nil, synced: false)
+    let b = try core.load(cue, deck: .b, grid: nil, synced: false)
+    try core.setMixer(.crossfader, value: 0)
+    try core.setMixer(.master, value: 0.5)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderBusesOffline(frames: 512)
+
+    let (prepared, signal) = AsyncStream<Void>.makeStream()
+    let (release, releaseSignal) = AsyncStream<Void>.makeStream()
+    defer { releaseSignal.finish() }
+    playback.recordingPreparedCheckpoint = {
+        signal.yield(())
+        signal.finish()
+        var events = release.makeAsyncIterator()
+        _ = await events.next()
+    }
+    let start = Task { try await playback.startRecording(directory: root) }
+    var ready = prepared.makeAsyncIterator()
+    _ = await ready.next()
+    #expect(!playback.isRecording)
+    let beforeStop = core.renderBusesOffline(frames: 128)
+    #expect(core.recording.capturedFrames == 128)
+    var stopRequested = false
+    let stop = Task {
+        stopRequested = true
+        await playback.finishRecording()
+    }
+    while !stopRequested { await Task.yield() }
+    for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+    #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+    for _ in 0..<3 {
+        let afterStop = core.renderBusesOffline(frames: 128)
+        #expect(afterStop.left == beforeStop.left && afterStop.right == beforeStop.right)
+        #expect(afterStop.cueLeft == beforeStop.cueLeft && afterStop.cueRight == beforeStop.cueRight)
+        #expect(core.recording.capturedFrames == 128)
+    }
+    releaseSignal.finish()
+    try await start.value
+    await stop.value
+    #expect(core.snapshot()?.a.phase == .playing && core.snapshot()?.b.phase == .playing)
+    #expect(!playback.isRecording && playback.recordingError == nil)
+    let url = try #require(SetRecorder.savedRecordings(in: root).first)
+    let file = try AVAudioFile(forReading: url)
+    #expect(file.length == 128)
+    let pcm = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 128))
+    try file.read(into: pcm)
+    let channels = try #require(pcm.floatChannelData)
+    #expect(Array(UnsafeBufferPointer(start: channels[0], count: 128)) == beforeStop.left.map { 2 * $0 })
+    #expect(Array(UnsafeBufferPointer(start: channels[1], count: 128)) == beforeStop.right.map { 2 * $0 })
+}
 
 @Test @MainActor func backgroundPreparationPreservesPlaybackAndRecording() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

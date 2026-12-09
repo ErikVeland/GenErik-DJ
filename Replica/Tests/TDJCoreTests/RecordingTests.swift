@@ -280,6 +280,30 @@ func stalledRecordingRetainsTheContiguousPrefixAndKeepsBothOutputBuses(block: In
     #expect(Array(UnsafeBufferPointer(start: buffer.floatChannelData![1], count: 2)) == rejected)
 }
 
+@Test func recordingStopCancelsArmedStartAndAllowsANewTake() throws {
+    let ring = try RecordingBuffer(capacity: 16)
+    let samples: [Float] = [0.125, 0.25]
+    func capture() {
+        samples.withUnsafeBufferPointer { ring.capture(frames: 2, left: $0.baseAddress!, right: $0.baseAddress!) }
+    }
+    ring.start()
+    capture()
+    ring.stop()
+    #expect(ring.capturedFrames == 2)
+    ring.armStart()
+    ring.requestStop()
+    ring.startArmed()
+    capture()
+    #expect(ring.capturedFrames == 0 && ring.droppedFrames == 0)
+    ring.armStart()
+    capture()
+    #expect(ring.capturedFrames == 0)
+    ring.startArmed()
+    capture()
+    ring.stop()
+    #expect(ring.capturedFrames == 2 && ring.droppedFrames == 0)
+}
+
 @Test func recordingCaptureStopsBeforeFinalisationWhilePlaybackContinues() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

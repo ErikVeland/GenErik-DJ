@@ -630,6 +630,16 @@ R984 calls the TDJ1 recorder Stop entry at `0x18EB84`. The setter at `0x18DAF0` 
 
 The GenErik fixture fills the 127 standard mixer slots and suspends the AIFF writer. It stops capture after a partial block, then renders three further callbacks while the writer remains held. GenErik closes the gate when Stop requests finalisation. The stereo AIFF retains the exact captured prefix. Master, isolated Cue and both deck positions match the uninterrupted control from the first callback after Stop. This check starts with active capture. All 12 focused Mac cases, 153 archive cases and the iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r984`.
 
+### Stop during recording startup
+
+R985 holds file startup after the recording ring has opened but before the interface publishes the recorder. The Mac fixture records 128 frames and requests Stop, then renders three callbacks from both decks while startup remains held. The baseline adds those callbacks to the take and saves 512 frames.
+
+GenErik now arms capture before it starts the file worker. The worker can open capture only while the arm is present. Stop clears either an open gate or an arm for a pending start. It leaves an accepted copy for the writer to join. The change keeps file creation and capture storage preparation on the worker. A cancelled start with no audio leaves no empty take.
+
+The Mac take contains exactly 128 stereo frames. Both deck playheads advance, and master and isolated Cue remain sample-exact against the output before Stop. A native probe passes 2,000 concurrent start and Stop cases with AddressSanitizer and UndefinedBehaviorSanitizer, then opens a new take. All 14 focused Mac cases and both iOS ARM64 syntax checks passed.
+
+The TDJ1 Stop replay at `0x18EB84` includes one final callback during active capture. GenErik keeps the immediate cutoff from R984, including during startup. The archive replay covers active capture and does not stage the file worker during startup. All 153 archive capture and routing cases and 54,986 PCM16 sample comparisons passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r985`. [Archive replay](../../tools/fidelity/arm_recording_backpressure.py)
+
 ### Original Z1 output identity during recovery
 
 R945 compares TDJ1's route listener at `0x2978F0`, the interruption handler at `0x29AEBA` and the output mixer at `0x16EA80`. The route listener forwards the system event. The mixer keeps stereo master and stereo headphones on four buffers. Its two-buffer path supplies separate mono feeds. Its one-buffer path carries mono master and excludes the cue. Twelve archive sequences switch among these paths and restore the same four-channel output. This replay covers the software mixer and interruption decision. Physical USB route changes remain open. [Archive output replay](../../tools/fidelity/arm_output_buses.py)

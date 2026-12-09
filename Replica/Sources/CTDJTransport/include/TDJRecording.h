@@ -17,6 +17,9 @@ tdj_recording *tdj_recording_create(uint32_t capacity);
 void tdj_recording_destroy(tdj_recording *ring);
 // Start/reset on a worker, after stop and after the prior consumer has finished.
 void tdj_recording_start(tdj_recording *ring);
+// Arm before starting the worker. Stop cancels the arm if capture has not opened.
+void tdj_recording_arm_start(tdj_recording *ring);
+void tdj_recording_start_armed(tdj_recording *ring);
 // Close capture immediately; does not wait for an already accepted sample copy.
 void tdj_recording_request_stop(tdj_recording *ring);
 // Close capture and join an accepted copy before draining, resetting or destroying.
