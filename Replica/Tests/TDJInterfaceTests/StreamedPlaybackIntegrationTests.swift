@@ -2075,6 +2075,65 @@ private final class LiveSyncReadGate: @unchecked Sendable {
 }
 
 extension StreamedPlaybackIntegrationTests {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func streamedClockTakeoverKeepsTheIndependentCue(keylock: Bool) async throws {
+        let (streamed, resident, root, track, store) = try await fixture(bpm: 24)
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let rate = 44_100.0
+        let grid = try BeatGrid(bpm: 24, anchorFrame: 0, sampleRate: rate)
+        let cue = try PCMAsset(
+            interleavedStereo: Array(repeating: [Float(0), -0.2], count: 8 * 44_100).flatMap { $0 },
+            sampleRate: rate)
+        let frames = UInt64(track.analysis.frameCount)
+        let samples: [Float] = (0..<Int(frames) * 2).map { index in
+            index.isMultiple(of: 2) ? 0.12 + Float(sin(Double(index / 2) * 0.079)) * 0.02 : 0
+        }
+        let raw = root.appendingPathComponent("takeover.pcm")
+        try samples.withUnsafeBytes { try Data($0).write(to: raw) }
+        let streamedAsset = try PCMAsset(streamedFile: raw, frames: frames, sampleRate: rate, outputSampleRate: rate)
+        let residentAsset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+        for (controller, asset) in [(streamed, streamedAsset), (resident, residentAsset)] {
+            try await controller.load(track: track, store: store, deck: .a, preparedAsset: asset, synced: false)
+            controller.setBeatLockEnabled(false)
+            try controller.setSync(false, deck: .a)
+            try controller.setKeylock(keylock, deck: .a)
+            try controller.setMasterBPM(30)
+            try controller.setFreeRate(1.25, deck: .a)
+            await controller.flushSourcePreparations()
+            try controller.play(.a)
+            await controller.flushSourcePreparations()
+            let peer = try controller.core.load(cue, deck: .b, grid: grid, synced: false)
+            try controller.core.play(deck: .b, generation: peer)
+            try controller.setMixer(.crossfader, value: 0)
+            try controller.setMixer(.cueBlend, value: 0)
+            try controller.setMixer(.cue, value: 1, deck: .b)
+            for _ in 0..<4 { _ = controller.core.renderBusesOffline(frames: 512) }
+            let before = try #require(controller.core.snapshot())
+            try #require(before.a.phase == .playing && before.a.speed == 1.25)
+            try controller.restoreSync(deck: .a, bar: true)
+            await controller.flushSourcePreparations()
+            let accepted = try #require(controller.core.snapshot())
+            #expect(accepted.a.synced && accepted.a.keylock == keylock)
+            #expect(accepted.masterBPM == 24 && accepted.a.speed == 1)
+            #expect(accepted.a.sourceFrame == before.a.sourceFrame)
+            #expect(accepted.b.phase == before.b.phase && accepted.b.sourceFrame == before.b.sourceFrame)
+            #expect(accepted.b.speed == before.b.speed && accepted.b.synced == before.b.synced)
+        }
+        for _ in 0..<8 {
+            let actual = streamed.core.renderBusesOffline(frames: 128)
+            let expected = resident.core.renderBusesOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            #expect(actual.left.contains { abs($0) > 0.04 })
+            #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+            #expect(actual.cueLeft.allSatisfy { $0 == 0 } && actual.cueRight.allSatisfy { $0 < 0 })
+        }
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
     @MainActor func coldLiveBarSyncKeepsBothBusesUntilTheReadIsReady(keylock: Bool, mixerPressure: Bool) async throws {
         let (streamed, control, root, track, store) = try await fixture(bpm: 24)

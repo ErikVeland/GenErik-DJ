@@ -261,7 +261,7 @@ struct tdj_engine {
     _Atomic uint64_t snapshot_sequence, published_frame, published_clock_anchor_frame;
     _Atomic double published_bpm, published_beat;
     _Atomic int32_t published_running;
-    _Atomic uint32_t published_beat_fix_clock_decks;
+    _Atomic uint32_t published_beat_fix_clock_decks, published_live_sync_clock_decks;
     atomic_deck published[TDJ_DECK_COUNT];
     stream_claim claims[TDJ_STREAM_MAX_TICKETS * TDJ_DECK_COUNT];
     auxiliary_mix auxiliary;
@@ -666,6 +666,30 @@ static uint32_t beat_fix_clock_decks(tdj_engine *e) {
         return 0;
     if (playing)
         eligible &= playing;
+    return eligible && !groove_clock_in_use(e) ? eligible : 0;
+}
+
+static uint32_t live_sync_clock_decks(tdj_engine *e) {
+    if (!e->running)
+        return 0;
+    uint32_t eligible = 0, references = 0;
+    for (int i = 0; i < e->deck_count; ++i) {
+        const deck *d = &e->decks[i];
+        if (d->state == TDJ_QUEUED || d->jump_pending || d->scratch_resume_at || d->slice_play_preparing ||
+            d->touch_active)
+            return 0;
+        if (d->state != TDJ_PLAYING)
+            continue;
+        if (d->synced && d->bpm > 0)
+            references |= 1u << i;
+        if (d->bpm > 0 && d->bpm <= 1000 && !d->map.count && !d->groove.mode && !d->loop_enabled &&
+            !d->loop_rolling && !d->braking && d->performance_rate == 1 && !d->stream_failed)
+            eligible |= 1u << i;
+    }
+    if (references & (references - 1))
+        return 0;
+    if (references)
+        eligible &= references;
     return eligible && !groove_clock_in_use(e) ? eligible : 0;
 }
 
@@ -3066,6 +3090,7 @@ static void publish(tdj_engine *e) {
     atomic_store(&e->published_beat, beat);
     atomic_store(&e->published_running, e->running);
     atomic_store(&e->published_beat_fix_clock_decks, beat_fix_clock_decks(e));
+    atomic_store(&e->published_live_sync_clock_decks, live_sync_clock_decks(e));
     int visible_decks = microphone_channels(&e->auxiliary) >= 4 ? TDJ_DECK_COUNT : e->deck_count;
     atomic_store(&e->published_extra, visible_decks > 2);
     atomic_store(&e->published_crossfader, e->mix.crossfader.target);
@@ -3268,6 +3293,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     atomic_init(&e->published_beat, 0);
     atomic_init(&e->published_running, 0);
     atomic_init(&e->published_beat_fix_clock_decks, 0);
+    atomic_init(&e->published_live_sync_clock_decks, 0);
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         e->decks[i].free_rate = 1;
         e->decks[i].performance_rate = 1;
@@ -5479,10 +5505,12 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         // An active waveform contact retains its ownership until release.
         if (d->braking || d->touch_active || d->performance_rate != 1)
             return TDJ_ACTIVE_PERFORMANCE;
-        if (d->keylock && !supported_keylock_rate(e->bpm / deck_bpm(d)))
+        bool take_clock = c.flag == 1 && (live_sync_clock_decks(e) & (1u << c.deck));
+        double master = take_clock ? d->bpm : e->bpm;
+        if (d->keylock && !supported_keylock_rate(master / deck_bpm(d)))
             return TDJ_KEYLOCK_RANGE;
-        double position;
-        if (c.flag == 1) {
+        double position = d->position;
+        if (!take_clock && c.flag == 1) {
             double reference = beat_now(e);
             for (int i = 0; i < e->deck_count; ++i) {
                 deck *peer = &e->decks[i];
@@ -5493,27 +5521,44 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             }
             if (!bar_aligned_position(d, reference, &position))
                 return TDJ_ALIGNMENT_UNAVAILABLE;
-        } else if (!nearest_sync_position(d, beat_now(e), &position))
+        } else if (!take_clock && !nearest_sync_position(d, beat_now(e), &position))
             return TDJ_ALIGNMENT_UNAVAILABLE;
         deck proposed = *d;
         proposed.synced = true;
         proposed.position = position;
-        if (proposed.keylock && !supported_deck_keylock(&proposed, e->bpm))
+        if (proposed.keylock && !supported_deck_keylock(&proposed, master))
             return TDJ_KEYLOCK_RANGE;
-        int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+        int status = stream_validate(e, c.deck, &proposed, master, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
+        double previous_rate = source_rate(e, d);
+        bool voice_changed = !take_clock ||
+            fabs(deck_source_rate(&proposed, master) - previous_rate) > 1e-12;
         hotcue_transition fade = {0};
-        if (c.flag == 1 && fabs(position - d->position) > 1e-6) {
+        if (c.flag == 1 && (fabs(position - d->position) > 1e-6 || (take_clock && voice_changed))) {
             fade = playing_voice_tail(e, c.deck);
-            fade.stop_step = d->asset->rate / e->rate * source_rate(e, d);
+            fade.stop_step = d->asset->rate / e->rate * previous_rate;
             fade.continuous = true;
+        }
+        if (take_clock) {
+            double current = beat_now(e);
+            double phase = deck_beat(d, position) - active_grid_downbeat(d);
+            double shift = fmod(phase - current, 4);
+            if (fabs(shift) < 1e-9)
+                shift = 0;
+            else if (shift < 0)
+                shift += 4;
+            anchor_clock(e, current + shift);
+            e->bpm = master;
+            e->master_chosen = true;
         }
         d->synced = true;
         d->position = position;
-        reset_deck_keylock(e, c.deck);
-        d->keylock_enable_pending = d->keylock;
-        transition_request(e, c.deck, 0);
+        if (voice_changed) {
+            reset_deck_keylock(e, c.deck);
+            d->keylock_enable_pending = d->keylock;
+            transition_request(e, c.deck, 0);
+        }
         if (fade.read_outgoing || fade.tail_count) {
             dry_transition *transition = &e->transitions[c.deck];
             transition->pending = false;
@@ -7175,6 +7220,7 @@ bool tdj_read_snapshot(tdj_engine *e, tdj_snapshot *out) {
                               .master_beat = atomic_load(&e->published_beat),
                               .clock_running = atomic_load(&e->published_running),
                               .beat_fix_clock_decks = atomic_load(&e->published_beat_fix_clock_decks),
+                              .live_sync_clock_decks = atomic_load(&e->published_live_sync_clock_decks),
                               .a = read_deck(&e->published[0]),
                               .b = read_deck(&e->published[1])};
         value.extra_decks = atomic_load(&e->published_extra);

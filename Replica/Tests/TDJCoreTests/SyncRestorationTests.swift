@@ -557,7 +557,7 @@ func liveBarSyncRequiresThePlayingPeerToShareSync(peerSynced: Bool) throws {
     try core.setSync(peerSynced, deck: .b, generation: peer)
     core.processControlsWhileIdle()
     let before = try #require(core.snapshot())
-    let targetPosition = peerSynced ? 10_800.0 : 16_000.0
+    let targetPosition = peerSynced ? 10_800.0 : 9_600.0
     let restore = SourceControl.restoreSync(.a, target, bar: true)
     let prepared = try #require(restore.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
     #expect(abs(prepared.position - targetPosition) < 0.000001)
@@ -566,15 +566,47 @@ func liveBarSyncRequiresThePlayingPeerToShareSync(peerSynced: Bool) throws {
     let after = try #require(core.snapshot())
     #expect(after.a.synced && abs(after.a.sourceFrame - targetPosition) < 0.000001)
     #expect(!after.syncButtonNeedsAlignment(.a))
-    #expect(after.b == before.b && after.masterBeat == before.masterBeat)
+    #expect(after.b == before.b)
+    #expect(abs(after.masterBeat - (peerSynced ? before.masterBeat : 6.4)) < 1e-9)
     let audio = core.renderBusesOffline(frames: 128)
     #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 > 0 })
+}
+
+@Test func liveSyncKeepsAnAlreadyQueuedPlayDeadlineAndCue() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(false)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    try core.setMasterBPM(96)
+    let selected = try core.load(asset, deck: .a, grid: grid, synced: false)
+    let cue = 4200.0
+    let follower = try core.load(asset, deck: .b, grid: grid, sourceFrame: cue, synced: true)
+    try core.play(deck: .a, generation: selected)
+    _ = core.renderOffline(frames: 20_000)
+    try core.perform(.jump, deck: .a, generation: selected, value: 9600)
+    core.processControlsWhileIdle()
+    core.setBeatLockEnabled(true)
+    try core.submit(.play(.b, follower))
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    try #require(before.b.phase == .queued)
+    try core.submit(.restoreSync(.a, selected, bar: true))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.a.synced)
+    #expect(after.masterBPM == before.masterBPM && after.masterBeat == before.masterBeat)
+    #expect(after.b == before.b)
+    try core.submit(.play(.b, follower))
+    core.processControlsWhileIdle()
+    let cancelled = try #require(core.snapshot())
+    #expect(cancelled.b.phase == .paused && cancelled.b.sourceFrame == cue)
 }
 
 @Test func syncSnapshotDecodesWithoutTheNewGridMetadata() throws {
     let (core, _, _) = try syncRestorationRig()
     let original = try #require(core.snapshot())
     var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+    json.removeValue(forKey: "liveSyncClockDecks")
     for key in ["a", "b"] {
         var deck = try #require(json[key] as? [String: Any])
         deck.removeValue(forKey: "grid")

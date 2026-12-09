@@ -252,7 +252,7 @@ typedef struct {
     double sample_rate, master_bpm, master_beat;
     double crossfader, master_gain, monitor_gain, cue_blend;
     int32_t clock_running;
-    uint32_t beat_fix_clock_decks;
+    uint32_t beat_fix_clock_decks, live_sync_clock_decks;
     bool extra_decks;
     tdj_deck_snapshot a, b, c, d;
 } tdj_snapshot;

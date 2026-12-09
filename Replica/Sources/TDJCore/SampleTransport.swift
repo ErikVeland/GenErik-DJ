@@ -403,6 +403,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     public let cueBlend: Double
     public let clockRunning: Bool
     private let beatFixClockDecks: UInt32?
+    private let liveSyncClockDecks: UInt32?
     public let a: DeckPlaybackSnapshot
     public let b: DeckPlaybackSnapshot
     public let c: DeckPlaybackSnapshot?
@@ -423,6 +424,9 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     func allowsSoloBeatFix(on deck: DeckID) -> Bool {
         (beatFixClockDecks ?? 0) & (1 << deck.transportIndex) != 0
     }
+    func allowsLiveSyncClockTakeover(on deck: DeckID) -> Bool {
+        (liveSyncClockDecks ?? 0) & (1 << deck.transportIndex) != 0
+    }
     fileprivate init(_ value: tdj_snapshot) {
         pairedFrames = value.paired_frames
         centredPairedFrames = value.centred_paired_frames
@@ -437,6 +441,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         masterBeat = value.master_beat
         clockRunning = value.clock_running != 0
         beatFixClockDecks = value.beat_fix_clock_decks
+        liveSyncClockDecks = value.live_sync_clock_decks
         a = .init(value.a)
         b = .init(value.b)
         c = value.extra_decks ? .init(value.c) : nil
