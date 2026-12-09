@@ -54,6 +54,23 @@ struct NIControllerPotCalibration {
             ? Double(value - minimum) / Double(center - minimum) * 0.5
             : 0.5 + Double(value - center) / Double(maximum - center) * 0.5
     }
+
+    func s4FilterPosition(_ value: Int) -> Double {
+        let lower = minimum + 16
+        let upper = maximum - 16
+        guard upper > lower else { return position(value) }
+        let value = min(upper, max(lower, value))
+        guard let center, lower < center - 32, center + 32 < upper else {
+            return Double(Float(value - lower) / Float(upper - lower))
+        }
+        if value < center - 32 {
+            return Double(Float(value - lower) / Float(2 * (center - 32 - lower)))
+        }
+        if value > center + 32 {
+            return Double(0.5 + Float(value - center - 32) / Float(2 * (upper - center - 32)))
+        }
+        return 0.5
+    }
 }
 
 enum S4MK2Event: Equatable {
@@ -288,10 +305,19 @@ struct S4MK2Controls {
             let mixerPots: [(ControllerAction, Int)] = [
                 (left ? .levelA : .levelB, fader), (left ? .highA : .highB, eq),
                 (left ? .midA : .midB, eq + 2), (left ? .lowA : .lowB, eq + 4),
-                (left ? .filterA : .filterB, eq + 6),
             ]
             for (action, offset) in mixerPots {
                 if let value = pot(offset) { events.append(.pot(action, deck, value)) }
+            }
+            let filterOffset = eq + 6
+            let filterIndex = filterOffset + 19
+            let raw = Self.word(bytes, filterIndex)
+            if raw <= 4095 {
+                let range = calibration[(filterOffset - 7) / 2] ?? .init(minimum: 0, center: 2048, maximum: 4095)
+                let value = range.s4FilterPosition(raw)
+                let previousValue = last.map { Self.word($0, filterIndex) }
+                    .flatMap { $0 <= 4095 ? range.s4FilterPosition($0) : nil }
+                if previousValue != value { events.append(.pot(left ? .filterA : .filterB, deck, value)) }
             }
             let outer = index >= 2
             if pressed(left ? 0x0f : 0x0a, outer ? 0x80 : 0x40) {

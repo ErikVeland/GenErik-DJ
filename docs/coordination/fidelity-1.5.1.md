@@ -639,6 +639,14 @@ GenErik now follows that contact order on app source `ac27d29b4`. It skips mixer
 
 ### Channel filter response
 
+#### S4 MK2 filter knob
+
+R875 traced the archived S4 report parser at `0x169D68` and the A and B filter mappings at `0x156E1C` and `0x156ED8`. The calibrated knob reaches full travel 16 counts inside each endpoint and reports the midpoint within 32 counts of its calibrated centre. TDJ1 sends bypass inside a second band, about 6% of full travel on each side of centre. Each changed position sends both the enable state and the cutoff. All 8,192 raw positions and 10 bypass boundary cases passed in the archived replay. [ARM replay](../../tools/fidelity/arm_s4mk2_filter.py)
+
+GenErik submits cutoff and bypass in one audio command. The knob keeps its existing pickup policy and leaves resonance under its existing control. The additional C and D channels use the same MK2 mapping. Other controllers keep their earlier relative gain and filter behavior. The original Mac test run failed all four calibration assertions. All 48 selected Mac tests passed after the change. The iOS ARM64 syntax check passed. Physical knob pickup, A10X response and paired listening remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r875/`.
+
+#### Filter audio
+
 R712 traced the deck filter's mixer slot 4 to effect type 25 and the original renderer at `0x1AAE10`. Its centre leaves the middle 10% of the pad dry. Each side blends into the filter over the next 3.6% of pad width. From centre to the outer edge, the low-pass cutoff falls from about 15.8 kHz to 98 Hz. The high-pass cutoff rises from about 46 Hz to 5.27 kHz. The Y parameter shapes the feedback around four poles. [ARM replay](../../tools/fidelity/arm_channel_filter.py)
 
 The replay runs the original parameter setter and renderer at 44.1 kHz. It supplies the system `exp2f` operation and synthetic stereo PCM. Across 45 renders, 316 points at or above −60 dB matched the compiled GenErik mixer within 0.12 dB. The largest difference against the retained two-decimal reference was 0.092 dB. The silent channel stayed silent in the archived runs.
