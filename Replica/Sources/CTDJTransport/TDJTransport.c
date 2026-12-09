@@ -78,6 +78,7 @@ typedef struct {
     double pending_touch_rate;
     bool pending_touch_rate_valid;
     tdj_stutter_sequence stutter, pending_stutter;
+    double held_stutter_rate;
     uint32_t stutter_index;
     double stream_fade;
     float stream_last_l, stream_last_r;
@@ -619,6 +620,11 @@ static double source_rate(tdj_engine *e, deck *d) {
     return deck_source_rate(d, e->bpm);
 }
 
+static bool keeps_stutter_rate_during_tempo_edit(const deck *d) {
+    return d->state == TDJ_PLAYING && d->synced && !d->map.count && !d->groove.mode &&
+           d->touch_active && d->touch_was_playing && !d->slice_play_promoted && d->stutter.count;
+}
+
 static void note_live_keylock_rate_change(deck *d, deck *proposed, double master, double next_master) {
     if (d->state == TDJ_PLAYING && d->keylock &&
         fabs(deck_source_rate(d, master) - 1) <= 1e-12 && fabs(deck_source_rate(proposed, next_master) - 1) > 1e-12)
@@ -1072,7 +1078,7 @@ static double maximum_source_rate(deck *d, double master) {
     }
     if (d->braking)
         rate = fmax(rate, d->free_rate);
-    return rate;
+    return d->touch_active && d->stutter.count ? fmax(rate, d->held_stutter_rate) : rate;
 }
 static bool slice_touch(const deck *d) {
     return d->touch_end > d->touch_start ||
@@ -3762,6 +3768,8 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
         return TDJ_KEYLOCK_RANGE;
     *proposed = *d;
     proposed->bpm = c->value;
+    if (proposed->bpm != d->bpm)
+        proposed->held_stutter_rate = 0;
     proposed->map.count = 0;
     proposed->anchor = c->value2;
     proposed->downbeat = c->flag;
@@ -3784,6 +3792,7 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
 
 static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, bool reanchor) {
     deck *d = &e->decks[index];
+    d->held_stutter_rate = proposed->held_stutter_rate;
     if (d->position != proposed->position) {
         d->position = proposed->position;
         reset_deck_keylock(e, index);
@@ -4143,7 +4152,9 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 uint64_t generation = tempo_generation(c, i);
                 if (ticket && generation != e->decks[i].generation)
                     return TDJ_STALE;
-                int status = stream_validate(e, i, &e->decks[i], c.value, ticket, e->decks[i].generation);
+                deck *d = &e->decks[i];
+                double reserve_tempo = keeps_stutter_rate_during_tempo_edit(d) ? fmax(e->bpm, c.value) : c.value;
+                int status = stream_validate(e, i, d, reserve_tempo, ticket, d->generation);
                 if (status != TDJ_OK)
                     return status;
             }
@@ -4167,7 +4178,11 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         rebase_scratch_flux_clocks(e, c.value, replace_phase);
         for (int i = 0; i < e->deck_count; ++i) {
             deck *d = &e->decks[i];
-            if (d->synced)
+            if (keeps_stutter_rate_during_tempo_edit(d)) {
+                // Keep the audible repeat at its current rate until the touch selects another range.
+                if (!d->held_stutter_rate)
+                    d->held_stutter_rate = source_rate(e, d);
+            } else if (d->synced)
                 note_live_keylock_rate_change(d, d, e->bpm, c.value);
         }
         e->bpm = c.value;
@@ -5190,6 +5205,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
             proposed.touch_start = c.value;
             proposed.touch_end = c.value2;
             proposed.stutter = c.stutter;
+            proposed.held_stutter_rate = 0;
             proposed.jump_pending = false;
             if (with_rate)
                 proposed.performance_rate = c.touch_rate;
@@ -5225,6 +5241,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 proposed.touch_start = d->touch_start;
                 proposed.touch_end = d->touch_end;
                 proposed.stutter = d->stutter;
+                proposed.held_stutter_rate = d->held_stutter_rate;
                 proposed.performance_rate = d->performance_rate;
                 proposed.jump_loop = false;
                 proposed.jump_frame = c.value;
@@ -5296,6 +5313,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 d->touch_start = c.value;
                 d->touch_end = c.value2;
                 d->stutter = c.stutter;
+                d->held_stutter_rate = 0;
                 d->stutter_index = 0;
                 d->pending_stutter.count = 0;
                 if (with_rate)
@@ -5384,6 +5402,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
             proposed.performance_rate = 1;
             proposed.touch_end = 0;
             proposed.stutter.count = proposed.pending_stutter.count = 0;
+            proposed.held_stutter_rate = 0;
             proposed.jump_pending = false;
             proposed.pending_touch_rate_valid = false;
             bool promoted = d->slice_play_promoted || d->slice_play_preparing;
@@ -5651,6 +5670,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         if (!c.flag)
             proposed.free_rate = d->state == TDJ_PLAYING ? source_rate(e, d) : 1;
         proposed.synced = c.flag != 0;
+        proposed.held_stutter_rate = 0;
         if (proposed.keylock && !supported_deck_keylock(&proposed, e->bpm))
             return TDJ_KEYLOCK_RANGE;
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
@@ -5659,6 +5679,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         note_live_keylock_rate_change(d, &proposed, e->bpm, e->bpm);
         d->free_rate = proposed.free_rate;
         d->synced = proposed.synced;
+        d->held_stutter_rate = 0;
         return TDJ_OK;
     }
     if (c.kind == TDJ_ADAPTIVE_GRID) {
@@ -6615,6 +6636,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->touch_start = d->jump_frame;
                     d->touch_end = d->pending_touch_end;
                     d->stutter = d->pending_stutter;
+                    d->held_stutter_rate = 0;
                     d->stutter_index = 0;
                 }
                 d->pending_stutter.count = 0;
@@ -6662,6 +6684,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             double wrap_start = 0, wrap_end = 0;
             bool stuttering = d->touch_active && d->stutter.count;
+            double timeline_rate = source_rate(e, d);
+            double render_rate = stuttering && d->held_stutter_rate ? d->held_stutter_rate : timeline_rate;
             if (stuttering) {
                 tdj_stutter_slice slice = d->stutter.slices[d->stutter_index];
                 wrap_start = slice.start;
@@ -6703,7 +6727,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             // Keep the current audio running until a short callback can rebuild this processor.
             if ((d->scratch_keylock_return || d->keylock_enable_pending) && !held_scratch &&
                 !incoming_silent && !d->stream_starved && !d->braking && d->performance_rate == 1) {
-                if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12 &&
+                if (count <= 128 && render_keylock && !d->stem_split && fabs(render_rate - 1) > 1e-12 &&
                     (d->scratch_keylock_return || !tdj_keylock_primed(e->keylocks[i]))) {
                     render_keylock = !keylock_rebuild_started &&
                                      (waiting_keylock_deck < 0 || waiting_keylock_deck == i);
@@ -6764,23 +6788,23 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 }
             } else if (d->vocal_mode)
                 tdj_keylock_sample_stream(e->keylocks[i], d, vocal_read, d->asset->frames, d->asset->rate,
-                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
+                                         d->position, render_rate, render_keylock, wrap_start, wrap_end,
                                          &source_l, &source_r);
             else if (stem_active(d)) {
                 tdj_keylock_sample_stream(e->keylocks[i], d, stem_read, d->asset->frames, d->asset->rate,
-                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
+                                         d->position, render_rate, render_keylock, wrap_start, wrap_end,
                                          &source_l, &source_r);
                 if (d->stem_split)
                     stem_bypass_sample(atomic_load_explicit(&e->stem_keylocks[i], memory_order_relaxed),
-                                       d, d->position, source_rate(e, d), wrap_start, wrap_end, &bypass_l, &bypass_r);
+                                       d, d->position, render_rate, wrap_start, wrap_end, &bypass_l, &bypass_r);
             } else if (d->asset->stream)
                 tdj_keylock_sample_stream_spans(e->keylocks[i], d->asset, tdj_stream_render_read_stereo,
                                                 tdj_stream_render_span, d->asset->frames, d->asset->rate, d->position,
-                                                source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
+                                                render_rate, render_keylock, wrap_start, wrap_end, &source_l,
                                                 &source_r);
             else
                 tdj_keylock_sample_loop(e->keylocks[i], d->asset->samples, d->asset->frames, d->asset->rate,
-                                        d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
+                                        d->position, render_rate, render_keylock, wrap_start, wrap_end, &source_l,
                                         &source_r);
             bool incoming_ready = true;
             if (d->asset->stream && !incoming_silent) {
@@ -6824,7 +6848,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 }
                 scratch_filter_pair(transition, &dl, &dr, entry_gain);
             }
-            double step = d->asset->rate / e->rate * source_rate(e, d);
+            double ratio = d->asset->rate / e->rate;
+            double step = ratio * render_rate;
             if (d->jump_pending && d->jump_grid_reset && exit_frames[i] > e->frame &&
                 exit_frames[i] - e->frame < preview_fade_length && incoming_ready && grid_reset_can_blend(e, i)) {
                 uint64_t remaining = exit_frames[i] - e->frame;
@@ -6900,7 +6925,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 recorded_offsets[i] = f;
                 recorded_generations[i] = d->generation;
             }
-            advance_playback_timelines(e, d, step, d->touch_active && d->touch_was_playing);
+            advance_playback_timelines(e, d, ratio * timeline_rate, d->touch_active && d->touch_was_playing);
             if (d->stream_starved) {
                 d->grid_click_position_valid = false;
                 continue;

@@ -855,6 +855,86 @@ func stutterColumnChangesShareTheKeyLockStartBudget(blockSize: Int, queued: Bool
     })
 }
 
+@Test(arguments: [false, true], [120.0, 150.0].flatMap { bpm in
+    [false, true].flatMap { flux in [false, true].map { streamed in (bpm, flux, streamed) } }
+}) @MainActor
+func playingStutterKeepsItsAudioWhenSharedTempoChanges(keylock: Bool, timing: (Double, Bool, Bool)) async throws {
+    let (startingBPM, flux, streamed) = timing
+    let sampleRate = 44100.0
+    let startingSpeed = startingBPM / 120
+    let nextTempo = startingBPM == 120 ? 150.0 : 90.0
+    let nextSpeed = nextTempo / 120
+    let actual = try SampleTransport(sampleRate: sampleRate)
+    let control = try SampleTransport(sampleRate: sampleRate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: sampleRate)
+    let sequence = try #require(StutterSequence([12000..<13920, 24000..<25920]))
+    let audio = (0..<88200).map { 0.18 + 0.1 * Float(sin(Double($0 / 2) * 0.037)) }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    if streamed { try audio.withUnsafeBytes { try Data($0).write(to: file) } }
+    defer { if streamed { try? FileManager.default.removeItem(at: file) } }
+    var firstGeneration: UInt64 = 0
+    for core in [actual, control] {
+        core.setBeatLockEnabled(false)
+        try core.setMasterBPM(startingBPM)
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .b)
+        for deck in [DeckID.a, .b] {
+            let asset = try streamed
+                ? PCMAsset(streamedFile: file, frames: UInt64(audio.count / 2), sampleRate: sampleRate,
+                           outputSampleRate: sampleRate)
+                : PCMAsset(interleavedStereo: audio, sampleRate: sampleRate)
+            let generation = try core.reserveLoad(asset, deck: deck, grid: grid, sourceFrame: 4000,
+                                                  synced: true, keylock: keylock, fluxEnabled: deck == .a && flux)
+            let target = PCMSourceTarget(position: 4000, speed: 1.25, loopStart: 0, loopEnd: 44100, keylock: keylock)
+            let ticket = try await asset.prepareSource(target, generation: generation)
+            try core.submitPreparedLoad(generation: generation, preparationTicket: ticket)
+            core.processControlsWhileIdle()
+            if deck == .a { firstGeneration = generation }
+            try core.play(deck: deck, generation: generation)
+        }
+        _ = core.renderBusesOffline(frames: 128)
+        try core.submit(.performance(.touch, .a, firstGeneration, value: 12000, end: 25920,
+                                     enabled: true, quantum: 0, touchRate: 1, stutter: sequence))
+        _ = core.renderBusesOffline(frames: 128)
+    }
+    let before = try #require(actual.snapshot())
+    #expect(before.a.sourceFrame == 12000 + 128 * startingSpeed)
+    try actual.setMasterBPM(nextTempo)
+    var identicalAudio = true
+    var identicalPositions = true
+    var audibleCue = true
+    for _ in 0..<40 {
+        let mixed = actual.renderBusesOffline(frames: 128)
+        let steady = control.renderBusesOffline(frames: 128)
+        let state = try #require(actual.snapshot())
+        let reference = try #require(control.snapshot())
+        identicalAudio = identicalAudio && mixed.left == steady.left && mixed.right == steady.right
+        identicalPositions = identicalPositions && state.a.sourceFrame == reference.a.sourceFrame
+        audibleCue = audibleCue && mixed.cueRight.allSatisfy { $0 > 0.01 }
+    }
+    #expect(identicalAudio)
+    #expect(identicalPositions)
+    #expect(audibleCue)
+    let held = try #require(actual.snapshot())
+    #expect(held.a.continuingFrame == before.a.continuingFrame + 5120 * nextSpeed)
+    #expect(held.b.sourceFrame == before.b.sourceFrame + 5120 * nextSpeed)
+
+    let replacement = try #require(StutterSequence([16000..<17440, 29000..<30440]))
+    try actual.submit(.performance(.touch, .a, firstGeneration, value: 16000, end: 30440,
+                                   enabled: true, quantum: 0, touchRate: 1, stutter: replacement))
+    _ = actual.renderBusesOffline(frames: 128)
+    let moved = try #require(actual.snapshot())
+    #expect(moved.a.sourceFrame == 16000 + 128 * nextSpeed)
+    try actual.submit(.performance(.touch, .a, firstGeneration, value: 0, end: 0, enabled: false, quantum: 0))
+    _ = actual.renderBusesOffline(frames: 128)
+    let released = try #require(actual.snapshot())
+    #expect(!released.a.touchActive)
+    let resumeFrame = flux ? moved.a.continuingFrame : moved.a.sourceFrame
+    #expect(released.a.sourceFrame == resumeFrame + 128 * nextSpeed)
+    #expect(!actual.streamingSummary().continuityFailed)
+}
+
 @Test(
     arguments: [64, 128, 512],
     LiveKeyLockStart.allCases.flatMap { change in
