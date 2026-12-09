@@ -244,6 +244,8 @@ typedef struct {
     double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     double pending_loop_position;
     uint64_t splice_command;
+    bool stutter_contact;
+    double held_stutter_rate, stutter_phase_origin;
     int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
@@ -295,6 +297,7 @@ typedef struct {
 } tdj_loop_beat_bounds;
 // Beat coordinates are relative to each grid's downbeat.
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
+tdj_synced_play_entry tdj_stutter_loop_exit_plan(double origin, double clock);
 tdj_synced_play_entry tdj_hotcue_preview_plan(double cue_beat, double reference_beat, double quantum);
 double tdj_ordinary_freeze_beat(double region_beat, double subdivision);
 tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue_beat, double end_beat);

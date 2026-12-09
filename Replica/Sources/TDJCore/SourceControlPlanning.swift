@@ -66,6 +66,7 @@ extension SourceControl {
         var stripeExitPosition: Double?
         var resetAlignmentPosition: Double?
         var retainedLoop: PCMSourceTarget?
+        var stutterExit: PCMSourceTarget?
         var hotcueOutgoing: PCMSourceTarget?
         var hotcueLoopOut: Double?
         var alignmentBeat: Double?
@@ -435,7 +436,26 @@ extension SourceControl {
                 preservePending = false
             case .loop, .loopRoll:
                 preservePending = false
-                if enabled {
+                if action == .loop, !enabled, state.stutterContact == true, state.touchWasPlaying,
+                    state.phase == .playing {
+                    target.loopStart = 0
+                    target.loopEnd = 0
+                    target.stutter = nil
+                    target.reserveContinuing = false
+                    target.performanceRate = 1
+                    if let origin = state.stutterPhaseOrigin, let heldRate = state.heldStutterRate,
+                        state.synced, state.adaptiveMap == nil, let grid = state.grid {
+                        let plan = tdj_stutter_loop_exit_plan(origin, snapshot.masterBeat)
+                        let position = grid.frame(atBeat: plan.source_beat)
+                        if position >= 0, position < Double(frames) {
+                            var incoming = target
+                            incoming.position = position
+                            incoming.gridResetPreroll = true
+                            stutterExit = incoming
+                            target.speed = max(target.speed, heldRate)
+                        }
+                    }
+                } else if enabled {
                     if quantum > 0 || target.position < value || target.position >= end {
                         target.position = bounded(value)
                     }
@@ -647,6 +667,7 @@ extension SourceControl {
             target.stutter = nil
         }
         var targets = [target]
+        if let stutterExit { targets.append(stutterExit) }
         if let retainedLoop { targets.append(retainedLoop) }
         if let resetAlignmentPosition {
             var alignment = target
