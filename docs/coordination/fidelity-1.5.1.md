@@ -755,6 +755,12 @@ At 44.1 kHz, the compiled mixer matched 432 archive points across 54 settings wi
 
 The R864 Mac benchmark measured 4.17 to 6.68 ns per frame for active EQ on one deck. With the clean stem path it measured 5.45 to 9.72 ns per frame. At neutral with the clean stem path it measured 5.45 to 4.41 ns per frame. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r864/`.
 
+#### S4 MK2 EQ knobs
+
+R876 replayed all 4,096 raw positions on each of the six EQ knobs across decks A and B. The archived parser reaches the ends of the range 16 counts inside the calibration limits and reports unity within 32 counts of centre. Each changed knob sends all three band positions for its deck. The archived fields carry Low, High and Mid in that order. All 24,576 positions and 21,765 EQ messages passed. [ARM replay](../../tools/fidelity/arm_s4mk2_eq.py)
+
+GenErik applies the same calibration to Low, Mid and High. It skips duplicate values inside the centre detent and at the endpoints. The S4 MK2's additional C and D channels use the same calibration. The baseline failed four assertions for centre, endpoints and band routing. All 55 selected Mac tests and the iOS ARM64 syntax check passed. The app still dispatches changed bands separately. The order and delivery of simultaneous band changes under queue pressure remain open, as do physical knob pickup and paired A10X checks. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r876/`.
+
 ### Deck EQ transitions
 
 R865 traced the dry and wet weights to the archived renderer's ramp at `0x291A92`. At 44.1 kHz, each weight changes by 1/256 per frame and uses 255/256 as its upper bound during the transition callback. A fully centred callback takes the dry path. When a band changes, TDJ1 interpolates its gain over one callback. Low and High interpolate in decibels. Mid interpolates in linear gain. GenErik now follows both clocks and scales the blend speed with the output sample rate.

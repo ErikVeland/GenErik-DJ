@@ -4,6 +4,38 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2EQKnobsHoldUnityThroughTheCentreAndKeepTheirBandOrder() {
+    var controls = S4MK2Controls()
+    let knobs: [(Int, ControllerAction, DeckID)] = [
+        (42, .highA, .a), (44, .midA, .a), (46, .lowA, .a),
+        (50, .highB, .b), (52, .midB, .b), (54, .lowB, .b),
+    ]
+    var bytes = [UInt8](repeating: 0, count: 98)
+    func report(_ positions: [Int]) -> [S4MK2Event] {
+        for ((offset, _, _), value) in zip(knobs, positions) {
+            bytes[offset] = UInt8(truncatingIfNeeded: value)
+            bytes[offset + 1] = UInt8(value >> 8)
+        }
+        return controls.consume(bytes).filter {
+            switch $0 {
+            case .pot(.lowA, .a, _), .pot(.midA, .a, _), .pot(.highA, .a, _),
+                .pot(.lowB, .b, _), .pot(.midB, .b, _), .pot(.highB, .b, _): true
+            default: false
+            }
+        }
+    }
+    #expect(report([2016, 2080, 2047, 2049, 2048, 2017]) == knobs.map { .pot($0.1, $0.2, 0.5) })
+    #expect(report([2080, 2016, 2050, 2046, 2047, 2079]).isEmpty)
+    #expect(report([16, 4079, 2070, 4079, 16, 2050]) == [
+        .pot(.highA, .a, 0), .pot(.midA, .a, 1),
+        .pot(.highB, .b, 1), .pot(.midB, .b, 0),
+    ])
+    #expect(report([16, 4079, 2015, 4079, 16, 2081]) == [
+        .pot(.lowA, .a, Double(Float(1999) / 4000)),
+        .pot(.lowB, .b, Double(0.5 + Float(1) / 3998)),
+    ])
+}
+
 @Test func s4MK2FilterReportsUseTheCalibratedCentreAndEndpointMargins() throws {
     var controls = S4MK2Controls()
     var calibration = [UInt8](repeating: 255, count: 192)
