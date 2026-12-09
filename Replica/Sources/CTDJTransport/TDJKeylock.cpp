@@ -522,6 +522,9 @@ extern "C" void tdj_keylock_reset(tdj_keylock *p) {
 extern "C" bool tdj_keylock_spectral(const tdj_keylock *p) {
     return p->mix > 0;
 }
+extern "C" bool tdj_keylock_fully_spectral(const tdj_keylock *p) {
+    return p->mix == 1;
+}
 extern "C" unsigned tdj_keylock_copy_tail(tdj_keylock *p, unsigned count, float *left, float *right) {
     if (!p->primed || p->mix != 1)
         return 0;
