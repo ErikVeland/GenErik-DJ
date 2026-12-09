@@ -3334,8 +3334,10 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
     proposed->map.count = 0;
     proposed->anchor = c->value2;
     proposed->downbeat = c->flag;
-    bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO;
     *reanchor = false;
+    if (c->value3 == TDJ_GRID_EDIT_RESET)
+        return TDJ_OK;
+    bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO;
     if (editor && d->bpm > 0 && !d->map.count)
         *reanchor = align_grid_edit(e, index, d, proposed, c->value3 == TDJ_GRID_EDIT_PHASE);
     else if (d->state == TDJ_PLAYING && !align_synced_position(proposed, beat_now(e)))
