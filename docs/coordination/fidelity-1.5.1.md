@@ -2746,6 +2746,16 @@ R693 source `d4baf08ae` maps the archived beat deadlines onto the deck grid. The
 
 Three host contact variants verify the half, third and expanded third deadlines. Three file-backed variants compare the audio samples against the resident path. They cover immediate launch, quantised cancellation and requeue, and Key Lock at 132 BPM on a 120 BPM grid. The file-backed checks reach each distant source region, wrap back to the first and report zero continuity errors. All 43 selected interface tests, nine core tests and 216 archive cases passed. The ARM64 syntax check passed with the existing recorder conversion warning. Logs are in `TestBuilds/r693/`. Paired output remains open for the original renderer's sample rounding, transitions and physical response time.
 
+#### Key Lock during simultaneous Loop Stutter repeats
+
+R990 replays the archived lookahead at `0x17B118` and captures the source windows and deadlines at `0x18F24A`. All 216 archive cases passed. The replay ends at renderer dispatch and does not compare audio on simultaneous decks. [Archive Stutter replay](../../tools/fidelity/arm_stutter_sequence.py)
+
+The GenErik baseline starts both Key Lock processors in one short callback at touch, at the next Stutter column and at the wrap to the first column. This occurs with both immediate and quantised touches. The renderer now uses the existing short-callback start budget at each of those points. Both decks still enter the scheduled source regions together. At 64 or 128 frames, the second deck remains audible through a bypass callback while it waits for its processor. At 512 frames, both starts still occur in the same callback.
+
+The Mac fixture checks every sample for an audible signal on master and isolated Cue. Master matches a single-deck control sample for sample, and both source positions match each expected column. The measured start cost in short callbacks fell from 0.72–0.84 ms of Mac thread CPU to 0.36–0.42 ms per callback.
+
+All 57 focused Mac cases passed, including four streamed Stutter regressions. The iOS ARM64 C syntax check passed with the existing loop recorder warning. Paired transition audio and A10X cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r990`.
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

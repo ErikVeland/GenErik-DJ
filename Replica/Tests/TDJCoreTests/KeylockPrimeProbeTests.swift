@@ -219,6 +219,84 @@ enum LiveKeyLockStart: CaseIterable {
     }
 }
 
+@Test(arguments: [64, 128, 512], [false, true])
+func stutterColumnChangesShareTheKeyLockStartBudget(blockSize: Int, queued: Bool) throws {
+    let rate = 44100.0
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let actual = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let solo = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let sequence = try #require(StutterSequence([12000..<13920, 24000..<25920]))
+    for core in [actual, solo] {
+        core.setBeatLockEnabled(false)
+        try core.setMasterBPM(150)
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .b)
+        let decks: [DeckID] = core === actual ? [.a, .b] : [.a]
+        for deck in decks {
+            let channel = deck == .a ? 0 : 1
+            let samples: [Float] = (0..<88200).map { offset in
+                guard offset % 2 == channel else { return 0 }
+                let level: Float = offset / 2 < 20000 ? 0.15 : 0.25
+                return deck == .a ? level : -level
+            }
+            let generation = try core.load(
+                PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: deck, grid: grid,
+                sourceFrame: 4000, keylock: true)
+            try core.play(deck: deck, generation: generation)
+        }
+        for _ in 0..<4 { _ = core.renderBusesOffline(frames: 128) }
+        let before = try #require(core.snapshot())
+        for deck in decks {
+            try core.submit(.performance(
+                .touch, deck, before[deck].generation, value: 12000, end: 25920,
+                enabled: true, quantum: queued ? 0.25 : 0, touchRate: 1, stutter: sequence))
+        }
+        core.processControlsWhileIdle()
+        if queued {
+            let pending = try #require(core.snapshot())
+            try #require(pending.a.jumpPending)
+            let beats = pending.a.pendingJumpBeat - pending.masterBeat
+            var remaining = Int(ceil(beats * 60 * rate / pending.masterBPM - 0.000001))
+            while remaining > 0 {
+                let count = min(remaining, blockSize)
+                _ = core.renderBusesOffline(frames: count)
+                remaining -= count
+            }
+        }
+    }
+
+    let columnFrames = 1536
+    let starts = [12000.0, 24000.0, 12000.0]
+    for offset in stride(from: 0, to: 2 * columnFrames + 2 * blockSize, by: blockSize) {
+        let began = metrics.begin()
+        let result = actual.renderBusesOffline(frames: blockSize)
+        metrics.end(began: began, frames: UInt32(blockSize), sampleTime: Double(offset), validTime: true)
+        let expected = solo.renderBusesOffline(frames: blockSize)
+        let masterMatches = result.left == expected.left && result.right == expected.right
+        #expect(masterMatches)
+        #expect(result.left.allSatisfy { $0 > 0.01 } && result.cueRight.allSatisfy { $0 < -0.01 })
+        let end = offset + blockSize
+        let expectedSource = starts[end / columnFrames] + Double(end % columnFrames) * 1.25
+        let state = try #require(actual.snapshot())
+        #expect(state.a.touchActive && state.b.touchActive && state.a.keylock && state.b.keylock)
+        #expect(state.a.sourceFrame == expectedSource && state.b.sourceFrame == expectedSource)
+        #expect(state.a.phase == .playing && state.b.phase == .playing)
+    }
+    let events = try #require(metrics.summary().keylockPrimeProbe).events.filter { $0.sourceFrame >= 12000 }
+    let startsByDeck = events.map(\.deck)
+    let callbackIndices = events.map(\.callbackIndex)
+    let edgeCallbacks = [1, 1 + columnFrames / blockSize, 1 + 2 * columnFrames / blockSize]
+    let expected = edgeCallbacks.flatMap { [UInt64($0), UInt64($0 + (blockSize <= 128 ? 1 : 0))] }
+    #expect(startsByDeck == [0, 1, 0, 1, 0, 1])
+    #expect(callbackIndices == expected)
+    #expect(events.allSatisfy { $0.threadCPUMicroseconds != nil })
+    print("Stutter \(blockSize) frames, queued \(queued), prime thread CPU µs:", events.map {
+        [$0.callbackIndex, UInt64($0.threadCPUMicroseconds ?? 0)]
+    })
+}
+
 @Test(
     arguments: [64, 128, 512],
     LiveKeyLockStart.allCases.flatMap { change in

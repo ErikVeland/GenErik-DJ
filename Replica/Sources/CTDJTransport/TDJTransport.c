@@ -5199,8 +5199,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             // A contact can relocate the source or switch its playback pipeline.
             // Keep the musical action immediate and correct only its output edge.
             if (!d->jump_pending) {
-                if (switches_sequence)
+                if (switches_sequence) {
                     reset_deck_keylock(e, c.deck);
+                    d->keylock_enable_pending = d->keylock;
+                }
                 transition_request(e, c.deck, 0);
             }
             if (scratch_press) {
@@ -6461,6 +6463,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->jump_pending = false;
                 d->jump_grid_reset = false;
                 if (d->touch_active && !keep_sequence) {
+                    if (d->stutter.count || d->pending_stutter.count)
+                        d->keylock_enable_pending = d->keylock;
                     d->touch_start = d->jump_frame;
                     d->touch_end = d->pending_touch_end;
                     d->stutter = d->pending_stutter;
@@ -6767,6 +6771,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (d->position >= wrap_end) {
                     advance_stutter(d);
                     reset_deck_keylock(e, i);
+                    d->keylock_enable_pending = d->keylock;
                     transition_request(e, i, 0);
                 } else if (d->position < wrap_start) {
                     d->position = wrap_start;
