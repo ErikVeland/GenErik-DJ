@@ -614,6 +614,12 @@ static double source_rate(tdj_engine *e, deck *d) {
     return deck_source_rate(d, e->bpm);
 }
 
+static void note_live_keylock_rate_change(deck *d, deck *proposed, double master, double next_master) {
+    if (d->state == TDJ_PLAYING && d->keylock &&
+        fabs(deck_source_rate(d, master) - 1) <= 1e-12 && fabs(deck_source_rate(proposed, next_master) - 1) > 1e-12)
+        d->keylock_enable_pending = true;
+}
+
 static double prepared_hotcue_preroll(double cue, double sample_rate, double speed, bool keylock) {
     float rate = isfinite(speed) && speed > 0 ? (float)speed : 1;
     double lead = truncf(255 / rate);
@@ -4084,9 +4090,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         rebase_scratch_flux_clocks(e, c.value, replace_phase);
         for (int i = 0; i < e->deck_count; ++i) {
             deck *d = &e->decks[i];
-            if (d->state == TDJ_PLAYING && d->keylock && d->synced &&
-                fabs(source_rate(e, d) - 1) <= 1e-12 && fabs(deck_source_rate(d, c.value) - 1) > 1e-12)
-                d->keylock_enable_pending = true;
+            if (d->synced)
+                note_live_keylock_rate_change(d, d, e->bpm, c.value);
         }
         e->bpm = c.value;
         e->master_chosen = true;
@@ -5439,6 +5444,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
+        note_live_keylock_rate_change(d, &proposed, e->bpm, e->bpm);
         d->free_rate = c.value;
         return TDJ_OK;
     }
@@ -5490,6 +5496,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         d->synced = true;
         d->position = position;
         reset_deck_keylock(e, c.deck);
+        d->keylock_enable_pending = d->keylock;
         transition_request(e, c.deck, 0);
         return TDJ_OK;
     }
@@ -5509,6 +5516,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
+        note_live_keylock_rate_change(d, &proposed, e->bpm, e->bpm);
         d->free_rate = proposed.free_rate;
         d->synced = proposed.synced;
         return TDJ_OK;
