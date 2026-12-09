@@ -627,7 +627,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         let lane = SourceLane.play(deck)
         if let pending = pendingTransport[lane] {
-            if !pending.cancelsQueuedPlay { invalidateSource(lane) }
+            if !pending.stopsTransport { invalidateSource(lane) }
             return
         }
         let pending = latestSources[lane] != nil || latestSources[.recall(deck)] != nil
@@ -646,7 +646,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         if !offline { try startOutput(userInitiated: true) }
         let cancelQueued = state?.generation == generation && state?.phase == .queued
-        try submitSource(.play(deck, generation, cancelQueued: cancelQueued), canPrepare: !pending && !cancelQueued)
+        let stopsPlaying = !pending && state?.generation == generation &&
+            state?.phase == .playing && state?.isWaveformAudition == false
+        let control: SourceControl = stopsPlaying ? .stop(deck, generation) : .play(deck, generation, cancelQueued: cancelQueued)
+        try submitSource(control, canPrepare: !pending && !cancelQueued && !stopsPlaying)
         if !outputActive { core.processControlsWhileIdle() }
     }
     public func recallCue(_ cue: PerformanceCue, deck: DeckID, quantum: Double, preview: Bool = false) throws {
@@ -874,7 +877,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private func flushPendingControls() {
         guard !pendingTransport.isEmpty || !pendingControlValues.isEmpty else { return }
         let ordered = pendingTransport.values.sorted {
-            if $0.cancelsQueuedPlay != $1.cancelsQueuedPlay { return $0.cancelsQueuedPlay }
+            if $0.stopsTransport != $1.stopsTransport { return $0.stopsTransport }
             if $0.lane.prioritizesRelease != $1.lane.prioritizesRelease { return $0.lane.prioritizesRelease }
             return $0.identity < $1.identity
         }
@@ -1786,7 +1789,7 @@ extension PlaybackController {
         init(_ control: SourceControl) {
             switch control {
             case .brake(_, _, let deck, _): self = .performance(deck, 23)
-            case .play(let deck, _, _), .promoteHotcue(let deck, _, _, _, _): self = .play(deck)
+            case .play(let deck, _, _), .stop(let deck, _), .promoteHotcue(let deck, _, _, _, _): self = .play(deck)
             case .slicePreparationPlay(let deck, _, _, _): self = .slicePreparationPlay(deck)
             case .tempo: self = .tempo
             case .freeRate(_, let deck, _): self = .freeRate(deck)
@@ -1860,9 +1863,11 @@ extension PlaybackController {
         var sliceDeadline: Double?
         var lane: SourceLane { .init(control) }
         var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
-        var cancelsQueuedPlay: Bool {
-            if case .play(_, _, true) = control { return true }
-            return false
+        var stopsTransport: Bool {
+            switch control {
+            case .play(_, _, true), .stop: true
+            default: false
+            }
         }
     }
     public var preparingSourceDecks: Set<DeckID> {
@@ -1984,7 +1989,7 @@ extension PlaybackController {
              .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _),
              .ordinaryFreeze(_, let deck, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
-        case .play, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)
+        case .play, .stop, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)
         }
         let lane = SourceLane(control)
@@ -2009,7 +2014,7 @@ extension PlaybackController {
         case .tempo(let target, _, _), .freeRate(let target, _, _): pendingTempoTargets[lane] = target
         default: break
         }
-        if tracked.retriesWhenFull, !tracked.cancelsQueuedPlay, !pendingTransport.isEmpty {
+        if tracked.retriesWhenFull, !tracked.stopsTransport, !pendingTransport.isEmpty {
             pendingTransport[lane] = tracked
             startControlMaintenance()
             return 0
