@@ -68,4 +68,4 @@ if __name__ == "__main__":
             run(side, bpm, factor)
         for light, busy in product((0, 1), repeat=2):
             run(side, 120, -1, light, busy)
-    print("16 BPM scaling and 8 Tap dispatch cases passed across both decks.")
+    print("16 BPM scaling and 8 reset dispatch cases passed across both decks.")
