@@ -12,7 +12,7 @@ extension SourceControl {
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
-            .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -27,7 +27,7 @@ extension SourceControl {
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
-            .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -65,6 +65,7 @@ extension SourceControl {
         var alternateCuePosition: Double?
         var stripeExitPosition: Double?
         var resetAlignmentPosition: Double?
+        var retainedLoop: PCMSourceTarget?
         var hotcueOutgoing: PCMSourceTarget?
         var hotcueLoopOut: Double?
         var alignmentBeat: Double?
@@ -424,7 +425,7 @@ extension SourceControl {
             hotcueOutgoing = outgoing
             preservePending = false
         case .performance(
-            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter, _):
+            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter, _, let restoresRetainedLoop):
             switch action {
             case .jump:
                 target.position = bounded(value)
@@ -489,6 +490,14 @@ extension SourceControl {
             case .touch:
                 preservePending = false
                 if enabled {
+                    if restoresRetainedLoop, end > value, state.phase == .playing, !state.loopEnabled,
+                        state.loopStart >= 0, state.loopEnd <= Double(frames), state.loopEnd - state.loopStart >= 1
+                    {
+                        retainedLoop = PCMSourceTarget(
+                            position: tdj_loop_wrap_position(state.sourceFrame, state.loopStart, state.loopEnd), speed: state.speed,
+                            loopStart: state.loopStart, loopEnd: state.loopEnd, continuingPosition: state.sourceFrame,
+                            keylock: state.keylock, reserveContinuing: state.fluxEnabled)
+                    }
                     let keepsPosition = state.touchActive && touchRate != nil && !followsPosition
                         && !state.jumpPending && state.touchEnd == end
                         && (end == 0 || state.touchStart == value) && stutter == state.stutter
@@ -610,7 +619,7 @@ extension SourceControl {
                 let range = lower..<upper
                 if let aligned = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: beat, within: range) {
                     target.position = aligned
-                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _, _) = self,
+                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _, _, _) = self,
                     let entry = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: 0, within: range)
                 {
                     target.position = entry
@@ -638,6 +647,7 @@ extension SourceControl {
             target.stutter = nil
         }
         var targets = [target]
+        if let retainedLoop { targets.append(retainedLoop) }
         if let resetAlignmentPosition {
             var alignment = target
             alignment.position = resetAlignmentPosition
