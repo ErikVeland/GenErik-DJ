@@ -1,4 +1,5 @@
 import Foundation
+import CTDJTransport
 import Testing
 
 @testable import TDJCore
@@ -186,11 +187,15 @@ import Testing
 
         for _ in 0..<8 { try compareCallback("before") }
         var stages: [(String, UInt64)] = []
+        var sourceReads = tdj_stream_telemetry()
         streamed.loadCheckpoint = { checkpoint in
             let stage: String
             switch checkpoint {
             case .decoded: stage = "decoded"
-            case .submitted: stage = "submitted"
+            case .submitted(let generation):
+                stage = "submitted"
+                let asset = try #require(streamed.core.asset(generation: generation))
+                tdj_asset_stream_telemetry(asset.pointer, &sourceReads)
             case .accepted: stage = "accepted"
             }
             stages.append((stage, DispatchTime.now().uptimeNanoseconds))
@@ -221,7 +226,8 @@ import Testing
             print("Cold load replacing=\(replacing) keylock=\(keylock) blocks=\(timings.count) stage=\(stage) "
                 + "load_ns=\(actual) control_ns=\(expected) "
                 + "decode_ns=\(stages[0].1 - loadStarted) prepare_ns=\(stages[1].1 - stages[0].1) "
-                + "ack_ns=\(stages[2].1 - stages[1].1)")
+                + "ack_ns=\(stages[2].1 - stages[1].1) "
+                + "prepared_bytes=\(sourceReads.bytes_read) worker_max_ns=\(sourceReads.max_service_nanoseconds)")
         }
     }
 

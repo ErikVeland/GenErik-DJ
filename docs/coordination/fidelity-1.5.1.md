@@ -1359,6 +1359,12 @@ R938 stages a local streamed open while a waveform PCM cache job holds the share
 
 The held-writer regression passed after the change. Across two fixed runs, decoder setup took 2.6–5.0 ms in the four peer-load cases. The R937 staged baseline took 54–188 ms. Master and headphone PCM stayed sample-exact in both runs. Source preparation still took 22–24 ms. Eight distinct Mac cases passed, including cold playback without building a full PCM cache, cancellation and rejection of load reservations. The 32 archive selection cases and the iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r938/`.
 
+R939 measures the incoming stream before `TDJ_LOAD` reaches the callback. The baseline read 720,896 bytes in each case. The worker took 21.2–22.0 ms inside a preparation stage of 21.6–22.9 ms. A trial that signalled ticket completion directly produced similar preparation times. The archived stretch worker ran both queued requests before its next wait and served the second from its cache. This replay covers worker scheduling and cache reuse. It supplies the source samples and does not measure TDJ1 file read times.
+
+The local file decoder now reuses its audio buffer across reads. It copies the planar channels into stereo output with two strided moves. The native cache worker validates the resulting samples before it publishes a block. Direct decoder users still validate their samples. The read-ahead reserve and transport rules stay in force.
+
+The final Mac run prepared the same 720,896 bytes in 5.2–5.6 ms across all four peer-load cases. The native worker's longest service call in each case took 0.60–0.70 ms. Master and headphone PCM stayed sample-exact. All 11 focused Mac cases passed, including mono and stereo file seeks, native waveform PCM, a cold jump, reverse cancellation and prepared Key Lock. A native check confirmed that finite data publishes a table and a NaN fails the preparation ticket. The archived worker and 32 selection cases replayed successfully. The iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r939/`.
+
 ### Deck state on session recall
 
 R860 executes the archived session field reader, snapshot setter and launch application for both deck slots. The fixture supplies XML field values and a resolved clip. The launch load call uses `deckpos` as the deck slot. This field does not establish persistence of an audio source frame. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

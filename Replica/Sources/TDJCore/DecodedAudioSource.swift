@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import CTDJTransport
 import CoreMedia
@@ -36,6 +37,7 @@ private final class DecoderInput: @unchecked Sendable {
 final class DecodedAudioSource: @unchecked Sendable {
     private let input: DecoderInput
     private var file: AVAudioFile?
+    private var fileBuffer: AVAudioPCMBuffer?
     private var reader: AVAssetReader?
     private var output: AVAssetReaderTrackOutput?
     private var pending = [Float]()
@@ -139,23 +141,23 @@ final class DecodedAudioSource: @unchecked Sendable {
         self.output = output
         position = first
     }
-    func read(first: Int64, count: Int, into stereo: UnsafeMutablePointer<Float>) throws {
+    func read(first: Int64, count: Int, into stereo: UnsafeMutablePointer<Float>, validateSamples: Bool = true) throws {
         guard first >= 0, count > 0, count <= 32768, first <= frames - Int64(count), (1...2).contains(channels) else {
             throw PCMStreamingError.invalid
         }
         if let file {
             if file.framePosition != first { file.framePosition = first }
-            guard
-                let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(count))
-            else { throw TransportError.allocation }
-            try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
-            guard Int(buffer.frameLength) == count, let data = buffer.floatChannelData else {
+            let requested = AVAudioFrameCount(count)
+            if (fileBuffer?.frameCapacity ?? 0) < requested {
+                fileBuffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: requested)
+            }
+            guard let buffer = fileBuffer else { throw TransportError.allocation }
+            try file.read(into: buffer, frameCount: requested)
+            guard buffer.frameLength == requested, let data = buffer.floatChannelData else {
                 throw PCMStreamingError.readFailed
             }
-            for n in 0..<count {
-                stereo[2 * n] = data[0][n]
-                stereo[2 * n + 1] = data[channels == 1 ? 0 : 1][n]
-            }
+            vDSP_mmov(data[0], stereo, 1, vDSP_Length(count), 1, 2)
+            vDSP_mmov(data[channels - 1], stereo.advanced(by: 1), 1, vDSP_Length(count), 1, 2)
         } else {
             if position != first { try reset(to: first) }
             var copied = 0
@@ -201,7 +203,9 @@ final class DecodedAudioSource: @unchecked Sendable {
                 position += Int64(available)
             }
         }
-        for n in 0..<count * 2 where !stereo[n].isFinite { throw PCMStreamingError.readFailed }
+        if validateSamples {
+            for n in 0..<count * 2 where !stereo[n].isFinite { throw PCMStreamingError.readFailed }
+        }
     }
     func duplicate() throws -> DecodedAudioSource { try DecodedAudioSource(input: input) }
     deinit { reader?.cancelReading() }
@@ -361,8 +365,9 @@ extension PCMAsset {
             { context, first, count, stereo in
                 guard let context, let stereo else { return Int32(TDJ_STREAM_INVALID.rawValue) }
                 do {
+                    // The stream worker checks PCM before it marks a cache block ready.
                     try Unmanaged<DecodedAudioSource>.fromOpaque(context).takeUnretainedValue().read(
-                        first: Int64(first), count: Int(count), into: stereo)
+                        first: Int64(first), count: Int(count), into: stereo, validateSamples: false)
                     return Int32(TDJ_STREAM_READY.rawValue)
                 } catch { return Int32(TDJ_STREAM_IO_ERROR.rawValue) }
             }, { context in if let context { Unmanaged<DecodedAudioSource>.fromOpaque(context).release() } },
