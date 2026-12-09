@@ -8,8 +8,112 @@ from unicorn.arm_const import UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R8, UC_AR
 
 from arm_channel_filter import float_word
 from arm_hotcue_launch import arm, get, put, regs, sentinel, stack
-from arm_scratch_release_cache import words
+from arm_scratch_release_cache import increment, words
 from compare_key_lock import ArchiveStretch, long_word
+
+
+def verify_stripe_release(archive, controller, deck, voice, entries, engine, mapping, set_deck, transport):
+    binding, listener, bits, contact, reply, field, queue = (
+        archive.allocate(size) for size in (8, 0x80, 8, 4, 0xCC, 4, 256 * 0xCC)
+    )
+    provider = get(0x798124)[0]
+    saved_provider = bytes(arm.mem_read(provider, 0xDC))
+    put(binding + 4, listener)
+    put(listener + 0x30, bits)
+    motion_targets, preview_requests = [], []
+    initial_cursor = 100_000_000
+
+    def bridge(cpu, address, _size, _context):
+        if address == 0x2A4D8:
+            # Skip the mode notification allocation. Keep the mode write and return path.
+            cpu.reg_write(UC_ARM_REG_PC, 0x2A5C9)
+            return
+        if address == 0x33BB0:
+            # The archive has stored the anchor. Skip the UI notification.
+            cpu.reg_write(UC_ARM_REG_PC, 0x33C5B)
+            return
+        if address == 0x17AB48:
+            # Supply the active voice report used to anchor the stripe.
+            put(cpu.reg_read(regs[2]), *words(initial_cursor))
+            put(cpu.reg_read(regs[3]), 0, 0)
+        if address == 0x34BA8:
+            motion_targets.append(long_word(*get(cpu.reg_read(regs[1]), 2)))
+        if address == 0x1808FE:
+            # Supply the render schedule output. This replay measures input and lights.
+            preview_requests.append(long_word(*get(cpu.reg_read(regs[3]), 2)))
+            put(get(cpu.reg_read(UC_ARM_REG_SP) + 4)[0], 0, 0)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    hooks = [
+        arm.hook_add(UC_HOOK_CODE, bridge, begin=address, end=address)
+        for address in (0x2A4D8, 0x17AB48, 0x33BB0, 0x34BA8, 0x1808FE, 0x352E4)
+    ]
+    arm.mem_write(deck + 0xC1, b"\1\0\0")
+    arm.mem_write(voice + 0x4C, b"\1")
+    arm.mem_write(controller + 0xBD, b"\1")
+
+    def cue_level(side):
+        set_deck(side, 1, 0, 0, 0, 0, 0, phase=1)
+        put(stack + 0x3C, side, engine, mapping + 0x90, 0)
+        arm.reg_write(UC_ARM_REG_SP, stack)
+        arm.emu_start(0x4A527, 0x4A550, count=100)
+        assert arm.reg_read(UC_ARM_REG_PC) == 0x4A550
+        return transport(side)[0][2]
+
+    def send_packets(side, first, expected, shifted=None):
+        assert get(provider + 0x10)[0] == first + len(expected)
+        for index, kind in enumerate(expected, start=first):
+            message = queue + index * 0xCC
+            assert get(message)[0] == kind
+            archive.call(0x32D996, message, 2, field)
+            assert arm.reg_read(regs[0]) == 1 and get(field)[0] == side
+            if shifted is not None and kind in (0xB0, 0xB2):
+                archive.call(0x32DBF6, message, 0x39, field)
+                assert arm.reg_read(regs[0]) == 1 and get(field)[0] & 0xFF == shifted
+            archive.call(0x2A710, controller, message, entries, reply)
+
+    try:
+        for side, shift_at_lift, rate in product((0, 1), (0, 1), (-3.001, -3, 0, 3, 3.001)):
+            callback = (0x1591C6, 0x159240)[side]
+            arm.mem_write(provider, bytes(0xDC))
+            put(provider + 8, queue, 0, 0)
+            put(controller + 8, 1, 1)
+            put(controller + 0x2C, 0, 0)
+            put(bits, 1 << 27 if side == 1 else 0, 1 << 3 if side == 0 else 0)
+            put(contact, 1)
+            archive.call(callback, binding, contact)
+            send_packets(side, 0, [0xB0], 1)
+            assert get(controller + 8)[0] == 5 and cue_level(side) == 54
+            assert long_word(*get(controller + 0x2C, 2)) == initial_cursor
+
+            put(provider + side * 24 + 0x40, float_word(rate))
+            put(bits, shift_at_lift << 27 if side == 1 else 0, shift_at_lift << 3 if side == 0 else 0)
+            put(contact, 0)
+            archive.call(callback, binding, contact)
+            lift = [0xB2, 0x26] if abs(rate) <= 3 else [0xB2]
+            send_packets(side, 1, lift, shift_at_lift)
+            assert get(controller + 8)[0] == 5 and cue_level(side) == 54
+
+            for delta, fast in ((1, 0), (-2, 1)):
+                cursor = long_word(*get(controller + 0x2C, 2))
+                before = 1 + len(lift) + fast
+                archive.call(0x1480EE, provider, side, delta, fast, stack_args=(0,))
+                send_packets(side, before, [0xB1])
+                assert motion_targets.pop() == cursor + delta * (500_000 if fast else 100_000)
+                assert preview_requests.pop() == 4 * 4096
+                assert get(controller + 8)[0] == 5 and cue_level(side) == 54
+
+            message = queue + 5 * 0xCC
+            archive.call(0x32D2E2, message, 0x17)
+            archive.call(0x32D2D0, reply)
+            archive.call(0x2A710, controller, message, entries, reply)
+            assert get(controller + 8)[0] == 1 and cue_level(side) == 6
+            assert get(reply)[0] == 0xB5
+    finally:
+        arm.mem_write(provider, saved_provider)
+        for hook in hooks:
+            arm.hook_del(hook)
+    print("20 stripe navigation sequences passed across both sides, with 40 turns after lift.")
 
 
 def verify_loop_clock(archive, deck, engine, set_deck, transport, mapping):
@@ -121,7 +225,9 @@ def verify_publisher(archive, mapping, set_deck, transport):
     print("Both platter modes, 36 published Cue pulse cases and 16 Play voice states passed.")
     arm.mem_write(voice + 0x4C, b"\1")
     archive.imports[0x5D055C] = lambda low, high, *_: float_word(long_word(low, high))
+    archive.imports[0x5D03DC] = increment
     verify_loop_clock(archive, deck, engine, set_deck, transport, mapping)
+    verify_stripe_release(archive, controller, deck, voice, entries, engine, mapping, set_deck, transport)
 
 
 def replay(archive):
