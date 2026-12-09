@@ -24,6 +24,9 @@ class FluxReferencePlay(TakeoverLoopOut):
         assert clock == MIX_CLOCK
         self.play_reference = pair(low, high)
 
+    def press_play(self, follower_index):
+        self.archive.call(0x4CED8, root, follower_index)
+
     def measure(self, selected, locked, flux, offset, audible_tick, continuation, parked):
         self.continuing = 8 * beat + beat // 2
         self.measure_loop(selected, 96, locked, flux)
@@ -50,7 +53,7 @@ class FluxReferencePlay(TakeoverLoopOut):
             parked = shared - beat // 4
         put(follower + 0x3C, *words(parked))
         self.play_entry = self.play_reference = None
-        self.archive.call(0x4CED8, root, follower_index)
+        self.press_play(follower_index)
         assert self.play_reference == shared, (self.play_reference, shared)
         assert tuple(self.play_entry) == schedule_deck(parked, shared, True), self.play_entry
         assert pair(*get(follower + 0x3C, 2)) == parked
