@@ -542,7 +542,15 @@ GenErik used any playing deck with a grid for live bar alignment. In the baselin
 
 The 384 archive cases cover enable, re-align and disable, both deck orders, Key Lock and two tempos. They exercise the running clock and the stored beat tick. The replay supplies track metadata and records the requested clock update. The paired render regression kept both GenErik buses audible in 16 host runs. All 13 focused Mac cases passed, including the button, resident preparation and streamed restores. The iOS ARM64 syntax check retained the existing loop recorder warning.
 
-Exact clock adoption and the rendered splice from the button branch remain open, along with cold cache and physical timings. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r998`. [Controller replay](../../tools/fidelity/arm_live_sync_button.py) · [Host reference test](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+Exact clock adoption, cold cache and physical timing remain open. R999 renders the button splice below. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r998`. [Controller replay](../../tools/fidelity/arm_live_sync_button.py) · [Host reference test](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Rendered Sync button fade
+
+R999 starts at the archived `Press Sync Button` message `0x22` in the dispatcher at `0x51290`. It runs both controller requests through the original installer at `0x18F24A`. The second request retires the voices scheduled by the first. Across 48 tagged renders, the first replacement became audible at frames 253 to 257. The old voice remained audible through frames 507 to 510 at 44.1 kHz. Each selected deck and its peer stayed audible.
+
+GenErik previously held the last outgoing sample during its live bar-alignment fade. It now uses the existing two-voice fade and advances the outgoing voice at its pre-press rate. The accepted playhead still moves immediately. In 16 paired renders from two stereo music excerpts with Key Lock off, the peak sample step across the first 255 frames fell by 1.8% to 45.6%. The first mixed sample matched uninterrupted playback in every run. The isolated GenErik headphone cue stayed sample-exact against its held control.
+
+All 48 focused Mac cases passed, including 36 live rate and Key Lock budget cases. The original button starts its audible fade after about 5.8 ms. GenErik starts at acceptance. A paired music render with Key Lock on, an original clock takeover, a cold replacement read and A10X listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r999`. [Button render](../../tools/fidelity/arm_rendered_sync_button.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
 
 ### Second Play during an ordinary queued start
 

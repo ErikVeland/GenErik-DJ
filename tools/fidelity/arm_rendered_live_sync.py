@@ -53,8 +53,10 @@ class LiveSyncMixer(StutterMixer):
                 self.retirements.append((r3, pair(r1, r2)))
             elif address == 0x18F24A:
                 self.descriptors.append(bytes(arm.mem_read(r1, 0x84)))
-                # Save each command before it claims a renderer slot.
-                cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+                if not self.installs_descriptors:
+                    cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    installs_descriptors = False
 
     def render(self, renderers, frame, block):
         put(CLOCK + 0x24, *words(frame))
@@ -66,7 +68,7 @@ class LiveSyncMixer(StutterMixer):
         stereo = [unpack(f"<{block}i", arm.mem_read(buffer, block * 4)) for buffer in self.buffers[:2]]
         return list(zip(*stereo))
 
-    def prepare(self, tempo, locked):
+    def prepare(self, tempo, locked, replacement_slots=2):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.install(1, locked)
@@ -76,7 +78,7 @@ class LiveSyncMixer(StutterMixer):
         self.voices = [voice, allocate(0x220)]
         arm.mem_write(self.voices[1], bytes(arm.mem_read(voice, 0x220)))
         outgoing = [self.renderer, allocate(0x500)]
-        incoming = [allocate(0x500) for _ in outgoing]
+        incoming = [allocate(0x500) for _ in range(replacement_slots)]
         put(engine, CLOCK)
         put(engine + 0x18, *outgoing, *incoming)
         put(engine + 0x418, self.media, self.media, self.media)
@@ -154,14 +156,7 @@ class LiveSyncMixer(StutterMixer):
         for chunk in range(first_frame // CHUNK_FRAMES, last_frame // CHUNK_FRAMES + 1):
             self.cache_block(0, chunk, 1, TAG)
 
-        self.context = allocate(0x200)
-        self.buffers = [allocate(4096 * 4) for _ in range(6)]
-        left, right, *work = self.buffers
-        put(self.context, *work)
-        put(self.context + 0x10, 0x1000, 0, left, right)
-        put(self.context + 0x20, block, 0)
-        put(self.context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
-        put(self.context + 0x44, float_word(1), 1, float_word(1), float_word(1))
+        self.prepare_render_context(engine, block)
 
         for old, new, record in zip(outgoing, incoming, records):
             origin = event - WARMUP
@@ -176,6 +171,16 @@ class LiveSyncMixer(StutterMixer):
         return dict(tempo=tempo, key_lock=locked, block=block, event_frame=event, deadline=deadline,
                     source_positions=SOURCE_POSITIONS, position_query_tick=self.queries[0], decks=records)
 
+    def prepare_render_context(self, engine, block):
+        allocate = self.archive.allocate
+        self.context = allocate(0x200)
+        self.buffers = [allocate(4096 * 4) for _ in range(6)]
+        left, right, *work = self.buffers
+        put(self.context, *work)
+        put(self.context + 0x10, 0x1000, 0, left, right)
+        put(self.context + 0x20, block, 0)
+        put(self.context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
+        put(self.context + 0x44, float_word(1), 1, float_word(1), float_word(1))
 
 def compare_native(probe, reference):
     tempo, key_lock, block = (reference[key] for key in ("tempo", "key_lock", "block"))
