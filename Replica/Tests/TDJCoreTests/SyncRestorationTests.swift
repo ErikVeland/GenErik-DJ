@@ -56,6 +56,59 @@ private func syncedPlayUsesTheSharedClockDuringALoop(layout: (DeckID, Bool), sta
     }
 }
 
+@Test(arguments: [(DeckID.a, false), (.a, true), (.b, false), (.b, true)], [64, 128])
+func syncedPlayFromALoopKeepsTheReferenceAudibleThroughLateCancellation(
+    layout: (DeckID, Bool), block: Int
+) throws {
+    let (reference, flux) = layout
+    let rate = 44_100.0
+    let beatFrames = 22_050
+    let wait = beatFrames / 2
+    let parked = Double(beatFrames) * 0.95
+    let follower = reference.opposite
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let referencePCM = Array(repeating: [0.125, 0] as [Float], count: 120_000).flatMap { $0 }
+    let incomingPCM = Array(repeating: [0, 0.125] as [Float], count: 120_000).flatMap { $0 }
+    let referenceAsset = try PCMAsset(interleavedStereo: referencePCM, sampleRate: rate)
+    let incomingAsset = try PCMAsset(interleavedStereo: incomingPCM, sampleRate: rate)
+
+    for cancel in [true, false] {
+        let core = try SampleTransport(sampleRate: rate)
+        core.setBeatLockEnabled(true)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: reference)
+        let leader = try core.reserveLoad(
+            referenceAsset, deck: reference, grid: grid, sourceFrame: 2.5 * Double(beatFrames),
+            synced: true, loop: Double(2 * beatFrames)..<Double(3 * beatFrames), fluxEnabled: flux)
+        try core.submitPreparedLoad(generation: leader)
+        let incoming = try core.load(incomingAsset, deck: follower, grid: grid, sourceFrame: parked, synced: true)
+        try core.play(deck: reference, generation: leader)
+        _ = core.renderBusesOffline(frames: 2 * beatFrames)
+        let before = try #require(core.snapshot())
+        try #require(before.masterBeat == 4.5)
+        try core.play(deck: follower, generation: incoming)
+        core.processControlsWhileIdle()
+        try #require(core.snapshot()?[follower].targetBeat == 5)
+        for offset in stride(from: 0, to: wait, by: block) {
+            let segment = core.renderBusesOffline(frames: min(block, wait - offset))
+            #expect(segment.left.allSatisfy { $0 > 0 } && segment.right.allSatisfy { $0 == 0 })
+            #expect(segment.cueLeft.allSatisfy { $0 > 0 } && segment.cueRight.allSatisfy { $0 == 0 })
+        }
+        if cancel { try core.play(deck: follower, generation: incoming) }
+        let output = core.renderBusesOffline(frames: 256)
+        let after = try #require(core.snapshot())
+        #expect(output.left.allSatisfy { $0 > 0 })
+        #expect(output.cueLeft.allSatisfy { $0 > 0 } && output.cueRight.allSatisfy { $0 == 0 })
+        if cancel {
+            #expect(after[follower].phase == .paused && after[follower].sourceFrame == parked)
+            #expect(output.right.allSatisfy { $0 == 0 })
+        } else {
+            #expect(after[follower].lastStartOutputFrame == before.outputFrame + UInt64(wait))
+            #expect(output.right.firstIndex { $0 > 0 } == 1)
+        }
+    }
+}
+
 @Test(arguments: [true, false])
 func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     let core = try SampleTransport(sampleRate: 8000)

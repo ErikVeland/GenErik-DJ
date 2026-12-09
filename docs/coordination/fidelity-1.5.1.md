@@ -622,7 +622,17 @@ The 192 native cases cover both deck orders, both Key Lock settings, Flux on and
 
 GenErik previously used the wrapped audible playhead to plan and time the entry. In both baseline deck orders, a cue at beat 0.25 queued for shared beat 6. A cue at beat 0.95 queued for beat 7. With the shared clock at beat 4.5, the first cue now enters immediately at source beat 0.5. The second cue rounds to source beat 1 and queues for shared beat 5.
 
-Source preparation and render acceptance use the shared clock when Play references an ordinary synced loop. All 59 focused Mac cases passed. The new fixture checks both start paths and cancellation at the queued deadline. The iOS ARM64 syntax check passed with the existing Loop Recorder warning. TDJ1's playback fade and a paired physical run remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1006`. [Archive replay](../../tools/fidelity/arm_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+Source preparation and render acceptance use the shared clock when Play references an ordinary synced loop. All 59 focused Mac cases passed. The new fixture checks both start paths and cancellation at the queued deadline. The iOS ARM64 syntax check passed with the existing Loop Recorder warning. R1007 measures the [playback fade](#audible-start-and-late-cancellation-against-a-loop). Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1006`. [Archive replay](../../tools/fidelity/arm_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Audible start and late cancellation against a loop
+
+R1007 runs the TDJ1 Play handler through the voice installer at `0x18F24A` and the mixer at `0x194C40`. The 64 tagged renders cover both deck orders, Flux and Key Lock on and off, and 64- and 128-frame callbacks at 44.1 kHz. The reference loop stayed audible throughout. The Play command preserved its existing voice schedule.
+
+In all 32 queued cases the first nonzero sample arrived 254 frames before the installed deadline. In all 32 immediate cases it arrived one frame after the input. The gain checkpoints match a linear fade of about 256 samples.
+
+GenErik keeps ordinary queued Play silent through the wait. A second press can cancel at the deadline and restore the exact selected frame with no incoming audio. The normal start begins its existing short fade at the deadline. Keep this difference so late cancellation can remain silent. GenErik verifies the reference signal on the master and the isolated headphone cue during both paths.
+
+All 35 focused Mac cases passed. The 192 scheduler regression cases matched R1006. The archive fixture warms the cache with tagged PCM. Paired music, cold entry and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1007`. [Archive mixer replay](../../tools/fidelity/arm_rendered_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
 ### Second Play during an ordinary queued start
 
