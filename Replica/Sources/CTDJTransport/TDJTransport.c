@@ -586,6 +586,19 @@ static double active_grid_downbeat(const deck *d) {
     return d->map.count ? d->map.downbeat : d->downbeat;
 }
 
+static double loop_exit_position(deck *d, double reference_beat) {
+    if (!d->flux_enabled)
+        return d->position;
+    double position = d->continuing;
+    if (d->state == TDJ_PLAYING && d->synced && d->bpm > 0 && !d->map.count) {
+        double beat = deck_beat(d, position) - d->downbeat;
+        double corrected = tdj_flux_exit_beat(beat, reference_beat);
+        if (corrected != beat)
+            position = deck_frame(d, corrected + d->downbeat);
+    }
+    return fmax(0, fmin(d->asset->frames, position));
+}
+
 static int flex_reference(tdj_engine *e, const deck *d, bool *paired) {
     int best = -1;
     for (int i = 0; i < e->deck_count; ++i) {
@@ -4204,6 +4217,8 @@ static int apply(tdj_engine *e, tdj_command c) {
     // Performance policies are explicit development choices pending paired TDJ1 captures.
     if (c.kind == TDJ_JUMP) {
         bool hotcue = c.flag == TDJ_JUMP_HOTCUE;
+        bool stripe = c.flag == TDJ_JUMP_STRIPE_PREVIEW;
+        bool exit_loop = stripe && d->loop_enabled && !d->touch_active;
         if (hotcue && d->state != TDJ_PLAYING)
             return TDJ_UNRESOLVED;
         if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames || !isfinite(c.value2) || c.value2 < 0 ||
@@ -4220,14 +4235,19 @@ static int apply(tdj_engine *e, tdj_command c) {
         double clock_beat = d->state == TDJ_PLAYING ? beat_now(e) : 0;
         double execution_beat = clock_beat;
         bool queued_jump = false;
-        if (c.flag == TDJ_JUMP_STRIPE_PREVIEW) {
+        if (stripe) {
+            if (exit_loop) {
+                proposed.loop_enabled = false;
+                proposed.loop_rolling = false;
+                proposed.hotcue_loop_tail = false;
+            }
             if (d->state == TDJ_PLAYING && d->bpm > 0) {
                 double downbeat = active_grid_downbeat(d);
                 tdj_synced_play_entry entry = tdj_stripe_preview_jump_plan(
                     deck_beat(d, c.value) - downbeat, clock_beat, d->synced, c.value2 == 4);
                 double frame = deck_frame(d, entry.source_beat + downbeat);
-                double low = d->loop_enabled ? fmax(0, d->loop_start) : 0;
-                double high = d->loop_enabled ? fmin(d->asset->frames, d->loop_end) : d->asset->frames;
+                double low = proposed.loop_enabled ? fmax(0, d->loop_start) : 0;
+                double high = proposed.loop_enabled ? fmin(d->asset->frames, d->loop_end) : d->asset->frames;
                 if (isfinite(frame) && frame >= low && frame < high) {
                     proposed.position = frame;
                     execution_beat = entry.reference_beat;
@@ -4267,11 +4287,18 @@ static int apply(tdj_engine *e, tdj_command c) {
         double destination = proposed.position;
         if (queued_jump) {
             proposed.position = d->position;
+            if (exit_loop) {
+                double release = d->loop_rolling ? d->continuing : loop_exit_position(d, clock_beat);
+                if (release < d->asset->frames)
+                    proposed.position = release;
+            }
             proposed.jump_frame = destination;
             proposed.jump_beat = execution_beat;
             proposed.jump_pending = true;
             proposed.pending_stutter.count = 0;
         }
+        if (exit_loop)
+            proposed.continuing = proposed.position;
         // A stopped cursor needs no samples. Play admits the source at this position.
         if (d->state == TDJ_PLAYING) {
             int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
@@ -4286,6 +4313,17 @@ static int apply(tdj_engine *e, tdj_command c) {
         }
         d->jump_loop = false;
         d->pending_stutter.count = 0;
+        if (exit_loop) {
+            d->loop_enabled = false;
+            d->loop_rolling = false;
+            d->hotcue_loop_tail = false;
+            d->continuing = proposed.continuing;
+            if (queued_jump) {
+                d->position = proposed.position;
+                reset_deck_keylock(e, c.deck);
+                transition_request(e, c.deck, 0);
+            }
+        }
         if (queued_jump) {
             d->jump_frame = destination;
             d->jump_beat = execution_beat;
@@ -4382,14 +4420,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.touch_loop_frame = c.value;
         } else if (d->loop_enabled && !d->touch_active) {
             if (d->flux_enabled) {
-                double position = d->continuing;
-                if (d->state == TDJ_PLAYING && d->synced && d->bpm > 0 && !d->map.count) {
-                    double beat = deck_beat(d, position) - d->downbeat;
-                    double corrected = tdj_flux_exit_beat(beat, beat_now(e));
-                    if (corrected != beat)
-                        position = deck_frame(d, corrected + d->downbeat);
-                }
-                proposed.position = fmax(0, fmin(d->asset->frames, position));
+                proposed.position = loop_exit_position(d, beat_now(e));
                 if (proposed.position >= d->asset->frames)
                     proposed.state = TDJ_ENDED;
             }

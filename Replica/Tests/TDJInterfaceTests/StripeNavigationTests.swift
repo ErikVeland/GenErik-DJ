@@ -205,8 +205,8 @@ func stripePinchKeepsTheCentreAndHandsOffEitherFinger(lifted: Int, playing: Bool
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func stripePreviewTapQueuesOneJumpAndFollowsWhenItPlays(streaming: Bool) async throws {
+@Test(arguments: [false, true], [nil as Bool?, false, true]) @MainActor
+func stripePreviewTapQueuesOneJumpAndFollowsWhenItPlays(streaming: Bool, loopFlux: Bool?) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: streaming)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
@@ -214,15 +214,28 @@ func stripePreviewTapQueuesOneJumpAndFollowsWhenItPlays(streaming: Bool) async t
     model.performance.quantize = 1
     try model.playback.play(.a)
     await model.playback.flushSourcePreparations()
+    if let loopFlux {
+        let beforeLoop = try #require(model.playback.core.snapshot())
+        if beforeLoop.a.fluxEnabled != loopFlux { try model.playback.perform(.flux, deck: .a) }
+        model.setLoop(start: 0, end: 0.25 * track.analysis.sampleRate, deck: .a)
+        await model.playback.flushSourcePreparations()
+    }
     let framesPerBeat = Int(model.playback.core.sampleRate / 2)
     let startBeat = try #require(model.playback.core.snapshot()).masterBeat
     renderStripeFrames(framesPerBeat, model: model)
     model.refreshPlayback()
 
-    releaseStripePreview(model)
+    if loopFlux == nil {
+        releaseStripePreview(model)
+    } else {
+        model.beginS4StripeNavigation(.a)
+        model.moveS4StripeNavigation(.a, ticks: 1_250, platterHeld: false)
+    }
     let preview = try #require(model.viewport[.a])
     let before = try #require(model.playbackSnapshot)
     #expect(before.a.phase == .playing && before.a.synced)
+    #expect(before.a.loopEnabled == (loopFlux != nil))
+    if let loopFlux { #expect(before.a.fluxEnabled == loopFlux) }
     #expect(before.masterBeat == startBeat + 1 && startBeat.truncatingRemainder(dividingBy: 4) == 0)
     #expect(preview > before.a.sourceFrame && model.canReturnFromStripePreview(.a))
 
@@ -234,9 +247,12 @@ func stripePreviewTapQueuesOneJumpAndFollowsWhenItPlays(streaming: Bool) async t
     model.refreshPlayback()
     let queued = try #require(model.playbackSnapshot?.a)
     let destination = 12 * track.analysis.sampleRate
+    #expect(!queued.loopEnabled)
     #expect(queued.jumpPending && queued.pendingJumpFrame == destination)
     #expect(queued.pendingJumpBeat == startBeat + 4)
-    #expect(queued.sourceFrame == before.a.sourceFrame && model.viewport[.a] == preview)
+    let outgoing = loopFlux == true ? before.a.continuingFrame : before.a.sourceFrame
+    #expect(abs(queued.sourceFrame - outgoing) < 0.001 && model.viewport[.a] == preview)
+    #expect(queued.fluxEnabled == before.a.fluxEnabled)
 
     let lift = SurfacePoint(id: 2, x: 0.9, y: 0.5)
     detail.handle(.init(phase: .ended, points: [lift], ending: [2]), model: model, deck: .a, span: span)
@@ -268,6 +284,10 @@ func stripePreviewJumpUsesSyncAndQuantizeSizeDuringTheFirstBeat(quantize: Double
     try model.playback.setSync(synced, deck: .a)
     try model.playback.play(.a)
     await model.playback.flushSourcePreparations()
+    if !synced {
+        model.setLoop(start: 0, end: track.analysis.sampleRate, deck: .a)
+        await model.playback.flushSourcePreparations()
+    }
     let startBeat = try #require(model.playback.core.snapshot()).masterBeat
     renderStripeFrames(Int(model.playback.core.sampleRate * 0.375), model: model)
     model.refreshPlayback()
@@ -275,7 +295,7 @@ func stripePreviewJumpUsesSyncAndQuantizeSizeDuringTheFirstBeat(quantize: Double
     let preview = model.viewport[.a]
     let before = try #require(model.playbackSnapshot)
     #expect(before.masterBeat == startBeat + 0.75 && startBeat.truncatingRemainder(dividingBy: 4) == 0)
-    #expect(before.a.synced == synced)
+    #expect(before.a.synced == synced && before.a.loopEnabled == !synced)
 
     let session = WaveformGestureSession()
     let point = SurfacePoint(id: 2, x: 0.61, y: 0.5)
@@ -293,7 +313,7 @@ func stripePreviewJumpUsesSyncAndQuantizeSizeDuringTheFirstBeat(quantize: Double
         #expect(!landed.jumpPending && abs(landed.sourceFrame - (targetBar + offset)) < 0.001)
         #expect(model.viewport[.a] == landed.sourceFrame && !model.previewing.contains(.a))
     }
-    #expect(landed.synced == synced && landed.phase == .playing)
+    #expect(landed.synced == synced && landed.phase == .playing && !landed.loopEnabled)
     await model.finishForShutdown()
 }
 

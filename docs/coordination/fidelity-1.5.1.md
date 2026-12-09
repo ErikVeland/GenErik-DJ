@@ -857,6 +857,14 @@ GenErik tracks this rate per platter and applies the same tick admission to stri
 
 All 46 focused Mac tests, the iOS ARM64 syntax check and the archived transport lamp regression passed. Physical S4 MK2 response and paired A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r891/`.
 
+### Stripe preview jump out of a loop
+
+R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
+
+GenErik turns off the loop as part of the accepted jump command. A synced jump that waits for the next bar uses the regular loop-exit position while it waits. Streamed playback prepares the exit position and the destination before accepting the command. If the Flux continuation has already reached the end of the track, GenErik uses the current audible position for that wait. This boundary choice and the native voice release still need paired audio. The baseline failed with an active loop in both resident and streamed playback. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r892/`.
+
+All 37 focused Mac tests and the iOS ARM64 syntax checks passed. The host cases cover immediate jumps with Sync off and a loop active. They also cover queued jumps with Flux on and off, in both resident and streamed playback, through the S4 preview and detail touch path. The archive and GenErik matched all 560 existing stripe timing cases again.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
