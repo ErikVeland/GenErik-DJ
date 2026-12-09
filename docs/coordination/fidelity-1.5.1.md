@@ -640,7 +640,15 @@ R1008 withholds the incoming source cache and runs the TDJ1 mixer at `0x194C40`.
 
 Replanning at beat 5.25 queues a fresh Play for beat 8 in both warm controls. The renderer now sends the original source frame and deadline back with the cold response. Source preparation and the renderer retry use that plan. A cold Play scheduled for beat 4 still starts there if its cache arrives at beat 3.75. If the cache arrives at beat 5.25, the deck joins 1.25 beats into the original entry.
 
-The change covers a fixed-grid incoming deck without its own loop when Synced Play references an ordinary synced loop. All 38 focused Mac cases and 64 warm archive regressions passed. Both reference buses match the uninterrupted control while the incoming cache is cold. The iOS ARM64 syntax checks passed with the existing Loop Recorder warning. Paired music and physical timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1008`. [Archive mixer replay](../../tools/fidelity/arm_cold_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJInterfaceTests/ColdPlayCancellationTests.swift)
+The change covers a fixed-grid incoming deck without its own loop when Synced Play references an ordinary synced loop. All 38 focused Mac cases and 64 warm archive regressions passed. Both reference buses match the uninterrupted control while the incoming cache is cold. The iOS ARM64 syntax checks passed with the existing Loop Recorder warning. R1009 checks a [synced reference running without a loop](#cold-synced-play-against-an-unlooped-deck). Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1008`. [Archive mixer replay](../../tools/fidelity/arm_cold_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJInterfaceTests/ColdPlayCancellationTests.swift)
+
+#### Cold Synced Play against an unlooped deck
+
+R1009 runs the TDJ1 Play handler and mixer with a synced reference running without a loop. The 96 archive renders cover immediate and queued entries, both deck orders, Key Lock and two callback sizes. The incoming voice keeps its scheduled entry and advances silently during the cold read. The reference stays audible, including when the cache arrives more than one beat late.
+
+GenErik previously discarded the incoming plan when the reference had no active loop. A late source could therefore choose a later bar. The renderer now preserves the selected source frame and deadline with a steady, fixed-grid synced reference. For an unlooped reference, it converts the wait to the shared clock using the reference deck's playback rate. The host tests compare the cold retry with the source frame and deadline captured from a warm twin.
+
+All 45 focused Mac cases and 96 loop-reference archive regressions passed. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music and physical timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1009`. [Archive mixer replay](../../tools/fidelity/arm_cold_synced_play_unlooped.py) · [GenErik checks](../../Replica/Tests/TDJInterfaceTests/ColdPlayCancellationTests.swift)
 
 ### Second Play during an ordinary queued start
 

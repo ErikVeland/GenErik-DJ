@@ -26,8 +26,7 @@ class ColdFluxReferencePlay(RenderedFluxReferencePlay):
         arm.mem_write(left, pack(f"<{size}i", *range(start, start + size)))
         arm.mem_write(right, pack("<i", 65536) * size)
 
-    def cold_start(self, selected, locked, flux, block, delay_blocks):
-        parked = 9 * beat + 3900
+    def cold_start(self, selected, locked, flux, block, delay_blocks, parked=9 * beat + 3900):
         result = self.measure(selected, locked, flux, 2048, 10100, 38000, parked)
         engine, _, old, replacements = self.layout
         follower = selected ^ 1
@@ -37,10 +36,12 @@ class ColdFluxReferencePlay(RenderedFluxReferencePlay):
         incoming, start, cursor = min(follower_voices, key=lambda voice: voice[1])
         deadline = min(unpack_from("<q", descriptor, 0x14)[0] for descriptor in self.descriptors)
         event = result["output_frame"]
-        origin = start - block
+        assert (result["play_entry"][1] == result["shared_tick"]) == (parked is None)
+        activation = max(start, event)
+        origin = activation - block
         if delay_blocks is None:
             late_frames = 1.25 * 60 * 44100 / SOURCE_BPMS[selected]
-            delay_blocks = ceil((deadline - origin + late_frames) / block)
+            delay_blocks = ceil((max(deadline, event) - origin + late_frames) / block)
         delivery = origin + delay_blocks * block
         reference = [voice for voice, _, _ in reference_voices]
         foreground = [voice for voice, _, _ in follower_voices]
@@ -70,16 +71,16 @@ class ColdFluxReferencePlay(RenderedFluxReferencePlay):
                     for chunk in late:
                         self.cache_block(index, chunk, rate, TAG)
             cursors.append((frame - start, pair(*get(incoming + 0xC, 2))))
-            audio.extend(render(follower, foreground, frame))
+            audio.extend(render(follower, foreground, frame) if frame >= event else [(0, 0)] * block)
             reference_silent += render(selected, reference, frame).count((0, 0))
         first = next((i for i, (_, sample) in enumerate(audio) if sample), None)
         assert first is not None, (result, cursor, start, delivery, cursors)
         first_frame = first + origin
-        assert first_frame == max(start, delivery) + 1
+        assert first_frame == max(activation, delivery) + 1
         assert reference_silent == 0
         delivery_cursor = cursors[delay_blocks][1]
         cache_speed = 1 if locked else SOURCE_BPMS[selected] / SOURCE_BPMS[follower]
-        expected_cursor = cursor + max(0, delivery - start) * cache_speed
+        expected_cursor = cursor + max(0, delivery - activation) * cache_speed
         assert abs(delivery_cursor - expected_cursor) < 2
         settled = first + 255
         left, right = audio[settled]
