@@ -506,6 +506,16 @@ The absolute tempo control now uses the existing retry path. The later request r
 
 The archive shared tempo setter at `0x416E8` updates both synced decks. Eight master and eight local tempo cases passed using the archived fader fixture. All 1,462 ordinary Synced Play scheduler comparisons passed. These replays cover the tempo and scheduling paths. The Mac fixture supplies the queue pressure. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r982`. [Tempo replay](../../tools/fidelity/arm_hotcue_tempo_fader.py) · [Synced Play replay](../../tools/fidelity/arm_synced_play.py)
 
+### Key Lock on a master tempo change from native speed
+
+R988 replays 16 tempo changes through the archived fader, including eight shared tempo writes at `0x416E8`. The separate archived stretch-worker fixture at `0x1888B4` proves that TDJ1 prepares exact-rate PCM on its worker and reuses a prepared range. It does not run both archive voices through the same live tempo edge. [Tempo replay](../../tools/fidelity/arm_hotcue_tempo_fader.py) · [Stretch worker replay](../../tools/fidelity/arm_key_lock_worker.py)
+
+Both GenErik decks start synced at 120 BPM with Key Lock enabled. At native speed both processors bypass. The baseline starts two processors in the first callback when a master tempo change takes the decks off native speed. The tempo setter now routes that transition through the existing short-callback Key Lock budget. Both decks adopt the new speed immediately. In a 64- or 128-frame callback, the second deck stays on its audible bypass for one callback. The 512-frame cases still start both processors in the first callback.
+
+The nine host cases cover a slowdown to 96 BPM, a speedup to 150 BPM and prepared file-backed audio. The six short baseline cases measured 0.79–0.91 ms of combined Mac thread CPU for the two starts in one callback. The fix spreads that work across two callbacks. Both output buses match a control with the same stagger, and both source positions advance by the new rate.
+
+All 34 focused Mac cases passed. The iOS ARM64 C syntax check passed with the existing loop recorder warning. A10X callback cost and a paired render across the TDJ1 tempo edge remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r988`.
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)

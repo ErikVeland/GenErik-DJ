@@ -4082,6 +4082,12 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             }
         }
         rebase_scratch_flux_clocks(e, c.value, replace_phase);
+        for (int i = 0; i < e->deck_count; ++i) {
+            deck *d = &e->decks[i];
+            if (d->state == TDJ_PLAYING && d->keylock && d->synced &&
+                fabs(source_rate(e, d) - 1) <= 1e-12 && fabs(deck_source_rate(d, c.value) - 1) > 1e-12)
+                d->keylock_enable_pending = true;
+        }
         e->bpm = c.value;
         e->master_chosen = true;
         return TDJ_OK;
