@@ -227,6 +227,22 @@ struct S4MK2Controls {
             }
             return value
         }
+        func wheelMovement(on side: Int, from last: [UInt8]) -> Int {
+            let wheel = Self.wheel(bytes, side * 4) & 1023
+            let before = Self.wheel(last, side * 4) & 1023
+            let movement = wheel - before
+            return abs(movement) <= 512 ? movement : Self.delta(wheel, before, modulus: 1024)
+        }
+
+        if let last, !navigatingStripeDecks.isEmpty {
+            for (side, deck) in layers.enumerated() where navigatingStripeDecks.contains(deck) {
+                let ticks = wheelMovement(on: side, from: last)
+                if ticks != 0 {
+                    let platterHeld = last[16] & (side == 0 ? 1 : 2) != 0
+                    events.append(.stripeMove(deck, ticks: ticks, platterHeld: platterHeld))
+                }
+            }
+        }
 
         shifts.removeAll(keepingCapacity: true)
         for side in layers.indices {
@@ -248,7 +264,7 @@ struct S4MK2Controls {
             }
             let deck = layers[side]
             let shifted = held(transport, 0x08)
-            var navigating = !switched && navigatingStripeDecks.contains(deck)
+            let navigating = !switched && navigatingStripeDecks.contains(deck)
             if shifted { shifts.insert(deck) }
 
             let tempoCalibration = calibration[side + 1] ?? Self.defaultCalibration
@@ -275,7 +291,6 @@ struct S4MK2Controls {
                 } else {
                     events.append(!navigating && cueHeld.contains(deck)
                         ? .cueLatch(deck) : .action(left ? .playA : .playB, deck, 1))
-                    navigating = false
                 }
             }
             if !held(transport, 2), cueHeld.remove(deck) != nil { events.append(.cue(deck, held: false)) }
@@ -324,31 +339,28 @@ struct S4MK2Controls {
 
             let touchMask: UInt8 = left ? 1 : 2
             let release = touched.contains(deck) && !held(0x11, touchMask)
+            var startedStripe = false
             if release {
                 touched.remove(deck)
                 events.append(.action(touch, deck, 0))
-            } else if pressed(0x11, touchMask), !switched, !editing {
-                if !navigating {
-                    if shifted && !playPressed && canStartStripe(deck) {
-                        if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
-                        events.append(.stripeBegin(deck))
-                        navigating = true
-                    } else {
-                        touched.insert(deck)
-                        events.append(.action(touch, deck, 1))
-                    }
+            } else if pressed(0x11, touchMask), !switched, !editing, !navigating {
+                if shifted && !playPressed && canStartStripe(deck) {
+                    if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
+                    events.append(.stripeBegin(deck))
+                    startedStripe = true
+                } else {
+                    touched.insert(deck)
+                    events.append(.action(touch, deck, 1))
                 }
             }
-            guard let last, !release, !switched, navigating || !navigatingStripeDecks.contains(deck) else { continue }
-            let wheel = Self.wheel(bytes, side * 4)
-            let before = Self.wheel(last, side * 4)
-            let ticks = Self.delta(wheel & 1023, before & 1023, modulus: 1024)
+            guard let last, !release, !switched, !navigating, !startedStripe else { continue }
+            let ticks = wheelMovement(on: side, from: last)
             guard ticks != 0 else { continue }
             if editing {
                 events.append(.native(.gridMove(deck, ticks)))
-            } else if navigating {
-                events.append(.stripeMove(deck, ticks: ticks, platterHeld: held(0x11, touchMask)))
             } else if touched.contains(deck) {
+                let wheel = Self.wheel(bytes, side * 4)
+                let before = Self.wheel(last, side * 4)
                 let elapsed = ((wheel >> 10) - (before >> 10)) & 0x3fffff
                 if (1...25_000).contains(elapsed) {
                     let rate = min(4, max(-4, Double(ticks) * 300 / Double(elapsed)))
