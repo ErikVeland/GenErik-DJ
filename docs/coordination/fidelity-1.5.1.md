@@ -683,6 +683,12 @@ The archived replay passed 32 transitions. The compiled mixer agreed within 0.00
 
 The Mac two-deck fader benchmark measured 1.92 to 2.14 ns per frame during manual moves. Paired listening and A10X timing remain open. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r867/`.
 
+#### S4 four-channel input fader
+
+R874 checked the retained S4 line input route against the archived one-callback fader ramp. The native probe loaded a silent track on deck C and supplied distinct stereo signals on both line pairs. Deck D was the only source on the master bus, and the cue bus stayed silent. The last sample of the first callback still had ramp gain. The next callback held exactly 0.375 on the left and 0.5 on the right. After accounting for GenErik's input fade, all 1,024 stereo samples agreed with the archived fader within 0.00000048 of normalized gain.
+
+The test now checks the transition and the settled buffer. All 18 selected Mac tests and 32 archived fader transitions passed. The audio source is unchanged. The comparison covers the shared fader behavior. Physical input routing and timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r874/`.
+
 ### Main and headphone output gains
 
 R868 traced the archived software output stage at `0x16EA80`. The Cue/Master knob gives both feeds full gain at centre. Each end fades out the opposite feed. The headphone master feed splits off before the speaker-level control. Monitor volume applies after the two headphone feeds combine. Speaker volume, monitor volume and the two blend gains each use a one-callback decibel ramp.

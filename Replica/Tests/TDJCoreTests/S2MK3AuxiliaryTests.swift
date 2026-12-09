@@ -217,7 +217,12 @@ import Testing
         let strides = [UInt32](repeating: 4, count: 4)
         tdj_s4_input_push(owner.engineHandle, pointers, strides, 1_024, 4, 8_000)
     }
-    let buses = core.renderBusesOffline(frames: 256)
-    #expect(buses.left.last == 0.375 && buses.right.last == 0.5)
-    #expect(buses.cueLeft.last == 0 && buses.cueRight.last == 0)
+    let transition = core.renderBusesOffline(frames: 256)
+    let lastGain = Float(pow(10.0, -0.25 / 20.0))
+    #expect(abs((transition.left.last ?? 0) - 0.375 * lastGain) < 0.000001)
+    #expect(abs((transition.right.last ?? 0) - 0.5 * lastGain) < 0.000001)
+    #expect(transition.cueLeft.allSatisfy { $0 == 0 } && transition.cueRight.allSatisfy { $0 == 0 })
+    let settled = core.renderBusesOffline(frames: 256)
+    #expect(settled.left.allSatisfy { $0 == 0.375 } && settled.right.allSatisfy { $0 == 0.5 })
+    #expect(settled.cueLeft.allSatisfy { $0 == 0 } && settled.cueRight.allSatisfy { $0 == 0 })
 }
