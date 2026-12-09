@@ -1248,7 +1248,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             interrupted = false
             if hadOutput { resumeRequiresPlay = true }
         case .routeChanged(let disconnected):
-            if disconnected && hadOutput && outputRoute == .stereoMaster { resumeRequiresPlay = true }
+            // A disconnect can arrive before the output list drops the Z1 port.
+            if disconnected && hadOutput && (previousOriginalZ1 != nil || outputRoute == .stereoMaster) {
+                resumeRequiresPlay = true
+            }
         case .renderStalled(let allowRestart):
             if !allowRestart { resumeRequiresPlay = true }
             #if os(iOS)
