@@ -1,3 +1,5 @@
+import AVFAudio
+import CTDJAudioSource
 import Foundation
 import CTDJTransport
 import Testing
@@ -1526,6 +1528,87 @@ import Testing
             #expect(streamed.snapshot()?.a.sourceFrame == Double(total))
         }
         #expect(streamed.streamingSummary().allocatedPCMBytes == PCMStreamingLimits.assetPCMBytes)
+        #expect(!streamed.streamingSummary().continuityFailed)
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func nativeSplitCallbackRejectsUnpreparedSizeAndResumesBothBusesAtTheSameFrame() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let streamed = try SampleTransport(sampleRate: 48_000, outputGain: 1)
+        let control = try SampleTransport(sampleRate: 48_000, outputGain: 1)
+        try streamed.configureMaximumOutputFrames(4096)
+        let frames = 32_768
+        for deck in DeckID.primary {
+            let stereo: [Float] = deck == .a ? [0.2, 0] : [0, -0.1]
+            let samples = Array(repeating: stereo, count: frames).flatMap { $0 }
+            let file = root.appendingPathComponent(deck.rawValue)
+            try samples.withUnsafeBytes { try Data($0).write(to: file) }
+            let asset = try PCMAsset(streamedFile: file, frames: UInt64(frames), sampleRate: 48_000)
+            let generation = try streamed.reserveLoad(asset, deck: deck, grid: nil, synced: false)
+            let ticket = try await asset.prepareSource(.init(position: 0), generation: generation)
+            try streamed.submitPreparedLoad(generation: generation, preparationTicket: ticket)
+            try #require(streamed.processControlsWhileIdle())
+            let resident = try control.load(
+                PCMAsset(interleavedStereo: samples, sampleRate: 48_000), deck: deck, grid: nil, synced: false)
+            try streamed.play(deck: deck, generation: generation)
+            try control.play(deck: deck, generation: resident)
+        }
+        for transport in [streamed, control] {
+            try transport.setMixer(.crossfader, value: 0)
+            try transport.setMixer(.cueBlend, value: 0)
+            try transport.setMixer(.monitor, value: 1)
+            try transport.setMixer(.cue, value: 1, deck: .b)
+        }
+        let warm = streamed.renderBusesOffline(frames: 128)
+        let reference = control.renderBusesOffline(frames: 128)
+        #expect(warm.left == reference.left && warm.cueRight == reference.cueRight)
+        let before = try #require(streamed.snapshot())
+        let reserved = streamed.streamingSummary().allocatedPCMBytes
+
+        let ownership = streamed.nativeAudioRenderOwnership(metrics: nil)
+        let native = try #require(TDJNativeAudioSource(
+            channels: 4, core: ownership.engineHandle, recording: ownership.recordingHandle, metrics: nil,
+            traceThreadCPU: false, validationSilence: false, keepAlive: ownership))
+        let callbackFrames = 8192
+        let buffers = AudioBufferList.allocate(maximumBuffers: 4)
+        buffers.unsafeMutablePointer.pointee.mNumberBuffers = 4
+        let pcm = (0..<4).map { _ in UnsafeMutablePointer<Float>.allocate(capacity: callbackFrames) }
+        defer {
+            for channel in pcm { channel.deallocate() }
+            buffers.unsafeMutablePointer.deallocate()
+        }
+        for index in pcm.indices {
+            pcm[index].initialize(repeating: 0.5, count: callbackFrames)
+            buffers[index] = AudioBuffer(
+                mNumberChannels: 1, mDataByteSize: UInt32(callbackFrames * MemoryLayout<Float>.stride),
+                mData: UnsafeMutableRawPointer(pcm[index]))
+        }
+        var timestamp = AudioTimeStamp()
+        var silence: ObjCBool = false
+        let render = native.renderBlock
+        #expect(render(&silence, &timestamp, UInt32(callbackFrames), buffers.unsafeMutablePointer) == noErr)
+        #expect(silence.boolValue)
+        #expect(pcm.allSatisfy { UnsafeBufferPointer(start: $0, count: callbackFrames).allSatisfy { $0 == 0 } })
+        #expect(streamed.snapshot()?.outputFrame == before.outputFrame)
+        #expect(streamed.snapshot()?.a.sourceFrame == before.a.sourceFrame)
+        #expect(streamed.snapshot()?.b.sourceFrame == before.b.sourceFrame)
+
+        try streamed.configureMaximumOutputFrames(UInt32(callbackFrames))
+        try await streamed.prepareActiveSourcesForOutput()
+        #expect(try streamed.outputSourcesAreReady())
+        #expect(render(&silence, &timestamp, UInt32(callbackFrames), buffers.unsafeMutablePointer) == noErr)
+        #expect(!silence.boolValue)
+        let expected = control.renderBusesOffline(frames: callbackFrames)
+        let actual = pcm.map { Array(UnsafeBufferPointer(start: $0, count: callbackFrames)) }
+        #expect(actual == [expected.left, expected.right, expected.cueLeft, expected.cueRight])
+        #expect(actual[0].allSatisfy { $0 > 0 } && actual[3].allSatisfy { $0 < 0 })
+        #expect(actual[1].allSatisfy { $0 == 0 } && actual[2].allSatisfy { $0 == 0 })
+        #expect(streamed.snapshot()?.outputFrame == before.outputFrame + UInt64(callbackFrames))
+        #expect(streamed.snapshot()?.a.sourceFrame == before.a.sourceFrame + Double(callbackFrames))
+        #expect(streamed.snapshot()?.b.sourceFrame == before.b.sourceFrame + Double(callbackFrames))
+        #expect(streamed.streamingSummary().allocatedPCMBytes == reserved)
         #expect(!streamed.streamingSummary().continuityFailed)
     }
 
