@@ -5,8 +5,12 @@ import Foundation
 public final class AnalysisWorker: Sendable {
     public static let shared = AnalysisWorker()
     private let queue: DispatchQueue
+    private let queueQoS: DispatchQoS?
     public convenience init() { self.init(label: "org.generikdj.analysis") }
-    init(label: String) { queue = DispatchQueue(label: label, qos: .background) }
+    init(label: String, qos: DispatchQoS? = nil) {
+        queueQoS = qos
+        queue = DispatchQueue(label: label, qos: qos ?? .background)
+    }
     public func analyze(url: URL, configuration: AnalysisConfiguration = .init()) async throws -> AudioAnalysis {
         try await run { check in
             try AudioAnalyzer.analyze(url: url, configuration: configuration, checkCancellation: check)
@@ -55,7 +59,7 @@ public final class AnalysisWorker: Sendable {
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                queue.async(qos: qualityOfService, flags: .enforceQoS) {
+                queue.async(qos: queueQoS ?? qualityOfService, flags: .enforceQoS) {
                     wait?.finish()
                     do {
                         try cancellation.check()

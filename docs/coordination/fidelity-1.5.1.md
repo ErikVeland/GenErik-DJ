@@ -1355,6 +1355,10 @@ GenErik opens the source in `PCMCache.prepareAsync`. `PlaybackController.submitL
 
 All four streamed cases matched the control sample for sample at 48 kHz with 128-frame callbacks. The cases cover an empty or parked target with Key Lock off and on at 1.1×. Two related host tests also passed. In the staged run, the load callback took 15–37 microseconds, compared with 11–28 microseconds for the control. The host wrapper measurements include output buffer setup. Decoder setup took 54–188 ms, source preparation took 22–29 ms and acknowledgement took less than 0.12 ms. These host timings do not measure A10X performance. The iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r937/`.
 
+R938 stages a local streamed open while a waveform PCM cache job holds the shared serial queue. The baseline opens only after the held job reaches its five-second timeout. GenErik now sends local streamed opens to a separate serial worker at user-initiated priority. Whole-file cache writes and source identity checks stay on the cache worker. The change leaves source tickets, renderer acceptance and decoder read-ahead on their existing paths.
+
+The held-writer regression passed after the change. Across two fixed runs, decoder setup took 2.6–5.0 ms in the four peer-load cases. The R937 staged baseline took 54–188 ms. Master and headphone PCM stayed sample-exact in both runs. Source preparation still took 22–24 ms. Eight distinct Mac cases passed, including cold playback without building a full PCM cache, cancellation and rejection of load reservations. The 32 archive selection cases and the iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r938/`.
+
 ### Deck state on session recall
 
 R860 executes the archived session field reader, snapshot setter and launch application for both deck slots. The fixture supplies XML field values and a resolved clip. The launch load call uses `deckpos` as the deck slot. This field does not establish persistence of an audio source frame. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

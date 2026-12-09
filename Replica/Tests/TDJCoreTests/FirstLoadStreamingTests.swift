@@ -30,6 +30,45 @@ private func openingFixture() -> URL {
     return root.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
 }
 
+@Test(.timeLimit(.minutes(1))) func streamedSourceOpensWhileTheWaveformCacheWorkerIsBusy() async throws {
+    enum HeldCacheWrite: Error { case released, expired }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let source = store.mediaDirectory.appendingPathComponent("opening.wav")
+    try FileManager.default.copyItem(at: openingFixture(), to: source)
+    let analysis = AudioAnalysis(
+        implementation: "opening contention fixture", configurationID: "fixture",
+        contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44_100, frameCount: 705_600,
+        channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
+        tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Opening fixture", mediaFilename: source.lastPathComponent, analysis: analysis)
+    let entered = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let writer = Task.detached {
+        defer { entered.continuation.finish() }
+        do {
+            _ = try await PCMCache.prepareAsync(track: track, store: store, checkWorkAllowed: {
+                entered.continuation.yield(())
+                if release.wait(timeout: .now() + .seconds(5)) == .timedOut { throw HeldCacheWrite.expired }
+                throw HeldCacheWrite.released
+            })
+            return false
+        } catch HeldCacheWrite.released {
+            return true
+        } catch {
+            return false
+        }
+    }
+    defer { release.signal() }
+    var arrival = entered.stream.makeAsyncIterator()
+    try #require(await arrival.next() != nil)
+    let asset = try await PCMCache.prepareAsync(track: track, store: store, streamed: true)
+    release.signal()
+    #expect(asset.isStreamed && asset.frames == 705_600)
+    #expect(await writer.value)
+}
+
 @Test func nativeOpeningHasRealPartialWaveformAndKeepsPreparationThroughAnalysis() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
