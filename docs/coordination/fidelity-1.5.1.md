@@ -614,6 +614,14 @@ GenErik previously used the audible loop position as the new shared phase. All f
 
 All 22 focused Mac cases passed. They cover half- and one-beat loops, both Key Lock settings, master and cue continuity, streamed preparation and a queued Play deadline. All 16 prior archive loop cases matched their saved output. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical timing and rendered TDJ1 fade onset remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1005`. [Archive replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
+#### Key Lock when both ordinary loops exit
+
+R1015 reruns 128 TDJ1 Loop Out cases through the native handler at `0x183100`. They match the R1005 results. In the 32 Flux-on cases with the renderer loop flag set, the handler reads the continuing clock at `0x20C160`. Its first replacement descriptor requests unity-cache audio at the projected position. The nominal deadline is 523 to 527 frames after Loop Out at 44.1 kHz. With Flux off and the loop flag set, the supplied local clock is invalid. The replay leaves the exact original landing and audible handoff open.
+
+GenErik previously rebuilt both Key Lock processors in the callback after the two ordinary Loop Out commands. This took 0.77 to 0.87 ms of Mac thread CPU across the eight short-callback cases. The transport now uses its existing rebuild limit for an ordinary loop release. At 64 and 128 frames it uses varispeed on the second deck for one callback as Key Lock rebuilds on the first deck. At 512 frames both rebuild in the same callback.
+
+The Mac fixture confirms both loops exit at command acceptance. Flux off resumes from the audible cursor. Flux on resumes from the continuing cursor in the phase-aligned fixture. Both output buses stay audible and match a staged control sample for sample. The first short callback now uses 0.38 to 0.46 ms of thread CPU on the rebuild. All 12 simultaneous exit cases and 36 focused Mac regressions passed. All eight TDJ1 loop Key Lock regressions also matched. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Native two-deck audio and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1015`. [Archive Loop Out replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 ### Synced Play against an ordinary synced loop
 
 R1006 runs TDJ1's Play handler at `0x4CED8` after live Sync takeover inside an ordinary loop. The handler projects the shared mixer clock at the input frame through `0x1737C8`. It passes that clock tick to the deck scheduler at `0x181338`. Independent changes to the audible and continuing positions leave the planned entry the same.
