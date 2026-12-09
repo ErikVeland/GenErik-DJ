@@ -1250,6 +1250,91 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test @MainActor func s4MK2StreamedResetPreparesLiveAndColdAlignmentPositions() async throws {
+    var fixtures = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { fixtures.deleteLastPathComponent() }
+    fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures", isDirectory: true)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    func streamedTrack(_ name: String, bpm: Double, anchor: Double) throws -> Track {
+        let source = fixtures.appendingPathComponent(name)
+        try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent(name))
+        let analysis = AudioAnalysis(
+            implementation: "S4 streamed reset fixture", configurationID: "fixture",
+            contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44_100, frameCount: 705_600, channelCount: 2,
+            waveformFramesPerBin: 441, waveform: [], bpm: bpm, beatAnchorFrame: anchor, tempoConfidence: 1,
+            key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        return try Track(title: name, mediaFilename: name, analysis: analysis)
+    }
+    var track = try streamedTrack("clock-a-120.wav", bpm: 45, anchor: 0)
+    let original = try BeatGrid(bpm: 120, anchorFrame: 88_200, sampleRate: 44_100)
+    track.preparation = .init(grid: original, gridIsManual: true)
+    let reference = try streamedTrack("clock-b-120.wav", bpm: 120, anchor: 0)
+    var library = LibrarySnapshot()
+    library.tracks = [track, reference]
+    _ = try store.save(library)
+    let playback = try PlaybackController(offline: true, streamingPlayback: true)
+    let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+    await pinTestLoad(model, track)
+    await pinTestLoad(model, reference, .b)
+    for deck in DeckID.primary {
+        try playback.setKeylock(false, deck: deck)
+        try playback.setSync(false, deck: deck)
+        model.jump(deck == .a ? 400_500 : 450_000, deck: deck, quantized: false)
+        await playback.flushSourcePreparations()
+        try playback.play(deck)
+        await playback.flushSourcePreparations()
+    }
+    _ = playback.core.renderOffline(frames: 256)
+    try playback.core.setMasterBPM(128)
+    for deck in DeckID.primary {
+        try playback.setSync(true, deck: deck)
+        await playback.flushSourcePreparations()
+    }
+    _ = playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    let before = try #require(playback.core.snapshot())
+    try #require(before.a.phase == .playing && before.b.phase == .playing && before.a.synced && before.b.synced)
+    try #require(playback.core.asset(generation: before.a.generation)?.isStreamed == true)
+    try #require(model.s2Grids[.a]?.original == original)
+    try playback.core.configureMaximumOutputFrames(65_536)
+
+    let grid = try #require(model.gridResetBaseline(for: track))
+    let deadline = ceil((before.masterBeat * 4096).rounded() / 4096)
+    let nearestBar = ((grid.beat(atFrame: before.a.sourceFrame) - deadline) / 4).rounded()
+    let expected = grid.frame(atBeat: deadline + nearestBar * 4)
+    let targets = SourceControl.grid(grid, .a, before.a.generation, edit: .reset)
+        .preparationTargets(snapshot: before, deck: .a, frames: 705_600)
+    try #require(targets.count == 2)
+    #expect(targets[0].position == before.a.sourceFrame)
+    #expect(abs(targets[1].position - expected) < 0.000001)
+
+    let preparationCount = playback.sourcePreparationRequests
+    let failures = playback.sourcePreparationFailures
+    model.resetS4Grid(deck: .a)
+    #expect(playback.gridCommandPending(for: [.a]))
+    #expect(playback.sourcePreparationRequests > preparationCount)
+    #expect(playback.core.snapshot()?.a.grid == original)
+    await playback.flushSourcePreparations()
+    let after = try #require(playback.core.snapshot())
+    #expect(playback.sourcePreparationFailures == failures)
+    #expect(after.a.grid == grid && after.a.sourceFrame == before.a.sourceFrame && after.a.jumpPending)
+    #expect(after.a.pendingJumpBeat == deadline && abs(after.a.pendingJumpFrame - expected) < 0.000001)
+    #expect(after.b.grid == before.b.grid && after.b.sourceFrame == before.b.sourceFrame && !after.b.jumpPending)
+    #expect(after.masterBeat == before.masterBeat && after.masterBPM == before.masterBPM)
+
+    let framesToDeadline = Int(ceil((deadline - after.masterBeat) * 60 / after.masterBPM * after.sampleRate))
+    _ = playback.core.renderOffline(frames: framesToDeadline + 64)
+    let done = try #require(playback.core.snapshot())
+    #expect(!done.a.jumpPending && done.a.phase == .playing && done.b.phase == .playing)
+    #expect(abs(done.a.sourceFrame - expected) < 512)
+    #expect(done.b.sourceFrame > after.b.sourceFrame)
+    #expect(!playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true])
 @MainActor func s4MK2GridLockPreservesTheOpenDraftAndPersistsBothToggles(initiallyLocked: Bool) async throws {
     let fixture = try pinTestFixture { track in

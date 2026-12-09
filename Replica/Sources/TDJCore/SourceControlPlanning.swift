@@ -58,6 +58,7 @@ extension SourceControl {
         var preservePending = state.jumpPending
         var alternateCuePosition: Double?
         var stripeExitPosition: Double?
+        var resetAlignmentPosition: Double?
         var hotcueOutgoing: PCMSourceTarget?
         var hotcueLoopOut: Double?
         var alignmentBeat: Double?
@@ -142,9 +143,34 @@ extension SourceControl {
             target.position = position
             target.speed = snapshot.masterBPM / state.sourceBPM
         case .keylock(let enabled, _, _): target.keylock = enabled
-        case .grid(let grid, _, _, let edit, _):
+        case .grid(let grid, let editedDeck, _, let edit, _):
             if state.synced { target.speed = snapshot.masterBPM / grid.bpm }
             alignmentTiming = BeatTiming(fixed: grid)
+            if edit == .reset {
+                func couldBeAudible(_ state: DeckPlaybackSnapshot) -> Bool {
+                    state.mixer.gain > 0 && state.mixer.volume > 0
+                        && !(state.mixer.crossfaderAssignment == .left && snapshot.crossfader == 1)
+                        && !(state.mixer.crossfaderAssignment == .right && snapshot.crossfader == 0)
+                }
+                if deck == editedDeck, state.phase == .playing, state.synced, !state.touchActive, !state.braking,
+                    state.performanceRate == 1, !state.jumpPending, !state.loopRolling, couldBeAudible(state),
+                    snapshot.deckIDs.contains(where: {
+                        let peer = snapshot[$0]
+                        return $0 != deck && peer.phase == .playing && peer.synced
+                            && (!peer.touchActive || peer.touchWasPlaying) && couldBeAudible(peer)
+                    })
+                {
+                    let offset = Double(grid.downbeatOffset)
+                    let low = state.loopEnabled ? state.loopStart : 0
+                    let high = state.loopEnabled ? state.loopEnd : Double(frames)
+                    let plan = tdj_grid_reset_alignment_plan(
+                        grid.beat(atFrame: state.sourceFrame) - offset, snapshot.masterBeat,
+                        grid.beat(atFrame: low) - offset, grid.beat(atFrame: high) - offset, state.loopEnabled)
+                    let frame = grid.frame(atBeat: plan.source_beat + offset)
+                    if frame.isFinite, frame >= low, frame < high { resetAlignmentPosition = frame }
+                }
+                break
+            }
             if state.synced, state.phase == .playing, !state.touchActive, !state.braking, state.performanceRate == 1 {
                 if let edit, let previous = state.grid, state.adaptiveMap == nil {
                     if previous != grid {
@@ -578,6 +604,11 @@ extension SourceControl {
             target.stutter = nil
         }
         var targets = [target]
+        if let resetAlignmentPosition {
+            var alignment = target
+            alignment.position = resetAlignmentPosition
+            targets.append(alignment)
+        }
         if let stripeExitPosition {
             var outgoing = target
             outgoing.position = stripeExitPosition
