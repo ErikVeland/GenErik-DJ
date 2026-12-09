@@ -44,7 +44,26 @@ class HeldStutterLoopOff(DirectVoice):
         self.archive.call(0x32D2D0, reply)
         self.archive.call(0x2A710, controller, message, timing, reply)
 
-    def replay_off(self, plan, flux, *, lift, tempo_edit):
+    def populate_ordinary_plan(self, frame, tick):
+        voice_state = bytes(arm.mem_read(voice, 0x1C4))
+        put(CLOCK + 0x24, *words(frame))
+        self.archive.call(0x1737C8, tick, CLOCK, *words(frame))
+        # Run the normal track planner with a stopped voice and no active slice.
+        for offset in (0x4C, 0x100, 0x144, 0x188):
+            arm.mem_write(voice + offset, b"\0")
+        self.archive.call(0x176E10, voice, CLOCK, CLOCK, *get(tick, 2), stack_args=(0,))
+        track_end = bytes(arm.mem_read(voice + 0x50, 8))
+        event_vector = bytes(arm.mem_read(voice + 0x9C, 12))
+        arm.mem_write(voice, voice_state)
+        # Load the plan and end position into the captured Stutter state.
+        arm.mem_write(voice + 0x50, track_end)
+        arm.mem_write(voice + 0x9C, event_vector)
+        begin, end, _ = get(voice + 0x9C, 3)
+        assert 0 < begin < end
+        assert pair(*get(voice + 0x50, 2)) > 3 * beat
+        return (end - begin) // 0x50
+
+    def replay_off(self, plan, flux, *, lift, tempo_edit, seed_ordinary=False):
         block = 128
         frame = plan["launch_frame"]
         descriptor = bytes.fromhex(plan["direct"][-1])
@@ -64,9 +83,10 @@ class HeldStutterLoopOff(DirectVoice):
         for chunk in range(200000 // CHUNK_FRAMES + 1):
             self.cache_block(0, chunk, 1, TAG)
         tick, display = (self.archive.allocate(size) for size in (8, 0x80))
+        ordinary_events = self.populate_ordinary_plan(frame, tick) if seed_ordinary else 0
         edit = plan["edit_frame"]
         off, lift_frame = edit + 128, edit + 256
-        finish = lift_frame + (32768 if tempo_edit else 8192)
+        finish = lift_frame + 32768
         direct_pcm, incoming_pcm, transitions, commands = [], [], [], []
         last_cursor = None
         off_tick = None
@@ -127,6 +147,11 @@ class HeldStutterLoopOff(DirectVoice):
             replacement_tick = pair(*get(tick, 2))
             next_whole_beat = (off_tick + beat - 1) // beat * beat
             assert off_tick < replacement_tick < next_whole_beat
+        elif seed_ordinary:
+            assert starts and first_incoming is not None
+            assert starts[0][0] < first_incoming
+            assert transitions[-1][0] < first_incoming
+            assert starts[0][2] - first_incoming in (254, 255)
         else:
             assert not starts and first_incoming is None
         direct_source = [round(65536 * left / right, 3) if right else None for left, right in direct_pcm]
@@ -137,7 +162,7 @@ class HeldStutterLoopOff(DirectVoice):
         result = dict(
             slice_end=slice_end, last_cursor=last_cursor, transitions=transitions,
             first_replacement=starts[0] if starts else None, first_incoming=first_incoming,
-            off_tick=off_tick, replacement_tick=replacement_tick,
+            off_tick=off_tick, replacement_tick=replacement_tick, ordinary_events=ordinary_events,
             direct_source=[(offset, direct_source[offset]) for offset in offsets],
             first_incoming_source=incoming_source[first_incoming] if first_incoming is not None else None,
             silent_mix_frames=sum(left + incoming_left == right + incoming_right == 0
@@ -147,15 +172,16 @@ class HeldStutterLoopOff(DirectVoice):
 
 def main():
     planner = Path(__file__).with_name("arm_live_stutter_tempo.py")
+    paths = ((False, True),) if "--seed-ordinary" in sys.argv[2:] else ((False, False), (True, False))
     archive = ArchiveStretch(b"")
     try:
         mixer = HeldStutterLoopOff(archive)
         for old, new in ((120, 150), (150, 90)):
             plan = json.loads(check_output([sys.executable, str(planner), sys.argv[1],
                                            "--release-voices", *map(str, (old, new, 2, 5, 512, 100))]))
-            for flux, tempo_edit in product((0, 1), (False, True)):
-                held = mixer.replay_off(plan, flux, lift=False, tempo_edit=tempo_edit)
-                released = mixer.replay_off(plan, flux, lift=True, tempo_edit=tempo_edit)
+            for flux, (tempo_edit, seed_ordinary) in product((0, 1), paths):
+                held = mixer.replay_off(plan, flux, lift=False, tempo_edit=tempo_edit, seed_ordinary=seed_ordinary)
+                released = mixer.replay_off(plan, flux, lift=True, tempo_edit=tempo_edit, seed_ordinary=seed_ordinary)
                 assert held == released
                 print(json.dumps(dict(old_bpm=old, new_bpm=new, flux=flux, tempo_edit=tempo_edit,
                                       lift_matches_hold=True, **held[0])), flush=True)
