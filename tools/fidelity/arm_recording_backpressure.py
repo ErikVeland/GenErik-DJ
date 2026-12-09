@@ -103,6 +103,31 @@ class RecordingOutput(OutputBuses):
             assert get(channel + start * 4, 2 * frames) == (before,) * frames + (after,) * frames
         assert self.missing_blocks == 0
 
+    def run_stop(self, frames):
+        start = 256
+        record, channels = self.prepare_recording(start)
+        put(self.mixer_state + 0x6C18, self.recorder)
+        first = (1 << 19, -(1 << 18), 0, 1 << 17)
+        last = (1 << 18, -(1 << 17), 0, 1 << 16)
+        excluded = (1 << 17, -(1 << 16), 0, 1 << 15)
+
+        def render(levels):
+            assert self.render_output(frames, levels=levels) == tuple(
+                (sample,) * frames for sample in (levels[0] // 2, levels[1] // 2, *levels[2:]))
+
+        render(first)
+        assert get(self.recorder + 0x20, 2) == (start + frames, 0)
+        self.archive.call(0x18EB84, self.mixer_state)
+        assert bytes(arm.mem_read(self.recorder + 0xC, 4)) == bytes((1, 1, 1, 0))
+        render(last)
+        assert not arm.mem_read(self.recorder + 0xC, 1)[0]
+        render(excluded)
+        assert get(self.recorder + 0x20, 2) == get(record + 0x1C, 2) == (start + 2 * frames, 0)
+        for channel, before, final in zip(channels, first, last):
+            samples = unpack(f"<{3 * frames}i", arm.mem_read(channel + start * 4, 12 * frames))
+            assert samples == (before,) * frames + (final,) * frames + (0,) * frames
+        assert self.missing_blocks == 0
+
 
 if __name__ == "__main__":
     reference = Path(sys.argv[1]).read_bytes()
@@ -116,5 +141,8 @@ if __name__ == "__main__":
         for block in (64, 128, 512):
             replay.run_interruption(reference, block)
         print("Three archived interruption decision and capture checks appended at the next recorder frame.")
+        for block in (64, 128, 512):
+            replay.run_stop(block)
+        print("Three archived Stop checks captured the final callback and preserved both output buses.")
     finally:
         archive.accelerate.close()

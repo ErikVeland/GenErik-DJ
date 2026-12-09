@@ -624,6 +624,12 @@ The native host probe ran 2,048 two-deck renders per mode with Key Lock active a
 
 All 53 core cases and four focused recording workflow cases passed. The FX-tail test now compares the file against the pre-speaker mix. The supplementary interface run was stopped during saved-set analysis. The archive also passed 132 output and clipping settings and 54,986 PCM16 comparisons. The iOS ARM64 syntax checks and native stop, wrap and overflow probe passed. The native probe used address and undefined behaviour sanitizers. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r944`.
 
+### Recording Stop while the writer waits
+
+R984 calls the TDJ1 recorder Stop entry at `0x18EB84`. The setter at `0x18DAF0` sets a stop flag. The capture path at `0x18D946` writes the next callback, then clears the capture gate at `0x18DAB4`. The following callback adds no samples. The three cases use 64, 128 and 512 output frames at 44.1 kHz. Master and isolated headphones match the uninterrupted mix throughout. [Archive replay](../../tools/fidelity/arm_recording_backpressure.py)
+
+The GenErik fixture fills the 127 standard mixer slots and suspends the AIFF writer. It stops capture after a partial block, then renders three further callbacks while the writer remains held. GenErik closes the gate when Stop requests finalisation. The stereo AIFF retains the exact captured prefix. Master, isolated Cue and both deck positions match the uninterrupted control from the first callback after Stop. This check starts with active capture. All 12 focused Mac cases, 153 archive cases and the iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r984`.
+
 ### Original Z1 output identity during recovery
 
 R945 compares TDJ1's route listener at `0x2978F0`, the interruption handler at `0x29AEBA` and the output mixer at `0x16EA80`. The route listener forwards the system event. The mixer keeps stereo master and stereo headphones on four buffers. Its two-buffer path supplies separate mono feeds. Its one-buffer path carries mono master and excludes the cue. Twelve archive sequences switch among these paths and restore the same four-channel output. This replay covers the software mixer and interruption decision. Physical USB route changes remain open. [Archive output replay](../../tools/fidelity/arm_output_buses.py)
