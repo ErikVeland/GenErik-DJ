@@ -31,6 +31,15 @@ Apple processed both videos and generated their one-second poster frames. Both p
 
 Version 1.5 is live. Apple requires asset approval before replacing its active header and search videos. [App Store Connect workflow](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-your-app-store-assets)
 
-Apple received the standalone video submission at 10:51 pm Brisbane time on 8 December 2026. The submission `209c588e-fa56-4e0f-8c55-cb60d7e713ea` shows Waiting for Review. It includes both videos. Placement and the App Store Connect Device Preview remain open.
+Apple received the standalone video submission at 10:51 pm Brisbane time on 8 December 2026. Apple approved both videos in submission `209c588e-fa56-4e0f-8c55-cb60d7e713ea`.
 
-The full decode, crop images and submission receipt are in `TestBuilds/app-store-header-r789`.
+On 9 December 2026, App Store Connect published both replacements on iOS 1.5 in English (Australia). The API confirmed both placement IDs as Active.
+
+| Placement | Published in Brisbane | Active placement ID |
+| --- | --- | --- |
+| Product-page header | 5:41 pm | `42c00019-73b4-878e-8f35-ee8fd1e04d91` |
+| Search results | 5:41 pm | `7e800019-73b4-878e-8f31-0268b75bb919` |
+
+Both iPhone Device Preview layouts show the complete hook and the background mark.
+
+The full decode, crop images, submission receipt and publication receipt are in `TestBuilds/app-store-header-r789`.
