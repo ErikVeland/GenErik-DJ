@@ -1617,3 +1617,92 @@ enum RetainedStutterStart: CaseIterable {
     #expect(!playback.core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true], [(120.0, 120.0), (120.0, 150.0), (150.0, 90.0)].flatMap { tempo in
+    [false, true].map { streamed in (tempo.0, tempo.1, streamed, false) }
+} + [(120.0, 150.0, false, true)])
+@MainActor func loopOffEndsHeldStutter(flux: Bool, scenario: (Double, Double, Bool, Bool)) async throws {
+    let (oldTempo, newTempo, streamed, singleContact) = scenario
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var prepared: PCMAsset?
+    if streamed {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("stutter.pcm")
+        try [Float](repeating: 0.2, count: 64000).withUnsafeBytes { try Data($0).write(to: file) }
+        prepared = try PCMAsset(streamedFile: file, frames: 32000, sampleRate: 8000, outputSampleRate: 8000)
+    }
+    let (model, _) = try await hotcueFixture(root: root, preparedAsset: prepared)
+    let playback = model.playback
+    model.performance.slicerQuantize = false
+    playback.core.setBeatLockEnabled(false)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.setMasterBPM(oldTempo)
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    await playback.flushSourcePreparations()
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    model.selectSuperSlicerFamily(.loopStutter, deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    var contacts = [SurfacePoint(id: 1, x: 0.625, y: 0.5)]
+    session.handle(.init(phase: .began, points: [contacts[0]], ending: []),
+                   model: model, deck: .a, span: 4000)
+    if !singleContact {
+        contacts.append(SurfacePoint(id: 2, x: 0.8125, y: 0.5))
+        session.handle(.init(phase: .began, points: contacts, ending: []),
+                       model: model, deck: .a, span: 4000)
+    }
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 48)
+    model.refreshPlayback()
+    let held = try #require(playback.core.snapshot()?.a)
+    try #require(held.phase == .playing && held.touchActive && held.loopEnabled)
+    #expect((held.stutter == nil) == singleContact)
+    let atEdit = try #require(playback.core.snapshot())
+    let edited = oldTempo != newTempo
+    try playback.setMasterBPM(newTempo)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    model.toggleLoopFromButton(deck: .a, syncedExit: true)
+    await playback.flushSourcePreparations()
+    let atOff = try #require(playback.core.snapshot())
+    let off = atOff.a
+    #expect(!off.loopEnabled && off.phase == .playing)
+    #expect(!off.touchActive)
+    #expect(off.sourceFrame == held.sourceFrame)
+    #expect(off.jumpPending == edited)
+    if edited {
+        let sourceBeat = held.sourceFrame / 4000
+        let nextBeat = floor(sourceBeat) + 1
+        #expect(off.pendingJumpFrame == nextBeat * 4000)
+        #expect(abs(off.pendingJumpBeat - atEdit.masterBeat - nextBeat + sourceBeat) < 1e-9)
+    }
+    let first = playback.core.renderBusesOffline(frames: 96)
+    #expect(first.left.allSatisfy { $0 > 0 })
+    let beforeLift = try #require(playback.core.snapshot()?.a.sourceFrame)
+    session.handle(.init(phase: .ended, points: contacts, ending: Set(contacts.map(\.id))),
+                   model: model, deck: .a, span: 4000)
+    await playback.flushSourcePreparations()
+    let afterLift = try #require(playback.core.snapshot()?.a)
+    #expect(afterLift.sourceFrame == beforeLift)
+    #expect(abs(beforeLift - held.sourceFrame - 96 * oldTempo / 120) < 1e-6)
+    #expect(afterLift.jumpPending == edited)
+    #expect(afterLift.synced && !afterLift.loopEnabled && !afterLift.touchActive)
+    for offset in stride(from: 0, to: 6000, by: 128) {
+        let tail = playback.core.renderBusesOffline(frames: min(128, 6000 - offset))
+        #expect(tail.left.allSatisfy { $0 > 0 })
+        if streamed { try await Task.sleep(for: .milliseconds(2)) }
+    }
+    let settled = try #require(playback.core.snapshot()?.a)
+    #expect(settled.phase == .playing && !settled.jumpPending && !settled.touchActive && !settled.loopEnabled)
+    if edited {
+        let framesToCut = ceil((off.pendingJumpBeat - atOff.masterBeat) * 8000 * 60 / newTempo - 1e-6)
+        let expected = off.pendingJumpFrame + (6096 - framesToCut) * newTempo / 120
+        #expect(abs(settled.sourceFrame - expected) <= settled.speed)
+    }
+    #expect(!playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}

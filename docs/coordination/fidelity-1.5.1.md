@@ -3088,6 +3088,16 @@ Source tags on the outgoing voice stall near the former slice edge while its PCM
 
 GenErik leaves the Stutter touch active when its performance dock sends Loop Off. Both Mac cases reproduced that state. With Flux on, the final lift also moved playback from frame 10,644 to 272 in the fixture. Preserve the failing case when changing the production path. The audio handoff must keep moving through the slice edge and the release must avoid a second seek. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1029/`. [Archive mixer replay](../../tools/fidelity/arm_loop_off_held_stutter.py) · [GenErik Loop Off path](../../Replica/Sources/TDJInterface/PerformanceControls.swift)
 
+#### End held Stutter from Loop Off
+
+R1030 routes Loop Off on a playing Stutter deck through the deck's touch-release queue. When the transport accepts the command, it clears the loop and the slice together. The last lift leaves the playhead alone. The other deck and its cue route keep their existing control path.
+
+After a shared tempo edit, the renderer retains the old rate and unwrapped source cursor until the next beat of the rebased source grid. It prepares the incoming voice and uses the existing splice mix at the edited rate. The outgoing source keeps advancing through the former slice edge. With a steady clock, GenErik continues from its current source frame without scheduling a seek. The supplied archive steady-clock comparison still needs ordinary Play before the Stutter gesture to qualify its longer return.
+
+The R1029 Mac baseline reproduced three failures across two Flux settings. The updated fixture checks the pressed state, final lift, old-rate source movement and the new-rate landing in the production waveform and dock path. An oversized callback exceeded the stream renderer's capacity. The next unpaced run exhausted the cache before the reader could service a later block. The final fixture uses 128-frame callbacks and gives the file worker time between them.
+
+All 86 Mac cases and eight archive comparisons passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning. Paired music and physical A10X qualification remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1030/`. [Mac fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift) · [Archive mixer comparison](../../tools/fidelity/arm_loop_off_held_stutter.py)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

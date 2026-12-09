@@ -257,6 +257,9 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let touchStart: Double
     public let touchEnd: Double
     let stutter: StutterSequence?
+    package let stutterContact: Bool?
+    let heldStutterRate: Double?
+    let stutterPhaseOrigin: Double?
     let pendingStutter: StutterSequence?
     let touchLoopFrame: Double?
     private let promotedSlice: Bool?
@@ -350,6 +353,9 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         preparingSlicePlay = value.slice_play_preparing != 0 ? true : nil
         touchLoopFrame = (touchActive || preparingSlicePlay == true) && loopEnabled ? value.touch_loop_frame : nil
         touchWasPlaying = value.touch_was_playing != 0
+        stutterContact = value.stutter_contact ? true : nil
+        heldStutterRate = value.held_stutter_rate > 0 ? value.held_stutter_rate : nil
+        stutterPhaseOrigin = value.held_stutter_rate > 0 ? value.stutter_phase_origin : nil
         promotedSlice = value.slice_play_promoted != 0 ? true : nil
         ordinaryFreeze = value.ordinary_freeze != 0 ? true : nil
         pendingJumpFrame = value.jump_frame

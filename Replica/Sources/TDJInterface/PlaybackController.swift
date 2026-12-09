@@ -1887,11 +1887,11 @@ extension PlaybackController {
     private struct TrackedSource: Sendable {
         let identity: UInt64
         let control: SourceControl
+        let lane: SourceLane
         let canPrepare: Bool
         let retryWhenFull: Bool
         var sliceDeadline: Double?
         var playRetry: ColdSyncedPlay?
-        var lane: SourceLane { .init(control) }
         var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
         var stopsTransport: Bool {
             switch control {
@@ -2025,7 +2025,16 @@ extension PlaybackController {
         case .play, .stop, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)
         }
-        let lane = SourceLane(control)
+        let lane: SourceLane
+        if case .performance(.loop, let deck, let generation, _, _, false, _, _, _, _, _, _) = control,
+            let state = core.snapshot()?[deck], state.generation == generation, state.phase == .playing,
+            state.stutterContact == true, state.touchWasPlaying
+        {
+            lane = .touchRelease(deck)
+            invalidateSource(.performance(deck, PerformanceAction.touch.rawValue), keepingSlicePlay: true)
+        } else {
+            lane = .init(control)
+        }
         let slice: (deck: DeckID, source: SliceSource)?
         switch control {
         case .ordinaryFreeze(_, let deck, let generation, _, _, _):
@@ -2040,7 +2049,7 @@ extension PlaybackController {
         if let slice { preparingSliceSources[slice.deck] = slice.source }
         nextSourceIdentity &+= 1
         let tracked = TrackedSource(
-            identity: nextSourceIdentity, control: control, canPrepare: canPrepare, retryWhenFull: retryWhenFull)
+            identity: nextSourceIdentity, control: control, lane: lane, canPrepare: canPrepare, retryWhenFull: retryWhenFull)
         latestSources[lane] = tracked.identity
         if let gridCommit { pendingGridCommits[tracked.identity] = gridCommit }
         switch control {
