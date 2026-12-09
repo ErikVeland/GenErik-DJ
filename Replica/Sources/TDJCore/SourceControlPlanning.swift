@@ -57,10 +57,22 @@ extension SourceControl {
         target.stutter = heldLoop ? state.stutter : nil
         var preservePending = state.jumpPending
         var alternateCuePosition: Double?
+        var stripeExitPosition: Double?
         var hotcueOutgoing: PCMSourceTarget?
         var hotcueLoopOut: Double?
         var alignmentBeat: Double?
         var alignmentTiming = state.timing
+        func loopExitPosition() -> Double {
+            guard state.fluxEnabled else { return state.sourceFrame }
+            var position = state.continuingFrame
+            if state.synced, state.phase == .playing, state.adaptiveMap == nil, let grid = state.grid {
+                let offset = Double(grid.downbeatOffset)
+                let beat = grid.beat(atFrame: position) - offset
+                let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
+                if corrected != beat { position = grid.frame(atBeat: corrected + offset) }
+            }
+            return max(0, position)
+        }
         func slicingHotcueBounds(_ start: Double, _ end: Double) -> (start: Double, end: Double) {
             guard let timing = state.timing else { return (start, end) }
             let plan = tdj_slicing_hotcue_loop_plan(timing.beat(atFrame: start), timing.beat(atFrame: end))
@@ -180,13 +192,21 @@ extension SourceControl {
         case .stripePreviewJump(let position, _, _, let barQuantized):
             target.position = bounded(position)
             preservePending = false
+            let exitLoop = state.loopEnabled && !state.touchActive
+            if exitLoop {
+                target.loopStart = 0
+                target.loopEnd = 0
+                target.reserveContinuing = false
+                let release = state.loopRolling ? state.continuingFrame : loopExitPosition()
+                stripeExitPosition = release < Double(frames) ? release : state.sourceFrame
+            }
             if state.phase == .playing, let timing = state.timing {
                 let downbeat = Double(timing.downbeatOffset)
                 let plan = tdj_stripe_preview_jump_plan(
                     timing.beat(atFrame: target.position) - downbeat, snapshot.masterBeat, state.synced, barQuantized)
                 let frame = timing.frame(atBeat: plan.source_beat + downbeat)
-                let low = state.loopEnabled ? max(0, state.loopStart) : 0
-                let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
+                let low = state.loopEnabled && !exitLoop ? max(0, state.loopStart) : 0
+                let high = state.loopEnabled && !exitLoop ? min(Double(frames), state.loopEnd) : Double(frames)
                 if frame.isFinite, frame >= low, frame < high { target.position = frame }
             }
         case .playingHotcue(let position, _, _):
@@ -388,15 +408,9 @@ extension SourceControl {
                     if state.loopEnabled && !state.touchActive {
                         if action == .loop {
                             if state.fluxEnabled {
-                                var position = state.continuingFrame
-                                if state.synced, state.phase == .playing, state.adaptiveMap == nil, let grid = state.grid {
-                                    let offset = Double(grid.downbeatOffset)
-                                    let beat = grid.beat(atFrame: position) - offset
-                                    let corrected = tdj_flux_exit_beat(beat, snapshot.masterBeat)
-                                    if corrected != beat { position = grid.frame(atBeat: corrected + offset) }
-                                }
+                                let position = loopExitPosition()
                                 guard position < Double(frames) else { return [] }
-                                target.position = max(0, position)
+                                target.position = position
                             }
                             target.continuingPosition = target.position
                         } else if state.fluxEnabled || state.loopRolling {
@@ -560,6 +574,11 @@ extension SourceControl {
             target.stutter = nil
         }
         var targets = [target]
+        if let stripeExitPosition {
+            var outgoing = target
+            outgoing.position = stripeExitPosition
+            targets.append(outgoing)
+        }
         if let hotcueOutgoing { targets.append(hotcueOutgoing) }
         if let hotcueLoopOut { targets.append(PCMSourceTarget(position: hotcueLoopOut, speed: target.speed)) }
         if let alternateCuePosition {
