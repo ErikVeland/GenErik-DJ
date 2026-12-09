@@ -6,7 +6,10 @@ from struct import pack, unpack
 import subprocess
 import sys
 
-from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, voice
+from unicorn import UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
+
+from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, sentinel, voice
 from arm_key_lock_cache import CHUNK_FRAMES
 from arm_scratch_release_cache import BLOCK, TAG, words
 from arm_scratch_release_mix import ScratchMix
@@ -56,6 +59,7 @@ def capture(flux, entered, mode=1):
 class SliceMixer(ScratchMix):
     tagged = False
     stereo_pcm = False
+    use_deck_callback = False
 
     def __init__(self, archive):
         super().__init__(archive)
@@ -84,6 +88,12 @@ class SliceMixer(ScratchMix):
         allocate = self.archive.allocate
         engine = get(voice + 0x1C8)[0]
         clock = get(voice + 0x1C4)[0]
+        if self.use_deck_callback:
+            mixer = allocate(0x9800)
+            arm.mem_write(mixer, bytes(arm.mem_read(engine, 0x6D00)))
+            engine = mixer
+            empty = allocate(0x500)
+            put(engine + 0x18, self.renderer, *([empty] * 255))
         put(engine, clock)
         put(engine + 0x418, self.media)
         source_bank = self.media
@@ -107,38 +117,68 @@ class SliceMixer(ScratchMix):
         first_cursor = pair(*get(self.renderer + 0xC, 2))
         assert deadline - start == source - first_cursor == 255
         assert self.requests == [(7, first_cursor, float_word(1), 3)]
-        context = allocate(0x200)
         left, right, *work = [allocate(4096 * 4) for _ in range(6)]
-        put(context, *work)
-        put(context + 0x10, 0x1000, 0, left, right)
-        put(context + 0x20, block, 0)
-        put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
-        put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
+        hooks = []
+        if self.use_deck_callback:
+            hardware, route, provider, table = (allocate(size) for size in (0x400, 0x200, 0x20, 0x20))
+            put(engine + 4, *work)
+            put(provider, table)
+            put(table, 0x7FF101)
+            put(route + 4, left, right)
+            put(hardware + 0x34, engine)
+            put(hardware + 0xA8, *([route] * 4))
+            put(hardware + 0x2BC, provider)
+
+            def deck_bridge(cpu, address, _size, _data):
+                if address == 0x16E804:
+                    put(route + 0x94, float_word(1), 1, float_word(1), float_word(1))
+                elif address == 0x16E93C:
+                    cpu.reg_write(UC_ARM_REG_PC, sentinel)
+                else:
+                    cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+            hooks = [arm.hook_add(UC_HOOK_CODE, deck_bridge, begin=address, end=address)
+                     for address in (0x16E804, 0x16E93C, 0x1719A4, 0x7FF100)]
+        else:
+            context = allocate(0x200)
+            put(context, *work)
+            put(context + 0x10, 0x1000, 0, left, right)
+            put(context + 0x20, block, 0)
+            put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
+            put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
         onset = None
         cursors = {}
         tags = {}
         ready = start + delay * block
-        for frame in range(start, max(stop + 512, ready + block), block):
-            if frame == ready:
-                first_read = source - 4096 if self.tagged else first_cursor
-                last_read = source + 4096 if self.tagged else source + stop - deadline + 512
-                for chunk in range(first_read // CHUNK_FRAMES, last_read // CHUNK_FRAMES + 1):
-                    self.cache_block(0, chunk, 1, TAG)
-            put(context + 0x28, *words(frame))
-            put(clock + 0x24, *words(frame))
-            for buffer in (left, right, *work):
-                arm.mem_write(buffer, bytes(block * 4))
-            cursors[frame] = pair(*get(self.renderer + 0xC, 2))
-            self.archive.call(0x194C40, self.renderer, context)
-            samples = unpack(f"<{block}i", arm.mem_read(left, block * 4))
-            gain = unpack(f"<{block}i", arm.mem_read(right, block * 4))
-            if self.tagged:
-                tags.update((frame + index, 8192 * left / right)
-                            for index, (left, right) in enumerate(zip(samples, gain)) if right >= 1 << 19)
-            else:
-                assert samples == gain
-            if onset is None:
-                onset = next((frame + index for index, sample in enumerate(samples) if sample), None)
+        try:
+            for frame in range(start, max(stop + 512, ready + block), block):
+                if frame == ready:
+                    first_read = source - 4096 if self.tagged else first_cursor
+                    last_read = source + 4096 if self.tagged else source + stop - deadline + 512
+                    for chunk in range(first_read // CHUNK_FRAMES, last_read // CHUNK_FRAMES + 1):
+                        self.cache_block(0, chunk, 1, TAG)
+                put(clock + 0x24, *words(frame))
+                for buffer in (left, right, *work):
+                    arm.mem_write(buffer, bytes(block * 4))
+                cursors[frame] = pair(*get(self.renderer + 0xC, 2))
+                if self.use_deck_callback:
+                    put(hardware + 0x24, *words(frame))
+                    self.archive.call(0x16E662, hardware, 0, 0, 0, stack_args=(0, 4 * block))
+                else:
+                    put(context + 0x28, *words(frame))
+                    self.archive.call(0x194C40, self.renderer, context)
+                samples = unpack(f"<{block}i", arm.mem_read(left, block * 4))
+                gain = unpack(f"<{block}i", arm.mem_read(right, block * 4))
+                if self.tagged:
+                    tags.update((frame + index, 8192 * left / right)
+                                for index, (left, right) in enumerate(zip(samples, gain)) if right >= 1 << 19)
+                else:
+                    assert samples == gain
+                if onset is None:
+                    onset = next((frame + index for index, sample in enumerate(samples) if sample), None)
+        finally:
+            for hook in hooks:
+                arm.hook_del(hook)
         if ready < stop - 255:
             if not self.tagged:
                 assert abs(cursors[ready] - (first_cursor + delay * block)) <= 1
@@ -176,7 +216,8 @@ def main():
     try:
         probe = SliceMixer(archive)
         cases = []
-        if sys.argv[2:] == ["--fixed-rate-rows"]:
+        probe.use_deck_callback = "--deck-callback" in sys.argv[2:]
+        if "--fixed-rate-rows" in sys.argv[2:]:
             probe.tagged = probe.stereo_pcm = True
             for mode, rate in ((7, -1), (13, 5468 / 4096), (14, 0.75)):
                 for flux, entered in ((0, 0), (0, 1), (1, 0), (1, 1)):

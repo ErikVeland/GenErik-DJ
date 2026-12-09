@@ -23,7 +23,8 @@
 #include "TDJGroove.h"
 
 #define STANDARD_COMMAND_CAPACITY 128u
-#define COMMAND_CAPACITY (STANDARD_COMMAND_CAPACITY + TDJ_DECK_COUNT)
+#define SLICER_RELEASE_COMMAND_CAPACITY (STANDARD_COMMAND_CAPACITY + TDJ_DECK_COUNT)
+#define COMMAND_CAPACITY (SLICER_RELEASE_COMMAND_CAPACITY + TDJ_DECK_COUNT)
 #define MESSAGE_CAPACITY 512u
 
 enum { LOOP_EXPORT_IDLE, LOOP_EXPORT_WAITING, LOOP_EXPORT_READY, LOOP_EXPORT_UNAVAILABLE };
@@ -3466,10 +3467,16 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
     unsigned read = atomic_load_explicit(&e->command_read, memory_order_acquire);
     unsigned next = (write + 1) % COMMAND_CAPACITY;
-    // Retain space for time-sensitive Play cancellations in the same FIFO.
+    // Keep space for a Slicer lift and a queued Play cancellation per deck.
     bool cancels_queued_play = command.kind == TDJ_PLAY && command.flag == TDJ_PLAY_CANCEL_QUEUED;
+    bool releases_slicer = command.kind == TDJ_TOUCH && !command.flag && command.value == TDJ_TOUCH_SUPERSLICER_RELEASE;
+    unsigned capacity = STANDARD_COMMAND_CAPACITY;
+    if (cancels_queued_play)
+        capacity = COMMAND_CAPACITY;
+    else if (releases_slicer)
+        capacity = SLICER_RELEASE_COMMAND_CAPACITY;
     unsigned used = (write + COMMAND_CAPACITY - read) % COMMAND_CAPACITY;
-    if (next == read || (!cancels_queued_play && used >= STANDARD_COMMAND_CAPACITY - 1))
+    if (used >= capacity - 1)
         return false;
     e->commands[write] = command;
     atomic_store_explicit(&e->command_write, next, memory_order_release);
