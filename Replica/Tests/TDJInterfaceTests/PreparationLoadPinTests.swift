@@ -1163,8 +1163,9 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
-@Test(arguments: DeckID.primary)
-@MainActor func s4MK2ResetKeepsTheSharedClockAndOtherSyncedTrackRunning(deck: DeckID) async throws {
+@Test(arguments: DeckID.primary, [(false, true), (true, true), (false, false)])
+@MainActor func s4MK2ResetKeepsTheSharedClockAndOtherSyncedTrackRunning(deck: DeckID, scenario: (Bool, Bool)) async throws {
+    let (looping, audibleReference) = scenario
     let edited = try BeatGrid(bpm: 144, anchorFrame: 4800, sampleRate: 48_000)
     let fixture = try pinTestFixture { track in
         track.preparation = .init(grid: edited, gridIsManual: true)
@@ -1176,6 +1177,7 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await pinTestLoad(model, fixture.a, deck)
     await pinTestLoad(model, fixture.b, other)
     try playback.core.setMasterBPM(128)
+    if !audibleReference { try playback.setMixer(.volume, value: 0, deck: other) }
     for id in DeckID.primary {
         try playback.setSync(false, deck: id)
         let generation = try #require(playback.generations[id])
@@ -1186,10 +1188,18 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     for id in DeckID.primary { try playback.setSync(true, deck: id) }
     _ = playback.core.renderOffline(frames: 256)
     model.refreshPlayback()
+    if looping {
+        let source = try #require(playback.core.snapshot())[deck].sourceFrame
+        model.setLoop(start: max(0, source - 2800), end: min(48_000, source + 9000), deck: deck)
+        _ = playback.core.renderOffline(frames: 64)
+        model.refreshPlayback()
+    }
     model.beginS2Grid(deck: deck, anchor: false, s4: true)
     let before = try #require(playback.core.snapshot())
     try #require(before[deck].phase == .playing && before[other].phase == .playing)
     try #require(before[deck].synced && before[other].synced && before.masterBPM == 128)
+
+    try #require(before[deck].loopEnabled == looping)
 
     model.resetS4Grid(deck: deck)
     await playback.flushSourcePreparations()
@@ -1202,8 +1212,39 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(after.masterBPM == before.masterBPM && after.masterBeat == before.masterBeat)
     #expect(after[deck].sourceFrame == before[deck].sourceFrame)
 
-    _ = playback.core.renderOffline(frames: 256)
+    if !audibleReference {
+        #expect(!after[deck].jumpPending)
+        await model.finishForShutdown()
+        return
+    }
+
+    let deadline = ceil((after.masterBeat * 4096).rounded() / 4096)
+    try #require(after[deck].jumpPending)
+    #expect(after[deck].pendingJumpBeat == deadline)
+    let target = after[deck].pendingJumpFrame
+    let grid = try #require(after[deck].grid)
+    let downbeat = Double(grid.downbeatOffset)
+    if looping {
+        let start = after[deck].loopStart
+        let length = after[deck].loopEnd - start
+        let nearbyBar = ((grid.beat(atFrame: after[deck].sourceFrame) - downbeat - deadline) / 4).rounded()
+        let uncheckedTarget = grid.frame(atBeat: deadline + nearbyBar * 4 + downbeat)
+        let offset = (uncheckedTarget - start).truncatingRemainder(dividingBy: length)
+        #expect(abs(target - (start + (offset < 0 ? offset + length : offset))) < 0.000001)
+    } else {
+        let beat = grid.beat(atFrame: target) - downbeat
+        #expect(abs((beat - deadline).truncatingRemainder(dividingBy: 4)) < 0.000001)
+    }
+    let framesUntilBeat = Int(ceil((deadline - after.masterBeat) * 60 / after.masterBPM * after.sampleRate))
+    try #require(framesUntilBeat > 1)
+    _ = playback.core.renderOffline(frames: framesUntilBeat - 1)
+    #expect(playback.core.snapshot()?[deck].jumpPending == true)
+    _ = playback.core.renderOffline(frames: 4)
     let continued = try #require(playback.core.snapshot())
+    #expect(!continued[deck].jumpPending && continued[deck].phase == .playing)
+    #expect(continued[deck].loopEnabled == looping)
+    #expect(continued[deck].loopStart == after[deck].loopStart && continued[deck].loopEnd == after[deck].loopEnd)
+    #expect(abs(continued[deck].sourceFrame - target) <= 4 * after[deck].speed + 0.000001)
     #expect(continued[other].sourceFrame > after[other].sourceFrame)
     #expect(continued[other].phase == .playing)
     await model.finishForShutdown()
