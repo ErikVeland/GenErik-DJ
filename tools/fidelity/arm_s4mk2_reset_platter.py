@@ -10,7 +10,7 @@ from arm_hotcue_launch import arm, deck, entries, get, message, pair, peer, put,
 from arm_s4mk2_grid_tempo import float_word
 
 
-def replay(side, original_bpm, pending, expected_origin, poll_first, live=None, shared_clock=None):
+def replay(side, original_bpm, pending, expected_origin, poll_first, live=None, shared_clock=None, commands=None):
     controllers = (root + 0x6000, root + 0x6200)
     selected, other = controllers[side], controllers[1 - side]
     selected_deck, other_deck = (deck, peer)[side], (deck, peer)[1 - side]
@@ -125,6 +125,8 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None, 
             args = get(cpu.reg_read(UC_ARM_REG_SP), 6)
             position = pair(*args[4:6] if address == 0x179638 else args[:2])
             continuations.append((address, position, pair(r2, r3)))
+            if commands is not None:
+                commands.append((address, pair(r2, r3), args))
         elif address == 0x2A4D8:
             cpu.reg_write(UC_ARM_REG_PC, 0x2A5C9)
             return
@@ -197,7 +199,8 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None, 
         assert pair(*get(root + 0x804, 2)) == shared_clock
         assert bytes(arm.mem_read(reference_voice + 0xBC, 0xB0)) == reference_before
         assert source_time(190_000, reference_voice) == reference_source
-        print(side, original_bpm, loop, shared_clock, [item[1:] for item in continuations])
+        if commands is None:
+            print(side, original_bpm, loop, shared_clock, [item[1:] for item in continuations])
         return
 
     if live is not None:
