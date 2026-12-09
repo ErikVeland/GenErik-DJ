@@ -92,6 +92,7 @@ enum GridResetAudioCase: CaseIterable {
     case residentPhase, streamedPhase
     case residentKeylock, streamedKeylock
     case residentScheduledKeylock, streamedScheduledKeylock
+    case residentShortKeylock, streamedShortKeylock, streamedShortReadyLate
     case streamedMissedKeylock
 }
 
@@ -99,15 +100,18 @@ enum GridResetAudioCase: CaseIterable {
 @MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, audioCase: GridResetAudioCase) async throws {
     let rate = block == 128 ? 48_000.0 : 44_100.0
     let scheduledKeylock = audioCase == .residentScheduledKeylock || audioCase == .streamedScheduledKeylock
+    let shortKeylock = [.residentShortKeylock, .streamedShortKeylock, .streamedShortReadyLate].contains(audioCase)
     let missedWarming = audioCase == .streamedMissedKeylock
-    let keylock = scheduledKeylock || missedWarming || audioCase == .residentKeylock || audioCase == .streamedKeylock
+    let keylock = scheduledKeylock || shortKeylock || missedWarming ||
+        audioCase == .residentKeylock || audioCase == .streamedKeylock
     let masterBPM = keylock ? 128.0 : 120
     let speed = masterBPM / 120
     let framesPerBeat = rate * 60 / masterBPM
     let sourceFramesPerBeat = rate / 2
     let phaseProbe = audioCase == .residentPhase || audioCase == .streamedPhase
     let streamed = [.streamed, .streamedNearLoopIn, .streamedLate, .streamedPhase,
-                    .streamedKeylock, .streamedScheduledKeylock, .streamedMissedKeylock].contains(audioCase)
+                    .streamedKeylock, .streamedScheduledKeylock, .streamedMissedKeylock,
+                    .streamedShortKeylock, .streamedShortReadyLate].contains(audioCase)
     let seam = audioCase == .loopIn || audioCase == .streamedNearLoopIn
     let late = (keylock && !scheduledKeylock && !missedWarming) || phaseProbe || audioCase == .residentLate ||
         audioCase == .streamedLate
@@ -167,7 +171,8 @@ enum GridResetAudioCase: CaseIterable {
     _ = core.renderOffline(frames: block)
     let clock = try #require(core.snapshot())
     try #require(clock.a.phase == .playing && clock.b.phase == .playing)
-    let lead = keylock || block == 64 ? 0 : block == 128 ? 40 : 121
+    let lead = shortKeylock ? (block == 64 ? 5 : block == 128 ? 40 : 121)
+        : keylock || block == 64 ? 0 : block == 128 ? 40 : 121
     let commandBeat = ceil(clock.masterBeat) + (late ? -Double(lead) / framesPerBeat : 1 / 4096.0)
     var framesToCommand = Int(((commandBeat - clock.masterBeat) * framesPerBeat).rounded())
     var outgoingBeforeCommand: Float?
@@ -209,11 +214,6 @@ enum GridResetAudioCase: CaseIterable {
     let accepted = try #require(core.snapshot())
     try #require(accepted.a.jumpPending && accepted.a.pendingJumpBeat == deadlineBeat)
     try #require(abs(accepted.a.pendingJumpFrame - Double(destination)) < 0.000001)
-    if scheduledKeylock {
-        #expect(core.prepareScheduledGridReset(.a, commandID: command + 1) == nil)
-        let warming = try #require(core.prepareScheduledGridReset(.a, commandID: command))
-        try #require(await warming.value)
-    }
     let untilBeat = Int(((deadlineBeat - before.masterBeat) * framesPerBeat).rounded())
     if late { try #require(untilBeat == lead) }
 
@@ -230,6 +230,13 @@ enum GridResetAudioCase: CaseIterable {
             left += callback.left
             right += callback.right
         }
+    }
+    let fadeDelay = audioCase == .streamedShortReadyLate ? min(16, lead / 2) : 0
+    render(upTo: fadeDelay)
+    if scheduledKeylock || shortKeylock {
+        #expect(core.prepareScheduledGridReset(.a, commandID: command + 1) == nil)
+        let warming = try #require(core.prepareScheduledGridReset(.a, commandID: command))
+        try #require(await warming.value)
     }
     render(upTo: untilBeat)
     if missedWarming { #expect(core.prepareScheduledGridReset(.a, commandID: command) == nil) }
@@ -258,11 +265,15 @@ enum GridResetAudioCase: CaseIterable {
         }
     } else if late {
         let tolerance: Float = keylock ? 0.025 : 0.002
-        for frame in [0, 1, 16, fade / 4, fade / 2, 3 * fade / 4, fade - 1, fade] {
+        #expect((right.prefix(fadeDelay).map(abs).max() ?? 0) <= preFadeLimit)
+        var ages = [0, 1, 16, fade / 4, fade / 2, 3 * fade / 4, fade - 1, fade]
+        if shortKeylock { ages += [untilBeat - fadeDelay - 1, untilBeat - fadeDelay, untilBeat - fadeDelay + 1] }
+        for age in ages {
+            let frame = fadeDelay + age
             let incoming = right[frame] / incomingLevel
             let outgoing = (left[frame] - referenceLevel) / outgoingLevel
-            #expect(abs(incoming - Float(frame) / Float(fade)) < tolerance)
-            #expect(abs(outgoing - Float(max(0, fade - 1 - frame)) / Float(fade)) < tolerance)
+            #expect(abs(incoming - Float(age) / Float(fade)) < tolerance)
+            #expect(abs(outgoing - Float(max(0, fade - 1 - age)) / Float(fade)) < tolerance)
         }
     } else if missedWarming {
         #expect((right.prefix(untilBeat).map(abs).max() ?? 0) <= preFadeLimit)
@@ -289,7 +300,7 @@ enum GridResetAudioCase: CaseIterable {
     if let metrics {
         let probe = try #require(metrics.summary().keylockPrimeProbe)
         let resetPrimes = probe.events.dropFirst(warmPrimes.count)
-        if scheduledKeylock {
+        if scheduledKeylock || shortKeylock {
             #expect(resetPrimes.isEmpty)
         } else {
             try #require(resetPrimes.count == 1)

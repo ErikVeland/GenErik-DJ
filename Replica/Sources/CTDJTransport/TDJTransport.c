@@ -168,6 +168,7 @@ typedef struct {
     _Atomic int state;
     tdj_grid_reset_voice_request request;
     uint64_t cut_frame;
+    uint64_t fade_start;
     tdj_keylock *processor;
     hotcue_keylock_tail lead;
 } grid_reset_voice;
@@ -2197,7 +2198,7 @@ static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline,
     grid_reset_voice *voice = &e->grid_reset_voices[index];
     unsigned remaining = (unsigned)(deadline - e->frame);
     int state = atomic_load_explicit(&voice->state, memory_order_acquire);
-    if (state == RESET_VOICE_READY && remaining == length - 1 &&
+    if (state == RESET_VOICE_READY &&
         atomic_compare_exchange_strong_explicit(&voice->state, &state, RESET_VOICE_MIXING,
                                                 memory_order_acq_rel, memory_order_acquire)) {
         if (!grid_reset_voice_matches(e, index)) {
@@ -2205,14 +2206,16 @@ static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline,
             return false;
         }
         voice->cut_frame = deadline;
+        voice->fade_start = e->frame;
         state = RESET_VOICE_MIXING;
     }
     if (state != RESET_VOICE_MIXING || voice->cut_frame != deadline || !grid_reset_voice_matches(e, index))
         return false;
-    unsigned age = length - 1 - remaining;
-    double incoming = (double)age / length, outgoing = (double)remaining / length;
-    *left = *left * outgoing + voice->lead.left[age] * incoming;
-    *right = *right * outgoing + voice->lead.right[age] * incoming;
+    unsigned lead_index = length - 1 - remaining;
+    unsigned age = (unsigned)(e->frame - voice->fade_start);
+    double incoming = (double)age / length, outgoing = (double)(length - 1 - age) / length;
+    *left = *left * outgoing + voice->lead.left[lead_index] * incoming;
+    *right = *right * outgoing + voice->lead.right[lead_index] * incoming;
     return true;
 }
 
@@ -6215,9 +6218,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
                     reset_voice->cut_frame == e->frame && grid_reset_voice_matches(e, i);
                 hotcue_transition reset_tail = {0};
-                uint64_t reset_age = e->frame - d->grid_reset_request_frame;
+                uint64_t reset_age = e->frame - (use_prepared_reset
+                    ? reset_voice->fade_start : d->grid_reset_request_frame);
                 if (d->jump_grid_reset && reset_age < preview_fade_length - 1 && grid_reset_can_blend(e, i) &&
-                    (grid_reset_uses_pcm(e, i) || (reset_age == 0 && tdj_keylock_spectral(e->keylocks[i])))) {
+                    (use_prepared_reset || grid_reset_uses_pcm(e, i) ||
+                     (reset_age == 0 && tdj_keylock_spectral(e->keylocks[i])))) {
                     reset_tail = playing_voice_tail(e, i);
                     reset_tail.grid_reset_fade = true;
                     reset_tail.age = (unsigned)reset_age;
@@ -6264,13 +6269,16 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     tdj_keylock_inherit_trace(reset_voice->processor, old);
                     e->keylocks[i] = reset_voice->processor;
                     reset_voice->processor = old;
-                    transition->pending = false;
-                    transition->remaining = 0;
                     atomic_store_explicit(&reset_voice->state, RESET_VOICE_IDLE, memory_order_release);
-                } else if (reset_tail.read_outgoing || (reset_tail.length && reset_tail.tail_count >= reset_tail.length)) {
+                }
+                if (reset_tail.read_outgoing ||
+                    (reset_tail.length && reset_tail.tail_count >= reset_tail.length - reset_tail.age)) {
                     transition->pending = false;
                     transition->remaining = 0;
                     transition->hotcue = reset_tail;
+                } else if (use_prepared_reset && reset_age >= preview_fade_length - 1) {
+                    transition->pending = false;
+                    transition->remaining = 0;
                 }
             }
             if (d->hotcue_loop_tail && segment_boundary) {
