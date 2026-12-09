@@ -1240,9 +1240,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             break
         }
         // Hold playback when an automatic split output disappears.
-        if hadOutput && (previousAutomaticDevice != nil && automaticOutputDevice == nil ||
-            previousOriginalZ1 != nil && previousOriginalZ1 != originalZ1OutputID)
-        {
+        let lostOriginalZ1 = previousOriginalZ1 != nil && previousOriginalZ1 != originalZ1OutputID
+        if hadOutput && (previousAutomaticDevice != nil && automaticOutputDevice == nil || lostOriginalZ1) {
             resumeRequiresPlay = true
         }
         switch event {
@@ -1273,7 +1272,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
 
         switch event {
-        case .interruptionEnded:
+        case .interruptionEnded where !lostOriginalZ1:
             break
         case .routeChanged(disconnected: false)
             where previousRoute == outputRoute && previousAutomaticDevice == automaticOutputDevice
