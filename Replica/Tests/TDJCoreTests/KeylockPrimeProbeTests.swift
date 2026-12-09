@@ -3,6 +3,65 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [64, 128, 512], [(false, false), (true, false), (false, true), (true, true)])
+func syncedLoopButtonCrossfadesBeforeTheBeat(block: Int, settings: (keylock: Bool, late: Bool)) throws {
+    let (keylock, late) = settings
+    let rate = 44_100.0
+    let beatFrames = 22_050
+    let loopIn = 44_100
+    let lead = 255
+    let core = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    core.setBeatLockEnabled(false)
+    try core.setMixer(.crossfader, value: 0)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    let deckPCM: [Float] = (0..<110_250).flatMap { frame in
+        let sample: Float = frame < loopIn ? 0.375 : 0.125
+        return [sample, 0]
+    }
+    let peerPCM: [Float] = (0..<110_250).flatMap { _ in [Float(0), Float(0.25)] }
+    let loop = Double(loopIn)..<Double(loopIn + beatFrames / 2)
+    let playing = try core.reserveLoad(
+        PCMAsset(interleavedStereo: deckPCM, sampleRate: rate), deck: .a, grid: grid,
+        sourceFrame: Double(loopIn), keylock: keylock, loop: loop)
+    try core.submitPreparedLoad(generation: playing)
+    let peer = try core.load(PCMAsset(interleavedStereo: peerPCM, sampleRate: rate), deck: .b, grid: grid)
+    try core.play(deck: .a, generation: playing)
+    try core.play(deck: .b, generation: peer)
+    let press = late ? beatFrames - 32 : 4096
+    _ = core.renderOffline(frames: press)
+    try core.perform(.loop, deck: .a, generation: playing, enabled: false, quantum: 1)
+    core.processControlsWhileIdle()
+    let waiting = try #require(core.snapshot())
+    try #require(waiting.a.pendingJumpFrame == Double(loopIn) && waiting.a.jumpPending)
+    let cut = press + Int(ceil((waiting.a.pendingJumpBeat - waiting.masterBeat) * Double(beatFrames) - 1e-7))
+
+    var master: [Float] = [], cue: [Float] = []
+    for _ in stride(from: press, to: cut + 128, by: block) {
+        let audio = core.renderBusesOffline(frames: block)
+        master += audio.left
+        cue += audio.cueRight
+    }
+    #expect(cue.allSatisfy { $0 > 0 && $0 == cue[0] })
+    #expect(master.allSatisfy { $0 > 0 })
+    if late {
+        #expect(master.allSatisfy { abs($0 - master[0]) < 1e-6 })
+        return
+    }
+    let first = cut - lead - press
+    let level = master[first - 1] / 0.125
+    #expect(abs(level) > 0.01)
+    let maximumError = (0..<lead).map { age in
+        let fraction = Float(age) / 256
+        let expected = level * (0.125 * (255.0 / 256 - fraction) + 0.375 * fraction)
+        return abs(master[first + age] - expected)
+    }.max() ?? .infinity
+    #expect(maximumError < 1e-6)
+    #expect(abs(master[first + lead] - level * 0.125 * (255.0 / 256)) < 1e-6)
+    #expect(abs(master[first + lead + 1] - level * 0.125) < 1e-6)
+}
+
 @Test(arguments: [0.5, 1.0, 2.0], [false, true])
 func syncedLoopButtonOutKeepsPlayingUntilTheNextBeat(length: Double, keylock: Bool) throws {
     let rate = 44_100.0
@@ -36,7 +95,8 @@ func syncedLoopButtonOutKeepsPlayingUntilTheNextBeat(length: Double, keylock: Bo
     let count = Int(ceil((deadline - before.masterBeat) * framesPerBeat - 1e-7))
     let preview = core.renderOffline(frames: count)
     let control = held.renderOffline(frames: count)
-    #expect(preview.left == control.left && preview.right == control.right)
+    #expect(preview.left.dropLast(255) == control.left.dropLast(255))
+    #expect(preview.right.dropLast(255) == control.right.dropLast(255))
     #expect(core.snapshot()?.a.loopEnabled == true)
     let after = core.renderOffline(frames: 128)
     let released = try #require(core.snapshot())

@@ -465,7 +465,10 @@ extension SourceControl {
                                 let position = tdj_synced_loop_exit_frame(
                                     state.sourceFrame, state.loopStart, state.loopEnd,
                                     grid.framesPerBeat, grid.anchorFrame, clock, deadline)
-                                if position >= 0, position < Double(frames) { target.position = position }
+                                if position >= 0, position < Double(frames) {
+                                    target.position = position
+                                    target.gridResetPreroll = true
+                                }
                             }
                             target.continuingPosition = target.position
                         } else if state.fluxEnabled || state.loopRolling {
@@ -685,6 +688,7 @@ extension SourceControl {
             pending.position = bounded(state.pendingJumpFrame)
             pending.gridResetPreroll = state.pendingGridReset == true && !state.touchActive
             if state.pendingJumpIsLoop {
+                pending.gridResetPreroll = state.pendingLoopEnd == 0 && !state.touchActive
                 pending.loopStart = state.pendingLoopEnd > 0 ? state.pendingJumpFrame : 0
                 pending.loopEnd = state.pendingLoopEnd
                 pending.reserveContinuing = state.fluxEnabled && state.pendingLoopEnd > 0
