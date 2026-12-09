@@ -144,6 +144,45 @@ enum S4MK2Event: Equatable {
 }
 
 struct S4MK2Controls {
+    private struct StripeWheelClock {
+        private var timestamp = 0
+        private var lastMotion: ContinuousClock.Instant?
+        private var samples = SIMD8<Float>.zero
+        private var sampleCount = 0
+        private var rate: Float = 0
+        private var coastArmed = false
+
+        mutating func expire(at now: ContinuousClock.Instant, held: Bool) {
+            guard let lastMotion, now - lastMotion >= .milliseconds(30) else { return }
+            self.lastMotion = nil
+            samples = .zero
+            rate = 0
+            if !held { coastArmed = false }
+        }
+
+        mutating func move(
+            _ ticks: Int, timestamp: Int, alternateClock: Bool, at now: ContinuousClock.Instant, held: Bool
+        ) -> Bool {
+            let elapsed = timestamp - self.timestamp
+            self.timestamp = timestamp
+            lastMotion = now
+            let period = alternateClock ? 1.0 / 96_000 : 1.0 / 88_200
+            let reading = Float(ticks) / (Float(Double(elapsed) * period) * 555)
+            samples = SIMD8(reading, samples[0], samples[1], samples[2], samples[3], 0, 0, 0)
+            sampleCount = min(5, sampleCount + 1)
+            rate = (samples[0] + samples[1] + samples[2] + samples[3] + samples[4]) / Float(sampleCount)
+            if coastArmed && !held && abs(rate) <= 1 {
+                coastArmed = false
+                return false
+            }
+            return rate != 0
+        }
+
+        mutating func contactChanged(held: Bool) {
+            if held || abs(rate) <= 3 { coastArmed = held }
+        }
+    }
+
     private static let calibrationOrder = [
         28, 29, 30, 31, 32, 33, 34, 35, 11, 15, 19, 23, 10, 14, 18, 22, 9, 13, 17, 21, 8, 12, 16, 20, 7,
     ]
@@ -156,6 +195,7 @@ struct S4MK2Controls {
     private var calibrationBytes: [UInt8] = []
     private var calibration: [Int: NIControllerPotCalibration] = [:]
     private var previous: [UInt8]?
+    private var stripeWheelClocks = [StripeWheelClock(), StripeWheelClock()]
     private var tempoFaders = [NIControllerTempoFader(), NIControllerTempoFader()]
     private(set) var layers = DeckID.primary
     private var cueHeld: Set<DeckID> = []
@@ -197,7 +237,8 @@ struct S4MK2Controls {
     }
 
     mutating func consume(
-        _ bytes: [UInt8], navigatingStripeDecks: Set<DeckID> = [], canStartStripe: (DeckID) -> Bool = { _ in false }
+        _ bytes: [UInt8], navigatingStripeDecks: Set<DeckID> = [], now: ContinuousClock.Instant = .now,
+        canStartStripe: (DeckID) -> Bool = { _ in false }
     ) -> [S4MK2Event] {
         guard bytes.count == S4MK2AccessoryProtocol.inputBytes else { return [] }
         let last = previous
@@ -227,21 +268,27 @@ struct S4MK2Controls {
             }
             return value
         }
-        func wheelMovement(on side: Int, from last: [UInt8]) -> Int {
-            let wheel = Self.wheel(bytes, side * 4) & 1023
-            let before = Self.wheel(last, side * 4) & 1023
-            let movement = wheel - before
-            return abs(movement) <= 512 ? movement : Self.delta(wheel, before, modulus: 1024)
-        }
-
-        if let last, !navigatingStripeDecks.isEmpty {
-            for (side, deck) in layers.enumerated() where navigatingStripeDecks.contains(deck) {
-                let ticks = wheelMovement(on: side, from: last)
+        var wheelTicks = SIMD2<Int>.zero
+        for (side, deck) in layers.enumerated() {
+            let mask: UInt8 = side == 0 ? 1 : 2
+            let wasHeld = (last?[16] ?? 0) & mask != 0
+            let isHeld = bytes[16] & mask != 0
+            stripeWheelClocks[side].expire(at: now, held: wasHeld)
+            if let last {
+                let wheel = Self.wheel(bytes, side * 4)
+                let before = Self.wheel(last, side * 4)
+                let movement = (wheel & 1023) - (before & 1023)
+                let ticks = abs(movement) <= 512 ? movement : Self.delta(wheel & 1023, before & 1023, modulus: 1024)
+                wheelTicks[side] = ticks
                 if ticks != 0 {
-                    let platterHeld = last[16] & (side == 0 ? 1 : 2) != 0
-                    events.append(.stripeMove(deck, ticks: ticks, platterHeld: platterHeld))
+                    let send = stripeWheelClocks[side].move(
+                        ticks, timestamp: wheel >> 10, alternateClock: bytes[19] & 0x80 != 0, at: now, held: wasHeld)
+                    if send && navigatingStripeDecks.contains(deck) {
+                        events.append(.stripeMove(deck, ticks: ticks, platterHeld: wasHeld))
+                    }
                 }
             }
+            if wasHeld != isHeld { stripeWheelClocks[side].contactChanged(held: isHeld) }
         }
 
         shifts.removeAll(keepingCapacity: true)
@@ -354,7 +401,7 @@ struct S4MK2Controls {
                 }
             }
             guard let last, !release, !switched, !navigating, !startedStripe else { continue }
-            let ticks = wheelMovement(on: side, from: last)
+            let ticks = wheelTicks[side]
             guard ticks != 0 else { continue }
             if editing {
                 events.append(.native(.gridMove(deck, ticks)))

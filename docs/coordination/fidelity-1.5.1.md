@@ -849,7 +849,13 @@ R890 sends the complete 98-byte input report through TDJ1's S4 MK2 reader at `0x
 
 GenErik now uses the same order for stripe movement and keeps the half-turn direction when it decodes the wheel. The archive passed 28 counter cases and 10 contact and motion reports on both sides. The host baseline failed four checks per side. All 45 focused Mac tests and the iOS ARM64 syntax check passed after the change. [Raw report replay](../../tools/fidelity/arm_s4mk2_stripe_reports.py).
 
-Both native high-speed lift replays also suppressed the wheel step that ended coasting. GenErik still applies that step. The coast-end velocity filter and paired A10X checks remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r890/`.
+Both R890 native high-speed lift replays also suppressed the wheel step that ended coasting. The R890 host baseline still applied that step. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r890/`.
+
+R891 traces the five-sample wheel rate used by the stripe preview. A lift above an absolute rate of 3 retains coasting. The first released turn at a filtered rate of 1 or less in either direction ends the coast and sends a resume message without moving the stripe. The next turn can move it again. The archive clears the filter after 30 ms without wheel movement.
+
+GenErik tracks this rate per platter and applies the same tick admission to stripe navigation. It clears stale motion history before handling the next report. The archive passed 24 coast sequences across both sides, both directions, both wheel clocks and the 29 and 30 ms idle boundary. The host baseline moved the stripe on all four tested coast-end ticks. [Raw report replay](../../tools/fidelity/arm_s4mk2_stripe_reports.py).
+
+All 46 focused Mac tests, the iOS ARM64 syntax check and the archived transport lamp regression passed. Physical S4 MK2 response and paired A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r891/`.
 
 ### Delay release and re-engagement
 
