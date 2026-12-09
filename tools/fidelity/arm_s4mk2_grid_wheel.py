@@ -6,7 +6,7 @@ from struct import pack, unpack
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
 
-from arm_grid_tap_write import write_origin
+from arm_grid_tap_write import call, clear_message, engine_route, output, write_origin
 from arm_hotcue_launch import arm, get, pair, put, regs
 from arm_scratch_release_cache import double_words, words
 from compare_key_lock import ArchiveStretch
@@ -78,6 +78,8 @@ def replay(archive):
             assert dispatch() == 0x37
             archive.call(0x32DC90, reply, 0x1A, field)
             assert arm.reg_read(regs[0]) == 1 and pair(*get(field, 2)) == offset
+            archive.call(0x32DBF6, reply, 0x13, field)
+            assert arm.reg_read(regs[0]) == 1 and get(field)[0] & 0xFF == 1
             assert get(controller + 0x48, 2) == (0, 0)
         print("16 grid-write query cases passed, including the strict 10 ms threshold.")
 
@@ -136,10 +138,63 @@ def replay(archive):
                 arm.hook_del(timer_hook)
         print("20 accessory polls passed, including the strict two-second interval and reset on exit.")
 
+    def verify_exit_writes():
+        notices, clock, context = (archive.allocate(size) for size in (0x20, 0x80, 12))
+        put(deck, 0x7A2B70, 0, 2)
+        put(context, clock, 0, 0)
+        archive.imports[0x5D01EC] = archive.allocate
+
+        def bridge(cpu, address, _size, _context):
+            target = 0x2A5C9 if address == 0x2A4D8 else cpu.reg_read(UC_ARM_REG_LR)
+            cpu.reg_write(UC_ARM_REG_PC, target)
+
+        hooks = [
+            arm.hook_add(UC_HOOK_CODE, bridge, begin=address, end=address)
+            for address in (0x2A4D8, 0x3A136A, 0x3A1752, 0x3B26B0)
+        ]
+        try:
+            for offset, prior_mode, periodic_first in product(
+                (0, 3333, -3333, 100000, -100000, 140001, -140001), (1, 5), (False, True)
+            ):
+                put(controller + 8, 10, prior_mode)
+                put(controller + 0x14, notices, notices, notices + 0x20)
+                put(controller + 0x2C, cursor, 0)
+                put(controller + 0x48, *words(offset))
+                arm.mem_write(controller + 0xBD, bytes(1))
+                arm.mem_write(controller + 0xC8, bytes(1))
+                if periodic_first:
+                    step(0x7E)
+                    if abs(offset) > 100000:
+                        assert dispatch() == 0x37
+                        added = wheel(1, 0)
+                        assert added == 3333
+                        expected = added
+                    else:
+                        assert dispatch() == 0
+                        expected = offset
+                else:
+                    expected = offset
+                step(0x9E)
+                archive.call(0x2A710, controller, message, context, reply)
+                assert get(controller + 8)[0] == prior_mode
+                assert get(controller + 0x2C, 2) == (cursor, 0)
+                assert get(reply)[0] == 0x37
+                put(field, 0, 0)
+                archive.call(0x32DC90, reply, 0x1A, field)
+                assert arm.reg_read(regs[0]) == int(expected != 0)
+                assert pair(*get(field, 2)) == expected
+                archive.call(0x32DBF6, reply, 0x13, field)
+                assert arm.reg_read(regs[0]) == 0
+        finally:
+            for exit_hook in hooks:
+                arm.hook_del(exit_hook)
+        print("28 grid exits passed, including signed residuals below the periodic threshold.")
+
     try:
         verify_turns()
         verify_writes()
         verify_poll()
+        verify_exit_writes()
     finally:
         arm.hook_del(hook)
 
@@ -149,6 +204,15 @@ if __name__ == "__main__":
         expected = ((20_000_000 + offset) * rate + 5_000_000) // 10_000_000
         assert write_origin(20_000_000, offset, rate) == expected
     print("4 grid-origin writes preserved the signed offset at 44.1 and 48 kHz.")
+    for offset, periodic in product((-140001, -3333, 3333, 140001), (False, True)):
+        if periodic and abs(offset) <= 100000:
+            continue
+        call(0x32D302, output, 0x37, 2, patches={0x5D0F9C: clear_message})
+        call(0x32D5F4, output, 0x1A, *words(offset))
+        if periodic:
+            call(0x32DACA, output, 0x13, 1)
+        assert engine_route() == {"worker": "signed interval", "deck": 2, "argument": offset}
+    print("6 periodic and exit write packets reached the same signed engine worker.")
     archive = ArchiveStretch([])
     try:
         replay(archive)

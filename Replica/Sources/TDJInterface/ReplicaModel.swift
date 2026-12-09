@@ -2206,6 +2206,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
 
     public func saveGrid(_ grid: BeatGrid, deck: DeckID, edit: BeatGridEdit? = nil) {
+        saveGrid(grid, deck: deck, edit: edit, fixedGridCommitted: nil)
+    }
+
+    func saveGrid(_ grid: BeatGrid, deck: DeckID, edit: BeatGridEdit?, fixedGridCommitted: (() -> Void)?) {
         guard let track = track(deck) else { return }
         guard playbackSnapshot?[deck].phase != .queued else {
             gridDraft[deck] = nil
@@ -2252,6 +2256,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         try playback.reconcileGrid(grid, deck: deck, generation: generation, edit: edit, peers: peers) {
                             [weak self] in
                             self?.commitFixedGrid(grid, track: track, destinations: destinations)
+                            fixedGridCommitted?()
                         }
                         return
                     }
@@ -2263,6 +2268,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             return
         }
         commitFixedGrid(grid, track: track, destinations: [deck])
+        fixedGridCommitted?()
     }
 
     private func commitFixedGrid(_ grid: BeatGrid, track: Track, destinations: Set<DeckID>) {

@@ -1811,7 +1811,7 @@ extension PlaybackController {
         let peer = snapshot.deckIDs.first { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }
         return peer.map { [deck, $0] } ?? [deck]
     }
-    private func gridCommandPending(for decks: Set<DeckID>) -> Bool {
+    func gridCommandPending(for decks: Set<DeckID>) -> Bool {
         latestSources.keys.contains { !$0.gridDestinations.isDisjoint(with: decks) }
     }
     private func gridWorkPending(for decks: Set<DeckID>) -> Bool {
