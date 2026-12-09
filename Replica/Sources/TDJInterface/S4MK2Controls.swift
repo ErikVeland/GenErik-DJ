@@ -117,6 +117,7 @@ enum S4MK2Event: Equatable {
     case cueLatch(DeckID)
     case masterTempo(Int)
     case gridToggle(DeckID)
+    case gridMove(DeckID, ticks: Int, platterHeld: Bool)
     case gridDownbeat(DeckID, Int)
     case loopSet(DeckID)
     case tempoReset(DeckID)
@@ -284,7 +285,7 @@ struct S4MK2Controls {
                     let send = stripeWheelClocks[side].move(
                         ticks, timestamp: wheel >> 10, alternateClock: bytes[19] & 0x80 != 0, at: now, held: wasHeld)
                     if gridEditing.contains(deck) {
-                        if send { events.append(.native(.gridMove(deck, ticks))) }
+                        if send { events.append(.gridMove(deck, ticks: ticks, platterHeld: wasHeld)) }
                     } else if navigatingStripeDecks.contains(deck) {
                         if send { events.append(.stripeMove(deck, ticks: ticks, platterHeld: wasHeld)) }
                     } else {
