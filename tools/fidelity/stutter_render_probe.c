@@ -53,20 +53,23 @@ static void hold(tdj_engine *engine, unsigned deck, tdj_stutter_sequence sequenc
 }
 
 int main(int argc, char **argv) {
-    require(argc == 6 || argc == 9,
-            "Use stutter-render DIVISOR COLUMNS TICKS BLOCK OUTPUT_FRAMES [SPEED PEER_COLUMNS LEAD_POLARITY]");
+    require(argc == 6 || argc == 9 || argc == 11,
+            "Use stutter-render DIVISOR COLUMNS TICKS BLOCK OUTPUT_FRAMES "
+            "[SPEED PEER_COLUMNS LEAD_POLARITY [EDIT_FRAME NEW_SPEED]]");
     const unsigned divisor = strtoul(argv[1], NULL, 10);
     const unsigned columns = strtoul(argv[2], NULL, 10);
     const unsigned ticks = strtoul(argv[3], NULL, 10);
     const unsigned block = strtoul(argv[4], NULL, 10);
     const unsigned frames = strtoul(argv[5], NULL, 10);
-    const bool dual = argc == 9;
+    const bool dual = argc >= 9;
     const double speed = dual ? strtod(argv[6], NULL) : 1;
     const unsigned peer_columns = dual ? strtoul(argv[7], NULL, 10) : 0;
     const float lead_polarity = dual ? strtof(argv[8], NULL) : 1;
+    const unsigned edit_frame = argc == 11 ? strtoul(argv[9], NULL, 10) : frames;
+    const double new_speed = argc == 11 ? strtod(argv[10], NULL) : speed;
     require((divisor == 2 || divisor == 3) && columns >= 2 && columns <= TDJ_STUTTER_MAX_SLICES &&
-            ticks && block && block <= max_block && frames && (!dual ||
-            ((speed == 0.75 || speed == 1.25) && fabsf(lead_polarity) == 1 && (!peer_columns ||
+            ticks && block && block <= max_block && frames && edit_frame <= frames && new_speed > 0 && (!dual ||
+            ((speed == 0.75 || speed == 1 || speed == 1.25) && fabsf(lead_polarity) == 1 && (!peer_columns ||
               (peer_columns >= 2 && peer_columns <= TDJ_STUTTER_MAX_SLICES)))),
             "Invalid Stutter geometry.");
     float *samples = malloc(2 * source_frames * sizeof(*samples));
@@ -102,13 +105,17 @@ int main(int argc, char **argv) {
     hold(engine, 0, make_sequence(divisor, columns, ticks, speed));
     if (peer_columns)
         hold(engine, 1, make_sequence(divisor, peer_columns, ticks, speed));
-    for (unsigned offset = 0; offset < frames; offset += block) {
-        const unsigned count = frames - offset < block ? frames - offset : block;
+    for (unsigned offset = 0; offset < frames;) {
+        if (offset == edit_frame)
+            submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = 120 * new_speed});
+        const double expected_speed = offset < edit_frame ? speed : new_speed;
+        const unsigned limit = offset < edit_frame ? edit_frame : frames;
+        const unsigned count = limit - offset < block ? limit - offset : block;
         require(tdj_render_buses(engine, count, left, right, cue_left, cue_right), "Cannot render both buses.");
         if (dual && peer_columns) {
             tdj_snapshot state;
-            require(tdj_read_snapshot(engine, &state) && state.a.source_rate == speed &&
-                    state.b.source_rate == speed && state.a.touch_active &&
+            require(tdj_read_snapshot(engine, &state) && state.a.source_rate == expected_speed &&
+                    state.b.source_rate == expected_speed && state.a.touch_active &&
                     state.b.touch_active, "The two decks lost the shared Stutter clock.");
             fprintf(stderr, "%u %.12f %.12f\n", offset + count,
                     state.a.source_frame, state.b.source_frame);
@@ -117,6 +124,7 @@ int main(int argc, char **argv) {
             const float sample[] = {left[index], right[index], cue_left[index], cue_right[index]};
             require(fwrite(sample, sizeof(float), 4, stdout) == 4, "Cannot save rendered audio.");
         }
+        offset += count;
     }
     tdj_engine_destroy(engine);
     tdj_asset_destroy(source);

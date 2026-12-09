@@ -3016,6 +3016,16 @@ All 152 paired unity boundaries and 304 single-deck changed-tempo boundaries rep
 
 The replay uses two- and five-column holds, half and third repeats, and 64- and 128-frame callbacks. It supplies prepared archive cache data and calls the archive voice mixer directly. Paired music splices, tempo edits during a held repeat, archive headphone routing for this case and A10X callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1021`. [Paired replay](../../tools/fidelity/arm_rendered_stutter.py) · [GenErik renderer fixture](../../tools/fidelity/stutter_render_probe.c)
 
+#### Tempo edit during a held Loop Stutter
+
+R1022 traces the native clock update at `0x4C898` to the deck method `0x182020`. The fixture runs the native clock rebase at `0x173838`, then feeds the old and new clocks to that deck method. The held Stutter branch in `0x176E10` calls `0x1771A8` again with the new tempo. It retains the registered group period and does not issue the ordinary outgoing-voice retirement call. The fixture supplies a renderer position at the edit tick to check the continuation of an active group.
+
+In the five-column half-repeat example, a change from 120 to 150 BPM retains a 640-tick group period. The new advance between columns grows from 128 to 256 ticks. The requested cycle plays three of the five columns and the last request overlaps the following wrap by five output frames. Over the full sweep the fixture captures 270 overlapping request pairs and also sees spacing between future requests. These are mixer requests. The replay does not recover the audio that every installed voice contributes through the edit.
+
+GenErik updates the playback rate and leaves the original source spans in place. At matched output frames, 885 of 954 checks differ from the archived Stutter requests by more than four source frames. The largest difference is 2,763.25 source frames. The baseline GenErik master and headphone cue stay audible through 1,127,686 frames. All 96 cases use a 120 BPM source grid. They cover two and five columns, two repeat fractions, two slice widths and four shared tempo changes.
+
+All 216 archive scheduler regressions passed. The 16 fixed-tempo two-deck comparisons reproduced byte for byte. The archive still needs a rendered handoff with any old voices that remain active across the edit. The production change remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1022`. [Tempo replay](../../tools/fidelity/arm_live_stutter_tempo.py) · [GenErik renderer fixture](../../tools/fidelity/stutter_render_probe.c)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
