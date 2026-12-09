@@ -10,7 +10,7 @@ from arm_key_lock_cache import CHUNK_FRAMES
 from arm_s2mk2_release_voice import ReleaseTiming, S2ReleaseVoice
 from arm_s4mk2_reset_platter import replay
 from arm_scratch_release_cache import CLOCK, TAG, words
-from compare_key_lock import ArchiveStretch, float_word
+from compare_key_lock import ArchiveStretch, float_word, word_float
 
 
 FRAME = 88_200
@@ -23,13 +23,13 @@ PCM_PHASE_SLOPE = 64
 
 
 def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoing=False,
-              source_phase=False, phase_reference=None):
+              source_phase=False, phase_reference=None, key_lock=False):
     archive = probe.archive
     timing = ReleaseTiming(command_frame=FRAME, beat_tick=clock, rate=SOURCE_SPEED, synced=True)
-    outgoing, incoming = probe.prepare(True, False, timing)
+    outgoing, incoming = probe.prepare(True, key_lock, timing)
     engine = get(voice + 0x1C8)[0]
     slots = [outgoing, incoming]
-    for _ in range(len(commands) - 1):
+    for _ in range(len(commands) - 1 + int(key_lock)):
         slot = archive.allocate(0x500)
         archive.call(0x194030, slot, 2)
         put(slot + 0x134, 1 << 24)
@@ -53,20 +53,36 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
         for buffer in (left, right, *scratch):
             arm.mem_write(buffer, bytes(block * 4))
 
+    def cache_chunk(chunk):
+        probe.cache_block(0, chunk, 1, TAG)
+        if key_lock:
+            probe.cache_block(1, chunk, SOURCE_SPEED, 2 * TAG)
+
     primed = set()
     outgoing_at_command = None
     if warm_outgoing:
+        warm_start = FRAME - (8 if key_lock else 4) * block
+        if key_lock:
+            warm_tick = clock - round((FRAME - warm_start) * beat * 128 / (60 * 44_100))
+            put(CLOCK, *words(warm_start), *words(warm_tick), float_word(128))
+            put(CLOCK + 0x24, *words(warm_start))
+            archive.call(0x1791E0, voice, CLOCK, *words(warm_tick), stack_args=(*words(7 * beat), 0))
+            slots = slots[1:]
+            outgoing = slots[0]
         position = pair(*get(outgoing + 0xC, 2))
         primed.update(range(position // CHUNK_FRAMES - 2, (position + 4096) // CHUNK_FRAMES + 2))
         for chunk in sorted(primed):
-            probe.cache_block(0, chunk, 1, TAG)
-        for frame in range(FRAME - 4 * block, FRAME, block):
+            cache_chunk(chunk)
+        for frame in range(warm_start, FRAME, block):
             begin_callback(frame)
             archive.call(0x194C40, outgoing, context)
         outgoing_at_command = unpack("<i", arm.mem_read(left + (block - 1) * 4, 4))[0]
-        assert outgoing_at_command > TAG * 0.99, (block, position, outgoing_at_command)
+        assert outgoing_at_command > TAG * (1.98 if key_lock else 0.99), (block, position, outgoing_at_command)
+        put(CLOCK, *words(FRAME), *words(clock), float_word(128))
+        put(CLOCK + 0x24, *words(FRAME))
 
     log = []
+    probe.requests.clear()
     for address, stamp, arguments in commands:
         archive.call(0x173748, CLOCK, *words(stamp))
         nominal_frame = pair(*(arm.reg_read(register) for register in regs[:2]))
@@ -96,7 +112,7 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
         chunks.update(range(seam[1] // CHUNK_FRAMES - 2, seam[1] // CHUNK_FRAMES + 2))
     phase_origin = final[-1]["entry"]
     for chunk in sorted(chunks - primed):
-        probe.cache_block(0, chunk, 1, TAG)
+        cache_chunk(chunk)
         if seam is not None or phase_reference is not None:
             cache = probe.caches[0]
             index = get(cache + 0x30B94)[0] - 1
@@ -157,17 +173,27 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
                 output["audible"] += len(changed)
             prior = samples
         silent_frames += prior.count(0)
-    if warm_outgoing:
+    if key_lock and clock > EXACT_BEAT:
+        assert capture[-1]["first"] == deadline - 254, (clock, block, capture)
+        assert silent_frames == 0, (clock, block, capture)
+        for offset in (-255, -254, -192, -128, -64, -2, -1):
+            outgoing, incoming = envelope[offset][-2:]
+            assert abs(outgoing / (2 * TAG) + offset / 256) < 0.0015, (block, offset, outgoing)
+            assert abs(incoming / (2 * TAG) - (255 + offset) / 256) < 1 / 256 + 0.001, (block, offset, incoming)
+    elif warm_outgoing:
         delay = max(0, final[-1]["starts"] - FRAME)
         assert capture[-1]["first"] == FRAME + delay + 1, (clock, block, capture)
         assert silent_frames == 0, (clock, block, capture)
+        incoming_tag = 2 * TAG if key_lock else TAG
+        outgoing_tag = 2 * TAG if outgoing_at_command > 1.5 * TAG else TAG
         for offset in ATTACK_OFFSETS if phase_reference is None else ():
             voices = envelope[FRAME + offset - deadline]
             age = max(0, offset - delay)
             incoming = min(1, age / 256)
             outgoing = 1 if offset < delay else max(0, (255 - age) / 256)
-            assert abs(voices[-1] / TAG - incoming) < 0.001, (clock, block, offset, voices)
-            assert abs(sum(voices[:-1]) / TAG - outgoing) < 0.0015, (clock, block, offset, voices)
+            incoming_tolerance = 1 / 256 + 0.001 if key_lock else 0.001
+            assert abs(voices[-1] / incoming_tag - incoming) < incoming_tolerance, (clock, block, offset, voices)
+            assert abs(sum(voices[:-1]) / outgoing_tag - outgoing) < 0.0015, (clock, block, offset, voices)
     elif clock <= EXACT_BEAT:
         assert all(output["audible"] == 0 for output in capture[:-1]), (clock, block, capture)
         assert FRAME <= capture[-1]["first"] <= FRAME + 2, (clock, block, capture)
@@ -194,7 +220,8 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
     return dict(loop=loop, clock=clock, block=block, commands=log, output=capture, envelope=envelope,
                 seam=seam, seam_offset=seam_offset, loop_reader_enabled=loop_reader_enabled,
                 outgoing_at_command=outgoing_at_command, first_incoming_cursor=first_incoming_cursor,
-                phase_frames=phase_frames, pcm_tag=TAG, silent_frames=silent_frames)
+                phase_frames=phase_frames, pcm_tag=TAG, silent_frames=silent_frames,
+                key_lock=key_lock, cache_rates=sorted({word_float(rate) for _, _, rate, _ in probe.requests}))
 
 
 def verify_source_phase(rows):
@@ -216,12 +243,15 @@ def main():
     cases = []
     seam_probe = "--loop-seam" in argv[2:]
     source_phase = "--source-phase" in argv[2:]
-    assert not (source_phase and seam_probe)
-    warm_outgoing = "--immediate" in argv[2:] or source_phase
+    key_lock = "--key-lock" in argv[2:]
+    assert sum((seam_probe, source_phase, key_lock)) <= 1
+    warm_outgoing = "--immediate" in argv[2:] or source_phase or key_lock
     loops = (True,) if seam_probe else (False, True)
     clocks = (EXACT_BEAT + 1,) if seam_probe else (EXACT_BEAT - 1, EXACT_BEAT, EXACT_BEAT + 1)
     if warm_outgoing:
         clocks = tuple(EXACT_BEAT - lead for lead in (0, 1, 8, 24, 48, 51))
+    if key_lock:
+        clocks += (EXACT_BEAT + 1,)
     for side, bpm, loop, clock in product((0, 1), (120, 144), loops, clocks):
         commands = []
         replay(side, bpm, 3333, 8835, False, live=(True, loop), shared_clock=clock, commands=commands)
@@ -238,11 +268,13 @@ def main():
         probe = S2ReleaseVoice(archive)
         rows = []
         for (side, bpm, loop, clock, commands, offset), block in product(cases, (64, 128, 256)):
-            row = renderers(probe, loop, clock, commands, block, offset, warm_outgoing, source_phase)
+            row = renderers(probe, loop, clock, commands, block, offset, warm_outgoing, source_phase, key_lock=key_lock)
             if source_phase:
                 reference = row["phase_frames"]
                 measured = renderers(probe, loop, clock, commands, block, offset, warm_outgoing, True, reference)
                 row["phase_frames"] = measured["phase_frames"]
+            if key_lock:
+                assert float_word(SOURCE_SPEED) in {float_word(rate) for rate in row["cache_rates"]}, row["cache_rates"]
             rows.append(dict(side=side, bpm=bpm, **row))
         if source_phase:
             verify_source_phase(rows)

@@ -977,6 +977,10 @@ R923 measures the audible source position during and after the late PCM fade. Th
 
 GenErik's six ramp cases verify that audible source samples follow the scheduled beat in resident and streamed PCM. All 58 Mac cases, 324 archive cases and the iOS ARM64 Swift syntax check passed. GenErik keeps its beatgrid phase and the matched gain envelope. The archive's late source lag is a recorded difference under the project's Sync rule. Spectral Key Lock, exact seam interpolation, later clock correction and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r923/`.
 
+R924 starts the archived outgoing voice through ordinary Key Lock playback. It tags raw and stretched cache blocks separately. All 168 cases use the stretched cache at 128/120 speed for the replacement. The 24 next-beat cases start the incoming fade 254 frames before the beat. The other cases cover exact and short lead times. The replay measures the cached mixer output.
+
+GenErik's exact-beat reset now uses the outgoing voice's prepared spectral tail when it covers the full fade. The six host cases use the actual Key Lock processor with resident and streamed audio. They check both gain curves, the source position and the reference deck. Each reset adds one spectral prime at the destination on the selected deck. The baseline failed the fade check in all six cases. All 65 Mac cases, 492 archive cases and the iOS ARM64 syntax checks passed. Spectral fades that begin before the beat and physical callback timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r924/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

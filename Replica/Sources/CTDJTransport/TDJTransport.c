@@ -2058,8 +2058,12 @@ static bool grid_reset_can_blend(tdj_engine *e, int index) {
     return d->state == TDJ_PLAYING && transition->playing && d->performance_rate == 1 && !d->braking &&
         !d->touch_active && !d->scratch_resume_at && !d->vocal_mode && !stem_active(d) && !d->stream_failed &&
         !transition->hotcue.length && !transition->press_tail.length && !transition->preview_fade &&
-        !transition->pending && !transition->remaining && !tdj_keylock_spectral(e->keylocks[index]) &&
-        (!d->keylock || fabs(source_rate(e, d) - 1) <= 1e-12);
+        !transition->pending && !transition->remaining;
+}
+
+static bool grid_reset_uses_pcm(tdj_engine *e, int index) {
+    deck *d = &e->decks[index];
+    return !tdj_keylock_spectral(e->keylocks[index]) && (!d->keylock || fabs(source_rate(e, d) - 1) <= 1e-12);
 }
 
 static void mix_grid_reset_preroll(const deck *d, uint64_t remaining, unsigned age, unsigned length, double step,
@@ -6049,7 +6053,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             } else if (jump_due) {
                 hotcue_transition reset_tail = {0};
                 uint64_t reset_age = e->frame - d->grid_reset_request_frame;
-                if (d->jump_grid_reset && reset_age < preview_fade_length - 1 && grid_reset_can_blend(e, i)) {
+                if (d->jump_grid_reset && reset_age < preview_fade_length - 1 && grid_reset_can_blend(e, i) &&
+                    (grid_reset_uses_pcm(e, i) || (reset_age == 0 && tdj_keylock_spectral(e->keylocks[i])))) {
                     reset_tail = playing_voice_tail(e, i);
                     reset_tail.grid_reset_fade = true;
                     reset_tail.age = (unsigned)reset_age;
@@ -6091,7 +6096,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->pending_touch_rate_valid = false;
                 }
                 set_performance_rate(e, i, rate, true);
-                if (reset_tail.read_outgoing) {
+                if (reset_tail.read_outgoing || (reset_tail.length && reset_tail.tail_count >= reset_tail.length)) {
                     transition->pending = false;
                     transition->remaining = 0;
                     transition->hotcue = reset_tail;
@@ -6273,7 +6278,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             double step = d->asset->rate / e->rate * source_rate(e, d);
             if (d->jump_pending && d->jump_grid_reset && exit_frames[i] > e->frame &&
-                exit_frames[i] - e->frame < preview_fade_length && incoming_ready && grid_reset_can_blend(e, i)) {
+                exit_frames[i] - e->frame < preview_fade_length && incoming_ready && grid_reset_can_blend(e, i) &&
+                grid_reset_uses_pcm(e, i)) {
                 uint64_t remaining = exit_frames[i] - e->frame;
                 unsigned age = preview_fade_length - 1 - (unsigned)remaining;
                 uint64_t since_request = e->frame - d->grid_reset_request_frame;
