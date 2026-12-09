@@ -1117,7 +1117,9 @@ static unsigned loop_seam_length(const tdj_engine *e, const deck *d, double step
 
 static void smooth_loop_seam(tdj_engine *e, int index, double step) {
     deck *d = &e->decks[index];
-    if (d->performance_rate != 1 || e->transitions[index].hotcue.length || tdj_keylock_spectral(e->keylocks[index]))
+    // Smooth any dry contribution during a Key Lock blend.
+    if (d->performance_rate != 1 || e->transitions[index].hotcue.length ||
+        tdj_keylock_fully_spectral(e->keylocks[index]))
         return;
     // Limit the correction to a quarter loop.
     unsigned limit = loop_seam_length(e, d, step);

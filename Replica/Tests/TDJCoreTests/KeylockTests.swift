@@ -146,6 +146,76 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(core.acknowledgements().allSatisfy { $0.error == nil })
 }
 
+@Test(arguments: [false, true], [(64, false), (64, true), (128, false), (128, true)])
+@MainActor
+func keyLockToggleSmoothsLoopOut(enable: Bool, scenario: (Int, Bool)) async throws {
+    let (blockSize, streamed) = scenario
+    let rate = 44100.0
+    let speed = 1.25
+    let loop = 44100.0..<66150.0
+    let frames = 88200
+    let untilWrap = enable ? 32 : 144
+    let warmup = 4096
+    let start = loop.upperBound - Double(warmup + untilWrap) * speed
+    let samples = (0..<frames).flatMap { frame -> [Float] in
+        let sample = Float(max(-0.18, min(0.18, (Double(frame) - 55000) * 0.00008)))
+        return [sample, -sample]
+    }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { if streamed { try? FileManager.default.removeItem(at: file) } }
+    if streamed { try samples.withUnsafeBytes { try Data($0).write(to: file) } }
+    let asset = try streamed
+        ? PCMAsset(streamedFile: file, frames: UInt64(frames), sampleRate: rate, outputSampleRate: rate)
+        : PCMAsset(interleavedStereo: samples, sampleRate: rate)
+    let reference = try SampleTransport(sampleRate: rate)
+    let transport = try SampleTransport(sampleRate: rate)
+    let peer = try tonalAsset(rate: rate, left: 375, right: 690)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    for core in [reference, transport] {
+        core.setBeatLockEnabled(false)
+        try core.setMasterBPM(150)
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .b)
+        let b = try core.load(peer, deck: .b, grid: grid)
+        try core.play(deck: .b, generation: b)
+    }
+    let a = try transport.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: start, keylock: !enable, loop: loop)
+    let target = PCMSourceTarget(position: start, speed: speed, loopStart: loop.lowerBound, loopEnd: loop.upperBound,
+                                 keylock: true)
+    let ticket = try await asset.prepareSource(target, generation: a)
+    try transport.submitPreparedLoad(generation: a, preparationTicket: ticket)
+    try transport.play(deck: .a, generation: a)
+    for _ in stride(from: 0, to: warmup, by: blockSize) {
+        _ = transport.renderBusesOffline(frames: blockSize)
+        _ = reference.renderBusesOffline(frames: blockSize)
+    }
+    let before = try #require(transport.snapshot())
+    #expect(before.a.loopEnabled && before.a.sourceFrame == loop.upperBound - Double(untilWrap) * speed)
+    try transport.setKeylock(enable, deck: .a, generation: a)
+    var left: [Float] = []
+    var right: [Float] = []
+    for _ in 0..<4 {
+        let audio = transport.renderBusesOffline(frames: blockSize)
+        let peerOnly = reference.renderBusesOffline(frames: blockSize)
+        #expect(audio.cueLeft == peerOnly.cueLeft && audio.cueRight == peerOnly.cueRight)
+        left += audio.left
+        right += audio.right
+    }
+    #expect(left[untilWrap] == left[untilWrap - 1] && right[untilWrap] == right[untilWrap - 1])
+    let seamWindow = untilWrap..<(untilWrap + Int(ceil(rate * 0.002)))
+    let peakStep = seamWindow.map { frame in
+        max(abs(left[frame] - left[frame - 1]), abs(right[frame] - right[frame - 1]))
+    }.max() ?? 0
+    print("Key Lock Loop Out enable=\(enable) block=\(blockSize) streamed=\(streamed) peak step=\(peakStep)")
+    #expect(peakStep < 0.025)
+    let after = try #require(transport.snapshot())
+    #expect(after.a.keylock == enable && after.a.synced && after.a.loopEnabled)
+    #expect(after.a.sourceFrame == loop.lowerBound + Double(4 * blockSize - untilWrap) * speed)
+    #expect(after.b.sourceFrame == before.b.sourceFrame + Double(4 * blockSize) * speed)
+    #expect(!transport.streamingSummary().continuityFailed)
+}
+
 @Test func tempoAutomationRetainsPitchAndTheSourceTimeline() throws {
     let (core, _) = try preparedTone(speed: 0.9, keylock: true)
     _ = core.renderOffline(frames: 24000)

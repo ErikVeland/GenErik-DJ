@@ -532,6 +532,16 @@ Live enables now share the short-callback budget with scratch returns. An enable
 
 The nine Mac cases compare master and isolated headphones sample for sample with a control, and check Sync and exact source advance. They cover resident and prepared file-backed audio. All 36 focused core cases, six interface cases, 48 archive cases and iOS ARM64 syntax checks passed. A parallel regression run exhausted the shared test stream pool. All Stop cases passed in the serial run. A10X callback cost, matched stretch audio and Key Lock changes at Loop Out remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r942`.
 
+### Live Key Lock changes at Loop Out
+
+R943 starts a loop through TDJ1's voice entry at `0x179638` and toggles Key Lock through `0x17C668`. The replacement keeps the source loop bounds and converts them to the destination cache rate. It requests both its projected entry and Loop In. In some cases the projected entry lies past Loop Out. The replacement resets its cursor to Loop In, and the outgoing voice covers the wait. All eight tagged loop renders stayed audible. The cases use 64- and 128-frame callbacks at 44.1 kHz and playback rates of 0.8× and 1.25×. [Archive replay](../../tools/fidelity/arm_key_lock_handoff.py)
+
+The GenErik baseline disabled loop seam smoothing as soon as the stretch processor contributed any audio. A loop wrap during the Key Lock blend could still contain a large step from the raw source. GenErik now applies its existing two-millisecond smoothing during the blend. Fully stretched playback keeps its own seam handling. The Key Lock command keeps its existing timing.
+
+The eight Mac cases use a source with a sharp edge to expose the gap. The baseline jump at the wrap measured 0.118–0.177 of full scale. After the fix the boundary samples matched exactly, and the largest step during smoothing was 0.0056 of full scale. The loop and Sync stayed active, both source positions advanced as expected, and the isolated peer cue matched its control sample for sample. Prepared file-backed audio matched the measured steps of resident audio and reported no continuity failure.
+
+All 59 focused Mac cases and the iOS ARM64 syntax checks passed. The eight unlooped Key Lock, ten Stop mixer and 1,536 prepared-loop archive regressions also passed. The archive mixer fixture uses tagged cache samples. Matched music output and physical A10X evidence remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r943`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
