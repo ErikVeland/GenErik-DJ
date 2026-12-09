@@ -4,6 +4,54 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2FilterReportsUseTheCalibratedCentreAndEndpointMargins() throws {
+    var controls = S4MK2Controls()
+    var calibration = [UInt8](repeating: 255, count: 192)
+    func store(_ value: Int, in bytes: inout [UInt8], at offset: Int) {
+        bytes[offset] = UInt8(truncatingIfNeeded: value)
+        bytes[offset + 1] = UInt8(value >> 8)
+    }
+    for (index, value) in [200, 2048, 3750, 300, 2000, 3900].enumerated() {
+        store(value, in: &calibration, at: 62 + index * 2)
+    }
+    for block in 0..<6 {
+        controls.addCalibration(.init(reportID: 0xD0 + UInt8(block), payload: Array(calibration[block * 32..<(block + 1) * 32])))
+    }
+    var bytes = [UInt8](repeating: 0, count: 98)
+    func filterReport(_ a: Int, _ b: Int) -> [S4MK2Event] {
+        store(a, in: &bytes, at: 48)
+        store(b, in: &bytes, at: 56)
+        return controls.consume(bytes).filter {
+            switch $0 {
+            case .pot(.filterA, .a, _), .pot(.filterB, .b, _): true
+            default: false
+            }
+        }
+    }
+    #expect(filterReport(216, 3884) == [.pot(.filterA, .a, 0), .pot(.filterB, .b, 1)])
+    #expect(filterReport(2016, 2032) == [.pot(.filterA, .a, 0.5), .pot(.filterB, .b, 0.5)])
+    #expect(filterReport(2080, 1968).isEmpty)
+    #expect(filterReport(2015, 2033) == [
+        .pot(.filterA, .a, Double(Float(1799) / 3600)),
+        .pot(.filterB, .b, Double(Float(0.5) + Float(1) / 3704)),
+    ])
+}
+
+@Test @MainActor func s4MK2FilterUpdatesCutoffAndBypassTogether() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+    try model.playback.setFilter(deck: .a, y: 0.7)
+    for (position, expected) in [(0.44, true), (0.440001, false), (0.5, false), (0.559999, false), (0.56, true), (0.5, false)] {
+        model.applyS4MK2Filter(deck: .a, position: position)
+        let snapshot = try #require(model.playback.core.snapshot())
+        #expect(snapshot.a.mixer.filterEnabled == expected)
+        #expect(snapshot.a.mixer.filterX == 2 * position - 1)
+        #expect(snapshot.a.mixer.filterY == 0.7)
+        #expect(!snapshot.b.mixer.filterEnabled && snapshot.b.mixer.filterX == 0)
+    }
+}
+
 @Test func s4MK2GainReportsUseClockwiseTieAndResetBeforeTurn() {
     var controls = S4MK2Controls()
     var bytes = [UInt8](repeating: 0, count: 98)

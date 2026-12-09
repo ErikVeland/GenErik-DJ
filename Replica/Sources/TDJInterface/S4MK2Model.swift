@@ -1,7 +1,19 @@
+import Foundation
+import TDJCore
+
+extension ReplicaModel {
+    func applyS4MK2Filter(deck: DeckID, position: Double) {
+        let enabled = abs(Float(position) - 0.5) > 0.06
+        do {
+            try playback.setFilter(deck: deck, x: 2 * position - 1, enabled: enabled)
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+}
+
 #if os(iOS)
     import AVFoundation
-    import Foundation
-    import TDJCore
 
     struct S4MK2Performance {
         struct FXUnit {
@@ -144,7 +156,7 @@
             case .native(let event):
                 applyNativeTraktorEvent(event, isS3: false)
             case .gain(let deck, let detents):
-                if stateKey == \.s4MK1Performance, let detents {
+                if stateKey != \.s4Performance, let detents {
                     let gain = playback.core.snapshot()?[deck].mixer.gain ?? 1
                     let value = min(4, max(0.25, gain * pow(10, Double(detents) / 40)))
                     _ = submitMixer(.gain, value: value, deck: deck)
@@ -155,7 +167,7 @@
                 let action: ControllerAction = deck.leftSide ? .filterA : .filterB
                 if let detents {
                     guard let current = controllerValue(action, targetDeck: deck) else { return }
-                    setS4Pot(action, deck: deck, value: min(1, max(0, current + Double(detents) / 32)))
+                    setS4Pot(action, deck: deck, value: min(1, max(0, current + Double(detents) / 32)), stateKey: stateKey)
                 } else {
                     _ = submitMixer(.filterEnabled, value: 0, deck: deck)
                     applyController(action, value: 0.5, refreshMixer: false, targetDeck: deck)
@@ -292,7 +304,7 @@
                 self[keyPath: stateKey].extraPots[deck, default: [:]][action] = value
                 if playback.generations[deck] == nil {
                     if playback.s4InputChannels > 0, action != .tempoA, action != .tempoB {
-                        setS4Pot(action, deck: deck, value: value)
+                        setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
                     }
                     return
                 }
@@ -301,10 +313,17 @@
                 self[keyPath: stateKey].takeover[deck, default: [:]][action, default: .init()]
                     .shouldApply(input: value, target: controllerValue(action, targetDeck: deck))
             else { return }
-            setS4Pot(action, deck: deck, value: value)
+            setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
         }
 
-        private func setS4Pot(_ action: ControllerAction, deck: DeckID, value: Double) {
+        private func setS4Pot(
+            _ action: ControllerAction, deck: DeckID, value: Double,
+            stateKey: ReferenceWritableKeyPath<ReplicaModel, S4MK2Performance>
+        ) {
+            if stateKey == \.s4Performance, action == .filterA || action == .filterB {
+                applyS4MK2Filter(deck: deck, position: value)
+                return
+            }
             if action == .filterA || action == .filterB, abs(value - 0.5) > 0.005,
                 playbackSnapshot?[deck].mixer.filterEnabled != true
             {
@@ -329,7 +348,7 @@
             if primePots, nativePrimedMixer.insert(deck).inserted {
                 for (action, value) in self[keyPath: stateKey].extraPots[deck, default: [:]]
                 where action != .tempoA && action != .tempoB {
-                    setS4Pot(action, deck: deck, value: value)
+                    setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
                 }
             }
             if self[keyPath: stateKey].fx.contains(where: { $0.decks.contains(deck) }) {
@@ -492,7 +511,7 @@
                     for deck in [DeckID.c, .d] where playback.generations[deck] == nil {
                         for (action, value) in self[keyPath: stateKey].extraPots[deck, default: [:]]
                         where action != .tempoA && action != .tempoB {
-                            setS4Pot(action, deck: deck, value: value)
+                            setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
                         }
                     }
                     if device == "S4 Mk2" {
