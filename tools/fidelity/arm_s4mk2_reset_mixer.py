@@ -15,13 +15,17 @@ from compare_key_lock import ArchiveStretch, float_word
 
 FRAME = 88_200
 EXACT_BEAT = 42 * beat
+SOURCE_SPEED = 128 / 120
 ENVELOPE_OFFSETS = (-256, -255, -254, -192, -128, -64, -16, -2, -1, 0, 1, 2, 16, 64, 128, 256)
 ATTACK_OFFSETS = (0, 1, 2, 4, 16, 64, 128, 192, 254, 255, 256)
+SOURCE_PHASE_OFFSETS = (16, 64, 128, 256, 512, 1024)
+PCM_PHASE_SLOPE = 64
 
 
-def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoing=False):
+def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoing=False,
+              source_phase=False, phase_reference=None):
     archive = probe.archive
-    timing = ReleaseTiming(command_frame=FRAME, beat_tick=clock, rate=128 / 120, synced=True)
+    timing = ReleaseTiming(command_frame=FRAME, beat_tick=clock, rate=SOURCE_SPEED, synced=True)
     outgoing, incoming = probe.prepare(True, False, timing)
     engine = get(voice + 0x1C8)[0]
     slots = [outgoing, incoming]
@@ -37,7 +41,7 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
         put(media + 0x5C, 1_500_000, 0)
 
     context = archive.allocate(0x200)
-    left, right, *scratch = (archive.allocate(block * 4) for _ in range(6))
+    left, right, *scratch = (archive.allocate(4096 * 4) for _ in range(6))
     put(context, *scratch)
     put(context + 0x10, 0x1000, 0, left, right)
     put(context + 0x20, block, 0)
@@ -90,19 +94,24 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
         chunks.update(range(max(0, entry // CHUNK_FRAMES - 2), (entry + 28_000) // CHUNK_FRAMES + 2))
     if seam is not None:
         chunks.update(range(seam[1] // CHUNK_FRAMES - 2, seam[1] // CHUNK_FRAMES + 2))
+    phase_origin = final[-1]["entry"]
     for chunk in sorted(chunks - primed):
         probe.cache_block(0, chunk, 1, TAG)
-        if seam is not None:
-            start, end = seam
+        if seam is not None or phase_reference is not None:
             cache = probe.caches[0]
             index = get(cache + 0x30B94)[0] - 1
+            frames = range(chunk * CHUNK_FRAMES, (chunk + 1) * CHUNK_FRAMES)
             pointer = get(cache + 0x25000 + index * 0x30 + 8)[0]
-            pcm = [
-                TAG * (4 if start - 1024 <= frame < start else
-                       2 if start <= frame < start + 1024 else
-                       3 if end - 1024 <= frame < end else 1)
-                for frame in range(chunk * CHUNK_FRAMES, (chunk + 1) * CHUNK_FRAMES)
-            ]
+            if phase_reference is not None:
+                pcm = [TAG + PCM_PHASE_SLOPE * max(-1024, min(8192, frame - phase_origin)) for frame in frames]
+            else:
+                start, end = seam
+                pcm = [
+                    TAG * (4 if start - 1024 <= frame < start else
+                           2 if start <= frame < start + 1024 else
+                           3 if end - 1024 <= frame < end else 1)
+                    for frame in frames
+                ]
             arm.mem_write(pointer, pack(f"<{CHUNK_FRAMES}i", *pcm))
 
     capture = [dict(first=None, last=None, audible=0) for _ in slots]
@@ -112,15 +121,31 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
         envelope.update({FRAME + offset - deadline: [] for offset in ATTACK_OFFSETS})
     silent_frames = 0
     first_incoming_cursor = None
-    for frame in range(FRAME, max(FRAME, final[-1]["starts"]) + 512 + block, block):
+    phase_frames = {}
+    capture_end = max(FRAME, final[-1]["starts"]) + 512 + block
+    if source_phase:
+        capture_end = max(capture_end, deadline + SOURCE_PHASE_OFFSETS[-1] + 1)
+    for frame in range(FRAME, capture_end, block):
         begin_callback(frame)
         prior = (0,) * block
         offsets = [offset for offset in envelope if frame <= deadline + offset < frame + block]
+        phase_offsets = [offset for offset in SOURCE_PHASE_OFFSETS if frame <= deadline + offset < frame + block]
         for renderer, output in zip(slots, capture):
+            measure_phase = source_phase and renderer == slots[-1] and phase_offsets
             archive.call(0x194C40, renderer, context)
             if warm_outgoing and frame == FRAME and renderer == slots[-1]:
                 first_incoming_cursor = pair(*get(renderer + 0xC, 2))
             samples = unpack(f"<{block}i", arm.mem_read(left, block * 4))
+            if measure_phase:
+                for offset in phase_offsets:
+                    sample = deadline + offset - frame
+                    contribution = samples[sample] - prior[sample]
+                    if phase_reference is None:
+                        phase_frames[offset] = contribution
+                    else:
+                        gain = phase_reference[offset] / TAG
+                        assert gain > 0, (clock, block, offset, gain)
+                        phase_frames[offset] = phase_origin + (contribution / gain - TAG) / PCM_PHASE_SLOPE
             for offset in offsets:
                 sample = deadline + offset - frame
                 envelope[offset].append(samples[sample] - prior[sample])
@@ -136,7 +161,7 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
         delay = max(0, final[-1]["starts"] - FRAME)
         assert capture[-1]["first"] == FRAME + delay + 1, (clock, block, capture)
         assert silent_frames == 0, (clock, block, capture)
-        for offset in ATTACK_OFFSETS:
+        for offset in ATTACK_OFFSETS if phase_reference is None else ():
             voices = envelope[FRAME + offset - deadline]
             age = max(0, offset - delay)
             incoming = min(1, age / 256)
@@ -169,13 +194,30 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoi
     return dict(loop=loop, clock=clock, block=block, commands=log, output=capture, envelope=envelope,
                 seam=seam, seam_offset=seam_offset, loop_reader_enabled=loop_reader_enabled,
                 outgoing_at_command=outgoing_at_command, first_incoming_cursor=first_incoming_cursor,
-                pcm_tag=TAG, silent_frames=silent_frames)
+                phase_frames=phase_frames, pcm_tag=TAG, silent_frames=silent_frames)
+
+
+def verify_source_phase(rows):
+    def key(row):
+        return row["side"], row["bpm"], row["loop"], row["block"]
+
+    controls = {key(row): row["phase_frames"] for row in rows
+                if row["commands"][-1]["nominal_frame"] - FRAME >= 255}
+    for row in rows:
+        lead = row["commands"][-1]["nominal_frame"] - FRAME
+        expected = max(0, 255 - lead) * SOURCE_SPEED
+        control = controls[key(row)]
+        lag = {offset: control[offset] - row["phase_frames"][offset] for offset in SOURCE_PHASE_OFFSETS}
+        assert all(abs(value - expected) < 0.3 for value in lag.values()), (key(row), lead, expected, lag)
+        row["source_phase_lag_frames"] = lag
 
 
 def main():
     cases = []
     seam_probe = "--loop-seam" in argv[2:]
-    warm_outgoing = "--immediate" in argv[2:]
+    source_phase = "--source-phase" in argv[2:]
+    assert not (source_phase and seam_probe)
+    warm_outgoing = "--immediate" in argv[2:] or source_phase
     loops = (True,) if seam_probe else (False, True)
     clocks = (EXACT_BEAT + 1,) if seam_probe else (EXACT_BEAT - 1, EXACT_BEAT, EXACT_BEAT + 1)
     if warm_outgoing:
@@ -194,9 +236,17 @@ def main():
     archive = ArchiveStretch(b"")
     try:
         probe = S2ReleaseVoice(archive)
-        print(json.dumps([dict(side=side, bpm=bpm, **renderers(probe, loop, clock, commands, block, offset, warm_outgoing))
-                          for (side, bpm, loop, clock, commands, offset), block in product(cases, (64, 128, 256))],
-                         indent=2))
+        rows = []
+        for (side, bpm, loop, clock, commands, offset), block in product(cases, (64, 128, 256)):
+            row = renderers(probe, loop, clock, commands, block, offset, warm_outgoing, source_phase)
+            if source_phase:
+                reference = row["phase_frames"]
+                measured = renderers(probe, loop, clock, commands, block, offset, warm_outgoing, True, reference)
+                row["phase_frames"] = measured["phase_frames"]
+            rows.append(dict(side=side, bpm=bpm, **row))
+        if source_phase:
+            verify_source_phase(rows)
+        print(json.dumps(rows, indent=2))
     finally:
         archive.accelerate.close()
 

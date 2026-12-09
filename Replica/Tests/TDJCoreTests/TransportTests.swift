@@ -89,19 +89,22 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
 enum GridResetAudioCase: CaseIterable {
     case resident, streamed, loopIn, streamedNearLoopIn
     case residentLate, streamedLate
+    case residentPhase, streamedPhase
 }
 
 @Test(arguments: [64, 128, 256], GridResetAudioCase.allCases)
 @MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, audioCase: GridResetAudioCase) async throws {
     let rate = block == 128 ? 48_000.0 : 44_100.0
     let framesPerBeat = rate / 2
-    let streamed = audioCase == .streamed || audioCase == .streamedNearLoopIn || audioCase == .streamedLate
+    let phaseProbe = audioCase == .residentPhase || audioCase == .streamedPhase
+    let streamed = [.streamed, .streamedNearLoopIn, .streamedLate, .streamedPhase].contains(audioCase)
     let seam = audioCase == .loopIn || audioCase == .streamedNearLoopIn
-    let late = audioCase == .residentLate || audioCase == .streamedLate
+    let late = phaseProbe || audioCase == .residentLate || audioCase == .streamedLate
     let loopStart = seam ? 65_536.0 : 4_000
     let loop = loopStart..<(loopStart + 4 * framesPerBeat)
     let destination = 65_536 + (audioCase == .streamedNearLoopIn ? Int((16 * framesPerBeat / 4096).rounded()) : 0)
     let sourceFrame = seam ? 74_000.0 : 8_000
+    let phaseSlope: Float = 1 / 16_384
     let core = try SampleTransport(sampleRate: rate)
     var pcm = [Float](repeating: 0, count: 176_400 * 2)
     for frame in 0..<(pcm.count / 2) {
@@ -110,7 +113,7 @@ enum GridResetAudioCase: CaseIterable {
         } else if seam && ((Int(loop.upperBound) - 1_024)..<Int(loop.upperBound)).contains(frame) {
             pcm[frame * 2 + 1] = 0.375
         } else if ((seam ? Int(loopStart) : destination - 2000)..<(destination + 2000)).contains(frame) {
-            pcm[frame * 2 + 1] = 0.125
+            pcm[frame * 2 + 1] = phaseProbe ? 0.125 + Float(frame - destination) * phaseSlope : 0.125
         } else {
             pcm[frame * 2] = 0.125
         }
@@ -152,9 +155,10 @@ enum GridResetAudioCase: CaseIterable {
     let lead = block == 64 ? 0 : block == 128 ? 40 : 121
     let commandBeat = ceil(clock.masterBeat) + (late ? -Double(lead) / framesPerBeat : 1 / 4096.0)
     var framesToCommand = Int(((commandBeat - clock.masterBeat) * framesPerBeat).rounded())
+    var outgoingBeforeCommand: Float?
     while framesToCommand > 0 {
         let frames = min(block, framesToCommand)
-        _ = core.renderOffline(frames: frames)
+        outgoingBeforeCommand = core.renderOffline(frames: frames).left.last
         framesToCommand -= frames
     }
     let before = try #require(core.snapshot())
@@ -202,13 +206,26 @@ enum GridResetAudioCase: CaseIterable {
     let boundary = try #require(core.snapshot())
     #expect(boundary.a.jumpPending)
     #expect(abs(boundary.a.sourceFrame - Double(destination)) > 2000)
-    render(upTo: untilBeat + 512)
+    let framesAfterBeat = phaseProbe ? 1025 : 512
+    render(upTo: untilBeat + framesAfterBeat)
     let incomingLevel = try #require(right.last)
     let referenceLevel = try #require(left.last)
-    let outgoingLevel = late ? incomingLevel : try #require(left.first) - referenceLevel
+    let originalLeft = phaseProbe ? outgoingBeforeCommand : left.first
+    let outgoingLevel = late && !phaseProbe ? incomingLevel : try #require(originalLeft) - referenceLevel
     try #require(incomingLevel > 0 && outgoingLevel > 0)
     let fade = Int((255 * rate / 44_100).rounded()) + 1
-    if late {
+    if phaseProbe {
+        let mixerGain = outgoingLevel / 0.125
+        var phaseOffsets = [16, 64, 128, 256, 512, 1024]
+        if untilBeat > 1 { phaseOffsets.insert(-untilBeat / 2, at: 0) }
+        for offset in phaseOffsets {
+            let frame = untilBeat + offset
+            let fadeGain = min(1, Float(frame) / Float(fade))
+            let sourceSample = right[frame] / (mixerGain * fadeGain)
+            let sourceOffset = (sourceSample - 0.125) / phaseSlope
+            #expect(abs(sourceOffset - Float(offset)) < 0.04)
+        }
+    } else if late {
         for frame in [0, 1, 16, fade / 4, fade / 2, 3 * fade / 4, fade - 1, fade] {
             let incoming = right[frame] / incomingLevel
             let outgoing = (left[frame] - referenceLevel) / outgoingLevel
@@ -229,8 +246,8 @@ enum GridResetAudioCase: CaseIterable {
     let continued = try #require(core.snapshot())
     #expect(!continued.a.jumpPending && continued.a.phase == .playing && continued.b.phase == .playing)
     #expect(continued.a.loopEnabled == (streamed || seam))
-    #expect(abs(continued.a.sourceFrame - Double(destination + 512)) < 0.000001)
-    #expect(abs(continued.b.sourceFrame - before.b.sourceFrame - Double(untilBeat + 512)) < 0.000001)
+    #expect(abs(continued.a.sourceFrame - Double(destination + framesAfterBeat)) < 0.000001)
+    #expect(abs(continued.b.sourceFrame - before.b.sourceFrame - Double(untilBeat + framesAfterBeat)) < 0.000001)
     #expect(!core.streamingSummary().continuityFailed)
 }
 
