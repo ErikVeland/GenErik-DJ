@@ -1135,6 +1135,44 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(1, 15.0), (-1, -15.0), (42, 617.0)])
+@MainActor func s4MK2LockedExitSavesOnlyThePlatterNudgeMadeBeforeLock(scenario: (Int, Double)) async throws {
+    let (ticks, offset) = scenario
+    let original = try BeatGrid(bpm: 120, anchorFrame: 48_000, sampleRate: 48_000)
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: original, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    await pinTestLoad(model, fixture.a, .b)
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    try #require(model.s2Grids[.a]?.original == original)
+
+    model.moveS2Grid(deck: .a, ticks: ticks, s4PlatterHeld: false)
+    model.toggleS4GridLock(deck: .a)
+    model.moveS2Grid(deck: .a, ticks: 32, s4PlatterHeld: false)
+    model.scaleS4GridTempo(deck: .a, factor: 2)
+    model.selectS4GridBeat(deck: .a, beat: 2)
+    model.pollS4GridWrite(.a)
+    #expect(playback.core.snapshot()?.a.grid == original)
+    #expect(model.gridPreparation(.a)?.gridLocked == true)
+    #expect(model.gridPreparation(.b)?.gridLocked == true)
+
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    await playback.flushSourcePreparations()
+    await model.flushWrites()
+    let final = try #require(playback.core.snapshot()?.a.grid)
+    #expect(abs(final.anchorFrame * 44_100 / 48_000 - (44_100 + offset)) < 0.000001)
+    #expect(final.bpm == original.bpm)
+    #expect(playback.core.snapshot()?.b.grid == final)
+    let saved = try #require(model.library.track(id: fixture.a.id)?.preparation)
+    #expect(saved.grid == final && saved.gridLocked)
+    #expect(model.gridLocked.isSuperset(of: [.a, .b]))
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func s4MK2DraftCannotReplaceANewerRendererGrid() async throws {
     let fixture = try pinTestFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }

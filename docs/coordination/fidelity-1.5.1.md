@@ -917,6 +917,12 @@ R909 follows the first three shifted S4 grid pads into TDJ1’s deck UI. Pads on
 
 GenErik applies half and double on press for fixed grids. The edit queue uses the last accepted tempo and preserves the current grid origin, downbeat and unsaved platter correction. The Mac tests cover press, hold, release, Shift with Sync held, the two exclusive bounds, the parked cue and the saved grid after exiting. Six focused Mac tests with 12 cases and the iOS ARM64 syntax check passed. The first run toggled grid mode off in the input fixture before it reached pad two. The corrected fixture passed. Shifted pad three, exit while still locked, and physical response remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r909/`.
 
+R910 verifies S4 grid exit after a platter nudge and a lock. In TDJ1 the lock blocks the periodic write, but exit sends the pending signed offset to the same worker as an unlocked exit. The archive replay covers 56 exits across both lock states, including offsets above and below the periodic threshold. Three signed offsets produced saved origin frames 44,115, 44,085 and 44,717. The worker replay stops at the saved-record call. [ARM replay](../../tools/fidelity/arm_s4mk2_grid_wheel.py)
+
+GenErik now saves the pending platter offset on exit and retains the lock on both loaded copies and the library track. The previous source lost all three corrections. Six serial Mac tests with 13 cases and the iOS ARM64 syntax check passed. A concurrent run of the existing cold-source test briefly lacked the peer grid. Physical response remains open.
+
+The archive’s incoming Tap packet reaches `0x5B848`. It collects a deck position and passes the timestamp to `0x340B84`. The estimator at `0x340BFC` returns an estimate from two or more timestamps. The final fit and commit path requires its own replay. Evidence and disassembly are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r910/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

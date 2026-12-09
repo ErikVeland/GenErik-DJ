@@ -2210,7 +2210,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         saveGrid(grid, deck: deck, edit: edit, fixedGridCommitted: nil)
     }
 
-    func saveGrid(_ grid: BeatGrid, deck: DeckID, edit: BeatGridEdit?, fixedGridCommitted: (() -> Void)?) {
+    func saveGrid(
+        _ grid: BeatGrid, deck: DeckID, edit: BeatGridEdit?, finishingS4PlatterEdit: Bool = false,
+        fixedGridCommitted: (() -> Void)?
+    ) {
         guard let track = track(deck) else { return }
         guard playbackSnapshot?[deck].phase != .queued else {
             gridDraft[deck] = nil
@@ -2220,7 +2223,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard !applyingGrids.contains(deck) else { return }
         var preparation =
             pendingPreparations[track.id]?.value ?? storedLibrary.track(id: track.id)?.preparation ?? track.preparation
-        guard !preparation.gridLocked else {
+        let adaptive = preparation.adaptiveMap != nil && preparation.gridMode != .fixed
+        guard !preparation.gridLocked || (finishingS4PlatterEdit && edit == .phase && !adaptive) else {
             status = "Unlock preparation before editing the grid."
             return
         }
