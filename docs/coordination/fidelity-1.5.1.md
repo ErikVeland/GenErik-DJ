@@ -552,6 +552,16 @@ The native host probe ran 2,048 two-deck renders per mode with Key Lock active a
 
 All 53 core cases and four focused recording workflow cases passed. The FX-tail test now compares the file against the pre-speaker mix. The supplementary interface run was stopped during saved-set analysis. The archive also passed 132 output and clipping settings and 54,986 PCM16 comparisons. The iOS ARM64 syntax checks and native stop, wrap and overflow probe passed. The native probe used address and undefined behaviour sanitizers. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r944`.
 
+### Original Z1 output identity during recovery
+
+R945 compares TDJ1's route listener at `0x2978F0`, the interruption handler at `0x29AEBA` and the output mixer at `0x16EA80`. The route listener forwards the system event. The mixer keeps stereo master and stereo headphones on four buffers. Its two-buffer path supplies separate mono feeds. Its one-buffer path carries mono master and excludes the cue. Twelve archive sequences switch among these paths and restore the same four-channel output. This replay covers the software mixer and interruption decision. Physical USB route changes remain open. [Archive output replay](../../tools/fidelity/arm_output_buses.py)
+
+GenErik's baseline tried to restart on a replacement four-channel interface in all four host cases. This included another Z1 with the same name and a different port ID. GenErik now tracks the active original Z1 port. A replacement keeps transport parked until Play authorises output. The interruption-end path checks the visible output before requesting a restart. The prepared graph checks the port again immediately before start so source preparation can finish without opening a stale route.
+
+The host fixture sends the replacement during a route event or on interruption end. It checks both source positions, the master clock and playback state. An offline render from the held transport matches the master and isolated headphone control sample for sample. The layout check maps the original Z1's rear pair to channels 1–2 and its headphones to 3–4.
+
+All 54 focused Mac cases, 214 archive cases and the iOS ARM64 Swift parse passed. The archive PCM16 conversion also passed 54,986 sample comparisons. Physical reconnect, audio and timing checks remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r945`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

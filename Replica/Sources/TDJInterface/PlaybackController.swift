@@ -135,6 +135,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     public var sourceThreadCPUTracing: Bool { callbackMetrics?.tracesThreadCPU == true }
     public private(set) var outputRoute: AudioOutputRoute = .stereoMaster
     public private(set) var automaticOutputDevice: String?
+    private var originalZ1OutputID: String?
     private var requestedOutputRoute: AudioOutputRoute = .stereoMaster
     var s4MK3DirectAudioEnabled = false {
         didSet {
@@ -152,7 +153,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
 
     func updateOutputDevice(_ outputs: [AudioOutputDevice]) {
         automaticOutputDevice = automaticAudioDevice(outputs)
+        originalZ1OutputID = Self.originalZ1OutputID(in: outputs)
         outputRoute = automaticOutputDevice != nil ? .masterAndHeadphones : requestedOutputRoute
+    }
+
+    private static func originalZ1OutputID(in outputs: [AudioOutputDevice]) -> String? {
+        guard outputs.count == 1, let output = outputs.first, output.automaticSplitOutputName == "Z1"
+        else { return nil }
+        return output.uid ?? ""
     }
     public func setOutputRoute(_ route: AudioOutputRoute) throws {
         guard automaticOutputDevice == nil else { return }
@@ -1184,14 +1192,21 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             || (offline && core.snapshot().map(\.anyDeckActive) == true)
         let previousRoute = outputRoute
         let previousAutomaticDevice = automaticOutputDevice
+        let previousOriginalZ1 = originalZ1OutputID
         switch event {
         case .configurationChanged, .renderStalled, .routeChanged, .mediaServicesReset:
+            if let outputs { updateOutputDevice(outputs) }
+        case .interruptionEnded where previousOriginalZ1 != nil:
             if let outputs { updateOutputDevice(outputs) }
         default:
             break
         }
         // Hold playback when an automatic split output disappears.
-        if previousAutomaticDevice != nil && automaticOutputDevice == nil && hadOutput { resumeRequiresPlay = true }
+        if hadOutput && (previousAutomaticDevice != nil && automaticOutputDevice == nil ||
+            previousOriginalZ1 != nil && previousOriginalZ1 != originalZ1OutputID)
+        {
+            resumeRequiresPlay = true
+        }
         switch event {
         case .interruptionBegan:
             interrupted = true
@@ -1221,6 +1236,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             break
         case .routeChanged(disconnected: false)
             where previousRoute == outputRoute && previousAutomaticDevice == automaticOutputDevice
+                && previousOriginalZ1 == originalZ1OutputID
                 && outputActive && engine?.isRunning == true:
             return
         default:
@@ -1325,7 +1341,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     #if os(iOS)
         private static var currentAudioOutputs: [AudioOutputDevice] {
             AVAudioSession.sharedInstance().currentRoute.outputs.map {
-                .init(name: $0.portName, wired: $0.portType == .usbAudio || $0.portType == .lineOut)
+                .init(name: $0.portName, wired: $0.portType == .usbAudio || $0.portType == .lineOut, uid: $0.uid)
             }
         }
 
@@ -1541,16 +1557,18 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             try session.setActive(true)
             if userInitiated { interrupted = false }
             let previousRoute = outputRoute
+            let previousOriginalZ1 = originalZ1OutputID
             updateOutputDevice(Self.currentAudioOutputs)
             if outputRecoveryPending, !userInitiated,
-                (previousRoute == .masterAndHeadphones && outputRoute != previousRoute ||
+                (previousOriginalZ1 != nil && previousOriginalZ1 != originalZ1OutputID ||
+                    previousRoute == .masterAndHeadphones && outputRoute != previousRoute ||
                     outputRoute == .stereoMaster && !outputPortIDs.isEmpty &&
                     outputPortIDs.isDisjoint(with: session.currentRoute.outputs.map(\.uid)))
             {
                 resumeRequiresPlay = true
                 throw TransportError.cache("Press Play to restore audio output.")
             }
-            if previousRoute != outputRoute { discardOutputGraph() }
+            if previousRoute != outputRoute || previousOriginalZ1 != originalZ1OutputID { discardOutputGraph() }
             if let captureDevice {
                 guard automaticOutputDevice == captureDevice,
                     let port = session.availableInputs?.first(where: { Self.matchesInput($0, device: captureDevice) })
@@ -1649,6 +1667,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         guard nativeSource?.resume() ?? true else { throw TransportError.protectedDeck }
         engine.prepare()
         try core.configureMaximumOutputFrames(source.auAudioUnit.maximumFramesToRender)
+        let preparedOriginalZ1 = originalZ1OutputID
         let state = core.snapshot()
         if state?.anyDeckActive == true {
             outputStartIdentity &+= 1
@@ -1671,7 +1690,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                             continue
                         }
                         guard try core.outputSourcesAreReady() else { continue }
-                        try self.startPreparedOutput(engine)
+                        try self.startPreparedOutput(engine, originalZ1: preparedOriginalZ1)
                         return
                     }
                 } catch is CancellationError {} catch {
@@ -1680,10 +1699,25 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 }
             }
         } else {
-            try startPreparedOutput(engine)
+            try startPreparedOutput(engine, originalZ1: preparedOriginalZ1)
         }
     }
-    private func startPreparedOutput(_ engine: AVAudioEngine) throws {
+    func validatePreparedOriginalZ1Output(expected: String?, outputs: [AudioOutputDevice]) throws {
+        guard expected != Self.originalZ1OutputID(in: outputs) else { return }
+        updateOutputDevice(outputs)
+        discardOutputGraph()
+        outputRecoveryPending = true
+        if expected != nil {
+            resumeRequiresPlay = true
+            throw TransportError.cache("Press Play to restore audio output.")
+        }
+        throw TransportError.cache("Audio output changed to the Z1. Preparing the new route.")
+    }
+
+    private func startPreparedOutput(_ engine: AVAudioEngine, originalZ1: String?) throws {
+        #if os(iOS)
+            try validatePreparedOriginalZ1Output(expected: originalZ1, outputs: Self.currentAudioOutputs)
+        #endif
         #if os(macOS)
             let activity = PlaybackTimingActivity()
         #endif
