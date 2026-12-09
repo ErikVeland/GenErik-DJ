@@ -298,7 +298,7 @@ func s4MK2WheelUsesTheModeFromBeforeTheSyncEdge(right: Bool, scenario: (Int, Boo
         report[transport] = buttons
         return controls.consume(report, navigatingStripeDecks: navigating ? [deck] : [], now: now).filter {
             switch $0 {
-            case .stripeMove, .gridToggle, .native(.gridMove), .native(.gridEnd),
+            case .stripeMove, .gridToggle, .gridMove, .native(.gridEnd),
                 .action(.wheelJogA, _, _), .action(.wheelJogB, _, _):
                 true
             default:
@@ -308,7 +308,7 @@ func s4MK2WheelUsesTheModeFromBeforeTheSyncEdge(right: Bool, scenario: (Int, Boo
     }
 
     let stripe = S4MK2Event.stripeMove(deck, ticks: direction, platterHeld: false)
-    let grid = S4MK2Event.native(.gridMove(deck, direction))
+    let grid = S4MK2Event.gridMove(deck, ticks: direction, platterHeld: false)
     #expect(input(0, buttons: 8, navigating: true).isEmpty)
     #expect(input(1, buttons: 12, navigating: true) == [stripe, .gridToggle(deck)])
     #expect(input(2, buttons: 12, navigating: false) == [grid])
@@ -320,6 +320,52 @@ func s4MK2WheelUsesTheModeFromBeforeTheSyncEdge(right: Bool, scenario: (Int, Boo
     }
     #expect(input(3, buttons: releaseExit ? 0 : 4, navigating: false) == [grid, .native(.gridEnd(deck))])
     #expect(input(4, buttons: 0, navigating: true) == [stripe])
+}
+
+@Test(arguments: [false, true], [44_100.0, 48_000.0])
+func s4MK2GridWheelUsesSourceTimeAndPriorPlatterContact(right: Bool, sampleRate: Double) throws {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let deck: DeckID = right ? .b : .a
+    let offset = right ? 4 : 0
+    let transport = right ? 11 : 12
+    var timestamp = 0
+    let now = ContinuousClock.now
+    let grids = try [90.0, 120.0, 160.0].map {
+        try BeatGrid(bpm: $0, anchorFrame: 2 * sampleRate, sampleRate: sampleRate, downbeatOffset: 2)
+    }
+    var contacts = grids.map { S2GridContact(generation: 1, original: $0, preview: $0, anchor: false) }
+
+    func input(_ position: Int, buttons: UInt8, contact: Bool) throws -> [S4MK2Event] {
+        let wheel = position | timestamp << 10
+        timestamp += 1000
+        for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: wheel >> (byte * 8)) }
+        report[16] = contact ? (right ? 2 : 1) : 0
+        report[transport] = buttons
+        let events = controls.consume(report, now: now)
+        for case .gridMove(let target, let ticks, let held) in events {
+            #expect(target == deck)
+            for index in contacts.indices {
+                try contacts[index].move(ticks: ticks, s4PlatterHeld: held)
+            }
+        }
+        return events
+    }
+
+    _ = try input(400, buttons: 8, contact: false)
+    #expect(try input(400, buttons: 12, contact: false).contains(.gridToggle(deck)))
+    for (position, held, expectedTicks) in [
+        (401, true, 3333), (402, true, 9999), (399, false, -10000), (397, false, -16666),
+    ] {
+        _ = try input(position, buttons: 12, contact: held)
+        for contact in contacts {
+            #expect(contact.s4PhaseTicks == Double(expectedTicks))
+            let expectedFrame = contact.original.anchorFrame + Double(expectedTicks) / 10_000_000 * sampleRate
+            #expect(abs(contact.preview.anchorFrame - expectedFrame) < 1e-8)
+            #expect(contact.preview.bpm == contact.original.bpm)
+            #expect(contact.preview.downbeatOffset == 2)
+        }
+    }
 }
 
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {

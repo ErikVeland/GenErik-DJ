@@ -1,14 +1,30 @@
+import Foundation
+import TDJCore
+
+struct S2GridContact {
+    let generation: UInt64
+    let original: BeatGrid
+    var preview: BeatGrid
+    let anchor: Bool
+    private(set) var s4PhaseTicks = 0.0
+
+    mutating func move(ticks: Int, s4PlatterHeld: Bool? = nil) throws {
+        let offset: Double
+        if let s4PlatterHeld {
+            let clockRate = FixedGridOriginEdit.clockRate
+            let seconds = Double(Float(ticks) / 200 / (s4PlatterHeld ? 7.5 : 15))
+            let next = ((s4PhaseTicks / clockRate + seconds) * clockRate).rounded(.towardZero)
+            offset = (next - s4PhaseTicks) / clockRate * preview.sampleRate
+            s4PhaseTicks = next
+        } else {
+            offset = Double(ticks) * preview.framesPerBeat / 600
+        }
+        try preview.shiftWaveform(bySourceFrames: -offset)
+    }
+}
+
 #if os(iOS)
     import AVFoundation
-    import Foundation
-    import TDJCore
-
-    struct S2GridContact {
-        let generation: UInt64
-        let original: BeatGrid
-        var preview: BeatGrid
-        let anchor: Bool
-    }
 
     extension ReplicaModel {
         func queueS2Browser(_ command: S2BrowserCommand) {
@@ -185,12 +201,11 @@
             gridDraft[deck] = draft
         }
 
-        func moveS2Grid(deck: DeckID, ticks: Int) {
+        func moveS2Grid(deck: DeckID, ticks: Int, s4PlatterHeld: Bool? = nil) {
             guard var contact = s2Grids[deck], !contact.anchor,
                 playbackSnapshot?[deck].generation == contact.generation
             else { return }
-            let offset = Double(ticks) * contact.preview.framesPerBeat / 600
-            guard (try? contact.preview.shiftWaveform(bySourceFrames: -offset)) != nil else { return }
+            guard (try? contact.move(ticks: ticks, s4PlatterHeld: s4PlatterHeld)) != nil else { return }
             s2Grids[deck] = contact
             gridDraft[deck] = contact.preview
             if let generation = s2MetronomeGenerations[deck] {

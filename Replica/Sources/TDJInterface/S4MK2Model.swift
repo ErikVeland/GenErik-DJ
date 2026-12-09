@@ -276,6 +276,8 @@ struct S4MK2FXUnit {
             case .gridToggle(let deck):
                 releaseS4PerformanceContacts(deck, stateKey: stateKey)
                 beginS2Grid(deck: deck, anchor: false)
+            case .gridMove(let deck, let ticks, let platterHeld):
+                moveS2Grid(deck: deck, ticks: ticks, s4PlatterHeld: platterHeld)
             case .gridDownbeat(let deck, let beat):
                 selectS2GridDownbeat(deck: deck, beat: beat)
             case .loopMark(let deck, let end):
