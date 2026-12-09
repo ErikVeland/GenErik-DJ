@@ -413,11 +413,11 @@ func s4MK2GridWritesSmallResidualOnExitAndKeepsNewTurns(direction: Int, rate: Do
     #expect(abs(smallExit.anchorFrame - (2 + Double(direction) * 15 / 44_100) * rate) < 1e-8)
 
     try contact.move(ticks: direction * 31, s4PlatterHeld: false)
-    let submittedTicks = contact.s4PhaseTicks
     let saved = try #require(contact.s4GridForWrite(periodic: true))
+    contact.beginS4GridWrite()
     try contact.move(ticks: direction * 2, s4PlatterHeld: true)
-    let residual = contact.s4PhaseTicks - submittedTicks
-    contact.acceptS4GridWrite(saved, ticks: submittedTicks)
+    let residual = contact.s4PhaseTicks
+    contact.acceptS4GridWrite(saved)
     #expect(contact.original == saved)
     #expect(contact.s4PhaseTicks == residual)
     #expect(abs(contact.preview.anchorFrame - saved.anchorFrame - residual / 10_000_000 * rate) < 1e-8)

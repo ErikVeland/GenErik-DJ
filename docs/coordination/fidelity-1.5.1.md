@@ -887,6 +887,14 @@ GenErik now allows S4 MK2 fixed-grid edits during playback and ordinary loops. Q
 
 The Mac rendered four live cases with Sync and loop each on and off. All kept playing with the edited grid and retained the loop state. Three matched their unedited PCM control sample for sample after the write. The synced loop case remained audible through the phase correction. The focused Mac tests also checked a queued start, stale grid generations and cold source preparation.
 
+R905 replays two successive S4 phase writes through TDJ1's 44.1 kHz origin writer. In four cases, rounding after the first write changes the final origin by one sample compared with a single combined write. For example, the positive periodic write saves frame 88,670. The small negative exit write then saves frame 88,655. The combined write saves frame 88,656. [ARM replay](../../tools/fidelity/arm_s4mk2_grid_write_order.py)
+
+GenErik now starts the next platter accumulator when it submits a periodic write. If the operator exits before acknowledgement, the final write waits and uses the accepted grid as its base. A rapid re-entry can start another edit while the earlier write settles. Closed drafts retain the deck generation and original grid, so an obsolete draft cannot write to a replacement track. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r905/`.
+
+The host entry test exposed a separate R904 gap. Grid mode still used a shared guard that treated ordinary deck playback as active arrangement work. S4 fixed-grid editing now reaches its dedicated playback checks through the normal controller entry.
+
+Two Mac cases loaded the same streamed track on both decks and forced the first write to wait for source preparation. Both deck grids and the saved preparation matched the archive after exit, including a second edit opened and closed during the wait. Playback stayed active and the stream reported no continuity failure. All 13 focused Mac tests and the iOS ARM64 syntax check passed. Paired continuation timing and physical controller response remain open.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
