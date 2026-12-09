@@ -3,6 +3,7 @@
 import json
 from itertools import product
 from struct import unpack
+from sys import argv
 
 from arm_hotcue_launch import arm, beat, deck, get, pair, put
 from arm_s2mk2_release_voice import ReleaseTiming
@@ -11,7 +12,7 @@ from arm_scratch_release_cache import CLOCK, words
 from compare_key_lock import ArchiveStretch, float_word
 
 
-def replay(probe, block, report_offset):
+def replay(probe, block, report_offset, report_clock_offset=None):
     archive = probe.archive
     probe.file_frames = 300_000
     timing = ReleaseTiming(source_frame=299_500, rate=1, command_frame=88_200, beat_tick=5 * beat)
@@ -29,7 +30,8 @@ def replay(probe, block, report_offset):
     probe.prepare_incoming(entry, timing, False)
 
     # Inject the last rendered source report and run TDJ1's normal deck position query.
-    report = probe.poll(timing.command_frame + 512, probe.file_frames + report_offset, archive.call)
+    report_frame = timing.command_frame + 512 if report_clock_offset is None else boundary + report_clock_offset
+    report = probe.poll(report_frame, probe.file_frames + report_offset, archive.call)
     assert report["active_before"]
     assert report["file_end"] == (report_offset > 0)
     assert report["deck_playing"] == (report_offset <= 0)
@@ -63,6 +65,8 @@ if __name__ == "__main__":
     archive = ArchiveStretch(b"")
     try:
         probe = EndReport(archive)
-        print(json.dumps([replay(probe, *case) for case in product((64, 128, 256), (-1, 0, 1))], indent=2))
+        report_times = (-1, 0) if "--at-deadline" in argv[2:] else (None,)
+        cases = product((64, 128, 256), (-1, 0, 1), report_times)
+        print(json.dumps([replay(probe, *case) for case in cases], indent=2))
     finally:
         archive.accelerate.close()

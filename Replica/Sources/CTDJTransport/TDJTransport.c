@@ -554,11 +554,20 @@ static double groove_bar_phase(deck *d, double position) {
     double last = deck_frame(d, bar + d->map.downbeat + 4);
     return bar + 4 * (position - first) / (last - first);
 }
+static double ticks_at(const tdj_engine *e, uint64_t frame) {
+    return e->epoch_ticks + (e->running ? (double)(frame - e->epoch_frame) * e->bpm : 0);
+}
 static double ticks_now(tdj_engine *e) {
-    return e->epoch_ticks + (e->running ? (double)(e->frame - e->epoch_frame) * e->bpm : 0);
+    return ticks_at(e, e->frame);
 }
 static double beat_now(tdj_engine *e) {
     return ticks_now(e) / (60 * e->rate);
+}
+
+static bool direct_jump_at_file_end(const deck *d) {
+    // Allow source cursor roundoff when the source and output rates differ.
+    return fabs(d->position - d->asset->frames) <= 1e-5 && d->jump_pending && !d->jump_loop &&
+           !d->touch_active && !d->loop_enabled && d->promoted_exit == PROMOTED_EXIT_IDLE;
 }
 
 static uint64_t output_frame_for_beat(tdj_engine *e, double beat, bool round_down) {
@@ -5803,7 +5812,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (transition->press_tail.length && transition->press_tail.age == transition->press_tail.length)
                 transition->press_tail.length = 0;
             if (d->state == TDJ_PLAYING && !first_slice_read &&
-                (!isfinite(d->position) || (!scratch_loop && d->position >= d->asset->frames)))
+                (!isfinite(d->position) || (!scratch_loop && d->position >= d->asset->frames &&
+                 !(jump_due && direct_jump_at_file_end(d)))))
                 end_deck_source(d);
             if (d->braking && d->state != TDJ_PLAYING)
                 brake_clear(e, i);
@@ -6273,11 +6283,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 end_deck_source(d);
                 reset_deck_keylock(e, i);
             } else if (!scratch_loop && d->position >= d->asset->frames) {
+                bool ties_jump = direct_jump_at_file_end(d) &&
+                                ticks_at(e, e->frame + 1) / (60 * e->rate) >= d->jump_beat;
                 d->position = d->asset->frames;
-                if (scratch_fade)
-                    d->continuing = d->position;
-                end_deck_source(d);
-                brake_clear(e, i);
+                if (!ties_jump) {
+                    if (scratch_fade)
+                        d->continuing = d->position;
+                    end_deck_source(d);
+                    brake_clear(e, i);
+                }
             }
         }
         if (bass_running && e->bass.running) {
