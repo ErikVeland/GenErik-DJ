@@ -1055,6 +1055,88 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(DeckID.a, 0.5), (.b, 2)], [(false, false), (true, false), (false, true), (true, true)])
+@MainActor func beatFixTempoMultiplierKeepsSoloPlaybackOrUsesThePairedClock(
+    selection: (DeckID, Double), topology: (Bool, Bool)
+) async throws {
+    let (deck, factor) = selection
+    let (controller, paired) = topology
+    let other = deck.opposite
+    let original = try BeatGrid(bpm: 96, anchorFrame: 4800, sampleRate: 48_000, downbeatOffset: 1)
+    let fixture = try pinTestFixture(frameCount: 144_000) { track in
+        track.preparation = .init(grid: original, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a, deck)
+    await pinTestLoad(model, fixture.b, other)
+    try playback.core.setMasterBPM(128)
+    let active = paired ? [deck, other] : [deck]
+    for id in active {
+        try playback.setSync(false, deck: id)
+        let generation = try #require(playback.generations[id])
+        try playback.core.seek(frame: id == deck ? 34_000 : 30_000, deck: id, generation: generation)
+        try playback.play(id)
+    }
+    _ = playback.core.renderOffline(frames: 256)
+    for id in active { try playback.setSync(true, deck: id) }
+    _ = playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    if controller {
+        model.beginS2Grid(deck: deck, anchor: false, s4: true)
+        try #require(model.s2Grids[deck]?.original == original)
+        model.moveS2Grid(deck: deck, ticks: -1, s4PlatterHeld: false)
+    } else {
+        model.toggleGridEditing(deck: deck)
+    }
+    let before = try #require(playback.core.snapshot())
+    try #require(before[deck].phase == .playing && before[deck].synced && before.masterBPM == 128)
+    try #require(before[other].phase == (paired ? .playing : .ready) && before[other].synced)
+    if controller { model.scaleS4GridTempo(deck: deck, factor: Float(factor)) } else {
+        model.correctTempo(deck: deck, factor: factor)
+    }
+    await playback.flushSourcePreparations()
+    await model.flushWrites()
+    let after = try #require(playback.core.snapshot())
+    let edited = try #require(after[deck].grid)
+    #expect(edited.bpm == original.bpm * factor)
+    #expect(edited.anchorFrame == original.anchorFrame && edited.downbeatOffset == original.downbeatOffset)
+    #expect(model.library.track(id: fixture.a.id)?.grid == edited)
+    #expect(after.masterBPM == (paired ? 128 : 128 * factor))
+    #expect(abs(after.masterBeat - before.masterBeat) < 1e-9)
+    #expect(after[other].sourceFrame == before[other].sourceFrame && after[other].grid == before[other].grid)
+    if paired {
+        #expect(after[deck].speed == 128 / edited.bpm)
+        #expect(after[other].speed == before[other].speed)
+    } else {
+        #expect(after[deck].sourceFrame == before[deck].sourceFrame && after[deck].speed == before[deck].speed)
+    }
+    if controller { #expect(model.s2Grids[deck]?.s4PhaseTicks == -3333) }
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [(80.0, 0.5), (125.0, 2)])
+@MainActor func beatFixTouchTempoMultiplierKeepsTheGridAtTheExclusiveBounds(
+    setting: (Double, Double)
+) async throws {
+    let (bpm, factor) = setting
+    let original = try BeatGrid(bpm: bpm, anchorFrame: 4800, sampleRate: 48_000)
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: original, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    await pinTestLoad(model, fixture.a)
+    let before = try #require(model.playback.core.snapshot())
+    model.correctTempo(deck: .a, factor: factor)
+    await model.flushWrites()
+    let after = try #require(model.playback.core.snapshot())
+    #expect(after.a.grid == original && after.masterBPM == before.masterBPM)
+    #expect(model.library.track(id: fixture.a.id)?.grid == original)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [80.0, 120.0, 125.0])
 @MainActor func s4MK2TempoChangesRespectStrictBoundsAndPreservePlatterDraft(bpm: Double) async throws {
     let original = try BeatGrid(bpm: bpm, anchorFrame: 4800, sampleRate: 48_000, downbeatOffset: 2)

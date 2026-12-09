@@ -402,7 +402,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     public let monitorGain: Double
     public let cueBlend: Double
     public let clockRunning: Bool
-    private let tapGridClockDecks: UInt32?
+    private let beatFixClockDecks: UInt32?
     public let a: DeckPlaybackSnapshot
     public let b: DeckPlaybackSnapshot
     public let c: DeckPlaybackSnapshot?
@@ -420,8 +420,8 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         a.needsAudioOutput || b.needsAudioOutput || c?.needsAudioOutput == true || d?.needsAudioOutput == true
     }
     public var deckIDs: [DeckID] { c == nil ? DeckID.primary : DeckID.allCases }
-    func allowsSoloTapGrid(on deck: DeckID) -> Bool {
-        (tapGridClockDecks ?? 0) & (1 << deck.transportIndex) != 0
+    func allowsSoloBeatFix(on deck: DeckID) -> Bool {
+        (beatFixClockDecks ?? 0) & (1 << deck.transportIndex) != 0
     }
     fileprivate init(_ value: tdj_snapshot) {
         pairedFrames = value.paired_frames
@@ -436,7 +436,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         masterBPM = value.master_bpm
         masterBeat = value.master_beat
         clockRunning = value.clock_running != 0
-        tapGridClockDecks = value.tap_grid_clock_decks
+        beatFixClockDecks = value.beat_fix_clock_decks
         a = .init(value.a)
         b = .init(value.b)
         c = value.extra_decks ? .init(value.c) : nil

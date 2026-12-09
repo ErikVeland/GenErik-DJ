@@ -274,9 +274,9 @@ extension ReplicaModel {
             grid = FixedGridOriginEdit.numbered(beat, outputRate: playback.core.sampleRate).applying(to: grid)
             edit = .phase
         case .tempoFactor(let factor):
-            let bpm = Float(grid.bpm) * factor
-            guard bpm > 40, bpm < 250, (try? grid.setBPM(Double(bpm))) != nil else { return }
-            edit = .tempoFit
+            guard let scaled = grid.scaledBeatFixTempo(by: factor) else { return }
+            grid = scaled
+            edit = .beatFixTempo
         case .reset:
             guard let track = track(deck), let baseline = gridResetBaseline(for: track) else { return }
             grid = baseline

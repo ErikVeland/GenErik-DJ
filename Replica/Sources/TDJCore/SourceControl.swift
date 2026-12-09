@@ -4,7 +4,7 @@ import Foundation
 public enum BeatGridEdit: Equatable, Sendable {
     case phase
     case tempoFit
-    case tapTempo
+    case beatFixTempo
     case reset
 }
 
@@ -253,7 +253,7 @@ public enum SourceControl: Sendable {
             switch edit {
             case .phase: result.value3 = Double(TDJ_GRID_EDIT_PHASE)
             case .tempoFit: result.value3 = Double(TDJ_GRID_EDIT_TEMPO)
-            case .tapTempo: result.value3 = Double(TDJ_GRID_EDIT_TAP_TEMPO)
+            case .beatFixTempo: result.value3 = Double(TDJ_GRID_EDIT_BEAT_FIX_TEMPO)
             case .reset: result.value3 = Double(TDJ_GRID_EDIT_RESET)
             case nil: break
             }

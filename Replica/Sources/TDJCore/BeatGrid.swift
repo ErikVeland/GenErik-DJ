@@ -33,6 +33,12 @@ public struct BeatGrid: Codable, Equatable, Sendable {
     }
     public mutating func halveBPM() throws { try setBPM(bpm / 2) }
     public mutating func doubleBPM() throws { try setBPM(bpm * 2) }
+    package func scaledBeatFixTempo(by factor: Float) -> BeatGrid? {
+        let scaledTempo = Float(bpm) * factor
+        var scaled = self
+        guard scaledTempo > 40, scaledTempo < 250, (try? scaled.setBPM(Double(scaledTempo))) != nil else { return nil }
+        return scaled
+    }
     public mutating func shiftWaveform(bySourceFrames delta: Double) throws {
         guard delta.isFinite, (anchorFrame - delta).isFinite else { throw CoreError.invalidGrid }
         anchorFrame -= delta

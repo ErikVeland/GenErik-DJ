@@ -139,6 +139,9 @@ class TapReplay:
         call(0x32D302, message, packet, self.side + 1, patches={0x5D0F9C: clear_message})
         for field, seconds in fields:
             call(0x32D5F4, message, field, *words(round(seconds * 10_000_000)))
+        self.send_message(copied=copied)
+
+    def send_message(self, *, copied=False):
         hooks = (0x512C4, 0x59638, 0x5D045C, 0x5D047C, 0x17F3FC, 0x17AB48, 0x3A136A, 0x3B26B0, 0x3A1752, 0x3B2558,
                  0x5D01EC, 0x60890, 0x244E0, 0x5BE8C)
         patches = {**dict.fromkeys(hooks + self.finish_hooks(), self.bridge), **conversions}
