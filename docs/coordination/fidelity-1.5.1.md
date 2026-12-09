@@ -530,9 +530,19 @@ R997 starts both TDJ1 setters at beat four on the same output clock. The replay 
 
 The original retires each old voice at the start of the replacement fade, 781–782 output frames after the setter input. The replacement starts its fade at frames 780–782 and reaches its entry at frames 1,035–1,037. The small spread comes from the native tick and frame conversions. All 16 deck splices stayed audible with Key Lock on and off and with 64- and 128-frame callbacks. The fixture renders each archive deck's outgoing and incoming voices with prepared tagged PCM.
 
-GenErik's live `TDJ_SYNC` command keeps both source positions and changes the rendered signal within one frame. Its `TDJ_SYNC_RESTORE` command aligned Deck A from frame 52,920 to 64,192 in this paired input. Deck B held at 60,180 on acceptance. The first sample changed on both buses. Master and headphone cue stayed audible in all 16 host runs. The cue level differed from its held control by at most 0.31%. The 16 earlier archive setter cases also passed.
+GenErik's live `TDJ_SYNC` command keeps both source positions and changes the rendered signal within one frame. The R997 baseline aligned Deck A from frame 52,920 to 64,192, using the unsynced Deck B as a reference. Deck B held at 60,180 on acceptance. The first sample changed on both buses. Master and headphone cue stayed audible in all 16 host runs. The cue level differed from its held control by at most 0.31%. The 16 earlier archive setter cases also passed.
 
-The archive setter establishes the splice timing for its input. The controller handler at `0x498BC` can also dispatch phase alignment through `0x181BA0`. The exact button branch, music splices, cold cache and physical callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r997`. [Paired replay](../../tools/fidelity/arm_rendered_live_sync.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
+The archive setter establishes the splice timing for its input. R998 follows the controller branch below. Music splices, cold cache and physical callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r997`. [Paired replay](../../tools/fidelity/arm_rendered_live_sync.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### Live Sync reference selection
+
+R998 replays `0x5D6CA` through the TDJ1 controller at `0x498BC`, the setter and the voice planner. With an eligible synced deck playing, Sync enable or re-align dispatches the selected deck again through `0x181BA0`. That branch requests old-voice retirement about 512 output frames after input. With no eligible synced peer, TDJ1 requests the selected deck as the reference through `0x40B68`. That path requests its tempo and sets the clock from its position.
+
+GenErik used any playing deck with a grid for live bar alignment. In the baseline, both the preparation target and the renderer landed 5,200 source frames from the existing shared-clock target when the peer had Sync off. The Sync button display, source preparation and renderer now require the peer to have Sync enabled. With no eligible peer, GenErik uses its existing shared clock. Synced Play keeps its separate reference rule.
+
+The 384 archive cases cover enable, re-align and disable, both deck orders, Key Lock and two tempos. They exercise the running clock and the stored beat tick. The replay supplies track metadata and records the requested clock update. The paired render regression kept both GenErik buses audible in 16 host runs. All 13 focused Mac cases passed, including the button, resident preparation and streamed restores. The iOS ARM64 syntax check retained the existing loop recorder warning.
+
+Exact clock adoption and the rendered splice from the button branch remain open, along with cold cache and physical timings. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r998`. [Controller replay](../../tools/fidelity/arm_live_sync_button.py) · [Host reference test](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
 ### Second Play during an ordinary queued start
 

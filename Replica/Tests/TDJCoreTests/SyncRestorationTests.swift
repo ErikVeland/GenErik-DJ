@@ -540,6 +540,37 @@ private func syncRestorationRig(
     #expect(after.masterBeat == before.masterBeat && after.a == before.a)
 }
 
+@Test(arguments: [false, true])
+func liveBarSyncRequiresThePlayingPeerToShareSync(peerSynced: Bool) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(false)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let target = try core.load(asset, deck: .a, grid: grid, synced: false)
+    let peer = try core.load(asset, deck: .b, grid: grid, synced: false)
+    try core.setMasterBPM(120)
+    try core.play(deck: .a, generation: target)
+    try core.play(deck: .b, generation: peer)
+    _ = core.renderOffline(frames: 16_000)
+    try core.perform(.jump, deck: .a, generation: target, value: 9_600)
+    try core.perform(.jump, deck: .b, generation: peer, value: 10_800)
+    try core.setSync(peerSynced, deck: .b, generation: peer)
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    let targetPosition = peerSynced ? 10_800.0 : 16_000.0
+    let restore = SourceControl.restoreSync(.a, target, bar: true)
+    let prepared = try #require(restore.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
+    #expect(abs(prepared.position - targetPosition) < 0.000001)
+    try core.submit(restore)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.a.synced && abs(after.a.sourceFrame - targetPosition) < 0.000001)
+    #expect(!after.syncButtonNeedsAlignment(.a))
+    #expect(after.b == before.b && after.masterBeat == before.masterBeat)
+    let audio = core.renderBusesOffline(frames: 128)
+    #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 > 0 })
+}
+
 @Test func syncSnapshotDecodesWithoutTheNewGridMetadata() throws {
     let (core, _, _) = try syncRestorationRig()
     let original = try #require(core.snapshot())

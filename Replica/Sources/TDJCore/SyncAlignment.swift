@@ -38,10 +38,10 @@ extension PlaybackSnapshot {
         if error < -0.5 { error += 1 }
         return error.isFinite ? error : nil
     }
-    func barSyncReference(_ deck: DeckID) -> Double {
+    func barSyncReference(_ deck: DeckID, requiresSyncedPeer: Bool = false) -> Double {
         for peer in deckIDs where peer != deck {
             let state = self[peer]
-            if state.phase == .playing, let grid = state.timing {
+            if state.phase == .playing, !requiresSyncedPeer || state.synced, let grid = state.timing {
                 return grid.beat(atFrame: state.sourceFrame) - Double(grid.downbeatOffset)
             }
         }
@@ -53,7 +53,8 @@ extension PlaybackSnapshot {
         guard state.synced, state.phase == .playing, let grid = state.timing else {
             return syncNeedsAlignment(deck)
         }
-        let difference = grid.beat(atFrame: state.sourceFrame) - Double(grid.downbeatOffset) - barSyncReference(deck)
+        let reference = barSyncReference(deck, requiresSyncedPeer: true)
+        let difference = grid.beat(atFrame: state.sourceFrame) - Double(grid.downbeatOffset) - reference
         return abs(difference.remainder(dividingBy: 4)) > Self.syncPhaseToleranceBeats
     }
 
