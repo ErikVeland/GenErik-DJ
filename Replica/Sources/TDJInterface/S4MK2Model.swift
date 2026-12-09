@@ -121,6 +121,18 @@ extension ReplicaModel {
                 }
             case .pot(let action, let deck, let value):
                 applyS4Pot(action, deck: deck, value: value, stateKey: stateKey)
+            case .eq(let deck, var bands):
+                let left = deck.leftSide
+                if let low = bands.low,
+                    !acceptS4Pot(left ? .lowA : .lowB, deck: deck, value: low / 2, stateKey: stateKey)
+                { bands.low = nil }
+                if let mid = bands.mid,
+                    !acceptS4Pot(left ? .midA : .midB, deck: deck, value: mid / 2, stateKey: stateKey)
+                { bands.mid = nil }
+                if let high = bands.high,
+                    !acceptS4Pot(left ? .highA : .highB, deck: deck, value: high / 2, stateKey: stateKey)
+                { bands.high = nil }
+                submitEQ(bands, deck: deck)
             case .micLevel(let value):
                 playback.core.setS4MicLevel(value)
             case .layer(let deck):
@@ -300,20 +312,23 @@ extension ReplicaModel {
             _ action: ControllerAction, deck: DeckID, value: Double,
             stateKey: ReferenceWritableKeyPath<ReplicaModel, S4MK2Performance> = \.s4Performance
         ) {
+            if acceptS4Pot(action, deck: deck, value: value, stateKey: stateKey) {
+                setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
+            }
+        }
+
+        private func acceptS4Pot(
+            _ action: ControllerAction, deck: DeckID, value: Double,
+            stateKey: ReferenceWritableKeyPath<ReplicaModel, S4MK2Performance>
+        ) -> Bool {
             if deck.transportIndex >= 2 {
                 self[keyPath: stateKey].extraPots[deck, default: [:]][action] = value
                 if playback.generations[deck] == nil {
-                    if playback.s4InputChannels > 0, action != .tempoA, action != .tempoB {
-                        setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
-                    }
-                    return
+                    return playback.s4InputChannels > 0 && action != .tempoA && action != .tempoB
                 }
             }
-            guard
-                self[keyPath: stateKey].takeover[deck, default: [:]][action, default: .init()]
-                    .shouldApply(input: value, target: controllerValue(action, targetDeck: deck))
-            else { return }
-            setS4Pot(action, deck: deck, value: value, stateKey: stateKey)
+            return self[keyPath: stateKey].takeover[deck, default: [:]][action, default: .init()]
+                .shouldApply(input: value, target: controllerValue(action, targetDeck: deck))
         }
 
         private func setS4Pot(

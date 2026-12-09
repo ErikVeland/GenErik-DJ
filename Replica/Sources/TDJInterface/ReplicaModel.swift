@@ -2687,6 +2687,19 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             return false
         }
     }
+    @discardableResult func submitEQ(_ eq: MixerEQUpdate, deck: DeckID) -> Bool {
+        guard !eq.isEmpty else { return false }
+        do {
+            try playback.setEQ(eq, deck: deck)
+            if let low = eq.low { mixerFaderInputs.accept(.low, value: low, deck: deck) }
+            if let mid = eq.mid { mixerFaderInputs.accept(.mid, value: mid, deck: deck) }
+            if let high = eq.high { mixerFaderInputs.accept(.high, value: high, deck: deck) }
+            return true
+        } catch {
+            status = error.localizedDescription
+            return false
+        }
+    }
     func rememberFilterResonance(_ value: Double, deck: DeckID) {
         if deck == .a {
             mixerPreferences.filterResonanceA = value
@@ -2695,7 +2708,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     public func resetEQ(deck: DeckID) {
-        for band in [MixerParameter.low, .mid, .high] { setMixer(band, value: 1, deck: deck) }
+        if submitEQ(.init(low: 1, mid: 1, high: 1), deck: deck) { refreshPlayback() }
     }
     public func setMasterBPM(_ value: Double) {
         do {

@@ -51,12 +51,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var latestKeylock: [DeckID: UInt64] = [:]
     private enum ControlValue {
         case mixer(MixerParameter, Double, DeckID)
+        case eq(DeckID, MixerEQUpdate)
         case filter(DeckID, x: Double?, y: Double?, enabled: Bool?)
         case effect(Int, Int, Double, Double, Bool, DeckID, synced: Bool, dottedDelay: Bool)
         case gridMetronome(Double?, DeckID, UInt64)
 
         enum Lane: Equatable {
             case mixer(MixerParameter, DeckID?)
+            case eq(DeckID)
             case filter(DeckID)
             case effect(Int, DeckID)
             case gridMetronome(DeckID)
@@ -69,6 +71,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 case .crossfader, .master, .monitor, .cueBlend: return .mixer(parameter, nil)
                 default: return .mixer(parameter, deck)
                 }
+            case .eq(let deck, _): return .eq(deck)
             case .filter(let deck, _, _, _): return .filter(deck)
             case .effect(_, let slot, _, _, _, let deck, _, _): return .effect(slot, deck)
             case .gridMetronome(_, let deck, _): return .gridMetronome(deck)
@@ -76,16 +79,22 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
 
         func replacing(_ earlier: ControlValue) -> ControlValue {
-            guard case .filter(let deck, let x, let y, let enabled) = self,
-                case .filter(_, let previousX, let previousY, let previousEnabled) = earlier
-            else { return self }
-            return .filter(deck, x: x ?? previousX, y: y ?? previousY, enabled: enabled ?? previousEnabled)
+            switch (self, earlier) {
+            case (.eq(let deck, let eq), .eq(_, let previous)):
+                return .eq(deck, eq.replacing(previous))
+            case (.filter(let deck, let x, let y, let enabled), .filter(_, let previousX, let previousY, let previousEnabled)):
+                return .filter(deck, x: x ?? previousX, y: y ?? previousY, enabled: enabled ?? previousEnabled)
+            default:
+                return self
+            }
         }
 
         func submit(to core: SampleTransport) throws {
             switch self {
             case .mixer(let parameter, let value, let deck):
                 try core.setMixer(parameter, value: value, deck: deck)
+            case .eq(let deck, let eq):
+                try core.setEQ(deck: deck, low: eq.low, mid: eq.mid, high: eq.high)
             case .filter(let deck, let x, let y, let enabled):
                 try core.setFilter(deck: deck, x: x, y: y, enabled: enabled)
             case .effect(let kind, let slot, let x, let y, let enabled, let deck, let synced, let dottedDelay):
@@ -787,6 +796,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             invalidateRecovery(submitCancellation: false)
         }
         switch parameter {
+        case .low: try setEQ(.init(low: value), deck: deck)
+        case .mid: try setEQ(.init(mid: value), deck: deck)
+        case .high: try setEQ(.init(high: value), deck: deck)
         case .filterX: try setFilter(deck: deck, x: value)
         case .filterY: try setFilter(deck: deck, y: value)
         case .filterEnabled: try setFilter(deck: deck, enabled: value != 0)
@@ -795,6 +807,14 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if parameter == .crossfaderAssignment {
             crossfaderAssignments[deck] = CrossfaderAssignment(rawValue: Int32(value))
         }
+    }
+    func setEQ(_ eq: MixerEQUpdate, deck: DeckID) throws {
+        guard !eq.isEmpty,
+            eq.low.map({ (0...2).contains($0) }) ?? true,
+            eq.mid.map({ (0...2).contains($0) }) ?? true,
+            eq.high.map({ (0...2).contains($0) }) ?? true
+        else { throw TransportError.invalid }
+        try submitControlValue(.eq(deck, eq))
     }
     func setFilter(deck: DeckID, x: Double? = nil, y: Double? = nil, enabled: Bool? = nil) throws {
         guard (-1...1).contains(x ?? 0), (0...1).contains(y ?? 0), x != nil || y != nil || enabled != nil else {

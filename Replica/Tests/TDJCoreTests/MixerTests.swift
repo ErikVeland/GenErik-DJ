@@ -269,6 +269,15 @@ func outputMixFollowsArchivedMonitoringAndSpeakerGains(frames: Int, masterEnd: I
     #expect(core.acknowledgements().filter { $0.error == .invalid }.count == 4)
 }
 
+@Test func deckEQRejectsAnInvalidBandWithoutApplyingTheOthers() throws {
+    let core = try SampleTransport(sampleRate: 44_100)
+    try core.setEQ(deck: .a, low: 0.4, mid: .nan, high: 1.6)
+    core.processControlsWhileIdle()
+    let mixer = try #require(core.snapshot()?.a.mixer)
+    #expect(mixer.low == 1 && mixer.mid == 1 && mixer.high == 1)
+    #expect(core.acknowledgements().last?.error == .invalid)
+}
+
 @Test func neutralEQIsTransparentAndEQResetDoesNotResetVolume() throws {
     let core = try mixerPair()
     _ = core.renderOffline(frames: 96)

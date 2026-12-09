@@ -1,5 +1,17 @@
 import TDJCore
 
+struct MixerEQUpdate: Equatable {
+    var low: Double?
+    var mid: Double?
+    var high: Double?
+
+    var isEmpty: Bool { low == nil && mid == nil && high == nil }
+
+    func replacing(_ earlier: MixerEQUpdate) -> MixerEQUpdate {
+        .init(low: low ?? earlier.low, mid: mid ?? earlier.mid, high: high ?? earlier.high)
+    }
+}
+
 /// Accepted fader targets can precede both audio snapshots and screen updates.
 @MainActor final class MixerFaderInputValues {
     private struct Values {

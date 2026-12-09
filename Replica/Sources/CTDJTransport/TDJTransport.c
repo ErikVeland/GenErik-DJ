@@ -3491,6 +3491,22 @@ static int apply(tdj_engine *e, tdj_command c) {
         channel_filter_target(&d->filter, d->filter_x, d->filter_y, d->filter_enabled);
         return TDJ_OK;
     }
+    if (c.kind == TDJ_EQ_SET) {
+        const int bands = TDJ_EQ_LOW | TDJ_EQ_MID | TDJ_EQ_HIGH;
+        if (!valid_deck_command(e, c.deck) || !c.flag || (c.flag & ~bands) ||
+            ((c.flag & TDJ_EQ_LOW) && !(c.value >= 0 && c.value <= 2)) ||
+            ((c.flag & TDJ_EQ_MID) && !(c.value2 >= 0 && c.value2 <= 2)) ||
+            ((c.flag & TDJ_EQ_HIGH) && !(c.value3 >= 0 && c.value3 <= 2)))
+            return TDJ_INVALID;
+        deck_eq *eq = &e->mix.decks[c.deck].eq;
+        if (c.flag & TDJ_EQ_LOW)
+            eq_set_band(&eq->low, c.value);
+        if (c.flag & TDJ_EQ_MID)
+            eq_set_band(&eq->mid, c.value2);
+        if (c.flag & TDJ_EQ_HIGH)
+            eq_set_band(&eq->high, c.value3);
+        return TDJ_OK;
+    }
     if (c.kind == TDJ_MIXER) {
         if (!isfinite(c.value) || !valid_deck_command(e, c.deck))
             return TDJ_INVALID;

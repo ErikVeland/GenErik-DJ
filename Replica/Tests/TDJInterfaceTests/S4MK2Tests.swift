@@ -4,35 +4,84 @@ import Testing
 
 @testable import TDJInterface
 
+@Test @MainActor func s4MK2EQAppliesThreeBandsWithOneCommandSlot() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+    let core = model.playback.core
+    core.processControlsWhileIdle()
+    _ = core.acknowledgements()
+    for _ in 0..<4 {
+        for _ in 0..<127 { try core.setMixer(.volume, value: 1, deck: .b) }
+        core.processControlsWhileIdle()
+    }
+    for _ in 0..<2 { try core.setMixer(.volume, value: 1, deck: .b) }
+    core.processControlsWhileIdle()
+    for _ in 0..<126 { try core.setMixer(.volume, value: 1, deck: .b) }
+
+    #expect(model.submitEQ(.init(low: 0.4, mid: 1.2, high: 1.6), deck: .a))
+    #expect(throws: TransportError.queueFull) { try core.setMixer(.volume, value: 1, deck: .b) }
+    #expect(core.acknowledgements().count == 510)
+    core.processControlsWhileIdle()
+    let applied = try #require(core.snapshot())
+    #expect(applied.a.mixer.low == 0.4)
+    #expect(applied.a.mixer.mid == 1.2)
+    #expect(applied.a.mixer.high == 1.6)
+    #expect(applied.b.mixer.low == 1 && applied.b.mixer.mid == 1 && applied.b.mixer.high == 1)
+    model.playback.stopAudio()
+}
+
+@Test @MainActor func s4MK2PendingEQKeepsLatestBandValuesFromTouchAndController() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+    let core = model.playback.core
+    core.processControlsWhileIdle()
+    _ = core.acknowledgements()
+    for _ in 0..<127 { try core.setMixer(.volume, value: 1, deck: .b) }
+
+    #expect(model.submitEQ(.init(low: 0.2, mid: 0.6), deck: .a))
+    #expect(model.submitMixer(.low, value: 0.7, deck: .a))
+    #expect(model.submitEQ(.init(mid: 1.3, high: 1.7), deck: .b))
+    #expect(model.submitEQ(.init(high: 1.4), deck: .a))
+    #expect(model.mixerFaderValue(.low, deck: .a) == 0.7)
+    #expect(core.snapshot()?.a.mixer.low == 1)
+
+    model.playback.maintainControlState()
+    let applied = try #require(core.snapshot())
+    #expect(applied.a.mixer.low == 0.7 && applied.a.mixer.mid == 0.6 && applied.a.mixer.high == 1.4)
+    #expect(applied.b.mixer.low == 1 && applied.b.mixer.mid == 1.3 && applied.b.mixer.high == 1.7)
+    let acknowledgements = core.acknowledgements()
+    #expect(acknowledgements.count == 2 && acknowledgements.allSatisfy { $0.error == nil })
+    model.playback.stopAudio()
+}
+
 @Test func s4MK2EQKnobsHoldUnityThroughTheCentreAndKeepTheirBandOrder() {
     var controls = S4MK2Controls()
-    let knobs: [(Int, ControllerAction, DeckID)] = [
-        (42, .highA, .a), (44, .midA, .a), (46, .lowA, .a),
-        (50, .highB, .b), (52, .midB, .b), (54, .lowB, .b),
-    ]
+    let knobOffsets = [42, 44, 46, 50, 52, 54]
     var bytes = [UInt8](repeating: 0, count: 98)
     func report(_ positions: [Int]) -> [S4MK2Event] {
-        for ((offset, _, _), value) in zip(knobs, positions) {
+        for (offset, value) in zip(knobOffsets, positions) {
             bytes[offset] = UInt8(truncatingIfNeeded: value)
             bytes[offset + 1] = UInt8(value >> 8)
         }
         return controls.consume(bytes).filter {
             switch $0 {
-            case .pot(.lowA, .a, _), .pot(.midA, .a, _), .pot(.highA, .a, _),
-                .pot(.lowB, .b, _), .pot(.midB, .b, _), .pot(.highB, .b, _): true
+            case .eq(.a, _), .eq(.b, _): true
             default: false
             }
         }
     }
-    #expect(report([2016, 2080, 2047, 2049, 2048, 2017]) == knobs.map { .pot($0.1, $0.2, 0.5) })
+    #expect(report([2016, 2080, 2047, 2049, 2048, 2017]) == [
+        .eq(.a, .init(low: 1, mid: 1, high: 1)), .eq(.b, .init(low: 1, mid: 1, high: 1)),
+    ])
     #expect(report([2080, 2016, 2050, 2046, 2047, 2079]).isEmpty)
     #expect(report([16, 4079, 2070, 4079, 16, 2050]) == [
-        .pot(.highA, .a, 0), .pot(.midA, .a, 1),
-        .pot(.highB, .b, 1), .pot(.midB, .b, 0),
+        .eq(.a, .init(mid: 2, high: 0)), .eq(.b, .init(mid: 0, high: 2)),
     ])
     #expect(report([16, 4079, 2015, 4079, 16, 2081]) == [
-        .pot(.lowA, .a, Double(Float(1999) / 4000)),
-        .pot(.lowB, .b, Double(0.5 + Float(1) / 3998)),
+        .eq(.a, .init(low: 2 * Double(Float(1999) / 4000))),
+        .eq(.b, .init(low: 2 * Double(0.5 + Float(1) / 3998))),
     ])
 }
 
