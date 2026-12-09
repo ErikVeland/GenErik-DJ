@@ -541,6 +541,54 @@ func z1NativeEQSubmitsOneDeckUpdateAndPreservesTheTouchedBand(deck: DeckID) asyn
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func eqReleaseReturnsToTheSurvivingFingerAfterZ1MovesTheSameBand(queueFull: Bool, primaryLifts: Bool) async throws {
+    let (model, root, startup) = try nativeZ1Fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    var controls = [UInt16](repeating: 2048, count: 14)
+    func sendZ1() throws {
+        let payload: [UInt8] = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } + [0]
+        let report = try startup.input(.init(reportID: 1, payload: payload))
+        model.receiveZ1Reports([try #require(report)], refresh: {})
+    }
+    try sendZ1()
+    model.setMixer(.mid, value: 1, deck: .a)
+    let peer = try #require(core.snapshot()?.b.mixer)
+    let fader = TouchFader(
+        value: 1, range: 0...2, reset: 1, axis: .vertical,
+        readValue: { model.mixerFaderValue(.mid, deck: .a) ?? 1 }
+    ) { _ = model.submitMixer(.mid, value: $0, deck: .a) }
+    let session = FaderGestureSession()
+    let contacts = [SurfacePoint(id: 1, x: 0.25, y: 0.5), SurfacePoint(id: 2, x: 0.75, y: 0.5)]
+    func touch(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        fader.handleTouch(.init(phase: phase, points: points, ending: ending), length: 100, using: session)
+    }
+    touch(.began, [contacts[0]])
+    touch(.began, contacts)
+    if queueFull {
+        for _ in 0..<127 { try core.setMixer(.master, value: 1) }
+        #expect(throws: TransportError.queueFull) { try core.setMixer(.master, value: 1) }
+    }
+    controls[2] = 4095
+    controls[3] = 0
+    try sendZ1()
+    #expect(model.mixerFaderValue(.mid, deck: .a) == 2)
+    touch(.ended, contacts, ending: [primaryLifts ? 1 : 2])
+    #expect(model.mixerFaderValue(.mid, deck: .a) == 1)
+    model.refreshPlayback()
+    let mixer = try #require(core.snapshot())
+    #expect(mixer.a.mixer.mid == 1 && mixer.a.mixer.low == 0)
+    #expect(mixer.b.mixer == peer)
+
+    controls[2] = 0
+    try sendZ1()
+    touch(.ended, [contacts[primaryLifts ? 1 : 0]], ending: [primaryLifts ? 2 : 1])
+    model.refreshPlayback()
+    #expect(core.snapshot()?.a.mixer.mid == 0)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func z1FeedbackUsesThePlayingAudioLengthWithoutLibraryMetadata() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

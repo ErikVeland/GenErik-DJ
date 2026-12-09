@@ -772,6 +772,14 @@ The two Mac cases run the EQ gesture on Deck A while both decks play. They move 
 
 All 42 focused Mac cases, 585 archive checks and the iOS ARM64 Swift parse passed. The archive regressions cover touch dispatch, the EQ renderer, Cue and crossfader gain.
 
+### EQ drawer handoff after an original Z1 knob move
+
+R986 replays the EQ pane release at `0x94F9C` and the fader update at `0x3B7920`. TDJ1 sends the surviving finger's target even when both fingers have the same position. The replay supplies touch geometry and captures the outgoing value. The separate Z1 replay runs both decks' original EQ message builders at `0x15BC6C` through `0x15BF46`. These fixtures do not run UIKit and the USB accessory together. [Archive EQ contact replay](../../tools/fidelity/arm_eq_contact_release.py) · [Archive Z1 mixer replay](../../tools/fidelity/arm_z1_eq_and_faders.py)
+
+The Mac fixture sends an original Z1 mid and low EQ report while two fingers hold the mid band at unity. The baseline leaves mid EQ at the hardware value on either lift order, with room in the renderer queue or with all 127 standard slots full. When the touch targets match, the vertical fader now compares the survivor's target with the latest accepted mixer value before it skips the update. It uses the existing mixer submission path. The survivor restores mid EQ, the Z1 low EQ stays applied, and the other deck's EQ stays unchanged. A new Z1 move before the final lift stays applied.
+
+All 54 focused Mac cases, 24 archived EQ releases, 45,056 archived Z1 mixer messages and ten archived stereo trim renders passed. The iOS ARM64 Swift parse passed. Physical contact and accessory delivery remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r986`.
+
 ### iPad crossfader contact handoff and final lift
 
 R958 replays TDJ1 crossfader movement at `0xFA980` and release at `0xFAAF8`. An older contact's move updates its stored coordinate. The newest contact sends the mixer target. Release removes the named contact and uses `0xFA640` to map the last surviving coordinate. The final lift sends no target, regardless of its coordinate. All 12 cases passed in both orientations with admitted contacts and supplied strip geometry. Initial hit testing, the close-contact gesture and exact motion gain remain outside this replay. [Archive crossfader contacts](../../tools/fidelity/arm_crossfader_contacts.py)

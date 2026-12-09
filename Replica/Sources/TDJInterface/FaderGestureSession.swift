@@ -110,7 +110,9 @@ enum FaderAxis: Equatable { case horizontal, vertical }
         } else {
             target = temporary?.target ?? primary?.target
         }
-        if let target, target != previous { change(target) }
+        if let target, target != previous || (event.phase == .ended && self.primary != nil && target != value()) {
+            change(target)
+        }
     }
 
     func handle(
