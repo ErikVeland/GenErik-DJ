@@ -5486,7 +5486,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             double reference = beat_now(e);
             for (int i = 0; i < e->deck_count; ++i) {
                 deck *peer = &e->decks[i];
-                if (i != c.deck && peer->state == TDJ_PLAYING && peer->bpm > 0) {
+                if (i != c.deck && peer->state == TDJ_PLAYING && peer->synced && peer->bpm > 0) {
                     reference = deck_beat(peer, peer->position) - active_grid_downbeat(peer);
                     break;
                 }

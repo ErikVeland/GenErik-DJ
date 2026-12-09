@@ -66,7 +66,7 @@ class LiveSyncMixer(StutterMixer):
         stereo = [unpack(f"<{block}i", arm.mem_read(buffer, block * 4)) for buffer in self.buffers[:2]]
         return list(zip(*stereo))
 
-    def compare(self, tempo, locked, block):
+    def prepare(self, tempo, locked):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.install(1, locked)
@@ -106,12 +106,18 @@ class LiveSyncMixer(StutterMixer):
         self.queries, self.retirements, self.descriptors = [], [], []
         put(CLOCK + 0x10, float_word(tempo))
         put(CLOCK + 0x24, *words(event))
+        for index, source in enumerate(SOURCE_POSITIONS, 1):
+            # Supply the mixer snapshot that the native position query reads.
+            put(engine + 0x1C18 + index * 8, *words(source))
+            put(engine + 0x3C18 + index * 8, *words(event))
+        return engine, event, outgoing, incoming
+
+    def compare(self, tempo, locked, block):
+        engine, event, outgoing, incoming = self.prepare(tempo, locked)
+        allocate = self.archive.allocate
         self.recording = True
         partitions = []
-        for index, owner in enumerate(self.voices, 1):
-            # These fields are the mixer snapshot that the native position query reads.
-            put(engine + 0x1C18 + index * 8, *words(SOURCE_POSITIONS[index - 1]))
-            put(engine + 0x3C18 + index * 8, *words(event))
+        for owner in self.voices:
             player, slot = allocate(0x400), allocate(0x10)
             put(slot, owner)
             put(player + 0x30, slot, slot + 4)
@@ -186,8 +192,10 @@ def compare_native(probe, reference):
         if action == "sync":
             assert (position_a, position_b) == SOURCE_POSITIONS
         else:
-            assert abs(position_a - SOURCE_POSITIONS[1] * SOURCE_BPMS[1] / SOURCE_BPMS[0]) < 1e-6
-            assert position_b == SOURCE_POSITIONS[1]
+            # The first press uses the shared clock. The next sees the first deck synced.
+            expected_positions = [4 * 60 * 44100 / bpm for bpm in SOURCE_BPMS]
+            assert all(abs(position - expected) < 1e-6
+                       for position, expected in zip((position_a, position_b), expected_positions))
         silent_main = sum(left == right == 0 for left, right, _, _ in rendered)
         silent_cue = sum(left == right == 0 for _, _, left, right in rendered)
         assert silent_main == silent_cue == 0

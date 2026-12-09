@@ -91,25 +91,37 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(model.playbackSnapshot?.b.phase == .paused)
 }
 
-@Test @MainActor func explicitSyncToggleRestoresAlignmentAndRetainsOffChoice() async throws {
-    let (model, root) = try await makeModel(offline: true)
+@Test(arguments: [false, true])
+@MainActor func explicitSyncToggleRestoresAlignmentAndRetainsOffChoice(withUnsyncedPeer: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer {
         model.stopAudio()
         try? FileManager.default.removeItem(at: root)
     }
-    let track = try #require(model.library.tracks.first)
     model.load(trackID: track.id, deck: .a)
     await model.flushWrites()
+    if withUnsyncedPeer {
+        model.load(trackID: track.id, deck: .b)
+        await model.flushWrites()
+        model.setSync(false, deck: .b)
+    }
     model.pressPlay(deck: .a)
     await model.flushTransportRequests()
     _ = model.playback.core.renderOffline(frames: 4800)
+    if withUnsyncedPeer {
+        model.pressPlay(deck: .b)
+        await model.flushTransportRequests()
+        try model.playback.perform(.jump, deck: .b, value: track.analysis.sampleRate * 1.1)
+        await model.playback.flushSourcePreparations()
+    }
     model.refreshPlayback()
     let running = try #require(model.playbackSnapshot)
     let grid = try #require(running.a.grid)
+    let timing = try #require(running.a.timing)
     let aligned = try #require(
-        grid.nearestPhaseAlignedFrame(
+        timing.nearestPhaseAlignedFrame(
             to: track.analysis.sampleRate * 3, masterBeat: running.masterBeat,
-            within: 0..<Double(track.analysis.frameCount)))
+            within: 0..<Double(track.analysis.frameCount), period: 4))
     model.toggleSync(deck: .a)
     try model.playback.perform(.jump, deck: .a, value: aligned + grid.framesPerBeat * 0.25)
     await model.playback.flushSourcePreparations()
@@ -117,6 +129,9 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     let before = try #require(model.playbackSnapshot)
     #expect(!before.a.synced)
     #expect(abs(try #require(before.syncPhaseError(.a))) > 0.1)
+    if withUnsyncedPeer {
+        #expect(before.b.phase == .playing && !before.b.synced)
+    }
     model.toggleSync(deck: .a)
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
@@ -124,6 +139,7 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(restored.a.synced && !restored.syncNeedsAlignment(.a))
     #expect(abs(restored.a.sourceFrame - aligned) < 0.000001)
     #expect(restored.masterBeat == before.masterBeat && restored.outputFrame == before.outputFrame)
+    #expect(restored.b == before.b)
     model.toggleSync(deck: .a)
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.synced == false)

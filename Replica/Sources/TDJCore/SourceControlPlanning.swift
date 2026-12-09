@@ -140,9 +140,10 @@ extension SourceControl {
             guard let grid = state.timing else { return [] }
             let lower = state.loopEnabled ? max(0, state.loopStart) : 0
             let upper = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
+            let reference = bar ? snapshot.barSyncReference(deck, requiresSyncedPeer: true) : snapshot.masterBeat
             guard lower < upper,
                 let position = grid.nearestPhaseAlignedFrame(
-                    to: state.sourceFrame, masterBeat: bar ? snapshot.barSyncReference(deck) : snapshot.masterBeat,
+                    to: state.sourceFrame, masterBeat: reference,
                     within: lower..<upper, period: bar ? 4 : 1)
             else { return [] }
             target.position = position
