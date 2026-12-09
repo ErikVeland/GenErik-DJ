@@ -2770,6 +2770,14 @@ The Mac fixture checks every sample for an audible signal on master and isolated
 
 All 57 focused Mac cases passed, including four streamed Stutter regressions. The iOS ARM64 C syntax check passed with the existing loop recorder warning. Paired transition audio and A10X cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r990`.
 
+#### Rendered fractional Stutter boundaries
+
+R995 captures the archived Stutter commands after the native beat-to-frame conversion. It supplies a 120 BPM output clock and runs the original install at `0x18F24A` and renderer at `0x194C40`. The replay loads tagged stereo PCM into the cache, then mixes all scheduled Stutter voices in order. GenErik renders the same tagged source in its production transport. The host supplies the fixed-grid ranges from the same cadence calculation used by the interface.
+
+The sixteen paired renders cover half and third repeats, two and five columns, both slice widths and 64- and 128-frame callbacks. Across 152 column changes and group wraps, neither mixer returned a silent stereo sample in the measured windows. At 128 frames after each deadline, GenErik's source read agrees with TDJ1 to within 0.875 frames. With a constant right channel, TDJ1's largest gain deviation from its settled level was 1.56%. GenErik kept that channel steady. The independent GenErik headphone cue stayed sample-exact.
+
+The fixture runs one Stutter deck at unity with a steady peer on the GenErik cue bus. The source comparison covers the settled frame. The level and silence checks cover the transition window. All 216 archive scheduler regressions and nine focused Mac cases passed. Simultaneous non-unity archive voices and music splices remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r995`. [Paired replay](../../tools/fidelity/arm_rendered_stutter.py)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

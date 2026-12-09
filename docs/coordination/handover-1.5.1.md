@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Compare rendered TDJ1 and GenErik audio through live Sync and simultaneous Stutter. R994 covers sixteen rendered Key Lock toggles, including with a loop. The two engines differ in toggle timing. [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
+1. Compare rendered TDJ1 and GenErik audio through live Sync and simultaneous non-unity Stutter. R994 covers live Key Lock toggles and R995 covers one Stutter deck at unity. [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music) · [Stutter replay](fidelity-1.5.1.md#rendered-fractional-stutter-boundaries)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 
