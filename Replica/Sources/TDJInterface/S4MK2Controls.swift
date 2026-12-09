@@ -203,6 +203,7 @@ struct S4MK2Controls {
     private(set) var bent: Set<DeckID> = []
     private(set) var shifts: Set<DeckID> = []
     private(set) var gridEditing: Set<DeckID> = []
+    private var gridSyncPresses: [DeckID: ContinuousClock.Instant] = [:]
 
     func cueButtonHeld(on side: Int) -> Bool {
         previous.map { $0[side == 0 ? 12 : 11] & 2 != 0 } ?? false
@@ -304,6 +305,7 @@ struct S4MK2Controls {
                 if cueHeld.remove(old) != nil { events.append(.cue(old, held: false)) }
                 if touched.remove(old) != nil { events.append(.action(touch, old, 0)) }
                 if bent.remove(old) != nil { events.append(.bendEnd(old)) }
+                gridSyncPresses[old] = nil
                 if gridEditing.remove(old) != nil { events.append(.native(.gridEnd(old))) }
                 layers[side] = left ? (old == .a ? .c : .a) : (old == .b ? .d : .b)
                 events.append(.layer(layers[side]))
@@ -342,18 +344,23 @@ struct S4MK2Controls {
             }
             if !held(transport, 2), cueHeld.remove(deck) != nil { events.append(.cue(deck, held: false)) }
             if pressed(transport, 4) {
-                if transportShifted {
-                    if gridEditing.remove(deck) != nil {
-                        events.append(.native(.gridEnd(deck)))
-                    } else {
-                        if touched.remove(deck) != nil { events.append(.action(touch, deck, 0)) }
-                        if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
-                        gridEditing.insert(deck)
-                        events.append(.gridToggle(deck))
-                    }
+                if gridEditing.remove(deck) != nil {
+                    gridSyncPresses[deck] = nil
+                    events.append(.native(.gridEnd(deck)))
+                } else if transportShifted {
+                    if touched.remove(deck) != nil { events.append(.action(touch, deck, 0)) }
+                    if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
+                    gridEditing.insert(deck)
+                    gridSyncPresses[deck] = now
+                    events.append(.gridToggle(deck))
                 } else {
                     events.append(.action(left ? .syncA : .syncB, deck, 1))
                 }
+            }
+            if !held(transport, 4), let press = gridSyncPresses.removeValue(forKey: deck),
+                press.duration(to: now) > .milliseconds(400), gridEditing.remove(deck) != nil
+            {
+                events.append(.native(.gridEnd(deck)))
             }
             let editing = gridEditing.contains(deck)
             if pressed(remix, 1) { events.append(.action(left ? .keylockA : .keylockB, deck, 1)) }

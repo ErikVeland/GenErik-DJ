@@ -274,7 +274,6 @@ struct S4MK2FXUnit {
                 guard let bpm = playbackSnapshot?.masterBPM, bpm > 0 else { return }
                 setMasterBPM(min(300, max(30, bpm + Double(detents) * 0.1)))
             case .gridToggle(let deck):
-                if stateKey == \.s4Performance { cancelS4StripeNavigation(deck) }
                 releaseS4PerformanceContacts(deck, stateKey: stateKey)
                 beginS2Grid(deck: deck, anchor: false)
             case .gridDownbeat(let deck, let beat):

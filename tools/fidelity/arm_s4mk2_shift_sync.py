@@ -1,6 +1,7 @@
 """Replay the TDJ1 S4 MK2 Sync and Shift edge order."""
 
 from itertools import product
+from sys import argv
 
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
@@ -10,8 +11,9 @@ from arm_scratch_release_cache import double_words, increment
 from compare_key_lock import ArchiveStretch
 
 
-def replay(archive):
+def replay(archive, grid_gestures=False):
     archive.imports[0x5D03DC] = increment
+    archive.imports[0x5D01EC] = archive.allocate
     allocate = archive.allocate
     accessory, listener, bindings = (allocate(size) for size in (0x600, 0x900, 0x800))
     transport, raw_bits, listener_bits, vtable, output = (allocate(0x80) for _ in range(5))
@@ -38,6 +40,9 @@ def replay(archive):
         put(bindings + bit * 24 + 0x10, binding)
         put(bindings + (bit + 1) * 24 + 0x10, ignored)
     packets = []
+    clock_time = 5
+    feedback_side, feedback_value = 0, 0
+    written_feedback = []
 
     def trace(cpu, address, _size, _unused):
         if address == 0x2A4D8:
@@ -46,11 +51,17 @@ def replay(archive):
         if address == receive:
             packets.append(bytes(cpu.mem_read(cpu.reg_read(regs[1]), 0xCC)))
         elif address == 0x3A4F70:
-            for register, word in zip(regs, double_words(5)):
+            for register, word in zip(regs, double_words(clock_time)):
                 cpu.reg_write(register, word)
+        elif address == 0x3B2D28:
+            caller = cpu.reg_read(UC_ARM_REG_LR)
+            assert caller in (0x149259, 0x149285)
+            put(cpu.reg_read(regs[2]), feedback_side if caller == 0x149259 else feedback_value)
+        elif address == 0x3B26B0 and get(cpu.reg_read(regs[0]))[0] == 0xD3:
+            written_feedback.append(get(cpu.reg_read(regs[2]))[0])
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
-    for address in (receive, ignore, 0x3A4F70, 0x2A4D8):
+    for address in (receive, ignore, 0x3A4F70, 0x2A4D8, 0x3A136A, 0x3A1752, 0x3B26B0, 0x3B2D28):
         arm.hook_add(UC_HOOK_CODE, trace, begin=address, end=address)
 
     controller, deck, clock, context, reply = (allocate(size) for size in (0x200, 0x400, 0x80, 12, 0xCC))
@@ -63,7 +74,59 @@ def replay(archive):
         arm.mem_write(transport + 4 - side, bytes((bits,)))
         archive.call(0x16BC64, accessory, transport)
 
+    def dispatch_grid_message(side):
+        assert len(packets) == 1
+        arm.mem_write(packet, packets.pop())
+        assert get(packet)[0] == 0x9E
+        archive.call(0x32D996, packet, 2, field)
+        assert arm.reg_read(regs[0]) == 1 and get(field)[0] == side
+        archive.call(0x32D2D0, reply)
+        archive.call(0x2A710, controller, packet, context, reply)
+
+    def verify_grid_gestures():
+        nonlocal clock_time, feedback_side, feedback_value
+        notifications = allocate(0x20)
+        cursor = 27_500_000
+        for side, close_with_shift, duration in product((0, 1), (0, 1), (0.1, 0.4, 0.400001, 0.8)):
+            feedback = listener + 0x28 + 0x90 + side * 0x1B8 + 0x159
+            arm.mem_write(feedback, bytes(1))
+            written_feedback.clear()
+            clock_time = 0
+            put(controller + 8, 5, 1)
+            put(controller + 0x14, notifications, notifications, notifications + 0x20)
+            put(controller + 0x2C, cursor, 0)
+            send(side, 8)
+            send(side, 12)
+            dispatch_grid_message(side)
+            assert get(controller + 8, 2) == (10, 5) and get(reply)[0] == 0x45
+            feedback_side, feedback_value = side, 1
+            archive.call(0x32D2E2, packet, 0xD3)
+            archive.call(0x148F1C, listener + 0x28 + 0x90, packet)
+            assert arm.mem_read(feedback, 1)[0] == 1
+            if not close_with_shift:
+                send(side, 4)
+                assert not packets
+            clock_time = duration
+            send(side, close_with_shift << 3)
+            if duration <= 0.4:
+                assert not packets and get(controller + 8)[0] == 10
+                send(side, (close_with_shift << 3) | 4)
+            dispatch_grid_message(side)
+            assert get(controller + 8)[0] == 5 and get(controller + 0x2C)[0] == cursor
+            emitted = get(notifications, (get(controller + 0x18)[0] - notifications) // 4)
+            ended = next(notification for notification in emitted if get(notification)[0] == 0xD3)
+            assert len(written_feedback) == 2 and written_feedback[-1] == 0
+            feedback_value = 0
+            archive.call(0x148F1C, listener + 0x28 + 0x90, ended)
+            assert arm.mem_read(feedback, 1)[0] == 0
+            send(side, 0)
+            assert not packets
+        print("16 active grid gestures passed, including the 400 ms boundary and stripe restore.")
+
     try:
+        if grid_gestures:
+            verify_grid_gestures()
+            return
         for side, previous, current in product((0, 1), repeat=3):
             arm.mem_write(provider, bytes(0xDC))
             put(provider + 8, queue, 0, 0)
@@ -96,4 +159,4 @@ def replay(archive):
 
 
 if __name__ == "__main__":
-    replay(ArchiveStretch([]))
+    replay(ArchiveStretch([]), grid_gestures="--grid-gestures" in argv[2:])
