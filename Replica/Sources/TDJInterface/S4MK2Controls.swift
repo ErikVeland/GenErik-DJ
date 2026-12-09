@@ -55,7 +55,7 @@ struct NIControllerPotCalibration {
             : 0.5 + Double(value - center) / Double(maximum - center) * 0.5
     }
 
-    func s4FilterPosition(_ value: Int) -> Double {
+    func s4CenteredPosition(_ value: Int) -> Double {
         let lower = minimum + 16
         let upper = maximum - 16
         guard upper > lower else { return position(value) }
@@ -185,6 +185,18 @@ struct S4MK2Controls {
             let range = calibration[(offset - 7) / 2] ?? .init(minimum: 16, center: 2048, maximum: 4080)
             return range.position(value)
         }
+        func centeredPot(_ offset: Int) -> Double? {
+            let index = offset + 19
+            let raw = Self.word(bytes, index)
+            guard raw <= 4095 else { return nil }
+            let range = calibration[(offset - 7) / 2] ?? .init(minimum: 0, center: 2048, maximum: 4095)
+            let value = range.s4CenteredPosition(raw)
+            if let last {
+                let previousRaw = Self.word(last, index)
+                if previousRaw <= 4095, range.s4CenteredPosition(previousRaw) == value { return nil }
+            }
+            return value
+        }
 
         shifts.removeAll(keepingCapacity: true)
         for side in layers.indices {
@@ -302,22 +314,14 @@ struct S4MK2Controls {
         }
         for (index, (deck, fader, eq)) in Self.mixer.enumerated() {
             let left = deck.leftSide
-            let mixerPots: [(ControllerAction, Int)] = [
-                (left ? .levelA : .levelB, fader), (left ? .highA : .highB, eq),
+            if let value = pot(fader) { events.append(.pot(left ? .levelA : .levelB, deck, value)) }
+            let mixerKnobs: [(ControllerAction, Int)] = [
+                (left ? .highA : .highB, eq),
                 (left ? .midA : .midB, eq + 2), (left ? .lowA : .lowB, eq + 4),
+                (left ? .filterA : .filterB, eq + 6),
             ]
-            for (action, offset) in mixerPots {
-                if let value = pot(offset) { events.append(.pot(action, deck, value)) }
-            }
-            let filterOffset = eq + 6
-            let filterIndex = filterOffset + 19
-            let raw = Self.word(bytes, filterIndex)
-            if raw <= 4095 {
-                let range = calibration[(filterOffset - 7) / 2] ?? .init(minimum: 0, center: 2048, maximum: 4095)
-                let value = range.s4FilterPosition(raw)
-                let previousValue = last.map { Self.word($0, filterIndex) }
-                    .flatMap { $0 <= 4095 ? range.s4FilterPosition($0) : nil }
-                if previousValue != value { events.append(.pot(left ? .filterA : .filterB, deck, value)) }
+            for (action, offset) in mixerKnobs {
+                if let value = centeredPot(offset) { events.append(.pot(action, deck, value)) }
             }
             let outer = index >= 2
             if pressed(left ? 0x0f : 0x0a, outer ? 0x80 : 0x40) {

@@ -11,6 +11,14 @@ from arm_hotcue_launch import arm, get, put, regs
 from compare_key_lock import ArchiveStretch
 
 
+def centred_position(raw, minimum, middle, maximum):
+    if raw < middle - 32:
+        return (max(minimum + 16, raw) - minimum - 16) / (2 * (middle - minimum - 48))
+    if raw > middle + 32:
+        return 0.5 + (min(maximum - 16, raw) - middle - 32) / (2 * (maximum - middle - 48))
+    return 0.5
+
+
 def replay(archive):
     allocate = archive.allocate
     accessory, analogue, report, sink, vtable, action, message = (allocate(0x200) for _ in range(7))
@@ -68,13 +76,6 @@ def replay(archive):
             result.append((side, as_float(value), active))
         return result
 
-    def position(raw, minimum, middle, maximum):
-        if raw < middle - 32:
-            return (max(minimum + 16, raw) - minimum - 16) / (2 * (middle - minimum - 48))
-        if raw > middle + 32:
-            return 0.5 + (min(maximum - 16, raw) - middle - 32) / (2 * (maximum - middle - 48))
-        return 0.5
-
     try:
         for index in range(16):
             put(analogue + index * 28, 0, 4095, 2048, 0, -999, 0, 0)
@@ -84,7 +85,7 @@ def replay(archive):
         for a, b in zip(range(4096), range(4095, -1, -1)):
             expected = []
             for side, raw in enumerate((a, b)):
-                value = position(raw, *calibration[side])
+                value = centred_position(raw, *calibration[side])
                 if value != previous[side]:
                     expected.append((side, value, abs(as_float(float_word(value)) - 0.5) > as_float(0x3D75C28F)))
                 previous[side] = value
