@@ -60,7 +60,7 @@ public struct StutterSequence: Codable, Equatable, Sendable {
 }
 
 public enum SourceControl: Sendable {
-    case play(DeckID, UInt64)
+    case play(DeckID, UInt64, cancelQueued: Bool = false)
     case slicePreparationPlay(DeckID, UInt64, enabled: Bool, cancelAudition: Bool = false)
     case promoteHotcue(DeckID, UInt64, frame: Double, quantum: Double, loopEnd: Double? = nil)
     case parkSlicingHotcue(DeckID, UInt64, frame: Double, loopEnd: Double)
@@ -196,9 +196,9 @@ public enum SourceControl: Sendable {
             deck(id, generation)
             result.flag = action.rawValue
             result.value = value
-        case .play(let id, let generation):
+        case .play(let id, let generation, let cancelQueued):
             result.kind = TDJ_PLAY
-            result.flag = TDJ_PLAY_ALIGN_ENTRY
+            result.flag = cancelQueued ? TDJ_PLAY_CANCEL_QUEUED : TDJ_PLAY_ALIGN_ENTRY
             deck(id, generation)
         case .slicePreparationPlay(let id, let generation, let enabled, let cancelAudition):
             result.kind = TDJ_PLAY

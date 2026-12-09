@@ -506,6 +506,14 @@ All 24 cases requested source beat 1 at reference beat 1 on both presses. The se
 
 GenErik keeps the documented second-press cancellation. Its paired host inputs check the exact cue, cleared deadline, continuous reference output and silence from the cancelled deck past the original start. All 24 host cases and all 15 focused tests passed. The archive replay covers ordinary Play in the supplied reference context. A paired iPad capture still needs to establish any additional startup state changes between real contacts. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r859/final/`.
 
+### Queued Play cancellation with a full command queue
+
+R940 fills the existing 127 command slots immediately before a queued start. It sends the second Play press through `PlaybackController.play`. The baseline deferred the cancellation to control maintenance. In all four resident and streamed cases, the renderer started the deck and delivered sound to its isolated headphone cue. The cases cover a press at the start frame and one frame earlier.
+
+GenErik now admits a queued cancellation through reserved space in the same command queue. The renderer keeps the order of accepted commands. A cancellation at the start frame runs before playback and restores the selected fractional cue. A repeated cancellation leaves a stopped deck parked. The 24 archived two-press cases and 120 Stop cases replayed again. TDJ1 repeats the schedule in the archived two-press cases. GenErik retains the documented cancellation rule.
+
+All four pressure cases passed after the change. The reference deck continued to play and the cancelled deck stayed silent on the headphone cue. A native render test admitted two cancellations into the full queue and kept the deck parked. All 40 focused Mac cases passed, including cold launch cancellation, launch timing across callback sizes, pending slice contacts and Freeze. The archive also passed 192 slice and saved-loop checks. Both iOS ARM64 syntax checks passed with the existing C loop recorder warning. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r940/`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
