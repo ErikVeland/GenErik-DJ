@@ -760,6 +760,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             case .fxMode(let deck):
                 status =
                     "Deck \(deck.rawValue.uppercased()): \(z1Mapper.fxDecks.contains(deck) ? "FX" : "Filter") controls"
+            case .nativeFilterFX(let deck, let position, let changesMode):
+                let effectMode = z1Mapper.fxDecks.contains(deck)
+                if applyNativeZ1FilterFX(deck: deck, position: position, effectMode: effectMode, changesMode: changesMode) {
+                    mixerChanged = true
+                }
+                if changesMode {
+                    status = "Deck \(deck.rawValue.uppercased()): \(effectMode ? "FX" : "Filter") controls"
+                }
             case .effectParameter(let x, let deck): setHardwareEffectX(x, deck: deck)
             case .effectToggle(let deck): toggleHardwareEffect(deck: deck)
             }

@@ -63,6 +63,138 @@ import Testing
     #expect(model.playbackSnapshot?.b.mixer.filterY == 0.4)
 }
 
+@MainActor private func nativeZ1FilterFixture() throws -> (ReplicaModel, URL, Z1AccessoryProtocol.Startup) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    var startup = Z1AccessoryProtocol.Startup()
+    for id in UInt8(0xd0)...0xd2 {
+        _ = try startup.consume(.init(reportID: id, payload: Array(repeating: 0xff, count: 32)))
+    }
+    model.applyZ1ConnectionState("Z1 native controls connected.", mapper: startup.controlMapper)
+    return (model, root, startup)
+}
+
+private func nativeZ1FilterReport(_ startup: Z1AccessoryProtocol.Startup, deck: DeckID, x: UInt16, buttons: UInt8)
+    throws -> Z1InputReport
+{
+    var controls = [UInt16](repeating: 2048, count: 14)
+    controls[deck == .a ? 4 : 9] = x
+    let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+    let report = try startup.input(.init(reportID: 1, payload: bytes + [buttons]))
+    return try #require(report)
+}
+
+@Test(arguments: [DeckID.a, .b]) @MainActor
+func z1NativeFilterAndFXHandoffUsesCurrentKnobAndReleasesOldMode(deck: DeckID) async throws {
+    let (model, root, startup) = try nativeZ1FilterFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let peer: DeckID = deck == .a ? .b : .a
+    let on: UInt8 = deck == .a ? 4 : 8
+    model.selectedEffectSlots[deck] = 2
+    var effect = EffectControl.fresh
+    effect.kind = 4
+    effect.y = 0.625
+    model.setEffect(effect, slot: 2, deck: deck)
+
+    func send(_ mask: UInt8, x: UInt16 = 2048) throws {
+        model.receiveZ1(try nativeZ1FilterReport(startup, deck: deck, x: x, buttons: mask))
+    }
+    try send(0)
+    model.filterTouch(x: 0.875, y: 0.25, deck: peer)
+    let other = try #require(model.playbackSnapshot?[peer].mixer)
+    try send(on, x: 0)
+    #expect(model.playbackSnapshot?[deck].mixer.filterEnabled == true)
+    model.filterTouch(x: 0.75, y: 0.375, deck: deck)
+    try send(0, x: 0)
+    try send(on | 2, x: 0)
+    #expect(model.playbackSnapshot?[deck].mixer.filterEnabled == false)
+    #expect(model.playbackSnapshot?[deck].mixer.filterX == -1)
+    #expect(model.playbackSnapshot?[deck].mixer.filterY == 0.625)
+    #expect(model.effects[deck]?[2]?.x == 0)
+    #expect(model.effects[deck]?[2]?.y == 0.625)
+
+    try send(0, x: 4095)
+    try send(on, x: 4095)
+    #expect(model.effects[deck]?[2]?.enabled == true)
+    #expect(model.effects[deck]?[2]?.x == 1)
+    #expect(model.playbackSnapshot?[deck].mixer.filterEnabled == false)
+    try send(0, x: 4095)
+    try send(on | 2, x: 4095)
+    #expect(model.effects[deck]?[2]?.enabled == false)
+    #expect(model.playbackSnapshot?[deck].mixer.filterX == 1)
+    #expect(model.playbackSnapshot?[deck].mixer.filterEnabled == false)
+
+    try send(0, x: 4095)
+    effect.enabled = true
+    model.setEffect(effect, slot: 2, deck: deck)
+    try send(on, x: 4095)
+    #expect(model.effects[deck]?[2]?.enabled == false)
+    #expect(model.playbackSnapshot?[deck].mixer.filterEnabled == true)
+    #expect(model.playbackSnapshot?[peer].mixer == other)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func z1NativeFilterRapidOnPressesUseThePendingState() async throws {
+    let (model, root, startup) = try nativeZ1FilterFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let idle = try nativeZ1FilterReport(startup, deck: .a, x: 4095, buttons: 0)
+    let press = try nativeZ1FilterReport(startup, deck: .a, x: 4095, buttons: 4)
+    model.receiveZ1(idle)
+    for _ in 0..<127 { try core.setMixer(.master, value: 0.5) }
+    model.receiveZ1(press)
+    model.receiveZ1(idle)
+    model.receiveZ1(press)
+    core.processControlsWhileIdle()
+    model.playback.maintainControlState()
+    #expect(core.snapshot()?.a.mixer.filterEnabled == false)
+    #expect(core.snapshot()?.a.mixer.filterX == 1)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func z1NativeCueMixKeepsBothHeadphoneFeedsAtCentreAndLeavesMasterSteady() async throws {
+    let (model, root, startup) = try nativeZ1FilterFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    model.setMixer(.master, value: 1)
+    model.setMixer(.monitor, value: 1)
+    for deck in DeckID.primary {
+        let signal: [Float] = deck == .a ? [0.25, 0] : [0, 0.125]
+        let asset = try PCMAsset(
+            interleavedStereo: Array(repeating: signal, count: 12_000).flatMap { $0 }, sampleRate: 48_000)
+        let generation = try core.load(asset, deck: deck, grid: nil, synced: false)
+        try core.play(deck: deck, generation: generation)
+    }
+    var controls = [UInt16](repeating: 2048, count: 14)
+    controls[11] = 4095
+    controls[12] = 4095
+    controls[13] = 0
+    func send(cueMix: UInt16, buttons: UInt8 = 0) throws {
+        controls[10] = cueMix
+        let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+        let report = try startup.input(.init(reportID: 1, payload: bytes + [buttons]))
+        model.receiveZ1(try #require(report))
+    }
+    try send(cueMix: 0)
+    try send(cueMix: 0, buttons: 1)
+    _ = core.renderBusesOffline(frames: 512)
+    let isolated = core.renderBusesOffline(frames: 64)
+    let masterLeft = try #require(isolated.left.first)
+    let cueRight = try #require(isolated.cueRight.first)
+    #expect(masterLeft > 0 && cueRight > 0)
+    #expect(isolated.right.allSatisfy { $0 == 0 } && isolated.cueLeft.allSatisfy { $0 == 0 })
+    for (raw, blend) in [(UInt16(0), 0.0), (1024, 0.25), (2048, 0.5), (3072, 0.75), (4095, 1.0)] {
+        try send(cueMix: raw)
+        _ = core.renderBusesOffline(frames: 64)
+        let settled = core.renderBusesOffline(frames: 64)
+        #expect(core.snapshot()?.cueBlend == blend)
+        #expect(settled.left == isolated.left && settled.right == isolated.right)
+        #expect(settled.cueLeft.allSatisfy { abs($0 - Float(min(1, 2 * blend)) * masterLeft) < 1e-6 })
+        #expect(settled.cueRight.allSatisfy { abs($0 - Float(min(1, 2 * (1 - blend))) * cueRight) < 1e-6 })
+    }
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func z1FeedbackUsesThePlayingAudioLengthWithoutLibraryMetadata() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

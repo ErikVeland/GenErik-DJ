@@ -572,6 +572,18 @@ Both mappers agreed on all 8,192 reports, 114,688 exact analogue positions and 9
 
 The replay covers calibration, report parsing and analogue dispatch. The mixer still uses GenErik's current gain and filter curves. Physical control feel, audio device timing and the archive's downstream mixer mappings remain separate checks. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r949`.
 
+### Original Z1 Cue Mix and filter modes
+
+R950 follows the original Z1 Cue Mix callback at `0x15BA42` into the output blend. The calibrated value reaches the renderer unchanged. At centre, the headphones receive both feeds at full gain. At either end, only the selected feed remains. The separate master output keeps its level in all five archive renders. [ARM replay](../../tools/fidelity/arm_z1_filter_and_cue.py)
+
+The filter knob callback at `0x15B21A` sends the cutoff without changing filter enable. In FX mode it sends the amount to the selected effect instead. The button handler at `0x15B074` toggles the active mode and bypasses the other mode. A MODE press with the ON button bypasses the mode it leaves and applies the current knob position to both controls. The archive fixture supplies the deck's selected effect and mode state.
+
+The GenErik baseline left the old filter or effect active and kept the old cutoff through a mode switch. Both deck cases failed. The native Z1 path now applies the current knob value, bypasses the old mode and preserves touch resonance and effect Y. The regular ON button disables the other mode. The test also checks rapid ON presses with a full command queue and the unaffected companion deck.
+
+The Cue Mix render uses independent master and cue signals. The first host fixture assumed unity monitor gain. The final fixture sets both output gains and checks the headphone blend against the isolated feed levels. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r950`.
+
+All 25 focused Mac cases and the iOS ARM64 Swift parse passed. The archive passed 16,384 knob positions, eight ON press and release sequences, four mode switches and five stereo Cue Mix renders. The 8,192 paired calibration reports and 141 archive output regressions also passed. Physical Z1 and touchscreen timing, paired effect audio and A10X callback cost remain open.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)
