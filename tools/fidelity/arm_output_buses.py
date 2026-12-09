@@ -51,7 +51,8 @@ class OutputBuses(ChannelVolume):
             put(self.command, float_word(position))
             self.call(address, self.engine, self.command)
 
-    def render_output(self, frames, levels=(1 << 19, 1 << 18, 1 << 17, 1 << 16)):
+    def render_output(self, frames, levels=(1 << 19, 1 << 18, 1 << 17, 1 << 16), buffers=4):
+        assert buffers in (1, 2, 4)
         assert 0 < frames <= 1024
         for buffer, level in zip((self.dry_left, self.dry_right, self.cue_left, self.cue_right), levels):
             put(buffer, *([level] * frames))
@@ -61,7 +62,8 @@ class OutputBuses(ChannelVolume):
         arm.mem_write(self.engine + 0x184, b"\x01")
         arm.mem_write(stack, bytes(0x100))
         put(self.clock, 0, 0)
-        put(stack + 0x24, self.phones_left, self.main_left, self.main_right, 4)
+        put(self.engine + 0x18C, self.phones_left, self.phones_right)
+        put(stack + 0x24, self.phones_left, self.main_left, self.main_right, buffers)
         put(stack + 0x5C, self.cue_right, self.cue_left, self.dry_right)
         put(stack + 0x70, self.dry_left)
         put(stack + 0x88, self.phones_right)
@@ -103,3 +105,16 @@ if __name__ == "__main__":
         held = bus.render_output(frames)
         assert tuple(channel[0] for channel in held) == (0, 0, 327680, 163840)
     print("Four combined output moves passed.")
+    levels = (40000, -60000, 8000, -12000)
+    for frames, blend in product((32, 64, 128, 256), (0, 0.5, 1)):
+        bus.controls(1, 1, blend, reset=True)
+        split = bus.render_output(frames, levels=levels)
+        stereo = bus.render_output(frames, levels=levels, buffers=1)
+        split_mono = bus.render_output(frames, levels=levels, buffers=2)
+        returned = bus.render_output(frames, levels=levels)
+        assert stereo[0] == split_mono[0] == (sum(levels[:2]) // 2,) * frames
+        assert not any(stereo[1])
+        expected_phones = tuple((left + right) // 2 for left, right in zip(split[2], split[3]))
+        assert split_mono[1] == expected_phones
+        assert returned == split
+    print("Twelve stereo split, master mono, split mono and stereo split sequences passed.")

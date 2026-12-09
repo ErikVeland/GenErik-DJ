@@ -6,6 +6,69 @@ import Testing
 private let originalZ1 = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true)
 private let speaker = AudioOutputDevice(name: "iPad Speaker", wired: false)
 
+@Test(arguments: [false, true], [false, true])
+@MainActor func originalZ1ReplacementWaitsForPlayAndPreservesBothBuses(sameModel: Bool, duringInterruption: Bool) throws {
+    let first = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1-first")
+    let replacement = AudioOutputDevice(
+        name: sameModel ? "Traktor Kontrol Z1" : "Traktor Audio 2 MK2", wired: true, uid: "other-port")
+    let controller = try PlaybackController(offline: true)
+    defer { controller.stopAudio() }
+    let reference = try SampleTransport()
+    let a = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.25), 0], count: 12000).flatMap { $0 },
+                         sampleRate: 48000)
+    let b = try PCMAsset(interleavedStereo: Array(repeating: [Float(0), -0.125], count: 12000).flatMap { $0 },
+                         sampleRate: 48000)
+    for core in [controller.core, reference] {
+        let aID = try core.load(a, deck: .a, grid: nil)
+        let bID = try core.load(b, deck: .b, grid: nil)
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .b)
+        try core.play(deck: .a, generation: aID)
+        try core.play(deck: .b, generation: bID)
+        _ = core.renderBusesOffline(frames: 512)
+    }
+    controller.updateOutputDevice([first])
+    let before = try #require(controller.core.snapshot())
+    var restarts = 0
+    if duringInterruption {
+        controller.handleOutputEvent(.interruptionBegan, outputs: []) { restarts += 1 }
+        controller.handleOutputEvent(.interruptionEnded(shouldResume: true), outputs: [replacement]) { restarts += 1 }
+    } else {
+        controller.handleOutputEvent(.routeChanged(disconnected: false), outputs: [replacement]) { restarts += 1 }
+    }
+    #expect(restarts == 0)
+    #expect(controller.automaticOutputDevice == (sameModel ? "Z1" : "Audio 2 Mk2"))
+    #expect(controller.outputRoute == .masterAndHeadphones && controller.outputRecoveryPending)
+    #expect(controller.core.snapshot()?.a.sourceFrame == before.a.sourceFrame)
+    #expect(controller.core.snapshot()?.b.sourceFrame == before.b.sourceFrame)
+    #expect(controller.core.snapshot()?.masterBeat == before.masterBeat)
+    #expect(controller.core.snapshot()?.a.phase == .playing && controller.core.snapshot()?.b.phase == .playing)
+
+    // Exercise the transport that Play will reopen after the route changes.
+    let actual = controller.core.renderBusesOffline(frames: 128)
+    let expected = reference.renderBusesOffline(frames: 128)
+    #expect(actual.left == expected.left && actual.right == expected.right)
+    #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+    #expect(actual.right.allSatisfy { $0 == 0 } && actual.cueLeft.allSatisfy { $0 == 0 })
+    #expect(actual.left.contains { $0 > 0 } && actual.cueRight.contains { $0 < 0 })
+}
+
+@Test @MainActor func originalZ1PreparedOutputRejectsAChangedPort() throws {
+    let controller = try PlaybackController(offline: true)
+    let first = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1-first")
+    let replacement = AudioOutputDevice(name: first.name, wired: true, uid: "z1-other")
+    controller.updateOutputDevice([first])
+    try controller.validatePreparedOriginalZ1Output(expected: first.uid, outputs: [first])
+    #expect(throws: TransportError.cache("Press Play to restore audio output.")) {
+        try controller.validatePreparedOriginalZ1Output(expected: first.uid, outputs: [replacement])
+    }
+    #expect(controller.outputRecoveryPending && controller.automaticOutputDevice == "Z1")
+    #expect(throws: TransportError.self) {
+        try controller.validatePreparedOriginalZ1Output(expected: nil, outputs: [replacement])
+    }
+}
+
 @Test @MainActor func z1AudioRoutingNeedsNoUserSelection() throws {
     let controller = try PlaybackController(offline: true)
     controller.updateOutputDevice([originalZ1])

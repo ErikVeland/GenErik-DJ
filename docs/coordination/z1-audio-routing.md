@@ -25,7 +25,7 @@ The preserved local TDJ package is version 2.4.1, not TDJ1. These facts do not e
 
 Apple requires an active session before [requesting the output channel count](https://developer.apple.com/documentation/avfaudio/avaudiosession/setpreferredoutputnumberofchannels(_:)).
 An unavailable four-channel Z1 route reports a failure rather than silently dropping the headphone bus.
-An active Z1 disconnect preserves the deck state and requires Play before sending audio to another output.
+An active Z1 disconnect preserves the deck state and requires Play before sending audio to another output. The same check applies when the replacement reports the original Z1 name with a different audio port ID. The playback controller checks the port again just before it starts a prepared output graph.
 Generic interfaces retain their manual routing choice. Accessory controls alone cannot claim a speaker or Bluetooth output.
 
 ## Verification

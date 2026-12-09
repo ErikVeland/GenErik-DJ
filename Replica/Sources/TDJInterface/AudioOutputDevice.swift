@@ -3,6 +3,7 @@ import Foundation
 struct AudioOutputDevice: Equatable, Sendable {
     let name: String
     let wired: Bool
+    var uid: String? = nil
 
     private var normalizedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
