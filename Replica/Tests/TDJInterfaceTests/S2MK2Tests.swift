@@ -419,7 +419,7 @@ func mk2TempoMovementAccumulatesAfterAPlayingHotcue(synced: Bool, s4: Bool) asyn
     if s4 {
         var controls = S4MK2Controls()
         var report = [UInt8](repeating: 0, count: 98)
-        movements = [0, 778, 1032].flatMap { raw -> [Double] in
+        movements = [0, 788, 1040].flatMap { raw -> [Double] in
             report[28] = UInt8(truncatingIfNeeded: raw)
             report[29] = UInt8(raw >> 8)
             return controls.consume(report).compactMap { event in

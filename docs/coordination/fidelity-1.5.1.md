@@ -711,6 +711,12 @@ GenErik now uses that software routing and timing. Its monitor preview and exter
 
 The recorder call in the same archived stage received the complete stereo mix before the speaker and headphone gains in every case. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r868/`.
 
+#### S4 MK2 Cue Mix and microphone knobs
+
+R880 ran the original analogue initializer at `0x16C272`. It sets the default lower, centre and upper counts to 16, 2,048 and 4,080. Both front-panel controls use the centred mapping. The Cue Mix callback at `0x1575BC` forwards the position to the software headphone blend. The microphone callback at `0x1599C8` forwards the position to the input gain. Its setter stores a 15-bit gain value.
+
+All 8,192 raw positions and 7,938 front-panel messages passed. Five archived audio renders covered cue alone, master alone, centre and the intermediate positions. They kept the main mix at the same level. GenErik now uses the measured default bounds for the verified S4 mixer controls and tempo faders. The microphone keeps GenErik's existing gain ramp. The baseline Cue Mix test failed eight assertions. All 54 selected Mac tests passed, including raw reports through to stereo output. The iOS ARM64 syntax check passed. Physical routing, microphone audio comparison and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r880/`. [ARM replay](../../tools/fidelity/arm_s4mk2_cue_mix.py)
+
 ### Recording before speaker gain
 
 R869 moves GenErik's recording tap to the mixed stereo bus before speaker gain. A speaker mute leaves the recording and its track events intact. Channel faders, crossfader, effects and the mixed auxiliary inputs still affect the captured signal. The headphone cue stays separate.

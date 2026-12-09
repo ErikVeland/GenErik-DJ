@@ -145,6 +145,7 @@ struct S4MK2Controls {
         28, 29, 30, 31, 32, 33, 34, 35, 11, 15, 19, 23, 10, 14, 18, 22, 9, 13, 17, 21, 8, 12, 16, 20, 7,
     ]
     private static let linearCalibrationOrder = [24, 25, 26, 27, 1, 2, 0]
+    private static let defaultCalibration = NIControllerPotCalibration(minimum: 16, center: 2048, maximum: 4080)
     private static let mixer: [(DeckID, Int, Int)] = [
         (.a, 0x37, 0x17), (.b, 0x39, 0x1f), (.c, 0x3b, 0x27), (.d, 0x3d, 0x2f),
     ]
@@ -209,7 +210,7 @@ struct S4MK2Controls {
             let index = offset + 19
             let value = Self.word(bytes, index)
             guard value <= 4095, last.map({ Self.word($0, index) != value }) ?? true else { return nil }
-            let range = calibration[(offset - 7) / 2] ?? .init(minimum: 16, center: 2048, maximum: 4080)
+            let range = calibration[(offset - 7) / 2] ?? Self.defaultCalibration
             return range.position(value)
         }
         func calibratedPot(_ offset: Int, centered: Bool = true) -> Double? {
@@ -217,7 +218,7 @@ struct S4MK2Controls {
             let raw = Self.word(bytes, index)
             let previousRaw = last.map { Self.word($0, index) }
             guard raw <= 4095, raw != previousRaw else { return nil }
-            let range = calibration[(offset - 7) / 2] ?? .init(minimum: 0, center: 2048, maximum: 4095)
+            let range = calibration[(offset - 7) / 2] ?? Self.defaultCalibration
             let value = range.s4Position(raw, centered: centered)
             if let previousRaw, previousRaw <= 4095, range.s4Position(previousRaw, centered: centered) == value {
                 return nil
@@ -247,7 +248,8 @@ struct S4MK2Controls {
             let shifted = held(transport, 0x08)
             if shifted { shifts.insert(deck) }
 
-            if let delta = tempoFaders[side].delta(Self.word(bytes, 28 + side * 2), calibration: calibration[side + 1]) {
+            let tempoCalibration = calibration[side + 1] ?? Self.defaultCalibration
+            if let delta = tempoFaders[side].delta(Self.word(bytes, 28 + side * 2), calibration: tempoCalibration) {
                 events.append(.tempoDelta(deck, delta))
             }
             if pressed(channel, 0x10) {
@@ -365,9 +367,9 @@ struct S4MK2Controls {
             }
         }
         if let value = calibratedPot(0x07, centered: false) { events.append(.pot(.crossfader, .a, value)) }
-        if let value = pot(0x0d) { events.append(.pot(.cueMix, .a, value)) }
+        if let value = calibratedPot(0x0d) { events.append(.pot(.cueMix, .a, value)) }
         // NI's factory PotiMicVol is analog control 4.
-        if let value = pot(0x0f) { events.append(.micLevel(value)) }
+        if let value = calibratedPot(0x0f) { events.append(.micLevel(value)) }
         let browse = encoder(2, 0)
         if browse != 0 {
             events.append(
