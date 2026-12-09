@@ -1,5 +1,17 @@
 import SwiftUI
 
+enum TouchSurfaceSystemCancellation {
+    case cancelGesture, releaseContacts
+
+    func deliver(ownsContact: Bool, cancel: () -> Void, release: () -> Void) {
+        guard ownsContact else { return }
+        switch self {
+        case .cancelGesture: cancel()
+        case .releaseContacts: release()
+        }
+    }
+}
+
 /// Keeps the last mouse contact available for cancellation without synthesising a release.
 struct MouseContactSession {
     private var point: SurfacePoint?
@@ -44,6 +56,7 @@ struct MouseContactSession {
     struct TouchSurface: UIViewRepresentable {
         var capturesDrag = false
         var geometryPolicy = TouchSurfaceGeometryPolicy.cancelOnResize
+        var systemCancellation = TouchSurfaceSystemCancellation.cancelGesture
         var action: (SurfaceEvent) -> Void
         func makeUIView(context: Context) -> ContactView {
             let view = ContactView()
@@ -57,6 +70,7 @@ struct MouseContactSession {
         }
         private func configure(_ view: ContactView, context: Context) {
             view.setCapturesDrag(capturesDrag)
+            view.systemCancellation = systemCancellation
             view.configureGeometry(
                 policy: geometryPolicy, acceptsNewContacts: context.environment.touchSurfaceAcceptsNewContacts,
                 interruption: context.environment.touchSurfaceInterruption)
@@ -69,6 +83,7 @@ struct MouseContactSession {
 
         final class ContactView: UIView {
             var action: ((SurfaceEvent) -> Void)?
+            var systemCancellation = TouchSurfaceSystemCancellation.cancelGesture
             private var contacts: [UITouch: Int] = [:]
             private var nextID = 0
             private var geometry = TouchContactGeometry(policy: .cancelOnResize)
@@ -169,7 +184,9 @@ struct MouseContactSession {
                 for touch in touches { contacts[touch] = nil }
             }
             override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-                if touches.contains(where: { contacts[$0] != nil }) { cancel() }
+                systemCancellation.deliver(ownsContact: touches.contains { contacts[$0] != nil }, cancel: cancel) {
+                    touchesEnded(touches, with: event)
+                }
             }
             func cancel() {
                 guard !contacts.isEmpty else { return }
@@ -190,6 +207,7 @@ struct MouseContactSession {
     struct TouchSurface: View {
         var capturesDrag = false
         var geometryPolicy = TouchSurfaceGeometryPolicy.cancelOnResize
+        var systemCancellation = TouchSurfaceSystemCancellation.cancelGesture
         var action: (SurfaceEvent) -> Void
         @State private var contact = MouseContactSession()
         @State private var currentAction = SurfaceEventActionRelay()

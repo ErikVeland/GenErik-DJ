@@ -43,6 +43,41 @@ private func slicerFixtureAudio(_ filename: String) -> URL {
     }
 }
 
+@Test(arguments: [false, true]) @MainActor
+func systemWaveformCancellationKeepsTheSurvivingSliceContact(streamed: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streamed, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 64_000
+    model.performance.slicerQuantize = false
+    model.selectSuperSlicerFamily(.pitch, deck: .a)
+    let first = SurfacePoint(id: 1, x: 0.4, y: 0.1)
+    let other = SurfacePoint(id: 2, x: 0.6, y: 0.9)
+    let session = WaveformGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a, span: 64_000)
+    }
+    send(.began, [first])
+    send(.began, [first, other])
+    await model.flushTransportRequests()
+    try #require(model.playbackSnapshot?.a.performanceRate == 5468.0 / 4096)
+    WaveformTouch.systemCancellation.deliver(ownsContact: true) {
+        send(.cancelled, [first, other], ending: [1, 2])
+    } release: {
+        send(.ended, [first, other], ending: [1])
+    }
+    await model.flushTransportRequests()
+    #expect(model.playbackSnapshot?.a.touchActive == true)
+    #expect(model.playbackSnapshot?.a.performanceRate == 3072.0 / 4096)
+    #expect(model.superSlicerRows[.a] == 2)
+    send(.ended, [other], ending: [2])
+    await model.flushTransportRequests()
+    #expect(model.playbackSnapshot?.a.touchActive == false)
+    await model.finishForShutdown()
+}
+
 @Test(.timeLimit(.minutes(2)), arguments: [false, true], [false, true]) @MainActor
 func superSlicerEffectsReleaseAtTheFluxSelectedPlayhead(looping: Bool, flux: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: true)

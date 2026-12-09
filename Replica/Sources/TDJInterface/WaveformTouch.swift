@@ -14,6 +14,7 @@ extension EnvironmentValues {
 
 /// Contact arbitration for the waveform, grid editor and slicer.
 struct WaveformTouch: View {
+    static let systemCancellation = TouchSurfaceSystemCancellation.releaseContacts
     @Bindable var model: ReplicaModel
     let deck: DeckID
     let span: Double
@@ -25,7 +26,7 @@ struct WaveformTouch: View {
     @Environment(\.touchSurfaceInputGate) private var inputGate
     var body: some View {
         let _ = session.inputGate = inputGate
-        TouchSurface(geometryPolicy: .retainContactSpace) {
+        TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: Self.systemCancellation) {
             session.handle(
                 $0, model: model, deck: deck, span: span, superSlicerEnabled: superSlicerEnabled,
                 onZoom: onZoom)

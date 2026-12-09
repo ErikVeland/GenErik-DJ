@@ -534,6 +534,83 @@ func twoFingerLoopReturnOrCancelSupersedesAColdMove(cancelled: Bool) async throw
     }
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func systemWaveformCancellationCompletesOnlyTheInterruptedLoopContacts(streamed: Bool, endsBoth: Bool)
+    async throws
+{
+    let (model, root, _) = try await loadPlayheadFixture(streaming: streamed, prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: try #require(model.library.tracks.first?.id), deck: .a)
+    await model.playbackLoads?.value
+    let core = model.playback.core
+    let peerControl = try SampleTransport(sampleRate: 44_100)
+    let peer = try PCMAsset(interleavedStereo: (0..<4096).flatMap { _ in [Float(0.125), -0.25] }, sampleRate: 44_100)
+    let b = try core.load(peer, deck: .b, grid: nil, synced: false)
+    try core.play(deck: .b, generation: b)
+    let referenceB = try peerControl.load(peer, deck: .b, grid: nil, synced: false)
+    try peerControl.play(deck: .b, generation: referenceB)
+    model.setMixer(.cueBlend, value: 0)
+    model.setMixer(.cue, value: 0, deck: .a)
+    model.setMixer(.cue, value: 1, deck: .b)
+    try peerControl.setMixer(.cueBlend, value: 0)
+    try peerControl.setMixer(.cue, value: 1, deck: .b)
+    let beat = try #require(model.grid(.a)?.framesPerBeat)
+    let start = 4 * beat
+    model.setLoop(start: start, end: start + 2 * beat, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    _ = core.renderBusesOffline(frames: 512)
+    _ = peerControl.renderBusesOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(model.playbackSnapshot?.a.phase == .playing)
+
+    let waveform = WaveformGestureSession()
+    let fader = CrossfaderGestureSession()
+    let faderStart = SurfacePoint(id: 3, x: 0.5, y: 0.2)
+    let faderMove = SurfacePoint(id: 3, x: 0.5, y: 0.8)
+    func sendFader(_ phase: SurfaceEvent.Phase, _ point: SurfacePoint) {
+        fader.handle(.init(phase: phase, points: [point], ending: []), height: 100, inset: 0) {
+            model.setMixer(.crossfader, value: $0)
+        }
+    }
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        waveform.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a, span: 4 * beat)
+    }
+    let down = [SurfacePoint(id: 1, x: 0.25, y: 0.5), SurfacePoint(id: 2, x: 0.75, y: 0.5)]
+    let moved = down.map { SurfacePoint(id: $0.id, x: $0.x + 0.25, y: $0.y) }
+    sendFader(.began, faderStart)
+    send(.began, down)
+    send(.moved, moved)
+    await model.playback.flushSourcePreparations()
+    try #require(core.snapshot()?.a.loopStart == start + beat)
+
+    let ending: Set<Int> = endsBoth ? [1, 2] : [1]
+    let before = try #require(core.snapshot())
+    var delivered: Set<Int> = []
+    WaveformTouch.systemCancellation.deliver(ownsContact: true) {
+        send(.cancelled, moved, ending: [1, 2])
+    } release: {
+        delivered = ending
+        send(.ended, moved, ending: ending)
+    }
+    #expect(delivered == ending)
+    if !endsBoth { send(.ended, [moved[1]], ending: [2]) }
+    sendFader(.moved, faderMove)
+    await model.playback.flushSourcePreparations()
+    let state = try #require(core.snapshot())
+    #expect(state.a.loopStart == start + beat && state.a.loopEnd == start + 3 * beat)
+    #expect(state.a.phase == .playing && state.b.sourceFrame == before.b.sourceFrame)
+    #expect(abs(state.crossfader - 0.8) < 0.000001)
+    let audio = core.renderBusesOffline(frames: 128)
+    let cueControl = peerControl.renderBusesOffline(frames: 128)
+    #expect(cueControl.cueLeft.contains { $0 > 0 } && cueControl.cueRight.contains { $0 < 0 })
+    #expect(audio.cueLeft == cueControl.cueLeft && audio.cueRight == cueControl.cueRight)
+    #expect(core.snapshot()?.b.sourceFrame == before.b.sourceFrame + 128)
+    #expect(!core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func tempoWheelWrapCentreRecontactAndExtraContactsDoNotJump() {
     let session = TempoWheelGestureSession()
     var bpm = 120.0

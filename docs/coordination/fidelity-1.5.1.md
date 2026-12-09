@@ -562,6 +562,14 @@ The host fixture sends the replacement during a route event or on interruption e
 
 All 54 focused Mac cases, 214 archive cases and the iOS ARM64 Swift parse passed. The archive PCM16 conversion also passed 54,986 sample comparisons. Physical reconnect, audio and timing checks remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r945`.
 
+### UIKit cancellation of waveform contacts
+
+R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)
+
+GenErik previously cancelled the full waveform surface when UIKit cancelled one or more owned touches. The host baseline dropped the surviving SuperSlicer contact on both resident and streamed tracks. The waveform now sends only the supplied cancellations through its existing lift path. A surviving slice can take over, and a moved loop can finish on lift. App-driven cancellation still uses its existing cleanup when the layout, input gate or scene changes.
+
+The six new Mac cases cover resident and file-backed playback, a crossfader kept under the other hand, both loop touch-ending variants and a surviving SuperSlicer finger. The peer headphone audio matched an uninterrupted control sample for sample. Thirteen related Mac cases and the iOS ARM64 Swift parse passed. The archive also passed 48 Slice ownership cases, 288 SuperSlicer row cases, 72 grid joins and two first-lift checks. Physical UIKit delivery and A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r946`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
