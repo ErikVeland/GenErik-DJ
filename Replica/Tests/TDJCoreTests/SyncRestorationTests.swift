@@ -3,6 +3,59 @@ import Testing
 
 @testable import TDJCore
 
+private enum LoopedReferenceStart: CaseIterable {
+    case immediate, queued, cancelled
+}
+
+@Test(arguments: [(DeckID.a, false), (.a, true), (.b, false), (.b, true)], LoopedReferenceStart.allCases)
+private func syncedPlayUsesTheSharedClockDuringALoop(layout: (DeckID, Bool), start: LoopedReferenceStart) throws {
+    let (reference, flux) = layout
+    let queue = start != .immediate
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let leader = try core.reserveLoad(asset, deck: reference, grid: grid, sourceFrame: 10_000,
+                                      synced: true, loop: 8_000..<12_000, fluxEnabled: flux)
+    try core.submitPreparedLoad(generation: leader)
+    try core.play(deck: reference, generation: leader)
+    let follower = reference.opposite
+    let parked = queue ? 3_800.0 : 1_000.0
+    let generation = try core.load(asset, deck: follower, grid: grid, sourceFrame: parked, synced: true)
+    _ = core.renderOffline(frames: 8_000)
+    let before = try #require(core.snapshot())
+    try #require(before.masterBeat == 4.5 && before[reference].sourceFrame == 10_000)
+    let play = SourceControl.play(follower, generation)
+    let prepared = play.preparationTargets(snapshot: before, deck: follower, frames: asset.frames)
+    let expectedSource = queue ? 4_000.0 : 2_000.0
+    #expect(prepared.contains { $0.position == expectedSource })
+    try core.submit(play)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after[follower].sourceFrame == expectedSource)
+    #expect(after[follower].phase == (queue ? .queued : .playing))
+    #expect(after[follower].targetBeat == (queue ? 5 : nil))
+    #expect(after[reference].sourceFrame == before[reference].sourceFrame)
+    #expect(after[reference].continuingFrame == before[reference].continuingFrame)
+    if queue {
+        _ = core.renderOffline(frames: 2_000)
+        try #require(core.snapshot()?[follower].phase == .queued)
+    }
+    if start == .cancelled {
+        try core.submit(.play(follower, generation, cancelQueued: true))
+        _ = core.renderOffline(frames: 128)
+        let cancelled = try #require(core.snapshot())
+        #expect(cancelled[follower].phase == .paused)
+        #expect(cancelled[follower].sourceFrame == parked && cancelled[follower].targetBeat == nil)
+    } else if start == .queued {
+        _ = core.renderOffline(frames: 1)
+        let started = try #require(core.snapshot())
+        #expect(started[follower].phase == .playing)
+        #expect(started[follower].lastStartOutputFrame == before.outputFrame + 2_000)
+        #expect(started[follower].sourceFrame == expectedSource + 1)
+    }
+}
+
 @Test(arguments: [true, false])
 func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     let core = try SampleTransport(sampleRate: 8000)
