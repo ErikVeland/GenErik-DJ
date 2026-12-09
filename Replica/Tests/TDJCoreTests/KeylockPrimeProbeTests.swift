@@ -4,6 +4,84 @@ import Testing
 @testable import TDJCore
 
 @Test(arguments: [64, 128, 512], [(0.8, false), (0.8, true), (1.25, false), (1.25, true)])
+func simultaneousLoopOutSharesTheShortCallbackKeyLockBudget(
+    blockSize: Int, settings: (speed: Double, flux: Bool)
+) throws {
+    let (speed, flux) = settings
+    let rate = 44_100.0
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let control = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let decks: [DeckID] = [.a, .b]
+    let loop: Range<Double> = 0..<11_025
+    var destinations: [Double] = []
+    var warmEvents = 0
+    for transport in [core, control] {
+        transport.setBeatLockEnabled(false)
+        try transport.setMasterBPM(120 * speed)
+        try transport.setMixer(.crossfader, value: 0)
+        try transport.setMixer(.cueBlend, value: 0)
+        try transport.setMixer(.cue, value: 1, deck: .b)
+        for deck in decks {
+            let pcm: [Float] = (0..<44_100).flatMap { frame in
+                let sample = 0.125 + Float(frame % 199) / 2048
+                return deck == .a ? [sample, 0] : [0, sample]
+            }
+            let asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+            let generation = try transport.reserveLoad(asset, deck: deck, grid: grid,
+                                                       keylock: true, loop: loop, fluxEnabled: flux)
+            try transport.submitPreparedLoad(generation: generation)
+            try transport.play(deck: deck, generation: generation)
+        }
+        for _ in 0..<40 { _ = transport.renderBusesOffline(frames: 512) }
+        let before = try #require(transport.snapshot())
+        let exits = decks.map { flux ? before[$0].continuingFrame : before[$0].sourceFrame }
+        if transport === core {
+            destinations = exits
+            warmEvents = try #require(metrics.summary().keylockPrimeProbe).events.count
+        } else if blockSize <= 128 {
+            try transport.setKeylock(false, deck: .b, generation: before.b.generation)
+        }
+        for deck in decks {
+            try #require(before[deck].phase == .playing && before[deck].synced && before[deck].loopEnabled)
+            try #require(before[deck].continuingFrame >= loop.upperBound)
+            try #require(loop.contains(before[deck].sourceFrame))
+            try transport.perform(.loop, deck: deck, generation: before[deck].generation, enabled: false)
+        }
+        transport.processControlsWhileIdle()
+        let accepted = try #require(transport.snapshot())
+        #expect(accepted.masterBeat == before.masterBeat && accepted.outputFrame == before.outputFrame)
+        for (deck, exit) in zip(decks, exits) {
+            #expect(abs(accepted[deck].sourceFrame - exit) < 1e-7)
+            #expect(accepted[deck].phase == .playing && !accepted[deck].loopEnabled && accepted[deck].synced)
+            #expect(accepted[deck].lastStartOutputFrame == before[deck].lastStartOutputFrame)
+        }
+    }
+    let generation = try #require(control.snapshot()?.b.generation)
+    for index in 0..<2 {
+        if index == 1 && blockSize <= 128 { try control.setKeylock(true, deck: .b, generation: generation) }
+        let began = metrics.begin()
+        let actual = core.renderBusesOffline(frames: blockSize)
+        metrics.end(began: began, frames: UInt32(blockSize), sampleTime: Double(index * blockSize), validTime: true)
+        let expected = control.renderBusesOffline(frames: blockSize)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+        #expect(actual.left.allSatisfy { $0 > 0 } && actual.cueRight.allSatisfy { $0 > 0 })
+        let state = try #require(core.snapshot())
+        for (deck, exit) in zip(decks, destinations) {
+            #expect(abs(state[deck].sourceFrame - exit - Double((index + 1) * blockSize) * speed) < 1e-7)
+        }
+    }
+    let events = try #require(metrics.summary().keylockPrimeProbe).events.dropFirst(warmEvents)
+    #expect(events.map(\.deck) == [0, 1])
+    #expect(events.map(\.callbackIndex) == (blockSize <= 128 ? [1, 2] : [1, 1]))
+    print("Loop Out \(blockSize) frames, speed \(speed), Flux \(flux), prime thread CPU µs:", events.map {
+        [$0.callbackIndex, UInt64($0.threadCPUMicroseconds ?? 0)]
+    })
+}
+
+@Test(arguments: [64, 128, 512], [(0.8, false), (0.8, true), (1.25, false), (1.25, true)])
 func simultaneousPlayingHotcuesShareTheShortCallbackKeyLockBudget(
     blockSize: Int, settings: (speed: Double, looped: Bool)
 ) throws {

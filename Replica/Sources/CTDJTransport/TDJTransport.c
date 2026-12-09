@@ -4940,6 +4940,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         if (c.flag && (!isfinite(c.value) || !isfinite(c.value2) || c.value < 0 || c.value2 > d->asset->frames ||
                        c.value2 - c.value < 1))
             return TDJ_INVALID;
+        bool releases_loop = !c.flag && d->loop_enabled && !d->touch_active;
         deck proposed = *d;
         proposed.terminal_flux_end = 0;
         proposed.loop_enabled = c.flag != 0;
@@ -4956,7 +4957,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
             if (d->touch_active && (!d->loop_enabled ||
                 d->touch_loop_frame < c.value || d->touch_loop_frame >= c.value2))
                 proposed.touch_loop_frame = c.value;
-        } else if (d->loop_enabled && !d->touch_active) {
+        } else if (releases_loop) {
             if (d->flux_enabled) {
                 proposed.position = loop_exit_position(d, beat_now(e));
                 if (proposed.position >= d->asset->frames)
@@ -5010,6 +5011,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         *d = proposed;
         if (reset_loop) {
             reset_deck_keylock(e, c.deck);
+            if (releases_loop && !d->loop_rolling)
+                d->keylock_enable_pending = d->state == TDJ_PLAYING && d->keylock;
             transition_request(e, c.deck, 0);
         }
         return TDJ_OK;
