@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Compare paired music through live Sync and simultaneous Stutter. R1034 confirms that steady Stutter Loop Off preserves the peer in TDJ1. The exiting voice continues at 1× while the peer follows the master tempo. GenErik keeps both decks at the synced rate. [Steady two-deck exit](fidelity-1.5.1.md#two-deck-phase-after-steady-tempo-stutter-loop-off) · [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
+1. Verify the live Sync landing with independent playing phases and a settled synced peer. R1035 finds a much larger seek in GenErik's live bar alignment on stereo music with Key Lock. Both engines keep the peer audible and stable. Paired music through simultaneous Stutter remains open. [Live Sync landing](fidelity-1.5.1.md#live-sync-button-on-stereo-music-with-key-lock) · [Steady two-deck exit](fidelity-1.5.1.md#two-deck-phase-after-steady-tempo-stutter-loop-off)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 
