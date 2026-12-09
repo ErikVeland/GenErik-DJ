@@ -1542,7 +1542,7 @@ static bool scratch_return_has_output(tdj_engine *e, int index, bool has_cue) {
     const mixer *m = &e->mix;
     const mixer_deck *channel = &m->decks[index];
     if (has_cue && !output_level_is_muted(&m->monitor) && !output_level_is_muted(&m->phones_cue) &&
-        !ramp_at(&channel->cue, 0))
+        !output_level_is_muted(&channel->cue))
         return true;
     if (ramp_at(&channel->volume, 0) || output_level_is_muted(&m->master))
         return false;
@@ -2757,7 +2757,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->low, m->eq.low.position);
         atomic_store(&p->mid, m->eq.mid.position);
         atomic_store(&p->high, m->eq.high.position);
-        atomic_store(&p->cue, m->cue.target);
+        atomic_store(&p->cue, m->cue.target != 0);
         atomic_store(&p->filter_x, m->filter_x);
         atomic_store(&p->filter_y, m->filter_y);
         atomic_store(&p->filter_enabled, m->filter_enabled);
@@ -3533,7 +3533,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             upper = 2;
             break;
         case TDJ_MIX_CUE:
-            r = &d->cue;
+            output = &d->cue.target;
             break;
         case TDJ_MIX_FILTER_X:
             lower = -1;
@@ -3560,7 +3560,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         else if (band)
             eq_set_band(band, c.value);
         else if (output)
-            *output = c.value;
+            *output = c.flag == TDJ_MIX_CUE ? 0.85 * c.value : c.value;
         else {
             if (c.flag == TDJ_MIX_FILTER_X)
                 d->filter_x = c.value;
@@ -5530,6 +5530,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     for (int i = 0; i < mix_decks; ++i) {
         e->mix.decks[i].peak = 0;
         eq_prepare(&e->mix.decks[i].eq, count, e->mix.eq_blend_step);
+        gain_sweep_prepare(&e->mix.decks[i].cue, count, true);
         deck *d = &e->decks[i];
         if (count <= 128 && !uses_scratch_filter(d) && d->scratch_keylock_return &&
             d->scratch_keylock_return_frame < oldest_keylock_return &&
@@ -5679,8 +5680,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (d->slice_play_promoted)
                     d->last_start = e->frame;
             }
-            double level = mixer_next_master_level(&e->mix, &e->mix.decks[i], crossfader, automatic_faders);
-            double cue = ramp_next(&e->mix.decks[i].cue);
+            mixer_deck *channel = &e->mix.decks[i];
+            double level = mixer_next_master_level(&e->mix, channel, crossfader, automatic_faders);
+            double cue = gain_sweep_next(&channel->cue, e->mix.gain_table);
             hotcue_transition *fade = &transition->hotcue;
             scratch_motion *motion = &transition->motion;
             bool scratch_loop = motion->signed_head && d->loop_enabled && uses_scratch_filter(d);
@@ -6085,7 +6087,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->grid_click_position_valid = false;
                 continue;
             }
-            if (!incoming_silent && cue_left && d->grid_click && cue > 0 && d->performance_rate > 0) {
+            if (!incoming_silent && cue_left && d->grid_click && channel->cue.target > 0 && d->performance_rate > 0) {
                 double tick = grid_click_sample(d, e->rate, step) * cue;
                 cl += tick;
                 cr += tick;

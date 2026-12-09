@@ -63,7 +63,7 @@ func channelVolumeMatchesArchivedMasterGain(position: Double, gain: Double) thro
     let audio = core.renderBusesOffline(frames: 1)
     #expect(abs(Double(audio.left.last!) - 0.1 * gain) < 1e-6)
     #expect(abs(audio.right.last! - 0.4) < 1e-6)
-    #expect(abs(audio.cueLeft.last! - 0.2) < 1e-6)
+    #expect(abs(audio.cueLeft.last! - 0.17) < 1e-6)
     #expect(core.snapshot()?.a.mixer.volume == position)
 }
 
@@ -83,7 +83,7 @@ func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) t
     for (sample, archiveIndex) in zip([0, frames / 2, frames - 1], archivedA.indices) {
         #expect(abs(Double(audio.left[sample]) - 0.2 * archivedA[archiveIndex]) < 1e-6)
         #expect(abs(Double(audio.right[sample]) - 0.4 * archivedB[archiveIndex]) < 1e-6)
-        #expect(abs(audio.cueRight[sample] - 0.4) < 1e-6)
+        #expect(abs(audio.cueRight[sample] - 0.34) < 1e-6)
     }
     core.processControlsWhileIdle()
     let settled = core.renderBusesOffline(frames: 1)
@@ -107,7 +107,7 @@ func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) t
     #expect(abs(cut.left[256] - 0.00502377) < 1e-6)
     #expect(abs(cut.left[511] - 0.00012798) < 1e-6)
     #expect(core.renderOffline(frames: 1).left[0] == 0)
-    #expect(cut.cueLeft.allSatisfy { abs($0 - 0.2) < 1e-6 })
+    #expect(cut.cueLeft.allSatisfy { abs($0 - 0.17) < 1e-6 })
     #expect(cut.right.allSatisfy { abs($0 - 0.4) < 1e-6 })
 
     try core.setMixer(.crossfader, value: 0.01)
@@ -134,7 +134,7 @@ func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) t
     #expect(audio.left.allSatisfy { abs($0 - 0.2) < 1e-6 })
     #expect(audio.right.allSatisfy { $0 == 0 })
     #expect(audio.cueLeft.allSatisfy { $0 == 0 })
-    #expect(audio.cueRight.allSatisfy { abs($0 - 0.4) < 1e-6 })
+    #expect(audio.cueRight.allSatisfy { abs($0 - 0.34) < 1e-6 })
     let file = try AVAudioFile(forReading: await recorder.finish())
     let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024))
     try file.read(into: buffer)
@@ -146,7 +146,53 @@ func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) t
     #expect(masterCue.cueRight.last! == 0)
 }
 
-@Test(arguments: [(64, 371, 302047), (128, 350, 314323), (256, 340, 321002), (512, 335, 324119)])
+@Test(arguments: [
+    (64, 1_589_708, 1_479), (128, 1_683_904, 1_399), (256, 1_729_960, 1_359),
+    (512, 1_755_036, 1_339), (1024, 1_767_710, 1_330),
+])
+func headphoneCueSwitchMatchesArchivedGainAndTiming(frames: Int, openEnd: Int, closeEnd: Int) throws {
+    let core = try mixerPair()
+    try core.setMixer(.volume, value: 0, deck: .a)
+    try core.setMixer(.crossfader, value: 1)
+    _ = core.renderBusesOffline(frames: 512)
+    let scale = 0.2 / Double(1 << 21)
+    for (selected, first, end) in [(true, 1_323, openEnd), (false, 1_780_476, closeEnd)] {
+        try core.setMixer(.cue, value: selected ? 1 : 0, deck: .a)
+        let audio = core.renderBusesOffline(frames: frames)
+        #expect(audio.left.allSatisfy { $0 == 0 })
+        for (frame, expected) in [(0, first), (frames / 2, 48_494), (frames - 1, end)] {
+            #expect(abs(Double(audio.cueLeft[frame]) - Double(expected) * scale) < 0.000001)
+        }
+        if frames == 1024 {
+            let (frame, expected) = selected ? (859, 557_994) : (538, 40_364)
+            #expect(abs(Double(audio.cueLeft[frame]) - Double(expected) * scale) < 0.000001)
+        }
+        let held = core.renderBusesOffline(frames: 1)
+        #expect(abs(held.cueLeft[0] - (selected ? 0.17 : 0)) < 0.000001)
+        #expect(core.snapshot()?.a.mixer.cue == selected)
+    }
+}
+
+@Test func headphoneCueUsesTheProcessedDeckSignal() throws {
+    let core = try SampleTransport()
+    let tone = (0..<8192).flatMap { frame -> [Float] in
+        [Float(0.3 * sin(2 * .pi * 1000 * Double(frame) / 48_000)), 0]
+    }
+    let asset = try PCMAsset(interleavedStereo: tone, sampleRate: 48_000)
+    let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    try core.setMixer(.cue, value: 1, deck: .a)
+    try core.setMixer(.low, value: 0.25, deck: .a)
+    try core.setMixer(.filterX, value: 0.3, deck: .a)
+    try core.setMixer(.filterEnabled, value: 1, deck: .a)
+    try core.setEffect(PerformanceEffect.delay.rawValue, slot: 0, x: 0.5, y: 0.5, enabled: true, deck: .a)
+    _ = core.renderBusesOffline(frames: 512)
+    let audio = core.renderBusesOffline(frames: 512)
+    #expect(audio.left.contains { abs($0) > 0.01 })
+    #expect(zip(audio.left, audio.cueLeft).allSatisfy { abs($1 - 0.85 * $0) < 0.000001 })
+}
+
+@Test(arguments: [(64, 371, 292122), (128, 350, 304452), (256, 340, 311148), (512, 335, 314283)])
 func outputMixFollowsArchivedMonitoringAndSpeakerGains(frames: Int, masterEnd: Int, phonesEnd: Int) throws {
     let core = try SampleTransport(sampleRate: 44_100, outputGain: 1)
     let master = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.125), 0.0625], count: 8192).flatMap { $0 },
@@ -169,13 +215,14 @@ func outputMixFollowsArchivedMonitoringAndSpeakerGains(frames: Int, masterEnd: I
     let scale = Double(1 << 22)
     for (index, sample) in [0, frames / 2, frames - 1].enumerated() {
         let masterReference = Double([524288, 13169, masterEnd][index]) / scale
-        let phonesReference = Double([131402, 101931, phonesEnd][index]) / scale
+        let phonesReference = Double([111741, 88037, phonesEnd][index]) / scale
         #expect(abs(Double(transition.left[sample]) - masterReference) < 0.000003)
         #expect(abs(Double(transition.cueLeft[sample]) - phonesReference) < 0.000003)
     }
     let held = core.renderBusesOffline(frames: 1)
     #expect(held.left[0] == 0 && held.right[0] == 0)
-    #expect(held.cueLeft[0] == 0.078125 && held.cueRight[0] == 0.0390625)
+    #expect(abs(held.cueLeft[0] - 0.07578125) < 0.000001)
+    #expect(abs(held.cueRight[0] - 0.037890625) < 0.000001)
     #expect(core.snapshot()?.cueBlend == 0.5)
 }
 
