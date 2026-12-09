@@ -25,4 +25,4 @@ Shared analysis is optional. A fresh install offers separate controls to use sha
 
 The release uses the public iOS target with developer controls disabled. The personal iPad target uses a different accessory declaration. The public notes describe on-screen mixing and do not promise the personal build's wired accessory controls.
 
-The signed export, build number and checksum are recorded with the [iOS build records](../testing/builds/). See the [release handover](../coordination/handover-1.5.1.md) for source, verification and open release checks.
+Build 315 is exported and signed for App Store distribution. The [build record](../testing/builds/315.json) contains the IPA path and checksum. Upload and review submission remain open. See the [release handover](../coordination/handover-1.5.1.md) for source, verification and open release checks.
