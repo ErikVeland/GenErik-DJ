@@ -557,6 +557,8 @@ public final class SampleTransport: @unchecked Sendable {
         guard reservedLoads.removeValue(forKey: generation) != nil else { return }
         assets[generation] = nil
     }
+    package var canSubmitStandardCommand: Bool { tdj_can_submit_standard_command(pointer) }
+
     public func submitPreparedLoad(generation: UInt64, preparationTicket: UInt64 = 0) throws {
         guard var command = reservedLoads.removeValue(forKey: generation) else { throw TransportError.stale }
         command.preparation_ticket = preparationTicket

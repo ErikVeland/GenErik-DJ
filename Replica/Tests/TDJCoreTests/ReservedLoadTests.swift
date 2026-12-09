@@ -25,6 +25,7 @@ import Testing
 
 @Test func rejectedLoadSubmissionReleasesItsReservation() throws {
     let core = try SampleTransport()
+    #expect(core.canSubmitStandardCommand)
     var full = false
     for _ in 0..<1024 {
         do { try core.setMixer(.master, value: 1) } catch TransportError.queueFull {
@@ -33,6 +34,7 @@ import Testing
         }
     }
     try #require(full)
+    #expect(!core.canSubmitStandardCommand)
     weak var released: PCMAsset?
     do {
         let asset = try PCMAsset(interleavedStereo: [0.1, 0.2], sampleRate: 48000)
@@ -43,5 +45,6 @@ import Testing
     }
     #expect(released == nil)
     #expect(core.processControlsWhileIdle())
+    #expect(core.canSubmitStandardCommand)
     #expect(core.snapshot()?.b.phase == .empty)
 }

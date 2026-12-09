@@ -484,10 +484,23 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 position: sourceFrame, speed: preloadSpeed, loopStart: loop?.lowerBound ?? 0,
                 loopEnd: loop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && loop != nil),
             generation: generation)
-        try Task.checkCancellation()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while true {
+            try Task.checkCancellation()
+            guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
+            cancelSourcePreparations(deck: deck)
+            if core.canSubmitStandardCommand { break }
+            if !outputActive {
+                collectMessages()
+                core.processControlsWhileIdle()
+                collectMessages()
+                if core.canSubmitStandardCommand { continue }
+            }
+            guard ContinuousClock.now < deadline else { throw TransportError.queueFull }
+            try await Task.sleep(for: .milliseconds(5))
+        }
         let ticket = ownedTicket
         ownedTicket = 0
-        cancelSourcePreparations(deck: deck)
         loadCommits[generation] = (deck, { [weak self] generation in
             if let recalledKeylock { self?.keylockPreference[deck] = recalledKeylock }
             committed(generation)

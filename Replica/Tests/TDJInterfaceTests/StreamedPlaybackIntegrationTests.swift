@@ -137,12 +137,14 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [
-        (false, false, false), (false, true, false), (true, false, false), (true, true, false), (true, true, true),
+        (false, false, false, false), (false, true, false, false), (true, false, false, false),
+        (true, true, false, false), (true, true, true, false),
+        (false, false, false, true), (true, true, false, true),
     ]) @MainActor
     func coldLoadKeepsAudioAndRecordingSampleExact(
-        scenario: (replacing: Bool, keylock: Bool, sustained: Bool)
+        scenario: (replacing: Bool, keylock: Bool, sustained: Bool, mixerPressure: Bool)
     ) async throws {
-        let (replacing, keylock, sustained) = scenario
+        let (replacing, keylock, sustained, mixerPressure) = scenario
         let (streamed, control, root, playing, store) = try await fixture(streamReference: true)
         defer {
             streamed.stopAudio()
@@ -230,6 +232,7 @@ import Testing
             let parkedGeneration = streamed.generations[.b]
             var stages: [(String, UInt64)] = []
             var sourceReads = tdj_stream_telemetry()
+            var queueFilled = false
             let firstTiming = timings.count
             streamed.loadCheckpoint = { checkpoint in
                 let stage: String
@@ -243,6 +246,14 @@ import Testing
                 }
                 stages.append((stage, DispatchTime.now().uptimeNanoseconds))
                 try compareCallback(stage)
+                if mixerPressure, case .decoded = checkpoint {
+                    for _ in 0..<127 {
+                        try streamed.core.setMixer(.master, value: 1)
+                        try control.core.setMixer(.master, value: 1)
+                    }
+                    #expect(throws: TransportError.queueFull) { try streamed.core.setMixer(.master, value: 1) }
+                    queueFilled = true
+                }
             }
             defer { streamed.loadCheckpoint = nil }
             var loadFinished = false
@@ -253,7 +264,7 @@ import Testing
             }
             defer { load.cancel() }
             while !loadFinished {
-                try compareCallback("opening")
+                if !queueFilled { try compareCallback("opening") }
                 try await Task.sleep(for: .microseconds(2667))
             }
             try await load.value
@@ -262,7 +273,7 @@ import Testing
             #expect(loaded.phase == .ready && loaded.sourceFrame == 0 && loaded.generation != parkedGeneration)
             #expect(streamed.core.streamingSummary().activeAssets == 2)
             for (stage, actual, expected) in timings[firstTiming...] where stage == "submitted" {
-                print("Cold load replacing=\(replacing) keylock=\(keylock) sustained=\(sustained) stage=\(stage) "
+                print("Cold load replacing=\(replacing) keylock=\(keylock) sustained=\(sustained) pressure=\(mixerPressure) stage=\(stage) "
                     + "load_ns=\(actual) control_ns=\(expected) "
                     + "decode_ns=\(stages[0].1 - loadStarted) prepare_ns=\(stages[1].1 - stages[0].1) "
                     + "ack_ns=\(stages[2].1 - stages[1].1) "
