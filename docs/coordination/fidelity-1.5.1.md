@@ -1004,6 +1004,13 @@ Apply sends the recorded marks to the existing magnetic fitter. The worker uses 
 
 All 62 focused Mac cases, 170 archive cases and the iOS ARM64 syntax checks passed. An existing streamed Key Lock case returned a cold-source error during the first run of the final executable. The same executable passed on retry. The Tap cases verify the renderer, saved grid and source position on both sides. Audio candidate timing with a cold cache and paired physical playback remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r928/`.
 
+
+R931 runs the archived Apply file path with a missing transient file and an unreadable transient file. The fixture bridges file access and platform exception unwinding. The native handler reaches the tap-only fit after both errors. All 12 cases passed across both decks, using 72, 120 and 180 BPM tap sequences.
+
+GenErik checks the disk cache when the deck has no prepared events in memory. A dedicated reader lets the lookup proceed while track preparation is paused. Apply uses the existing fit queue and applies the tap-only result if the cache read fails. The parked playhead stays in place. The host tests hold the performance work gate closed while they exercise the same three cache states.
+
+All 20 focused Mac cases, 187 archive cases and the iOS ARM64 syntax checks passed. Physical timing and paired playback remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r931/`. [ARM replay](../../tools/fidelity/arm_grid_tap_cold.py)
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
