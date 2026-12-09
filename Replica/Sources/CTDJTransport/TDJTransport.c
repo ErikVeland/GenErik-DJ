@@ -2337,14 +2337,18 @@ static bool align_grid_edit(tdj_engine *e, int index, deck *previous, deck *edit
     return false;
 }
 
-static bool hotcue_has_audible_reference(tdj_engine *e, int index) {
+static bool deck_audible_in_mix(const mixer *mix, int index, crossfader_attenuation crossfader) {
+    const mixer_deck *channel = &mix->decks[index];
+    return channel->volume.value * channel->gain.current *
+        mixer_crossfader_gain_at(channel->crossfader_assignment.value, crossfader) > 0.005;
+}
+
+static bool has_audible_reference(tdj_engine *e, int index, bool require_sync) {
     crossfader_attenuation crossfader = mixer_current_crossfader_response(&e->mix);
     for (int i = 0; i < e->deck_count; ++i) {
         const deck *peer = &e->decks[i];
-        const mixer_deck *channel = &e->mix.decks[i];
         if (i != index && peer->state == TDJ_PLAYING && (!peer->touch_active || peer->touch_was_playing) &&
-            channel->volume.value * channel->gain.current *
-                mixer_crossfader_gain_at(channel->crossfader_assignment.value, crossfader) > 0.005)
+            (!require_sync || peer->synced) && deck_audible_in_mix(&e->mix, i, crossfader))
             return true;
     }
     return false;
@@ -2416,7 +2420,7 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         install_slicing_hotcue_loop(&proposed, c->value, c->value2);
     proposed.position = proposed.loop_enabled ? proposed.loop_start : c->value;
     proposed.target = clock;
-    if (d->synced && d->bpm > 0 && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
+    if (d->synced && d->bpm > 0 && c->value3 > 0 && has_audible_reference(e, c->deck, false)) {
         double downbeat = active_grid_downbeat(d);
         tdj_synced_play_entry entry = tdj_hotcue_preview_plan(deck_beat(d, c->value) - downbeat, clock, c->value3);
         double frame = deck_frame(d, entry.source_beat + downbeat);
@@ -2481,7 +2485,7 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     if (d->bpm > 0) {
         double source = tdj_ordinary_freeze_beat(deck_beat(d, c->value), c->value2);
         proposed.position = fmax(0, deck_frame(d, source));
-        if (!playing && !retargets_audition && d->synced && c->value3 > 0 && hotcue_has_audible_reference(e, c->deck)) {
+        if (!playing && !retargets_audition && d->synced && c->value3 > 0 && has_audible_reference(e, c->deck, false)) {
             double phase = fmod(source - active_grid_downbeat(d), c->value3);
             proposed.target = fmax(clock, ceil((clock - phase) / c->value3 - 1e-9) * c->value3 + phase);
         }
@@ -3323,6 +3327,35 @@ static uint64_t tempo_generation(tdj_command c, int i) {
     default: return c.preparation_generation_d;
     }
 }
+static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed) {
+    if (proposed->state != TDJ_PLAYING || !proposed->synced || proposed->touch_active ||
+        proposed->braking || proposed->performance_rate != 1 || proposed->jump_pending || proposed->loop_rolling ||
+        !deck_audible_in_mix(&e->mix, index, mixer_current_crossfader_response(&e->mix)) ||
+        !has_audible_reference(e, index, true))
+        return;
+
+    double deadline = ceil(round(beat_now(e) * 4096) / 4096);
+    double low = proposed->loop_enabled ? proposed->loop_start : 0;
+    double high = proposed->loop_enabled ? proposed->loop_end : proposed->asset->frames;
+    double projected = deck_beat(proposed, proposed->position) - proposed->downbeat;
+    double beat = tdj_grid_edit_beat_plan(projected, deadline, deck_beat(proposed, low) - proposed->downbeat,
+                                         deck_beat(proposed, high) - proposed->downbeat, proposed->loop_enabled);
+    if (!isfinite(beat))
+        return;
+
+    double target = deck_frame(proposed, beat + proposed->downbeat);
+    if (proposed->loop_enabled && isfinite(target))
+        target = frame_in_loop(proposed, target);
+    if (!(target >= low && target < high))
+        return;
+
+    proposed->jump_frame = target;
+    proposed->jump_beat = deadline;
+    proposed->jump_pending = true;
+    proposed->jump_loop = false;
+    proposed->pending_stutter.count = 0;
+}
+
 static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, deck *proposed, bool *reanchor) {
     deck *d = &e->decks[index];
     if (!isfinite(c->value) || c->value <= 0 || !isfinite(c->value2) || c->flag < 0 || c->flag > 3)
@@ -3335,8 +3368,11 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
     proposed->anchor = c->value2;
     proposed->downbeat = c->flag;
     *reanchor = false;
-    if (c->value3 == TDJ_GRID_EDIT_RESET)
+    if (c->value3 == TDJ_GRID_EDIT_RESET) {
+        if (index == c->deck)
+            queue_grid_reset_alignment(e, index, proposed);
         return TDJ_OK;
+    }
     bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO;
     if (editor && d->bpm > 0 && !d->map.count)
         *reanchor = align_grid_edit(e, index, d, proposed, c->value3 == TDJ_GRID_EDIT_PHASE);
@@ -3351,6 +3387,13 @@ static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, boo
         d->position = proposed->position;
         reset_deck_keylock(e, index);
         transition_request(e, index, 0);
+    }
+    if (proposed->jump_pending && !d->jump_pending) {
+        d->jump_frame = proposed->jump_frame;
+        d->jump_beat = proposed->jump_beat;
+        d->jump_pending = true;
+        d->jump_loop = false;
+        d->pending_stutter.count = 0;
     }
     d->continuing = proposed->continuing;
     d->grid_click_position_valid = false;
