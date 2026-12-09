@@ -159,6 +159,48 @@ func iPadCrossfaderReleasesToTheSurvivorAndLeavesTheZ1SettingOnFinalLift(cancell
     await control.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func iPadCrossfaderDragUsesTheLatestZ1TargetAndKeepsTheCentreDetent(queueFull: Bool) async throws {
+    let (model, root, startup) = try nativeZ1Fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let session = CrossfaderGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, y: Double) {
+        session.handle(
+            .init(phase: phase, points: [.init(id: 1, x: 0.5, y: y / 100)], ending: phase == .ended ? [1] : []),
+            height: 100, inset: 1, current: model.mixerFaderValue(.crossfader, deck: .a) ?? model.controlDisplay.crossfader
+        ) { _ = model.submitMixer(.crossfader, value: $0, deck: .a) }
+    }
+    send(.began, y: 50)
+    for y in [51.0, 52, 53] {
+        send(.moved, y: y)
+        #expect(core.snapshot()?.crossfader == 0.5)
+    }
+    send(.moved, y: 54)
+    #expect(abs(try #require(core.snapshot()).crossfader - (0.5 + 4.0 / 98)) < 0.000001)
+
+    var values = [UInt16](repeating: 2048, count: 14)
+    values[13] = 3072
+    let payload: [UInt8] = values.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } + [0]
+    let report = try startup.input(.init(reportID: 1, payload: payload))
+    let calibrated = Double(Float(3072 - 32) / Float(4064 - 32))
+    let beforeHardware = try #require(core.snapshot()).crossfader
+    if queueFull {
+        for _ in 0..<127 { try core.setMixer(.master, value: 1) }
+        #expect(throws: TransportError.queueFull) { try core.setMixer(.master, value: 1) }
+    }
+    model.receiveZ1Reports([try #require(report)], refresh: {})
+    if queueFull { #expect(core.snapshot()?.crossfader == beforeHardware) }
+    send(.moved, y: 56)
+    model.refreshPlayback()
+    let expected = calibrated + 2.0 / 98
+    #expect(abs(try #require(core.snapshot()).crossfader - expected) < 0.000001)
+    #expect(abs(model.controlDisplay.crossfader - expected) < 0.000001)
+    send(.ended, y: 75)
+    #expect(abs(try #require(core.snapshot()).crossfader - expected) < 0.000001)
+    await model.finishForShutdown()
+}
+
 private func nativeZ1FilterReport(_ startup: Z1AccessoryProtocol.Startup, deck: DeckID, x: UInt16, buttons: UInt8)
     throws -> Z1InputReport
 {

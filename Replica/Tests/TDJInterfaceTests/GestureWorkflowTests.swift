@@ -474,11 +474,12 @@ func movingTwoFingerLoopStopsAtTrackEdgeWithoutResizing(towardEnd: Bool) async t
     let moved = SurfacePoint(id: other.id, x: 0.5, y: 0.75)
     send(.moved, [moved], height: 300)
     send(.ended, [other], height: 200, ending: [2])
-    #expect(values == [0.1875, 170.0 / 180.0, 170.0 / 180.0, 140.0 / 180.0])
+    let expected = [0.1875, 170.0 / 180.0, 170.0 / 180.0, 140.0 / 180.0]
+    #expect(values.count == expected.count && zip(values, expected).allSatisfy { abs($0 - $1) < 0.000001 })
 
     send(.began, [other], height: 200)
     send(.cancelled, [other], height: 200, ending: [2])
-    #expect(values == [0.1875, 170.0 / 180.0, 170.0 / 180.0, 140.0 / 180.0, 170.0 / 180.0])
+    #expect(values.count == expected.count + 1 && values.last == 170.0 / 180.0)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor

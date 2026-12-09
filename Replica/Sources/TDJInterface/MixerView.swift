@@ -189,7 +189,9 @@ private struct RetainedFilterGrid: View, Equatable {
         #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad {
                 TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: CrossfaderGestureSession.systemCancellation) {
-                    contact.handle($0, height: height, inset: inset, change: setPosition)
+                    contact.handle(
+                        $0, height: height, inset: inset, current: model.mixerFaderValue(.crossfader, deck: .a),
+                        change: setPosition)
                 }
             } else {
                 dragInput(height: height, inset: inset)

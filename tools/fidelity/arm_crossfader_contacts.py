@@ -43,7 +43,8 @@ class CrossfaderContacts:
     def target(self, strip, target, flag, *_):
         assert strip == self.strip and flag == 0
         self.targets.append(word_float(target))
-        put(strip + 0xF8, target)
+        if self.feed_display:
+            put(strip + 0xF8, float_word(-word_float(target)))
         return 0
 
     def send(self, address, contact, position):
@@ -51,6 +52,7 @@ class CrossfaderContacts:
         self.archive.call(address, self.strip, self.location, contact)
 
     def run(self, vertical, last_first, final_location):
+        self.feed_display = False
         put(self.strip + 0x108, self.list, self.list + 8, self.list + 16)
         put(self.strip + 0xD0, float_word(100), float_word(100))
         put(self.strip + 0xF8, float_word(0.5), float_word(0.5))
@@ -78,6 +80,34 @@ class CrossfaderContacts:
         assert get(self.strip + 0x10C)[0] == self.list
         assert len(self.targets) == 3
 
+    def run_drag(self, length, direction, cross_hardware):
+        self.feed_display = True
+        self.targets = []
+        put(self.strip + 0x108, self.list, self.list + 4, self.list + 16)
+        put(self.strip + 0xD0, float_word(length), float_word(length))
+        put(self.strip + 0xF8, 0, 0)
+        arm.mem_write(self.strip + 0x100, b"\x01")
+        contact = self.contacts[0]
+        put(self.list, contact)
+        put(contact, float_word(50), float_word(50), 0, 0, 10, 0, 0, 1)
+        accumulator = previous_target = 0
+        position = 50
+        for index, distance in enumerate((1, 1, 1, 1, 4, 1, -2, 100, -1, -100, 1)):
+            if cross_hardware and index == 6:
+                assert accumulator == 0
+                previous_target = direction * 0.6
+                put(self.strip + 0xF8, float_word(-previous_target))
+            step = direction * distance
+            position += step
+            proposed = (accumulator or previous_target) + 2 * step / (length - 2)
+            if abs(proposed) < 0.08:
+                previous_target, accumulator = 0, proposed
+            else:
+                previous_target, accumulator = min(1, max(-1, proposed)), 0
+            self.send(0xFA980, 10, position)
+            assert abs(self.targets[-1] - previous_target) < 0.000002
+            assert abs(word_float(get(self.strip + 0xFC)[0]) - accumulator) < 0.000002
+
 
 if __name__ == "__main__":
     archive = ArchiveStretch(b"")
@@ -87,5 +117,9 @@ if __name__ == "__main__":
         for case in cases:
             replay.run(*case)
         print(f"{len(cases)} archived crossfader contact sequences passed in both orientations.")
+        drag_cases = list(product((100, 180), (-1, 1), (False, True)))
+        for case in drag_cases:
+            replay.run_drag(*case)
+        print(f"{len(drag_cases) * 11} archived drag steps passed, including the centre detent and both stops.")
     finally:
         archive.accelerate.close()
