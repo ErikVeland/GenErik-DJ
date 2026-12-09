@@ -592,14 +592,13 @@ public final class SampleTransport: @unchecked Sendable {
     public func prepareScheduledGridReset(_ deck: DeckID, commandID: UInt64) -> Task<Bool, Never>? {
         guard let snapshot = snapshot() else { return nil }
         let state = snapshot[deck]
-        let lead = round(255 * sampleRate / 44_100)
-        let framesUntilFade = ceil((state.pendingJumpBeat - snapshot.masterBeat) * 60 * sampleRate / snapshot.masterBPM
-                                   - 1e-6) - lead
+        let framesUntilBeat = ceil((state.pendingJumpBeat - snapshot.masterBeat) * 60 * sampleRate / snapshot.masterBPM
+                                   - 1e-6)
         guard state.gridResetCommand == commandID, state.keylock, abs(state.speed - 1) > 1e-12,
-              framesUntilFade.isFinite, framesUntilFade > 0, let asset = assets[state.generation], !asset.hasStems
+              framesUntilBeat.isFinite, framesUntilBeat > 0, let asset = assets[state.generation], !asset.hasStems
         else { return nil }
         let request = tdj_grid_reset_voice_request(
-            command: commandID, generation: state.generation, preparation_deadline: snapshot.outputFrame + UInt64(framesUntilFade),
+            command: commandID, generation: state.generation, preparation_deadline: snapshot.outputFrame + UInt64(framesUntilBeat),
             position: state.pendingJumpFrame, speed: state.speed,
             loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
         return Task.detached(priority: .utility) { [self, asset] in
