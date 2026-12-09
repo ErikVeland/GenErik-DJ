@@ -11,7 +11,7 @@ enum MixerPanel: String, CaseIterable {
     let deck: DeckID
     @Binding var panel: MixerPanel
     var width: CGFloat = 250
-    @State private var input = MixerPaneInputSession()
+    let input: MixerPaneInputSession
     @Environment(\.deckPanelPresented) private var panelPresented
     @Environment(\.touchSurfaceInputGate) private var parentInput
     @Environment(\.touchSurfaceAcceptsNewContacts) private var acceptsNewContacts

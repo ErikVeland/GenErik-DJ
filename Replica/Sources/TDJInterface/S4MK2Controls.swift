@@ -136,6 +136,7 @@ enum S4MK2Event: Equatable {
     case quantize
     case snap
     case fxAssign(Int, DeckID)
+    case fxPanel(DeckPanelShortcut, DeckID)
     case fxEnable(Int, Int?)
     case fxPot(Int, Int, Double)
 }
@@ -356,7 +357,11 @@ struct S4MK2Controls {
             }
             for unit in 0..<2
             where pressed(left ? 0x12 : 0x10, [[2, 1], [0x80, 0x40], [8, 4], [0x20, 0x10]][index][unit]) {
-                events.append(.fxAssign(unit, deck))
+                if shifts.contains(layers[left ? 0 : 1]) {
+                    events.append(.fxAssign(unit, deck))
+                } else {
+                    events.append(.fxPanel(unit == 0 ? .effects : .equalizer, deck))
+                }
             }
         }
         if let value = calibratedPot(0x07, centered: false) { events.append(.pot(.crossfader, .a, value)) }

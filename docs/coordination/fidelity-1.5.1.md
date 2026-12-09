@@ -797,6 +797,12 @@ R882 replayed 36 hardware slot knob and button transitions through the original 
 
 GenErik now applies the depth knob to one selected slot on each deck assigned to the unit. Hardware slot moves and button presses select their slot. The other slots keep their depth values, and recalling an FX group restores its saved settings. The app keeps its existing assignment workflow. All 30 selected Mac tests and the iOS ARM64 syntax check passed. Hardware panel shortcuts, paired sound and physical A10X response remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r882/`.
 
+R883 replayed the original dispatcher write to `panel_is_fx` for all 16 button cases. FX Assign 1 toggles Effects and FX Assign 2 toggles EQ on the addressed deck. A held button or release sends no new toggle.
+
+GenErik uses these shortcuts on an unshifted press. Hold Shift on the same side to assign an FX unit. If the Filter tab is open, FX Assign 2 cancels its active touches and changes to EQ. The next press closes the EQ drawer.
+
+The baseline host check found two FX-unit assignments on unshifted presses. All 38 focused Mac tests passed, including the shortcut, Shift routing and Filter cancellation checks. The iOS ARM64 syntax check passed. Physical button response, paired sound and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r883/`.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)

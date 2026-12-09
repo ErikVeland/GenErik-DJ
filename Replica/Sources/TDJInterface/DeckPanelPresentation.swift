@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+enum DeckPanelShortcut: Equatable {
+    case effects
+    case equalizer
+}
+
 /// The dock and retained deck surfaces share panel state and cancellation gates.
 @MainActor @Observable final class DeckPanelPresentation {
     private var sizing = DeckPanelsState(extraVisible: false, adaptiveDefaults: true, overlayControls: true)
@@ -95,6 +100,20 @@ import Observation
     func toggleControls() { toggle(.extra) }
     func toggleEffects() { toggle(.effects) }
     func toggleMixer() { toggle(.mixer) }
+    func applyShortcut(
+        _ shortcut: DeckPanelShortcut, mixerPane: MixerPaneInputSession, mixerSelection: MixerPanel,
+        selectEqualizer: () -> Void
+    ) {
+        guard hasTrack else { return }
+        switch shortcut {
+        case .effects:
+            toggleEffects()
+        case .equalizer:
+            let switchingFromFilter = mixerVisible && mixerSelection == .filter
+            if mixerSelection == .filter { mixerPane.select(.equalizer, commit: selectEqualizer) }
+            if !switchingFromFilter { toggleMixer() }
+        }
+    }
     private func requestSpace(_ kind: PerformancePanel) {
         spaceRequestKind = kind
         spaceRequestID = UUID()

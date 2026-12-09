@@ -3,10 +3,10 @@
 from struct import pack, pack_into
 
 from unicorn import UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R4, UC_ARM_REG_SP
 
 from arm_channel_filter import as_float, float_word
-from arm_hotcue_launch import arm, get, put, regs
+from arm_hotcue_launch import arm, get, put, regs, stack
 from arm_s4mk2_filter import centred_position
 from compare_key_lock import ArchiveStretch
 
@@ -17,7 +17,7 @@ def replay(archive):
         allocate(0x600) for _ in range(9)
     )
     field, analogue_dispatch, message_dispatch, button_dispatch = (allocate(4) for _ in range(4))
-    button_state = allocate(12)
+    button_state, notification = allocate(12), allocate(0x20)
     callbacks = (0x156F9C, 0x15721C, 0x1572B8, 0x157354, 0x15706E, 0x1573F0, 0x15748C, 0x157528)
     calibration = tuple((100 + i * 20, 2048 + (i - 3) * 17, 3900 - i * 11) for i in range(8))
 
@@ -122,10 +122,17 @@ def replay(archive):
                     assert len(commands) == pressed
                     if pressed:
                         arm.mem_write(message, commands.pop())
-                        assert get(message)[0] == 0x88 + panel
+                        tag = get(message)[0]
+                        assert tag == 0x88 + panel
                         assert read_field(0x32D996, 2) == side
                         assert read_field(0x32DBF6, 0xB) & 0xFF == 1 - visible
-        print("16 FX Assign press and release cases passed. Press toggles a deck panel.")
+                        put(stack + 0x30, tag)
+                        arm.reg_write(UC_ARM_REG_SP, stack)
+                        arm.reg_write(UC_ARM_REG_R4, notification)
+                        arm.emu_start(0x5626D, 0x56278, count=16)
+                        assert arm.reg_read(UC_ARM_REG_PC) == 0x56278
+                        assert arm.mem_read(notification + 0x1C, 1)[0] == 1 - panel
+        print("16 FX Assign cases passed. Button 1 toggles Effects and button 2 toggles EQ.")
     finally:
         for hook in hooks:
             arm.hook_del(hook)

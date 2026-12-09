@@ -4,6 +4,38 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2UnshiftedFXAssignButtonsArePanelShortcuts() {
+    var controls = S4MK2Controls()
+    var bytes = [UInt8](repeating: 0, count: 98)
+    _ = controls.consume(bytes)
+    bytes[17] = 2
+    bytes[15] = 0x40
+    let events = controls.consume(bytes)
+    #expect(events.contains(.fxPanel(.effects, .a)))
+    #expect(events.contains(.fxPanel(.equalizer, .b)))
+    #expect(!events.contains(.fxAssign(0, .a)))
+    #expect(!events.contains(.fxAssign(1, .b)))
+
+    func shortcuts(_ events: [S4MK2Event]) -> [S4MK2Event] {
+        events.filter {
+            switch $0 {
+            case .fxPanel, .fxAssign: true
+            default: false
+            }
+        }
+    }
+
+    bytes[0] = 1
+    #expect(shortcuts(controls.consume(bytes)).isEmpty)
+    bytes[17] = 0
+    bytes[15] = 0
+    bytes[12] = 0x08
+    #expect(shortcuts(controls.consume(bytes)).isEmpty)
+    bytes[17] = 1
+    bytes[15] = 0x80
+    #expect(shortcuts(controls.consume(bytes)) == [.fxAssign(1, .a), .fxPanel(.effects, .b)])
+}
+
 @Test func s4MK2FXDepthMovesOnlyTheSelectedSlotOnEachAssignedDeck() {
     var unit = S4MK2FXUnit()
     unit.decks = [.a, .b]

@@ -174,6 +174,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     @ObservationIgnored public private(set) var browserPresentationID = UUID()
     @ObservationIgnored let browserPresentationRequests = PassthroughSubject<UUID, Never>()
+    @ObservationIgnored let deckPanelShortcuts = PassthroughSubject<(deck: DeckID, panel: DeckPanelShortcut), Never>()
     public private(set) var browserPresentationExpands = false
     public var helpVisible = false
     public var suggestionDestination: DeckID?
