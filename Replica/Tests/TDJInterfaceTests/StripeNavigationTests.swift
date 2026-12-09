@@ -544,6 +544,106 @@ func stoppedStripeCommitsCursorOnceWithoutStartingOrChangingPhase(streaming: Boo
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func systemStripeCancellationCommitsTheStoppedCueForPlay(streamed: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streamed, prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let before = try #require(model.playback.core.snapshot()?.a)
+    let session = StripeGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, x: Double, ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: ending),
+                       model: model, deck: .a, visibleSeconds: 2, width: 400, height: 40) { _ in }
+    }
+    send(.began, x: 0.8)
+    send(.moved, x: 0.9)
+    #expect(model.displayedStripePlayhead(.a) == Double(track.analysis.frameCount) * 0.9)
+    #expect(model.playback.core.snapshot()?.a.sourceFrame == before.sourceFrame)
+    let finalX = 0.94
+    StripeGestureSession.systemCancellation.deliver(ownsContact: true) {
+        send(.cancelled, x: finalX, ending: [1])
+    } release: {
+        send(.ended, x: finalX, ending: [1])
+    }
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let started = try #require(model.playback.core.snapshot()?.a)
+    let target = Double(track.analysis.frameCount) * finalX
+    #expect(started.phase == .playing && started.synced == before.synced)
+    #expect(abs(started.sourceFrame - target) < 0.001)
+    #expect(!model.playback.playAfterStoppedPreview.contains(.a) && model.displayedStripePlayhead(.a) == nil)
+    _ = model.playback.core.renderOffline(frames: 64)
+    model.refreshPlayback()
+    #expect(abs(try #require(model.stripeMarkerFrames(.a).playhead) - target - 64) < 0.001)
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [1, 2], [false, true]) @MainActor
+func systemStripeCancellationHandsOffThePinchAndKeepsTheNextJump(lifted: Int, streamed: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streamed, prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.performance.quantize = 4
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
+    let core = model.playback.core
+    renderStripeFrames(11_025, model: model)
+    model.refreshPlayback()
+    let before = try #require(core.snapshot())
+    let rate = track.analysis.sampleRate
+    let center = 12.25 * rate
+    model.viewport[.a] = center
+    let session = StripeGestureSession()
+    var seconds = 4.0
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = []) {
+        session.handle(.init(phase: phase, points: points, ending: ending), model: model, deck: .a,
+                       visibleSeconds: seconds, width: 400, height: 40) { seconds = $0 }
+    }
+    send(.began, [.init(id: 1, x: 0.4, y: 0.5), .init(id: 2, x: 0.6, y: 0.5)])
+    let pinched = [SurfacePoint(id: 1, x: 0.3, y: 0.5), SurfacePoint(id: 2, x: 0.7, y: 0.5)]
+    send(.moved, pinched)
+    StripeGestureSession.systemCancellation.deliver(ownsContact: true) {
+        send(.cancelled, pinched, ending: [1, 2])
+    } release: {
+        send(.ended, pinched, ending: [lifted])
+    }
+    #expect(abs(seconds - 2) < 0.000001)
+    #expect(model.viewport[.a] == center && !model.canReturnFromStripePreview(.a))
+    var survivor = pinched[lifted == 1 ? 1 : 0]
+    survivor.x += 0.05
+    send(.moved, [survivor])
+    send(.ended, [survivor], ending: [survivor.id])
+    let preview = try #require(model.viewport[.a])
+    #expect(abs(preview - (center + 0.2 * rate)) < 0.001)
+    #expect(core.snapshot()?.a == before.a)
+    try #require(model.canReturnFromStripePreview(.a))
+
+    let detail = WaveformGestureSession()
+    let tap = SurfacePoint(id: 3, x: 0.5, y: 0.5)
+    detail.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: .a, span: seconds * rate)
+    detail.handle(.init(phase: .ended, points: [tap], ending: [3]), model: model, deck: .a, span: seconds * rate)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let queued = try #require(core.snapshot()?.a)
+    try #require(queued.jumpPending)
+    let deadline = queued.pendingJumpBeat
+    #expect(queued.pendingJumpFrame == 12 * rate && model.viewport[.a] == preview)
+    let wait = Int(((deadline - before.masterBeat) * rate / 2).rounded())
+    try #require(wait > 0)
+    renderStripeFrames(wait + 1, model: model)
+    model.refreshPlayback()
+    let landed = try #require(core.snapshot()?.a)
+    #expect(!landed.jumpPending && landed.phase == .playing && landed.synced)
+    #expect(abs(landed.sourceFrame - 12 * rate - 1) < 0.001)
+    #expect(!model.previewing.contains(.a) && model.viewport[.a] == landed.waveformFrame)
+    #expect(!core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [1, 2], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
 func frozenStripePinchAndPanSnapTheViewWithoutMovingAudio(
     lifted: Int, mode: (cancelled: Bool, automatic: Bool)

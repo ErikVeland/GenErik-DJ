@@ -198,7 +198,7 @@ R634–R643 are merged into local `main`. The implementation preceded testing. F
 | Physical touch and frame pacing | R634 releases held waveform actions when a surface cancels or the app goes inactive. Paired input latency, simultaneous contact and frame pacing remain open. |
 | Workspace and waveform rendering | The existing three-layer workspace and stem-aware waveform shaping follow the product direction. Paired waveform readability remains open. |
 | Transport, Sync and quantisation | R634 retries time-sensitive commands using the latest requested value. R640 uses the existing quantise boundary for a playing stored-loop recall. Paired Play, Stop and queue timing remain open. |
-| Stripe and waveform navigation | R641 restores the original zoom when a stripe pinch is cancelled. Paired handoff, edge behaviour and follow timing remain open. |
+| Stripe and waveform navigation | R641 restores the original zoom when the app cancels the stripe pinch. R947 uses the lift path for UIKit cancellation of individual stripe contacts. Paired handoff, edge behaviour and follow timing remain open. |
 | Beatgrid editing and synced propagation | Earlier source covers the recovered bar and loop-edge planners. The original magnetic fit and audible grid edit transitions remain open. |
 | Hotcues and ordinary loops | R643 keeps preparation on the requested frame during concurrent controls. R670, R673 and R674 match ordinary Hotcue preview, seek and Play handoff. R676 matches the playable entry for an ordinary Hotcue during an active loop. R678 uses that entry for a saved-loop pad press during ordinary playback. R679 and R681 match ordinary stopped preview and lift with and without a prepared loop. R683 matches the rendered Flux lift after Play takeover and uses Loop In for a queued start before any new source report. Early renderer reports, slicing, paired audio and overlapping holds remain open. |
 | Freeze, Flux and SuperSlicer | Build 312 carries the recovered Pitch constants. R634 covers interrupted waveform holds. Paired slice release, parent-loop return and audio with mixer contacts held remain open. |
@@ -569,6 +569,16 @@ R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch
 GenErik previously cancelled the full waveform surface when UIKit cancelled one or more owned touches. The host baseline dropped the surviving SuperSlicer contact on both resident and streamed tracks. The waveform now sends only the supplied cancellations through its existing lift path. A surviving slice can take over, and a moved loop can finish on lift. App-driven cancellation still uses its existing cleanup when the layout, input gate or scene changes.
 
 The six new Mac cases cover resident and file-backed playback, a crossfader kept under the other hand, both loop touch-ending variants and a surviving SuperSlicer finger. The peer headphone audio matched an uninterrupted control sample for sample. Thirteen related Mac cases and the iOS ARM64 Swift parse passed. The archive also passed 48 Slice ownership cases, 288 SuperSlicer row cases, 72 grid joins and two first-lift checks. Physical UIKit delivery and A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r946`.
+
+### Overview stripe release after UIKit cancellation
+
+R947 applies the archived `EAGLView` release rule to the overview stripe. The archive's cancellation entry forwards the affected touch set to its touch-end handler. The stripe and Freeze replays verify the downstream release and pinch handoff separately. [Touch dispatch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py) · [Stripe pinch replay](../../tools/fidelity/arm_frozen_stripe_pinch.py)
+
+The GenErik baseline rolled back the stripe on UIKit cancellation. Play then used the old cue on a stopped deck. On a playing deck the pinch zoom reverted and the surviving contact lost its pan. GenErik now routes only the affected UIKit contacts through the stripe's existing lift path. App-driven cancellation still restores the saved viewport and zoom.
+
+The stopped case sends Play immediately after the contact ends. It checks that the final touch coordinate becomes the playback cue, including when the file still needs preparation. The playing cases check either pinch finger lifting, a pan with the survivor, a detailed-waveform tap at the retained preview and follow when the queued jump lands. Both use resident and file-backed tracks. Physical UIKit delivery remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r947`.
+
+All 608 archive and paired cases passed, including 560 stripe jump timing comparisons. All 29 focused Mac cases passed, including the six new cases. The iOS ARM64 Swift parse passed.
 
 ## Continuous audio and physical touch
 

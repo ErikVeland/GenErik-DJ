@@ -1017,7 +1017,8 @@ struct DeckRailButtonStyle: ButtonStyle {
                     model: model, deck: deck, width: geometry.size.width, frameCount: Double(track.analysis.frameCount),
                     duration: track.analysis.duration, visibleSeconds: visibleSeconds)
             }.clipped().contentShape(Rectangle()).overlay {
-                TouchSurface(geometryPolicy: .retainContactSpace) { event in
+                TouchSurface(geometryPolicy: .retainContactSpace,
+                             systemCancellation: StripeGestureSession.systemCancellation) { event in
                     session.handle(
                         event, model: model, deck: deck, visibleSeconds: visibleSeconds,
                         width: geometry.size.width, height: max(0, geometry.size.height - controlInset),
