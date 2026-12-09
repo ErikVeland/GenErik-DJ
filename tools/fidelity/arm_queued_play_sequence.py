@@ -42,7 +42,7 @@ class QueuedPlay(ScratchMix):
         else:
             self.calls.append(["schedule" if address == 0x181338 else "stop"])
 
-    def run(self, size, intervening_blocks, source):
+    def run(self, size, intervening_blocks, source, *, stop=None):
         self.install(1, 0)
         self.calls.clear()
         allocate = self.archive.allocate
@@ -51,7 +51,9 @@ class QueuedPlay(ScratchMix):
         origin = RATE
         phase = beat // 2
         boundary = origin + round(FRAMES_PER_BEAT / 2)
-        if intervening_blocks is None:
+        if stop is not None:
+            intervening_blocks = (boundary - origin + 512 + size - 1) // size
+        elif intervening_blocks is None:
             intervening_blocks = (boundary - origin - 512) // size
         put(root + 0x804, phase, 0)
         put(clock, origin, 0, phase, 0, float_word(120))
@@ -109,12 +111,21 @@ class QueuedPlay(ScratchMix):
         for index in range(chunk - 2, chunk + 4):
             self.cache_block(0, index, 1, TAG)
         audio_before = [value for block in range(intervening_blocks) for value in render(origin + block * size)]
-        assert not any(audio_before), audio_before
         second_frame = origin + intervening_blocks * size
         second_phase = phase + round(intervening_blocks * size * beat / FRAMES_PER_BEAT)
         put(root + 0x804, *words(second_phase))
         put(CLOCK + 0x24, *words(second_frame))
         put(clock + 0x24, *words(second_frame))
+        if stop is not None:
+            assert any(audio_before[-size:])
+            if stop:
+                arm.mem_write(deck + 0xBC, b"\1")
+                self.archive.call(0x4CED8, root, 1)
+                self.archive.call(0x181928, deck, clock, *words(second_phase))
+                assert self.calls == [["stop"]] and flags() == [0] * 5
+            return [value for frame in range(second_frame, second_frame + 512, size) for value in render(frame)]
+
+        assert not any(audio_before), audio_before
         self.archive.call(0x17F468, deck, clock, root + 0x8800)
         self.archive.call(0x4CED8, root, 1)
         second, self.calls[:] = self.calls[:], []
