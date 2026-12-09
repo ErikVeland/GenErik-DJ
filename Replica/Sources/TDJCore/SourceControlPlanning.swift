@@ -607,6 +607,7 @@ extension SourceControl {
         if let resetAlignmentPosition {
             var alignment = target
             alignment.position = resetAlignmentPosition
+            alignment.gridResetPreroll = true
             targets.append(alignment)
         }
         if let stripeExitPosition {
@@ -642,6 +643,7 @@ extension SourceControl {
             var pending = target
             pending.stutter = nil
             pending.position = bounded(state.pendingJumpFrame)
+            pending.gridResetPreroll = state.pendingGridReset == true && !state.touchActive
             if state.pendingJumpIsLoop {
                 pending.loopStart = state.pendingLoopEnd > 0 ? state.pendingJumpFrame : 0
                 pending.loopEnd = state.pendingLoopEnd

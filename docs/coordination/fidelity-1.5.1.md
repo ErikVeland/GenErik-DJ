@@ -959,6 +959,12 @@ R919 passes the archived reset requests through the native voice queue and rende
 
 The 72 mixer cases use prepared synthetic audio and the same mixer timing for requests from both decks. They cover unchanged and changed tempo, loops, and 64-, 128- and 256-frame callbacks. GenErik already matches the beat decision in the host tests. The first host fixture was shorter than two requested alignment positions. The final fixture extends both tracks past the alignment. All 32 Mac cases, the 72 existing archive reset cases and the iOS ARM64 syntax check passed. Matching the archive fade and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r919/`.
 
+R920 measures the two tagged voices across TDJ1's scheduled alignment fade. In all 24 cases that waited until the next beat, the outgoing gain falls linearly as the incoming gain rises. GenErik's baseline emitted no incoming audio before the beat. The reset now blends the next source ahead of a scheduled alignment and keeps the playhead on the current source until the beat. For a streamed track, preparation includes the lead-in and the alignment position. The mixer reads the lead-in from the pinned cache.
+
+The six host audio cases compare both fade gains at 44.1 and 48 kHz across 64-, 128- and 256-frame callbacks. They keep the alignment on the beat and detect no missed reads in the streamed loop. The first streamed fixture used a loop shorter than a bar. The scheduler wrapped the target away from the tag. The final fixture uses a four-beat loop. All 40 Mac cases, 144 archive cases and the iOS ARM64 syntax checks passed.
+
+The fade applies to playback that can read PCM directly. Resets due too soon to render the full lead-in and transitions with active spectral Key Lock keep their existing audio path. Those cases, phase across a loop seam and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r920/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

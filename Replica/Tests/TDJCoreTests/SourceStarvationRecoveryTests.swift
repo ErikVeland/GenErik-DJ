@@ -62,7 +62,7 @@ func sourceStarvationRefillsWithoutStoppingEitherDeck(synced: Bool, sourceDeck: 
     _ = render()
     var target = tdj_stream_target(position: 0, source_speed: synced ? 1.2 : 1, performance_rate: 1,
                                   loop_start: 0, loop_end: 0, continuing_position: 0, scratch_reserve_rate: 0, keylock: 1,
-                                  reserve_continuing: 0, bidirectional_scratch: 0, stutter: .init())
+                                  reserve_continuing: 0, bidirectional_scratch: 0, grid_reset_preroll: 0, stutter: .init())
     var request = tdj_stream_request()
     try #require(tdj_asset_plan_target(stream, &target, 1, UInt64(sourceDeck + 1), &request) == TDJ_STREAM_READY.rawValue)
     let ticket = tdj_asset_request_prepare(stream, &request)

@@ -36,7 +36,7 @@ typedef struct {
 typedef struct {
     double position, source_speed, performance_rate, loop_start, loop_end, continuing_position;
     double scratch_reserve_rate;
-    uint32_t keylock, reserve_continuing, bidirectional_scratch;
+    uint32_t keylock, reserve_continuing, bidirectional_scratch, grid_reset_preroll;
     tdj_stutter_sequence stutter;
 } tdj_stream_target;
 double tdj_controller_scratch_reserve_rate(double platter_rate);

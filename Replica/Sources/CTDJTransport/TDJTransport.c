@@ -50,7 +50,7 @@ typedef struct {
     uint32_t stem_sends;
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
-    uint64_t scratch_resume_at, stopped_report_frame;
+    uint64_t scratch_resume_at, stopped_report_frame, grid_reset_request_frame;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
@@ -68,7 +68,7 @@ typedef struct {
     double loop_start, loop_end, continuing, performance_rate, jump_frame, jump_beat;
     double scratch_source_rate, scratch_reserve_rate;
     double touch_start, touch_end, touch_loop_frame, pending_touch_end, pending_loop_end, pending_loop_position;
-    bool jump_loop, loop_rolling, hotcue_loop_tail;
+    bool jump_loop, loop_rolling, hotcue_loop_tail, jump_grid_reset;
     bool grid_click, grid_click_position_valid;
     double grid_click_offset, grid_click_next, grid_click_last;
     unsigned grid_click_age;
@@ -114,7 +114,7 @@ typedef struct {
     _Atomic double loop_start, loop_end, continuing, performance_rate;
     _Atomic double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     _Atomic double pending_loop_position;
-    _Atomic int32_t touch_was_playing, jump_loop, slice_play_promoted, slice_play_preparing, ordinary_freeze;
+    _Atomic int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     _Atomic double pending_touch_rate;
     _Atomic int32_t pending_touch_rate_valid;
     atomic_stutter stutter, pending_stutter;
@@ -1706,6 +1706,7 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
     }
     if (d->jump_pending) {
         t.position = d->jump_frame;
+        t.grid_reset_preroll = d->jump_grid_reset && !d->touch_active;
         t.stutter.count = 0;
         if (d->jump_loop) {
             t.position = d->pending_loop_position;
@@ -1766,6 +1767,7 @@ static unsigned future_targets(deck *d, double master, unsigned timeline, unsign
     if (!d->jump_pending || d->promoted_exit == PROMOTED_EXIT_MIXING)
         return 1;
     t.position = d->jump_frame;
+    t.grid_reset_preroll = d->jump_grid_reset && !d->touch_active;
     t.stutter.count = 0;
     if (d->jump_loop) {
         t.position = d->pending_loop_position;
@@ -2047,6 +2049,30 @@ static bool prepared_hotcue_waits_for_file(const dry_transition *transition, dou
 
 static unsigned prepared_hotcue_fade_length(double output_rate) {
     return (unsigned)fmax(1, round(255 * output_rate / 44100)) + 1;
+}
+
+static void mix_grid_reset_preroll(const deck *d, uint64_t remaining, unsigned length, double step,
+                                   double *left, double *right) {
+    double position = d->jump_frame - remaining * step;
+    if (d->loop_enabled)
+        position = frame_in_loop(d, position);
+    if (!(position >= 0 && position < d->asset->frames))
+        return;
+    uint64_t first = (uint64_t)position, next = first + 1 < d->asset->frames ? first + 1 : first;
+    if (d->loop_enabled && next >= d->loop_end)
+        next = (uint64_t)d->loop_start;
+    uint32_t available;
+    const float *a = d->asset->stream ? tdj_stream_render_span(d->asset, first, &available)
+                                     : d->asset->samples + 2 * first;
+    const float *b = d->asset->stream ? tdj_stream_render_span(d->asset, next, &available)
+                                     : d->asset->samples + 2 * next;
+    if (!a || !b)
+        return;
+    double phase = position - first;
+    double incoming = (double)(length - 1 - remaining) / length;
+    double outgoing = (double)remaining / length;
+    *left = *left * outgoing + (a[0] + (b[0] - a[0]) * phase) * incoming;
+    *right = *right * outgoing + (a[1] + (b[1] - a[1]) * phase) * incoming;
 }
 
 double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock) {
@@ -2677,6 +2703,7 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     } else {
         // A pending loop change with no end releases the loop at the jump.
         proposed.jump_pending = proposed.jump_loop = true;
+        proposed.jump_grid_reset = false;
         proposed.jump_frame = proposed.pending_loop_position = position;
         proposed.pending_loop_end = 0;
         proposed.jump_beat = audible_queue ? fmax(d->target, deadline) : deadline;
@@ -2835,6 +2862,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->loop_rolling, d->loop_rolling);
         atomic_store(&p->touch_active, d->touch_active);
         atomic_store(&p->jump_pending, d->jump_pending);
+        atomic_store(&p->jump_grid_reset, d->jump_pending && d->jump_grid_reset);
         atomic_store(&p->loop_start, d->loop_start);
         atomic_store(&p->loop_end, d->loop_end);
         atomic_store(&p->continuing, d->continuing);
@@ -3358,6 +3386,8 @@ static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed)
     proposed->jump_frame = target;
     proposed->jump_beat = plan.reference_beat;
     proposed->jump_pending = true;
+    proposed->jump_grid_reset = true;
+    proposed->grid_reset_request_frame = e->frame;
     proposed->jump_loop = false;
     proposed->pending_stutter.count = 0;
 }
@@ -3398,6 +3428,8 @@ static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, boo
         d->jump_frame = proposed->jump_frame;
         d->jump_beat = proposed->jump_beat;
         d->jump_pending = true;
+        d->jump_grid_reset = proposed->jump_grid_reset;
+        d->grid_reset_request_frame = proposed->grid_reset_request_frame;
         d->jump_loop = false;
         d->pending_stutter.count = 0;
     }
@@ -4394,6 +4426,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.jump_frame = destination;
             proposed.jump_beat = execution_beat;
             proposed.jump_pending = true;
+            proposed.jump_grid_reset = false;
             proposed.pending_stutter.count = 0;
         }
         if (exit_loop)
@@ -4429,6 +4462,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->jump_frame = destination;
             d->jump_beat = execution_beat;
             d->jump_pending = true;
+            d->jump_grid_reset = false;
         } else {
             if (preroll_hotcue) {
                 dry_transition *transition = &e->transitions[c.deck];
@@ -4545,6 +4579,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.pending_loop_position = destination;
             proposed.jump_beat = (floor(beat_now(e) / c.value3) + 1) * c.value3;
             proposed.jump_pending = true;
+            proposed.jump_grid_reset = false;
             proposed.jump_loop = true;
         }
         if (c.flag || proposed.state != TDJ_ENDED) {
@@ -4562,6 +4597,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->pending_loop_position = destination;
             d->jump_beat = (floor(beat_now(e) / c.value3) + 1) * c.value3;
             d->jump_pending = true;
+            d->jump_grid_reset = false;
             d->jump_loop = true;
             return TDJ_OK;
         }
@@ -4731,6 +4767,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.jump_frame = c.value;
                 proposed.jump_beat = slice_deadline;
                 proposed.jump_pending = true;
+                proposed.jump_grid_reset = false;
                 proposed.pending_touch_end = c.value2;
                 proposed.pending_stutter = c.stutter;
                 proposed.pending_touch_rate_valid = with_rate;
@@ -4781,6 +4818,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->jump_frame = c.value;
                 d->jump_beat = slice_deadline;
                 d->jump_pending = true;
+                d->jump_grid_reset = false;
                 d->pending_touch_end = c.value2;
                 d->pending_stutter = c.stutter;
                 d->pending_touch_rate_valid = with_rate;
@@ -5645,6 +5683,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             d->promoted_exit = PROMOTED_EXIT_IDLE;
         if (d->promoted_exit != PROMOTED_EXIT_IDLE)
             exit_frames[i] = output_frame_for_beat(e, d->jump_beat, true);
+        else if (d->jump_pending && d->jump_grid_reset)
+            exit_frames[i] = output_frame_for_beat(e, d->jump_beat, false);
         if (e->transitions[i].prepared_varispeed && d->asset && d->loop_enabled && !d->keylock &&
             !d->map.count && !d->groove.mode && !d->vocal_mode && !stem_active(d) &&
             fabs(source_rate(e, d) - 1) > 1e-12)
@@ -5834,7 +5874,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->state = TDJ_PLAYING;
                 d->last_start = e->frame;
             }
-            bool jump_due = d->jump_pending && (d->promoted_exit != PROMOTED_EXIT_IDLE
+            bool jump_due = d->jump_pending && (d->promoted_exit != PROMOTED_EXIT_IDLE || d->jump_grid_reset
                 ? e->frame >= exit_frames[i] : beat_now(e) >= d->jump_beat);
             bool first_slice_read = jump_due && waiting_for_slice(d);
             if (first_slice_read) {
@@ -6017,6 +6057,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (!keep_sequence)
                     d->position = destination;
                 d->jump_pending = false;
+                d->jump_grid_reset = false;
                 if (d->touch_active && !keep_sequence) {
                     d->touch_start = d->jump_frame;
                     d->touch_end = d->pending_touch_end;
@@ -6206,6 +6247,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 scratch_filter_pair(transition, &dl, &dr, entry_gain);
             }
             double step = d->asset->rate / e->rate * source_rate(e, d);
+            if (d->jump_pending && d->jump_grid_reset && exit_frames[i] > e->frame &&
+                exit_frames[i] - e->frame < preview_fade_length &&
+                exit_frames[i] - d->grid_reset_request_frame >= preview_fade_length - 1 &&
+                d->performance_rate == 1 && !d->braking && !d->touch_active && !d->vocal_mode && !stem_active(d) &&
+                !fade->length && incoming_ready &&
+                (!render_keylock || (!tdj_keylock_spectral(e->keylocks[i]) && fabs(source_rate(e, d) - 1) <= 1e-12)))
+                mix_grid_reset_preroll(d, exit_frames[i] - e->frame, preview_fade_length, step, &dl, &dr);
             if (fade->length)
                 mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
                            step, segment_boundary, incoming_ready, &dl, &dr);
@@ -6548,6 +6596,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .loop_rolling = atomic_load(&p->loop_rolling),
                                 .touch_active = atomic_load(&p->touch_active),
                                 .jump_pending = atomic_load(&p->jump_pending),
+                                .jump_grid_reset = atomic_load(&p->jump_grid_reset),
                                 .loop_start = atomic_load(&p->loop_start),
                                 .loop_end = atomic_load(&p->loop_end),
                                 .braking = atomic_load(&p->braking),

@@ -14,6 +14,7 @@ from compare_key_lock import ArchiveStretch, float_word
 
 FRAME = 88_200
 EXACT_BEAT = 42 * beat
+ENVELOPE_OFFSETS = (-256, -255, -254, -192, -128, -64, -2, -1, 0, 1, 2, 16, 64, 128, 256)
 
 
 def renderers(probe, loop, clock, commands, block):
@@ -63,15 +64,21 @@ def renderers(probe, loop, clock, commands, block):
     put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
     put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
     capture = [dict(first=None, last=None, audible=0) for _ in slots]
+    deadline = log[-1]["nominal_frame"]
+    envelope = {offset: [] for offset in ENVELOPE_OFFSETS if deadline + offset >= FRAME}
     silent_frames = 0
     for frame in range(FRAME, max(FRAME, final[-1]["starts"]) + 512 + block, block):
         put(context + 0x28, *words(frame))
         for buffer in (left, right, *scratch):
             arm.mem_write(buffer, bytes(block * 4))
         prior = (0,) * block
+        offsets = [offset for offset in envelope if frame <= deadline + offset < frame + block]
         for renderer, output in zip(slots, capture):
             archive.call(0x194C40, renderer, context)
             samples = unpack(f"<{block}i", arm.mem_read(left, block * 4))
+            for offset in offsets:
+                sample = deadline + offset - frame
+                envelope[offset].append(samples[sample] - prior[sample])
             changed = [frame + offset for offset, (a, b) in enumerate(zip(prior, samples)) if a != b]
             if changed:
                 if output["first"] is None:
@@ -88,8 +95,13 @@ def renderers(probe, loop, clock, commands, block):
         assert capture[0]["first"] < capture[-2]["first"] < capture[-1]["first"], (clock, block, capture)
         assert all(output["audible"] == 0 for output in capture[1:-2]), (clock, block, capture)
         assert log[-1]["nominal_frame"] - capture[-1]["first"] == 254, (clock, block, log, capture)
+        for offset in (-255, -254, -192, -128, -64, -2, -1):
+            outgoing, incoming = envelope[offset][-2:]
+            assert abs(outgoing / TAG + offset / 256) < 0.0001, (block, offset, outgoing)
+            assert abs(incoming / TAG - (255 + offset) / 256) < 0.0001, (block, offset, incoming)
     assert silent_frames <= 2, (clock, block, capture, silent_frames)
-    return dict(loop=loop, clock=clock, block=block, commands=log, output=capture, silent_frames=silent_frames)
+    return dict(loop=loop, clock=clock, block=block, commands=log, output=capture, envelope=envelope,
+                pcm_tag=TAG, silent_frames=silent_frames)
 
 
 def main():
