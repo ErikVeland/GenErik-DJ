@@ -3,6 +3,90 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [64, 128, 512], [(false, 0), (true, 0), (false, 17), (true, 17)])
+func simultaneousScheduledJumpsShareTheShortCallbackKeyLockBudget(
+    blockSize: Int, scenario: (overview: Bool, lead: Int)
+) throws {
+    let (overview, lead) = scenario
+    let rate = 44_100.0
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let control = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let decks: [DeckID] = [.a, .b]
+    let destinations = [176_400.0, 264_600.0]
+    let controls = [core, control]
+    for transport in controls {
+        transport.setBeatLockEnabled(false)
+        try transport.setMasterBPM(150)
+        try transport.setMixer(.crossfader, value: 0)
+        try transport.setMixer(.cueBlend, value: 0)
+        try transport.setMixer(.cue, value: 1, deck: .b)
+        for (index, deck) in decks.enumerated() {
+            let samples: [Float] = (0..<330_750).flatMap { frame in
+                let sample: Float = frame < Int(destinations[index]) - 4000 ? 0.125 : 0.25
+                return deck == .a ? [sample, 0] : [0, sample]
+            }
+            let generation = try transport.load(
+                PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: deck, grid: grid, keylock: true)
+            try transport.play(deck: deck, generation: generation)
+        }
+    }
+    for _ in 0..<8 {
+        for transport in controls { _ = transport.renderBusesOffline(frames: 512) }
+    }
+    let before = try #require(core.snapshot())
+    for transport in controls {
+        for (deck, destination) in zip(decks, destinations) {
+            let generation = before[deck].generation
+            if overview {
+                try transport.submit(.stripePreviewJump(destination + 100, deck, generation, barQuantized: true))
+            } else {
+                try transport.perform(.jump, deck: deck, generation: generation, value: destination, end: 4)
+            }
+        }
+        transport.processControlsWhileIdle()
+        let waiting = try #require(transport.snapshot())
+        for deck in decks {
+            #expect(waiting[deck].jumpPending && waiting[deck].pendingJumpBeat == 4)
+            #expect(waiting[deck].sourceFrame == before[deck].sourceFrame)
+        }
+    }
+    let boundary = 70_560
+    let callbackStart = boundary - lead
+    for frame in stride(from: Int(before.outputFrame), to: callbackStart, by: blockSize) {
+        let count = min(callbackStart - frame, blockSize)
+        _ = core.renderBusesOffline(frames: count)
+        _ = control.renderBusesOffline(frames: count)
+    }
+    let waiting = try #require(core.snapshot())
+    try #require(waiting.a.jumpPending && waiting.b.jumpPending && waiting.outputFrame == UInt64(callbackStart))
+    for index in 0..<2 {
+        let began = metrics.begin()
+        let actual = core.renderBusesOffline(frames: blockSize)
+        metrics.end(began: began, frames: UInt32(blockSize), sampleTime: Double(index * blockSize), validTime: true)
+        let split = index == 0 && blockSize <= 128 ? lead : 0
+        let prefix = split > 0 ? control.renderBusesOffline(frames: split)
+            : (left: [], right: [], cueLeft: [], cueRight: [])
+        if blockSize <= 128 { try control.setKeylock(index == 1, deck: .b, generation: before.b.generation) }
+        let expected = control.renderBusesOffline(frames: blockSize - split)
+        #expect(actual.left == prefix.left + expected.left && actual.right == prefix.right + expected.right)
+        #expect(actual.cueLeft == prefix.cueLeft + expected.cueLeft && actual.cueRight == prefix.cueRight + expected.cueRight)
+        #expect(actual.left.allSatisfy { $0 > 0 } && actual.cueRight.allSatisfy { $0 > 0 })
+        let state = try #require(core.snapshot())
+        for (deck, destination) in zip(decks, destinations) {
+            #expect(state[deck].phase == .playing && state[deck].synced && !state[deck].jumpPending)
+            #expect(state[deck].sourceFrame == destination + Double((index + 1) * blockSize - lead) * 1.25)
+        }
+    }
+    let events = try #require(metrics.summary().keylockPrimeProbe).events.filter { $0.sourceFrame >= destinations[0] }
+    #expect(events.map(\.deck) == [0, 1])
+    #expect(events.map(\.callbackIndex) == (blockSize <= 128 ? [1, 2] : [1, 1]))
+    print("Scheduled jump \(blockSize) frames, overview \(overview), lead \(lead), prime thread CPU µs:", events.map {
+        [$0.callbackIndex, UInt64($0.threadCPUMicroseconds ?? 0)]
+    })
+}
+
 @Test(arguments: [64, 128, 512], [0.8, 1.25])
 func simultaneousWaveformDropsShareTheShortCallbackKeyLockBudget(blockSize: Int, speed: Double) throws {
     let rate = 44_100.0

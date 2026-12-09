@@ -760,6 +760,16 @@ Live waveform drops now use the existing Key Lock rebuild limit. Both decks land
 
 All 79 distinct Mac cases and 346 archive regressions passed. In the focused rerun, the short callbacks each spent 0.41 to 0.44 ms of Mac thread CPU on one rebuild. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical touch timing, A10X callback cost and paired music remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1011`. [Archive seek replay](../../tools/fidelity/arm_dual_key_lock_seek.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
 
+#### Key Lock at simultaneous scheduled jumps
+
+R1012 runs TDJ1's Overview source and clock selection at `0x1808FE` and `0x4D8F0`, then passes both results through the deck scheduler at `0x181338`. Both replacements are installed for the same bar. They request the prepared stretch cache for their own tempo ratios. All 12 native cases begin replacement audio 254 samples before the scheduled beat. The outgoing voices remain audible through the sample before the beat. The cases cover both command orders, two tempos and three callback sizes.
+
+GenErik's normal quantized jumps and Overview jumps used both Key Lock rebuilds in the callback containing the cut. The four short baseline cases used 0.76 to 0.81 ms of Mac thread CPU for the two rebuilds. The renderer now applies the existing rebuild limit when an ordinary queued jump reaches its deadline.
+
+Both decks enter the requested source position at the original beat and keep advancing at the requested tempo. The second deck uses varispeed through the rest of a 64- or 128-frame callback. Its Key Lock processor starts in the next callback. The host fixture compares master and isolated Cue with a control that enables the second processor on the same callback.
+
+All 48 distinct Mac cases and 39 archive regressions passed. The focused run places the cut at callback start or 17 samples inside it. Both buses match the staged control sample for sample. Each short callback spent 0.36 to 0.42 ms of thread CPU on one rebuild. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music and physical timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1012`. [Archive jump replay](../../tools/fidelity/arm_dual_key_lock_stripe_jump.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 ### Key Lock during a full mixer command queue
 
 R981 fills the 127 standard render slots while both decks play. Deck A is synced at 1.25× on master. Deck B is isolated in the headphones. The fixture sends one or two Key Lock presses through the controller and checks the requested state, the renderer and the displayed control. All four resident baseline cases reject each press when the queue is full.

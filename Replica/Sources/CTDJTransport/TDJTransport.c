@@ -6518,6 +6518,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->promoted_exit = PROMOTED_EXIT_IDLE;
             } else if (jump_due) {
                 grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
+                bool ordinary_jump = !d->jump_loop && !d->jump_grid_reset && !d->touch_active &&
+                    !d->ordinary_freeze && d->promoted_exit == PROMOTED_EXIT_IDLE;
                 bool use_prepared_reset =
                     atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
                     reset_voice->cut_frame == e->frame && grid_reset_voice_matches(e, i);
@@ -6570,6 +6572,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->pending_touch_rate_valid = false;
                 }
                 set_performance_rate(e, i, rate, true);
+                if (ordinary_jump)
+                    d->keylock_enable_pending = d->state == TDJ_PLAYING && d->keylock;
                 if (use_prepared_reset) {
                     tdj_keylock *old = e->keylocks[i];
                     tdj_keylock_inherit_trace(reset_voice->processor, old);
