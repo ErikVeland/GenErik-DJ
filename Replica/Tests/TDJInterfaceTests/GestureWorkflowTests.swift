@@ -736,3 +736,53 @@ func syncedLoopButtonPreparesAStreamedExitWhileTheLoopPlays() async throws {
     #expect(!model.playback.core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [1, 2], [(0.04, 0.00), (0.106, 16.0), (0.110, 0.0), (0.04, 17.0)])
+@MainActor func waveformLoopTapQueuesOnlyOnTheFirstEligibleLift(
+    lifted: Int, input: (hold: Double, travel: Double)
+) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    let grid = try #require(model.grid(.a))
+    let start = grid.frame(atBeat: 2)
+    let end = grid.frame(atBeat: 2.5)
+    model.setLoop(start: start, end: end, deck: .a)
+    await model.flushTransportRequests()
+    _ = model.playback.core.renderOffline(frames: 4096)
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot)
+    try #require(before.a.loopEnabled && before.a.phase == .playing && before.a.synced && !before.a.fluxEnabled)
+
+    let gesture = WaveformGestureSession()
+    let p = SurfacePoint(id: 1, x: 0.3, y: 0.3)
+    let q = SurfacePoint(id: 2, x: 0.7, y: 0.3)
+    let foreign = SurfacePoint(id: 3, x: 0.9, y: 0.3)
+    let width = 800.0
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], at time: Double, ending: Set<Int> = []) {
+        gesture.handle(.init(phase: phase, points: points, ending: ending, referenceWidth: width,
+            timestamp: time), model: model, deck: .a, span: 44_100)
+    }
+    send(.began, [p], at: 10)
+    send(.began, [p, q], at: 10.02)
+    let moved = [p, q].map { SurfacePoint(id: $0.id, x: $0.x + input.travel / width, y: $0.y) }
+    send(.moved, moved, at: 10.025)
+    send(.ended, moved + [foreign], at: 10.03, ending: [3])
+    #expect(model.playbackSnapshot?.a.jumpPending == false)
+    send(.ended, moved, at: 10.02 + input.hold, ending: [lifted])
+    await model.flushTransportRequests()
+    let first = try #require(model.playbackSnapshot)
+    let tap = input.hold <= 0.108 && input.travel <= 16
+    #expect(first.a.jumpPending == tap && first.a.loopEnabled)
+    #expect(first.a.sourceFrame == before.a.sourceFrame)
+    if tap { #expect(first.a.pendingJumpBeat == ceil(before.masterBeat)) }
+    let survivor = try #require(moved.first { $0.id != lifted })
+    send(.ended, [survivor], at: 10.04 + input.hold, ending: [survivor.id])
+    await model.flushTransportRequests()
+    let second = try #require(model.playbackSnapshot)
+    #expect(second.a.jumpPending == tap && second.a.pendingJumpBeat == first.a.pendingJumpBeat)
+    await model.finishForShutdown()
+}
