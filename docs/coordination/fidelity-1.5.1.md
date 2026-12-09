@@ -845,6 +845,12 @@ GenErik routes Shift and platter touch on a playing deck to its existing stripe 
 
 All 44 focused Mac tests and the iOS ARM64 syntax check passed. The controller fixture uses prepared PCM to verify continuous output during preview and a stop at the moving playhead. The waveform test confirms a single queued jump and resumed following with resident and streamed audio. Earlier host logs retain the disk-space failure and the file-backed fixture failures.
 
+R890 sends the complete 98-byte input report through TDJ1's S4 MK2 reader at `0x169D68`. It reads each wheel before the digital button edges. A turn on the report that starts stripe preview belongs to the previous mode. A turn on the lift report still uses the held-platter step. The next report uses the released step. A wheel message also precedes the Play edge when both change in one report. At exactly 512 counts of movement, the decoder keeps the sign of the raw difference.
+
+GenErik now uses the same order for stripe movement and keeps the half-turn direction when it decodes the wheel. The archive passed 28 counter cases and 10 contact and motion reports on both sides. The host baseline failed four checks per side. All 45 focused Mac tests and the iOS ARM64 syntax check passed after the change. [Raw report replay](../../tools/fidelity/arm_s4mk2_stripe_reports.py).
+
+Both native high-speed lift replays also suppressed the wheel step that ended coasting. GenErik still applies that step. The coast-end velocity filter and paired A10X checks remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r890/`.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)

@@ -4,6 +4,43 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
+@Test(arguments: [false, true])
+func s4MK2StripeWheelUsesTheContactFromBeforeTheReport(right: Bool) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let deck: DeckID = right ? .b : .a
+    let offset = right ? 4 : 0
+    let transport = right ? 11 : 12
+    let touch: UInt8 = right ? 2 : 1
+    func input(_ position: Int, contact: Bool, buttons: UInt8 = 0, navigating: Bool) -> [S4MK2Event] {
+        report[offset] = UInt8(truncatingIfNeeded: position)
+        report[offset + 1] = UInt8(position >> 8)
+        report[16] = contact ? touch : 0
+        report[transport] = buttons
+        return controls.consume(report, navigatingStripeDecks: navigating ? [deck] : []) { $0 == deck }
+    }
+    func navigationEvents(_ events: [S4MK2Event]) -> [S4MK2Event] {
+        events.filter {
+            switch $0 {
+            case .stripeBegin, .stripeMove, .action(.playA, _, _), .action(.playB, _, _): true
+            default: false
+            }
+        }
+    }
+    _ = input(1022, contact: false, navigating: false)
+    #expect(navigationEvents(input(1023, contact: true, buttons: 8, navigating: false)) == [.stripeBegin(deck)])
+    #expect(navigationEvents(input(0, contact: true, buttons: 8, navigating: true))
+        == [.stripeMove(deck, ticks: 1, platterHeld: true)])
+    #expect(navigationEvents(input(1, contact: false, navigating: true))
+        == [.stripeMove(deck, ticks: 1, platterHeld: true)])
+    #expect(navigationEvents(input(513, contact: false, navigating: true))
+        == [.stripeMove(deck, ticks: 512, platterHeld: false)])
+    #expect(navigationEvents(input(1, contact: false, navigating: true))
+        == [.stripeMove(deck, ticks: -512, platterHeld: false)])
+    #expect(navigationEvents(input(1023, contact: false, buttons: 1, navigating: true))
+        == [.stripeMove(deck, ticks: -2, platterHeld: false), .action(right ? .playB : .playA, deck, 1)])
+}
+
 @Test func s4MK2PlayLampLightsBeforeQueuedPlaybackStarts() throws {
     let core = try SampleTransport(sampleRate: 48_000)
     let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.25, count: 480_000), sampleRate: 48_000)
