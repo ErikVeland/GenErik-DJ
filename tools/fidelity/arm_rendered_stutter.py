@@ -10,20 +10,31 @@ from unicorn.arm_const import UC_ARM_REG_LR
 
 from arm_cold_waveform_slice_render import SliceMixer
 from arm_hotcue_launch import arm, beat, get, pair, put, regs, voice
-from arm_key_lock_cache import CHUNK_FRAMES
+from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES
 from arm_scratch_release_cache import TAG, words
-from compare_key_lock import ArchiveStretch, float_word
+from compare_key_lock import ArchiveStretch, float_word, word_float
 
 
-def capture(divisor, columns, step):
+def capture(divisor, columns, step, speed):
     from arm_stutter_sequence import StutterSequence, create_restored_cue, initialize_modes, replay
+    from arm_stored_loop_recall import call
+    from arm_hotcue_launch import stack
 
     class Descriptors(StutterSequence):
         def intercept(self, cpu, address):
+            if address == 0x51290 and not self.begun:
+                handled = super().intercept(cpu, address)
+                put(voice + 0x124, float_word(speed))
+                cpu.mem_write(voice + 0x168, bytes((speed != 1,)))
+                put(self.master, 320000, 0, 0, 0, float_word(120 * speed))
+                return handled
+            if address == 0x173830 and (self.dispatching or cpu.reg_read(regs[0]) == self.master):
+                # Use the same clock for deadline conversion and the interval it clips.
+                put(cpu.reg_read(regs[0]) + 0x10, float_word(120 * speed))
+                return True
             if address == 0x173748 and self.dispatching and cpu.reg_read(UC_ARM_REG_LR) == 0x17B58F:
-                # Supply a 120 BPM mix clock to the native beat-to-frame conversion.
                 clock = cpu.reg_read(regs[0])
-                put(clock, 320000, 0, 0, 0, float_word(120))
+                put(clock, 320000, 0, 0, 0, float_word(120 * speed))
             if address == 0x18F24A and self.dispatching:
                 descriptor = cpu.reg_read(regs[1])
                 self.captured.append(bytes(cpu.mem_read(descriptor, 0x84)).hex())
@@ -33,7 +44,16 @@ def capture(divisor, columns, step):
             first, last = self.touch_index, self.second_column
             self.touch(0xC2, 42, last)
             put(voice + 0xFC, float_word(1))
-            self.check_dispatch(first, last)
+            if speed == 1:
+                self.check_dispatch(first, last)
+                return
+            launch = pair(*get(voice + 0x84, 2))
+            period = pair(*get(voice + 0x5C, 2))
+            assert period > 0 and launch > 0
+            self.dispatching = True
+            put(stack, 0)
+            call(0x17B118, voice, self.timing, launch + 3 * period, 0)
+            assert self.deadline is None
 
     initialize_modes()
     record, seek, length = create_restored_cue(0, 6 * beat, 7 * beat)
@@ -52,13 +72,14 @@ class StutterMixer(SliceMixer):
         cache = self.caches[index]
         left, right = get(cache + 0x25000 + (get(cache + 0x30B94)[0] - 1) * 0x30 + 8, 2)
         first = chunk * CHUNK_FRAMES
-        arm.mem_write(left, pack(f"<{CHUNK_FRAMES}i", *(16 * frame for frame in range(first, first + CHUNK_FRAMES))))
-        arm.mem_write(right, pack("<i", 1 << 20) * CHUNK_FRAMES)
+        length = CHUNK_FRAMES if rate == 1 else CHUNK_FRAMES + OVERLAP_FRAMES
+        arm.mem_write(left, pack(f"<{length}i", *(16 * frame for frame in range(first, first + length))))
+        arm.mem_write(right, pack("<i", 1 << 20) * length)
 
-    def mix(self, descriptors, block):
+    def mix(self, descriptors, block, speed=1):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
-        self.install(1, 0)
+        self.install(speed, speed != 1)
         allocate = self.archive.allocate
         engine = get(voice + 0x1C8)[0]
         clock = get(voice + 0x1C4)[0]
@@ -81,13 +102,16 @@ class StutterMixer(SliceMixer):
             deadline, stop, source = (pair(*get(command + offset, 2)) for offset in (0x14, 0x1C, 0x24))
             start = pair(*get(renderer + 0x190, 2))
             cursor = pair(*get(renderer + 0xC, 2))
-            assert deadline - start == source - cursor == 255
+            assert word_float(get(command + 0x7C)[0]) == speed
+            assert descriptor[0x45:0x47] == bytes((speed == 1, speed != 1))
+            assert deadline - start == 255
+            assert source - cursor == int(255 / speed)
             edges.append((start, deadline, stop, source, cursor))
         self.requests.clear()
         first = min(edge[4] for edge in edges)
-        last = max(edge[3] + edge[2] - edge[1] + 512 for edge in edges)
+        last = max(edge[4] + edge[2] - edge[0] + 512 for edge in edges)
         for chunk in range(first // CHUNK_FRAMES, last // CHUNK_FRAMES + 1):
-            self.cache_block(0, chunk, 1, TAG)
+            self.cache_block(int(speed != 1), chunk, speed, TAG)
 
         context = allocate(0x200)
         channels = [allocate(4096 * 4) for _ in range(6)]
@@ -116,17 +140,58 @@ def maximum_level_change(window, steady):
     return max(abs(right / steady - 1) for _, right, *_ in window)
 
 
+def audit_changed_tempos(probe, command):
+    for speed, divisor, columns, step in product((0.75, 1.25), (2, 3), (2, 5), (256, 512)):
+        descriptors = list(map(bytes.fromhex, json.loads(check_output(
+            [*command, *map(str, (divisor, columns, step, speed))]))))
+        assert len(descriptors) == columns * 3
+        frames_per_tick = 22050 / (4096 * speed)
+        cadence = step / divisor
+        period = int(columns * cadence)
+        while cadence * frames_per_tick < 650:
+            cadence *= 2
+        while period * frames_per_tick < 650 * columns:
+            period *= 2
+        for block in (64, 128):
+            origin, edges, pcm = probe.mix(descriptors, block, speed)
+            boundaries = []
+            for index, (start, deadline, stop, source, cursor) in enumerate(edges):
+                cycle, column = divmod(index, columns)
+                tick = cycle * period + int(column * cadence)
+                assert abs(deadline - edges[0][1] - tick * frames_per_tick) <= 1, (speed, tick, edges)
+                source_tick = 2 * 4096 + (column + 1) * step
+                source_frame = source_tick * 22050 // 4096
+                assert abs(source - source_frame / speed) <= 1, (speed, index, source)
+                if not index:
+                    continue
+                left, right = pcm[deadline + 128 - origin]
+                window = pcm[deadline - origin - 255:deadline - origin + 128]
+                assert len(window) == 383
+                expected_read = cursor + deadline + 128 - start
+                assert right > 0 and abs(65536 * left / right - expected_read) < 2
+                silent = sum(left == right == 0 for left, right in window)
+                assert silent == 0, (speed, tick, stop, silent)
+                boundaries.append(dict(tick=tick, output_frame=deadline - edges[0][1], source_cache_frame=source,
+                                       duration=stop - deadline, silent_frames=silent,
+                                       level_change=maximum_level_change(window, right)))
+            print(json.dumps(dict(speed=speed, divisor=divisor, columns=columns, step=step, block=block,
+                                  boundaries=boundaries)), flush=True)
+
+
 def main():
     if sys.argv[2:3] == ["--capture"]:
-        print(json.dumps(capture(*map(int, sys.argv[3:6]))))
+        print(json.dumps(capture(*map(int, sys.argv[3:6]), float(sys.argv[6]))))
         return
     archive = ArchiveStretch(b"")
     try:
         probe = StutterMixer(archive)
         command = [sys.executable, str(Path(__file__).resolve()), sys.argv[1], "--capture"]
+        if sys.argv[2:3] == ["--changed-tempos"]:
+            audit_changed_tempos(probe, command)
+            return
         for divisor, columns, step in product((2, 3), (2, 5), (256, 512)):
             descriptors = list(map(bytes.fromhex, json.loads(check_output(
-                [*command, str(divisor), str(columns), str(step)]))))
+                [*command, str(divisor), str(columns), str(step), "1"]))))
             assert len(descriptors) == columns * 3
             for block in (64, 128):
                 origin, edges, pcm = probe.mix(descriptors, block)

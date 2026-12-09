@@ -443,11 +443,10 @@ enum GridWaveformTap {
         }
     }
     private func fractionalRepeats(
-        _ columns: [Range<Double>], fraction: Double, sampleRate: Double, frameCount: Double
+        _ columns: [Range<Double>], fraction: Double, minimum: Double, frameCount: Double
     ) -> [Range<Double>] {
         guard let first = columns.first, let last = columns.last else { return [] }
         let count = Double(columns.count)
-        let minimum = 650 * sampleRate / 44100
         func expansion(_ length: Double, minimum: Double) -> Double {
             exp2(max(0, ceil(log2(minimum / max(length, 1e-9)))))
         }
@@ -736,12 +735,16 @@ enum GridWaveformTap {
                             repeatEnd = min(singleEnd, start + max(1, timing.span(beats: beats * fraction, from: start)))
                         }
                         var sequence: StutterSequence?
-                        if fraction != 1, let analysis = model.track(deck)?.analysis,
-                            firstColumn != lastColumn || repeatEnd - start < 650 * analysis.sampleRate / 44100 {
-                            let repeats = fractionalRepeats((firstColumn...lastColumn).compactMap(regionAtColumn),
-                                fraction: fraction, sampleRate: analysis.sampleRate, frameCount: Double(analysis.frameCount))
-                            sequence = StutterSequence(repeats)
-                            repeatEnd = sequence?.bounds.upperBound ?? repeats.first?.upperBound ?? repeatEnd
+                        if fraction != 1, let analysis = model.track(deck)?.analysis {
+                            let speed = model.playback.core.snapshot()?[deck].speed ?? 1
+                            // Convert the 650-frame output minimum to source frames at this tempo.
+                            let minimum = 650 * analysis.sampleRate / 44100 * speed
+                            if firstColumn != lastColumn || repeatEnd - start < minimum {
+                                let repeats = fractionalRepeats((firstColumn...lastColumn).compactMap(regionAtColumn),
+                                    fraction: fraction, minimum: minimum, frameCount: Double(analysis.frameCount))
+                                sequence = StutterSequence(repeats)
+                                repeatEnd = sequence?.bounds.upperBound ?? repeats.first?.upperBound ?? repeatEnd
+                            }
                         }
                         model.perform(
                             .touch, deck: deck, value: start, end: repeatEnd,
