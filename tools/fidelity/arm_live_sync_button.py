@@ -106,7 +106,7 @@ class SyncButton(LiveSyncMixer):
             arm.mem_write(player + 0x14, bytes((initial_sync if selected == index else peer_synced,)))
             arm.mem_write(player + 0x1A4, bytes((peer_phase and index != selected,)))
         self.recording = True
-        self.archive.call(0x5D6CA, root, selected, enabled)
+        self.issue_request(selected, enabled)
         self.recording = False
         assert self.routes[0] == ("set", selected, 4 * beat, enabled, 1), self.routes
         assert arm.mem_read(self.players[selected] + 0x14, 1) == bytes((enabled,))
@@ -124,6 +124,9 @@ class SyncButton(LiveSyncMixer):
                     peer_phase_flag=peer_phase, tempo=tempo, key_lock=locked, running_clock=running_clock, routes=self.routes,
                     deadlines=[unpack("<q", command[0x14:0x1C])[0] - event
                                for command in self.descriptors], retirements=self.retirements)
+
+    def issue_request(self, selected, enabled):
+        self.archive.call(0x5D6CA, root, selected, enabled)
 
 
 def main():

@@ -44,13 +44,15 @@ static void render(tdj_engine *engine, unsigned frames, unsigned block) {
 }
 
 int main(int argc, char **argv) {
-    require(argc == 6, "Use live-sync TEMPO KEY_LOCK BLOCK FRAMES ACTION");
+    require(argc == 6 || argc == 8, "Use live-sync TEMPO KEY_LOCK BLOCK FRAMES ACTION [DECK MUSIC_PCM]");
     const double tempo = strtod(argv[1], NULL);
     const bool key_lock = strtoul(argv[2], NULL, 10) != 0;
     const unsigned block = strtoul(argv[3], NULL, 10);
     const unsigned frames = strtoul(argv[4], NULL, 10);
     const unsigned action = strtoul(argv[5], NULL, 10);
-    require((tempo == 96 || tempo == 150) && (block == 64 || block == max_block) && frames && action <= 2,
+    const int selected = argc == 8 ? (int)strtol(argv[6], NULL, 10) : -1;
+    require((tempo == 96 || tempo == 150) && (block == 64 || block == max_block) && frames && action <= 2 &&
+            (argc == 6 || selected == 0 || selected == 1),
             "Invalid Sync probe parameters.");
 
     tdj_engine *engine = tdj_engine_create(sample_rate, 1);
@@ -58,9 +60,23 @@ int main(int argc, char **argv) {
     require(engine && pcm, "Cannot allocate the two-deck probe.");
     tdj_asset *assets[2];
     for (int deck = 0; deck < 2; deck++) {
-        for (unsigned frame = 0; frame < source_frames; frame++) {
-            pcm[frame * 2] = frame / 1048576.0f;
-            pcm[frame * 2 + 1] = deck == 0 ? 0.0625f : 0.125f;
+        if (deck == selected) {
+            FILE *music = fopen(argv[7], "rb");
+            require(music != NULL, "Cannot open the stereo input.");
+            int16_t *samples = calloc(source_frames * 2, sizeof(*samples));
+            require(samples != NULL, "Cannot allocate the music buffer.");
+            const size_t read = fread(samples, sizeof(*samples), source_frames * 2, music);
+            require(read >= 2 * (2 * sample_rate + frames) && read % 2 == 0 && !ferror(music),
+                    "Invalid stereo input.");
+            fclose(music);
+            for (unsigned index = 0; index < source_frames * 2; ++index)
+                pcm[index] = samples[index] / 32768.0f;
+            free(samples);
+        } else {
+            for (unsigned frame = 0; frame < source_frames; frame++) {
+                pcm[frame * 2] = frame / 1048576.0f;
+                pcm[frame * 2 + 1] = deck == 0 ? 0.0625f : 0.125f;
+            }
         }
         assets[deck] = tdj_asset_create(pcm, source_frames, sample_rate);
         require(assets[deck] != NULL, "Cannot create the tagged source.");
@@ -68,11 +84,12 @@ int main(int argc, char **argv) {
                                    .flag = key_lock ? 8 : 0, .value2 = source_bpms[deck]});
     }
     free(pcm);
+    const int peer = selected == 1 ? 0 : 1;
     queue(engine, (tdj_command){.kind = TDJ_TEMPO, .value = tempo});
-    queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE, .value = 0});
+    queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE, .value = selected == 1 ? 1 : 0});
     queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE_BLEND, .value = 0});
     queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
-    queue(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
+    queue(engine, (tdj_command){.kind = TDJ_MIXER, .deck = peer, .flag = TDJ_MIX_CUE, .value = 1});
     queue(engine, (tdj_command){.kind = TDJ_PLAY});
     queue(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
     accept(engine, 9);
@@ -89,11 +106,17 @@ int main(int argc, char **argv) {
             fabs(before.master_beat - 4) < 1e-8 &&
             before.a.source_frame == source_positions[0] && before.b.source_frame == source_positions[1],
             "The starting positions do not match the archive fixture.");
+    if (selected >= 0) {
+        queue(engine, (tdj_command){.kind = TDJ_SYNC, .deck = peer, .flag = 1});
+        accept(engine, 1);
+    }
     if (action) {
         for (int deck = 0; deck < 2; deck++) {
+            if (selected >= 0 && deck != selected)
+                continue;
             queue(engine, (tdj_command){.kind = action == 1 ? TDJ_SYNC : TDJ_SYNC_RESTORE, .deck = deck, .flag = 1});
         }
-        accept(engine, 2);
+        accept(engine, selected >= 0 ? 1 : 2);
     }
     require(tdj_read_snapshot(engine, &after), "Cannot read the accepted Sync commands.");
     printf("%.12f %.12f %.12f %.12f\n", after.a.source_frame, after.b.source_frame,

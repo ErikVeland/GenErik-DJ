@@ -5503,11 +5503,23 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
+        hotcue_transition fade = {0};
+        if (c.flag == 1 && fabs(position - d->position) > 1e-6) {
+            fade = playing_voice_tail(e, c.deck);
+            fade.stop_step = d->asset->rate / e->rate * source_rate(e, d);
+            fade.continuous = true;
+        }
         d->synced = true;
         d->position = position;
         reset_deck_keylock(e, c.deck);
         d->keylock_enable_pending = d->keylock;
         transition_request(e, c.deck, 0);
+        if (fade.read_outgoing || fade.tail_count) {
+            dry_transition *transition = &e->transitions[c.deck];
+            transition->pending = false;
+            transition->remaining = 0;
+            transition->hotcue = fade;
+        }
         return TDJ_OK;
     }
     if (c.kind == TDJ_SYNC) {
