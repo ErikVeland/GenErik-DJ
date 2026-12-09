@@ -4,7 +4,7 @@ from itertools import product
 from hashlib import sha256
 import json
 from pathlib import Path
-from struct import pack, unpack
+from struct import pack, unpack, unpack_from
 from subprocess import check_output
 import sys
 
@@ -14,9 +14,10 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
 from arm_hotcue_launch import arm, get, message, pair, put, regs, root
 from arm_key_lock_cache import CHUNK_FRAMES
 from arm_live_sync_button import MIX_CLOCK, SyncButton
-from arm_rendered_live_sync import SOURCE_POSITIONS, WARMUP
+from arm_rendered_live_sync import SOURCE_BPMS, SOURCE_POSITIONS, WARMUP
+from arm_s2mk2_keylock_audio import stretched_chunks
 from arm_scratch_release_cache import TAG, words
-from compare_key_lock import ArchiveStretch, word_float
+from compare_key_lock import ArchiveStretch, float_word, word_float
 
 FOLLOWUP_FRAMES = 18_000
 
@@ -126,7 +127,13 @@ class RenderedSyncButton(SyncButton):
 
 
 class StereoSyncButton(RenderedSyncButton):
-    def __init__(self, archive, data):
+    def __init__(self, archive, data, *, locked=False):
+        self.locked = locked
+        self.stretched = {}
+        if locked:
+            for bpm, tempo in product(SOURCE_BPMS, (96, 150)):
+                speed = word_float(float_word(tempo / bpm))
+                self.stretched[speed] = stretched_chunks(archive, speed, end_source=95_000)
         super().__init__(archive)
         samples = [sample * 512 for sample in unpack(f"<{len(data) // 2}h", data)]
         self.channels = samples[::2], samples[1::2]
@@ -135,33 +142,75 @@ class StereoSyncButton(RenderedSyncButton):
         super().cache_block(index, chunk, rate, tag)
         cache = self.caches[index]
         slot = get(cache + 0x30B94)[0] - 1
-        left, right = get(cache + 0x25000 + slot * 0x30 + 8, 2)
+        destinations = get(cache + 0x25000 + slot * 0x30 + 8, 2)
+        if index == 1:
+            for destination, pcm in zip(destinations, self.stretched[self.cache_speed][chunk]):
+                arm.mem_write(destination, pcm[:CHUNK_FRAMES * 4])
+            return
         start = chunk * CHUNK_FRAMES
-        for channel, destination in zip(self.channels, (left, right)):
+        for channel, destination in zip(self.channels, destinations):
             data = channel[start:start + CHUNK_FRAMES]
             data += [0] * (CHUNK_FRAMES - len(data))
             arm.mem_write(destination, pack(f"<{CHUNK_FRAMES}i", *data))
 
+    def prime_cache(self, low, high, scheduled, event):
+        if not self.locked or not scheduled:
+            super().prime_cache(low, high, scheduled, event)
+            return
+        # The prepared replacement uses stretched coordinates. The live voices still read raw PCM.
+        live_end = max(SOURCE_POSITIONS) + FOLLOWUP_FRAMES + CHUNK_FRAMES
+        super().prime_cache(min(SOURCE_POSITIONS) - WARMUP - 255, live_end, [], event)
+        chunks = set()
+        for start, end, cursor, speed in scheduled:
+            if start >= event + FOLLOWUP_FRAMES or (end and end <= start):
+                continue
+            assert speed == 1
+            finish = min(end or event + FOLLOWUP_FRAMES, event + FOLLOWUP_FRAMES)
+            chunks.update(range(cursor // CHUNK_FRAMES, (cursor + finish - start) // CHUNK_FRAMES + 2))
+        for chunk in sorted(chunks):
+            self.cache_block(1, chunk, 1, TAG)
+
+    def render(self, renderers, frame, block):
+        if not self.locked:
+            return super().render(renderers, frame, block)
+        replacement = bool(renderers) and renderers[0] in self.layout[-1]
+        router = get(0x798400)[0]
+        put(router, self.caches[int(replacement)])
+        try:
+            return super().render(renderers, frame, block)
+        finally:
+            put(router, self.caches[0])
+
     def compare_music(self, selected, tempo, block):
-        _, played, _, _, peer = self.capture(selected, (False, True), tempo, False, block)
-        _, held, _, _, held_peer = self.capture(selected, None, tempo, False, block)
+        if self.locked:
+            self.cache_speed = word_float(float_word(tempo / SOURCE_BPMS[selected]))
+        _, played, _, incoming, peer = self.capture(selected, (False, True), tempo, self.locked, block)
+        if self.locked:
+            entry, _, destination = min(unpack_from("<qqq", command, 0x14) for command in self.descriptors)
+            deadline = entry - self.layout[1]
+            source_delta = destination * self.cache_speed - SOURCE_POSITIONS[selected] - deadline
+        _, held, _, _, held_peer = self.capture(selected, None, tempo, self.locked, block)
         assert peer == held_peer
         first_change = next(index for index, (actual, control) in enumerate(zip(played, held)) if actual != control)
         silence = sum(left == right == 0 for left, right in played)
         assert first_change in range(250, 265) and silence == 0
         fade = [(left / (1 << 24), right / (1 << 24)) for left, right in played[first_change - 1:first_change + 255]]
-        return dict(deck=selected, tempo=tempo, block=block, first_changed_frame=first_change,
-                    silent_frames=silence, peak_step_during_fade=peak_step(fade))
+        result = dict(deck=selected, tempo=tempo, block=block, first_changed_frame=first_change,
+                      silent_frames=silence, peak_step_during_fade=peak_step(fade))
+        if self.locked:
+            result.update(key_lock=True, first_incoming=next(index for index, sample in enumerate(incoming) if any(sample)),
+                          deadline=deadline, replacement_source_delta=round(source_delta, 3))
+        return result
 
 
 def peak_step(pcm):
     return max(abs(actual - prev) for frame, previous in zip(pcm, pcm[1:]) for actual, prev in zip(frame, previous))
 
 
-def native_music(probe, path, selected, tempo, block):
+def native_music(probe, path, selected, tempo, block, *, locked=False):
     recordings = []
     for action in range(3):
-        lines = check_output([probe, *map(str, (tempo, 0, block, FOLLOWUP_FRAMES, action, selected, path))],
+        lines = check_output([probe, *map(str, (tempo, int(locked), block, FOLLOWUP_FRAMES, action, selected, path))],
                              text=True).splitlines()
         state = tuple(map(float, lines[0].split()))
         master_left, master_right, cue_left, cue_right = zip(*(tuple(map(float, line.split())) for line in lines[1:]))
@@ -183,18 +232,19 @@ def native_music(probe, path, selected, tempo, block):
 
 
 def main():
-    archive = ArchiveStretch(b"")
+    music = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    data = music.read_bytes() if music else b""
+    locked = "--key-lock" in sys.argv[4:]
+    archive = ArchiveStretch(data if locked else b"")
     try:
-        if len(sys.argv) > 2:
-            music = Path(sys.argv[2])
-            data = music.read_bytes()
+        if music:
             digest = sha256(data).hexdigest()
-            replay = StereoSyncButton(archive, data)
+            replay = StereoSyncButton(archive, data, locked=locked)
             for values in product((0, 1), (96, 150), (64, 128)):
                 result = replay.compare_music(*values)
                 result["source_sha256"] = digest
                 if len(sys.argv) > 3:
-                    result["generik"] = native_music(sys.argv[3], music, *values)
+                    result["generik"] = native_music(sys.argv[3], music, *values, locked=locked)
                 print(json.dumps(result), flush=True)
             return
         replay = RenderedSyncButton(archive)

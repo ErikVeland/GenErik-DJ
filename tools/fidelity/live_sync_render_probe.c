@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
             "Invalid Sync probe parameters.");
 
     const int peer = selected == 1 ? 0 : 1;
+    const bool settle_peer = selected >= 0 && key_lock && !parked_peer;
     const double parked_beat = parked_peer ? strtod(argv[8], NULL) / 4096 : 0;
     const double parked_frame = parked_beat * (60 * sample_rate / source_bpms[peer]);
     require(!parked_peer || (strcmp(argv[7], "--parked") == 0 && action == 2 &&
@@ -110,19 +111,22 @@ int main(int argc, char **argv) {
     const unsigned event = (unsigned)(4 * 60 * sample_rate / tempo);
     render(engine, event - warmup, block);
     for (int deck = 0; deck < 2; deck++) {
+        const double travel = settle_peer && deck == peer ? warmup * tempo / source_bpms[deck] : warmup;
         queue(engine, (tdj_command){.kind = TDJ_JUMP, .deck = deck,
-                                   .value = parked_peer && deck == peer ? parked_frame : source_positions[deck] - warmup});
+                                   .value = parked_peer && deck == peer ? parked_frame : source_positions[deck] - travel});
     }
-    accept(engine, 2);
+    if (settle_peer)
+        queue(engine, (tdj_command){.kind = TDJ_SYNC, .deck = peer, .flag = 1});
+    accept(engine, settle_peer ? 3 : 2);
     render(engine, warmup, block);
     tdj_snapshot before, after;
     const double a_start = parked_peer && peer == 0 ? parked_frame : source_positions[0];
     const double b_start = parked_peer && peer == 1 ? parked_frame : source_positions[1];
     require(tdj_read_snapshot(engine, &before) && before.output_frame == event &&
             fabs(before.master_beat - 4) < 1e-8 &&
-            before.a.source_frame == a_start && before.b.source_frame == b_start,
+            fabs(before.a.source_frame - a_start) < 1e-6 && fabs(before.b.source_frame - b_start) < 1e-6,
             "The starting positions do not match the archive fixture.");
-    if (selected >= 0) {
+    if (selected >= 0 && !settle_peer) {
         queue(engine, (tdj_command){.kind = TDJ_SYNC, .deck = peer, .flag = 1});
         accept(engine, 1);
     }
