@@ -198,7 +198,8 @@ typedef struct {
     int32_t kind, deck, flag;
     uint64_t id, generation, reference_generation, scratch_resume_output_frame;
     double value, value2, value3;
-    double touch_rate;
+    double touch_rate, slice_deadline;
+    bool has_slice_deadline;
     int64_t scratch_encoder_position;
     bool scratch_encoder_position_valid;
     tdj_stutter_sequence stutter;
@@ -213,6 +214,7 @@ typedef struct {
 typedef struct {
     uint64_t command_id, generation;
     int32_t status;
+    double cold_slice_deadline;
 } tdj_message;
 
 typedef struct {

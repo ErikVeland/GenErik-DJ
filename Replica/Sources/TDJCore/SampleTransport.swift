@@ -449,14 +449,19 @@ public struct TransportAcknowledgement: Sendable {
     public let generation: UInt64
     public let error: TransportError?
     package let retainsFreezePlay: Bool
+    package let coldSliceDeadline: Double?
     public init(commandID: UInt64, generation: UInt64, error: TransportError?) {
         self.init(commandID: commandID, generation: generation, error: error, retainsFreezePlay: false)
     }
-    fileprivate init(commandID: UInt64, generation: UInt64, error: TransportError?, retainsFreezePlay: Bool) {
+    fileprivate init(
+        commandID: UInt64, generation: UInt64, error: TransportError?, retainsFreezePlay: Bool,
+        coldSliceDeadline: Double? = nil
+    ) {
         self.commandID = commandID
         self.generation = generation
         self.error = error
         self.retainsFreezePlay = retainsFreezePlay
+        self.coldSliceDeadline = coldSliceDeadline
     }
 }
 
@@ -638,7 +643,16 @@ public final class SampleTransport: @unchecked Sendable {
     @discardableResult public func submit(_ control: SourceControl, preparations: [SourcePreparation] = []) throws
         -> UInt64
     {
+        try submit(control, preparations: preparations, sliceDeadline: nil)
+    }
+    @discardableResult package func submit(
+        _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?
+    ) throws -> UInt64 {
         var command = control.command
+        if let sliceDeadline {
+            command.slice_deadline = sliceDeadline
+            command.has_slice_deadline = true
+        }
         var decks = Set<DeckID>()
         for preparation in preparations {
             guard preparation.ticket != 0, assets[preparation.generation] === preparation.asset,
@@ -927,7 +941,8 @@ public final class SampleTransport: @unchecked Sendable {
                 default: .invalid
                 }
             result.append(.init(commandID: message.command_id, generation: message.generation, error: error,
-                                retainsFreezePlay: message.status == TDJ_FREEZE_PLAY_SOURCE_COLD))
+                                retainsFreezePlay: message.status == TDJ_FREEZE_PLAY_SOURCE_COLD,
+                                coldSliceDeadline: message.cold_slice_deadline.isFinite ? message.cold_slice_deadline : nil))
         }
         return result
     }

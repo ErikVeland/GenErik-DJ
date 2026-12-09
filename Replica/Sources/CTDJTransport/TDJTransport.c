@@ -66,7 +66,7 @@ typedef struct {
     bool map_dirty;
     double position, bpm, anchor, downbeat, target, queued_origin, free_rate;
     bool loop_enabled, flux_enabled, touch_active, jump_pending, touch_was_playing, slice_play_promoted;
-    bool slice_play_preparing, ordinary_freeze, s2mk2_scratch;
+    bool slice_play_preparing, ordinary_freeze, s2mk2_scratch, stopped_slice_contact;
     double loop_start, loop_end, continuing, performance_rate, jump_frame, jump_beat;
     double scratch_source_rate, scratch_reserve_rate;
     double touch_start, touch_end, touch_loop_frame, pending_touch_end, pending_loop_end, pending_loop_position;
@@ -3471,12 +3471,12 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     atomic_store_explicit(&e->command_write, next, memory_order_release);
     return true;
 }
-static bool message(tdj_engine *e, uint64_t id, uint64_t generation, int status) {
+static bool message(tdj_engine *e, uint64_t id, uint64_t generation, int status, double cold_slice_deadline) {
     unsigned write = atomic_load_explicit(&e->message_write, memory_order_relaxed);
     unsigned next = (write + 1) % MESSAGE_CAPACITY;
     if (next == atomic_load_explicit(&e->message_read, memory_order_acquire))
         return false;
-    e->messages[write] = (tdj_message){id, generation, status};
+    e->messages[write] = (tdj_message){id, generation, status, cold_slice_deadline};
     atomic_store_explicit(&e->message_write, next, memory_order_release);
     return true;
 }
@@ -3795,6 +3795,8 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
         transition_request(e, index, 0);
     d->state = TDJ_PAUSED;
     stop_terminal_flux_tail(e, index);
+    d->stopped_slice_contact = d->touch_active && d->slice_play_promoted &&
+        d->loop_enabled && !d->ordinary_freeze;
     d->touch_active = false;
     d->scratch_resume_at = 0;
     d->ordinary_freeze = false;
@@ -3814,7 +3816,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     }
 }
 
-static int apply(tdj_engine *e, tdj_command c) {
+static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
     if (c.kind == TDJ_PAD_GAIN) {
         if (!isfinite(c.value) || c.value < 0 || c.value > 1)
             return TDJ_INVALID;
@@ -3830,7 +3832,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             if (c.asset && (c.asset->stream || !c.asset->samples || !c.generation))
                 return TDJ_INVALID;
             if (pad->asset)
-                message(e, 0, pad->generation, TDJ_RETIRED);
+                message(e, 0, pad->generation, TDJ_RETIRED, NAN);
             pad_transition(pad, e->rate);
             pad->asset = c.asset;
             pad->generation = c.generation;
@@ -4119,6 +4121,7 @@ static int apply(tdj_engine *e, tdj_command c) {
                 d->loop_enabled = d->loop_rolling = false;
             d->grid_click = false;
             d->touch_active = false;
+            d->stopped_slice_contact = false;
             d->scratch_resume_at = 0;
             d->slice_play_preparing = false;
             d->stutter.count = d->pending_stutter.count = 0;
@@ -4201,7 +4204,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         if (d->asset) {
             if (c.asset != d->asset && !asset_is_used(e, d->asset, 0, e->deck_count, c.deck))
                 tdj_stream_detach(d->asset, e);
-            message(e, 0, d->generation, TDJ_RETIRED);
+            message(e, 0, d->generation, TDJ_RETIRED, NAN);
         }
         if (c.deck < 2)
             e->paired_frames = e->centred_paired_frames = 0;
@@ -4234,7 +4237,7 @@ static int apply(tdj_engine *e, tdj_command c) {
         release_deck_claims(e, (unsigned)c.deck);
         if (!asset_is_used(e, d->asset, 0, e->deck_count, c.deck))
             tdj_stream_detach(d->asset, e);
-        message(e, 0, d->generation, TDJ_RETIRED);
+        message(e, 0, d->generation, TDJ_RETIRED, NAN);
         *d = (deck){.map_dirty = true};
         e->transitions[c.deck].hotcue = (hotcue_transition){0};
         e->transitions[c.deck].press_tail.length = 0;
@@ -4949,6 +4952,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             c.touch_rate = fmax(-4, fmin(4, platter_rate / scratch_speed));
         }
         double reserve_rate = absolute_rate ? tdj_controller_scratch_reserve_rate(platter_rate) : 0;
+        if (!c.flag) d->stopped_slice_contact = false;
         if (!c.flag && !d->touch_active && !d->slice_play_preparing) {
             d->pending_touch_rate_valid = false;
             return TDJ_OK;
@@ -5053,7 +5057,20 @@ static int apply(tdj_engine *e, tdj_command c) {
             proposed.slice_play_preparing = false;
             proposed.state = TDJ_PLAYING;
             bool timed_slice = c.value3 > 0 && d->synced;
-            double slice_deadline = timed_slice ? ceil(beat_now(e) / c.value3) * c.value3 : 0;
+            double now = timed_slice ? beat_now(e) : 0;
+            bool reentry = timed_slice && d->stopped_slice_contact && d->state == TDJ_PAUSED &&
+                !d->slice_play_preparing && d->loop_enabled && !d->map.count && d->bpm > 0 &&
+                c.value2 > c.value && with_rate && c.touch_rate == 1 && !c.stutter.count && !follows_position;
+            bool retry_reentry = reentry && c.has_slice_deadline && isfinite(c.slice_deadline);
+            double slice_deadline = 0;
+            if (timed_slice)
+                slice_deadline = retry_reentry ? c.slice_deadline : ceil(now / c.value3) * c.value3;
+            if (retry_reentry && slice_deadline < now) {
+                double elapsed = (now - slice_deadline) * 60 * d->asset->rate / d->bpm;
+                entry = c.value + fmod(elapsed, c.value2 - c.value);
+                proposed.position = entry;
+                timed_slice = false;
+            }
             if (timed_slice) {
                 // Keep a stopped deck at its cue until the first read of the slice.
                 proposed.state = d->state;
@@ -5073,8 +5090,12 @@ static int apply(tdj_engine *e, tdj_command c) {
                 proposed.pending_touch_rate = c.touch_rate;
             }
             int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
-            if (status != TDJ_OK)
+            if (status != TDJ_OK) {
+                if (status == TDJ_SOURCE_COLD && reentry && cold_slice_deadline)
+                    *cold_slice_deadline = slice_deadline;
                 return status;
+            }
+            d->stopped_slice_contact = false;
             if (!d->touch_active) {
                 if (!d->loop_enabled)
                     d->continuing = d->position;
@@ -5540,7 +5561,8 @@ static void controls(tdj_engine *e) {
                  (!d->jump_pending && c.value2 == d->touch_end &&
                   (c.value == d->touch_start || s2mk2_scratch)));
         }
-        int status = apply(e, c);
+        double cold_slice_deadline = NAN;
+        int status = apply(e, c, &cold_slice_deadline);
         if (status == TDJ_OK) {
             if (valid_deck_command(e, c.deck)) {
                 deck *d = &e->decks[c.deck];
@@ -5586,9 +5608,9 @@ static void controls(tdj_engine *e) {
                           source_action && (e->decks[c.deck].jump_pending || e->decks[c.deck].scratch_resume_at));
             }
         }
-        message(e, c.id, c.generation, status);
+        message(e, c.id, c.generation, status, cold_slice_deadline);
         if ((c.kind == TDJ_LOAD || (c.kind == TDJ_PAD_LOAD && c.asset)) && status != TDJ_OK)
-            message(e, 0, c.generation, TDJ_RETIRED);
+            message(e, 0, c.generation, TDJ_RETIRED, NAN);
         read = (read + 1) % COMMAND_CAPACITY;
         atomic_store_explicit(&e->command_read, read, memory_order_release);
     }
@@ -6163,10 +6185,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                                            .value = d->scratch_resume_synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
                                                                              : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
                                            .value2 = d->scratch_resume_rate, .value3 = d->scratch_resume_position};
-                    int status = apply(e, release);
+                    int status = apply(e, release, NULL);
                     if (status == TDJ_SOURCE_CAPACITY) {
                         release.value3 = d->position;
-                        status = apply(e, release);
+                        status = apply(e, release, NULL);
                     }
                     if (status == TDJ_SOURCE_COLD) {
                         e->transitions[i].motion.press_release_length = 0;

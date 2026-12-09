@@ -168,7 +168,7 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     await model.finishForShutdown()
 }
 
-@Test(arguments: ["hold", "lift", "late", "late-lift"]) @MainActor
+@Test(arguments: ["hold", "lift", "late", "late-lift", "late-mid-slice", "late-wrap"]) @MainActor
 func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async throws {
     let delayed = action.hasPrefix("late")
     let liftsEarly = action.hasSuffix("lift")
@@ -182,7 +182,7 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     let span = 16 * rate
     let coldFrame = 12 * rate
     let peer = try PCMAsset(
-        interleavedStereo: Array(repeating: [Float(0.25), 0], count: 24_000).flatMap { $0 }, sampleRate: core.sampleRate)
+        interleavedStereo: Array(repeating: [Float(0.25), 0], count: 120_000).flatMap { $0 }, sampleRate: core.sampleRate)
     let peerID = try core.load(peer, deck: .b, grid: nil, synced: false)
     try core.play(deck: .b, generation: peerID)
     try playback.perform(.loop, deck: .a, value: 0, end: span)
@@ -232,11 +232,16 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     #expect(loading.cueLeft.allSatisfy { $0 == 0 } && loading.cueRight.allSatisfy { $0 == 0 })
     let originalDeadline = ceil(parked.masterBeat * 4) / 4
     if delayed {
+        let missedFrames = switch action {
+        case "late-mid-slice": Int(core.sampleRate / 2) + 256
+        case "late-wrap": Int(core.sampleRate * 2) + 256
+        default: 256
+        }
         var clock = try #require(core.snapshot())
         let frames = Int(ceil((originalDeadline - clock.masterBeat) * 60 / clock.masterBPM * core.sampleRate))
         try #require(frames > 0 && frames <= 6000)
-        for offset in stride(from: 0, to: frames + 256, by: 128) {
-            let block = core.renderBusesOffline(frames: min(128, frames + 256 - offset))
+        for offset in stride(from: 0, to: frames + missedFrames, by: 128) {
+            let block = core.renderBusesOffline(frames: min(128, frames + missedFrames - offset))
             #expect(block.cueLeft.allSatisfy { $0 == 0 } && block.cueRight.allSatisfy { $0 == 0 })
             #expect(block.left.elementsEqual(peerOnly.left.prefix(block.left.count)))
             #expect(block.right.elementsEqual(peerOnly.right.prefix(block.right.count)))
@@ -250,17 +255,26 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     await playback.flushSourcePreparations()
 
     let armed = try #require(core.snapshot())
-    #expect(armed.a.jumpPending == !liftsEarly && armed.a.touchActive == !liftsEarly)
-    let deadline = originalDeadline + (delayed ? 0.25 : 0)
-    if !liftsEarly {
-        #expect(armed.a.pendingJumpFrame == coldFrame && armed.a.pendingJumpBeat == deadline)
-    }
-    let wait = Int(ceil((deadline - armed.masterBeat) * 60 / armed.masterBPM * core.sampleRate))
-    try #require(wait > 0 && wait <= 6000)
-    for offset in stride(from: 0, to: wait, by: 128) {
-        let block = core.renderBusesOffline(frames: min(128, wait - offset))
-        #expect(block.cueLeft.allSatisfy { $0 == 0 } && block.cueRight.allSatisfy { $0 == 0 })
-        #expect(block.left.elementsEqual(peerOnly.left.prefix(block.left.count)))
+    #expect(armed.a.touchActive == !liftsEarly)
+    let resumedLate = delayed && !liftsEarly
+    let elapsed = resumedLate ? (armed.masterBeat - originalDeadline) * 60 / armed.masterBPM * rate : 0
+    let sliceOffset = elapsed.truncatingRemainder(dividingBy: span / 8)
+    if resumedLate {
+        #expect(armed.a.phase == .playing && !armed.a.jumpPending)
+        #expect(abs(armed.a.sourceFrame - (coldFrame + sliceOffset)) <= 1)
+    } else {
+        #expect(armed.a.jumpPending == !liftsEarly)
+        let deadline = originalDeadline + (delayed ? 0.25 : 0)
+        if !liftsEarly {
+            #expect(armed.a.pendingJumpFrame == coldFrame && armed.a.pendingJumpBeat == deadline)
+        }
+        let wait = Int(ceil((deadline - armed.masterBeat) * 60 / armed.masterBPM * core.sampleRate))
+        try #require(wait > 0 && wait <= 6000)
+        for offset in stride(from: 0, to: wait, by: 128) {
+            let block = core.renderBusesOffline(frames: min(128, wait - offset))
+            #expect(block.cueLeft.allSatisfy { $0 == 0 } && block.cueRight.allSatisfy { $0 == 0 })
+            #expect(block.left.elementsEqual(peerOnly.left.prefix(block.left.count)))
+        }
     }
     let onset = core.renderBusesOffline(frames: 128)
     #expect(onset.left == peerOnly.left && onset.right == peerOnly.right)
@@ -268,7 +282,7 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     if !liftsEarly {
         let sounding = try #require(core.snapshot()?.a)
         #expect(sounding.phase == .playing && !sounding.jumpPending)
-        #expect(abs(sounding.sourceFrame - (coldFrame + 128 * rate / core.sampleRate)) <= 1)
+        #expect(abs(sounding.sourceFrame - (coldFrame + sliceOffset + 128 * rate / core.sampleRate)) <= 1)
         send(.ended, x: 0.8)
         await playback.flushSourcePreparations()
     }
