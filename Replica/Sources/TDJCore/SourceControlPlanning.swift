@@ -144,7 +144,7 @@ extension SourceControl {
             guard let grid = state.timing else { return [] }
             let lower = state.loopEnabled ? max(0, state.loopStart) : 0
             let upper = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
-            let reference = bar ? snapshot.barSyncReference(deck, requiresSyncedPeer: true) : snapshot.masterBeat
+            let reference = bar ? snapshot.barSyncReference(deck) : snapshot.masterBeat
             guard lower < upper,
                 let position = grid.nearestPhaseAlignedFrame(
                     to: state.sourceFrame, masterBeat: reference,
@@ -650,7 +650,7 @@ extension SourceControl {
             let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
             let downbeat = Double(timing.downbeatOffset)
             let plan = tdj_synced_play_plan(
-                timing.beat(atFrame: target.position) - downbeat, snapshot.barSyncReference(deck))
+                timing.beat(atFrame: target.position) - downbeat, snapshot.barSyncReference(deck, forPlay: true))
             let frame = timing.frame(atBeat: plan.source_beat + downbeat)
             if frame.isFinite, frame >= low, frame < high, frame != target.position {
                 var entry = target

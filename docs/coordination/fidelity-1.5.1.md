@@ -614,6 +614,16 @@ GenErik previously used the audible loop position as the new shared phase. All f
 
 All 22 focused Mac cases passed. They cover half- and one-beat loops, both Key Lock settings, master and cue continuity, streamed preparation and a queued Play deadline. All 16 prior archive loop cases matched their saved output. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical timing and rendered TDJ1 fade onset remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1005`. [Archive replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
+### Synced Play against an ordinary synced loop
+
+R1006 runs TDJ1's Play handler at `0x4CED8` after live Sync takeover inside an ordinary loop. The handler projects the shared mixer clock at the input frame through `0x1737C8`. It passes that clock tick to the deck scheduler at `0x181338`. Independent changes to the audible and continuing positions leave the planned entry the same.
+
+The 192 native cases cover both deck orders, both Key Lock settings, Flux on and off and two input times after takeover. Prior master tempo is 96 BPM. The replay records 64 immediate entries and 128 queued entries. The 24 archived second-press cases and 1,462 ordinary scheduler comparisons also passed.
+
+GenErik previously used the wrapped audible playhead to plan and time the entry. In both baseline deck orders, a cue at beat 0.25 queued for shared beat 6. A cue at beat 0.95 queued for beat 7. With the shared clock at beat 4.5, the first cue now enters immediately at source beat 0.5. The second cue rounds to source beat 1 and queues for shared beat 5.
+
+Source preparation and render acceptance use the shared clock when Play references an ordinary synced loop. All 59 focused Mac cases passed. The new fixture checks both start paths and cancellation at the queued deadline. The iOS ARM64 syntax check passed with the existing Loop Recorder warning. TDJ1's playback fade and a paired physical run remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1006`. [Archive replay](../../tools/fidelity/arm_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)

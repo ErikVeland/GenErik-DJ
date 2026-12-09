@@ -38,10 +38,13 @@ extension PlaybackSnapshot {
         if error < -0.5 { error += 1 }
         return error.isFinite ? error : nil
     }
-    func barSyncReference(_ deck: DeckID, requiresSyncedPeer: Bool = false) -> Double {
+    func barSyncReference(_ deck: DeckID, forPlay: Bool = false) -> Double {
         for peer in deckIDs where peer != deck {
             let state = self[peer]
-            if state.phase == .playing, !requiresSyncedPeer || state.synced, let grid = state.timing {
+            if state.phase == .playing, forPlay || state.synced, let grid = state.timing {
+                if forPlay && state.synced && state.loopEnabled && !state.touchActive && !state.loopRolling {
+                    return masterBeat
+                }
                 return grid.beat(atFrame: state.sourceFrame) - Double(grid.downbeatOffset)
             }
         }
@@ -53,7 +56,7 @@ extension PlaybackSnapshot {
         guard state.synced, state.phase == .playing, let grid = state.timing else {
             return syncNeedsAlignment(deck)
         }
-        let reference = barSyncReference(deck, requiresSyncedPeer: true)
+        let reference = barSyncReference(deck)
         let usesFluxClock = state.loopEnabled && state.fluxEnabled && allowsLiveSyncClockTakeover(on: deck)
         let position = usesFluxClock ? state.continuingFrame : state.sourceFrame
         let difference = grid.beat(atFrame: position) - Double(grid.downbeatOffset) - reference

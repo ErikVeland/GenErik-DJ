@@ -2065,7 +2065,7 @@ double tdj_ordinary_freeze_beat(double region_beat, double subdivision) {
         : region_beat;
 }
 
-static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference) {
+static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference, bool shared_clock) {
     double downbeat = active_grid_downbeat(d);
     tdj_synced_play_entry entry = tdj_synced_play_plan(deck_beat(d, d->position) - downbeat, reference);
     double position = deck_frame(d, entry.source_beat + downbeat);
@@ -2074,6 +2074,10 @@ static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double refere
     if (!isfinite(position) || position < low || position >= high)
         return 0;
     double wait = fmax(0, entry.reference_beat - reference);
+    if (shared_clock) {
+        d->position = position;
+        return wait;
+    }
     double reference_frame = deck_frame(peer, entry.reference_beat + active_grid_downbeat(peer));
     bool repeating = peer->loop_enabled || (peer->touch_active && peer->touch_end > peer->touch_start);
     if (wait > 0 && !repeating && reference_frame >= peer->asset->frames)
@@ -3001,9 +3005,11 @@ static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64
             deck *peer = &e->decks[i];
             if (i == index || peer->state != TDJ_PLAYING || peer->bpm <= 0)
                 continue;
-            double beat = deck_beat(peer, peer->position) - active_grid_downbeat(peer);
+            bool shared_clock = play_pressed && peer->synced && peer->loop_enabled &&
+                !peer->touch_active && !peer->loop_rolling;
+            double beat = shared_clock ? beat_now(e) : deck_beat(peer, peer->position) - active_grid_downbeat(peer);
             if (play_pressed)
-                clock_wait = plan_synced_play(e, &starting, peer, beat);
+                clock_wait = plan_synced_play(e, &starting, peer, beat, shared_clock);
             else
                 bar_aligned_position(d, beat, &starting.position);
             break;
