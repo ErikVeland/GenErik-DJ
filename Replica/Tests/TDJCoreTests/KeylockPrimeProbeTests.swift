@@ -334,6 +334,11 @@ func liveRateChangesShareTheKeyLockStartBudget(
         try core.setMixer(.crossfader, value: 0)
         try core.setMixer(.cueBlend, value: 0)
         try core.setMixer(.cue, value: 1, deck: .b)
+        if change == .restoreSync {
+            let reference = try PCMAsset(interleavedStereo: .init(repeating: 0, count: frames * 2), sampleRate: rate)
+            let generation = try core.load(reference, deck: .c, grid: grid, synced: true)
+            try core.play(deck: .c, generation: generation)
+        }
         for (deck, source) in zip(decks, sources) {
             let asset = try streamed
                 ? PCMAsset(streamedFile: source.1, frames: UInt64(frames), sampleRate: rate, outputSampleRate: rate)

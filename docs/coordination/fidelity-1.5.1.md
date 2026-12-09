@@ -566,7 +566,7 @@ All ten focused Mac cases passed. Keep GenErik's continuity policy. The original
 
 R1001 runs the TDJ1 Sync button at `0x51290` with the other deck stopped and Sync enabled. The first setter schedules a voice update. The reference branch at `0x40B68` requests the selected deck's tempo through `0x416E8`. The phase setter at `0x181CA8` uses the installed voice offset to rebase the clock. The stopped follower keeps its cue through the offset update at `0x181F90`. Its next Play reads the new clock in the scheduler at `0x181338`.
 
-All 48 replay cases cover both deck orders, both Key Lock settings, two starting tempos, two archive clock input paths and three parked cues. At a parked cue of beat 2.197, the new clock was between beats 2.388 and 2.924. The TDJ1 scheduler selected a same-press start at that phase in every case for this cue. The earlier and later cues took the scheduler's rounded-beat path.
+All 48 replay cases cover both deck orders, both Key Lock settings, two starting tempos, two archive clock input paths and three parked cues. At a parked cue of beat 2.197, the new clock phase within the bar was between beats 2.388 and 2.924. The TDJ1 scheduler selected a same-press start at that phase in every case for this cue. The earlier and later cues took the scheduler's rounded-beat path.
 
 The paired GenErik probe runs `TDJ_SYNC_RESTORE` at the same initial beat, source positions and tempos. It keeps the clock at beat 4 and the selected deck takes the nearest bar phase. For example, at 96 BPM Deck A moved from source frame 52,920 to 88,200. The follower stayed parked until Play, then queued source beat 2 for clock beat 6. The two products disagree on which clock the next Play uses.
 
@@ -583,6 +583,16 @@ All 64 tagged renders stayed audible across both deck orders, Key Lock on and of
 After consumption, the sampled source advanced at unity with either Key Lock setting. Without consumption, the unlocked source kept the old master-to-source ratio. The locked fixture used prepared tagged cache data. It measures the voice handoff and cache reads. The control-pass times are explicit fixture inputs. The original application's normal control-pass cadence and the rendered response with a loop or another live contact remain open.
 
 GenErik's live bar Sync still aligns to the existing shared clock in this workflow. R1001 records the paired gap at the next Play. A production takeover must coordinate eligible reference selection, source preparation, shared clock acceptance and the audio transition at the renderer boundary. All 48 paired phase cases and 48 warm synced-peer replays matched their earlier results. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1002`. [Tempo and voice replay](../../tools/fidelity/arm_live_sync_tempo.py)
+
+#### GenErik clock takeover during live Sync
+
+R1003 applies the TDJ1 takeover rule to a playing deck with a fixed grid when no other synced deck is playing. The renderer checks the destination rate before it accepts the command. It keeps the playhead in place, adds the forward bar-phase correction and adopts the grid tempo. If the source rate changes, the existing crossfade carries the outgoing voice through the change. The source worker prepares the new rate around the live position.
+
+The archive clock projection at the press confirms that the phase correction adds to the running clock. In the paired Deck A case at 96 BPM, GenErik now keeps source frame 52,920 and adopts 120 BPM. The parked follower at beat 2.197 starts immediately in all 16 cases for that cue. It previously queued for beat 6. All 48 paired cases agree on whether Play starts immediately. The tested phase differs by at most 0.013 beats. TDJ1 measures its scheduled voice while GenErik uses the live source position.
+
+GenErik retains the shared clock for an already queued start and for active loop or adaptive-grid playback on the selected deck. A playing synced peer still supplies the bar reference. The active clock also stays in place during a waveform contact or when the Loop Recorder or patterns use it. The renderer makes this decision at acceptance. The same eligibility check guides preparation from the published snapshot.
+
+All 49 focused Mac cases passed. Streamed and resident renders matched sample for sample on master and cue through a 1.25× to 1× change with both Key Lock settings. The queued-start test retained the deadline and restored the cue on cancellation. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical A10X timing and the archive comparison for takeover inside an active loop remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1003`. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Paired probe](../../tools/fidelity/live_sync_render_probe.c)
 
 ### Second Play during an ordinary queued start
 

@@ -137,6 +137,10 @@ extension SourceControl {
                 }
             }
         case .restoreSync(_, _, let bar):
+            if bar && snapshot.allowsLiveSyncClockTakeover(on: deck) {
+                target.speed = 1
+                break
+            }
             guard let grid = state.timing else { return [] }
             let lower = state.loopEnabled ? max(0, state.loopStart) : 0
             let upper = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
