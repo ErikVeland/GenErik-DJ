@@ -4460,7 +4460,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
     }
     if (c.kind == TDJ_PLAY) {
         if (c.flag == TDJ_PLAY_STOP) {
-            if (d->state == TDJ_PLAYING)
+            if (d->state == TDJ_PLAYING || (d->slice_play_promoted && waiting_for_slice(d)))
                 stop_deck_playback(e, c.deck, d);
             return TDJ_OK;
         }

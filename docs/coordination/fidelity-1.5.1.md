@@ -830,6 +830,16 @@ The controller now lets the lift pass a free-rate update on the same deck if the
 
 The archive replay checks the lift before it dispatches the scheduled voice at `0x17B118`. Early lift clears the read. The Play handoff replay confirms that Play can take over a preview before lift. These replays cover 292 cases and compare slice ownership and timing. All 85 focused Mac cases and the iOS ARM64 Swift parse passed. Cancellation after Play has taken ownership under queue pressure still needs a first-callback comparison. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r977`. [Archive dispatch replay](../../tools/fidelity/arm_queued_slice_pad_overlap.py) · [Play handoff replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
 
+### Stop at the deadline after Play takes over a slice
+
+R978 fills the 127 standard render slots after an original Z1 Play report takes over a stopped waveform slice. It sends Stop through the production controller one or 32 frames before the slice deadline. The first render crosses that deadline before the interface can flush deferred commands. All eight new baseline cases send slice audio to the headphones and move the stopped cue.
+
+The controller now sends explicit Stop while Play owns a pending slice. Stop uses the existing reserve in the render FIFO. The renderer clears the read and keeps the contact ready for movement into another column. All eight cases keep the exact cue and silent headphones across the deadline with Flux on and off. Deck B matches the reference output sample for sample. The Play button returns to Play after refresh.
+
+The archive replay follows the Play button at `0x4CED8`, the Stop update at `0x181928` and the voice dispatch at `0x17B118`. A separate probe presses one, six and 32 archive clock ticks before the deadline with both values of the supplied playing indicator. All six reported-playing cases request Stop and clear the voice. All six reported-stopped cases leave Play ownership active and change the voice time field. The fixture supplies the renderer report. The original's live indicator transition remains open. GenErik uses its published Play ownership to apply the project's second-press cancellation rule.
+
+All 69 focused Mac cases, 100 archive regressions and 12 archive report probes passed. The iOS ARM64 Swift and C syntax checks passed with the existing C loop recorder warning. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r978`. [Archive replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
