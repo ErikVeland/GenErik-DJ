@@ -560,6 +560,14 @@ All 16 paired music cases stayed audible and kept the peer sample-exact against 
 
 Both settings of the archive peer phase flag and both initial Sync states give the same selected-deck destination in the 16 scheduler probes. The remaining comparison needs normal playing voices with independent beat phases and a settled synced peer before the press. Verify the archive landing policy there before changing the GenErik button. All 48 tagged archive regressions and eight unlocked music pairs match their previous results. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1035/`. [Archive music replay](../../tools/fidelity/arm_rendered_sync_button.py) · [Mac probe](../../tools/fidelity/live_sync_render_probe.c)
 
+#### First live Sync press with a playing synced peer
+
+R1036 uses native Play at `0x1791e0` for both decks. Each renderer writes its own position and clock report before the Sync button reads them. Across 16 prepared stereo replays, shifting the synced peer's phase by 2.5 source beats leaves the selected deck's replacement position identical. The first enable advances the selected source by 374 to 642 frames at the replacement deadline. The peer matches its control sample for sample. The replay uses Key Lock off. R1035 covers the staged Key Lock music transition.
+
+GenErik's first Sync press on a playing deck now keeps its source frame if another playing deck has Sync and a timing grid. The button uses the existing rate-only command and source preparation. When no playing peer owns Sync, the existing clock takeover applies. An already synced deck still offers the explicit bar-alignment press. The protected paths for active touch and Brake still use the existing transport guards.
+
+All four Mac baseline cases moved the selected source. All 12 focused Mac cases passed after the change. They cover both deck orders, 96 and 150 BPM, the separate alignment press, the cold-read fade and queued Play cancellation. The 384 archived controller regressions match their saved output. Physical timing and the archived gesture that requests a deliberate re-align remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1036/`. [Native Play replay](../../tools/fidelity/arm_live_sync_playing_phases.py) · [Mac button checks](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
+
 #### Cold replacement read during live Sync
 
 R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.

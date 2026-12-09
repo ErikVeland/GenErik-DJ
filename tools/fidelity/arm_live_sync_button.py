@@ -81,8 +81,13 @@ class SyncButton(LiveSyncMixer):
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     def press(self, selected, request, peer_playing, peer_synced, peer_phase, tempo, locked, running_clock):
-        initial_sync, enabled = request
         engine, event, _, _ = self.prepare(tempo, locked)
+        return self.press_prepared(engine, event, selected, request, peer_playing, peer_synced, peer_phase,
+                                   tempo, locked, running_clock)
+
+    def press_prepared(self, engine, event, selected, request, peer_playing, peer_synced, peer_phase,
+                       tempo, locked, running_clock):
+        initial_sync, enabled = request
         arm.mem_write(MIX_CLOCK, bytes(arm.mem_read(CLOCK, 0x30)))
         put(root + 0x804, *words(4 * beat))
         put(root + 0x800, int(running_clock))

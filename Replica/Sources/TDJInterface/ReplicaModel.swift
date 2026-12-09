@@ -2790,6 +2790,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         guard let snapshot = playbackSnapshot else { return }
         let state = snapshot[deck]
         if state.phase == .playing, state.timing != nil, !state.synced || snapshot.syncButtonNeedsAlignment(deck) {
+            if !state.synced, !state.touchActive, !state.braking, state.performanceRate == 1,
+                snapshot.deckIDs.contains(where: { peer in
+                    peer != deck && snapshot[peer].phase == .playing && snapshot[peer].synced && snapshot[peer].timing != nil
+                })
+            {
+                setSync(true, deck: deck)
+                return
+            }
             do {
                 try playback.restoreSync(deck: deck, bar: true)
                 rememberSync(true, deck: deck)
