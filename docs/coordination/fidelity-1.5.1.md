@@ -791,7 +791,11 @@ R881 replayed all 4,096 positions on each of the eight S4 effects knobs. All 32,
 
 The four primary FX Assign buttons sent panel commands on press. Release sent no toggle. All 16 archived button cases passed across both deck panels and open and closed states. The S4 manual identifies FX Assign 2 as the EQ drawer shortcut.
 
-GenErik now applies the archived knob calibration. It keeps its existing FX assignment and group recall workflow. The baseline host test failed three calibration assertions. All 29 selected Mac tests and the iOS ARM64 syntax check passed. Depth still applies to each enabled slot in the GenErik unit. The selected-slot behavior, the panel shortcuts and paired physical A10X response remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r881/`.
+GenErik applies the archived knob calibration. The baseline host test failed three calibration assertions. All 29 selected Mac tests and the iOS ARM64 syntax check passed. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r881/`.
+
+R882 replayed 36 hardware slot knob and button transitions through the original selection handler at `0x5C578`. The selected slot followed the command on the addressed deck. The other deck kept its selection. The next depth command used the updated selection. The fixture supplies the deck effect views and skips UI notifications after the engine writes. [ARM replay](../../tools/fidelity/arm_s4mk2_fx_selection.py)
+
+GenErik now applies the depth knob to one selected slot on each deck assigned to the unit. Hardware slot moves and button presses select their slot. The other slots keep their depth values, and recalling an FX group restores its saved settings. The app keeps its existing assignment workflow. All 30 selected Mac tests and the iOS ARM64 syntax check passed. Hardware panel shortcuts, paired sound and physical A10X response remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r882/`.
 
 ### Delay release and re-engagement
 

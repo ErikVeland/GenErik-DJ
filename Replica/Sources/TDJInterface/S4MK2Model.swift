@@ -12,19 +12,51 @@ extension ReplicaModel {
     }
 }
 
+struct S4MK2FXUnit {
+    var decks: Set<DeckID> = []
+    var enabled = true
+    var slots: Set<Int> = []
+    var knobs = [0.5, 0.5, 0.5, 0.5]
+    var mk1: S4MK1FX?
+    var recalledEffects: [EffectControl]?
+    private var depthByDeck: [DeckID: [Int: Double]] = [:]
+
+    mutating func recall(_ group: [EffectControl]) {
+        recalledEffects = group
+        enabled = true
+        slots = Set(group.indices.filter { group[$0].enabled })
+        depthByDeck.removeAll()
+    }
+
+    mutating func moveKnob(_ knob: Int, value: Double, selections: [DeckID: Int]) -> [DeckID: Int] {
+        knobs[knob] = value
+        if knob > 0 { recalledEffects?[knob - 1].x = value }
+        var targets: [DeckID: Int] = [:]
+        for deck in decks {
+            let slot = knob == 0 ? min(2, max(0, selections[deck, default: 0])) : knob - 1
+            recordDepth(deck: deck, slot: slot)
+            targets[deck] = slot
+        }
+        return targets
+    }
+
+    mutating func recordDepth(deck: DeckID, slot: Int) {
+        depthByDeck[deck, default: [:]][slot] = knobs[0]
+    }
+
+    func effectForSlot(_ slot: Int, deck: DeckID, previous: EffectControl) -> EffectControl {
+        var effect = recalledEffects?[slot] ?? previous
+        if recalledEffects == nil { effect.x = knobs[slot + 1] }
+        if let depth = depthByDeck[deck]?[slot] { effect.y = depth }
+        effect.enabled = enabled && slots.contains(slot)
+        return effect
+    }
+}
+
 #if os(iOS)
     import AVFoundation
 
     struct S4MK2Performance {
-        struct FXUnit {
-            var decks: Set<DeckID> = []
-            var enabled = true
-            var slots: Set<Int> = []
-            var knobs = [0.5, 0.5, 0.5, 0.5]
-            var mk1: S4MK1FX?
-            var recalledEffects: [EffectControl]?
-        }
-
         var sliceCount = 8
         var slices: [DeckID: S4MK2SliceContact] = [:]
         var cueContacts: [DeckID: S4MK2CueContact] = [:]
@@ -34,7 +66,7 @@ extension ReplicaModel {
         var loopIn: [DeckID: (generation: UInt64, frame: Double)] = [:]
         var loopRecall: [DeckID: (generation: UInt64, start: Double, end: Double)] = [:]
         var jumpBeats: [DeckID: Double] = [:]
-        var fx = [FXUnit(), FXUnit()]
+        var fx = [S4MK2FXUnit(), S4MK2FXUnit()]
         var previousFX: [DeckID: [EffectControl]] = [:]
         var inputTask: Task<Void, Never>?
         var inputAttempted = false
@@ -264,24 +296,30 @@ extension ReplicaModel {
                     if self[keyPath: stateKey].fx[unit].slots.remove(slot) == nil {
                         self[keyPath: stateKey].fx[unit].slots.insert(slot)
                     }
+                    if stateKey == \.s4Performance {
+                        for deck in fx.decks {
+                            selectedEffectSlots[deck] = slot
+                            s4Performance.fx[unit].recordDepth(deck: deck, slot: slot)
+                        }
+                    }
                 } else if fx.mk1?.group != true {
                     self[keyPath: stateKey].fx[unit].enabled.toggle()
                 }
                 for deck in fx.decks { applyS4FX(deck, stateKey: stateKey) }
             case .fxPot(let unit, let knob, let value):
+                if stateKey == \.s4Performance {
+                    let targets = s4Performance.fx[unit].moveKnob(knob, value: value, selections: selectedEffectSlots)
+                    for (deck, slot) in targets {
+                        if knob > 0 { selectedEffectSlots[deck] = slot }
+                        applyS4FX(deck, slot: slot)
+                    }
+                    return
+                }
                 let single = self[keyPath: stateKey].fx[unit].mk1?.group == false
                 if single, knob > 0 {
                     self[keyPath: stateKey].fx[unit].mk1?.singleParameters[knob - 1] = value
                 } else {
                     self[keyPath: stateKey].fx[unit].knobs[knob] = value
-                    if var group = self[keyPath: stateKey].fx[unit].recalledEffects {
-                        if knob == 0 {
-                            for slot in group.indices { group[slot].y = value }
-                        } else {
-                            group[knob - 1].x = value
-                        }
-                        self[keyPath: stateKey].fx[unit].recalledEffects = group
-                    }
                 }
                 for deck in self[keyPath: stateKey].fx[unit].decks {
                     applyS4FX(deck, slot: knob == 0 || single ? nil : knob - 1, stateKey: stateKey)
@@ -415,9 +453,7 @@ extension ReplicaModel {
                 return
             }
             guard let group = storedS4EffectGroup else { return }
-            s4Performance.fx[unit].recalledEffects = group
-            s4Performance.fx[unit].enabled = true
-            s4Performance.fx[unit].slots = Set(group.indices.filter { group[$0].enabled })
+            s4Performance.fx[unit].recall(group)
             if assigned.isEmpty {
                 for (slot, effect) in group.enumerated() { setEffect(effect, slot: slot, deck: layer) }
             } else {
@@ -446,6 +482,9 @@ extension ReplicaModel {
             for slot in 0..<3 where changed == nil || changed == slot {
                 var effect = assigned.lazy.compactMap { $0.element.recalledEffects?[slot] }.first ?? previous[slot]
                 effect.enabled = false
+                if stateKey == \.s4Performance, let unit = assigned.first?.element {
+                    effect = unit.effectForSlot(slot, deck: deck, previous: previous[slot])
+                }
                 for (index, unit) in assigned {
                     if let mk1 = unit.mk1 {
                         if let selected = mk1.effect(
@@ -456,8 +495,8 @@ extension ReplicaModel {
                             break
                         }
                     } else if unit.enabled && unit.slots.contains(slot) {
-                        if let recalled = unit.recalledEffects {
-                            effect = recalled[slot]
+                        if stateKey == \.s4Performance {
+                            effect = unit.effectForSlot(slot, deck: deck, previous: previous[slot])
                         } else {
                             effect = previous[slot]
                             effect.x = unit.knobs[slot + 1]
