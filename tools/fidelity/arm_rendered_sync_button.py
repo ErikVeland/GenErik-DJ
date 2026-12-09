@@ -23,6 +23,7 @@ FOLLOWUP_FRAMES = 18_000
 
 class RenderedSyncButton(SyncButton):
     installs_descriptors = True
+    replacement_slots = 24
 
     def __init__(self, archive):
         super().__init__(archive)
@@ -53,7 +54,7 @@ class RenderedSyncButton(SyncButton):
         self.archive.call(0x51290, root, message, 0, root + 0x3800)
 
     def prepare(self, tempo, locked):
-        self.layout = super().prepare(tempo, locked, replacement_slots=24)
+        self.layout = super().prepare(tempo, locked, replacement_slots=self.replacement_slots)
         return self.layout
 
     def render(self, renderers, frame, block):
