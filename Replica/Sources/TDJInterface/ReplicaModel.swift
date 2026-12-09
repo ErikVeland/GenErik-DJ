@@ -723,14 +723,16 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
             #if os(macOS)
                 let connection = Z1HIDConnection()
+                connection.onState = { [weak self] text, calibration in
+                    self?.applyZ1ConnectionState(text, mapper: Z1ControlMapper(calibration: calibration))
+                }
             #else
                 if controllerInput.originalZ1Bridge { controllerInput.setBridgeMode(false) }
                 let connection = NIControllerAccessoryConnection(model: .z1)
+                connection.onState = { [weak self] text, mapper in
+                    self?.applyZ1ConnectionState(text, mapper: mapper ?? Z1ControlMapper())
+                }
             #endif
-            connection.onState = { [weak self] text, calibration in
-                self?.z1Status = text
-                self?.z1Mapper = Z1ControlMapper(calibration: calibration)
-            }
             connection.onReport = { [weak self] report in self?.receiveZ1(report) }
             do {
                 try connection.start()
@@ -738,6 +740,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 z1Enabled = true
             } catch { status = error.localizedDescription }
         #endif
+    }
+    func applyZ1ConnectionState(_ text: String, mapper: Z1ControlMapper) {
+        z1Status = text
+        z1Mapper = mapper
     }
     public func receiveZ1(_ report: Z1InputReport) {
         guard acceptControllerInput() else { return }

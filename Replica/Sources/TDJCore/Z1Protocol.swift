@@ -34,6 +34,55 @@ public struct Z1CrossfaderCalibration: Equatable, Sendable {
     }
 }
 
+struct Z1MixerCalibration: Sendable {
+    private struct Axis: Sendable {
+        let lower: Int
+        let upper: Int
+        let centre: Int?
+
+        func normalise(_ raw: UInt16) -> Double {
+            let position = min(upper, max(lower, Int(raw)))
+            guard let centre else {
+                return Double(Float(position - lower) / Float(upper - lower))
+            }
+            let lowerDetent = centre - 32
+            let upperDetent = centre + 32
+            if position < lowerDetent {
+                return Double(Float(position - lower) / Float(2 * (lowerDetent - lower)))
+            }
+            if position > upperDetent {
+                return Double(0.5 + Float(position - upperDetent) / Float(2 * (upper - upperDetent)))
+            }
+            return 0.5
+        }
+    }
+
+    private let axes: [Axis]
+
+    init(_ bytes: [UInt8]) {
+        axes = (0..<14).map { index in
+            let offset = index < 11 ? 18 + 6 * index : 84 + 4 * (index - 11)
+            let lower = (Self.word(bytes, at: offset) ?? 16) + 16
+            let upper = (Self.word(bytes, at: offset + (index < 11 ? 4 : 2)) ?? 4080) - 16
+            let hasDetent = index < 11 && index != 0 && index != 5
+            let centre = hasDetent ? Self.word(bytes, at: offset + 2) ?? 2048 : nil
+            if lower >= upper || centre.map({ $0 - 32 <= lower || $0 + 32 >= upper }) == true {
+                return Axis(lower: 32, upper: 4064, centre: hasDetent ? 2048 : nil)
+            }
+            return Axis(lower: lower, upper: upper, centre: centre)
+        }
+    }
+
+    static func word(_ bytes: [UInt8], at offset: Int) -> Int? {
+        let word = Int(bytes[offset]) | Int(bytes[offset + 1]) << 8
+        return word <= 4095 ? word : nil
+    }
+
+    func normalise(_ raw: UInt16, index: Int) -> Double {
+        axes[index].normalise(raw)
+    }
+}
+
 public enum Z1Action: Equatable, Sendable {
     case mixer(MixerParameter, Double, DeckID)
     case play(DeckID)
@@ -46,9 +95,17 @@ public enum Z1Action: Equatable, Sendable {
 
 public struct Z1ControlMapper: Sendable {
     public var calibration: Z1CrossfaderCalibration?
+    private let mixerCalibration: Z1MixerCalibration?
     private var previous: Z1InputReport?
     public private(set) var fxDecks: Set<DeckID> = []
-    public init(calibration: Z1CrossfaderCalibration? = nil) { self.calibration = calibration }
+    public init(calibration: Z1CrossfaderCalibration? = nil) {
+        self.calibration = calibration
+        mixerCalibration = nil
+    }
+    init(mixerCalibration: Z1MixerCalibration?, crossfader: Z1CrossfaderCalibration?) {
+        self.mixerCalibration = mixerCalibration
+        calibration = crossfader
+    }
     public mutating func reset() {
         previous = nil
         fxDecks = []
@@ -62,7 +119,16 @@ public struct Z1ControlMapper: Sendable {
             }
         }
         for index in report.controls.indices where previous?.controls[index] != report.controls[index] {
-            let value = Double(report.controls[index]) / 4095
+            let raw = report.controls[index]
+            let value: Double
+            if let mixerCalibration {
+                value = mixerCalibration.normalise(raw, index: index)
+                if let previous, value == mixerCalibration.normalise(previous.controls[index], index: index) {
+                    continue
+                }
+            } else {
+                value = Double(raw) / 4095
+            }
             let deck: DeckID = index < 5 ? .a : .b
             switch index {
             case 0, 5: actions.append(.mixer(.gain, pow(4, 2 * value - 1), deck))
@@ -76,8 +142,10 @@ public struct Z1ControlMapper: Sendable {
             case 11: actions.append(.mixer(.volume, value, .a))
             case 12: actions.append(.mixer(.volume, value, .b))
             case 13:
-                if let calibration {
-                    actions.append(.mixer(.crossfader, calibration.normalise(report.controls[index]), .a))
+                if mixerCalibration != nil {
+                    actions.append(.mixer(.crossfader, value, .a))
+                } else if let calibration {
+                    actions.append(.mixer(.crossfader, calibration.normalise(raw), .a))
                 }
             default: break
             }

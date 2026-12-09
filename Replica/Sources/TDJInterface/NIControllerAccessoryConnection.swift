@@ -69,7 +69,7 @@
         var onDisconnect: (() -> Void)?
         var isReceiving: Bool { receivedInput }
         var onReport: ((Z1InputReport) -> Void)?
-        var onState: ((String, Z1CrossfaderCalibration?) -> Void)?
+        var onState: ((String, Z1ControlMapper?) -> Void)?
         private var enabled = false
         private var session: EASession?
         private var subscriptions: Set<AnyCancellable> = []
@@ -276,7 +276,7 @@
                     }
                     if let next = try startup.consume(frame) {
                         if startup.ready {
-                            onState?("Z1 calibrated. Waiting for control input.", startup.calibration)
+                            onState?("Z1 calibrated. Waiting for control input.", startup.controlMapper)
                         }
                         armTimeout()
                         enqueueRequest(next)
@@ -286,7 +286,7 @@
                             receivedInput = true
                             timeout?.cancel()
                             timeout = nil
-                            onState?("Z1 native controls connected.", startup.calibration)
+                            onState?("Z1 native controls connected.", startup.controlMapper)
                         }
                         onReport?(report)
                     }

@@ -44,7 +44,7 @@ All values below are hexadecimal bytes. Multi-byte integers are little-endian.
 
 The newer length includes the report ID and payload. Startup advances only after the expected calibration reply. After D2, the app validates the crossfader endpoints and requests report 01. Input contains fourteen 12-bit control words followed by five button bits. This matches the payload consumed by the existing Z1 mapper.
 
-D0 and D1 are read for the startup exchange. This increment uses D2's crossfader calibration. Other knobs retain the existing 12-bit scaling. Full native analogue calibration curves remain outside this increment.
+R82 used D2's crossfader endpoints and full 12-bit scaling for the other controls. R949 uses all three replies for the full analogue calibration recovered from TDJ1. [Original Z1 calibration and verification](fidelity-1.5.1.md#original-z1-mixer-calibration)
 
 ## App behaviour
 
