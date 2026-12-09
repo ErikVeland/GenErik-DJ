@@ -4,6 +4,72 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
+@Test(arguments: [false, true]) @MainActor
+func masterTempoRetainsLatestTargetUnderMixerPressure(followerQueued: Bool) throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = 8000.0
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true, sampleRate: rate))
+    let playback = model.playback
+    let core = playback.core
+    let reference = try SampleTransport(sampleRate: rate)
+    let a = try PCMAsset(interleavedStereo: (0..<32_000).flatMap {
+        [Float(0.1) + Float($0) / 200_000, 0]
+    }, sampleRate: rate)
+    let b = try PCMAsset(interleavedStereo: (0..<32_000).flatMap {
+        [0, -Float(0.1) - Float($0) / 200_000]
+    }, sampleRate: rate)
+    for engine in [core, reference] {
+        engine.setBeatLockEnabled(followerQueued)
+        let master = try engine.load(a, deck: .a, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate),
+                                     synced: true, keylock: false)
+        let follower = try engine.load(b, deck: .b, grid: BeatGrid(bpm: 128, anchorFrame: 0, sampleRate: rate),
+                                       synced: true, keylock: false)
+        try engine.setMixer(.crossfader, value: 0)
+        try engine.setMixer(.cueBlend, value: 0)
+        try engine.setMixer(.cue, value: 1, deck: .b)
+        try engine.play(deck: .a, generation: master)
+        _ = engine.renderBusesOffline(frames: 5500)
+        try engine.seek(frame: 7200, deck: .b, generation: follower)
+        try engine.play(deck: .b, generation: follower)
+        engine.processControlsWhileIdle()
+    }
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.b.phase == (followerQueued ? .queued : .playing))
+    try #require(before.masterBPM == 120)
+    for bpm in [132.0, 144.0] {
+        for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+        #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+        #expect(throws: Never.self) { try playback.setMasterBPM(bpm) }
+        core.processControlsWhileIdle()
+        #expect(core.snapshot()?.masterBPM == 120)
+    }
+    try reference.setMasterBPM(144)
+    reference.processControlsWhileIdle()
+    model.refreshPlayback()
+    let accepted = try #require(core.snapshot())
+    #expect(model.controlDisplay.masterBPM == 144 && accepted.masterBPM == 144)
+    #expect(accepted.masterBeat == before.masterBeat)
+    #expect(accepted.a.sourceFrame == before.a.sourceFrame && accepted.b.sourceFrame == before.b.sourceFrame)
+    #expect(accepted.b.targetBeat == before.b.targetBeat)
+
+    let remaining = accepted.b.targetBeat.map {
+        Int(ceil(($0 - accepted.masterBeat) * rate * 60 / 144))
+    } ?? 0
+    for frame in stride(from: 0, to: remaining + 128, by: 128) {
+        let frames = min(128, remaining + 128 - frame)
+        let audio = core.renderBusesOffline(frames: frames)
+        let expected = reference.renderBusesOffline(frames: frames)
+        #expect(audio.left == expected.left && audio.right == expected.right)
+        #expect(audio.cueLeft == expected.cueLeft && audio.cueRight == expected.cueRight)
+        #expect(audio.left.allSatisfy { $0 > 0 })
+    }
+    let after = try #require(core.snapshot())
+    let expected = try #require(reference.snapshot())
+    #expect(after.a == expected.a && after.b == expected.b && after.masterBeat == expected.masterBeat)
+    #expect(after.b.phase == .playing && after.a.synced && after.b.synced)
+}
+
 @Test @MainActor func tempoWheelDoubleTapResetsThePlayingReferenceAndSyncedFollower() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
