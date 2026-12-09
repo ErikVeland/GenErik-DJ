@@ -676,6 +676,16 @@ The two Mac cases run the EQ gesture on Deck A while both decks play. They move 
 
 All 42 focused Mac cases, 585 archive checks and the iOS ARM64 Swift parse passed. The archive regressions cover touch dispatch, the EQ renderer, Cue and crossfader gain.
 
+### iPad crossfader contact handoff and final lift
+
+R958 replays TDJ1 crossfader movement at `0xFA980` and release at `0xFAAF8`. An older contact's move updates its stored coordinate. The newest contact sends the mixer target. Release removes the named contact and uses `0xFA640` to map the last surviving coordinate. The final lift sends no target, regardless of its coordinate. All 12 cases passed in both orientations with admitted contacts and supplied strip geometry. Initial hit testing, the close-contact gesture and exact motion gain remain outside this replay. [Archive crossfader contacts](../../tools/fidelity/arm_crossfader_contacts.py)
+
+The GenErik baseline kept the first contact in control. Ordinary final lift could also overwrite an original Z1 change with the ending finger's coordinate. The iPad session now tracks each contact's travel and position, gives control to the newest contact, and returns to the last survivor on lift. UIKit cancellation uses the same release path. The final lift leaves the last mixer setting in place. The iPad keeps its existing touch travel and fader response.
+
+The host fixture covers either lift order with ordinary or cancelled touches. It checks the renderer and display after each contact update. The final lift follows a newer original Z1 report while Deck B plays in the isolated headphone cue. The master and headphones match the hardware-only control at that callback. Physical touch and controller delivery timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r958`.
+
+All 22 focused Mac cases, 558 archive checks and the iOS ARM64 Swift parse passed. The archive checks cover touch dispatch, crossfader contact movement and release, crossfader gains and Cue.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
