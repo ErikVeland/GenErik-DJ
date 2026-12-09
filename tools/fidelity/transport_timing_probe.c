@@ -125,6 +125,40 @@ static int sustained_return(unsigned count) {
     return 0;
 }
 
+static int terminal_stripe_flux(unsigned count) {
+    const unsigned file_frames = 300000;
+    const unsigned warmup = 88200;
+    const unsigned pre_tap = 128;
+    float *input = malloc(2 * file_frames * sizeof(*input));
+    require(input != NULL, "Cannot allocate the Flux fixture.");
+    for (unsigned frame = 0; frame < 2 * file_frames; ++frame)
+        input[frame] = 0.125f;
+    tdj_asset *asset = tdj_asset_create(input, file_frames, rate);
+    free(input);
+    tdj_engine *engine = tdj_engine_create(rate, 1);
+    require(asset && engine, "Cannot create the Flux fixture.");
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .flag = 1 | TDJ_LOAD_FLUX,
+                                 .value = 286650, .value2 = 120});
+    submit(engine, (tdj_command){.kind = TDJ_PLAY});
+    submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = 22050, .value2 = 44100});
+    render(engine, warmup - pre_tap, false);
+    render(engine, pre_tap, true);
+    tdj_snapshot before;
+    require(tdj_read_snapshot(engine, &before), "Cannot read the Flux fixture.");
+    require(before.a.loop_enabled && before.a.synced && before.a.flux_enabled &&
+            before.a.continuing_frame > file_frames && before.master_beat == 17,
+            "The Flux continuation did not pass the end at the intended bar phase.");
+    submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_STRIPE_PREVIEW,
+                                 .value = 176400, .value2 = 4});
+    render(engine, count, true);
+    tdj_snapshot after;
+    require(tdj_read_snapshot(engine, &after) && after.a.state == TDJ_ENDED && !after.a.jump_pending,
+            "The terminal Flux fixture did not end.");
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *requested_callback = getenv("GENERIK_FIDELITY_CALLBACK_FRAMES");
     if (requested_callback) {
@@ -134,6 +168,8 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
         return sustained_return((unsigned)atoi(argv[2]));
+    if (argc == 3 && strcmp(argv[1], "terminal-stripe-flux") == 0)
+        return terminal_stripe_flux((unsigned)atoi(argv[2]));
     constant_source = argc == 9 && strcmp(argv[8], "constant") == 0;
     if (argc != 8 && argc != 9)
         return 2;

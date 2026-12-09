@@ -875,6 +875,10 @@ GenErik now ends a next-bar jump at the file boundary when releasing a loop whos
 
 All five focused Mac tests and the iOS ARM64 syntax checks passed. The new test covers immediate and next-bar jumps with resident and streamed audio. The initial immediate-jump assertion used the wrong starting bar phase. The final test reads the phase from the master clock.
 
+R895 compares the outgoing audio after a stripe tap cancels a next-bar jump because Flux has passed the end. With the reference clock at 120 BPM and the tap on a whole beat, TDJ1 starts a linear fade at output frame 272 after the tap and falls below 0.1% of the starting level at frame 527. GenErik falls below the same threshold at frame 87. All three comparisons gave the same timings at 64-, 96- and 128-frame callbacks. The fixture uses a constant signal at 44.1 kHz with Key Lock off. [Paired audio replay](../../tools/fidelity/compare_stripe_flux_tail.py)
+
+Across nine reference tempos and three callback sizes, TDJ1's fade start ranged from frame 271 to 276. The archive rounds a 12 ms lookahead to beat ticks, converts the scheduled tick to an output frame and subtracts the 255-frame lead-in. The measured fade follows a 256-frame linear envelope in those cases. The harness isolates the old voice. It does not establish mixed audio behavior for other release paths or A10X callback sizes. This check records the difference in the current transport. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r895/`.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
