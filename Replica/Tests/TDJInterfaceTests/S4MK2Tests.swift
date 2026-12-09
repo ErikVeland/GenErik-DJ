@@ -281,6 +281,47 @@ func s4MK2GridTapAndHoldUseTheArchivedReleaseBoundary(left: Bool, milliseconds: 
     #expect(!controls.gridEditing.contains(deck))
 }
 
+@Test(arguments: [false, true], [(-1, false), (1, false), (-1, true), (1, true)])
+func s4MK2WheelUsesTheModeFromBeforeTheSyncEdge(right: Bool, scenario: (Int, Bool)) {
+    let (direction, releaseExit) = scenario
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let deck: DeckID = right ? .b : .a
+    let offset = right ? 4 : 0
+    let transport = right ? 11 : 12
+    let press = ContinuousClock.now
+    var now = press
+
+    func input(_ step: Int, buttons: UInt8, navigating: Bool) -> [S4MK2Event] {
+        let wheel = (400 + direction * step) | (step * 1000) << 10
+        for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: wheel >> (byte * 8)) }
+        report[transport] = buttons
+        return controls.consume(report, navigatingStripeDecks: navigating ? [deck] : [], now: now).filter {
+            switch $0 {
+            case .stripeMove, .gridToggle, .native(.gridMove), .native(.gridEnd),
+                .action(.wheelJogA, _, _), .action(.wheelJogB, _, _):
+                true
+            default:
+                false
+            }
+        }
+    }
+
+    let stripe = S4MK2Event.stripeMove(deck, ticks: direction, platterHeld: false)
+    let grid = S4MK2Event.native(.gridMove(deck, direction))
+    #expect(input(0, buttons: 8, navigating: true).isEmpty)
+    #expect(input(1, buttons: 12, navigating: true) == [stripe, .gridToggle(deck)])
+    #expect(input(2, buttons: 12, navigating: false) == [grid])
+    if releaseExit {
+        now = press.advanced(by: .milliseconds(401))
+    } else {
+        now = press.advanced(by: .milliseconds(100))
+        #expect(input(2, buttons: 0, navigating: false).isEmpty)
+    }
+    #expect(input(3, buttons: releaseExit ? 0 : 4, navigating: false) == [grid, .native(.gridEnd(deck))])
+    #expect(input(4, buttons: 0, navigating: true) == [stripe])
+}
+
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -1,6 +1,7 @@
-"""Replay the TDJ1 S4 MK2 Sync and Shift edge order."""
+"""Replay the TDJ1 S4 MK2 Sync, Shift and platter order."""
 
 from itertools import product
+from struct import pack
 from sys import argv
 
 from unicorn import UC_HOOK_CODE
@@ -11,7 +12,7 @@ from arm_scratch_release_cache import double_words, increment
 from compare_key_lock import ArchiveStretch
 
 
-def replay(archive, grid_gestures=False):
+def replay(archive, grid_gestures=False, wheel_order=False):
     archive.imports[0x5D03DC] = increment
     archive.imports[0x5D01EC] = archive.allocate
     allocate = archive.allocate
@@ -43,15 +44,27 @@ def replay(archive, grid_gestures=False):
     clock_time = 5
     feedback_side, feedback_value = 0, 0
     written_feedback = []
+    wheel_routes = []
 
     def trace(cpu, address, _size, _unused):
         if address == 0x2A4D8:
             cpu.reg_write(UC_ARM_REG_PC, 0x2A5C9)
             return
         if address == receive:
-            packets.append(bytes(cpu.mem_read(cpu.reg_read(regs[1]), 0xCC)))
-        elif address == 0x3A4F70:
-            for register, word in zip(regs, double_words(clock_time)):
+            message = bytes(cpu.mem_read(cpu.reg_read(regs[1]), 0xCC))
+            if wheel_order:
+                index = get(provider + 0x10)[0]
+                cpu.mem_write(queue + index * 0xCC, message)
+                put(provider + 0x10, index + 1)
+            else:
+                packets.append(message)
+        elif address in (0x2E542, 0x332BC):
+            wheel_routes.append(address)
+            # Stop after mode dispatch. The deck fixture has no playable voice.
+            cpu.reg_write(UC_ARM_REG_PC, 0x2EA8D if address == 0x2E542 else 0x336B7)
+            return
+        elif address in (0x3A4F70, 0x331898):
+            for register, word in zip(regs, double_words(clock_time if address == 0x3A4F70 else clock_time * 1000)):
                 cpu.reg_write(register, word)
         elif address == 0x3B2D28:
             caller = cpu.reg_read(UC_ARM_REG_LR)
@@ -123,7 +136,79 @@ def replay(archive, grid_gestures=False):
             assert not packets
         print("16 active grid gestures passed, including the 400 ms boundary and stripe restore.")
 
+    def verify_wheel_order():
+        nonlocal clock_time, feedback_side, feedback_value
+        archive.imports[0x5D01DC] = archive.allocate
+        wheel_state, raw, notifications = allocate(8), allocate(98), allocate(0x20)
+        put(accessory + 0x74, wheel_state, wheel_state + 8)
+        output_type = allocate(0x20)
+        put(output, output_type)
+        put(output_type + 0x18, receive | 1)
+        put(vtable + 0x18, 0x154943)
+        for address in (0x331898, 0x2E542, 0x332BC):
+            arm.hook_add(UC_HOOK_CODE, trace, begin=address, end=address)
+
+        for side, direction, release_exit in product((0, 1), (-1, 1), (False, True)):
+            feedback = listener + 0x28 + 0x90 + side * 0x1B8 + 0x159
+            arm.mem_write(feedback, bytes(1))
+            arm.mem_write(provider, bytes(0xDC))
+            put(provider + 8, queue, 0, 0)
+            put(provider + 0xB8, 0xC751F177, 0x3EE7C6F8, 0xC3ECE2A5, 0x3EE5D867)
+            put(provider + 0xD8, ignored)
+            put(raw_bits, 0, 0, 0)
+            put(listener_bits, 0, 0, 0)
+            put(wheel_state, -999, -999)
+            put(field, 5)
+            for offset in (0xA0, 0xAC):
+                archive.call(0x331254, provider + offset, field)
+            put(controller + 8, 5, 1)
+            put(controller + 0x14, notifications, notifications, notifications + 0x20)
+            put(controller + 0x2C, 27_500_000, 0)
+            clock_time = 0
+
+            def report(step, buttons, expected_packets, expected_routes):
+                payload = bytearray(98)
+                payload[side * 4:side * 4 + 4] = pack("<I", (400 + direction * step) | (step * 1000) << 10)
+                payload[12 - side] = buttons
+                first = get(provider + 0x10)[0]
+                arm.mem_write(raw, bytes(payload))
+                archive.call(0x169D68, accessory, 1, raw, len(payload))
+                assert arm.reg_read(regs[0]) == 1
+                messages = [queue + index * 0xCC for index in range(first, get(provider + 0x10)[0])]
+                assert [get(message)[0] for message in messages] == expected_packets, (side, step, buttons)
+                wheel_routes.clear()
+                for message in messages:
+                    archive.call(0x32D996, message, 2, field)
+                    assert arm.reg_read(regs[0]) == 1 and get(field)[0] == side
+                    if get(message)[0] == 0xB1:
+                        archive.call(0x32D996, message, 0xD, field)
+                        assert arm.reg_read(regs[0]) == 1 and get(field)[0] == direction & 0xFFFFFFFF
+                    archive.call(0x32D2D0, reply)
+                    archive.call(0x2A710, controller, message, context, reply)
+                assert wheel_routes == expected_routes, (side, step, wheel_routes)
+
+            report(0, 8, [], [])
+            report(1, 12, [0xB1, 0x9E], [0x2E542])
+            assert get(controller + 8)[0] == 10
+            feedback_side, feedback_value = side, 1
+            archive.call(0x32D2E2, packet, 0xD3)
+            archive.call(0x148F1C, listener + 0x28 + 0x90, packet)
+            report(2, 12, [0xB1], [0x332BC])
+            if not release_exit:
+                clock_time = 0.1
+                report(2, 0, [], [])
+            else:
+                clock_time = 0.401
+            report(3, 0 if release_exit else 4, [0xB1, 0x9E], [0x332BC])
+            assert get(controller + 8)[0] == 5
+            assert get(controller + 0x2C)[0] == 27_500_000
+            report(4, 0, [0xB1], [0x2E542])
+        print("8 full report sequences passed for wheel routing across S4 stripe and grid modes.")
+
     try:
+        if wheel_order:
+            verify_wheel_order()
+            return
         if grid_gestures:
             verify_grid_gestures()
             return
@@ -159,4 +244,8 @@ def replay(archive, grid_gestures=False):
 
 
 if __name__ == "__main__":
-    replay(ArchiveStretch([]), grid_gestures="--grid-gestures" in argv[2:])
+    archive = ArchiveStretch([])
+    try:
+        replay(archive, grid_gestures="--grid-gestures" in argv[2:], wheel_order="--wheel-order" in argv[2:])
+    finally:
+        archive.accelerate.close()
