@@ -856,10 +856,14 @@ func stutterColumnChangesShareTheKeyLockStartBudget(blockSize: Int, queued: Bool
 }
 
 @Test(arguments: [false, true], [120.0, 150.0].flatMap { bpm in
-    [false, true].flatMap { flux in [false, true].map { streamed in (bpm, flux, streamed) } }
+    [false, true].flatMap { flux in
+        [false, true].flatMap { streamed in
+            [false, true].map { retarget in (bpm, flux, streamed, retarget) }
+        }
+    }
 }) @MainActor
-func playingStutterKeepsItsAudioWhenSharedTempoChanges(keylock: Bool, timing: (Double, Bool, Bool)) async throws {
-    let (startingBPM, flux, streamed) = timing
+func playingStutterKeepsItsAudioWhenSharedTempoChanges(keylock: Bool, timing: (Double, Bool, Bool, Bool)) async throws {
+    let (startingBPM, flux, streamed, retarget) = timing
     let sampleRate = 44100.0
     let startingSpeed = startingBPM / 120
     let nextTempo = startingBPM == 120 ? 150.0 : 90.0
@@ -873,6 +877,7 @@ func playingStutterKeepsItsAudioWhenSharedTempoChanges(keylock: Bool, timing: (D
     if streamed { try audio.withUnsafeBytes { try Data($0).write(to: file) } }
     defer { if streamed { try? FileManager.default.removeItem(at: file) } }
     var firstGeneration: UInt64 = 0
+    var firstAsset: PCMAsset?
     for core in [actual, control] {
         core.setBeatLockEnabled(false)
         try core.setMasterBPM(startingBPM)
@@ -890,7 +895,10 @@ func playingStutterKeepsItsAudioWhenSharedTempoChanges(keylock: Bool, timing: (D
             let ticket = try await asset.prepareSource(target, generation: generation)
             try core.submitPreparedLoad(generation: generation, preparationTicket: ticket)
             core.processControlsWhileIdle()
-            if deck == .a { firstGeneration = generation }
+            if deck == .a && core === actual {
+                firstGeneration = generation
+                firstAsset = asset
+            }
             try core.play(deck: deck, generation: generation)
         }
         _ = core.renderBusesOffline(frames: 128)
@@ -920,17 +928,29 @@ func playingStutterKeepsItsAudioWhenSharedTempoChanges(keylock: Bool, timing: (D
     #expect(held.a.continuingFrame == before.a.continuingFrame + 5120 * nextSpeed)
     #expect(held.b.sourceFrame == before.b.sourceFrame + 5120 * nextSpeed)
 
-    let replacement = try #require(StutterSequence([16000..<17440, 29000..<30440]))
-    try actual.submit(.performance(.touch, .a, firstGeneration, value: 16000, end: 30440,
-                                   enabled: true, quantum: 0, touchRate: 1, stutter: replacement))
-    _ = actual.renderBusesOffline(frames: 128)
-    let moved = try #require(actual.snapshot())
-    #expect(moved.a.sourceFrame == 16000 + 128 * nextSpeed)
-    try actual.submit(.performance(.touch, .a, firstGeneration, value: 0, end: 0, enabled: false, quantum: 0))
+    if retarget {
+        let replacement = try #require(StutterSequence([16000..<17440, 29000..<30440]))
+        try actual.submit(.performance(.touch, .a, firstGeneration, value: 16000, end: 30440,
+                                       enabled: true, quantum: 0, touchRate: 1, stutter: replacement))
+        _ = actual.renderBusesOffline(frames: 128)
+    }
+    let beforeRelease = try #require(actual.snapshot())
+    if retarget {
+        #expect(beforeRelease.a.sourceFrame == 16000 + 128 * nextSpeed)
+    }
+    let release = SourceControl.performance(.touch, .a, firstGeneration, value: 0, end: 0, enabled: false, quantum: 0)
+    if streamed && !retarget {
+        let asset = try #require(firstAsset)
+        let targets = release.preparationTargets(snapshot: beforeRelease, deck: .a, frames: asset.frames)
+        let ticket = try await asset.prepareSources(targets, generation: firstGeneration)
+        try actual.submit(release, preparations: [.init(asset: asset, deck: .a, generation: firstGeneration, ticket: ticket)])
+    } else {
+        try actual.submit(release)
+    }
     _ = actual.renderBusesOffline(frames: 128)
     let released = try #require(actual.snapshot())
     #expect(!released.a.touchActive)
-    let resumeFrame = flux ? moved.a.continuingFrame : moved.a.sourceFrame
+    let resumeFrame = flux ? beforeRelease.a.continuingFrame : beforeRelease.a.sourceFrame
     #expect(released.a.sourceFrame == resumeFrame + 128 * nextSpeed)
     #expect(!actual.streamingSummary().continuityFailed)
 }
