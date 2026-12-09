@@ -885,6 +885,10 @@ All 21 paired PCM envelopes matched the archive within 0.095 percentage points a
 
 The 560 stripe timing comparisons and the iOS ARM64 syntax check passed. All five selected interface tests passed, including cursor movement during the tail with resident and streamed audio. The core loop-exit test passed. One streamed queued-loop case returned `sourceCold` in the combined run and passed on isolated retry from the same build.
 
+R897 replays the terminal Flux tail with Key Lock on, using the two stereo excerpts from R836. At 0.75× and 1.25×, the fade starts at frames 276 and 274 after the tap. Each engine is compared with its own uninterrupted loop. This isolates the release gain from the signal produced by its Key Lock processor. The archive fixture fills both channels with its own stretch worker output.
+
+All 12 stereo pairs passed across 64-, 96- and 128-frame callbacks. The largest error against the expected envelope was 0.000000060 of full scale in TDJ1 and 0.000000030 in GenErik. GenErik's resident and streamed captures matched sample for sample, with no missing output frames in the prepared stream fixture. All 27 constant archive cases and 21 paired regressions passed again. This verifies the envelope on moving stereo audio. Phase-aligned stretch output and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r897/`. [Stereo tail replay](../../tools/fidelity/compare_stripe_flux_music.py)
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
