@@ -136,8 +136,13 @@ import Testing
         #expect(streamed.rejectedCommandCount == 0)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true]) @MainActor
-    func coldLoadKeepsAudioAndRecordingSampleExact(replacing: Bool, keylock: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (false, false, false), (false, true, false), (true, false, false), (true, true, false), (true, true, true),
+    ]) @MainActor
+    func coldLoadKeepsAudioAndRecordingSampleExact(
+        scenario: (replacing: Bool, keylock: Bool, sustained: Bool)
+    ) async throws {
+        let (replacing, keylock, sustained) = scenario
         let (streamed, control, root, playing, store) = try await fixture(streamReference: true)
         defer {
             streamed.stopAudio()
@@ -167,6 +172,10 @@ import Testing
             await controller.flushSourcePreparations()
             try controller.setMixer(.cueBlend, value: 0)
             try controller.setMixer(.cue, value: 1, deck: .a)
+            if sustained {
+                try controller.perform(.loop, deck: .a, value: 0, end: 12 * 44_100)
+                await controller.flushSourcePreparations()
+            }
             try controller.play(.a)
             await controller.flushSourcePreparations()
             try await controller.startRecording(directory: directory)
@@ -197,7 +206,6 @@ import Testing
             return ((0..<4).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(callbackFrames))) }, elapsed)
         }
         let activeGeneration = streamed.generations[.a]
-        let parkedGeneration = streamed.generations[.b]
         var heardMaster = false
         var heardCue = false
         var timings: [(String, UInt64, UInt64)] = []
@@ -205,7 +213,8 @@ import Testing
             let actual = try render(loadedSource)
             let expected = try render(controlSource)
             timings.append((stage, actual.elapsed, expected.elapsed))
-            #expect(actual.channels == expected.channels)
+            let outputMatches = actual.channels == expected.channels
+            try #require(outputMatches, "PCM differs at \(stage), frame \(streamed.core.renderedOutputFrame)")
             heardMaster = heardMaster || expected.channels[0].contains { $0 != 0 }
             heardCue = heardCue || expected.channels[2].contains { $0 != 0 }
             let state = try #require(streamed.core.snapshot())
@@ -217,41 +226,84 @@ import Testing
         }
 
         for _ in 0..<8 { try compareCallback("before") }
-        var stages: [(String, UInt64)] = []
-        var sourceReads = tdj_stream_telemetry()
-        streamed.loadCheckpoint = { checkpoint in
-            let stage: String
-            switch checkpoint {
-            case .decoded: stage = "decoded"
-            case .submitted(let generation):
-                stage = "submitted"
-                let asset = try #require(streamed.core.asset(generation: generation))
-                tdj_asset_stream_telemetry(asset.pointer, &sourceReads)
-            case .accepted: stage = "accepted"
+        func replacePeer(with track: Track) async throws {
+            let parkedGeneration = streamed.generations[.b]
+            var stages: [(String, UInt64)] = []
+            var sourceReads = tdj_stream_telemetry()
+            let firstTiming = timings.count
+            streamed.loadCheckpoint = { checkpoint in
+                let stage: String
+                switch checkpoint {
+                case .decoded: stage = "decoded"
+                case .submitted(let generation):
+                    stage = "submitted"
+                    let asset = try #require(streamed.core.asset(generation: generation))
+                    tdj_asset_stream_telemetry(asset.pointer, &sourceReads)
+                case .accepted: stage = "accepted"
+                }
+                stages.append((stage, DispatchTime.now().uptimeNanoseconds))
+                try compareCallback(stage)
             }
-            stages.append((stage, DispatchTime.now().uptimeNanoseconds))
-            try compareCallback(stage)
+            defer { streamed.loadCheckpoint = nil }
+            var loadFinished = false
+            let loadStarted = DispatchTime.now().uptimeNanoseconds
+            let load = Task {
+                defer { loadFinished = true }
+                try await streamed.load(track: track, store: store, deck: .b)
+            }
+            defer { load.cancel() }
+            while !loadFinished {
+                try compareCallback("opening")
+                try await Task.sleep(for: .microseconds(2667))
+            }
+            try await load.value
+            try #require(stages.map(\.0) == ["decoded", "submitted", "accepted"])
+            let loaded = try #require(streamed.core.snapshot()?.b)
+            #expect(loaded.phase == .ready && loaded.sourceFrame == 0 && loaded.generation != parkedGeneration)
+            #expect(streamed.core.streamingSummary().activeAssets == 2)
+            for (stage, actual, expected) in timings[firstTiming...] where stage == "submitted" {
+                print("Cold load replacing=\(replacing) keylock=\(keylock) sustained=\(sustained) stage=\(stage) "
+                    + "load_ns=\(actual) control_ns=\(expected) "
+                    + "decode_ns=\(stages[0].1 - loadStarted) prepare_ns=\(stages[1].1 - stages[0].1) "
+                    + "ack_ns=\(stages[2].1 - stages[1].1) "
+                    + "prepared_bytes=\(sourceReads.bytes_read) worker_max_ns=\(sourceReads.max_service_nanoseconds)")
+            }
         }
-        var loadFinished = false
-        let loadStarted = DispatchTime.now().uptimeNanoseconds
-        let load = Task {
-            defer { loadFinished = true }
-            try await streamed.load(track: incoming, store: store, deck: .b)
+
+        try await replacePeer(with: incoming)
+        if sustained {
+            let files = try [actualTake, controlTake].map { directory in
+                try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                    .first { $0.lastPathComponent.hasSuffix(".incomplete.aiff") })
+            }
+            for replacement in 0..<12 {
+                if replacement > 0 { try await replacePeer(with: replacement.isMultiple(of: 2) ? incoming : playing) }
+                for batch in 0..<32 {
+                    for _ in 0..<32 { try compareCallback("recording") }
+                    try await Task.sleep(for: .milliseconds(2))
+                    if batch.isMultiple(of: 16) {
+                        // Pace the accelerated render against the 24-bit stereo writer.
+                        let bytes = max(0, Int64(streamed.core.recording.capturedFrames) - 24_000) * 6
+                        let deadline = ContinuousClock.now + .seconds(3)
+                        for file in files {
+                            while (try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?
+                                .int64Value ?? 0 < bytes {
+                                try #require(ContinuousClock.now < deadline)
+                                try await Task.sleep(for: .milliseconds(10))
+                            }
+                        }
+                    }
+                }
+            }
+            #expect(streamed.core.recording.capturedFrames > 3 * 480_000)
+            #expect(streamed.core.snapshot()?.a.loopEnabled == true)
+            let samples = timings.filter { $0.0 == "recording" }.map(\.1).sorted()
+            let percentile95 = samples[(samples.count - 1) * 95 / 100]
+            print("Sustained capture frames=\(streamed.core.recording.capturedFrames) p95_callback_ns=\(percentile95)")
         }
-        defer { load.cancel() }
-        while !loadFinished {
-            try compareCallback("opening")
-            try await Task.sleep(for: .microseconds(2667))
-        }
-        try await load.value
-        streamed.loadCheckpoint = nil
         for _ in 0..<8 { try compareCallback("after") }
 
-        try #require(stages.map(\.0) == ["decoded", "submitted", "accepted"])
         #expect(heardMaster && heardCue)
-        let loaded = try #require(streamed.core.snapshot()?.b)
-        #expect(loaded.phase == .ready && loaded.sourceFrame == 0 && loaded.generation != parkedGeneration)
-        #expect(streamed.core.streamingSummary().activeAssets == 2)
         #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
         let recordedFrames = streamed.core.renderedOutputFrame - startFrame
         for controller in [streamed, control] {
@@ -271,15 +323,9 @@ import Testing
             return (0..<2).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(buffer.frameLength))) }
         }
         let saved = try savedPCM(in: actualTake)
-        #expect(try saved == savedPCM(in: controlTake))
+        let takesMatch = try saved == savedPCM(in: controlTake)
+        #expect(takesMatch)
         #expect(saved.contains { $0.contains { $0 != 0 } })
-        for (stage, actual, expected) in timings where stage == "submitted" {
-            print("Cold load replacing=\(replacing) keylock=\(keylock) blocks=\(timings.count) stage=\(stage) "
-                + "load_ns=\(actual) control_ns=\(expected) "
-                + "decode_ns=\(stages[0].1 - loadStarted) prepare_ns=\(stages[1].1 - stages[0].1) "
-                + "ack_ns=\(stages[2].1 - stages[1].1) "
-                + "prepared_bytes=\(sourceReads.bytes_read) worker_max_ns=\(sourceReads.max_service_nanoseconds)")
-        }
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor func coldJumpPreparesWhileCurrentAudioKeepsPlaying() async throws {

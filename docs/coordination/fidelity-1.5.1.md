@@ -1689,6 +1689,14 @@ The Mac fixture uses the production stream open and load submission paths, the n
 
 All four cases passed with an empty or parked target and Key Lock off or on at 1.1×. Submission callbacks took 19–37 µs on the Mac, compared with 13–31 µs for the uninterrupted control. All ten focused Mac cases, 47 archive checks and the iOS ARM64 Swift parse passed. Sustained writer load and physical Z1 and A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r974/`.
 
+### Repeated deck replacement across recording buffer wraps
+
+R975 lets the archived capture writer fill three 2,200-frame cache chunks. It runs the TDJ1 deck replacement after each chunk boundary. Both deck destinations and all three callback sizes pass. Each callback supplies a different tag. Master and headphones match the control, and every recorded tag remains in order. The fixture makes the next cache chunk available before each write. [Archive replay](../../tools/fidelity/arm_load_during_recording.py)
+
+The Mac fixture loops the playing stream at 132 BPM with Key Lock on. It alternates 12 file-backed loads into the stopped deck. The native source renders 128-frame callbacks. The test checks the growing AIFF during capture and paces the accelerated render against file progress. It captures more than three times the 480,000-frame ring capacity. Both output buses and the complete take match the uninterrupted control, with zero dropped frames.
+
+Both Mac runs captured 1,583,104 frames. The final run measured 40.7 µs at the 95th percentile for the 12,288 callbacks between loads. This measures native callback wall time on the Mac under the paced workload. The host may already have the source file in its disk cache. All ten focused Mac cases, 53 archive checks and the iOS ARM64 Swift parse passed. Physical storage contention and Z1 timing on the A10X remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r975/`.
+
 ### Deck state on session recall
 
 R860 executes the archived session field reader, snapshot setter and launch application for both deck slots. The fixture supplies XML field values and a resolved clip. The launch load call uses `deckpos` as the deck slot. This field does not establish persistence of an audio source frame. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
