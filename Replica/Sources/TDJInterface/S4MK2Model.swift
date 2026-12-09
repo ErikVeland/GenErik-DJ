@@ -144,13 +144,12 @@
             case .native(let event):
                 applyNativeTraktorEvent(event, isS3: false)
             case .gain(let deck, let detents):
-                let action: ControllerAction = deck.leftSide ? .gainA : .gainB
-                if let detents {
+                if stateKey == \.s4MK1Performance, let detents {
                     let gain = playback.core.snapshot()?[deck].mixer.gain ?? 1
                     let value = min(4, max(0.25, gain * pow(10, Double(detents) / 40)))
                     _ = submitMixer(.gain, value: value, deck: deck)
                 } else {
-                    applyController(action, value: 0.5, refreshMixer: false, targetDeck: deck)
+                    applyS4MK2Gain(deck: deck, detents: detents)
                 }
             case .filter(let deck, let detents):
                 let action: ControllerAction = deck.leftSide ? .filterA : .filterB
