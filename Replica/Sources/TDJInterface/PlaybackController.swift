@@ -301,7 +301,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let accepted: () -> Void
     }
     private var gridCommits: [UInt64: GridCommit] = [:]
-    private var preparedGridCommits: [UInt64: GridCommit] = [:]
+    private var pendingGridCommits: [UInt64: GridCommit] = [:]
     private var messages: [TransportAcknowledgement] = []
     static let maximumPendingMessages = 256
     private var controlMaintenanceTimer: ControlMaintenanceTimer?
@@ -1002,8 +1002,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         guard generations[deck] == generation, core.snapshot()?[deck].generation == generation else {
             throw TransportError.stale
         }
-        let identifier = try submitSource(.grid(grid, deck, generation, edit: edit, peers: peers))
-        gridCommits[identifier] = .init(deck: deck, generation: generation, grid: grid, accepted: accepted)
+        try submitSource(
+            .grid(grid, deck, generation, edit: edit, peers: peers), retryWhenFull: edit == .reset,
+            gridCommit: .init(deck: deck, generation: generation, grid: grid, accepted: accepted))
         if !outputActive {
             core.processControlsWhileIdle()
             collectMessages()
@@ -1873,7 +1874,7 @@ extension PlaybackController {
         if case .touchRelease(let deck) = lane {
             touchAfterRelease[deck] = nil
         }
-        if let identity = latestSources[lane] { preparedGridCommits[identity] = nil }
+        if let identity = latestSources[lane] { pendingGridCommits[identity] = nil }
         latestSources[lane] = nil
         pendingTempoTargets[lane] = nil
         preparationTasks.removeValue(forKey: lane)?.cancel()
@@ -1911,7 +1912,7 @@ extension PlaybackController {
         }
     }
     @discardableResult private func submitSource(
-        _ control: SourceControl, canPrepare: Bool = true, retryWhenFull: Bool = false
+        _ control: SourceControl, canPrepare: Bool = true, retryWhenFull: Bool = false, gridCommit: GridCommit? = nil
     ) throws -> UInt64 {
         switch control {
         case .tempo, .keylock: break
@@ -1940,6 +1941,7 @@ extension PlaybackController {
         let tracked = TrackedSource(
             identity: nextSourceIdentity, control: control, canPrepare: canPrepare, retryWhenFull: retryWhenFull)
         latestSources[lane] = tracked.identity
+        if let gridCommit { pendingGridCommits[tracked.identity] = gridCommit }
         switch control {
         case .tempo(let target, _, _), .freeRate(let target, _, _): pendingTempoTargets[lane] = target
         default: break
@@ -1967,7 +1969,7 @@ extension PlaybackController {
     ) throws -> UInt64 {
         let identifier = try core.submit(tracked.control, preparations: preparations)
         sentSources[identifier] = tracked
-        if let commit = preparedGridCommits.removeValue(forKey: tracked.identity) { gridCommits[identifier] = commit }
+        if let commit = pendingGridCommits.removeValue(forKey: tracked.identity) { gridCommits[identifier] = commit }
         if case .keylock(let enabled, let deck, _) = tracked.control {
             pendingKeylock[identifier] = (deck, enabled)
             latestKeylock[deck] = identifier
@@ -1987,7 +1989,7 @@ extension PlaybackController {
                     commit.accepted()
                 }
             } else if message.error == .sourceCold, latestSources[tracked.lane] == tracked.identity {
-                preparedGridCommits[tracked.identity] = commit
+                pendingGridCommits[tracked.identity] = commit
             }
         }
         guard latestSources[tracked.lane] == tracked.identity else {
@@ -2074,7 +2076,6 @@ extension PlaybackController {
         preparationTasks[tracked.lane] = Task { [weak self] in
             var preparations: [SourcePreparation] = []
             defer {
-                self?.preparedGridCommits[tracked.identity] = nil
                 for preparation in preparations { preparation.asset.releaseSourcePreparation(preparation.ticket) }
                 if self?.preparationIdentities[tracked.lane] == tracked.identity {
                     self?.preparationTasks[tracked.lane] = nil

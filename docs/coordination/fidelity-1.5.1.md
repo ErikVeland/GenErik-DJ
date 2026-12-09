@@ -951,6 +951,10 @@ R917 adds a second streamed reset case. The host renders both synced decks past 
 
 The two streamed cases use Key Lock off and have no active loop. The 72 archive cases verify the native reset and alignment rule. The host case verifies GenErik's worker when preparation crosses a beat. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r917/`. Command queue pressure, Key Lock listening and physical performance remain open.
 
+R918 fills GenErik's command queue before a cold streamed reset and after the stream reads finish. The baseline dropped the reset in both cases. GenErik now retries the reset when space is available and keeps its save callback attached to the pending request. It writes the grid after the renderer acknowledges it. The checks render past alignment on both decks and reopen the library file to verify the save. The archive replay covers the reset rule. Queue pressure tests GenErik's command path. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r918/`.
+
+The first retry applied to all reconciled grid writes and changed two track-load cases. The final retry applies to explicit resets. Exact-boundary archive mixer ordering, Key Lock listening and physical response remain open.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
