@@ -2326,6 +2326,12 @@ enum RecordingOutputIndicator {
                 }
                 text("x2") { model.correctTempo(deck: deck, factor: 2) }
             }.disabled(locked || model.grid(deck) == nil)
+            if tapping, model.timing(deck)?.adaptive == nil {
+                HStack(spacing: 0) {
+                    text("APPLY") { model.applyBeatFixTaps(deck: deck) }.disabled(!model.canApplyBeatFixTaps(deck: deck))
+                    text("CLEAR") { model.clearBeatFixTaps(deck: deck) }.disabled(!model.canEditGrid(deck))
+                }
+            }
             text("RESET") { model.resetGrid(deck: deck) }.disabled(locked)
             text("DONE") { model.toggleGridEditing(deck: deck) }
         }.font(.system(size: 14, weight: .medium)).foregroundStyle(PerformancePalette.text)

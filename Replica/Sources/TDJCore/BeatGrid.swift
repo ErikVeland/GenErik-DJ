@@ -105,6 +105,29 @@ public struct TapTempo: Sendable {
     }
 }
 
+package struct BeatFixTapSequence: Sendable {
+    package private(set) var marks: [Float] = []
+
+    package init() {}
+
+    package var canApply: Bool {
+        guard marks.count >= 4, marks.count.isMultiple(of: 4), let first = marks.first, let last = marks.last
+        else { return false }
+        return last > first
+    }
+
+    package mutating func tap(sourceSeconds: Double) {
+        let mark = Float(sourceSeconds)
+        guard mark.isFinite, mark >= 0 else { return }
+        if let last = marks.last, !(0...1.5).contains(mark - last) {
+            clear()
+        }
+        marks.append(mark)
+    }
+
+    package mutating func clear() { marks.removeAll(keepingCapacity: true) }
+}
+
 public struct GridDrag: Sendable {
     public let originalGrid: BeatGrid
     public let originalViewportFrame: Double

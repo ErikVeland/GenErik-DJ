@@ -1,16 +1,13 @@
 import AVFoundation
 import Foundation
 
-package struct MagneticGridGuide: Sendable {
+package enum MagneticGridGuide: Sendable {
     private static let clockRate = 10_000_000.0
-    private let leftTicks: Double
-    private let rightTicks: Double
-    private let edit: BeatGridEdit
+    case waveform(leftTicks: Double, rightTicks: Double, edit: BeatGridEdit)
+    case taps([Float])
 
     package init(leftTicks: Double, rightTicks: Double, edit: BeatGridEdit) {
-        self.leftTicks = leftTicks
-        self.rightTicks = rightTicks
-        self.edit = edit
+        self = .waveform(leftTicks: leftTicks, rightTicks: rightTicks, edit: edit)
     }
 
     package init(start: Double, end: Double, sampleRate: Double, edit: BeatGridEdit) {
@@ -20,12 +17,17 @@ package struct MagneticGridGuide: Sendable {
     }
 
     func marks() -> [Float] {
-        let first = leftTicks / Self.clockRate
-        let last = rightTicks / Self.clockRate
-        let period = (last - first) / 4
-        return (0..<4).map { index in
-            let offset = edit == .tempoFit ? Double(Float(index) * Float(period)) : Double(index) * period
-            return Float(first + offset)
+        switch self {
+        case .taps(let positions):
+            return positions
+        case let .waveform(leftTicks, rightTicks, edit):
+            let first = leftTicks / Self.clockRate
+            let last = rightTicks / Self.clockRate
+            let period = (last - first) / 4
+            return (0..<4).map { index in
+                let offset = edit == .tempoFit ? Double(Float(index) * Float(period)) : Double(index) * period
+                return Float(first + offset)
+            }
         }
     }
 }

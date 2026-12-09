@@ -33,6 +33,79 @@ import Testing
     session.handle(.init(phase: .ended, points: [end], ending: [1]), model: model, deck: .a, span: span)
 }
 
+@Test(arguments: DeckID.primary) @MainActor
+func beatFixTapAppliesTheSourceTimeFitWithoutMovingThePlayingDeck(deck: DeckID) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: deck)
+    await model.playbackLoads?.value
+    model.cancelMagneticGridPreparation(deck: deck)
+    model.setSync(false, deck: deck)
+    model.jump(88_200, deck: deck, quantized: false)
+    model.pressPlay(deck: deck, vinylStop: false)
+    model.toggleGridEditing(deck: deck)
+    model.viewport[deck] = 250_000
+    let original = try #require(model.grid(deck))
+    let sourceFrames = [88_200, 110_250, 176_400, 198_450]
+    var prior = sourceFrames[0]
+    for (index, frame) in sourceFrames.enumerated() {
+        while prior < frame {
+            let count = min(256, frame - prior)
+            _ = model.playback.core.renderOffline(frames: count)
+            prior += count
+        }
+        let state = try #require(model.playback.core.snapshot()?[deck])
+        try #require(state.phase == .playing && state.sourceFrame == Double(frame))
+        model.tapTempo(deck: deck)
+        #expect(model.playback.core.snapshot()?[deck].grid == original)
+        #expect(model.canApplyBeatFixTaps(deck: deck) == (index == 3))
+        if index != 3 { model.applyBeatFixTaps(deck: deck) }
+    }
+    model.applyBeatFixTaps(deck: deck)
+    await model.flushWrites()
+    let accepted = try #require(model.playback.core.snapshot()?[deck])
+    let fitted = try #require(accepted.grid)
+    #expect(fitted.bpm == 72)
+    let bars = fitted.beat(atFrame: 73_500) / 4
+    #expect(abs(bars - bars.rounded()) < 1e-9)
+    #expect(accepted.phase == .playing && accepted.sourceFrame == Double(prior))
+    #expect(model.library.track(id: track.id)?.grid == fitted)
+    #expect(model.canApplyBeatFixTaps(deck: deck))
+    model.clearBeatFixTaps(deck: deck)
+    #expect(!model.canApplyBeatFixTaps(deck: deck))
+    #expect(model.playback.core.snapshot()?[deck].grid == fitted)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func beatFixTapUsesThePreparedFitAndKeepsAParkedCue() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let events = [4.04, 4.41, 5.05, 5.4]
+    let original = try await prepareMagneticContact(model: model, track: track, events: events)
+    let rate = track.analysis.sampleRate
+    let marks = [4.0, 4.5, 5, 5.5]
+    model.toggleGridEditing(deck: .a)
+    for _ in 0..<4 { model.tapTempo(deck: .a) }
+    #expect(!model.canApplyBeatFixTaps(deck: .a))
+    model.clearBeatFixTaps(deck: .a)
+    for position in marks {
+        model.jump(position * rate, deck: .a, quantized: false)
+        model.tapTempo(deck: .a)
+    }
+    try #require(model.canApplyBeatFixTaps(deck: .a))
+    #expect(model.playback.core.snapshot()?.a.grid == original)
+    model.applyBeatFixTaps(deck: .a)
+    await model.flushWrites()
+    let accepted = try #require(model.playback.core.snapshot()?.a)
+    let fitted = try #require(accepted.grid)
+    #expect(fitted.bpm == 122.4489974975586)
+    let bars = fitted.beat(atFrame: 5_292) / 4
+    #expect(abs(bars - bars.rounded()) < 1e-9)
+    #expect(accepted.sourceFrame == marks.last.map { $0 * rate })
+    #expect(model.library.track(id: track.id)?.grid == fitted)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func largeGridDragCommitsThePreparedEventFit() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }

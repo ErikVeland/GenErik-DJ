@@ -177,20 +177,22 @@ def main():
         for event, expected in ((0x8C, (0x39, [0, 0])), (0x9B, (0x3A, [1, 0])), (0x9C, (0x3B, [0, 0]))):
             assert gui_packet(side, event) == expected
             rows.append(dict(side=side, event=event, packet=expected[0], editor_flags=expected[1]))
-        for positions, retained, bpm in (
-            ((2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5), 8, 120),
-            ((2, 2.5, 3.25, 3.5), 4, 120),
-            ((2, 2.5, 4, 4.5), 4, 72),
-            ((2, 2.5, 4.0001, 4.5), 2, 120.02404),
-            ((2, 2.5, 2, 2.5), 2, 120),
-            ((2, 2.5, 2.5, 3), 4, 180),
+        for positions, retained, bpm, expected in (
+            ((2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5), 8, 120, [(120, 0)]),
+            ((2, 2.5, 3.25, 3.5), 4, 120, [(120, 0)]),
+            ((2, 2.5, 4, 4.5), 4, 72, [(72, 73500)]),
+            ((2, 2.5, 4.0001, 4.5), 2, 120.02404, []),
+            ((2, 2.5, 2, 2.5), 2, 120, []),
+            ((2, 2.5, 2.5, 3), 4, 180, [(180, 29400)]),
         ):
             replay = TapReplay(side)
             taps = [replay.tap(position) for position in positions]
             assert len(replay.positions) == len(positions)
             assert taps[-1][0] == [single(word(position)) for position in positions[-retained:]]
             assert abs(taps[-1][1] - bpm) < 0.0001
-            rows.append(dict(side=side, positions=positions, taps=taps))
+            _, writes = replay.finish()
+            assert writes == expected, (side, positions, writes)
+            rows.append(dict(side=side, positions=positions, taps=taps, writes=writes))
         for count in range(1, 10):
             replay = TapReplay(side)
             for index in range(count):
