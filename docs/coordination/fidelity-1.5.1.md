@@ -1817,6 +1817,12 @@ The Mac fixture loops the playing stream at 132 BPM with Key Lock on. It alterna
 
 Both Mac runs captured 1,583,104 frames. The final run measured 40.7 µs at the 95th percentile for the 12,288 callbacks between loads. This measures native callback wall time on the Mac under the paced workload. The host may already have the source file in its disk cache. All ten focused Mac cases, 53 archive checks and the iOS ARM64 Swift parse passed. Physical storage contention and Z1 timing on the A10X remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r975/`.
 
+### Cold peer load when the mixer queue is full
+
+R991 fills the 127 standard command slots while the next track prepares. With both an empty and an occupied stopped deck, the baseline rejects the prepared load with `queueFull`. The loader now retains the same generation and source preparation while it waits for a standard slot. Stop and touch releases keep their reserved slots. Cancellation releases the prepared load before it can reach the renderer.
+
+The host fixture compares both output buses and the saved AIFF with an uninterrupted control. It checks that the current deck and master clock advance as before, and that the replacement is ready at the start of its file. All nine focused Mac cases passed. The archive load and recording replay passed 12 deck replacement and capture-chunk sequences. It receives a prepared TDJ1 object and does not impose the GenErik queue limit. The iOS ARM64 Swift and C syntax checks passed. Physical callback and source timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r991`.
+
 ### Deck state on session recall
 
 R860 executes the archived session field reader, snapshot setter and launch application for both deck slots. The fixture supplies XML field values and a resolved clip. The launch load call uses `deckpos` as the deck slot. This field does not establish persistence of an audio source frame. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

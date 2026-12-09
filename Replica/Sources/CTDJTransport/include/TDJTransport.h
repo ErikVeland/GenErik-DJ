@@ -332,6 +332,7 @@ int32_t tdj_engine_configure_maximum_output_frames(tdj_engine *engine, uint32_t 
 // One guard attempt: OK, SOURCE_COLD or PROTECTED; null engine is INVALID.
 int32_t tdj_engine_output_sources_ready(tdj_engine *engine);
 // One serial producer. The audio callback is the sole consumer during output.
+bool tdj_can_submit_standard_command(const tdj_engine *engine);
 bool tdj_submit(tdj_engine *engine, tdj_command command);
 uint32_t tdj_playing_pads(tdj_engine *engine);
 void tdj_microphone_set_enabled(tdj_engine *engine, bool enabled);

@@ -3466,12 +3466,21 @@ int32_t tdj_engine_output_sources_ready(tdj_engine *e) {
     return result;
 }
 
+static unsigned pending_command_count(const tdj_engine *e, unsigned write) {
+    unsigned read = atomic_load_explicit(&e->command_read, memory_order_acquire);
+    return (write + COMMAND_CAPACITY - read) % COMMAND_CAPACITY;
+}
+
+bool tdj_can_submit_standard_command(const tdj_engine *e) {
+    unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
+    return pending_command_count(e, write) < STANDARD_COMMAND_CAPACITY - 1;
+}
+
 bool tdj_submit(tdj_engine *e, tdj_command command) {
     if ((command.kind == TDJ_ADAPTIVE_GRID || command.kind == TDJ_LOAD) && command.beatgrid.count &&
         !tdj_beatgrid_validate(command.beatgrid, UINT64_MAX))
         return false;
     unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
-    unsigned read = atomic_load_explicit(&e->command_read, memory_order_acquire);
     unsigned next = (write + 1) % COMMAND_CAPACITY;
     // Keep space for preview lifts and Stop in the same FIFO.
     bool stops_playback = command.kind == TDJ_PLAY &&
@@ -3485,8 +3494,7 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
         capacity = COMMAND_CAPACITY;
     else if (touch_lift || slicing_hotcue_lift)
         capacity = CONTACT_RELEASE_COMMAND_CAPACITY;
-    unsigned used = (write + COMMAND_CAPACITY - read) % COMMAND_CAPACITY;
-    if (used >= capacity - 1)
+    if (pending_command_count(e, write) >= capacity - 1)
         return false;
     e->commands[write] = command;
     atomic_store_explicit(&e->command_write, next, memory_order_release);
