@@ -3070,6 +3070,14 @@ Eight release cases kept the loop flag from the actual gesture. They ran the nat
 
 GenErik's waveform path submits the slice as a touch command. It keeps the existing loop flag. The Mac fixture creates and dismisses a loop, starts playback and then presses a Stutter slice. Both Flux cases reproduced the gap. The loop stayed off on press and lift. The fixture and failing run are preserved beside the 16 archived results and 36 passing renderer regressions in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1027/`. The next fix needs the renderer to admit the retained loop and touch together, with prepared audio for both. [Archive display and scheduler replay](../../tools/fidelity/arm_stutter_release_display.py) · [GenErik waveform input](../../Replica/Sources/TDJInterface/WaveformTouch.swift)
 
+#### Restore the retained loop when Stutter starts
+
+R1028 carries the Loop Stutter intent from the waveform gesture to the renderer. A playing deck can restore its valid retained bounds when it admits the slice. Source preparation includes both the slice and the loop return. Flux retains its existing return position within the loop. A quantized touch enables the loop at the slice deadline. Lifting before that deadline cancels the restore and leaves the current audio running.
+
+The R1027 Mac baseline reproduced four loop-state failures across both Flux settings. The 16 updated cases check resident and file-backed sources, immediate starts, quantized starts, a second finger before the deadline and early lifts. They verify continuous output, retained bounds, continued Sync and the loop wrap after release. All 59 focused Mac regressions and 16 archive cases passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning.
+
+Paired musical phase after a shared tempo edit and an explicit Loop Off during a held Stutter remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1028/`. [Mac waveform fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift) · [Archived loop activation](../../tools/fidelity/arm_stutter_release_display.py)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

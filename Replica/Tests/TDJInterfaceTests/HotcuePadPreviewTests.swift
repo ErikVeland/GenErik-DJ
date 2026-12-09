@@ -1533,3 +1533,87 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
     }
     await model.finishForShutdown()
 }
+
+enum RetainedStutterStart: CaseIterable {
+    case immediate, quantized, retargeted, cancelled
+}
+
+@Test(arguments: [false, true], RetainedStutterStart.allCases.flatMap { start in
+    [false, true].map { streamed in (start, streamed) }
+})
+@MainActor func playingStutterReenablesRetainedLoop(
+    flux: Bool, scenario: (RetainedStutterStart, Bool)
+) async throws {
+    let (start, streamed) = scenario
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var prepared: PCMAsset?
+    if streamed {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("stutter.pcm")
+        try [Float](repeating: 0.2, count: 64000).withUnsafeBytes { try Data($0).write(to: file) }
+        prepared = try PCMAsset(streamedFile: file, frames: 32000, sampleRate: 8000, outputSampleRate: 8000)
+    }
+    let (model, _) = try await hotcueFixture(root: root, preparedAsset: prepared)
+    let playback = model.playback
+    model.performance.slicerQuantize = start != .immediate
+    playback.core.setBeatLockEnabled(false)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    await playback.flushSourcePreparations()
+    try playback.perform(.loop, deck: .a, enabled: false)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let parked = try #require(playback.core.snapshot()?.a)
+    try #require(!parked.loopEnabled && parked.loopStart == 8000 && parked.loopEnd == 12000)
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    model.selectSuperSlicerFamily(.loopStutter, deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let contact = SurfacePoint(id: 1, x: 0.6875, y: 0.5)
+    session.handle(.init(phase: .began, points: [contact], ending: []),
+                   model: model, deck: .a, span: 4000)
+    await playback.flushSourcePreparations()
+    let pressed = try #require(playback.core.snapshot()?.a)
+    #expect(pressed.phase == .playing && pressed.touchActive)
+    #expect(pressed.synced)
+    var contacts = [contact]
+    if start == .immediate {
+        #expect(pressed.loopEnabled && !pressed.jumpPending)
+    } else {
+        #expect(!pressed.loopEnabled && pressed.jumpPending)
+        if start == .retargeted {
+            contacts.append(SurfacePoint(id: 2, x: 0.8125, y: 0.5))
+            session.handle(.init(phase: .began, points: contacts, ending: []),
+                           model: model, deck: .a, span: 4000)
+            await playback.flushSourcePreparations()
+            let retargeted = try #require(playback.core.snapshot()?.a)
+            #expect(!retargeted.loopEnabled && retargeted.jumpPending && retargeted.pendingStutter != nil)
+        }
+        if start != .cancelled {
+            let audio = playback.core.renderBusesOffline(frames: 1024)
+            #expect(audio.left.allSatisfy { $0 > 0 })
+            let started = try #require(playback.core.snapshot()?.a)
+            #expect(started.loopEnabled && !started.jumpPending && started.touchActive)
+        }
+    }
+    session.handle(.init(phase: .ended, points: contacts, ending: Set(contacts.map(\.id))),
+                   model: model, deck: .a, span: 4000)
+    await playback.flushSourcePreparations()
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(released.phase == .playing && !released.touchActive)
+    #expect(released.loopEnabled == (start != .cancelled))
+    #expect(released.loopStart == 8000 && released.loopEnd == 12000)
+    #expect(released.synced)
+    let audio = playback.core.renderBusesOffline(frames: 4096)
+    #expect(audio.left.allSatisfy { $0 > 0 })
+    if released.loopEnabled {
+        let wrapped = try #require(playback.core.snapshot()?.a)
+        #expect((8000..<12000).contains(wrapped.sourceFrame))
+    }
+    #expect(!playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}

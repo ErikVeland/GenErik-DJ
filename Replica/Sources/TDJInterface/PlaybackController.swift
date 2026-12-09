@@ -769,7 +769,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
         quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil,
         freezeSubdivision: Double? = nil, retargetFreeze: Bool = false, s2MK2Scratch: Bool = false, scratchEncoderPosition: Int64? = nil,
-        absoluteScratchRate: Bool = false, fixedRateSlice: Bool = false
+        absoluteScratchRate: Bool = false, fixedRateSlice: Bool = false, restoresRetainedLoop: Bool = false
     ) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if action == .loop || action == .jump { invalidateSource(.recall(deck)) }
@@ -789,7 +789,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                                       encoderPosition: scratchEncoderPosition)
         } else {
             .performance(action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
-                         touchRate: touchRate, followsPosition: followsPosition, stutter: stutter, fixedRateSlice: fixedRateSlice)
+                         touchRate: touchRate, followsPosition: followsPosition, stutter: stutter, fixedRateSlice: fixedRateSlice,
+                         restoresRetainedLoop: restoresRetainedLoop)
         }
         if action == .touch, var seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, !seek.freezeExited,
             seek.generation == generation,
@@ -1836,7 +1837,7 @@ extension PlaybackController {
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .parkSlicingHotcue(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _):
                 self = .touchRelease(deck)
-            case .performance(let action, let deck, _, _, _, let enabled, _, _, _, _, _):
+            case .performance(let action, let deck, _, _, _, let enabled, _, _, _, _, _, _):
                 switch (action, enabled) {
                 case (.touch, false): self = .touchRelease(deck)
                 case (.loopRoll, false): self = .rollRelease(deck)
@@ -2017,7 +2018,7 @@ extension PlaybackController {
         switch control {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
-        case .performance(.touch, let deck, _, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
+        case .performance(.touch, let deck, _, _, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
              .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _),
              .ordinaryFreeze(_, let deck, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
@@ -2029,7 +2030,7 @@ extension PlaybackController {
         switch control {
         case .ordinaryFreeze(_, let deck, let generation, _, _, _):
             slice = (deck, .init(generation: generation, ordinaryFreeze: true))
-        case .performance(.touch, let deck, let generation, let start, let end, true, _, _, _, _, _)
+        case .performance(.touch, let deck, let generation, let start, let end, true, _, _, _, _, _, _)
             where end > start || slicePreparationPlays[deck] != nil:
             slice = (deck, .init(generation: generation, ordinaryFreeze: false))
         default:
@@ -2138,7 +2139,7 @@ extension PlaybackController {
         }
         if message.error == nil {
             switch tracked.control {
-            case .grid(_, let deck, _, .reset, _), .performance(.loop, let deck, _, _, _, false, 1, _, _, _, _):
+            case .grid(_, let deck, _, .reset, _), .performance(.loop, let deck, _, _, _, false, 1, _, _, _, _, _):
                 core.prepareScheduledSplice(deck, commandID: message.commandID)
             default:
                 break
