@@ -1618,7 +1618,7 @@ enum RetainedStutterStart: CaseIterable {
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true], [(120.0, 120.0), (120.0, 150.0), (150.0, 90.0)].flatMap { tempo in
+@Test(arguments: [false, true], [(120.0, 120.0), (150.0, 150.0), (120.0, 150.0), (150.0, 90.0)].flatMap { tempo in
     [false, true].map { streamed in (tempo.0, tempo.1, streamed, false) }
 } + [(120.0, 150.0, false, true)])
 @MainActor func loopOffEndsHeldStutter(flux: Bool, scenario: (Double, Double, Bool, Bool)) async throws {
@@ -1702,6 +1702,8 @@ enum RetainedStutterStart: CaseIterable {
         let framesToCut = ceil((off.pendingJumpBeat - atOff.masterBeat) * 8000 * 60 / newTempo - 1e-6)
         let expected = off.pendingJumpFrame + (6096 - framesToCut) * newTempo / 120
         #expect(abs(settled.sourceFrame - expected) <= settled.speed)
+    } else {
+        #expect(abs(settled.sourceFrame - off.sourceFrame - 6096 * oldTempo / 120) < 1e-6)
     }
     #expect(!playback.core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
