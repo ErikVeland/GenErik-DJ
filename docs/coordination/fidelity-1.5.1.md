@@ -3104,6 +3104,14 @@ R1031 blocks the read for the rebased beat during Loop Off. The fixture lifts th
 
 The saved Mac logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1031/`. The steady-clock archive comparison still needs ordinary Play before the gesture. [Mac streaming fixture](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+#### The ordinary playback plan after a steady-tempo Stutter
+
+R1032 traces the TDJ1 track planner at `0x176e10` and the scheduler at `0x176cd0`. The capture used by R1029 starts inside the gesture. It has no ordinary voice events or track end. The native planner supplies 13 ordinary events and an end position. The replay adds both to the captured Stutter state. With only the event vector, the native display update can still clear Play when the source reaches the fixture's zero end position.
+
+After Loop Off, the steady 120 and 150 BPM cases dispatch a replacement only when the fixture has the ordinary plan and track end. The descriptor selects source frame 22,050. Its first audio arrives 25,264 output frames after Loop Off at 120 BPM and 20,135 frames after Loop Off at 150 BPM. Both are 254 frames before their descriptor deadlines. The final lift leaves the PCM identical to the held-contact control with Flux on and off. The outgoing buffer can contain nonzero samples while its source stops advancing.
+
+The steady-tempo landing is still open. The replay combines a native event vector with a captured gesture and its timing fields. A separate probe confirms that the native slice entry at `0x17b980` retires the ordinary voice before it starts the direct slice. A continuous session still needs the live Play and Stutter registration paths to share the same source and clock. GenErik's steady exit continues from the current frame. The assembled reference does not establish a basis for changing it. Logs and the executable checksum are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1032/`. [Archive scheduler replay](../../tools/fidelity/arm_loop_off_held_stutter.py)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
