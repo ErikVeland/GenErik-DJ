@@ -732,6 +732,16 @@ GenErik's `PlaybackController` prepares the selected slice before sending its to
 
 All 23 focused Mac cases and the iOS ARM64 Swift parse passed. The established archive regressions passed 100 slice comparisons and five mixed scratch returns. The check uses the existing production code. The host source, logs and archive probe are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r963`.
 
+### Retain slice phase through a cold read after Stop
+
+R964 restores unity deck gain before the archived dispatcher at `0x17B118` creates the slice voice. The mixer at `0x194C40` now produces audible PCM in the ready-cache control. When the cache comes 257 output frames after the deadline, the cursor has advanced by 258 source frames at 44.1 kHz. PCM enters one frame after the cache arrives. An expired voice stays silent. With the contact held, the dispatcher sends another read at the original repeat boundary. The first-voice comparisons pass for both Flux settings and both Stop timings at 64, 128 and 256 frames per callback. The repeat voice passes at 128 frames. [Archive mixer replay](../../tools/fidelity/arm_cold_waveform_slice_render.py)
+
+The GenErik baseline stayed parked after a file read missed its first deadline. The native renderer now returns that deadline with the cold-source response after Stop leaves a held Loop Slicer contact parked. `PlaybackController` carries the deadline through file preparation. At admission, the fixed-grid unity-ratio Slice resumes from the phase of the original repetition. The worker can prepare a source range at the current phase if the first slice range is too far away. The renderer still checks coverage before it reads PCM.
+
+The host fixture uses original Z1 MODE and Cue reports while Deck B plays. It compares on-time admission, lift, late admission inside the first slice and late admission after a wrap. The source and audible onset follow the retained phase. Lift during preparation cancels the audition. Deck B master remains sample-exact and Deck A stays isolated on headphones. The timing correction covers the fixed-grid Slice row. Paired music output, switched rows, adaptive grids and physical A10X timing remain open.
+
+All 25 focused Mac cases and 332 archive cases passed. The iOS ARM64 Swift parse passed. The C syntax check passed with the existing loop recorder conversion warning. The first combined Mac run stopped before it returned results. The rerun passed the two queued Play checks under command pressure. Logs and the failing baseline are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r964`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

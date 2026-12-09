@@ -1857,6 +1857,7 @@ extension PlaybackController {
         let control: SourceControl
         let canPrepare: Bool
         let retryWhenFull: Bool
+        var sliceDeadline: Double?
         var lane: SourceLane { .init(control) }
         var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
         var cancelsQueuedPlay: Bool {
@@ -2029,7 +2030,7 @@ extension PlaybackController {
     @discardableResult private func submitTrackedSource(
         _ tracked: TrackedSource, preparations: [SourcePreparation] = []
     ) throws -> UInt64 {
-        let identifier = try core.submit(tracked.control, preparations: preparations)
+        let identifier = try core.submit(tracked.control, preparations: preparations, sliceDeadline: tracked.sliceDeadline)
         sentSources[identifier] = tracked
         if let commit = pendingGridCommits.removeValue(forKey: tracked.identity) { gridCommits[identifier] = commit }
         if case .keylock(let enabled, let deck, _) = tracked.control {
@@ -2072,7 +2073,13 @@ extension PlaybackController {
                     return true
                 }
             }
-            if tracked.canPrepare { startSourcePreparation(tracked) } else { invalidateSource(tracked.lane) }
+            if tracked.canPrepare {
+                var retry = tracked
+                retry.sliceDeadline = message.coldSliceDeadline
+                startSourcePreparation(retry)
+            } else {
+                invalidateSource(tracked.lane)
+            }
             return true
         }
         if message.error == .stale, case .tempo = tracked.control {
@@ -2158,9 +2165,16 @@ extension PlaybackController {
                 where tracked.control.deck == nil || tracked.control.deck == deck || peers[deck] != nil {
                     let generation = snapshot[deck].generation
                     guard let asset = core.asset(generation: generation), asset.isStreamed else { continue }
-                    let targets = tracked.control.preparationTargets(
+                    var targets = tracked.control.preparationTargets(
                         snapshot: snapshot, deck: deck, frames: asset.frames)
                     guard !targets.isEmpty else { continue }
+                    if let deadline = tracked.sliceDeadline, deadline < snapshot.masterBeat,
+                        case .performance(.touch, _, _, let start, let end, true, _, _, _, _) = tracked.control,
+                        end > start, snapshot[deck].sourceBPM > 0
+                    {
+                        let elapsed = (snapshot.masterBeat - deadline) * 60 * asset.sampleRate / snapshot[deck].sourceBPM
+                        targets[0].position = start + elapsed.truncatingRemainder(dividingBy: end - start)
+                    }
                     let ticket = try await asset.prepareSources(targets, generation: generation, requireReserve: false)
                     preparations.append(.init(asset: asset, deck: deck, generation: generation, ticket: ticket))
                 }
