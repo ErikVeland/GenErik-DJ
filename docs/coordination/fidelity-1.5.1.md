@@ -584,6 +584,18 @@ The Cue Mix render uses independent master and cue signals. The first host fixtu
 
 All 25 focused Mac cases and the iOS ARM64 Swift parse passed. The archive passed 16,384 knob positions, eight ON press and release sequences, four mode switches and five stereo Cue Mix renders. The 8,192 paired calibration reports and 141 archive output regressions also passed. Physical Z1 and touchscreen timing, paired effect audio and A10X callback cost remain open.
 
+### Original Z1 trim, EQ and faders
+
+R951 follows the original Z1 trim callbacks into the command builder at `0x15C752`. It sends twice the calibrated position, from zero to 2× gain. The archive's deck stage applies that gain to both channels before the effects. The volume and crossfader callbacks retain the existing mixer mappings. [ARM replay](../../tools/fidelity/arm_z1_eq_and_faders.py)
+
+GenErik's baseline sent 0.25× gain at the lower trim stop and 4× at the upper stop. The native path now uses the archive's linear trim range. The Mac HID and bridge mappings retain their existing range.
+
+The archive EQ builder at `0x15CAA4` sends Low, High and Mid together. GenErik's baseline used two queue entries for two bands from one report. It now submits one update per deck. The update keeps a touchscreen value if its hardware knob did not move. The Mac fixture reserves one command slot and checks both decks and a touched Mid band.
+
+The archive replay passed 45,056 mixer messages and ten stereo trim renders. The paired calibration replay retained all 114,688 exact positions across 8,192 reports. The related archive deck checks passed 63 trim sweeps and 27 EQ renders. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r951`.
+
+All 43 focused Mac cases and the iOS ARM64 Swift parse passed. Both trim stops produced exact silence in master and isolated cue when each deck reached zero. The master gain matched at all five positions. The cue gain matched within 0.000000060 of full scale after allowance for float rounding. Physical control response and A10X timing remain open.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)
