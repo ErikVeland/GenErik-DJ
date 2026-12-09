@@ -14,6 +14,8 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 ## Remaining comparisons
 
+Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
+
 1. Compare rendered TDJ1 and GenErik audio through the live Key Lock, Sync and simultaneous Stutter boundaries. The archive dispatch tests establish source and timing decisions. They do not establish identical rendered audio.
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
