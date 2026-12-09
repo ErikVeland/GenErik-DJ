@@ -3,6 +3,86 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [0.8, 1.25], [(64, false), (128, false), (64, true), (128, true)])
+@MainActor func stretchedLoopOffUsesAPreparedVoiceAtTheCut(
+    speed: Double, output: (block: Int, streamed: Bool)
+) async throws {
+    let (block, streamed) = output
+    let rate = 44_100.0
+    let loopIn = 44_100
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    core.setBeatLockEnabled(false)
+    try core.setMasterBPM(120 * speed)
+    try core.setMixer(.crossfader, value: 0)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let pcm: [Float] = (0..<110_250).flatMap { frame in
+        frame < loopIn ? [0, Float(0.375)] : [Float(0.125), 0]
+    }
+    let peerPCM: [Float] = (0..<110_250).flatMap { _ in [Float(0), Float(0.25)] }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pcm")
+    defer { if streamed { try? FileManager.default.removeItem(at: file) } }
+    let asset: PCMAsset
+    if streamed {
+        try pcm.withUnsafeBytes { try Data($0).write(to: file) }
+        asset = try PCMAsset(streamedFile: file, frames: UInt64(pcm.count / 2), sampleRate: rate, outputSampleRate: rate)
+    } else {
+        asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+    }
+    let loop = Double(loopIn)..<Double(loopIn + 11_025)
+    let a = try core.reserveLoad(asset,
+        deck: .a, grid: grid, sourceFrame: Double(loopIn), keylock: true,
+        loop: loop)
+    let loadTicket = streamed ? try await asset.prepareSources([
+        .init(position: Double(loopIn), speed: speed, loopStart: loop.lowerBound, loopEnd: loop.upperBound, keylock: true)
+    ], generation: a) : 0
+    try core.submitPreparedLoad(generation: a, preparationTicket: loadTicket)
+    let b = try core.load(PCMAsset(interleavedStereo: peerPCM, sampleRate: rate), deck: .b, grid: grid)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    for _ in 0..<8 { _ = core.renderBusesOffline(frames: 512) }
+    let request = SourceControl.performance(.loop, .a, a, value: 0, end: 0, enabled: false, quantum: 1)
+    let command: UInt64
+    if streamed {
+        let snapshot = try #require(core.snapshot())
+        let targets = request.preparationTargets(snapshot: snapshot, deck: .a, frames: asset.frames)
+        let ticket = try await asset.prepareSources(targets, generation: a)
+        command = try core.submit(request, preparations: [.init(asset: asset, deck: .a, generation: a, ticket: ticket)])
+    } else {
+        command = try core.submit(request)
+    }
+    core.processControlsWhileIdle()
+    let queued = try #require(core.snapshot())
+    try #require(queued.a.jumpPending && queued.a.loopEnabled && queued.a.keylock)
+    try #require(abs(queued.a.speed - speed) < 1e-7 && queued.a.pendingJumpFrame == Double(loopIn))
+    #expect(core.prepareScheduledSplice(.a, commandID: command + 1) == nil)
+    let warm = core.prepareScheduledSplice(.a, commandID: command)
+    #expect(warm != nil)
+    if let warm { #expect(await warm.value) }
+    let before = try #require(metrics.summary().keylockPrimeProbe).events.count
+    let untilBeat = Int(ceil((queued.a.pendingJumpBeat - queued.masterBeat) * (rate / 2) / speed - 1e-7))
+    var right: [Float] = [], cue: [Float] = []
+    while right.count < untilBeat + 512 {
+        let began = metrics.begin()
+        let rendered = core.renderBusesOffline(frames: block)
+        metrics.end(began: began, frames: UInt32(block), sampleTime: Double(right.count), validTime: true)
+        right += rendered.right
+        cue += rendered.cueRight
+    }
+    #expect(right[untilBeat - 192] > 0.003 && right[untilBeat - 64] > right[untilBeat - 192])
+    #expect(cue.allSatisfy { $0 > 0 && $0 == cue[0] })
+    let after = try #require(core.snapshot())
+    #expect(!after.a.loopEnabled && !after.a.jumpPending && after.a.phase == .playing && after.a.keylock)
+    let cursor = Double(loopIn) + Double(right.count - untilBeat) * speed
+    #expect(abs(after.a.sourceFrame - cursor) < speed + 1e-6)
+    #expect(!core.streamingSummary().continuityFailed)
+    let primes = try #require(metrics.summary().keylockPrimeProbe).events.dropFirst(before)
+    let cutCallback = UInt64(untilBeat / block + 1)
+    #expect(!primes.contains { $0.deck == 0 && (cutCallback...(cutCallback + 1)).contains($0.callbackIndex) })
+}
+
 @Test(arguments: [64, 128, 512], [(false, false), (true, false), (false, true), (true, true)])
 func syncedLoopButtonCrossfadesBeforeTheBeat(block: Int, settings: (keylock: Bool, late: Bool)) throws {
     let (keylock, late) = settings
