@@ -546,6 +546,14 @@ GenErik routes this lift through `PlaybackController.parkSlicingHotcue`. The bas
 
 All 16 Freeze and eight ordinary Hotcue pressure cases matched both output buses from the first callback. Freeze parked at the exact fractional cue and retained both snapped loop edges. The peer played without interruption. All 71 focused Mac cases and both iOS ARM64 syntax checks passed, with the existing C recorder warning. The archive comparison uses a supplied voice flag. A capture of the first mixed callback after lift, and the live path with the prior voice's loop flag set, remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r969/`.
 
+### Saved-loop pad replaces a held waveform slice
+
+R970 starts with prepared deck bounds and a clear voice loop flag. TDJ1's waveform scheduler at `0x1799B0` sets the flag as it registers the stopped-deck slice. Pressing the saved pad calls voice Stop at `0x17A906`. The store at `0x17A95A` clears the flag before the pad preview starts. The standard lift at `0x373EC` stops that preview and parks the raw cue while retaining the new loop bounds.
+
+All 32 archive cases passed across Flux, four Quantize Size settings and aligned or fractional cues. Half replace the old slice before its deadline. In the other half the archived scheduler issues a voice command before replacement. This fixture checks that command and the state through lift. It does not mix the outgoing PCM. The 256 existing archive checks also passed. [Waveform-to-pad replay](../../tools/fidelity/arm_slice_to_saved_pad.py)
+
+GenErik transfers ownership in `ReplicaModel.pressHotcuePad` and uses `PlaybackController.parkSlicingHotcue` on lift. The 16 new Mac pressure cases cover queued synced slices and audible unsynced slices, with resident and streamed sources and Flux on and off. Lifting the old waveform finger leaves the pad in control. Lifting the pad parks the exact cue and preserves both loop edges. Master and isolated headphones match the unloaded control from the first callback, and the peer keeps playing. All 92 focused Mac cases and the iOS ARM64 Swift parse passed. The first mixed TDJ1 callback after lift and physical input timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r970/`.
+
 ### Live Key Lock on both decks
 
 R942 follows TDJ1 Key Lock command `0x84` from dispatcher case `0x55042` to the deck toggle at `0x186728` and voice update at `0x17C668`. The voice schedules retirement and requests a replacement cache entry. In the replayed archive profile, the deadline is 27,170 output frames after enable and 1,024 after disable. The 255-frame mixer transition ends at that deadline. Both caches contain prepared samples in this fixture. It does not measure cache-worker latency or the alternate enable profile in the disassembly. [Archive mixer replay](../../tools/fidelity/arm_key_lock_handoff.py)

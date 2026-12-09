@@ -23,14 +23,15 @@ import Testing
 }
 
 @Test(arguments: [
-    (false, false, false), (true, false, false), (false, true, false),
-    (false, true, true), (true, true, false), (true, true, true),
+    (false, false, false, false), (true, false, false, false),
+    (false, true, false, false), (false, true, true, false), (true, true, false, false), (true, true, true, false),
+    (false, true, false, true), (false, true, true, true), (true, true, false, true), (true, true, true, true),
 ], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
 func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
-    sourcePath: (streamed: Bool, slicing: Bool, flux: Bool), scenario: (queued: Bool, pendingRate: Bool)
+    sourcePath: (streamed: Bool, slicing: Bool, flux: Bool, priorSlice: Bool), scenario: (queued: Bool, pendingRate: Bool)
 ) async throws {
     let (queued, pendingRate) = scenario
-    let (streamed, slicing, flux) = sourcePath
+    let (streamed, slicing, flux, priorSlice) = sourcePath
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -51,6 +52,7 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
         let playback = model.playback
         if !queued { try playback.setSync(false, deck: .a) }
         if flux { try playback.perform(.flux, deck: .a) }
+        if priorSlice { try playback.perform(.loop, deck: .a, value: 8000, end: 12000) }
         try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: reference, synced: true)
         try playback.play(.b)
         try playback.core.setMixer(.cueBlend, value: 0)
@@ -60,8 +62,30 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
         if slicing { model.toggleFreeze(deck: .a) }
         model.performance.quantize = 1
         model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: loopEnd)]
+        let waveform = WaveformGestureSession()
+        let finger = SurfacePoint(id: 1, x: 0.3, y: 0.5)
+        if priorSlice {
+            model.viewport[.a] = 10000
+            model.performance.slicerQuantize = queued
+            waveform.handle(.init(phase: .began, points: [finger], ending: []), model: model,
+                            deck: .a, span: 4000, superSlicerEnabled: false)
+            await playback.flushSourcePreparations()
+            let slice = try #require(playback.core.snapshot()?.a)
+            try #require(slice.touchActive && slice.jumpPending == queued)
+            if !queued {
+                let sounding = playback.core.renderBusesOffline(frames: 128)
+                #expect(sounding.cueLeft.contains { $0 > 0.01 })
+            }
+        }
         model.pressHotcuePad(slot: 0, deck: .a)
         await playback.flushSourcePreparations()
+        if priorSlice {
+            waveform.handle(.init(phase: .ended, points: [finger], ending: [1]), model: model,
+                            deck: .a, span: 4000, superSlicerEnabled: false)
+            let pad = try #require(playback.core.snapshot()?.a)
+            #expect(model.hotcuePreviewContacts[.a] != nil && !pad.jumpPending)
+            #expect(pad.loopStart >= 18000 && pad.sourceFrame >= 18000)
+        }
         if !queued {
             let preview = playback.core.renderBusesOffline(frames: 128)
             #expect(preview.cueLeft.contains { $0 > 0.01 })
