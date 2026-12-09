@@ -1,0 +1,52 @@
+{
+  "notes": "Recommend only tracks with audio on the iPad. Show the file start at the playhead on normal deck loads (R929 and R930).",
+  "sourceCommit": "01d0a2ff16310320e2a78b818a464ff7f7b950bb",
+  "sourceSHA256": "e78e3cc6d09441d5edaa4f7f813c130541765226aac5d0f344acdf9a744c0a9e",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 135.12,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-314.log",
+  "build": 314,
+  "app": "TestBuilds/ipad/314/GenErikDJ.app",
+  "appSHA256": "8eeb9ccf5e44e613f722bf737bd6efe5a8de66e4c0d36060fb47dc9dc4fabdb4",
+  "state": "ready",
+  "createdUTC": "2026-12-09T06:55:58.407664+00:00",
+  "requestIDs": [
+    "R929",
+    "R930"
+  ],
+  "reportedBuild": 301,
+  "fixCommit": "63daa5ee87e218a4a287260ed3f371be2ffa207d",
+  "verification": "Eighteen focused host tests passed. They covered recommendation eligibility, Music catalogue refresh, and file-start loads on all four deck slots. Two existing native Music load tests stalled and did not complete.",
+  "verificationLogs": {
+    "baseline": "TestBuilds/r929-r930/host-before.log",
+    "focused": "TestBuilds/r929-r930/host-focused.log",
+    "catalogueRefresh": "TestBuilds/r929-r930/host-catalogue-refresh.log",
+    "incompleteLoadOwnership": "TestBuilds/r929-r930/host-after.log",
+    "incompleteNativeAnalysisLoad": "TestBuilds/r929-r930/host-native-music.log"
+  },
+  "acceptance": "Remove a test song download in Music. Confirm that the song leaves Recommendations. Download the song again and check that it can return. Load a track with a late first downbeat on A and B. Check the playhead before pressing Play. Listen to the other deck during loading.",
+  "deviceAccessCheck": "The iPad reported build 301 before the build. Both installation attempts and later device status checks timed out.",
+  "deviceAttempts": [
+    {
+      "device": "A10X iPad Pro",
+      "installed": false,
+      "launched": false,
+      "recordedUTC": "2026-12-09T06:56:18.880708+00:00",
+      "exitCode": 2,
+      "log": "TestBuilds/r929-r930/ipad-run.log",
+      "result": "CoreDevice installation timed out after 20 seconds."
+    },
+    {
+      "device": "A10X iPad Pro",
+      "installed": false,
+      "launched": false,
+      "recordedUTC": "2026-12-09T06:57:01.254174+00:00",
+      "exitCode": 2,
+      "log": "TestBuilds/r929-r930/ipad-deploy-retry.log",
+      "result": "CoreDevice installation timed out after 20 seconds."
+    }
+  ]
+}
