@@ -35,6 +35,12 @@ static void release_decoder(void *context) {
     (void)context;
 }
 
+static int32_t decode_prepared_pcm(void *context, uint64_t first, uint32_t count, float *stereo) {
+    const float *pcm = context;
+    memcpy(stereo, pcm + 2 * first, 2 * count * sizeof(*stereo));
+    return TDJ_STREAM_READY;
+}
+
 static void require(bool condition, const char *operation) {
     if (!condition) {
         fprintf(stderr, "%s\n", operation);
@@ -126,46 +132,89 @@ static int sustained_return(unsigned count) {
     return 0;
 }
 
-static int terminal_stripe_flux(unsigned count, bool wraps_during_fade) {
+static int terminal_stripe_flux(unsigned count, bool wraps_during_fade, bool hold) {
     const unsigned file_frames = 300000;
     const unsigned pre_tap = 128;
     const char *tempo_setting = getenv("GENERIK_FIDELITY_TERMINAL_TEMPO");
+    const char *music_path = getenv("GENERIK_FIDELITY_TERMINAL_MUSIC");
+    bool streamed = getenv("GENERIK_FIDELITY_TERMINAL_STREAM") != NULL;
     double tempo = tempo_setting ? atof(tempo_setting) : 120;
     double frames_per_beat = 60 * rate / tempo;
+    double source_tempo = music_path ? 120 : tempo;
+    double source_beat_frames = 60 * rate / source_tempo;
     require(tempo > 0 && floor(frames_per_beat) == frames_per_beat &&
             (!wraps_during_fade || tempo == 120), "Unsupported terminal Flux fixture tempo.");
-    double start_beat = 1 + 4 * floor((file_frames / frames_per_beat - 1) / 4);
+    double start_beat = 1 + 4 * floor((file_frames / source_beat_frames - 1) / 4);
     unsigned warmup = (unsigned)(4 * frames_per_beat);
     float *input = malloc(2 * file_frames * sizeof(*input));
     require(input != NULL, "Cannot allocate the Flux fixture.");
-    for (unsigned frame = 0; frame < 2 * file_frames; ++frame)
-        input[frame] = 0.125f;
-    tdj_asset *asset = tdj_asset_create(input, file_frames, rate);
-    free(input);
+    if (music_path) {
+        FILE *file = fopen(music_path, "rb");
+        int16_t *samples = calloc(2 * file_frames, sizeof(*samples));
+        require(file && samples, "Cannot open the stereo Flux fixture.");
+        size_t count = fread(samples, sizeof(*samples), 2 * file_frames, file);
+        require(count >= 2 * 88200 && count % 2 == 0 && !ferror(file), "Invalid stereo Flux fixture.");
+        fclose(file);
+        for (unsigned frame = 0; frame < 2 * file_frames; ++frame)
+            input[frame] = samples[frame] / 32768.0f;
+        free(samples);
+    } else {
+        for (unsigned frame = 0; frame < 2 * file_frames; ++frame)
+            input[frame] = 0.125f;
+    }
+    uint64_t ticket = 0;
+    tdj_asset *asset;
+    if (streamed) {
+        tdj_stream_config config = {.output_rate = rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                    .max_output_frames = block, .reserved = TDJ_STREAM_COMPACT_POOL};
+        int32_t status = TDJ_STREAM_INVALID;
+        asset = tdj_asset_open_decoder(file_frames, rate, &config, decode_prepared_pcm, release_decoder, input, &status);
+        require(asset != NULL, "Cannot open the streamed Flux fixture.");
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 0, .end = file_frames, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        require(ticket && tdj_asset_service(asset, 128) >= 0 &&
+                tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY, "The Flux source did not become ready.");
+    } else {
+        asset = tdj_asset_create(input, file_frames, rate);
+    }
     tdj_engine *engine = tdj_engine_create(rate, 1);
     require(asset && engine, "Cannot create the Flux fixture.");
-    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .flag = 1 | TDJ_LOAD_FLUX,
-                                 .value = start_beat * frames_per_beat, .value2 = tempo});
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .flag = 1 | TDJ_LOAD_FLUX | (music_path ? 8 : 0),
+                                 .value = start_beat * source_beat_frames, .value2 = source_tempo,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_TEMPO, .value = tempo});
     submit(engine, (tdj_command){.kind = TDJ_PLAY});
-    submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = frames_per_beat,
-                                 .value2 = 2 * frames_per_beat + (wraps_during_fade ? 100 : 0)});
+    submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = source_beat_frames,
+                                 .value2 = 2 * source_beat_frames + (wraps_during_fade ? 100 : 0)});
     render(engine, warmup - pre_tap, false);
     render(engine, pre_tap, true);
     tdj_snapshot before;
     require(tdj_read_snapshot(engine, &before), "Cannot read the Flux fixture.");
-    require(before.a.loop_enabled && before.a.synced && before.a.flux_enabled &&
+    require(before.a.loop_enabled && before.a.synced && before.a.flux_enabled && before.a.keylock == (music_path != NULL) &&
+            fabs(before.a.source_rate - tempo / source_tempo) < 1e-6 &&
             before.a.continuing_frame > file_frames && fabs(before.master_beat - (start_beat + 4)) < 1e-6,
             "The Flux continuation did not pass the end at the intended bar phase.");
     if (wraps_during_fade)
         require(before.a.loop_end - before.a.source_frame == 400, "The loop seam missed the release fade.");
-    submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_STRIPE_PREVIEW,
-                                 .value = 4 * frames_per_beat, .value2 = 4});
+    if (!hold)
+        submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_STRIPE_PREVIEW,
+                                     .value = 4 * source_beat_frames, .value2 = 4});
     render(engine, count, true);
     tdj_snapshot after;
-    require(tdj_read_snapshot(engine, &after) && after.a.state == TDJ_ENDED && !after.a.jump_pending,
+    require(tdj_read_snapshot(engine, &after) && after.a.state == (hold ? TDJ_PLAYING : TDJ_ENDED) &&
+            !after.a.jump_pending && after.a.loop_enabled == hold,
             "The terminal Flux fixture did not end.");
+    if (streamed) {
+        tdj_stream_telemetry telemetry;
+        tdj_asset_stream_telemetry(asset, &telemetry);
+        require(telemetry.missing_output_frames == 0, "The Flux fixture missed a streamed read.");
+    }
     tdj_engine_destroy(engine);
     tdj_asset_destroy(asset);
+    free(input);
     return 0;
 }
 
@@ -179,9 +228,11 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
         return sustained_return((unsigned)atoi(argv[2]));
     if (argc == 3 && strcmp(argv[1], "terminal-stripe-flux") == 0)
-        return terminal_stripe_flux((unsigned)atoi(argv[2]), false);
+        return terminal_stripe_flux((unsigned)atoi(argv[2]), false, false);
     if (argc == 3 && strcmp(argv[1], "terminal-stripe-flux-wrap") == 0)
-        return terminal_stripe_flux((unsigned)atoi(argv[2]), true);
+        return terminal_stripe_flux((unsigned)atoi(argv[2]), true, false);
+    if (argc == 3 && strcmp(argv[1], "terminal-stripe-flux-hold") == 0)
+        return terminal_stripe_flux((unsigned)atoi(argv[2]), false, true);
     constant_source = argc == 9 && strcmp(argv[8], "constant") == 0;
     if (argc != 8 && argc != 9)
         return 2;
