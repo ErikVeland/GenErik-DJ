@@ -13,7 +13,9 @@ struct S2GridContact {
     var original: BeatGrid
     var preview: BeatGrid
     let anchor: Bool
+    var usesS4Platter = false
     private(set) var s4PhaseTicks = 0.0
+    private(set) var pendingS4PhaseTicks: Double?
 
     mutating func move(ticks: Int, s4PlatterHeld: Bool? = nil) throws {
         let offset: Double
@@ -30,19 +32,200 @@ struct S2GridContact {
     }
 
     func s4GridForWrite(periodic: Bool) -> BeatGrid? {
-        guard !periodic || abs(s4PhaseTicks) > 100_000 else { return nil }
+        guard pendingS4PhaseTicks == nil, !periodic || abs(s4PhaseTicks) > 100_000 else { return nil }
         var grid = FixedGridOriginEdit.phaseDrag(ticks: s4PhaseTicks).applying(to: original)
         try? grid.selectDownbeat(periodic ? original.downbeatOffset : preview.downbeatOffset)
         return grid == original ? nil : grid
     }
 
-    mutating func acceptS4GridWrite(_ grid: BeatGrid, ticks: Double) {
-        s4PhaseTicks -= ticks
+    mutating func beginS4GridWrite() {
+        pendingS4PhaseTicks = s4PhaseTicks
+        s4PhaseTicks = 0
+    }
+
+    mutating func restoreS4GridWrite() {
+        s4PhaseTicks += pendingS4PhaseTicks ?? 0
+        pendingS4PhaseTicks = nil
+    }
+
+    mutating func acceptS4GridWrite(_ grid: BeatGrid) {
+        pendingS4PhaseTicks = nil
+        rebaseS4Grid(on: grid)
+    }
+
+    mutating func rebaseS4Grid(on grid: BeatGrid) {
         original = grid
         let downbeat = preview.downbeatOffset
         preview = grid
         try? preview.selectDownbeat(downbeat)
         try? preview.shiftWaveform(bySourceFrames: -s4PhaseTicks / FixedGridOriginEdit.clockRate * grid.sampleRate)
+    }
+}
+
+extension ReplicaModel {
+    func beginS2Grid(deck: DeckID, anchor: Bool, s4: Bool = false) {
+        if !anchor, !arrangementPlaybackActive, !preparingTrack.contains(deck),
+            let state = playbackSnapshot?[deck], state.timing != nil
+        {
+            do {
+                try playback.setGridMetronome(offset: 0, deck: deck, generation: state.generation)
+                s2MetronomeGenerations[deck] = state.generation
+            } catch { status = error.localizedDescription }
+        }
+        if !anchor, !s4, playbackSnapshot?[deck].phase.active == true { return }
+        guard s4 || !arrangementPlaybackActive, let state = playbackSnapshot?[deck],
+            !preparingPlayback.contains(deck), !editing.contains(deck),
+            let preparation = gridPreparation(deck), !preparation.gridLocked, let grid = preparation.grid
+        else {
+            status = "Pause the deck and unlock its grid before editing."
+            return
+        }
+        let fixed = preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+        let stopped = !arrangementPlaybackActive && !state.phase.active && !state.touchActive && !state.loopEnabled
+        guard s4 && fixed ? state.permitsS4GridWrite : stopped else {
+            status = "Pause the deck and unlock its grid before editing."
+            return
+        }
+        var draft = grid
+        if anchor, let timing = timing(deck) {
+            let beat = timing.beat(atFrame: state.sourceFrame).rounded()
+            guard beat.isFinite else { return }
+            let offset = state.sourceFrame - timing.frame(atBeat: beat)
+            guard (try? draft.shiftWaveform(bySourceFrames: -offset)) != nil else { return }
+            let index = Int(beat.truncatingRemainder(dividingBy: 4))
+            guard (try? draft.selectDownbeat((index + 4) % 4)) != nil else { return }
+        }
+        s2Grids[deck] = .init(
+            generation: state.generation, original: grid, preview: draft, anchor: anchor, usesS4Platter: s4)
+        editing.insert(deck)
+        gridDraft[deck] = draft
+    }
+
+    func moveS2Grid(deck: DeckID, ticks: Int, s4PlatterHeld: Bool? = nil) {
+        guard var contact = s2Grids[deck], !contact.anchor,
+            playbackSnapshot?[deck].generation == contact.generation
+        else { return }
+        guard (try? contact.move(ticks: ticks, s4PlatterHeld: s4PlatterHeld)) != nil else { return }
+        s2Grids[deck] = contact
+        gridDraft[deck] = contact.preview
+        if let generation = s2MetronomeGenerations[deck] {
+            try? playback.setGridMetronome(
+                offset: contact.preview.anchorFrame - contact.original.anchorFrame, deck: deck,
+                generation: generation)
+        }
+    }
+
+    func selectS2GridDownbeat(deck: DeckID, beat: Int) {
+        guard var contact = s2Grids[deck], !contact.anchor,
+            playbackSnapshot?[deck].generation == contact.generation,
+            (try? contact.preview.selectDownbeat(beat)) != nil
+        else { return }
+        s2Grids[deck] = contact
+        gridDraft[deck] = contact.preview
+    }
+
+    func endS2Grid(deck: DeckID, save: Bool, s4: Bool = false) {
+        if let generation = s2MetronomeGenerations.removeValue(forKey: deck) {
+            try? playback.setGridMetronome(offset: nil, deck: deck, generation: generation)
+        }
+        guard let contact = s2Grids.removeValue(forKey: deck) else { return }
+        editing.remove(deck)
+        if gridDraft[deck] == contact.preview { gridDraft[deck] = nil }
+        guard save, let state = playbackSnapshot?[deck],
+            state.generation == contact.generation, let preparation = gridPreparation(deck),
+            preparation.grid == contact.original
+        else { return }
+        if s4, preparation.adaptiveMap == nil || preparation.gridMode == .fixed {
+            guard contact.pendingS4PhaseTicks != nil || contact.s4GridForWrite(periodic: false) != nil else { return }
+            s4ClosedGrids[deck, default: []].append(contact)
+            settleS4GridWrites()
+        } else if contact.preview != contact.original, !state.phase.active {
+            saveGrid(contact.preview, deck: deck, edit: .phase)
+        }
+    }
+
+    func pollS4GridWrite(_ deck: DeckID) {
+        guard s4ClosedGrids[deck] == nil,
+              var contact = s2Grids[deck], contact.usesS4Platter, let state = playbackSnapshot?[deck],
+              state.generation == contact.generation, state.permitsS4GridWrite,
+              !preparingPlayback.contains(deck), playback.generations[deck] == contact.generation,
+              !playback.gridCommandPending(for: [deck]),
+              let preparation = gridPreparation(deck), !preparation.gridLocked, preparation.grid == contact.original,
+              preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+        else { return }
+        contact.restoreS4GridWrite()
+        guard let grid = contact.s4GridForWrite(periodic: true) else {
+            s2Grids[deck] = contact
+            return
+        }
+        contact.beginS4GridWrite()
+        s2Grids[deck] = contact
+        let identifier = contact.identifier
+        saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
+            self?.acceptS4PeriodicGridWrite(grid, deck: deck, identifier: identifier)
+        })
+    }
+
+    private func acceptS4PeriodicGridWrite(_ grid: BeatGrid, deck: DeckID, identifier: UUID) {
+        if var contact = s2Grids[deck], contact.identifier == identifier {
+            contact.acceptS4GridWrite(grid)
+            showS4GridContact(contact, deck: deck)
+        } else if var queue = s4ClosedGrids[deck], let index = queue.firstIndex(where: { $0.identifier == identifier })
+        {
+            let prior = queue[index].original
+            let generation = queue[index].generation
+            queue[index].acceptS4GridWrite(grid)
+            s4ClosedGrids[deck] = queue
+            rebaseS4GridContacts(from: prior, to: grid, deck: deck, generation: generation)
+        }
+    }
+
+    func settleS4GridWrites() {
+        for deck in Array(s4ClosedGrids.keys) {
+            guard !playback.gridCommandPending(for: [deck]), var queue = s4ClosedGrids[deck] else { continue }
+            if let state = playbackSnapshot?[deck], state.generation == queue[0].generation,
+                playback.generations[deck] == state.generation, !state.permitsS4GridWrite
+            {
+                continue
+            }
+            var contact = queue.removeFirst()
+            s4ClosedGrids[deck] = queue.isEmpty ? nil : queue
+            guard let state = playbackSnapshot?[deck], state.generation == contact.generation,
+                state.permitsS4GridWrite, !preparingPlayback.contains(deck),
+                playback.generations[deck] == contact.generation,
+                let preparation = gridPreparation(deck), !preparation.gridLocked,
+                preparation.grid == contact.original, preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+            else { continue }
+            contact.restoreS4GridWrite()
+            guard let grid = contact.s4GridForWrite(periodic: false) else { continue }
+            let prior = contact.original
+            let generation = contact.generation
+            saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
+                self?.rebaseS4GridContacts(from: prior, to: grid, deck: deck, generation: generation)
+            })
+        }
+    }
+
+    private func rebaseS4GridContacts(from prior: BeatGrid, to grid: BeatGrid, deck: DeckID, generation: UInt64) {
+        if var queue = s4ClosedGrids[deck] {
+            for index in queue.indices where queue[index].generation == generation && queue[index].original == prior {
+                queue[index].rebaseS4Grid(on: grid)
+            }
+            s4ClosedGrids[deck] = queue
+        }
+        if var contact = s2Grids[deck], contact.usesS4Platter, contact.generation == generation, contact.original == prior {
+            contact.rebaseS4Grid(on: grid)
+            showS4GridContact(contact, deck: deck)
+        }
+    }
+
+    private func showS4GridContact(_ contact: S2GridContact, deck: DeckID) {
+        s2Grids[deck] = contact
+        gridDraft[deck] = contact.preview
+        if s2MetronomeGenerations[deck] == contact.generation {
+            try? playback.setGridMetronome(
+                offset: contact.preview.anchorFrame - contact.original.anchorFrame, deck: deck, generation: contact.generation)
+        }
     }
 }
 
@@ -190,108 +373,6 @@ struct S2GridContact {
             guard end - start >= 1 else { return }
             s2RollGenerations[deck] = state.generation
             perform(.loopRoll, deck: deck, value: start, end: end)
-        }
-
-        func beginS2Grid(deck: DeckID, anchor: Bool, s4: Bool = false) {
-            if !anchor, !arrangementPlaybackActive, !preparingTrack.contains(deck),
-                let state = playbackSnapshot?[deck], state.timing != nil
-            {
-                do {
-                    try playback.setGridMetronome(offset: 0, deck: deck, generation: state.generation)
-                    s2MetronomeGenerations[deck] = state.generation
-                } catch { status = error.localizedDescription }
-            }
-            if !anchor, !s4, playbackSnapshot?[deck].phase.active == true { return }
-            guard !arrangementPlaybackActive, let state = playbackSnapshot?[deck],
-                !preparingPlayback.contains(deck), !editing.contains(deck),
-                let preparation = gridPreparation(deck), !preparation.gridLocked, let grid = preparation.grid
-            else {
-                status = "Pause the deck and unlock its grid before editing."
-                return
-            }
-            let fixed = preparation.adaptiveMap == nil || preparation.gridMode == .fixed
-            let stopped = !state.phase.active && !state.touchActive && !state.loopEnabled
-            guard s4 && fixed ? state.permitsS4GridWrite : stopped else {
-                status = "Pause the deck and unlock its grid before editing."
-                return
-            }
-            var draft = grid
-            if anchor, let timing = timing(deck) {
-                let beat = timing.beat(atFrame: state.sourceFrame).rounded()
-                guard beat.isFinite else { return }
-                let offset = state.sourceFrame - timing.frame(atBeat: beat)
-                guard (try? draft.shiftWaveform(bySourceFrames: -offset)) != nil else { return }
-                let index = Int(beat.truncatingRemainder(dividingBy: 4))
-                guard (try? draft.selectDownbeat((index + 4) % 4)) != nil else { return }
-            }
-            s2Grids[deck] = .init(generation: state.generation, original: grid, preview: draft, anchor: anchor)
-            editing.insert(deck)
-            gridDraft[deck] = draft
-        }
-
-        func moveS2Grid(deck: DeckID, ticks: Int, s4PlatterHeld: Bool? = nil) {
-            guard var contact = s2Grids[deck], !contact.anchor,
-                playbackSnapshot?[deck].generation == contact.generation
-            else { return }
-            guard (try? contact.move(ticks: ticks, s4PlatterHeld: s4PlatterHeld)) != nil else { return }
-            s2Grids[deck] = contact
-            gridDraft[deck] = contact.preview
-            if let generation = s2MetronomeGenerations[deck] {
-                try? playback.setGridMetronome(
-                    offset: contact.preview.anchorFrame - contact.original.anchorFrame, deck: deck,
-                    generation: generation)
-            }
-        }
-
-        func selectS2GridDownbeat(deck: DeckID, beat: Int) {
-            guard var contact = s2Grids[deck], !contact.anchor,
-                playbackSnapshot?[deck].generation == contact.generation,
-                (try? contact.preview.selectDownbeat(beat)) != nil
-            else { return }
-            s2Grids[deck] = contact
-            gridDraft[deck] = contact.preview
-        }
-
-        func endS2Grid(deck: DeckID, save: Bool, s4: Bool = false) {
-            if let generation = s2MetronomeGenerations.removeValue(forKey: deck) {
-                try? playback.setGridMetronome(offset: nil, deck: deck, generation: generation)
-            }
-            guard let contact = s2Grids.removeValue(forKey: deck) else { return }
-            editing.remove(deck)
-            if gridDraft[deck] == contact.preview { gridDraft[deck] = nil }
-            guard save, contact.preview != contact.original, let state = playbackSnapshot?[deck],
-                state.generation == contact.generation, let preparation = gridPreparation(deck),
-                preparation.grid == contact.original
-            else { return }
-            if s4, preparation.adaptiveMap == nil || preparation.gridMode == .fixed {
-                guard state.permitsS4GridWrite, !preparingPlayback.contains(deck),
-                    playback.generations[deck] == state.generation
-                else { return }
-                if let grid = contact.s4GridForWrite(periodic: false) { saveGrid(grid, deck: deck, edit: .phase) }
-            } else if !state.phase.active {
-                saveGrid(contact.preview, deck: deck, edit: .phase)
-            }
-        }
-
-        func pollS4GridWrite(_ deck: DeckID) {
-            guard let contact = s2Grids[deck], let state = playbackSnapshot?[deck],
-                  state.generation == contact.generation, state.permitsS4GridWrite,
-                  !preparingPlayback.contains(deck), playback.generations[deck] == contact.generation,
-                  !playback.gridCommandPending(for: [deck]),
-                  let preparation = gridPreparation(deck), !preparation.gridLocked, preparation.grid == contact.original,
-                  preparation.adaptiveMap == nil || preparation.gridMode == .fixed,
-                  let grid = contact.s4GridForWrite(periodic: true)
-            else { return }
-            saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
-                guard let self, var current = s2Grids[deck], current.identifier == contact.identifier else { return }
-                current.acceptS4GridWrite(grid, ticks: contact.s4PhaseTicks)
-                s2Grids[deck] = current
-                gridDraft[deck] = current.preview
-                if s2MetronomeGenerations[deck] == current.generation {
-                    try? playback.setGridMetronome(
-                        offset: current.preview.anchorFrame - grid.anchorFrame, deck: deck, generation: current.generation)
-                }
-            })
         }
 
         func toggleS2Mic() {

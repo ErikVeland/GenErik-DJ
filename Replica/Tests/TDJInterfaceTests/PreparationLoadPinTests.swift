@@ -888,6 +888,81 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await f.model.finishForShutdown()
 }
 
+@Test(arguments: [false, true])
+@MainActor func s4MK2GridExitWaitsForAColdWriteOnBothCopies(reopen: Bool) async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("s4.wav"))
+    let analysis = AudioAnalysis(
+        implementation: "S4 shared grid fixture", configurationID: "fixture",
+        contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44_100, frameCount: 705_600, channelCount: 2,
+        waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 88_200, tempoConfidence: 1, key: nil,
+        keyConfidence: 0, chroma: [], timbre: [])
+    var track = try Track(title: "S4 shared grid", mediaFilename: "s4.wav", analysis: analysis)
+    track.preparation = .init(grid: try BeatGrid(bpm: 120, anchorFrame: 88_200, sampleRate: 44_100), gridIsManual: true)
+    track.preparation.gridMode = .fixed
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    _ = try store.save(library)
+    let playback = try PlaybackController(offline: true, streamingPlayback: true)
+    let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+    await pinTestLoad(model, track)
+    await pinTestLoad(model, track, .b)
+    let original = try #require(playback.core.snapshot()?.a.grid)
+    #expect(original.anchorFrame == 88_200)
+    model.jump(88_200, deck: .a, quantized: false)
+    await playback.flushSourcePreparations()
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    for _ in 0..<16 { _ = playback.core.renderOffline(frames: 4096) }
+    model.refreshPlayback()
+    try #require(model.playbackSnapshot?.a.phase == .playing)
+    try playback.core.configureMaximumOutputFrames(65_536)
+
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    try #require(model.s2Grids[.a] != nil, Comment(rawValue: model.status))
+    model.moveS2Grid(deck: .a, ticks: 32, s4PlatterHeld: false)
+    let preparations = playback.sourcePreparationRequests
+    model.pollS4GridWrite(.a)
+    try #require(playback.gridCommandPending(for: [.a]), "The first grid write needs to await source preparation.")
+    #expect(playback.sourcePreparationRequests > preparations)
+    #expect(playback.core.snapshot()?.a.grid == original)
+    model.moveS2Grid(deck: .a, ticks: -1, s4PlatterHeld: false)
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    if reopen {
+        model.beginS2Grid(deck: .a, anchor: false, s4: true)
+        model.moveS2Grid(deck: .a, ticks: 1, s4PlatterHeld: false)
+        model.endS2Grid(deck: .a, save: true, s4: true)
+    }
+
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(playback.core.snapshot()?.a.grid?.anchorFrame == 88_670)
+    #expect(playback.core.snapshot()?.b.grid?.anchorFrame == 88_670)
+    model.settleS4GridWrites()
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(playback.core.snapshot()?.a.grid?.anchorFrame == 88_655)
+    if reopen {
+        model.settleS4GridWrites()
+        await playback.flushSourcePreparations()
+        model.refreshPlayback()
+    }
+    await model.flushWrites()
+    let expected = reopen ? 88_670.0 : 88_655.0
+    #expect(playback.core.snapshot()?.a.grid?.anchorFrame == expected)
+    #expect(playback.core.snapshot()?.b.grid?.anchorFrame == expected)
+    #expect(model.library.track(id: track.id)?.grid?.anchorFrame == expected)
+    #expect(playback.core.snapshot()?.a.phase == .playing)
+    #expect(!playback.core.streamingSummary().continuityFailed)
+    #expect(model.s4ClosedGrids.isEmpty)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func recordingRetainsTitleForLateAcceptedCancelledLoad() async throws {
     let f = try pinTestFixture()
     defer { try? FileManager.default.removeItem(at: f.root) }

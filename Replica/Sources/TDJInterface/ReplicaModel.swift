@@ -704,10 +704,11 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         @ObservationIgnored var s2FX: [DeckID: S2MixerFX] = [:]
         @ObservationIgnored var s2FXSlots: [DeckID: Int] = [:]
         @ObservationIgnored var s2FXAmount: [DeckID: Double] = [:]
-        @ObservationIgnored var s2MetronomeGenerations: [DeckID: UInt64] = [:]
         @ObservationIgnored var s2RollGenerations: [DeckID: UInt64] = [:]
-        @ObservationIgnored var s2Grids: [DeckID: S2GridContact] = [:]
     #endif
+    @ObservationIgnored var s2MetronomeGenerations: [DeckID: UInt64] = [:]
+    @ObservationIgnored var s2Grids: [DeckID: S2GridContact] = [:]
+    @ObservationIgnored var s4ClosedGrids: [DeckID: [S2GridContact]] = [:]
     public func toggleZ1() {
         #if os(iOS)
             UserDefaults.standard.set(!z1Enabled, forKey: "controllers.nativeZ1.enabled")

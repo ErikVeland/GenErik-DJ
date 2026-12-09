@@ -644,6 +644,7 @@ struct S4MK2FXUnit {
         }
 
         func refreshS4Lights() {
+            settleS4GridWrites()
             guard let connection = s4Connection, connection.isReceiving, let snapshot = playbackSnapshot else { return }
             for deck in s4Controls.pollGridWrites() { pollS4GridWrite(deck) }
             var feedback = S4MK2Lights.Feedback()
