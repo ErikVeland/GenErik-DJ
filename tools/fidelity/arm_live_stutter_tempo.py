@@ -36,6 +36,8 @@ class TempoChange(StutterSequence):
             result = super().intercept(cpu, address)
             put(self.master, 320000, 0, 0, 0, float_word(self.old_bpm))
             put(voice + 0x124, float_word(self.old_bpm / 120))
+            if self.capture_audio:
+                put(voice + 0xFC, float_word(1))
             return result
         if address == 0x173830:
             return True
@@ -137,6 +139,9 @@ class TempoChange(StutterSequence):
 
         arm.mem_write(voice + 0x118, b"\1")
         arm.mem_write(voice + 0x4C, b"\1")
+        if self.capture_audio:
+            controller_state = [(address, bytes(arm.mem_read(address, count)).hex()) for address, count in (
+                (deck + 0x14, 0x18), (voice + 0x30, 0xD0), (voice + 0x10C, 0xAC), (root + 0xC800, 0x500))]
         self.editing = True
         put(stack, 0)
         call(0x182020, deck, old_clock, new_clock, edit_tick)
@@ -151,11 +156,11 @@ class TempoChange(StutterSequence):
         overlaps = sum(stop > next_start for (_, _, _, _, stop), (_, next_start, _, _, _) in zip(after, after[1:]))
         if self.capture_audio:
             next_refresh = pair(*get(voice + 0x94, 2)) << 14
-            return dict(edit_frame=edit_frame, launch_frame=launch_frame,
+            return dict(old_bpm=self.old_bpm, new_bpm=self.new_bpm, edit_frame=edit_frame, launch_frame=launch_frame,
                         before=[(command[0], descriptor) for command, descriptor in zip(before, before_descriptors)],
                         after=[(command[0], descriptor) for command, descriptor in zip(after_schedule, self.descriptors)
                                if command[0] >= edit_tick], edit_tick=edit_tick, period=period,
-                        next_refresh=next_refresh, direct=self.direct_descriptors,
+                        next_refresh=next_refresh, direct=self.direct_descriptors, controller_state=controller_state,
                         direct_voice_poll=self.direct_voice_poll())
         return dict(old_bpm=self.old_bpm, new_bpm=self.new_bpm, divisor=self.divisor,
                     columns=self.second_column, step=self.step, edit_tick=edit_tick, edit_frame=edit_frame,
