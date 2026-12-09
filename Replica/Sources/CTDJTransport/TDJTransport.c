@@ -2054,7 +2054,8 @@ static unsigned prepared_hotcue_fade_length(double output_rate) {
 static void mix_grid_reset_preroll(const deck *d, uint64_t remaining, unsigned length, double step,
                                    double *left, double *right) {
     double position = d->jump_frame - remaining * step;
-    if (d->loop_enabled)
+    // The incoming voice reads the file before loop-in and wraps at loop-out.
+    if (d->loop_enabled && position >= d->loop_end)
         position = frame_in_loop(d, position);
     if (!(position >= 0 && position < d->asset->frames))
         return;

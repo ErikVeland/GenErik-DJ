@@ -1,3 +1,4 @@
+import CTDJTransport
 import Foundation
 import Testing
 
@@ -85,15 +86,28 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     }
 }
 
-@Test(arguments: [64, 128, 256], [false, true])
-@MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, streamed: Bool) async throws {
+enum GridResetAudioCase: CaseIterable {
+    case resident, streamed, loopIn, streamedNearLoopIn
+}
+
+@Test(arguments: [64, 128, 256], GridResetAudioCase.allCases)
+@MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, audioCase: GridResetAudioCase) async throws {
     let rate = block == 128 ? 48_000.0 : 44_100.0
     let framesPerBeat = rate / 2
-    let destination = 65_536
+    let streamed = audioCase == .streamed || audioCase == .streamedNearLoopIn
+    let seam = audioCase == .loopIn || audioCase == .streamedNearLoopIn
+    let loopStart = seam ? 65_536.0 : 4_000
+    let loop = loopStart..<(loopStart + 4 * framesPerBeat)
+    let destination = 65_536 + (audioCase == .streamedNearLoopIn ? Int((16 * framesPerBeat / 4096).rounded()) : 0)
+    let sourceFrame = seam ? 74_000.0 : 8_000
     let core = try SampleTransport(sampleRate: rate)
     var pcm = [Float](repeating: 0, count: 176_400 * 2)
     for frame in 0..<(pcm.count / 2) {
-        if ((destination - 2000)..<(destination + 2000)).contains(frame) {
+        if seam && ((Int(loopStart) - 1_024)..<Int(loopStart)).contains(frame) {
+            pcm[frame * 2 + 1] = 0.25
+        } else if seam && ((Int(loop.upperBound) - 1_024)..<Int(loop.upperBound)).contains(frame) {
+            pcm[frame * 2 + 1] = 0.375
+        } else if ((seam ? Int(loopStart) : destination - 2000)..<(destination + 2000)).contains(frame) {
             pcm[frame * 2 + 1] = 0.125
         } else {
             pcm[frame * 2] = 0.125
@@ -109,9 +123,8 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     } else {
         asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
     }
-    let loop = 4_000..<(4_000 + 4 * framesPerBeat)
-    let a = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: 8_000, synced: false,
-                                 loop: streamed ? loop : nil)
+    let a = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: sourceFrame, synced: false,
+                                 loop: streamed || seam ? loop : nil)
     func prepare(_ targets: [PCMSourceTarget]) async throws -> UInt64 {
         let deadline = ContinuousClock.now + .seconds(5)
         return try await asset.prepareSources(targets, generation: a) {
@@ -119,7 +132,7 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
         }
     }
     let loadTicket = streamed
-        ? try await prepare([.init(position: 8_000, loopStart: loop.lowerBound, loopEnd: loop.upperBound)]) : 0
+        ? try await prepare([.init(position: sourceFrame, loopStart: loop.lowerBound, loopEnd: loop.upperBound)]) : 0
     try core.submitPreparedLoad(generation: a, preparationTicket: loadTicket)
     let b = try core.load(stereoAsset(rate: rate, left: 0.0625, right: 0), deck: .b, grid: grid)
     try core.setMasterBPM(120)
@@ -143,6 +156,18 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     let reset = SourceControl.grid(alignment, .a, a, edit: .reset)
     let targets = reset.preparationTargets(snapshot: before, deck: .a, frames: asset.frames)
     #expect(targets.count == 2 && targets.last?.gridResetPreroll == true)
+    if streamed && seam {
+        var target = try #require(targets.last).native
+        var request = tdj_stream_request()
+        try #require(tdj_asset_plan_minimum(asset.pointer, &target, 1, a, &request) == TDJ_STREAM_READY.rawValue)
+        withUnsafeBytes(of: request.ranges) { bytes in
+            let ranges = bytes.bindMemory(to: tdj_stream_range.self).prefix(Int(request.count))
+            let preLoopFrame = UInt64(loop.lowerBound) - 1
+            let loopTailFrame = UInt64(loop.upperBound) - 1
+            #expect(ranges.contains { $0.first <= preLoopFrame && preLoopFrame < $0.end })
+            #expect(!ranges.contains { $0.first <= loopTailFrame && loopTailFrame < $0.end })
+        }
+    }
     if streamed {
         let ticket = try await prepare(targets)
         try core.submit(reset, preparations: [.init(asset: asset, deck: .a, generation: a, ticket: ticket)])
@@ -164,7 +189,7 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     }
     let boundary = try #require(core.snapshot())
     #expect(boundary.a.jumpPending)
-    #expect(boundary.a.sourceFrame < Double(destination - 2000))
+    #expect(abs(boundary.a.sourceFrame - Double(destination)) > 2000)
     let settled = core.renderOffline(frames: 512)
     let incomingLevel = try #require(settled.right.last)
     let referenceLevel = try #require(settled.left.last)
@@ -172,15 +197,17 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     try #require(incomingLevel > 0 && outgoingLevel > 0)
     let fade = Int((255 * rate / 44_100).rounded()) + 1
     #expect(right[..<(untilBeat - fade + 2)].allSatisfy { $0 == 0 })
-    for offset in [2 - fade, -3 * fade / 4, -fade / 2, -fade / 4, -1] {
+    let offsets = seam ? [-3 * fade / 4, -fade / 2, -fade / 4, -16] : [2 - fade, -3 * fade / 4, -fade / 2, -fade / 4, -1]
+    for offset in offsets {
         let incomingGain = right[untilBeat + offset] / incomingLevel
         let outgoingGain = (left[untilBeat + offset] - referenceLevel) / outgoingLevel
-        #expect(abs(incomingGain - Float(fade - 1 + offset) / Float(fade)) < 0.002)
+        let tag: Float = seam && Double(destination + offset) < loopStart ? 2 : 1
+        #expect(abs(incomingGain - tag * Float(fade - 1 + offset) / Float(fade)) < 0.002)
         #expect(abs(outgoingGain - Float(-offset) / Float(fade)) < 0.002)
     }
     let continued = try #require(core.snapshot())
     #expect(!continued.a.jumpPending && continued.a.phase == .playing && continued.b.phase == .playing)
-    #expect(continued.a.loopEnabled == streamed)
+    #expect(continued.a.loopEnabled == (streamed || seam))
     #expect(abs(continued.a.sourceFrame - Double(destination + 512)) < 0.000001)
     #expect(!core.streamingSummary().continuityFailed)
 }
