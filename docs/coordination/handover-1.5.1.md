@@ -1,0 +1,30 @@
+# GenErik DJ 1.5.1 handover
+
+## Start here
+
+`main` is the consolidated source. The `v1.5.1` release tag identifies the source used for the public iPhone and iPad candidate. Use the [App Store metadata](../app-store/release-1.5.1.md) for the English (Australia) listing. The public baseline is 1.5 build 308, source `137f4c9cd25573a4df8c7d77136b8e87fc4073d8`.
+
+Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [scoped fidelity record](fidelity-1.5.1.md#two-deck-ipad-and-original-z1-priorities). Work serially on a `feature/` branch. Merge each verified change into local `main`. Use the archived Traktor DJ 1.6.8.67 executable and production GenErik paths for comparisons. Leave the gig iPad untouched. Use separate authorisation for physical tests. Keep release qualification separate from the regular iPad test loop.
+
+## Verified work
+
+- Audio continuity comes first. The ledger links replay evidence for cold peer loads, queued Play and Stop, live Sync and Key Lock, loop and slice transitions, and recording during load. R991 covers a prepared load encountering a full standard renderer queue.
+- Touch follows. The record covers overview pinch and preview, individual contact cancellation and ownership when touch and original Z1 input overlap. R986 covers handing an EQ band from hardware back to a finger that stays down.
+- Original Z1 checks cover calibration, trim and EQ, Cue Mix, faders, headphone isolation and interrupted output. R987 covers a replacement first reported at interruption end. R988–R990 spread Key Lock starts across short callbacks under shared tempo changes, live Sync and simultaneous Stutter.
+
+## Remaining comparisons
+
+1. Compare rendered TDJ1 and GenErik audio through the live Key Lock, Sync and simultaneous Stutter boundaries. The archive dispatch tests establish source and timing decisions. They do not establish identical rendered audio.
+2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
+3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
+
+## Evidence and release workflow
+
+The reference executable and evidence are on the local iTunes volume. Keep the executable out of Git. The SHA-256 receipt is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r963/reference.sha256`. The final host and archive receipts for R991 are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r991`.
+
+1. Check the release tag and the matching [build record](../testing/builds/). Read the archive and IPA checksums there.
+2. Use `python3 tools/ipad_test.py testflight` for a new local signed distribution build. This action exports an IPA. Use the same saved build for upload.
+3. Before submission, verify the App Store privacy answers against the current optional contribution and moderator paths. The earlier published privacy answer predates moderator access. See the [shared analysis release checks](global-analysis-pool-r569.md#checks-before-release).
+4. Apply the [1.5.1 metadata](../app-store/release-1.5.1.md) to the iOS version. Select the uploaded build after processing and confirm the listing before submission.
+
+This candidate does not establish gig readiness. The [A10X performance gates](release-gates.md) still apply.
