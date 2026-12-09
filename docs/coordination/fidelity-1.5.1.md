@@ -704,6 +704,14 @@ The GenErik baseline treated touch-down anywhere as an immediate fader move. It 
 
 All 32 focused Mac cases, 663 archive checks and the iOS ARM64 Swift parse passed. The Mac run covers both admission boundaries, contact handoff, the Z1 change during drag, and headphone isolation. The streamed waveform and loop regressions also passed.
 
+### Original Z1 Stop during a held waveform slice
+
+R961 extends the archived Play and lift replay. The Play decision at `0x4CED8` can promote a held slice to playback. Stop at `0x1806EC` and its update at `0x181928` clear the voice and leave the waveform contact registered. A move in the same column sends no request. Moving into another column sends a fresh audition for the next quarter beat. Lift before that deadline clears the request. All eight new archive cases passed with Flux on and off and with Stop before and after the original slice enters. [Archive slice replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
+
+The new Mac fixture sends decoded original Z1 MODE and Cue reports through `ReplicaModel.receiveZ1Reports`. `PlaybackController.play` sends the transport decision to the renderer. `WaveformGestureSession` keeps the selected column until the move or lift. The eight cases match the archive's requests and deadlines with the existing GenErik source. After Stop, and after lift cancels the new request, Deck B continues advancing. Its master samples match the settled control block and Deck A's isolated headphone cue stays silent. Physical timing and a changed-column audition with a cold source remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r961`.
+
+All 27 focused Mac cases, 192 archive slice and Cue checks, and the iOS ARM64 Swift parse passed. The streamed regression covers Play takeover and release. The Z1 framing replay also passed its established checks.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
