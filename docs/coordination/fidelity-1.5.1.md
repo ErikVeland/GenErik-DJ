@@ -785,6 +785,14 @@ At 44.1 kHz, 116,640 samples across 15 sequences matched the archive within 0.00
 
 The Mac mixer benchmark measured 5.26 to 4.02 ns per frame at neutral with a split stem path. Moving EQ with split stems measured 11.10 to 10.19 ns per frame. Held EQ with split stems measured 9.51 to 9.74 ns per frame. Paired listening and A10X timing remain open. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r865/`.
 
+### S4 MK2 effects knobs and FX Assign buttons
+
+R881 replayed all 4,096 positions on each of the eight S4 effects knobs. All 32,768 positions and 28,772 effect messages passed. The knobs use the same calibrated endpoint margins and centre detent as EQ. Turning a slot knob sends its X value with the unit's depth as Y. The depth knob sends X and Y for one selected slot on its deck. The replay supplied the selected slot. The original selection lifecycle remains open. [ARM replay](../../tools/fidelity/arm_s4mk2_fx_pots.py)
+
+The four primary FX Assign buttons sent panel commands on press. Release sent no toggle. All 16 archived button cases passed across both deck panels and open and closed states. The S4 manual identifies FX Assign 2 as the EQ drawer shortcut.
+
+GenErik now applies the archived knob calibration. It keeps its existing FX assignment and group recall workflow. The baseline host test failed three calibration assertions. All 29 selected Mac tests and the iOS ARM64 syntax check passed. Depth still applies to each enabled slot in the GenErik unit. The selected-slot behavior, the panel shortcuts and paired physical A10X response remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r881/`.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
