@@ -54,7 +54,9 @@ extension PlaybackSnapshot {
             return syncNeedsAlignment(deck)
         }
         let reference = barSyncReference(deck, requiresSyncedPeer: true)
-        let difference = grid.beat(atFrame: state.sourceFrame) - Double(grid.downbeatOffset) - reference
+        let usesFluxClock = state.loopEnabled && state.fluxEnabled && allowsLiveSyncClockTakeover(on: deck)
+        let position = usesFluxClock ? state.continuingFrame : state.sourceFrame
+        let difference = grid.beat(atFrame: position) - Double(grid.downbeatOffset) - reference
         return abs(difference.remainder(dividingBy: 4)) > Self.syncPhaseToleranceBeats
     }
 
