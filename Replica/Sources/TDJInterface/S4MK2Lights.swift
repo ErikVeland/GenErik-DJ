@@ -31,7 +31,7 @@ enum S4MK2Lights {
         let deckBase = 52
         let mixerBase = 114
         func lamp(_ active: Bool, dim: UInt8 = 0) -> UInt8 { active ? 0x7f : dim }
-        bytes[0x2a] = 0x64
+        bytes[0x2a] = 0x7f
         bytes[0x31] = lamp(feedback.quantize)
         bytes[0x34] = lamp(feedback.recording)
         bytes[deckBase + 0x3d] = lamp(feedback.preview)
@@ -56,11 +56,13 @@ enum S4MK2Lights {
             let state = snapshot[deck]
             let transport = deckBase + 0x1d + 8 * side
             let playing = state.phase.active
-            bytes[transport] = lamp(controls.shifts.contains(deck), dim: 0x04)
-            bytes[transport + 1] = lamp(state.synced, dim: 0x04)
-            bytes[transport + 2] = lamp(
-                feedback.cueHeld[deck] == true || (!playing && state.phase != .empty), dim: 0x04)
-            bytes[transport + 3] = lamp(playing, dim: 0x04)
+            let loaded = state.phase != .empty
+            let shifted = controls.shifts.contains(deck)
+            let synced = loaded && state.synced
+            bytes[transport] = lamp(shifted || synced, dim: 6)
+            bytes[transport + 1] = lamp(synced, dim: 6)
+            bytes[transport + 2] = lamp(controls.cueButtonHeld(on: side), dim: loaded && !playing ? 54 : 6)
+            bytes[transport + 3] = lamp(shifted ? loaded && state.keylock : playing, dim: 6)
             bytes[deckBase + 0x29 + side * 2] = lamp(state.loopEnabled || feedback.loopMarked[deck] == true, dim: 4)
             bytes[deckBase + 0x2a + side * 2] = lamp(state.loopEnabled, dim: 4)
             bytes[deckBase + 0x2f + side * 6] = lamp(state.keylock, dim: 4)

@@ -4,6 +4,49 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2TransportLightsMatchArchivedSteadyAndHeldStates() throws {
+    let core = try SampleTransport(sampleRate: 48_000)
+    var controls = S4MK2Controls()
+    var buttons = [UInt8](repeating: 0, count: 98)
+    _ = controls.consume(buttons)
+
+    func lights() throws -> [[UInt8]] {
+        let snapshot = try #require(core.snapshot())
+        let report = S4MK2Lights.report(snapshot: snapshot, controls: controls, feedback: .init())
+        let packet = try S4MK2AccessoryProtocol.feedback(report)
+        #expect(packet[47] == 127)
+        return [Array(packet[86..<90]), Array(packet[94..<98])]
+    }
+
+    #expect(try lights() == [[6, 6, 6, 6], [6, 6, 6, 6]])
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.25, count: 96_000), sampleRate: 48_000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+    let a = try core.load(asset, deck: .a, grid: grid)
+    let b = try core.load(asset, deck: .b, grid: grid)
+    try core.setSync(false, deck: .a, generation: a)
+    try core.setSync(true, deck: .b, generation: b)
+    try core.setKeylock(false, deck: .a, generation: a)
+    try core.setKeylock(true, deck: .b, generation: b)
+    _ = core.renderOffline(frames: 1)
+    #expect(try lights() == [[6, 6, 54, 6], [127, 127, 54, 6]])
+
+    buttons[11] = 8
+    buttons[12] = 2
+    _ = controls.consume(buttons)
+    #expect(try lights() == [[6, 6, 127, 6], [127, 127, 54, 127]])
+
+    buttons[11] = 0
+    buttons[12] = 0
+    _ = controls.consume(buttons)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 256)
+    #expect(try lights() == [[6, 6, 6, 127], [127, 127, 54, 6]])
+
+    buttons[12] = 8
+    _ = controls.consume(buttons)
+    #expect(try lights() == [[127, 6, 6, 6], [127, 127, 54, 6]])
+}
+
 @Test func s4MK2UnshiftedFXAssignButtonsArePanelShortcuts() {
     var controls = S4MK2Controls()
     var bytes = [UInt8](repeating: 0, count: 98)

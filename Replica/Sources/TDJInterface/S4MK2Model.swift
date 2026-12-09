@@ -610,7 +610,6 @@ struct S4MK2FXUnit {
                     feedback.sliceModes[deck] = contact.bank.looping
                     feedback.heldSlices[deck] = contact.held.last
                 }
-                feedback.cueHeld[deck] = s4Performance.cueContacts[deck]?.generation == snapshot[deck].generation
                 feedback.frames[deck] = playback.core.asset(generation: snapshot[deck].generation)?.frames
                 if let track = loaded[deck], let cues = performance.cues[track] {
                     feedback.cues[deck] = Set(cues.keys)

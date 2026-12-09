@@ -162,6 +162,10 @@ struct S4MK2Controls {
     private(set) var shifts: Set<DeckID> = []
     private(set) var gridEditing: Set<DeckID> = []
 
+    func cueButtonHeld(on side: Int) -> Bool {
+        previous.map { $0[side == 0 ? 12 : 11] & 2 != 0 } ?? false
+    }
+
     mutating func addCalibration(_ frame: Z1AccessoryProtocol.Frame) {
         guard (0xd0...0xd5).contains(frame.reportID), frame.payload.count == 32,
             Int(frame.reportID - 0xd0) * 32 == calibrationBytes.count
