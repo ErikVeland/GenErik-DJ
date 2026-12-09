@@ -817,6 +817,14 @@ GenErik uses the same press order on both sides. The shortcut also follows the s
 
 All 29 focused Mac tests and the iOS ARM64 syntax check passed. The loaded-track test checked the stopped position, playhead advance during playback and Sync after a Key Lock toggle.
 
+R886 traced the Cue pulse to a shifted platter press on a playing deck. The press selects controller mode 5. For an unlooped deck, the publisher uses the master clock. Cue uses level 54 through tick 2048 of the 4096-tick beat and level 6 for the rest. The archive passed 36 checks across both sides, including the threshold and beat wrap. [ARM replay](../../tools/fidelity/arm_s4mk2_transport_lights.py).
+
+GenErik samples same-side Shift when the platter goes down and uses the master beat from its playback snapshot. The pulse ends on platter lift, a deck layer change, or when another touch takes over the jog. The held Cue button still takes priority at level 127.
+
+The archive passed 16 Play lamp checks against the armed voice predicate. The ordinary queued starts in R859 already armed the voice. GenErik shows the Play lamp during the wait and after playback starts. The queued-start cancellation policy remains the one recorded in R859.
+
+The baseline missed the bright Cue level during the first half of the beat. The 42 focused Mac tests passed. A final two-test run confirmed the Cue pulse and the new queued Play lamp check. The iOS ARM64 syntax check passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r886/`. The archived loop clock, physical release timing and A10X light delivery remain open.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)

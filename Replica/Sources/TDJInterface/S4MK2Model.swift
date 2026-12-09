@@ -588,6 +588,7 @@ struct S4MK2FXUnit {
         func refreshS4Lights() {
             guard let connection = s4Connection, connection.isReceiving, let snapshot = playbackSnapshot else { return }
             var feedback = S4MK2Lights.Feedback()
+            feedback.controllerJogTouched = controllerJogTouched
             feedback.lighting = lightOptions(for: "S4 Mk2")
             feedback.quantize = s4Performance.quantize
             feedback.preview = s4Performance.ownsPreview && s3PreviewHeld && playback.core.previewGeneration != 0

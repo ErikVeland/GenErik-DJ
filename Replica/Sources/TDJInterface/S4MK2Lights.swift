@@ -6,6 +6,7 @@ enum S4MK2Lights {
         var sliceModes: [DeckID: Bool] = [:]
         var heldSlices: [DeckID: Int] = [:]
         var cueHeld: [DeckID: Bool] = [:]
+        var controllerJogTouched: Set<DeckID> = []
         var frames: [DeckID: UInt64] = [:]
         var cues: [DeckID: Set<Int>] = [:]
         var loops: [DeckID: Double] = [:]
@@ -52,6 +53,8 @@ enum S4MK2Lights {
             }
         }
 
+        let masterBeatTicks = (snapshot.masterBeat * 4096).rounded(.towardZero)
+        let cuePulseOn = masterBeatTicks.truncatingRemainder(dividingBy: 4096) <= 2048
         for (side, deck) in controls.layers.enumerated() {
             let state = snapshot[deck]
             let transport = deckBase + 0x1d + 8 * side
@@ -59,9 +62,13 @@ enum S4MK2Lights {
             let loaded = state.phase != .empty
             let shifted = controls.shifts.contains(deck)
             let synced = loaded && state.synced
+            let platterCuePulse = cuePulseOn && playing && !state.loopEnabled
+                && state.touchActive && state.touchWasPlaying
+                && feedback.controllerJogTouched.contains(deck)
+                && controls.shiftedPlatterTouches.contains(deck)
             bytes[transport] = lamp(shifted || synced, dim: 6)
             bytes[transport + 1] = lamp(synced, dim: 6)
-            bytes[transport + 2] = lamp(controls.cueButtonHeld(on: side), dim: loaded && !playing ? 54 : 6)
+            bytes[transport + 2] = lamp(controls.cueButtonHeld(on: side), dim: (loaded && !playing) || platterCuePulse ? 54 : 6)
             bytes[transport + 3] = lamp(shifted ? loaded && state.keylock : playing, dim: 6)
             bytes[deckBase + 0x29 + side * 2] = lamp(state.loopEnabled || feedback.loopMarked[deck] == true, dim: 4)
             bytes[deckBase + 0x2a + side * 2] = lamp(state.loopEnabled, dim: 4)
