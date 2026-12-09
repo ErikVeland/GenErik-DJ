@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Compare paired music through live Sync and simultaneous non-unity Stutter. Check what changes when the tempo moves during a hold. R1021 verifies tagged PCM and GenErik's master and cue at fixed shared tempos. [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music) · [Two-deck Stutter replay](fidelity-1.5.1.md#two-loop-stutter-decks-at-changed-tempos)
+1. Render the archived handoff after a tempo edit during held Stutter. R1022 captures the timing and source differences. R1021 verifies GenErik's master and cue at fixed shared tempos. Paired music through live Sync and simultaneous Stutter remains open. [Tempo edit replay](fidelity-1.5.1.md#tempo-edit-during-a-held-loop-stutter) · [Two-deck Stutter replay](fidelity-1.5.1.md#two-loop-stutter-decks-at-changed-tempos) · [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 
