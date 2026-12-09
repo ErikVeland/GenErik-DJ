@@ -214,6 +214,7 @@ enum GridWaveformTap {
         let second: SurfacePoint
         let bounds: ClosedRange<Double>
         let frameCount: Double
+        var tap: (deadline: Double, width: Double)?
         var release = Release.held
         var dismiss = false
         var lastBounds: ClosedRange<Double>?
@@ -250,6 +251,7 @@ enum GridWaveformTap {
     private var gridDragSpan: Double?
     private var loopDrag: LoopDrag?
     private var initial: [SurfacePoint] = []
+    private var firstTouchTime: Double = 0
     private var center: Double = 0
     private var initialGrid: BeatGrid?
     private var gridEditBaseline: BeatGrid?
@@ -532,6 +534,7 @@ enum GridWaveformTap {
             return
         }
         let playback = model.playbackSnapshot?[deck]
+        let touchTime = event.timestamp ?? ProcessInfo.processInfo.systemUptime
         let queuedFreeze = !superSlicerEnabled && model.frozen.contains(deck)
             && (playback?.ordinaryFreezeActive == true || playback?.ordinaryFreezePlayPending == true)
         guard let first = event.remaining.last ?? event.points.last, model.track(deck) != nil,
@@ -562,6 +565,7 @@ enum GridWaveformTap {
             superSlicerEnabledAtStart = superSlicerEnabled
             familyAtStart = model.superSlicerFamily(deck: deck)
             initial = event.points
+            firstTouchTime = touchTime
             center = model.viewport[deck] ?? 0
             initialGrid = model.grid(deck)
             gridEditBaseline = initialGrid
@@ -639,6 +643,11 @@ enum GridWaveformTap {
                 bounds = start...min(frameCount, max(max(a, b), start + minimum))
             }
             loopDrag = LoopDrag(first: p, second: q, bounds: bounds, frameCount: frameCount)
+            if originalLoop != nil, event.phase == .began, (0...0.09).contains(touchTime - firstTouchTime),
+                let width = event.referenceWidth, width.isFinite, width > 0
+            {
+                loopDrag?.tap = (touchTime + 0.108, width)
+            }
         }
         if var drag = loopDrag {
             let ownedLift = event.ending.contains(drag.first.id) || event.ending.contains(drag.second.id)
@@ -646,9 +655,14 @@ enum GridWaveformTap {
                 let p = event.points.first(where: { $0.id == drag.first.id }),
                 let q = event.points.first(where: { $0.id == drag.second.id })
             {
-                // Preserve the existing dismissal gesture and wait for both loop fingers to lift.
                 drag.dismiss = p.y - drag.first.y > 0.35 && q.y - drag.second.y > 0.35
                     && abs(p.x - drag.first.x) < 0.15 && abs(q.x - drag.second.x) < 0.15
+                if let width = drag.tap?.width,
+                    drag.dismiss || abs(Float(p.x * width) - Float(drag.first.x * width)) > 16
+                        || abs(Float(q.x * width) - Float(drag.second.x * width)) > 16
+                {
+                    drag.tap = nil
+                }
                 if !drag.dismiss, let bounds = drag.selection(p, q, span: span, timing: initialTiming),
                     bounds != drag.lastBounds
                 {
@@ -657,8 +671,13 @@ enum GridWaveformTap {
                 }
             }
             if ownedLift && drag.release != .finished {
-                drag.release = event.remaining.contains(where: { drag.contains($0.id) }) ? .oneLifted : .finished
-                if drag.release == .finished && drag.dismiss { model.perform(.loop, deck: deck, enabled: false) }
+                if let deadline = drag.tap?.deadline, touchTime <= deadline, playback?.loopEnabled == true {
+                    drag.release = .finished
+                    model.perform(.loop, deck: deck, enabled: false, quantum: 1)
+                } else {
+                    drag.release = event.remaining.contains(where: { drag.contains($0.id) }) ? .oneLifted : .finished
+                    if drag.release == .finished && drag.dismiss { model.perform(.loop, deck: deck, enabled: false) }
+                }
             }
             loopDrag = drag
         } else {

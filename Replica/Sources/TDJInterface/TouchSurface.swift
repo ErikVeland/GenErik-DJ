@@ -136,7 +136,10 @@ struct MouseContactSession {
                 backgroundColor = .clear
             }
             required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-            private func send(_ phase: SurfaceEvent.Phase, changed: Set<UITouch>, ending: Set<UITouch> = []) {
+            private func send(
+                _ phase: SurfaceEvent.Phase, changed: Set<UITouch>, ending: Set<UITouch> = [],
+                timestamp: Double? = nil
+            ) {
                 guard inputGate?.permits(phase) != false else { return }
                 let changedIDs = Set(changed.compactMap { contacts[$0] })
                 guard !changedIDs.isEmpty else { return }
@@ -153,7 +156,7 @@ struct MouseContactSession {
                 let referenceWidth = reference.flatMap { geometry.referenceWidth(id: $0.id, frame: frame) }
                 if let event = SurfaceEvent.owned(
                     phase: phase, points: points, changed: changedIDs, ending: Set(ending.compactMap { contacts[$0] }),
-                    referenceWidth: referenceWidth)
+                    referenceWidth: referenceWidth, timestamp: timestamp)
                 {
                     action?(event)
                 }
@@ -165,21 +168,21 @@ struct MouseContactSession {
                     nextID += 1
                     if geometry.begin(id: nextID, frame: surfaceFrame, viewport: viewport) { contacts[touch] = nextID }
                 }
-                send(.began, changed: touches)
+                send(.began, changed: touches, timestamp: event?.timestamp)
             }
             override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
                 if geometry.requiresCancellation(frame: surfaceFrame, viewport: viewport) {
                     cancel()
                     return
                 }
-                send(.moved, changed: touches)
+                send(.moved, changed: touches, timestamp: event?.timestamp)
             }
             override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
                 if geometry.requiresCancellation(frame: surfaceFrame, viewport: viewport) {
                     cancel()
                     return
                 }
-                send(.ended, changed: touches, ending: touches)
+                send(.ended, changed: touches, ending: touches, timestamp: event?.timestamp)
                 geometry.end(ids: Set(touches.compactMap { contacts[$0] }))
                 for touch in touches { contacts[touch] = nil }
             }

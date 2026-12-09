@@ -656,6 +656,16 @@ GenErik previously omitted the incoming pre-roll when Key Lock stretched the tra
 
 The Mac fixture covers resident and streamed sources at 0.8× and 1.25×. It checks the incoming pre-roll, the source landing and the isolated headphone signal. No Key Lock rebuild begins for the exiting deck in the callback that cuts or in the following callback. All 87 focused Mac cases passed after a retry. One streamed grid reset first reported a cold source. Its isolated suite passed all 48 cases. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music, waveform dismissal and physical A10X acceptance remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1019`. [Archive replay](../../tools/fidelity/arm_ordinary_loop_out_audio.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
 
+#### Two-finger tap to end a waveform loop
+
+R1020 runs TDJ1's second-contact setup at `0xF51B6`, motion check at `0xF6590`, timer check at `0xEDD00` and release handler at `0xF5720`. A second finger that joins while the first timer is active starts a 108 ms tap window. Horizontal motion over 16 points on either finger clears the tap. The archive has 60 ms and 90 ms first-contact timer values. The replay supplies each timer before it runs the second-contact handler.
+
+Across 480 archive cases, 96 first lifts send Loop Off message `0x96`. The dispatcher passes it to the same ordinary Loop Off handler as the button. The surviving finger's release clears its contact record in the normal playback state. It issues no further Loop Off. The replay covers both lift orders, unrelated contact release, both timers and travel on either side of 16 points.
+
+GenErik now recognises a quick tap over an active ordinary waveform loop. It uses the 90 ms first-contact window and the measured second-contact limits. The first owned lift sends the same scheduled release as the Loop button. The existing downward swipe still waits for both contacts to lift. The baseline Mac test reproduces the missing queued exit on both lift orders.
+
+All 16 focused Mac cases passed. They cover the quick tap, downward swipe, Flux exit with streamed audio, loop motion and cancellation, and streamed release from the Loop button. The iOS ARM64 Swift parse passed. The physical first-contact timer selection and audio during simultaneous mixer use remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1020`. [Touch and dispatch replay](../../tools/fidelity/arm_waveform_loop_tap.py) · [GenErik gesture checks](../../Replica/Tests/TDJInterfaceTests/GestureWorkflowTests.swift)
+
 ### Synced Play against an ordinary synced loop
 
 R1006 runs TDJ1's Play handler at `0x4CED8` after live Sync takeover inside an ordinary loop. The handler projects the shared mixer clock at the input frame through `0x1737C8`. It passes that clock tick to the deck scheduler at `0x181338`. Independent changes to the audible and continuing positions leave the planned entry the same.
