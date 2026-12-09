@@ -568,6 +568,14 @@ GenErik's first Sync press on a playing deck now keeps its source frame if anoth
 
 All four Mac baseline cases moved the selected source. All 12 focused Mac cases passed after the change. They cover both deck orders, 96 and 150 BPM, the separate alignment press, the cold-read fade and queued Play cancellation. The 384 archived controller regressions match their saved output. Physical timing and the archived gesture that requests a deliberate re-align remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1036/`. [Native Play replay](../../tools/fidelity/arm_live_sync_playing_phases.py) · [Mac button checks](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
 
+#### Tablet Sync tap in Half-Sync
+
+R1037 follows the tablet emitter at `0x148250` through message `0x23` in the dispatcher at `0x51290`. This packet carries a deck identity. The dispatcher reads the playing state and phase flag before it calls the setter. All 16 cases agree on the rule. A playing deck with the phase flag clear sends Sync on. In the other cases the tap inverts the saved Sync state. [Tablet toggle replay](../../tools/fidelity/arm_live_sync_toggle_gesture.py) · [NI Half-Sync manual, section 5.2.3](../../Analysis/Traktor-DJ-1x/sources/traktor-kontrol-s4-mk2-manual-en.txt)
+
+The eight paired voice replays start both decks through ordinary Play and run the native phase reporter at `0x1810f0` on the selected deck. That clears the phase flag and queues a notification. The tablet tap keeps Sync on and reschedules the selected voice. The replacement advances 721 to 836 source frames from its reported position. Changing the aligned peer's source phase by 2.5 beats leaves the landing identical. The peer audio matches its held control sample for sample.
+
+This replay checks the initial tablet command and the first 2,048 output frames. The display transition after an actual scratch or Hot Cue remains open. GenErik keeps the explicit bar-alignment press. All six focused Mac cases passed. The 16 archived native Play cases match the R1036 results. The replay and executable checksum are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1037/`.
+
 #### Cold replacement read during live Sync
 
 R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.

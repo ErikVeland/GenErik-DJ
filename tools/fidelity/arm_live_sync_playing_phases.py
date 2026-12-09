@@ -54,7 +54,7 @@ class PlayingPhases(RenderedSyncButton):
                 pcm[index - 1].extend(self.render(renderers, frame, block))
         return pcm
 
-    def capture(self, selected, tempo, peer_start, initially_synced, block, *, press):
+    def capture(self, selected, tempo, peer_start, initially_synced, block, *, press, peer_aligned=False):
         engine, old, slots = self.make_engine(False, self.replacement_slots)
         self.renderers = old + slots
         event = 4 * 60 * RATE // tempo
@@ -62,7 +62,7 @@ class PlayingPhases(RenderedSyncButton):
         result = dict(sources_at_press=positions)
         if press:
             put(CLOCK + 0x24, *words(event))
-            self.press_prepared(engine, event, selected, (initially_synced, True), True, True, False,
+            self.press_prepared(engine, event, selected, (initially_synced, True), True, True, peer_aligned,
                                 tempo, False, True)
             entry, _, source = min(unpack_from("<qqq", command, 0x14) for command in self.descriptors)
             delta = source - positions[selected]
