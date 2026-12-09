@@ -89,6 +89,7 @@ public enum Z1Action: Equatable, Sendable {
     case cue(DeckID)
     case filter(DeckID)
     case fxMode(DeckID)
+    case nativeFilterFX(DeckID, position: Double, changesMode: Bool)
     case effectParameter(Double, DeckID)
     case effectToggle(DeckID)
 }
@@ -113,9 +114,9 @@ public struct Z1ControlMapper: Sendable {
     public mutating func consume(_ report: Z1InputReport) -> [Z1Action] {
         var actions: [Z1Action] = []
         let rising = previous.map { report.buttons & ~$0.buttons } ?? 0
-        if report.mode {
+        if report.mode, mixerCalibration == nil {
             for (mask, deck) in [(UInt8(4), DeckID.a), (UInt8(8), DeckID.b)] where rising & mask != 0 {
-                if fxDecks.contains(deck) { fxDecks.remove(deck) } else { fxDecks.insert(deck) }
+                toggleFXMode(deck)
             }
         }
         for index in report.controls.indices where previous?.controls[index] != report.controls[index] {
@@ -156,12 +157,23 @@ public struct Z1ControlMapper: Sendable {
                 actions.append(report.mode ? .play(deck) : .cue(deck))
             }
             for (mask, deck) in [(UInt8(4), DeckID.a), (UInt8(8), DeckID.b)] where rising & mask != 0 {
-                actions.append(
-                    report.mode ? .fxMode(deck) : fxDecks.contains(deck) ? .effectToggle(deck) : .filter(deck))
+                if let mixerCalibration {
+                    if report.mode { toggleFXMode(deck) }
+                    let index = deck == .a ? 4 : 9
+                    let position = mixerCalibration.normalise(report.controls[index], index: index)
+                    actions.append(.nativeFilterFX(deck, position: position, changesMode: report.mode))
+                } else {
+                    actions.append(
+                        report.mode ? .fxMode(deck) : fxDecks.contains(deck) ? .effectToggle(deck) : .filter(deck))
+                }
             }
         }
         previous = report
         return actions
+    }
+
+    private mutating func toggleFXMode(_ deck: DeckID) {
+        if fxDecks.contains(deck) { fxDecks.remove(deck) } else { fxDecks.insert(deck) }
     }
 }
 

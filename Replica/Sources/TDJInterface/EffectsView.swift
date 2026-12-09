@@ -301,6 +301,32 @@ extension ReplicaModel {
         effect.enabled.toggle()
         setEffect(effect, slot: slot, deck: deck, persist: true)
     }
+    func applyNativeZ1FilterFX(deck: DeckID, position: Double, effectMode: Bool, changesMode: Bool) -> Bool {
+        let slot = selectedEffectSlots[deck, default: 0]
+        let previous = effects[deck]?[slot] ?? .fresh
+        var effect = previous
+        let filterEnabled: Bool?
+        if effectMode {
+            filterEnabled = false
+            if !changesMode { effect.enabled.toggle() }
+        } else {
+            effect.enabled = false
+            filterEnabled = changesMode ? nil : playbackSnapshot?[deck].mixer.filterEnabled != true
+        }
+        if changesMode || effectMode { effect.x = position }
+
+        let cutoff = changesMode || !effectMode ? 2 * position - 1 : nil
+        do {
+            try playback.setFilter(deck: deck, x: cutoff, enabled: filterEnabled)
+        } catch {
+            status = error.localizedDescription
+            return false
+        }
+        if effect != previous {
+            setEffect(effect, slot: slot, deck: deck, persist: effect.enabled != previous.enabled)
+        }
+        return true
+    }
     @discardableResult func setEffect(_ value: EffectControl, slot: Int, deck: DeckID, persist: Bool = false) -> Bool {
         do {
             try playback.setEffect(
