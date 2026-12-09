@@ -3,6 +3,48 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [0.5, 1.0, 2.0], [false, true])
+func syncedLoopButtonOutKeepsPlayingUntilTheNextBeat(length: Double, keylock: Bool) throws {
+    let rate = 44_100.0
+    let framesPerBeat = rate / 2
+    let core = try SampleTransport(sampleRate: rate)
+    let held = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let pcm: [Float] = (0..<110_250).flatMap { frame in
+        let sample: Float = frame < 88_200 ? 0.125 : 0.375
+        return [sample, sample]
+    }
+    let asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+    for transport in [core, held] {
+        transport.setBeatLockEnabled(false)
+        let loopStart = 2 * framesPerBeat
+        let generation = try transport.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: loopStart,
+            keylock: keylock, loop: loopStart..<(loopStart + length * framesPerBeat))
+        try transport.submitPreparedLoad(generation: generation)
+        try transport.play(deck: .a, generation: generation)
+        _ = transport.renderOffline(frames: Int(framesPerBeat / 4))
+    }
+    let before = try #require(core.snapshot())
+    let deadline = ceil(before.masterBeat)
+    let landing = before.a.loopStart + (length < 1 ? 0 : framesPerBeat)
+    try core.perform(.loop, deck: .a, generation: before.a.generation, enabled: false, quantum: 1)
+    core.processControlsWhileIdle()
+    let waiting = try #require(core.snapshot())
+    #expect(waiting.a.loopEnabled && waiting.a.jumpPending && waiting.a.pendingJumpIsLoop)
+    #expect(waiting.a.sourceFrame == before.a.sourceFrame)
+    #expect(waiting.a.pendingJumpBeat == deadline && waiting.a.pendingLoopPosition == landing)
+    let count = Int(ceil((deadline - before.masterBeat) * framesPerBeat - 1e-7))
+    let preview = core.renderOffline(frames: count)
+    let control = held.renderOffline(frames: count)
+    #expect(preview.left == control.left && preview.right == control.right)
+    #expect(core.snapshot()?.a.loopEnabled == true)
+    let after = core.renderOffline(frames: 128)
+    let released = try #require(core.snapshot())
+    #expect(!released.a.loopEnabled && !released.a.jumpPending && released.a.phase == .playing && released.a.synced)
+    #expect(abs(released.a.sourceFrame - (landing + 128)) < 1e-7)
+    #expect(after.left.allSatisfy { $0 > 0 } && after.right.allSatisfy { $0 > 0 })
+}
+
 @Test(arguments: [64, 128, 512], [(0.8, false), (0.8, true), (1.25, false), (1.25, true)])
 func simultaneousLoopOutSharesTheShortCallbackKeyLockBudget(
     blockSize: Int, settings: (speed: Double, flux: Bool)

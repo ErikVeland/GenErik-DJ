@@ -695,3 +695,44 @@ func systemWaveformCancellationCompletesOnlyTheInterruptedLoopContacts(streamed:
     send(.moved, [point(100, id: 3)])
     #expect(abs(bpm - 121.2) < 0.000001)
 }
+
+@Test(.timeLimit(.minutes(1))) @MainActor
+func syncedLoopButtonPreparesAStreamedExitWhileTheLoopPlays() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true, outputRate: 44100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    let grid = try #require(model.grid(.a))
+    let lower = grid.frame(atBeat: 2)
+    let upper = grid.frame(atBeat: 3)
+    try model.playback.dropWaveform(at: lower, snap: false, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    model.setLoop(start: lower, end: upper, deck: .a)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 6000)
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot)
+    try #require(before.a.phase == .playing && before.a.synced && before.a.loopEnabled && !before.a.fluxEnabled)
+    model.toggleLoopFromButton(deck: .a, syncedExit: true)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let waiting = try #require(model.playbackSnapshot)
+    let landing = waiting.a.pendingJumpFrame
+    #expect(waiting.a.loopEnabled && waiting.a.pendingJumpIsLoop)
+    #expect(waiting.a.sourceFrame == before.a.sourceFrame)
+    #expect(waiting.a.pendingJumpBeat == ceil(before.masterBeat))
+    #expect(landing == upper || landing == lower)
+    let wait = Int(ceil((waiting.a.pendingJumpBeat - waiting.masterBeat) * 44100 * 60 / waiting.masterBPM))
+    let output = model.playback.core.renderOffline(frames: wait + 512)
+    model.refreshPlayback()
+    let after = try #require(model.playbackSnapshot?.a)
+    #expect(!after.loopEnabled && !after.jumpPending && after.phase == .playing && after.synced)
+    #expect(abs(after.sourceFrame - landing - 512 * after.speed) <= after.speed)
+    #expect(output.left.contains { abs($0) > 0.01 } && output.left.allSatisfy(\.isFinite))
+    #expect(model.playback.sourcePreparationFailures == 0)
+    #expect(!model.playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}

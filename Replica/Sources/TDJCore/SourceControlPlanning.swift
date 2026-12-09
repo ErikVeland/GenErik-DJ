@@ -456,6 +456,16 @@ extension SourceControl {
                                 let position = loopExitPosition()
                                 guard position < Double(frames) else { return [] }
                                 target.position = position
+                            } else if quantum == 1, state.phase == .playing, state.synced, !state.loopRolling,
+                                !state.braking, state.performanceRate == 1, state.adaptiveMap == nil,
+                                let grid = state.grid, (state.loopStart..<state.loopEnd).contains(state.sourceFrame)
+                            {
+                                let clock = snapshot.masterBeat
+                                let deadline = max(clock, ceil(clock - 1e-9))
+                                let position = tdj_synced_loop_exit_frame(
+                                    state.sourceFrame, state.loopStart, state.loopEnd,
+                                    grid.framesPerBeat, grid.anchorFrame, clock, deadline)
+                                if position >= 0, position < Double(frames) { target.position = position }
                             }
                             target.continuingPosition = target.position
                         } else if state.fluxEnabled || state.loopRolling {
