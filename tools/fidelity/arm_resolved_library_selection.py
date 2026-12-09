@@ -28,6 +28,11 @@ def replay(target, same_track, deck_playing, start_requested, voice_active):
     other = (peer, deck)[target]
     arm.mem_write(other + 0xBC, b"\x01")
     arm.mem_write(voice + target * 0x100 + 0x4C, bytes([voice_active]))
+    other_voice = voice + (1 - target) * 0x100
+    arm.mem_write(other_voice + 0x4C, b"\x01")
+    put(other + 0x3C, 0x3880, 0, 21_250_000, 0)
+    put(other_voice + 0x74, 0x7880, 0)
+    peer_state = (bytes(arm.mem_read(other, 0x100)), bytes(arm.mem_read(other_voice, 0x100)))
 
     preparation = root + 0x8000
     incoming = preparation + 0x200
@@ -35,9 +40,11 @@ def replay(target, same_track, deck_playing, start_requested, voice_active):
     browser = message
     unwind_state = stack + 0x400
     put(incoming, vtable)
+    put(incoming + 0x10, -1, -1)
     put(vtable + 8, sentinel | 1)
     put(browser + 0x3E0, target + 41 if same_track else 97, 1)
     observed = []
+    published = []
 
     def bridge(cpu, address, _size, _data):
         r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
@@ -74,10 +81,15 @@ def replay(target, same_track, deck_playing, start_requested, voice_active):
             # Supply a newly prepared engine object.
             assert r0 == preparation
             put(preparation, incoming)
+        elif address == 0x17DC78:
+            assert r0 == incoming
+            assert get(incoming + 0x10)[0] == 1
+            assert arm.mem_read(incoming + 0x14, 1) == b"\0"
+            published.append(r0)
         elif address == 0x5D050C:
             cpu.reg_write(regs[0], 0)
             cpu.reg_write(regs[1], 0)
-        elif address not in (sentinel, 0x17E4DE, 0x181A40, 0x186014, 0x4FC30, 0x4F9F8, 0x17F2B4, 0x17AB48, 0x5D045C):
+        elif address not in (sentinel, 0x186014, 0x4FC30, 0x4F9F8, 0x17F2B4, 0x17AB48, 0x5D045C):
             return
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
@@ -96,7 +108,8 @@ def replay(target, same_track, deck_playing, start_requested, voice_active):
     assert observed == expected, (
         target, same_track, deck_playing, start_requested, voice_active, observed
     )
-    assert arm.mem_read(other + 0xBC, 1) == b"\x01"
+    assert published == ([] if same_track else [incoming])
+    assert peer_state == (bytes(arm.mem_read(other, 0x100)), bytes(arm.mem_read(other_voice, 0x100)))
     return "+".join(observed[1:])
 
 

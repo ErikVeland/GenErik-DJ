@@ -14,7 +14,7 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 2. Check touch and display behaviour next. Trace waveform and overview gestures, cues, loops, overlapping contacts, cancelling a gesture and loading. Compare contact ownership and the display state before and after the audio engine accepts the command.
 3. Check the original Kontrol Z1 controls and routing. Cover master and headphones, Cue Mix, EQ, filter, channel faders and crossfader. Combine quick moves with simultaneous screen input and check interruption recovery.
 
-R858 covers the load guard and command acceptance while the other deck plays. The cold-load comparison still needs the active deck's rendered audio and callback cost. R867–R871 cover mixer gain, output buses, recording and headphone cue in separate fixtures. The original Z1 workflow needs the input and route changes combined with those audio checks. Use the same source and clock in both engines when the archive permits it. Record any archive boundary or deliberate product choice with the case it affects.
+R858 covers the load guard. R937 verified the active deck's rendered audio during a cold peer load and measured the load stages on the Mac. Decoder setup took longer than the source preparation or renderer acceptance. R867–R871 cover mixer gain, output buses, recording and headphone cue in separate fixtures. The original Z1 workflow needs the input and route changes combined with those audio checks. Use the same source and clock in both engines when the archive permits it. Record any archive boundary or deliberate product choice with the case it affects.
 
 ### Saved-loop Flux lift during silent file pre-roll
 
@@ -1346,6 +1346,14 @@ All 32 cases passed across both deck destinations, with independent Play, start-
 GenErik keeps its existing warning and refusal for queued or playing decks. The new host case confirms that a refused load keeps the current track, cue frame and scheduled beat. A second Play cancels the queued start. The next load succeeds while the other deck continues playing. All 11 focused Mac tests passed.
 
 The load guard is a deliberate B03 difference under the continuous-audio priority. A paired iPad capture still needs to verify TDJ1's warning and contact timing before the load message. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r858/final/`.
+
+### Cold load while the other deck plays
+
+R937 follows browser selection at `0x58896` into the original load handler at `0x418F0`. The fixture supplies a prepared incoming object. The handler sets that object's state at `0x17E4DE`, configures its Sync flag at `0x181A40` and reaches the deck state publisher at `0x17DC78`. Reusing the same track bypasses this initialisation. The other deck and its voice retained their sampled state bytes in all 32 cases. The archive fixture does not decode the new track or render the mix.
+
+GenErik opens the source in `PCMCache.prepareAsync`. `PlaybackController.submitLoad` reserves a generation and prepares the source range before submitting the load. `TDJ_LOAD` validates the prepared range before replacing the stopped deck. The test renders the callback at submission and compares the playing deck with an independent no-load control. It also checks source position, clock, master PCM and headphone PCM through the decoder and acknowledgement boundaries.
+
+All four streamed cases matched the control sample for sample at 48 kHz with 128-frame callbacks. The cases cover an empty or parked target with Key Lock off and on at 1.1×. Two related host tests also passed. In the staged run, the load callback took 15–37 microseconds, compared with 11–28 microseconds for the control. The host wrapper measurements include output buffer setup. Decoder setup took 54–188 ms, source preparation took 22–29 ms and acknowledgement took less than 0.12 ms. These host timings do not measure A10X performance. The iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r937/`.
 
 ### Deck state on session recall
 
