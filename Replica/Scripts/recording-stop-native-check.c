@@ -67,6 +67,25 @@ int main(void) {
     tdj_recording_stop(ring);
     assert(tdj_recording_read(ring, 7, left, right) == 2);
     assert(left[0] == 0.9f && right[1] == 0.9f);
+
+    tdj_recording_start(ring);
+    const float sequence[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    tdj_recording_push(ring, 5, sequence, sequence);
+    assert(tdj_recording_read(ring, 3, left, right) == 3);
+    tdj_recording_block prefix = tdj_recording_begin_block(ring, 6);
+    assert(prefix.frames == 5 && atomic_load(&ring->gate) == 2);
+    assert(tdj_recording_captured(ring) == 5 && tdj_recording_dropped(ring) == 1);
+    assert(tdj_recording_read(ring, 7, left, right) == 2);
+    assert(left[0] == 4 && left[1] == 5);
+    for (unsigned i = 0; i < prefix.frames; ++i)
+        tdj_recording_write_frame(&prefix, sequence[i + 5], sequence[i + 5]);
+    tdj_recording_finish_block(ring, &prefix, NULL, NULL, 0, NULL);
+    tdj_recording_stop(ring);
+    assert(tdj_recording_read(ring, 7, left, right) == 5);
+    for (unsigned i = 0; i < 5; ++i)
+        assert(left[i] == sequence[i + 5] && right[i] == sequence[i + 5]);
+    tdj_recording_push(ring, 2, rejected, rejected);
+    assert(tdj_recording_read(ring, 7, left, right) == 0 && tdj_recording_dropped(ring) == 1);
     tdj_recording_destroy(ring);
 #ifdef TDJ_TEST_REQUEST_STOP
     puts("PASS: stop request returns with held producer; writer joins; accepted frames retained; later callbacks "

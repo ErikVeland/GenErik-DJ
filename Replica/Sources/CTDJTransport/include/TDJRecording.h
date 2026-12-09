@@ -45,5 +45,6 @@ uint32_t tdj_recording_read(tdj_recording *ring, uint32_t capacity, float *left,
 void tdj_recording_mark_failed(tdj_recording *ring);
 bool tdj_recording_failed(const tdj_recording *ring);
 uint64_t tdj_recording_captured(const tdj_recording *recording);
+// Frames rejected in the callback that closed capture on overflow.
 uint64_t tdj_recording_dropped(tdj_recording *ring);
 #endif

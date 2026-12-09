@@ -130,10 +130,70 @@ import Testing
     do {
         _ = try await recorder.finish()
         Issue.record("Overflow must not publish a successful recording")
-    } catch RecordingError.overflow(let frames) { #expect(frames == 32) }
+    } catch RecordingError.overflow(let frames) { #expect(frames == 16) }
     #expect(SetRecorder.savedRecordings(in: root).isEmpty)
-    #expect(
-        try FileManager.default.contentsOfDirectory(atPath: root.path).contains { $0.hasSuffix(".incomplete.aiff") })
+    let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+    let partial = try #require(files.first { $0.lastPathComponent.hasSuffix(".incomplete.aiff") })
+    let file = try AVAudioFile(forReading: partial)
+    #expect(file.length == 16)
+}
+
+@Test(arguments: [64, 128], [0, 1, 17])
+func stalledRecordingRetainsTheContiguousPrefixAndKeepsBothOutputBuses(block: Int, room: Int) throws {
+    let core = try SampleTransport()
+    let reference = try SampleTransport()
+    let ring = core.recording
+    let pcm = (0..<4096).flatMap { frame -> [Float] in
+        [Float(frame % 17) / 128, -Float(frame % 11) / 64]
+    }
+    let asset = try PCMAsset(interleavedStereo: pcm, sampleRate: core.sampleRate)
+    for transport in [core, reference] {
+        let a = try transport.load(asset, deck: .a, grid: nil, synced: false)
+        let b = try transport.load(asset, deck: .b, grid: nil, sourceFrame: 1536, synced: false)
+        try transport.setMixer(.crossfader, value: 0)
+        try transport.setMixer(.cueBlend, value: 0)
+        try transport.setMixer(.cue, value: 1, deck: .b)
+        try transport.play(deck: .a, generation: a)
+        try transport.play(deck: .b, generation: b)
+        _ = transport.renderBusesOffline(frames: 512)
+    }
+
+    let capacity = 480_000
+    let backlog = capacity - room
+    let silence = [Float](repeating: 0, count: backlog)
+    ring.start()
+    defer { ring.stop() }
+    silence.withUnsafeBufferPointer { ring.capture(frames: UInt32(backlog), left: $0.baseAddress!, right: $0.baseAddress!) }
+    #expect(ring.capturedFrames == UInt64(backlog))
+
+    func renderAndCompare() -> (left: [Float], right: [Float]) {
+        let audio = core.renderBusesOffline(frames: block)
+        let control = reference.renderBusesOffline(frames: block)
+        #expect(audio.left == control.left && audio.right == control.right)
+        #expect(audio.cueLeft == control.cueLeft && audio.cueRight == control.cueRight)
+        #expect(audio.cueLeft.contains { $0 != 0 })
+        #expect(core.snapshot()?.a.sourceFrame == reference.snapshot()?.a.sourceFrame)
+        #expect(core.snapshot()?.b.sourceFrame == reference.snapshot()?.b.sourceFrame)
+        return (audio.left, audio.right)
+    }
+
+    let first = renderAndCompare()
+    #expect(ring.capturedFrames == UInt64(capacity))
+    #expect(ring.droppedFrames == UInt64(block - room) && ring.hasFailed)
+    #expect(!tdj_recording_is_capturing(ring.nativeAudioRenderPointer))
+
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: core.sampleRate, channels: 2))
+    let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(capacity)))
+    let read = Int(ring.read(into: output))
+    #expect(read == capacity)
+    let channels = try #require(output.floatChannelData)
+    #expect((0..<backlog).allSatisfy { channels[0][$0] == 0 && channels[1][$0] == 0 })
+    #expect((0..<max(0, min(room, read - backlog))).allSatisfy {
+        channels[0][backlog + $0] == 2 * first.left[$0] && channels[1][backlog + $0] == 2 * first.right[$0]
+    })
+    _ = renderAndCompare()
+    #expect(ring.read(into: output) == 0)
+    #expect(ring.capturedFrames == UInt64(capacity) && ring.droppedFrames == UInt64(block - room))
 }
 
 @Test func recordingRingWrapsAndStopsWithoutLeakingSamplesIntoNextSet() throws {

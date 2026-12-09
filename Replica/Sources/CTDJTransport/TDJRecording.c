@@ -138,7 +138,7 @@ void tdj_recording_push_capture(tdj_recording *r, uint32_t frames, const float *
     tdj_recording_block block = tdj_recording_begin_block(r, frames);
     if (!block.samples)
         return;
-    for (uint32_t i = 0; i < frames; ++i)
+    for (uint32_t i = 0; i < block.frames; ++i)
         tdj_recording_write_frame(&block, left[i], right[i]);
     tdj_recording_finish_block(r, &block, generations, offsets, decks, tracklist);
 }
@@ -150,10 +150,14 @@ tdj_recording_block tdj_recording_begin_block(tdj_recording *r, uint32_t frames)
         return (tdj_recording_block){0};
     uint64_t w = atomic_load_explicit(&r->write, memory_order_relaxed);
     uint64_t rd = atomic_load_explicit(&r->read, memory_order_acquire);
-    if (frames > r->capacity - (w - rd)) {
-        atomic_fetch_add_explicit(&r->dropped, frames, memory_order_relaxed);
-        atomic_fetch_and_explicit(&r->gate, ~2u, memory_order_release);
-        return (tdj_recording_block){0};
+    uint32_t available = r->capacity - (uint32_t)(w - rd);
+    if (frames > available) {
+        atomic_fetch_add_explicit(&r->dropped, frames - available, memory_order_relaxed);
+        // End capture at the first lost frame. Keep the gate owned until the prefix is published.
+        atomic_fetch_and_explicit(&r->gate, available ? ~1u : 0u, memory_order_release);
+        if (!available)
+            return (tdj_recording_block){0};
+        frames = available;
     }
     return (tdj_recording_block){
         .samples = r->samples,

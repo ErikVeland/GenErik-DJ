@@ -542,6 +542,16 @@ The eight Mac cases use a source with a sharp edge to expose the gap. The baseli
 
 All 59 focused Mac cases and the iOS ARM64 syntax checks passed. The eight unlooped Key Lock, ten Stop mixer and 1,536 prepared-loop archive regressions also passed. The archive mixer fixture uses tagged cache samples. Matched music output and physical A10X evidence remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r943`.
 
+### Recording when the writer falls behind
+
+R944 runs the TDJ1 output mixer at `0x16EA80`, the pre-speaker capture entry at `0x1901BE` and the cache copy at `0x18BE58`. The fixture withholds the next writer chunk. TDJ1 copies the prefix that fits and queues the completed chunk. The missing chunk leaves the recorder's callback position unchanged. Master and headphone PCM match the control in all six cases. [Archive backpressure replay](../../tools/fidelity/arm_recording_backpressure.py)
+
+GenErik previously discarded the entire overflow callback, even when part of it fit. It could accept later audio after the writer freed space. The renderer now captures the available prefix and closes capture at the first lost frame. The writer joins any accepted copy, drains the ring and keeps the incomplete AIFF as a contiguous take. The existing controller reports overflow and leaves both decks playing.
+
+The native host probe ran 2,048 two-deck renders per mode with Key Lock active and 128-frame callbacks at 44.1 kHz. Master and isolated headphone samples matched across all three modes. Median thread CPU time was 34.85 µs with recording off, 35.00 µs with recording on and 34.88 µs during overflow. This measures the renderer on the Mac. Sustained file I/O, physical Z1 output and A10X callback headroom remain open.
+
+All 53 core cases and four focused recording workflow cases passed. The FX-tail test now compares the file against the pre-speaker mix. The supplementary interface run was stopped during saved-set analysis. The archive also passed 132 output and clipping settings and 54,986 PCM16 comparisons. The iOS ARM64 syntax checks and native stop, wrap and overflow probe passed. The native probe used address and undefined behaviour sanitizers. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r944`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
