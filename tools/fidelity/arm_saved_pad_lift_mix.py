@@ -21,18 +21,28 @@ class SavedPadLift(SavedLoopKeyLock):
         first = chunk * CHUNK_FRAMES
         arm.mem_write(data, pack(f"<{count}i", *(frame * 104 for frame in range(first, first + count))))
 
-    def take(self, block, flux, launch_delay, released):
+    def take(self, block, flux, launch_delay, released, *, speed=1, locked=False, near_out=False):
         launch = ORIGIN + launch_delay
-        self.prepare(1, False, bool(launch_delay), flux, block, launch)
+        self.prepare(speed, locked, bool(launch_delay), flux, block, launch)
         put(CONTROLLER + 8, 9)
         self.archive.call(PREVIEW, deck, CLOCK, 20 * beat, 0, stack_args=(0, 0, 0, 0, 0))
-        assert self.installs == [(launch, LOOP_IN, LOOP_IN, LOOP_OUT)], self.installs
-        lift = ORIGIN + ((launch_delay + 512 + block - 1) // block) * block
+        entry, = self.installs
+        cache_rate = speed if locked else 1
+        assert entry[0] == launch
+        assert all(abs(actual - source / cache_rate) <= 1
+                   for actual, source in zip(entry[1:], (LOOP_IN, LOOP_IN, LOOP_OUT))), self.installs
+        if near_out:
+            # With no scheduled lead, the first callback renders the 255-frame pre-roll.
+            loop_out_frame = launch_delay + LOOP_OUT - LOOP_IN + (0 if launch_delay else 255)
+            lift = ORIGIN + ((loop_out_frame - 1) // block) * block
+        else:
+            settled_frames = 4096 if locked else 512
+            lift = ORIGIN + ((launch_delay + settled_frames + block - 1) // block) * block
         for frame in range(ORIGIN, lift, block):
             preview = self.render(frame, block, False)
-        assert preview[0] and preview[-1] > preview[0]
+        assert any(preview)
         put(CLOCK + 0x24, *words(lift))
-        phase = 20 * beat + round((lift - launch) * beat / (RATE / 2))
+        phase = 20 * beat + round((lift - launch) * beat * self.clock_bpm / (60 * RATE))
         put(TIMING, CLOCK, phase, 0)
         put(message, 0xA6)
         if released:
@@ -48,14 +58,19 @@ def main():
     archive = ArchiveStretch(b"")
     try:
         probe = SavedPadLift(archive)
-        for block, flux, delay in product((64, 96, 128), (False, True), (0, 512)):
-            control = probe.take(block, flux, delay, False)
-            released = probe.take(block, flux, delay, True)
+        profiles = ((1, False, False), (1, False, True), (0.8, True, False), (1.25, True, False))
+        for block, flux, delay, (speed, locked, near_out) in product((64, 96, 128), (False, True), (0, 512), profiles):
+            settings = dict(speed=speed, locked=locked, near_out=near_out)
+            control = probe.take(block, flux, delay, False, **settings)
+            released = probe.take(block, flux, delay, True, **settings)
             expected = [sample * max(0, 255 - i) // 256 for i, sample in enumerate(control)]
             error = max(abs(a - b) for a, b in zip(expected, released))
             assert error == 0 and sum(x != 0 for x in released) == 255, (block, flux, delay, error)
+            # The source ramp drops at wrap. Verify the fade spans the seam.
+            if near_out:
+                assert any(control[i] < control[i - 1] - 10000 for i in range(1, 255))
             print(json.dumps(dict(block=block, flux=flux, delay=delay, nonzero=sum(x != 0 for x in released),
-                                  linear_error=error, control=control, released=released)))
+                                  **settings, linear_error=error, control=control, released=released)))
     finally:
         archive.accelerate.close()
 

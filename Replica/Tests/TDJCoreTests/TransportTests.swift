@@ -163,9 +163,27 @@ func ordinaryStopFadesTheContinuingVoiceAndKeepsTheCue(scenario: (Int, Double, B
     #expect(!actual.streamingSummary().continuityFailed)
 }
 
-@Test(arguments: [64, 96, 128], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
-func savedLoopPreviewLiftFadesTheContinuingVoice(block: Int, settings: (streamed: Bool, flux: Bool)) async throws {
-    let (streamed, flux) = settings
+enum SavedLoopLiftWindow {
+    case settled, loopOut, fasterKeyLock, slowerKeyLock
+}
+
+@Test(arguments: [64, 96, 128], [
+    (false, false, SavedLoopLiftWindow.settled), (false, true, .settled),
+    (true, false, .settled), (true, true, .settled),
+    (false, false, .loopOut), (true, true, .loopOut),
+    (false, true, .fasterKeyLock), (true, false, .fasterKeyLock),
+    (false, false, .slowerKeyLock), (true, true, .slowerKeyLock),
+]) @MainActor
+func savedLoopPreviewLiftFadesTheContinuingVoice(
+    block: Int, settings: (streamed: Bool, flux: Bool, window: SavedLoopLiftWindow)
+) async throws {
+    let (streamed, flux, window) = settings
+    let speed: Double = switch window {
+    case .fasterKeyLock: 1.25
+    case .slowerKeyLock: 0.8
+    case .settled, .loopOut: 1
+    }
+    let keyLock = speed != 1
     let rate = 44_100.0
     let frames = 100_000
     let cue = 44_200.5
@@ -177,25 +195,35 @@ func savedLoopPreviewLiftFadesTheContinuingVoice(block: Int, settings: (streamed
     if streamed { try pcm.withUnsafeBytes { try Data($0).write(to: file) } }
     let peer = try stereoAsset(rate: rate, frames: frames, left: 0.2, right: 0)
 
-    func playingPreview() async throws -> (SampleTransport, UInt64) {
+    func playingPeer() throws -> SampleTransport {
         let core = try SampleTransport(sampleRate: rate)
         let a = try core.load(peer, deck: .a, grid: nil, synced: false)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .a)
+        try core.play(deck: .a, generation: a)
+        return core
+    }
+
+    func playingPreview() async throws -> (SampleTransport, UInt64) {
+        let core = try playingPeer()
         let source = try streamed ? PCMAsset(streamedFile: file, frames: UInt64(frames), sampleRate: rate,
                                              outputSampleRate: rate)
             : PCMAsset(interleavedStereo: pcm, sampleRate: rate)
         let b = try core.reserveLoad(source, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate),
-                                     sourceFrame: bounds.lowerBound, synced: false, fluxEnabled: flux)
-        let load = try await source.prepareSource(.init(position: bounds.lowerBound, speed: 1), generation: b)
+                                     sourceFrame: bounds.lowerBound, synced: false, keylock: keyLock, fluxEnabled: flux)
+        let load = try await source.prepareSource(.init(position: bounds.lowerBound, speed: 1, keylock: keyLock),
+                                                  generation: b)
         try core.submitPreparedLoad(generation: b, preparationTicket: load)
-        let target = PCMSourceTarget(position: bounds.lowerBound, speed: 1, loopStart: bounds.lowerBound,
-                                     loopEnd: bounds.upperBound)
+        if keyLock { try core.setFreeRate(speed, deck: .b, generation: b) }
+        let target = PCMSourceTarget(position: bounds.lowerBound, speed: speed, loopStart: bounds.lowerBound,
+                                     loopEnd: bounds.upperBound, keylock: keyLock)
         let preview = try await source.prepareSource(target, generation: b)
         try core.submit(.cueRecall(.b, b, frame: cue, loopEnd: loopEnd, quantum: 0, preview: true),
                         preparations: preview == 0 ? [] : [.init(asset: source, deck: .b, generation: b, ticket: preview)])
-        try core.setMixer(.cueBlend, value: 0)
-        try core.setMixer(.cue, value: 1, deck: .a)
-        try core.play(deck: .a, generation: a)
-        for _ in 0..<((512 + block - 1) / block) { _ = core.renderBusesOffline(frames: block) }
+        let warmBlocks = window == .loopOut
+            ? (Int(bounds.upperBound - bounds.lowerBound) - 1) / block
+            : ((keyLock ? 4096 : 512) + block - 1) / block
+        for _ in 0..<warmBlocks { _ = core.renderBusesOffline(frames: block) }
         let state = try #require(core.snapshot()?.b)
         try #require(state.phase == .playing && state.touchActive && !state.touchWasPlaying)
         try #require(state.loopStart == bounds.lowerBound && state.loopEnd == bounds.upperBound)
@@ -205,17 +233,27 @@ func savedLoopPreviewLiftFadesTheContinuingVoice(block: Int, settings: (streamed
     let (actual, generation) = try await playingPreview()
     let (control, _) = try await playingPreview()
     let before = try #require(actual.snapshot())
+    let peerOnly = try playingPeer()
+    for _ in 0..<(Int(before.outputFrame) / block) { _ = peerOnly.renderBusesOffline(frames: block) }
+    #expect(before.b.keylock == keyLock && before.b.speed == speed)
+    if window == .loopOut {
+        try #require(before.b.sourceFrame < bounds.upperBound && bounds.upperBound - before.b.sourceFrame < 255)
+    }
     try actual.submit(.parkSlicingHotcue(.b, generation, frame: cue, loopEnd: loopEnd))
     var peakError: Float = 0
     var audibleFrames = 0
     for start in stride(from: 0, to: 384, by: block) {
         let released = actual.renderBusesOffline(frames: block)
         let held = control.renderBusesOffline(frames: block)
-        #expect(released.left == held.left && released.cueLeft == held.cueLeft && released.cueRight == held.cueRight)
-        for (index, samples) in zip(released.right, held.right).enumerated() {
+        let peer = peerOnly.renderBusesOffline(frames: block)
+        #expect(released.cueLeft == held.cueLeft && released.cueLeft == peer.cueLeft)
+        #expect(released.cueRight == held.cueRight && released.cueRight == peer.cueRight)
+        for index in released.right.indices {
             let gain = Float(max(0, 255 - start - index)) / 256
-            peakError = max(peakError, abs(samples.0 - samples.1 * gain))
-            if samples.0 != 0 { audibleFrames += 1 }
+            let expectedLeft = peer.left[index] + (held.left[index] - peer.left[index]) * gain
+            let expectedRight = held.right[index] * gain
+            peakError = max(peakError, abs(released.left[index] - expectedLeft), abs(released.right[index] - expectedRight))
+            if released.right[index] != 0 { audibleFrames += 1 }
         }
     }
     #expect(audibleFrames == 255 && peakError < 0.000001)
