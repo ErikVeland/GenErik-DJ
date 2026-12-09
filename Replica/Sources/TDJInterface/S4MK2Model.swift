@@ -277,7 +277,7 @@ struct S4MK2FXUnit {
                 setMasterBPM(min(300, max(30, bpm + Double(detents) * 0.1)))
             case .gridToggle(let deck):
                 releaseS4PerformanceContacts(deck, stateKey: stateKey)
-                beginS2Grid(deck: deck, anchor: false)
+                beginS2Grid(deck: deck, anchor: false, s4: stateKey == \.s4Performance)
             case .gridMove(let deck, let ticks, let platterHeld):
                 moveS2Grid(deck: deck, ticks: ticks, s4PlatterHeld: platterHeld)
             case .gridDownbeat(let deck, let beat):
