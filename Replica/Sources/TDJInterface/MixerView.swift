@@ -191,6 +191,7 @@ private struct RetainedFilterGrid: View, Equatable {
                 TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: CrossfaderGestureSession.systemCancellation) {
                     contact.handle(
                         $0, height: height, inset: inset, current: model.mixerFaderValue(.crossfader, deck: .a),
+                        displayed: model.controlDisplay.crossfader,
                         change: setPosition)
                 }
             } else {

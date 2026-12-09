@@ -362,7 +362,7 @@ func twoFingerLoopRetainsTouchUpWhileMixing(releaseSecondFirst: Bool) async thro
     try expectLoop(start + beat, beats: 2)
     equalizer(.moved, y: 0.75)
     #expect(model.playbackSnapshot?.b.mixer.low == 0.5)
-    fade(.began, y: 0.3)
+    fade(.began, y: 0.5)
     fade(.moved, y: 0.42)
     fade(.moved, y: 0.66)
     waveform(.began, [shiftedP, shiftedQ, extra])
@@ -456,9 +456,63 @@ func movingTwoFingerLoopStopsAtTrackEdgeWithoutResizing(towardEnd: Bool) async t
     await model.finishForShutdown()
 }
 
+@Test(arguments: [28.0, 29, 71, 72]) @MainActor
+func iPadCrossfaderFirstTouchArmsOnlyWithinTwentyTwoPointsOfTheThumb(y: Double) {
+    let session = CrossfaderGestureSession()
+    var position = 0.5
+    var commands = [Double]()
+    func send(_ phase: SurfaceEvent.Phase, y: Double) {
+        session.handle(
+            .init(phase: phase, points: [.init(id: 1, x: 0.5, y: y / 100)], ending: phase == .ended ? [1] : []),
+            height: 100, inset: 1, current: position, time: 0
+        ) {
+            position = $0
+            commands.append($0)
+        }
+    }
+    send(.began, y: y)
+    #expect(commands.isEmpty)
+    send(.moved, y: y + 5)
+    send(.ended, y: 90)
+    if abs(50 - y) < 22 {
+        #expect(commands.count == 1)
+        #expect(abs(position - (0.5 + 5.0 / 98)) < 0.000001)
+    } else {
+        #expect(commands.isEmpty)
+        #expect(position == 0.5)
+    }
+}
+
+@Test(arguments: [0.244, 0.245, 0.246], [21.0, 22]) @MainActor
+func iPadCrossfaderCloseRecontactUsesTheArchiveTimeAndDistance(seconds: Double, distance: Double) {
+    let session = CrossfaderGestureSession()
+    var position = 0.5
+    var commands = [Double]()
+    func send(_ phase: SurfaceEvent.Phase, id: Int, y: Double, time: TimeInterval) {
+        session.handle(
+            .init(phase: phase, points: [.init(id: id, x: 0.5, y: y / 200)], ending: phase == .ended ? [id] : []),
+            height: 200, inset: 0, current: position, time: time
+        ) {
+            position = $0
+            commands.append($0)
+        }
+    }
+    send(.began, id: 1, y: 165, time: 0)
+    send(.ended, id: 1, y: 20, time: 0.1)
+    send(.began, id: 2, y: 165 - distance, time: seconds)
+    if seconds < 0.245 && distance < 22 {
+        let expected = 0.5 + 0.7 * ((165 - distance) / 200 - 0.6) / 0.4
+        #expect(commands.count == 1)
+        #expect(abs(position - expected) < 0.000001)
+    } else {
+        #expect(commands.isEmpty)
+        #expect(position == 0.5)
+    }
+}
+
 @Test @MainActor func crossfaderRetainsEachContactTravelAndUsesTheLastSurvivor() {
     let session = CrossfaderGestureSession()
-    let first = SurfacePoint(id: 1, x: 0.5, y: 0.25)
+    let first = SurfacePoint(id: 1, x: 0.5, y: 0.35)
     let other = SurfacePoint(id: 2, x: 0.5, y: 0.9)
     var values: [Double] = []
     func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], height: Double, ending: Set<Int> = []) {
@@ -474,12 +528,12 @@ func movingTwoFingerLoopStopsAtTrackEdgeWithoutResizing(towardEnd: Bool) async t
     let moved = SurfacePoint(id: other.id, x: 0.5, y: 0.75)
     send(.moved, [moved], height: 300)
     send(.ended, [other], height: 200, ending: [2])
-    let expected = [0.1875, 170.0 / 180.0, 170.0 / 180.0, 140.0 / 180.0]
+    let expected = [1.0, 1.0, 1 - 30.0 / 180.0]
     #expect(values.count == expected.count && zip(values, expected).allSatisfy { abs($0 - $1) < 0.000001 })
 
     send(.began, [other], height: 200)
     send(.cancelled, [other], height: 200, ending: [2])
-    #expect(values.count == expected.count + 1 && values.last == 170.0 / 180.0)
+    #expect(values.count == expected.count)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
@@ -570,7 +624,7 @@ func systemWaveformCancellationCompletesOnlyTheInterruptedLoopContacts(streamed:
 
     let waveform = WaveformGestureSession()
     let fader = CrossfaderGestureSession()
-    let faderStart = SurfacePoint(id: 3, x: 0.5, y: 0.2)
+    let faderStart = SurfacePoint(id: 3, x: 0.5, y: 0.5)
     let faderMove = SurfacePoint(id: 3, x: 0.5, y: 0.8)
     func sendFader(_ phase: SurfaceEvent.Phase, _ point: SurfacePoint) {
         fader.handle(.init(phase: phase, points: [point], ending: []), height: 100, inset: 0) {
