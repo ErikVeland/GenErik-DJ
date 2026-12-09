@@ -202,24 +202,7 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
         try? FileManager.default.removeItem(at: root)
     }
     let peer: DeckID = deck == .a ? .b : .a
-    for id in [deck, peer] {
-        model.load(trackID: track.id, deck: id)
-        await model.flushWrites()
-        model.setSync(false, deck: id)
-        model.pressPlay(deck: id)
-    }
-    await model.playback.flushSourcePreparations()
-    let timing = try #require(model.playback.core.snapshot()?[deck].timing)
-    let start = timing.frame(atBeat: 2)
-    for id in [deck, peer] {
-        try model.playback.perform(.jump, deck: id, value: start)
-        try model.playback.setSync(true, deck: id)
-    }
-    await model.playback.flushSourcePreparations()
-    model.refreshPlayback()
-    let before = try #require(model.playbackSnapshot)
-    try #require(before[deck].phase == .playing && before[peer].phase == .playing)
-    try #require(model.controlDisplay[deck].synced && !model.controlDisplay[deck].needsAlignment)
+    let timing = try await startAlignedDecks(model, track: track, deck: deck, peer: peer)
 
     let cueFrame = timing.frame(atBeat: 4.375)
     model.performance.cues[track.id] = [0: .init(frame: cueFrame)]
@@ -243,6 +226,74 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     withKnownIssue("R1038. TDJ1 kept its phase flag through an ordinary playing Hot Cue and turned Sync off on tap.") {
         #expect(observed == [false, false])
     }
+}
+
+@Test(arguments: [DeckID.a, .b], [false, true])
+@MainActor func tabletSyncAfterWaveformDropKeepsTheSource(deck: DeckID, flux: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
+    defer {
+        model.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let peer: DeckID = deck == .a ? .b : .a
+    let timing = try await startAlignedDecks(model, track: track, deck: deck, peer: peer)
+    model.perform(.flux, deck: deck, enabled: flux)
+    let dropFrame = timing.frame(atBeat: 2.375)
+    model.perform(.touch, deck: deck, value: dropFrame, touchRate: 0, followsPosition: true)
+    await model.playback.flushSourcePreparations()
+    try #require(model.playback.core.snapshot()?[deck].touchActive == true)
+    try model.playback.dropWaveform(at: dropFrame, snap: false, deck: deck)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let released = try #require(model.playbackSnapshot)
+    try #require(released[deck].phase == .playing && released[deck].synced && !released[deck].touchActive)
+    #expect(released[deck].sourceFrame == dropFrame)
+    #expect(model.controlDisplay[deck].needsAlignment)
+    #expect(!released.syncNeedsAlignment(peer))
+
+    for _ in 0..<2 {
+        model.toggleSyncFromButton(deck: deck)
+        await model.playback.flushSourcePreparations()
+        model.refreshPlayback()
+        let tapped = try #require(model.playbackSnapshot)
+        #expect(tapped[deck].sourceFrame == dropFrame)
+        #expect(tapped[deck].synced && model.controlDisplay[deck].needsAlignment)
+        #expect(tapped[peer] == released[peer] && tapped.masterBeat == released.masterBeat)
+    }
+
+    try model.playback.perform(.jump, deck: deck, value: timing.frame(atBeat: 2.625))
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    try #require(model.controlDisplay[deck].needsAlignment)
+    model.toggleSyncFromButton(deck: deck)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(model.playbackSnapshot?[deck].synced == true)
+    #expect(!model.controlDisplay[deck].needsAlignment)
+}
+
+@MainActor private func startAlignedDecks(
+    _ model: ReplicaModel, track: Track, deck: DeckID, peer: DeckID
+) async throws -> BeatTiming {
+    for id in [deck, peer] {
+        model.load(trackID: track.id, deck: id)
+        await model.flushWrites()
+        model.setSync(false, deck: id)
+        model.pressPlay(deck: id)
+    }
+    await model.playback.flushSourcePreparations()
+    let timing = try #require(model.playback.core.snapshot()?[deck].timing)
+    let start = timing.frame(atBeat: 2)
+    for id in [deck, peer] {
+        try model.playback.perform(.jump, deck: id, value: start)
+        try model.playback.setSync(true, deck: id)
+    }
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot)
+    try #require(before[deck].phase == .playing && before[peer].phase == .playing)
+    try #require(model.controlDisplay[deck].synced && !model.controlDisplay[deck].needsAlignment)
+    return timing
 }
 
 @Test @MainActor func developmentKeylockIsPerDeckAndSurvivesReloadWithoutChangingSync() async throws {

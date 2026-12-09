@@ -62,6 +62,7 @@ typedef struct {
     int32_t state;
     unsigned promoted_exit;
     bool synced, keylock, has_started, scratch_keylock_return, keylock_enable_pending;
+    bool released_synced_waveform;
     groove_sync groove;
     tdj_beatgrid_map map;
     bool map_dirty;
@@ -101,6 +102,7 @@ typedef struct {
 typedef struct {
     _Atomic uint64_t generation, last_start, last_master_audio_frame;
     _Atomic int32_t state, synced, keylock, groove_sync;
+    _Atomic bool released_synced_waveform;
     _Atomic bool hotcue_hold;
     _Atomic double position, scratch_report, bpm, local_bpm, target, rate, lead, prepared_preview_frame;
     _Atomic double scratch_flux_entry, early_preview_exit;
@@ -3225,6 +3227,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->last_master_audio_frame, d->last_master_audio_frame);
         atomic_store(&p->state, d->state);
         atomic_store(&p->synced, d->synced);
+        atomic_store(&p->released_synced_waveform, d->released_synced_waveform);
         atomic_store(&p->groove_sync, d->groove.mode);
         atomic_store(&p->keylock, d->keylock);
         atomic_store(&p->braking, d->braking);
@@ -4718,6 +4721,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         if (waveform_drop) {
             bool live = d->state == TDJ_PLAYING && !d->braking && (!d->touch_active || d->touch_was_playing);
             proposed.state = live ? TDJ_PLAYING : TDJ_PAUSED;
+            proposed.released_synced_waveform = live && d->synced && d->touch_active && !d->loop_enabled &&
+                !d->ordinary_freeze && !d->s2mk2_scratch && d->touch_end <= d->touch_start && c.value3 == 0;
             proposed.position = c.value2;
             if (live && c.value3 == 1)
                 nearest_sync_position(&proposed, d->synced ? beat_now(e) : 0, &proposed.position);
@@ -5854,6 +5859,13 @@ static void controls(tdj_engine *e) {
         if (status == TDJ_OK) {
             if (valid_deck_command(e, c.deck)) {
                 deck *d = &e->decks[c.deck];
+                if (d->released_synced_waveform &&
+                    ((c.kind == TDJ_TOUCH && (c.flag != 0 || c.value != TDJ_TOUCH_WAVEFORM_DROP)) ||
+                     c.kind == TDJ_PLAY || c.kind == TDJ_SEEK || c.kind == TDJ_JUMP || c.kind == TDJ_CUE_RECALL ||
+                     c.kind == TDJ_LOOP || c.kind == TDJ_LOOP_ROLL || c.kind == TDJ_BRAKE ||
+                     c.kind == TDJ_GRID || c.kind == TDJ_ADAPTIVE_GRID || c.kind == TDJ_SYNC_RESTORE ||
+                     (c.kind == TDJ_SYNC && c.flag == 0)))
+                    d->released_synced_waveform = false;
                 if (d->scratch_resume_at && c.kind == TDJ_TOUCH &&
                     (c.flag || !scheduled_scratch_release(c.value))) {
                     d->scratch_resume_at = 0;
@@ -7355,6 +7367,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .last_master_audio_frame = atomic_load(&p->last_master_audio_frame),
                                 .state = atomic_load(&p->state),
                                 .synced = atomic_load(&p->synced),
+                                .released_synced_waveform = atomic_load(&p->released_synced_waveform),
                                 .groove_sync = atomic_load(&p->groove_sync),
                                 .keylock = atomic_load(&p->keylock),
                                 .volume = atomic_load(&p->volume),

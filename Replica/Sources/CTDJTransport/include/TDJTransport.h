@@ -230,6 +230,7 @@ typedef struct {
 typedef struct {
     uint64_t generation, last_start_frame, last_master_audio_frame;
     int32_t state, synced, keylock, groove_sync;
+    bool released_synced_waveform;
     double source_frame, scratch_report_frame, scratch_reserve_rate, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
     double prepared_preview_frame, early_preview_exit_frame;
     double source_sample_rate, grid_anchor;
