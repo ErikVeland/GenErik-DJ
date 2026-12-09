@@ -4,6 +4,97 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
+@Test(arguments: [false, true]) @MainActor
+func cancelledEQContactKeepsTheOtherFingerDuringWaveformAndOriginalZ1Input(cancelPrimary: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    let (control, controlRoot, controlTrack) = try await loadPlayheadFixture(prepared: true)
+    defer {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: controlRoot)
+    }
+    var startup = Z1AccessoryProtocol.Startup()
+    for id in UInt8(0xd0)...0xd2 {
+        _ = try startup.consume(.init(reportID: id, payload: Array(repeating: 0xff, count: 32)))
+    }
+    func sendZ1(_ model: ReplicaModel, crossfader: UInt16, buttons: UInt8) throws {
+        var controls = [UInt16](repeating: 2048, count: 14)
+        controls[10] = 0
+        controls[11] = 4095
+        controls[12] = 4095
+        controls[13] = crossfader
+        let payload = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } + [buttons]
+        let report = try startup.input(.init(reportID: 1, payload: payload))
+        model.receiveZ1(try #require(report))
+    }
+    for (fixture, song) in [(model, track), (control, controlTrack)] {
+        fixture.applyZ1ConnectionState("Z1", mapper: startup.controlMapper)
+        fixture.load(trackID: song.id, deck: .a)
+        fixture.load(trackID: song.id, deck: .b)
+        await fixture.playbackLoads?.value
+        fixture.setSync(false, deck: .a)
+        fixture.setSync(false, deck: .b)
+        fixture.setLoop(start: 88_200, end: 132_300, deck: .a)
+        fixture.pressPlay(deck: .a, vinylStop: false)
+        fixture.pressPlay(deck: .b, vinylStop: false)
+        await fixture.flushTransportRequests()
+        try sendZ1(fixture, crossfader: 3072, buttons: 0)
+        try sendZ1(fixture, crossfader: 3072, buttons: 1)
+        fixture.setMixer(.monitor, value: 1)
+    }
+
+    let first = SurfacePoint(id: 1, x: 0.5, y: 0.28)
+    let second = SurfacePoint(id: 2, x: 0.5, y: 0.72)
+    let cancelled = cancelPrimary ? first : second
+    let survivor = cancelPrimary ? second : first
+    let waveformPair = [SurfacePoint(id: 3, x: 0.25, y: 0.5), SurfacePoint(id: 4, x: 0.75, y: 0.5)]
+    let movedPair = [SurfacePoint(id: 3, x: 0.5, y: 0.5), SurfacePoint(id: 4, x: 1, y: 0.5)]
+    for fixture in [model, control] {
+        let fader = TouchFader(
+            value: 1, range: 0...2, reset: 1, axis: .vertical,
+            readValue: { fixture.mixerFaderValue(.mid, deck: .a) ?? 1 }
+        ) { fixture.setMixer(.mid, value: $0, deck: .a) }
+        let session = FaderGestureSession()
+        let waveform = WaveformGestureSession()
+        func eq(_ phase: SurfaceEvent.Phase, _ contacts: [SurfacePoint], ending: Set<Int> = []) {
+            fader.handleTouch(.init(phase: phase, points: contacts, ending: ending), length: 100, using: session)
+        }
+        func loop(_ phase: SurfaceEvent.Phase, _ contacts: [SurfacePoint], ending: Set<Int> = []) {
+            waveform.handle(.init(phase: phase, points: contacts, ending: ending), model: fixture, deck: .a, span: 88_200)
+        }
+        eq(.began, [first])
+        loop(.began, waveformPair)
+        eq(.began, [first, second])
+        loop(.moved, movedPair)
+        try sendZ1(fixture, crossfader: 1024, buttons: 0)
+        let finish: () -> Void = { eq(.ended, [first, second], ending: [cancelled.id]) }
+        if fixture === model {
+            fader.systemCancellation.deliver(ownsContact: true, cancel: {
+                eq(.cancelled, [first, second], ending: [first.id, second.id])
+            }, release: finish)
+        } else {
+            finish()
+        }
+        let afterRelease = try #require(fixture.playback.core.snapshot())
+        #expect(abs(afterRelease.a.mixer.mid - (cancelPrimary ? 0.5 : 1.5)) < 0.000001)
+        eq(.moved, [.init(id: survivor.id, x: survivor.x, y: 0.456)])
+        loop(.ended, movedPair, ending: [3, 4])
+        eq(.ended, [survivor], ending: [survivor.id])
+        fixture.refreshPlayback()
+        let after = try #require(fixture.playback.core.snapshot())
+        #expect(abs(after.a.mixer.mid - 1.1) < 0.000001)
+        #expect(after.a.loopEnabled && after.a.loopStart == 110_250 && after.a.loopEnd == 154_350)
+        #expect(after.a.phase == .playing && after.b.phase == .playing && after.b.mixer.cue)
+        #expect(fixture.controlDisplay[.a].mixer.mid == after.a.mixer.mid)
+    }
+    let actual = model.playback.core.renderBusesOffline(frames: 512)
+    let expected = control.playback.core.renderBusesOffline(frames: 512)
+    #expect(actual.left == expected.left && actual.right == expected.right)
+    #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+    #expect(expected.cueLeft.contains { $0 != 0 })
+    await model.finishForShutdown()
+    await control.finishForShutdown()
+}
+
 @Test @MainActor func faderLiveInputReadsOnlyWhenCapturingATemporaryBaseline() {
     let session = FaderGestureSession()
     var reads = 0

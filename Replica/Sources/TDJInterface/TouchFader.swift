@@ -11,6 +11,9 @@ struct TouchFader: View {
     let change: (Double) -> Void
     @State private var gesture = FaderGestureSession()
     @State private var detent = CrossfaderDetent()
+    var systemCancellation: TouchSurfaceSystemCancellation {
+        axis == .vertical ? .releaseContacts : .cancelGesture
+    }
     var body: some View {
         GeometryReader { geometry in
             let fraction = min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
@@ -35,7 +38,7 @@ struct TouchFader: View {
                         .overlay { RoundedRectangle(cornerRadius: 1).stroke(PerformancePalette.cyan, lineWidth: 1) }
                         .position(x: geometry.size.width / 2, y: 6 + max(0, geometry.size.height - 12) * (1 - fraction))
                 }
-                TouchSurface(geometryPolicy: .retainContactSpace) { event in
+                TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: systemCancellation) { event in
                     let length = axis == .vertical ? geometry.size.height : geometry.size.width
                     handleTouch(event, length: Double(length), using: gesture)
                 }
