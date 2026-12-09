@@ -4674,7 +4674,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames || !isfinite(c.value2) || c.value2 < 0 ||
             c.value2 > 32)
             return TDJ_INVALID;
-        if (stripe && d->terminal_flux_end)
+        if (stripe && (d->state != TDJ_PLAYING || d->terminal_flux_end))
             return TDJ_OK;
         bool pending_slice = hotcue && d->touch_active && d->jump_pending && !d->jump_loop &&
                              d->pending_touch_end > d->jump_frame;

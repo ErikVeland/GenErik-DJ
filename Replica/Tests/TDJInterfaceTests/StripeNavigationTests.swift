@@ -4,6 +4,67 @@ import Testing
 
 @testable import TDJInterface
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true]) @MainActor
+func coldStripeJumpCannotMoveTheCueAfterTrackEnd(waitsForBar: Bool, fullQueue: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    let core = playback.core
+    let rate = track.analysis.sampleRate
+    let end = Double(track.analysis.frameCount)
+    let start = end - 64 * rate / core.sampleRate
+    model.loadPreparedTrack(trackID: track.id, deck: .a, sourceURL: nil, nativeMetadata: nil,
+                            nativeLoadOwner: nil, sourceFrame: start)
+    await model.playbackLoads?.value
+    let peer = try PCMAsset(
+        interleavedStereo: Array(repeating: [Float(0.2), 0], count: 4096).flatMap { $0 },
+        sampleRate: core.sampleRate)
+    let peerID = try core.load(peer, deck: .b, grid: nil, synced: false, keylock: false)
+    try core.play(deck: .b, generation: peerID)
+    try core.setMixer(.crossfader, value: 1)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .a)
+    _ = core.renderBusesOffline(frames: 512)
+    let peerOnly = core.renderBusesOffline(frames: 128)
+    try #require(peerOnly.left.allSatisfy { $0 > 0 })
+    model.beatLockEnabled = false
+    model.performance.quantize = waitsForBar ? 4 : 1
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    try #require(model.playbackSnapshot?.a.phase == .playing && model.playbackSnapshot?.a.sourceFrame == start)
+    releaseStripePreview(model)
+
+    var endedBeforeSubmission = false
+    playback.sourcePreparedCheckpoint = { [weak playback] control in
+        guard case .stripePreviewJump(_, .a, _, _) = control, let playback else { return }
+        playback.sourcePreparedCheckpoint = nil
+        let throughEnd = core.renderBusesOffline(frames: 128)
+        #expect(throughEnd.left == peerOnly.left && throughEnd.right == peerOnly.right)
+        endedBeforeSubmission = core.snapshot()?.a.phase == .ended
+        if fullQueue {
+            do {
+                for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+                #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+            } catch { Issue.record(error) }
+        }
+    }
+    let detail = WaveformGestureSession()
+    let tap = SurfacePoint(id: 2, x: 0.61, y: 0.5)
+    detail.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: .a, span: 2 * rate)
+    #expect(model.previewing.contains(.a) && playback.hasPendingJump(.a))
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    try #require(endedBeforeSubmission)
+    let after = try #require(model.playbackSnapshot)
+    #expect(after.a.phase == .ended && after.a.sourceFrame == end && !after.a.jumpPending)
+    #expect(model.viewport[.a] == end && !model.previewing.contains(.a))
+    let next = core.renderBusesOffline(frames: 128)
+    #expect(next.left == peerOnly.left && next.right == peerOnly.right)
+    #expect(next.cueLeft.allSatisfy { $0 == 0 } && next.cueRight.allSatisfy { $0 == 0 })
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func stoppedWaveformTapIgnoresFingerJitterAndCommitsAtRelease() async throws {
     let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }
