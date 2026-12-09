@@ -630,6 +630,14 @@ Two archived setup paths pass 4,096 to `AudioUnitSetProperty` for the maximum fr
 
 The Mac fixture resizes the prepared limit while both streamed decks are active. The first 8,192-frame rejection leaves both decks parked. The same request after preparation advances them by exactly 8,192 frames. Master and isolated headphone PCM match the resident reference sample for sample, with the same stream pool size and no continuity failures. All 14 Mac cases and the iOS ARM64 syntax checks passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r954`.
 
+### Original Z1 recovery after an empty route report
+
+R955 replays the TDJ1 interruption listener at `0x297BAC` and its RemoteIO handler at `0x29AEBA`. All 64 states matched the earlier replay. TDJ1 activates and starts a stopped output unit on interruption end when the engine is active and session activation succeeds. The 141 output mixer checks include the return from mono fallback to separate stereo master and headphones. The archive fixtures supply session results and output buffers. They cannot establish when iPadOS reports an empty route. [Archive interruption replay](../../tools/fidelity/arm_output_interruption.py) · [Archive mixer replay](../../tools/fidelity/arm_output_buses.py)
+
+In two Mac baseline cases, an empty route report during an interruption cancelled automatic recovery. Both cases ended with the same Z1 and permission to resume. The controller now keeps the Z1 port ID when a configuration change or a route event without a disconnect reports an empty output list during the interruption. On interruption end, it checks the current route before it requests a restart. A replacement port, speaker fallback, missing output, denied resume or explicit disconnect still requires Play.
+
+All 65 focused Mac cases passed, including the 12 interruption cases. Both decks stayed at their saved source frames and kept the same master beat until the interruption ended. On the two paths that resumed, the first 128 frames of master and isolated headphones matched the uninterrupted host control sample for sample. The iOS ARM64 Swift parse passed. Physical notification order and the first audible frame on a Z1 remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r955`.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)
