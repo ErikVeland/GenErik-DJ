@@ -7,6 +7,11 @@ extension DeckPlaybackSnapshot {
     }
 }
 
+enum S4GridPadEdit {
+    case numbered(Int)
+    case tempoFactor(Float)
+}
+
 struct S2GridContact {
     let identifier = UUID()
     let generation: UInt64
@@ -14,7 +19,7 @@ struct S2GridContact {
     var preview: BeatGrid
     let anchor: Bool
     var usesS4Platter = false
-    var s4NumberedEdits: [Int] = []
+    var s4PadEdits: [S4GridPadEdit] = []
     private(set) var s4PhaseTicks = 0.0
     private(set) var pendingS4PhaseTicks: Double?
 
@@ -132,13 +137,23 @@ extension ReplicaModel {
     }
 
     func selectS4GridBeat(deck: DeckID, beat: Int) {
-        guard var contact = s2Grids[deck], gridPreparation(deck)?.gridLocked == false else { return }
+        guard let contact = s2Grids[deck], gridPreparation(deck)?.gridLocked == false else { return }
         guard contact.usesS4Platter else {
             selectS2GridDownbeat(deck: deck, beat: beat)
             return
         }
         guard (1...3).contains(beat) else { return }
-        contact.s4NumberedEdits.append(beat)
+        queueS4GridPadEdit(.numbered(beat), contact: contact, deck: deck)
+    }
+
+    func scaleS4GridTempo(deck: DeckID, factor: Float) {
+        guard let contact = s2Grids[deck], contact.usesS4Platter, gridPreparation(deck)?.gridLocked == false else { return }
+        queueS4GridPadEdit(.tempoFactor(factor), contact: contact, deck: deck)
+    }
+
+    private func queueS4GridPadEdit(_ edit: S4GridPadEdit, contact: S2GridContact, deck: DeckID) {
+        var contact = contact
+        contact.s4PadEdits.append(edit)
         s2Grids[deck] = contact
         settleS4GridWrites()
     }
@@ -152,7 +167,7 @@ extension ReplicaModel {
         if gridDraft[deck] == contact.preview { gridDraft[deck] = nil }
         guard save, let state = playbackSnapshot?[deck], state.generation == contact.generation else { return }
         if s4, contact.usesS4Platter {
-            guard !contact.s4NumberedEdits.isEmpty || contact.pendingS4PhaseTicks != nil
+            guard !contact.s4PadEdits.isEmpty || contact.pendingS4PhaseTicks != nil
                 || contact.s4GridForWrite(periodic: false) != nil
             else { return }
             s4ClosedGrids[deck, default: []].append(contact)
@@ -166,7 +181,7 @@ extension ReplicaModel {
 
     func pollS4GridWrite(_ deck: DeckID) {
         guard s4ClosedGrids[deck] == nil,
-              var contact = s2Grids[deck], contact.usesS4Platter, contact.s4NumberedEdits.isEmpty,
+              var contact = s2Grids[deck], contact.usesS4Platter, contact.s4PadEdits.isEmpty,
               !playback.gridCommandPending(for: [deck]),
               let state = playback.core.snapshot()?[deck], canWriteS4Grid(contact, deck: deck, state: state)
         else { return }
@@ -211,11 +226,11 @@ extension ReplicaModel {
             s4ClosedGrids[deck] = queue.isEmpty ? nil : queue
             guard canWriteS4Grid(contact, deck: deck, state: state) else { continue }
             contact.restoreS4GridWrite()
-            if !contact.s4NumberedEdits.isEmpty {
-                let beat = contact.s4NumberedEdits.removeFirst()
+            if !contact.s4PadEdits.isEmpty {
+                let edit = contact.s4PadEdits.removeFirst()
                 queue.insert(contact, at: 0)
                 s4ClosedGrids[deck] = queue
-                writeS4NumberedEdit(beat, contact: contact, deck: deck)
+                writeS4GridPadEdit(edit, contact: contact, deck: deck)
                 continue
             }
             guard let grid = contact.s4GridForWrite(periodic: false) else { continue }
@@ -223,14 +238,14 @@ extension ReplicaModel {
         }
 
         for deck in Array(s2Grids.keys) {
-            guard s4ClosedGrids[deck] == nil, var contact = s2Grids[deck], !contact.s4NumberedEdits.isEmpty,
+            guard s4ClosedGrids[deck] == nil, var contact = s2Grids[deck], !contact.s4PadEdits.isEmpty,
                 !playback.gridCommandPending(for: [deck]), let state = playback.core.snapshot()?[deck],
                 canWriteS4Grid(contact, deck: deck, state: state)
             else { continue }
             contact.restoreS4GridWrite()
-            let beat = contact.s4NumberedEdits.removeFirst()
+            let edit = contact.s4PadEdits.removeFirst()
             s2Grids[deck] = contact
-            writeS4NumberedEdit(beat, contact: contact, deck: deck)
+            writeS4GridPadEdit(edit, contact: contact, deck: deck)
         }
     }
 
@@ -243,15 +258,25 @@ extension ReplicaModel {
         return preparation.adaptiveMap == nil || preparation.gridMode == .fixed
     }
 
-    private func writeS4NumberedEdit(_ beat: Int, contact: S2GridContact, deck: DeckID) {
-        let grid = FixedGridOriginEdit.numbered(beat, outputRate: playback.core.sampleRate).applying(to: contact.original)
+    private func writeS4GridPadEdit(_ pad: S4GridPadEdit, contact: S2GridContact, deck: DeckID) {
+        var grid = contact.original
+        let edit: BeatGridEdit
+        switch pad {
+        case .numbered(let beat):
+            grid = FixedGridOriginEdit.numbered(beat, outputRate: playback.core.sampleRate).applying(to: grid)
+            edit = .phase
+        case .tempoFactor(let factor):
+            let bpm = Float(grid.bpm) * factor
+            guard bpm > 40, bpm < 250, (try? grid.setBPM(Double(bpm))) != nil else { return }
+            edit = .tempoFit
+        }
         if grid != contact.original {
-            writeS4Grid(grid, contact: contact, deck: deck)
+            writeS4Grid(grid, contact: contact, deck: deck, edit: edit)
         }
     }
 
-    private func writeS4Grid(_ grid: BeatGrid, contact: S2GridContact, deck: DeckID) {
-        saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
+    private func writeS4Grid(_ grid: BeatGrid, contact: S2GridContact, deck: DeckID, edit: BeatGridEdit = .phase) {
+        saveGrid(grid, deck: deck, edit: edit, fixedGridCommitted: { [weak self] in
             self?.rebaseS4GridContacts(from: contact.original, to: grid, deck: deck, generation: contact.generation)
         })
     }

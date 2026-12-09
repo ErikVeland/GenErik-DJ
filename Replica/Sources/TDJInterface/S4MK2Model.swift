@@ -286,6 +286,8 @@ struct S4MK2FXUnit {
                 } else {
                     selectS2GridDownbeat(deck: deck, beat: beat)
                 }
+            case .gridTempoFactor(let deck, let factor):
+                if stateKey == \.s4Performance { scaleS4GridTempo(deck: deck, factor: factor) }
             case .gridLockToggle(let deck):
                 if stateKey == \.s4Performance { toggleS4GridLock(deck: deck) }
             case .loopMark(let deck, let end):

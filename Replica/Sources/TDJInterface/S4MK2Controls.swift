@@ -119,6 +119,7 @@ enum S4MK2Event: Equatable {
     case gridToggle(DeckID)
     case gridMove(DeckID, ticks: Int, platterHeld: Bool)
     case gridDownbeat(DeckID, Int)
+    case gridTempoFactor(DeckID, Float)
     case gridLockToggle(DeckID)
     case loopSet(DeckID)
     case tempoReset(DeckID)
@@ -404,6 +405,8 @@ struct S4MK2Controls {
                     if editing, slot < 4 {
                         if down, !shifted || held(transport, 4) {
                             events.append(.gridDownbeat(deck, slot))
+                        } else if down, slot < 2 {
+                            events.append(.gridTempoFactor(deck, slot == 0 ? 0.5 : 2))
                         } else if down, slot == 3 {
                             events.append(.gridLockToggle(deck))
                         }

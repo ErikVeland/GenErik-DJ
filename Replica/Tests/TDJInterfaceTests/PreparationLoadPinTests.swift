@@ -1051,6 +1051,43 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: [80.0, 120.0, 125.0])
+@MainActor func s4MK2TempoChangesRespectStrictBoundsAndPreservePlatterDraft(bpm: Double) async throws {
+    let original = try BeatGrid(bpm: bpm, anchorFrame: 4800, sampleRate: 48_000, downbeatOffset: 2)
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: original, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    let stoppedSource = try #require(playback.core.snapshot()?.a.sourceFrame)
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    try #require(model.s2Grids[.a]?.original == original)
+    model.moveS2Grid(deck: .a, ticks: -1, s4PlatterHeld: false)
+
+    var expected = Float(bpm)
+    for factor: Float in [2, 0.5, 0.5, 2] {
+        model.scaleS4GridTempo(deck: .a, factor: factor)
+        let candidate = expected * factor
+        if candidate > 40, candidate < 250 { expected = candidate }
+        let grid = try #require(playback.core.snapshot()?.a.grid)
+        #expect(grid.bpm == Double(expected))
+        #expect(grid.anchorFrame == original.anchorFrame && grid.downbeatOffset == original.downbeatOffset)
+        #expect(model.gridDraft[.a]?.bpm == grid.bpm)
+        #expect(model.s2Grids[.a]?.s4PhaseTicks == -3333)
+    }
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    let final = try #require(playback.core.snapshot()?.a.grid)
+    #expect(final.bpm == Double(expected))
+    #expect(abs(final.anchorFrame * 44_100 / 48_000 - 4395) < 0.000001)
+    #expect(final.downbeatOffset == original.downbeatOffset)
+    #expect(playback.core.snapshot()?.a.sourceFrame == stoppedSource)
+    await model.flushWrites()
+    #expect(model.library.track(id: fixture.a.id)?.grid == final)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true])
 @MainActor func s4MK2GridLockPreservesTheOpenDraftAndPersistsBothToggles(initiallyLocked: Bool) async throws {
     let fixture = try pinTestFixture { track in
