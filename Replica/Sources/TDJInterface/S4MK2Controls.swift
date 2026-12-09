@@ -262,7 +262,13 @@ struct S4MK2Controls {
                 }
             }
             if pressed(transport, 1) {
-                events.append(cueHeld.contains(deck) ? .cueLatch(deck) : .action(left ? .playA : .playB, deck, 1))
+                // TDJ1 processes the Play edge before the Shift edge in the same report.
+                let playShifted = last.map { $0[transport - 1] & 8 != 0 } ?? false
+                if playShifted {
+                    events.append(.action(left ? .keylockA : .keylockB, deck, 1))
+                } else {
+                    events.append(cueHeld.contains(deck) ? .cueLatch(deck) : .action(left ? .playA : .playB, deck, 1))
+                }
             }
             if !held(transport, 2), cueHeld.remove(deck) != nil { events.append(.cue(deck, held: false)) }
             if pressed(transport, 4) {

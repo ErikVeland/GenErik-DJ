@@ -5,12 +5,12 @@ The app opens the S4 Mk2 accessory automatically. It uses the existing four-deck
 | Control | App action |
 | --- | --- |
 | Deck C and D buttons | Switch the left controls between A and C, or the right controls between B and D. The four physical mixer strips keep their deck assignments. Tempo uses pickup after each switch. |
-| Transport and jog | Play, Cue, Sync, Shift+Cue, key lock, Flux, scratch, and temporary pitch bend. Shift+Sync starts or ends grid editing. The jog adjusts grid phase and the four Hot Cue buttons select the downbeat. |
+| Transport and jog | Play, Cue, Sync, Shift+Cue, Key Lock, Flux, scratch, and temporary pitch bend. Hold Shift, then press Play to toggle Key Lock. Shift+Sync starts or ends grid editing. The jog adjusts grid phase and the four Hot Cue buttons select the downbeat. |
 | Hot Cue and Remix | Store, recall, or delete four deck cues. The four Remix buttons on each side use the app's sample bank. |
 | Loop controls | Set IN and OUT, change size, toggle or recall a loop, or move the loop. MOVE does beat jumps when the deck has no active loop. |
 | Browser | Browse opens the library, the encoder moves through entries, Shift+turn changes category, and LOAD sends the selection to the active layer. Shift+LOAD ejects a paused deck. The Preview button toggles headphone preview. |
 | Mixer | Four faders, EQ, filters, gain encoders, headphone cue, crossfader, and cue blend. The controller handles master and headphone volume. |
-| FX | Channel buttons assign the two FX sections to deck FX. The three buttons and knobs use the deck's three effect slots. DRY/WET sets the Y value. FX 1 has priority when both units enable the same slot on one deck. |
+| FX | FX Assign 1 toggles the Effects drawer. FX Assign 2 toggles the EQ drawer. Hold Shift and press either button to assign that FX unit. The three buttons and knobs use the deck's three effect slots. DRY/WET sets the Y value. FX 1 has priority when both units enable the same slot on one deck. |
 | Other controls | Record starts or stops master recording. SNAP applies to new cue and loop positions. QUANT switches quantized cue recall. Hold MASTER and turn BROWSE to adjust master tempo. |
 
 The fourth Hot Cue LED on each side shows the blue beat pulse and amber track-end warning for the selected deck layer. Its normal cue indication returns when the pulse ends. Transport, layer, loop size, channel meters and assigned FX have native feedback. The existing monitor sends feedback only when the report changes. The audio render path has no S4-specific work.
