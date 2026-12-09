@@ -516,6 +516,14 @@ The nine host cases cover a slowdown to 96 BPM, a speedup to 150 BPM and prepare
 
 All 34 focused Mac cases passed. The iOS ARM64 C syntax check passed with the existing loop recorder warning. A10X callback cost and a paired render across the TDJ1 tempo edge remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r988`.
 
+### Key Lock when two playing decks engage Sync
+
+R989 traces the archived Sync setter at `0x181A40` into the voice flag write at `0x177C7E`. The live calls forward the same clock time to both voices at `0x177C98`. The setter also reports each deck's own tempo ratio. Sixteen archive cases cover both decks, Sync on and off, and requests with and without live dispatch. The fixture supplies clock and track metadata and stops at the voice dispatch boundary. [Archive Sync replay](../../tools/fidelity/arm_live_sync_dispatch.py)
+
+GenErik's live Sync button can align a playing deck and reset its Key Lock processor. Direct Sync and a local tempo move can also bring the processor out of bypass. All 18 short baseline cases for the three commands started both processors in one callback. The commands now share the existing Key Lock start budget. Sync alignment and both source clocks take effect on command acceptance. The second deck stays audible through one short callback before its processor starts.
+
+The host fixture compares both buses with a staggered control, including file-backed playback. It checks the accepted source positions and both decks' advance from those positions. All 64 focused Mac cases passed. The archive tempo and Synced Play regressions passed 16 and 1,462 cases. The iOS ARM64 C parse retained the existing loop recorder warning. Paired transition audio and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r989`.
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)

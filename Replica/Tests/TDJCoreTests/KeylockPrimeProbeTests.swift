@@ -195,9 +195,40 @@ func simultaneousKeyLockEnablesShareTheShortCallbackBudget(blockSize: Int, scena
     })
 }
 
-@Test(arguments: [64, 128, 512], [(96.0, false), (150.0, false), (150.0, true)]) @MainActor
-func masterTempoStartsBothKeyLockProcessorsWithinTheCallbackBudget(blockSize: Int, scenario: (Double, Bool)) async throws {
-    let (bpm, streamed) = scenario
+enum LiveKeyLockStart: CaseIterable {
+    case masterTempo, restoreSync, sync, freeRate
+
+    var startsSynced: Bool { self == .masterTempo }
+    var endsSynced: Bool { self != .freeRate }
+    var usesSharedTempo: Bool { self == .restoreSync || self == .sync }
+
+    func submit(to core: SampleTransport, state: PlaybackSnapshot, bpm: Double) throws {
+        if self == .masterTempo {
+            try core.setMasterBPM(bpm)
+            return
+        }
+        for deck: DeckID in [.a, .b] {
+            let generation = state[deck].generation
+            switch self {
+            case .masterTempo: break
+            case .restoreSync: try core.submit(.restoreSync(deck, generation, bar: true))
+            case .sync: try core.setSync(true, deck: deck, generation: generation)
+            case .freeRate: try core.setFreeRate(bpm / 120, deck: deck, generation: generation)
+            }
+        }
+    }
+}
+
+@Test(
+    arguments: [64, 128, 512],
+    LiveKeyLockStart.allCases.flatMap { change in
+        [(96.0, false, change), (150.0, false, change), (150.0, true, change)]
+    }
+) @MainActor
+func liveRateChangesShareTheKeyLockStartBudget(
+    blockSize: Int, scenario: (Double, Bool, LiveKeyLockStart)
+) async throws {
+    let (bpm, streamed, change) = scenario
     let rate = 44100.0
     let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
     let actual = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
@@ -221,7 +252,7 @@ func masterTempoStartsBothKeyLockProcessorsWithinTheCallbackBudget(blockSize: In
     }
     for core in [actual, control] {
         core.setBeatLockEnabled(false)
-        try core.setMasterBPM(120)
+        try core.setMasterBPM(change.usesSharedTempo ? bpm : 120)
         try core.setMixer(.crossfader, value: 0)
         try core.setMixer(.cueBlend, value: 0)
         try core.setMixer(.cue, value: 1, deck: .b)
@@ -230,7 +261,7 @@ func masterTempoStartsBothKeyLockProcessorsWithinTheCallbackBudget(blockSize: In
                 ? PCMAsset(streamedFile: source.1, frames: UInt64(frames), sampleRate: rate, outputSampleRate: rate)
                 : PCMAsset(interleavedStereo: source.0, sampleRate: rate)
             let generation = try core.reserveLoad(
-                asset, deck: deck, grid: grid, sourceFrame: rate / 2,
+                asset, deck: deck, grid: grid, sourceFrame: rate / 2, synced: change.startsSynced,
                 keylock: core === actual || deck == .a || blockSize > 128)
             let target = PCMSourceTarget(position: rate / 2, speed: max(1, bpm / 120), keylock: true)
             let ticket = try await asset.prepareSource(target, generation: generation)
@@ -245,8 +276,17 @@ func masterTempoStartsBothKeyLockProcessorsWithinTheCallbackBudget(blockSize: In
     let before = try #require(actual.snapshot())
     let controlBefore = try #require(control.snapshot())
     try #require(before.a.phase == .playing && before.b.phase == .playing)
-    try actual.setMasterBPM(bpm)
-    try control.setMasterBPM(bpm)
+    try change.submit(to: actual, state: before, bpm: bpm)
+    try change.submit(to: control, state: controlBefore, bpm: bpm)
+    actual.processControlsWhileIdle()
+    control.processControlsWhileIdle()
+    let accepted = try #require(actual.snapshot())
+    let expectedAccepted = try #require(control.snapshot())
+    #expect(accepted.masterBeat == before.masterBeat && accepted.outputFrame == before.outputFrame)
+    #expect(accepted.a.sourceFrame == expectedAccepted.a.sourceFrame && accepted.b.sourceFrame == expectedAccepted.b.sourceFrame)
+    if change != .restoreSync {
+        #expect(accepted.a.sourceFrame == before.a.sourceFrame && accepted.b.sourceFrame == before.b.sourceFrame)
+    }
 
     for index in 0..<2 {
         if index == 1 && blockSize <= 128 {
@@ -262,16 +302,17 @@ func masterTempoStartsBothKeyLockProcessorsWithinTheCallbackBudget(blockSize: In
         #expect(buses.left.contains { abs($0) > 0.01 } && buses.cueRight.contains { abs($0) > 0.01 })
         let state = try #require(actual.snapshot())
         let advance = Double((index + 1) * blockSize) * bpm / 120
-        #expect(abs(state.a.sourceFrame - before.a.sourceFrame - advance) < 0.000001)
-        #expect(abs(state.b.sourceFrame - before.b.sourceFrame - advance) < 0.000001)
-        #expect(state.a.keylock && state.b.keylock && state.a.synced && state.b.synced)
+        #expect(abs(state.a.sourceFrame - accepted.a.sourceFrame - advance) < 0.000001)
+        #expect(abs(state.b.sourceFrame - accepted.b.sourceFrame - advance) < 0.000001)
+        #expect(state.a.keylock && state.b.keylock)
+        #expect(state.a.synced == change.endsSynced && state.b.synced == change.endsSynced)
     }
     let events = try #require(metrics.summary().keylockPrimeProbe).events
     #expect(events.map(\.deck) == [0, 1])
     #expect(events.map(\.callbackIndex) == (blockSize <= 128 ? [1, 2] : [1, 1]))
     #expect(events.allSatisfy { $0.threadCPUMicroseconds != nil })
     #expect(!actual.streamingSummary().continuityFailed)
-    print("Master BPM \(bpm) with \(blockSize)-frame callbacks, streamed \(streamed), prime thread CPU µs:", events.map {
+    print("\(change), BPM \(bpm), \(blockSize) frames, streamed \(streamed), prime thread CPU µs:", events.map {
         [$0.callbackIndex, UInt64($0.threadCPUMicroseconds ?? 0)]
     })
 }
