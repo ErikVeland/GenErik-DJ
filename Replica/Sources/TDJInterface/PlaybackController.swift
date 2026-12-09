@@ -1889,6 +1889,7 @@ extension PlaybackController {
         let canPrepare: Bool
         let retryWhenFull: Bool
         var sliceDeadline: Double?
+        var playRetry: ColdSyncedPlay?
         var lane: SourceLane { .init(control) }
         var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
         var stopsTransport: Bool {
@@ -2077,7 +2078,8 @@ extension PlaybackController {
     @discardableResult private func submitTrackedSource(
         _ tracked: TrackedSource, preparations: [SourcePreparation] = []
     ) throws -> UInt64 {
-        let identifier = try core.submit(tracked.control, preparations: preparations, sliceDeadline: tracked.sliceDeadline)
+        let identifier = try core.submit(
+            tracked.control, preparations: preparations, sliceDeadline: tracked.sliceDeadline, playRetry: tracked.playRetry)
         sentSources[identifier] = tracked
         if let commit = pendingGridCommits.removeValue(forKey: tracked.identity) { gridCommits[identifier] = commit }
         if case .keylock(let enabled, let deck, _) = tracked.control {
@@ -2123,6 +2125,7 @@ extension PlaybackController {
             if tracked.canPrepare {
                 var retry = tracked
                 retry.sliceDeadline = message.coldSliceDeadline
+                retry.playRetry = message.coldSyncedPlay
                 startSourcePreparation(retry)
             } else {
                 invalidateSource(tracked.lane)
@@ -2213,7 +2216,8 @@ extension PlaybackController {
                     let generation = snapshot[deck].generation
                     guard let asset = core.asset(generation: generation), asset.isStreamed else { continue }
                     let targets = tracked.control.preparationTargets(
-                        snapshot: snapshot, deck: deck, frames: asset.frames, sliceDeadline: tracked.sliceDeadline)
+                        snapshot: snapshot, deck: deck, frames: asset.frames, sliceDeadline: tracked.sliceDeadline,
+                        playRetry: tracked.playRetry)
                     guard !targets.isEmpty else { continue }
                     let ticket = try await asset.prepareSources(targets, generation: generation, requireReserve: false)
                     preparations.append(.init(asset: asset, deck: deck, generation: generation, ticket: ticket))

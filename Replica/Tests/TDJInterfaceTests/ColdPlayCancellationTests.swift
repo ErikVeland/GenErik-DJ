@@ -61,10 +61,11 @@ import Testing
 }
 
 @MainActor private func compareColdPlayAudio(_ rig: ColdPlayRig, frames: Int) {
-    let actual = rig.actual.core.renderOffline(frames: frames)
-    let reference = rig.reference.core.renderOffline(frames: frames)
+    let actual = rig.actual.core.renderBusesOffline(frames: frames)
+    let reference = rig.reference.core.renderBusesOffline(frames: frames)
     #expect(actual.left == reference.left)
     #expect(actual.right == reference.right)
+    #expect(actual.cueLeft == reference.cueLeft && actual.cueRight == reference.cueRight)
     let state = rig.actual.core.snapshot()
     let expected = rig.reference.core.snapshot()
     #expect(state?.a == expected?.a)
@@ -130,6 +131,57 @@ func secondPlayCancelsColdRestartBeforePreparationTaskRuns(_ keylock: Bool) asyn
 @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
 func secondPlayCancelsColdRestartAfterRetryQueuesBeforeBarStart(_ keylock: Bool) async throws {
     try await cancelColdPlay(afterRetry: true, keylock: keylock)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [false, true], [3.75, 5.25]) @MainActor
+func coldSyncedPlayKeepsItsEntryAcrossTheDeadline(keylock: Bool, releaseBeat: Double) async throws {
+    let rig = try await coldPlayRig(keylock: keylock)
+    defer {
+        rig.actual.stopAudio()
+        rig.reference.stopAudio()
+        try? FileManager.default.removeItem(at: rig.root)
+    }
+    for controller in [rig.actual, rig.reference] {
+        controller.setBeatLockEnabled(true)
+        try controller.setMixer(.cueBlend, value: 0)
+        try controller.setMixer(.cue, value: 1, deck: .a)
+    }
+    func render(_ frames: Int) {
+        for offset in stride(from: 0, to: frames, by: 512) {
+            compareColdPlayAudio(rig, frames: min(512, frames - offset))
+        }
+    }
+    let clock = try #require(rig.actual.core.snapshot())
+    let outputFramesPerBeat = 60 * clock.sampleRate / clock.masterBPM
+    render(Int(((1.5 - clock.masterBeat) * outputFramesPerBeat).rounded()))
+    let press = try #require(rig.actual.core.snapshot())
+    try #require(abs(press.masterBeat - 1.5) < 1 / outputFramesPerBeat)
+    try #require(press.a.loopEnabled && press.a.synced && press.b.phase == .ended)
+    let coldBefore = rig.actual.core.streamingSummary().rejectedColdCommands
+    try rig.actual.play(.b)
+    _ = rig.actual.snapshotAndMessages()
+    try #require(rig.actual.core.streamingSummary().rejectedColdCommands == coldBefore + 1)
+    render(Int(((releaseBeat - press.masterBeat) * outputFramesPerBeat).rounded()))
+    let ready = try #require(rig.actual.core.snapshot())
+    try #require(ready.b.phase == .ended)
+    let expected = max(0, ready.masterBeat - 4) * 22_050
+    await rig.actual.flushSourcePreparations()
+    let started = try #require(rig.actual.core.snapshot())
+    #expect(abs(started.b.sourceFrame - expected) < 1e-7)
+    if releaseBeat < 4 {
+        #expect(started.b.phase == .queued && started.b.targetBeat == 4)
+        let untilStart = Int(((4 - started.masterBeat) * outputFramesPerBeat).rounded())
+        render(untilStart)
+        _ = rig.actual.core.renderBusesOffline(frames: 1)
+        #expect(rig.actual.core.snapshot()?.b.lastStartOutputFrame == started.outputFrame + UInt64(untilStart))
+    } else {
+        #expect(started.b.phase == .playing)
+        #expect(started.b.targetBeat == nil && started.b.lastStartOutputFrame == started.outputFrame)
+        try rig.reference.play(.b)
+        let replanned = try #require(rig.reference.core.snapshot()?.b)
+        #expect(replanned.phase == .queued && replanned.targetBeat == 8 && replanned.sourceFrame == 0)
+    }
+    #expect(rig.actual.sourcePreparationFailures == 0 && rig.actual.rejectedCommandCount == 0)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true], [0, 1]) @MainActor

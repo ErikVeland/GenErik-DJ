@@ -2065,7 +2065,8 @@ double tdj_ordinary_freeze_beat(double region_beat, double subdivision) {
         : region_beat;
 }
 
-static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference, bool shared_clock) {
+static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double reference, bool shared_clock,
+                               tdj_play_retry *retry) {
     double downbeat = active_grid_downbeat(d);
     tdj_synced_play_entry entry = tdj_synced_play_plan(deck_beat(d, d->position) - downbeat, reference);
     double position = deck_frame(d, entry.source_beat + downbeat);
@@ -2075,6 +2076,8 @@ static double plan_synced_play(tdj_engine *e, deck *d, deck *peer, double refere
         return 0;
     double wait = fmax(0, entry.reference_beat - reference);
     if (shared_clock) {
+        if (retry && !d->map.count && !d->loop_enabled)
+            *retry = (tdj_play_retry){position, d->position, reference + wait, true};
         d->position = position;
         return wait;
     }
@@ -2981,7 +2984,8 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     return status;
 }
 
-static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64_t generation, bool play_pressed) {
+static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64_t generation, bool play_pressed,
+                      tdj_play_retry *retry) {
     int policy = atomic_load_explicit(&e->sync_entry_policy, memory_order_relaxed);
     double reference = -1;
     deck *solo = NULL;
@@ -3000,7 +3004,17 @@ static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64
     double proposed_bpm = (!e->running && !e->master_chosen && d->bpm > 0) ? d->bpm : e->bpm;
     deck starting = *d;
     double clock_wait = 0;
-    if (policy == SYNC_BAR && d->synced && d->bpm > 0 && (play_pressed || (d->state == TDJ_READY && !d->has_started))) {
+    if (retry && retry->valid) {
+        if (policy != SYNC_BAR || !d->synced || d->bpm <= 0 || d->map.count || d->loop_enabled ||
+            !e->running || retry->cue_frame != d->position)
+            return TDJ_STALE;
+        double now = beat_now(e);
+        clock_wait = fmax(0, retry->deadline - now);
+        starting.position = retry->source_frame + fmax(0, now - retry->deadline) * (60 * d->asset->rate / d->bpm);
+        if (!isfinite(starting.position) || starting.position < 0 || starting.position >= d->asset->frames)
+            return TDJ_STALE;
+    } else if (policy == SYNC_BAR && d->synced && d->bpm > 0 &&
+               (play_pressed || (d->state == TDJ_READY && !d->has_started))) {
         for (int i = 0; i < e->deck_count; ++i) {
             deck *peer = &e->decks[i];
             if (i == index || peer->state != TDJ_PLAYING || peer->bpm <= 0)
@@ -3009,7 +3023,7 @@ static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64
                 !peer->touch_active && !peer->loop_rolling;
             double beat = shared_clock ? beat_now(e) : deck_beat(peer, peer->position) - active_grid_downbeat(peer);
             if (play_pressed)
-                clock_wait = plan_synced_play(e, &starting, peer, beat, shared_clock);
+                clock_wait = plan_synced_play(e, &starting, peer, beat, shared_clock, retry);
             else
                 bar_aligned_position(d, beat, &starting.position);
             break;
@@ -3026,7 +3040,7 @@ static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64
     if (clock_wait > 0) {
         d->queued_origin = d->position;
         d->position = starting.position;
-        d->target = beat_now(e) + clock_wait;
+        d->target = retry && retry->valid ? retry->deadline : beat_now(e) + clock_wait;
         d->state = TDJ_QUEUED;
     } else if (starting.state == TDJ_QUEUED) {
         if (references == 1 && solo->groove.mode == TDJ_GROOVE_SOLO && !groove_clock_in_use(e)) {
@@ -3532,12 +3546,14 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     atomic_store_explicit(&e->command_write, next, memory_order_release);
     return true;
 }
-static bool message(tdj_engine *e, uint64_t id, uint64_t generation, int status, double cold_slice_deadline) {
+static bool message(tdj_engine *e, uint64_t id, uint64_t generation, int status, double cold_slice_deadline,
+                    const tdj_play_retry *cold_play) {
     unsigned write = atomic_load_explicit(&e->message_write, memory_order_relaxed);
     unsigned next = (write + 1) % MESSAGE_CAPACITY;
     if (next == atomic_load_explicit(&e->message_read, memory_order_acquire))
         return false;
-    e->messages[write] = (tdj_message){id, generation, status, cold_slice_deadline};
+    e->messages[write] = (tdj_message){id, generation, status, cold_slice_deadline,
+                                      cold_play ? *cold_play : (tdj_play_retry){0}};
     atomic_store_explicit(&e->message_write, next, memory_order_release);
     return true;
 }
@@ -3882,7 +3898,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     }
 }
 
-static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
+static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_play_retry *cold_play) {
     if (c.kind == TDJ_PAD_GAIN) {
         if (!isfinite(c.value) || c.value < 0 || c.value > 1)
             return TDJ_INVALID;
@@ -3898,7 +3914,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             if (c.asset && (c.asset->stream || !c.asset->samples || !c.generation))
                 return TDJ_INVALID;
             if (pad->asset)
-                message(e, 0, pad->generation, TDJ_RETIRED, NAN);
+                message(e, 0, pad->generation, TDJ_RETIRED, NAN, NULL);
             pad_transition(pad, e->rate);
             pad->asset = c.asset;
             pad->generation = c.generation;
@@ -4275,7 +4291,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         if (d->asset) {
             if (c.asset != d->asset && !asset_is_used(e, d->asset, 0, e->deck_count, c.deck))
                 tdj_stream_detach(d->asset, e);
-            message(e, 0, d->generation, TDJ_RETIRED, NAN);
+            message(e, 0, d->generation, TDJ_RETIRED, NAN, NULL);
         }
         if (c.deck < 2)
             e->paired_frames = e->centred_paired_frames = 0;
@@ -4308,7 +4324,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         release_deck_claims(e, (unsigned)c.deck);
         if (!asset_is_used(e, d->asset, 0, e->deck_count, c.deck))
             tdj_stream_detach(d->asset, e);
-        message(e, 0, d->generation, TDJ_RETIRED, NAN);
+        message(e, 0, d->generation, TDJ_RETIRED, NAN, NULL);
         *d = (deck){.map_dirty = true};
         e->transitions[c.deck].hotcue = (hotcue_transition){0};
         e->transitions[c.deck].press_tail.length = 0;
@@ -4440,7 +4456,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         if (c.flag == 3) {
             if (!d->braking) {
                 if (d->state == TDJ_PAUSED)
-                    return start_deck(e, d, c.deck, c.preparation_ticket, c.generation, false);
+                    return start_deck(e, d, c.deck, c.preparation_ticket, c.generation, false, NULL);
                 return TDJ_OK;
             }
             deck proposed = *d;
@@ -4501,7 +4517,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         } else {
             proposed.position = c.value;
         }
-        int status = start_deck(e, &proposed, c.deck, c.preparation_ticket, c.generation, false);
+        int status = start_deck(e, &proposed, c.deck, c.preparation_ticket, c.generation, false, NULL);
         if (status != TDJ_OK)
             return status;
         *d = proposed;
@@ -4607,7 +4623,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             restarting.continuing = 0;
             restarting.jump_pending = false;
             restarting.jump_loop = false;
-            int status = start_deck(e, &restarting, c.deck, c.preparation_ticket, c.generation, true);
+            int status = start_deck(e, &restarting, c.deck, c.preparation_ticket, c.generation, true, cold_play);
             if (status != TDJ_OK)
                 return status;
             *d = restarting;
@@ -4615,7 +4631,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             transition_request(e, c.deck, 0);
             return TDJ_OK;
         }
-        return start_deck(e, d, c.deck, c.preparation_ticket, c.generation, true);
+        return start_deck(e, d, c.deck, c.preparation_ticket, c.generation, true, cold_play);
     }
     if (slicing_park || waveform_drop || (c.kind == TDJ_TOUCH && c.flag == 0 &&
                           (c.value == TDJ_TOUCH_CUE_PARK || c.value == TDJ_TOUCH_CUE_CONTINUE))) {
@@ -4660,7 +4676,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
                 return status;
         } else if (!deck_active(d)) {
             proposed.position = c.value2;
-            int status = start_deck(e, &proposed, c.deck, c.preparation_ticket, c.generation, false);
+            int status = start_deck(e, &proposed, c.deck, c.preparation_ticket, c.generation, false, NULL);
             if (status != TDJ_OK)
                 return status;
         }
@@ -5680,7 +5696,8 @@ static void controls(tdj_engine *e) {
                   (c.value == d->touch_start || s2mk2_scratch)));
         }
         double cold_slice_deadline = NAN;
-        int status = apply(e, c, &cold_slice_deadline);
+        tdj_play_retry cold_play = c.play_retry;
+        int status = apply(e, c, &cold_slice_deadline, &cold_play);
         if (status == TDJ_OK) {
             if (valid_deck_command(e, c.deck)) {
                 deck *d = &e->decks[c.deck];
@@ -5726,9 +5743,9 @@ static void controls(tdj_engine *e) {
                           source_action && (e->decks[c.deck].jump_pending || e->decks[c.deck].scratch_resume_at));
             }
         }
-        message(e, c.id, c.generation, status, cold_slice_deadline);
+        message(e, c.id, c.generation, status, cold_slice_deadline, status == TDJ_SOURCE_COLD ? &cold_play : NULL);
         if ((c.kind == TDJ_LOAD || (c.kind == TDJ_PAD_LOAD && c.asset)) && status != TDJ_OK)
-            message(e, 0, c.generation, TDJ_RETIRED, NAN);
+            message(e, 0, c.generation, TDJ_RETIRED, NAN, NULL);
         read = (read + 1) % COMMAND_CAPACITY;
         atomic_store_explicit(&e->command_read, read, memory_order_release);
     }
@@ -6303,10 +6320,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                                            .value = d->scratch_resume_synced ? TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME
                                                                              : TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME,
                                            .value2 = d->scratch_resume_rate, .value3 = d->scratch_resume_position};
-                    int status = apply(e, release, NULL);
+                    int status = apply(e, release, NULL, NULL);
                     if (status == TDJ_SOURCE_CAPACITY) {
                         release.value3 = d->position;
-                        status = apply(e, release, NULL);
+                        status = apply(e, release, NULL, NULL);
                     }
                     if (status == TDJ_SOURCE_COLD) {
                         e->transitions[i].motion.press_release_length = 0;
