@@ -1,0 +1,112 @@
+#include "TDJTransport.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { sample_rate = 44100, source_frames = 180000, warmup = 1024, max_block = 128 };
+static const double source_positions[] = {52920, 60180};
+static const double source_bpms[] = {120, 128};
+
+static void require(bool condition, const char *message) {
+    if (!condition) {
+        fprintf(stderr, "%s\n", message);
+        exit(2);
+    }
+}
+
+static void queue(tdj_engine *engine, tdj_command command) {
+    static uint64_t next_id = 1;
+    command.id = next_id++;
+    command.generation = command.deck + 1;
+    require(tdj_submit(engine, command), "Cannot queue the probe command.");
+}
+
+static void accept(tdj_engine *engine, unsigned expected) {
+    require(tdj_render(engine, 0, NULL, NULL), "Cannot accept the probe commands.");
+    for (unsigned index = 0; index < expected; index++) {
+        tdj_message message;
+        require(tdj_read_message(engine, &message), "Cannot read the probe acknowledgement.");
+        if (message.status != TDJ_OK) {
+            fprintf(stderr, "Probe command %llu returned %d.\n",
+                    (unsigned long long)message.command_id, message.status);
+            exit(2);
+        }
+    }
+}
+
+static void render(tdj_engine *engine, unsigned frames, unsigned block) {
+    float left[max_block], right[max_block];
+    for (unsigned offset = 0; offset < frames; offset += block) {
+        unsigned count = frames - offset < block ? frames - offset : block;
+        require(tdj_render(engine, count, left, right), "Cannot warm the mixer.");
+    }
+}
+
+int main(int argc, char **argv) {
+    require(argc == 6, "Use live-sync TEMPO KEY_LOCK BLOCK FRAMES ACTION");
+    const double tempo = strtod(argv[1], NULL);
+    const bool key_lock = strtoul(argv[2], NULL, 10) != 0;
+    const unsigned block = strtoul(argv[3], NULL, 10);
+    const unsigned frames = strtoul(argv[4], NULL, 10);
+    const unsigned action = strtoul(argv[5], NULL, 10);
+    require((tempo == 96 || tempo == 150) && (block == 64 || block == max_block) && frames && action <= 2,
+            "Invalid Sync probe parameters.");
+
+    tdj_engine *engine = tdj_engine_create(sample_rate, 1);
+    float *pcm = malloc(2 * source_frames * sizeof(*pcm));
+    require(engine && pcm, "Cannot allocate the two-deck probe.");
+    tdj_asset *assets[2];
+    for (int deck = 0; deck < 2; deck++) {
+        for (unsigned frame = 0; frame < source_frames; frame++) {
+            pcm[frame * 2] = frame / 1048576.0f;
+            pcm[frame * 2 + 1] = deck == 0 ? 0.0625f : 0.125f;
+        }
+        assets[deck] = tdj_asset_create(pcm, source_frames, sample_rate);
+        require(assets[deck] != NULL, "Cannot create the tagged source.");
+        queue(engine, (tdj_command){.kind = TDJ_LOAD, .deck = deck, .asset = assets[deck],
+                                   .flag = key_lock ? 8 : 0, .value2 = source_bpms[deck]});
+    }
+    free(pcm);
+    queue(engine, (tdj_command){.kind = TDJ_TEMPO, .value = tempo});
+    queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE, .value = 0});
+    queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE_BLEND, .value = 0});
+    queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
+    queue(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
+    queue(engine, (tdj_command){.kind = TDJ_PLAY});
+    queue(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
+    accept(engine, 9);
+    const unsigned event = (unsigned)(4 * 60 * sample_rate / tempo);
+    render(engine, event - warmup, block);
+    for (int deck = 0; deck < 2; deck++) {
+        queue(engine, (tdj_command){.kind = TDJ_JUMP, .deck = deck,
+                                   .value = source_positions[deck] - warmup});
+    }
+    accept(engine, 2);
+    render(engine, warmup, block);
+    tdj_snapshot before, after;
+    require(tdj_read_snapshot(engine, &before) && before.output_frame == event &&
+            fabs(before.master_beat - 4) < 1e-8 &&
+            before.a.source_frame == source_positions[0] && before.b.source_frame == source_positions[1],
+            "The starting positions do not match the archive fixture.");
+    if (action) {
+        for (int deck = 0; deck < 2; deck++) {
+            queue(engine, (tdj_command){.kind = action == 1 ? TDJ_SYNC : TDJ_SYNC_RESTORE, .deck = deck, .flag = 1});
+        }
+        accept(engine, 2);
+    }
+    require(tdj_read_snapshot(engine, &after), "Cannot read the accepted Sync commands.");
+    printf("%.12f %.12f %.12f %.12f\n", after.a.source_frame, after.b.source_frame,
+           after.a.source_rate, after.b.source_rate);
+
+    float left[max_block], right[max_block], cue_left[max_block], cue_right[max_block];
+    for (unsigned offset = 0; offset < frames; offset += block) {
+        const unsigned count = frames - offset < block ? frames - offset : block;
+        require(tdj_render_buses(engine, count, left, right, cue_left, cue_right), "Cannot render both buses.");
+        for (unsigned index = 0; index < count; index++)
+            printf("%.9g %.9g %.9g %.9g\n", left[index], right[index], cue_left[index], cue_right[index]);
+    }
+    tdj_engine_destroy(engine);
+    for (int deck = 0; deck < 2; deck++)
+        tdj_asset_destroy(assets[deck]);
+}

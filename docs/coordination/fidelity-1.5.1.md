@@ -524,6 +524,16 @@ GenErik's live Sync button can align a playing deck and reset its Key Lock proce
 
 The host fixture compares both buses with a staggered control, including file-backed playback. It checks the accepted source positions and both decks' advance from those positions. All 64 focused Mac cases passed. The archive tempo and Synced Play regressions passed 16 and 1,462 cases. The iOS ARM64 C parse retained the existing loop recorder warning. Paired transition audio and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r989`.
 
+#### Rendered live Sync handoff
+
+R997 starts both TDJ1 setters at beat four on the same output clock. The replay runs the old source lookup at `0x176450` and the replacement planner and installer. The two source grids are 120 and 128 BPM. The mix clock runs at 96 or 150 BPM.
+
+The original retires each old voice at the start of the replacement fade, 781–782 output frames after the setter input. The replacement starts its fade at frames 780–782 and reaches its entry at frames 1,035–1,037. The small spread comes from the native tick and frame conversions. All 16 deck splices stayed audible with Key Lock on and off and with 64- and 128-frame callbacks. The fixture renders each archive deck's outgoing and incoming voices with prepared tagged PCM.
+
+GenErik's live `TDJ_SYNC` command keeps both source positions and changes the rendered signal within one frame. Its `TDJ_SYNC_RESTORE` command aligned Deck A from frame 52,920 to 64,192 in this paired input. Deck B held at 60,180 on acceptance. The first sample changed on both buses. Master and headphone cue stayed audible in all 16 host runs. The cue level differed from its held control by at most 0.31%. The 16 earlier archive setter cases also passed.
+
+The archive setter establishes the splice timing for its input. The controller handler at `0x498BC` can also dispatch phase alignment through `0x181BA0`. The exact button branch, music splices, cold cache and physical callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r997`. [Paired replay](../../tools/fidelity/arm_rendered_live_sync.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
