@@ -1250,7 +1250,8 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
-@Test @MainActor func s4MK2StreamedResetPreparesLiveAndColdAlignmentPositions() async throws {
+@Test(arguments: [false, true])
+@MainActor func s4MK2StreamedResetPreparesLiveAndColdAlignmentPositions(crossesDeadline: Bool) async throws {
     var fixtures = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { fixtures.deleteLastPathComponent() }
     fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures", isDirectory: true)
@@ -1302,14 +1303,29 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     try playback.core.configureMaximumOutputFrames(65_536)
 
     let grid = try #require(model.gridResetBaseline(for: track))
-    let deadline = ceil((before.masterBeat * 4096).rounded() / 4096)
-    let nearestBar = ((grid.beat(atFrame: before.a.sourceFrame) - deadline) / 4).rounded()
-    let expected = grid.frame(atBeat: deadline + nearestBar * 4)
+    func alignment(from snapshot: PlaybackSnapshot) -> (beat: Double, frame: Double) {
+        let beat = ceil((snapshot.masterBeat * 4096).rounded() / 4096)
+        let nearestBar = ((grid.beat(atFrame: snapshot.a.sourceFrame) - beat) / 4).rounded()
+        return (beat, grid.frame(atBeat: beat + nearestBar * 4))
+    }
+    let originalAlignment = alignment(from: before)
     let targets = SourceControl.grid(grid, .a, before.a.generation, edit: .reset)
         .preparationTargets(snapshot: before, deck: .a, frames: 705_600)
     try #require(targets.count == 2)
     #expect(targets[0].position == before.a.sourceFrame)
-    #expect(abs(targets[1].position - expected) < 0.000001)
+    #expect(abs(targets[1].position - originalAlignment.frame) < 0.000001)
+
+    var atSubmission = before
+    if crossesDeadline {
+        playback.sourcePreparedCheckpoint = { [weak playback] control in
+            guard case .grid(_, .a, _, .reset, _) = control, let playback else { return }
+            playback.sourcePreparedCheckpoint = nil
+            let framesUntilOriginalBeat = (originalAlignment.beat - before.masterBeat) * 60 / before.masterBPM
+                * before.sampleRate
+            _ = playback.core.renderOffline(frames: Int(ceil(framesUntilOriginalBeat)) + 128)
+            if let snapshot = playback.core.snapshot() { atSubmission = snapshot }
+        }
+    }
 
     let preparationCount = playback.sourcePreparationRequests
     let failures = playback.sourcePreparationFailures
@@ -1319,11 +1335,18 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(playback.core.snapshot()?.a.grid == original)
     await playback.flushSourcePreparations()
     let after = try #require(playback.core.snapshot())
+    let (deadline, expected) = alignment(from: atSubmission)
+    if crossesDeadline {
+        #expect(atSubmission.masterBeat > originalAlignment.beat)
+        #expect(deadline > originalAlignment.beat && expected != originalAlignment.frame)
+        #expect(atSubmission.a.grid == original)
+        #expect(atSubmission.a.phase == .playing && atSubmission.b.phase == .playing)
+    }
     #expect(playback.sourcePreparationFailures == failures)
-    #expect(after.a.grid == grid && after.a.sourceFrame == before.a.sourceFrame && after.a.jumpPending)
+    #expect(after.a.grid == grid && after.a.sourceFrame == atSubmission.a.sourceFrame && after.a.jumpPending)
     #expect(after.a.pendingJumpBeat == deadline && abs(after.a.pendingJumpFrame - expected) < 0.000001)
-    #expect(after.b.grid == before.b.grid && after.b.sourceFrame == before.b.sourceFrame && !after.b.jumpPending)
-    #expect(after.masterBeat == before.masterBeat && after.masterBPM == before.masterBPM)
+    #expect(after.b.grid == before.b.grid && after.b.sourceFrame == atSubmission.b.sourceFrame && !after.b.jumpPending)
+    #expect(after.masterBeat == atSubmission.masterBeat && after.masterBPM == before.masterBPM)
 
     let framesToDeadline = Int(ceil((deadline - after.masterBeat) * 60 / after.masterBPM * after.sampleRate))
     _ = playback.core.renderOffline(frames: framesToDeadline + 64)
@@ -1332,6 +1355,9 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(abs(done.a.sourceFrame - expected) < 512)
     #expect(done.b.sourceFrame > after.b.sourceFrame)
     #expect(!playback.core.streamingSummary().continuityFailed)
+    await playback.flushSourcePreparations()
+    await model.flushWrites()
+    #expect(model.library.track(id: track.id)?.preparation.grid == grid)
     await model.finishForShutdown()
 }
 

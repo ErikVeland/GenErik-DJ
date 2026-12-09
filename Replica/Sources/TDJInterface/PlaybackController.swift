@@ -350,6 +350,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         case accepted(UInt64)
     }
     var loadCheckpoint: ((LoadCheckpoint) async throws -> Void)?
+    var sourcePreparedCheckpoint: ((SourceControl) -> Void)?
 
     public func load(
         track: Track, store: WorkspaceStore, deck: DeckID, sourceURL: URL? = nil, preparedAsset: PCMAsset? = nil,
@@ -2100,6 +2101,7 @@ extension PlaybackController {
                 try Task.checkCancellation()
                 guard let self, self.latestSources[tracked.lane] == tracked.identity else { return }
                 guard !preparations.isEmpty || tracked.control.deck == nil else { throw TransportError.sourceCold }
+                self.sourcePreparedCheckpoint?(tracked.control)
                 let transferred = preparations
                 preparations.removeAll()
                 do {
