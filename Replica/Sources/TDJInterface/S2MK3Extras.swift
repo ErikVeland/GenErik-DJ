@@ -73,16 +73,20 @@ extension ReplicaModel {
             } catch { status = error.localizedDescription }
         }
         if !anchor, !s4, playbackSnapshot?[deck].phase.active == true { return }
-        guard s4 || !arrangementPlaybackActive, let state = playbackSnapshot?[deck],
+        let snapshot = s4 ? playback.core.snapshot() : playbackSnapshot
+        guard s4 || !arrangementPlaybackActive, let state = snapshot?[deck],
             !preparingPlayback.contains(deck), !editing.contains(deck),
-            let preparation = gridPreparation(deck), !preparation.gridLocked, let grid = preparation.grid
+            let preparation = gridPreparation(deck), !preparation.gridLocked
         else {
             status = "Pause the deck and unlock its grid before editing."
             return
         }
-        let fixed = preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+        let s4Fixed = s4 && state.adaptiveMap == nil
+            && (preparation.adaptiveMap == nil || preparation.gridMode == .fixed)
         let stopped = !arrangementPlaybackActive && !state.phase.active && !state.touchActive && !state.loopEnabled
-        guard s4 && fixed ? state.permitsS4GridWrite : stopped else {
+        guard s4Fixed ? state.permitsS4GridWrite && playback.generations[deck] == state.generation : stopped,
+            let grid = s4Fixed ? state.grid : preparation.grid
+        else {
             status = "Pause the deck and unlock its grid before editing."
             return
         }
@@ -96,7 +100,7 @@ extension ReplicaModel {
             guard (try? draft.selectDownbeat((index + 4) % 4)) != nil else { return }
         }
         s2Grids[deck] = .init(
-            generation: state.generation, original: grid, preview: draft, anchor: anchor, usesS4Platter: s4)
+            generation: state.generation, original: grid, preview: draft, anchor: anchor, usesS4Platter: s4Fixed)
         editing.insert(deck)
         gridDraft[deck] = draft
     }
@@ -131,26 +135,26 @@ extension ReplicaModel {
         guard let contact = s2Grids.removeValue(forKey: deck) else { return }
         editing.remove(deck)
         if gridDraft[deck] == contact.preview { gridDraft[deck] = nil }
-        guard save, let state = playbackSnapshot?[deck],
-            state.generation == contact.generation, let preparation = gridPreparation(deck),
-            preparation.grid == contact.original
-        else { return }
-        if s4, preparation.adaptiveMap == nil || preparation.gridMode == .fixed {
+        guard save, let state = playbackSnapshot?[deck], state.generation == contact.generation else { return }
+        if s4, contact.usesS4Platter {
             guard contact.pendingS4PhaseTicks != nil || contact.s4GridForWrite(periodic: false) != nil else { return }
             s4ClosedGrids[deck, default: []].append(contact)
             settleS4GridWrites()
-        } else if contact.preview != contact.original, !state.phase.active {
+        } else if contact.preview != contact.original, !state.phase.active,
+            gridPreparation(deck)?.grid == contact.original
+        {
             saveGrid(contact.preview, deck: deck, edit: .phase)
         }
     }
 
     func pollS4GridWrite(_ deck: DeckID) {
         guard s4ClosedGrids[deck] == nil,
-              var contact = s2Grids[deck], contact.usesS4Platter, let state = playbackSnapshot?[deck],
+              var contact = s2Grids[deck], contact.usesS4Platter, let state = playback.core.snapshot()?[deck],
               state.generation == contact.generation, state.permitsS4GridWrite,
+              state.adaptiveMap == nil, state.grid == contact.original,
               !preparingPlayback.contains(deck), playback.generations[deck] == contact.generation,
               !playback.gridCommandPending(for: [deck]),
-              let preparation = gridPreparation(deck), !preparation.gridLocked, preparation.grid == contact.original,
+              let preparation = gridPreparation(deck), !preparation.gridLocked,
               preparation.adaptiveMap == nil || preparation.gridMode == .fixed
         else { return }
         contact.restoreS4GridWrite()
@@ -182,19 +186,21 @@ extension ReplicaModel {
 
     func settleS4GridWrites() {
         for deck in Array(s4ClosedGrids.keys) {
-            guard !playback.gridCommandPending(for: [deck]), var queue = s4ClosedGrids[deck] else { continue }
-            if let state = playbackSnapshot?[deck], state.generation == queue[0].generation,
-                playback.generations[deck] == state.generation, !state.permitsS4GridWrite
+            guard !playback.gridCommandPending(for: [deck]), var queue = s4ClosedGrids[deck],
+                let state = playback.core.snapshot()?[deck]
+            else { continue }
+            if state.generation == queue[0].generation, playback.generations[deck] == state.generation,
+                !state.permitsS4GridWrite
             {
                 continue
             }
             var contact = queue.removeFirst()
             s4ClosedGrids[deck] = queue.isEmpty ? nil : queue
-            guard let state = playbackSnapshot?[deck], state.generation == contact.generation,
-                state.permitsS4GridWrite, !preparingPlayback.contains(deck),
+            guard state.generation == contact.generation, state.permitsS4GridWrite,
+                state.adaptiveMap == nil, state.grid == contact.original, !preparingPlayback.contains(deck),
                 playback.generations[deck] == contact.generation,
                 let preparation = gridPreparation(deck), !preparation.gridLocked,
-                preparation.grid == contact.original, preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+                preparation.adaptiveMap == nil || preparation.gridMode == .fixed
             else { continue }
             contact.restoreS4GridWrite()
             guard let grid = contact.s4GridForWrite(periodic: false) else { continue }
