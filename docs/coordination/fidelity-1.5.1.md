@@ -997,6 +997,13 @@ Tap records the source time. Apply reaches the fit when the stored count is a po
 
 All 49 Tap cases and 121 related archive cases passed. The replay supplies the live voice position and the analysis candidates. It verifies the packet dispatch, the native collector and the tempo and origin at the writer call. GenErik starts writing on the third tap, using uptime and a median interval. The current host test confirms when its estimator starts returning a value. GenErik's Apply and Clear behavior, the archive's audio candidate selection, writer acceptance and paired playback remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r927/`. [ARM replay](../../tools/fidelity/arm_grid_tap_tempo.py)
 
+
+R928 adds Tap, Apply and Clear to GenErik's fixed-grid Tap mode. Tap reads the current source position from the transport. Apply uses the shared accumulator after a positive multiple of four taps. Clear empties it. A repeated parked position cannot produce a finite tempo. Adaptive grids keep their existing tap behavior.
+
+Apply sends the recorded marks to the existing magnetic fitter. The worker uses prepared events when they are ready. Otherwise the fit uses the tap interval and phase. GenErik keeps the existing bar numbering when it converts the fitted origin. The 72 BPM case matches the archived frame 73,500 origin modulo whole bars. With four supplied events, the native and host fits match at 122.448997 BPM and frame 5,292 modulo whole bars.
+
+All 62 focused Mac cases, 170 archive cases and the iOS ARM64 syntax checks passed. An existing streamed Key Lock case returned a cold-source error during the first run of the final executable. The same executable passed on retry. The Tap cases verify the renderer, saved grid and source position on both sides. Audio candidate timing with a cold cache and paired physical playback remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r928/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
