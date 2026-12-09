@@ -2,6 +2,8 @@ import Foundation
 import TDJCore
 
 @MainActor final class StripeGestureSession {
+    static let systemCancellation = TouchSurfaceSystemCancellation.releaseContacts
+
     private enum Drag {
         case stripe(contact: Int, offset: Double)
         case detail(origin: SurfacePoint, center: Double, span: Double)
