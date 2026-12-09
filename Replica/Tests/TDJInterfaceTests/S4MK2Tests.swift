@@ -4,6 +4,35 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2FXDepthMovesOnlyTheSelectedSlotOnEachAssignedDeck() {
+    var unit = S4MK2FXUnit()
+    unit.decks = [.a, .b]
+    let group: [EffectControl] = [
+        .init(x: 0.2, y: 0.3, enabled: true),
+        .init(x: 0.4, y: 0.5, enabled: true),
+        .init(x: 0.6, y: 0.7, enabled: true),
+    ]
+    unit.recall(group)
+    func values(_ deck: DeckID) -> [EffectControl] {
+        (0..<3).map { unit.effectForSlot($0, deck: deck, previous: .fresh) }
+    }
+
+    #expect(unit.moveKnob(0, value: 0.9, selections: [.a: 0, .b: 2]) == [.a: 0, .b: 2])
+    #expect(values(.a).map(\.y) == [0.9, 0.5, 0.7])
+    #expect(values(.b).map(\.y) == [0.3, 0.5, 0.9])
+    #expect(values(.a).map(\.x) == group.map(\.x))
+
+    #expect(unit.moveKnob(2, value: 0.25, selections: [.a: 0, .b: 2]) == [.a: 1, .b: 1])
+    #expect(values(.a).map(\.y) == [0.9, 0.9, 0.7])
+    #expect(values(.b).map(\.y) == [0.3, 0.9, 0.9])
+    #expect(values(.a).map(\.x) == [0.2, 0.25, 0.6])
+
+    unit.enabled = false
+    #expect(values(.a).allSatisfy { !$0.enabled })
+    unit.recall(group)
+    #expect(values(.a) == group && values(.b) == group)
+}
+
 @Test func s4MK2FXKnobsUseCentredCalibrationOnBothUnits() {
     var controls = S4MK2Controls()
     var bytes = [UInt8](repeating: 0xff, count: 98)
