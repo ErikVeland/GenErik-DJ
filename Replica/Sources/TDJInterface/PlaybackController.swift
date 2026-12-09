@@ -878,6 +878,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         guard !pendingTransport.isEmpty || !pendingControlValues.isEmpty else { return }
         let ordered = pendingTransport.values.sorted {
             if $0.stopsTransport != $1.stopsTransport { return $0.stopsTransport }
+            if $0.prioritizesSubmission != $1.prioritizesSubmission { return $0.prioritizesSubmission }
             if $0.lane.prioritizesRelease != $1.lane.prioritizesRelease { return $0.lane.prioritizesRelease }
             return $0.identity < $1.identity
         }
@@ -1869,6 +1870,9 @@ extension PlaybackController {
             default: false
             }
         }
+        var prioritizesSubmission: Bool {
+            stopsTransport || control.isHotcuePreviewPark
+        }
     }
     public var preparingSourceDecks: Set<DeckID> {
         Set(preparationTasks.keys.flatMap { lane in
@@ -2014,7 +2018,7 @@ extension PlaybackController {
         case .tempo(let target, _, _), .freeRate(let target, _, _): pendingTempoTargets[lane] = target
         default: break
         }
-        if tracked.retriesWhenFull, !tracked.stopsTransport, !pendingTransport.isEmpty {
+        if tracked.retriesWhenFull, !tracked.prioritizesSubmission, !pendingTransport.isEmpty {
             pendingTransport[lane] = tracked
             startControlMaintenance()
             return 0

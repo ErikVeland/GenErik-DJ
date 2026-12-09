@@ -23,8 +23,8 @@
 #include "TDJGroove.h"
 
 #define STANDARD_COMMAND_CAPACITY 128u
-#define SLICER_RELEASE_COMMAND_CAPACITY (STANDARD_COMMAND_CAPACITY + TDJ_DECK_COUNT)
-#define COMMAND_CAPACITY (SLICER_RELEASE_COMMAND_CAPACITY + TDJ_DECK_COUNT)
+#define CONTACT_RELEASE_COMMAND_CAPACITY (STANDARD_COMMAND_CAPACITY + TDJ_DECK_COUNT)
+#define COMMAND_CAPACITY (CONTACT_RELEASE_COMMAND_CAPACITY + TDJ_DECK_COUNT)
 #define MESSAGE_CAPACITY 512u
 
 enum { LOOP_EXPORT_IDLE, LOOP_EXPORT_WAITING, LOOP_EXPORT_READY, LOOP_EXPORT_UNAVAILABLE };
@@ -3467,15 +3467,17 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
     unsigned read = atomic_load_explicit(&e->command_read, memory_order_acquire);
     unsigned next = (write + 1) % COMMAND_CAPACITY;
-    // Keep space for Slicer lifts and Stop in the same FIFO.
+    // Keep space for preview lifts and Stop in the same FIFO.
     bool stops_playback = command.kind == TDJ_PLAY &&
         (command.flag == TDJ_PLAY_CANCEL_QUEUED || command.flag == TDJ_PLAY_STOP);
-    bool releases_slicer = command.kind == TDJ_TOUCH && !command.flag && command.value == TDJ_TOUCH_SUPERSLICER_RELEASE;
+    bool preview_lift = command.kind == TDJ_TOUCH && !command.flag &&
+        (command.value == TDJ_TOUCH_SUPERSLICER_RELEASE ||
+         (command.value == TDJ_TOUCH_CUE_PARK && command.value3 == TDJ_TOUCH_CUE_PREVIEW_ONLY));
     unsigned capacity = STANDARD_COMMAND_CAPACITY;
     if (stops_playback)
         capacity = COMMAND_CAPACITY;
-    else if (releases_slicer)
-        capacity = SLICER_RELEASE_COMMAND_CAPACITY;
+    else if (preview_lift)
+        capacity = CONTACT_RELEASE_COMMAND_CAPACITY;
     unsigned used = (write + COMMAND_CAPACITY - read) % COMMAND_CAPACITY;
     if (used >= capacity - 1)
         return false;
