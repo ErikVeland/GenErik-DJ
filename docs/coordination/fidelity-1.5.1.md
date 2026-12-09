@@ -522,6 +522,16 @@ The GenErik baseline settles the last dry sample over two milliseconds. Ordinary
 
 All 12 initial Mac cases reproduced the baseline difference. After the change, all 20 Stop cases and 15 related Mac cases passed. The Stop cases cover resident and streamed audio, Key Lock, 44.1 and 48 kHz, and a fade that crosses Loop Out. The parked cue, peer source progression and isolated peer headphone samples matched their controls exactly. The prepared Key Lock fade at 48 kHz differed from uninterrupted playback by at most 0.000029 of full scale in the boundary probe. All 154 archive cases and the iOS ARM64 syntax checks passed. A10X audio and callback measurements remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r941`.
 
+### Live Key Lock on both decks
+
+R942 follows TDJ1 Key Lock command `0x84` from dispatcher case `0x55042` to the deck toggle at `0x186728` and voice update at `0x17C668`. The voice schedules retirement and requests a replacement cache entry. In the replayed archive profile, the deadline is 27,170 output frames after enable and 1,024 after disable. The 255-frame mixer transition ends at that deadline. Both caches contain prepared samples in this fixture. It does not measure cache-worker latency or the alternate enable profile in the disassembly. [Archive mixer replay](../../tools/fidelity/arm_key_lock_handoff.py)
+
+GenErik's Key control submits a source change through the playback controller. The accepted renderer snapshot supplies the displayed Key Lock state. The DSP blends the pitch-preserving processor with normal playback at the current source position. The baseline let both live enables start a processor in one 64- or 128-frame callback. The two primes used 0.81–0.84 ms of host thread CPU in the failing cases.
+
+Live enables now share the short-callback budget with scratch returns. An enable that needs a processor waits for a free callback while the source keeps advancing. The change preserves GenErik's existing immediate control response and local blend. With two simultaneous enables, the second processor starts one short callback later. The 512-frame case still starts both in the first callback. Cancelling a pending enable keeps its processor idle.
+
+The nine Mac cases compare master and isolated headphones sample for sample with a control, and check Sync and exact source advance. They cover resident and prepared file-backed audio. All 36 focused core cases, six interface cases, 48 archive cases and iOS ARM64 syntax checks passed. A parallel regression run exhausted the shared test stream pool. All Stop cases passed in the serial run. A10X callback cost, matched stretch audio and Key Lock changes at Loop Out remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r942`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

@@ -59,7 +59,7 @@ typedef struct {
     bool scratch_resume_synced;
     int32_t state;
     unsigned promoted_exit;
-    bool synced, keylock, has_started, scratch_keylock_return;
+    bool synced, keylock, has_started, scratch_keylock_return, keylock_enable_pending;
     groove_sync groove;
     tdj_beatgrid_map map;
     bool map_dirty;
@@ -3800,6 +3800,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     d->pending_touch_rate_valid = false;
     set_performance_rate(e, index, 1, false);
     d->scratch_keylock_return = false;
+    d->keylock_enable_pending = false;
     d->continuing = d->position;
     if (!any_deck_active(e)) {
         advance_clock_epoch(e);
@@ -4112,6 +4113,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             d->jump_pending = false;
             d->performance_rate = 1;
             d->scratch_keylock_return = false;
+            d->keylock_enable_pending = false;
             release_deck_claims(e, (unsigned)i);
         }
         return TDJ_OK;
@@ -5381,7 +5383,9 @@ static int apply(tdj_engine *e, tdj_command c) {
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
-        d->keylock = c.flag != 0;
+        if (d->keylock != proposed.keylock)
+            d->keylock_enable_pending = proposed.keylock && d->state == TDJ_PLAYING;
+        d->keylock = proposed.keylock;
         return TDJ_OK;
     }
     if (c.kind == TDJ_SYNC_RESTORE) {
@@ -6038,7 +6042,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         (e->decks[0].scratch_keylock_return || e->decks[0].scratch_resume_at) &&
         audible_second_return_first(e, count, cue_left != NULL))
         waiting_keylock_deck = 1;
-    bool scratch_keylock_started = false;
+    bool keylock_rebuild_started = false;
     uint64_t prime_counts[2];
     bool may_prepare_return = count && count <= 128 && mix_decks == 2 &&
         !e->decks[0].stem_split && !e->decks[1].stem_split && should_prepare_scratch_pair(e, e->frame + count);
@@ -6450,16 +6454,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             bool preview_silent = e->frame < transition->preview_silent_until;
             bool incoming_silent = (fade->length && fade->incoming_silent) || preview_silent;
-            // Keep both decks moving while the short callback rebuilds one scratch return.
-            if (!held_scratch && !incoming_silent && d->scratch_keylock_return && !d->stream_starved &&
-                !d->braking && d->performance_rate == 1) {
-                if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12) {
-                    render_keylock = !scratch_keylock_started &&
+            // Keep the current audio running until a short callback can rebuild this processor.
+            if ((d->scratch_keylock_return || d->keylock_enable_pending) && !held_scratch &&
+                !incoming_silent && !d->stream_starved && !d->braking && d->performance_rate == 1) {
+                if (count <= 128 && render_keylock && !d->stem_split && fabs(source_rate(e, d) - 1) > 1e-12 &&
+                    (d->scratch_keylock_return || !tdj_keylock_primed(e->keylocks[i]))) {
+                    render_keylock = !keylock_rebuild_started &&
                                      (waiting_keylock_deck < 0 || waiting_keylock_deck == i);
-                    scratch_keylock_started |= render_keylock;
+                    keylock_rebuild_started |= render_keylock;
                 }
-                if (render_keylock || !d->keylock)
+                if (render_keylock || !d->keylock) {
                     d->scratch_keylock_return = false;
+                    d->keylock_enable_pending = false;
+                }
             }
             if (held_scratch) {
                 double visible = motion->signed_head ? fmax(0, motion->last_position) : motion->last_position;
@@ -6795,7 +6802,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         tdj_recording_finish_block(recording, &capture, recorded_generations, recorded_offsets,
                                    (unsigned)e->deck_count, &tracklist);
     }
-    if (may_prepare_return && !scratch_keylock_started &&
+    if (may_prepare_return && !keylock_rebuild_started &&
         prime_counts[0] == tdj_keylock_prime_count(e->keylocks[0]) &&
         prime_counts[1] == tdj_keylock_prime_count(e->keylocks[1]) &&
         should_prepare_scratch_pair(e, e->frame))

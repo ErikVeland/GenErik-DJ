@@ -27,6 +27,7 @@ void tdj_keylock_sample_stream_spans(tdj_keylock *processor, void *context, tdj_
                                      double speed, bool enabled, double loop_start, double loop_end, float *left,
                                      float *right);
 uint64_t tdj_keylock_prime_count(const tdj_keylock *processor);
+bool tdj_keylock_primed(const tdj_keylock *processor);
 void tdj_keylock_prepare_return(tdj_keylock *processor, const float *samples, void *context,
                                 tdj_source_reader reader, tdj_source_span_reader spans, uint64_t frames,
                                 double source_rate, double position, double speed, double loop_start, double loop_end);
