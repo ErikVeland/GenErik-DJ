@@ -3467,11 +3467,12 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
     unsigned read = atomic_load_explicit(&e->command_read, memory_order_acquire);
     unsigned next = (write + 1) % COMMAND_CAPACITY;
-    // Keep space for a Slicer lift and a queued Play cancellation per deck.
-    bool cancels_queued_play = command.kind == TDJ_PLAY && command.flag == TDJ_PLAY_CANCEL_QUEUED;
+    // Keep space for Slicer lifts and Stop in the same FIFO.
+    bool stops_playback = command.kind == TDJ_PLAY &&
+        (command.flag == TDJ_PLAY_CANCEL_QUEUED || command.flag == TDJ_PLAY_STOP);
     bool releases_slicer = command.kind == TDJ_TOUCH && !command.flag && command.value == TDJ_TOUCH_SUPERSLICER_RELEASE;
     unsigned capacity = STANDARD_COMMAND_CAPACITY;
-    if (cancels_queued_play)
+    if (stops_playback)
         capacity = COMMAND_CAPACITY;
     else if (releases_slicer)
         capacity = SLICER_RELEASE_COMMAND_CAPACITY;
@@ -4450,6 +4451,11 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_PLAY) {
+        if (c.flag == TDJ_PLAY_STOP) {
+            if (d->state == TDJ_PLAYING)
+                stop_deck_playback(e, c.deck, d);
+            return TDJ_OK;
+        }
         if (c.flag == TDJ_PLAY_CANCEL_QUEUED && !deck_active(d))
             return TDJ_OK;
         bool preparation_play = c.flag == TDJ_PLAY_SLICE_PREPARATION;

@@ -522,6 +522,14 @@ The GenErik baseline settles the last dry sample over two milliseconds. Ordinary
 
 All 12 initial Mac cases reproduced the baseline difference. After the change, all 20 Stop cases and 15 related Mac cases passed. The Stop cases cover resident and streamed audio, Key Lock, 44.1 and 48 kHz, and a fade that crosses Loop Out. The parked cue, peer source progression and isolated peer headphone samples matched their controls exactly. The prepared Key Lock fade at 48 kHz differed from uninterrupted playback by at most 0.000029 of full scale in the boundary probe. All 154 archive cases and the iOS ARM64 syntax checks passed. A10X audio and callback measurements remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r941`.
 
+### Ordinary Stop with a full command queue
+
+R967 replayed the TDJ1 Stop path from the deck press at `0x4CED8` through the voice retirement at `0x18E3B0`. All 10 mixer cases reproduced the 255 audible frames at 44.1 kHz. The replay also passed 120 Stop position checks and 24 queued Play checks. The archive fixture has no GenErik command queue.
+
+The Mac fixture fills all 127 standard command slots with mixer updates and presses Stop through the playback controller used by the touchscreen and original Z1. Before the change, Deck B played past the press and did not park on the selected frame in any of the four cases. The controller now sends an explicit Stop for a confirmed playing deck. That command uses the same reserve as queued Play cancellation. The renderer keeps the order of accepted commands and treats Stop on an already stopped deck as a no-op.
+
+All four cases matched the unloaded queue sample for sample from the first callback through the end of the fade. The cases cover resident and streamed audio at 64 and 128 frames per callback. The deck parked at the same source frame, and the peer deck and isolated headphones matched their controls. All 36 focused Mac cases passed, including queued Play cancellation and the original Z1 chord during a held slice. The iOS ARM64 syntax checks passed with the existing C recorder warning. Physical input delivery and A10X callback timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r967/`.
+
 ### Live Key Lock on both decks
 
 R942 follows TDJ1 Key Lock command `0x84` from dispatcher case `0x55042` to the deck toggle at `0x186728` and voice update at `0x17C668`. The voice schedules retirement and requests a replacement cache entry. In the replayed archive profile, the deadline is 27,170 output frames after enable and 1,024 after disable. The 255-frame mixer transition ends at that deadline. Both caches contain prepared samples in this fixture. It does not measure cache-worker latency or the alternate enable profile in the disassembly. [Archive mixer replay](../../tools/fidelity/arm_key_lock_handoff.py)

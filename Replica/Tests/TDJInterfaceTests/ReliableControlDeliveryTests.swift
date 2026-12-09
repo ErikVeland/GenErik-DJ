@@ -122,3 +122,56 @@ func queuedHandoffSurvivesPressureAndCanBeCancelled(cancel: Bool) async throws {
     }
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true], [64, 128]) @MainActor
+func ordinaryStopReachesTheFirstCallbackWithFullMixerQueue(streamed: Bool, block: Int) async throws {
+    let rate = 44100.0
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: rate)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let actual = model.playback
+    let control = try PlaybackController(offline: true, sampleRate: rate)
+    defer { actual.stopAudio(); control.stopAudio() }
+    let count = 24_000
+    let signal: [Float] = (0..<count).flatMap { frame in [0, 0.1 + Float((7 * frame) % 257) / 2048] }
+    let url = root.appendingPathComponent("stop.pcm")
+    if streamed { try signal.withUnsafeBytes { try Data($0).write(to: url) } }
+
+    for playback in [actual, control] {
+        let core = playback.core
+        let peer = try PCMAsset(
+            interleavedStereo: Array(repeating: [Float(0.2), 0], count: count).flatMap { $0 }, sampleRate: rate)
+        let source = try streamed ? PCMAsset(
+            streamedFile: url, frames: UInt64(count), sampleRate: rate, outputSampleRate: rate)
+            : PCMAsset(interleavedStereo: signal, sampleRate: rate)
+        let peerID = try core.load(peer, deck: .a, grid: nil, synced: false)
+        try await playback.load(track: track, store: store, deck: .b, preparedAsset: source, synced: false)
+        try core.play(deck: .a, generation: peerID)
+        try playback.play(.b)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .a)
+        for _ in 0..<8 { _ = core.renderBusesOffline(frames: 128) }
+        playback.maintainControlState()
+    }
+    let core = actual.core
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.b.phase == .playing)
+    for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+    #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+    try actual.play(.b)
+    try control.play(.b)
+    var tail: [Float] = []
+    for _ in 0..<(384 / block) {
+        let underPressure = core.renderBusesOffline(frames: block)
+        let onTime = control.core.renderBusesOffline(frames: block)
+        #expect(underPressure.left == onTime.left && underPressure.cueLeft == onTime.cueLeft)
+        #expect(underPressure.cueRight == onTime.cueRight)
+        #expect(underPressure.right == onTime.right)
+        tail.append(contentsOf: underPressure.right)
+    }
+    let after = try #require(core.snapshot())
+    #expect(after.b.phase == .paused && after.b.sourceFrame == before.b.sourceFrame)
+    #expect(after.a.phase == .playing && after.a.sourceFrame == before.a.sourceFrame + 384)
+    #expect(tail.prefix(255).allSatisfy { $0 > 0 } && tail.dropFirst(255).allSatisfy { $0 == 0 })
+    #expect(!core.streamingSummary().continuityFailed)
+}
