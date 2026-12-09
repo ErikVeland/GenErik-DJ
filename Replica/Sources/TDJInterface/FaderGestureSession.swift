@@ -160,34 +160,59 @@ enum FaderAxis: Equatable { case horizontal, vertical }
         let inset: Double
         var y: Double
 
-        var value: Double { CrossfaderGestureSession.value(y: y * height, height: height, inset: inset) }
+        var point: Double { y * height }
+        var travel: Double { max(1, height - inset * 2) }
+        var target: Double {
+            let offset = (point - inset) / travel - 0.5
+            let magnitude = 0.7 * max(0, abs(offset) - 0.1) / 0.4
+            return min(1, max(0, 0.5 + (offset < 0 ? -magnitude : magnitude)))
+        }
+
         func displacement(from previous: Contact) -> Double {
-            (y - previous.y) * height / max(1, height - inset * 2)
+            (y - previous.y) * height / travel
         }
     }
 
+    private struct MissedContact {
+        var contact: Contact
+        let time: TimeInterval
+    }
+
     private var contacts: [Contact] = []
+    private var missed: MissedContact?
     private var lastTarget: Double?
     private var centreDisplacement = 0.0
 
     func handle(
         _ event: SurfaceEvent, height: Double, inset: Double, current: @autoclosure () -> Double? = nil,
+        displayed: Double? = nil, time: TimeInterval = ProcessInfo.processInfo.systemUptime,
         change: (Double) -> Void
     ) {
         switch event.phase {
         case .began:
-            let count = contacts.count
             for point in event.points where !contacts.contains(where: { $0.id == point.id }) {
-                contacts.append(Contact(id: point.id, height: height, inset: inset, y: point.y))
+                guard event.changed?.contains(point.id) != false, missed?.contact.id != point.id else { continue }
+                let contact = Contact(id: point.id, height: height, inset: inset, y: point.y)
+                if !contacts.isEmpty {
+                    contacts.append(contact)
+                    anchor(contact.target, change: change)
+                    continue
+                }
+                let start = current() ?? lastTarget ?? 0.5
+                admit(contact, current: start, displayed: displayed ?? start, time: time, change: change)
             }
-            if contacts.count > count, let target = contacts.last?.value { anchor(target, change: change) }
         case .moved:
+            if let id = missed?.contact.id, event.changed?.contains(id) != false,
+                let point = event.points.first(where: { $0.id == id })
+            {
+                missed?.contact.y = point.y
+            }
             guard let previous = contacts.last else { return }
             for point in event.points where event.changed?.contains(point.id) != false {
                 if let index = contacts.firstIndex(where: { $0.id == point.id }) { contacts[index].y = point.y }
             }
             guard let owner = contacts.last, owner.y != previous.y else { return }
-            let start = current() ?? lastTarget ?? previous.value
+            let start = current() ?? lastTarget ?? 0.5
             if start != lastTarget { centreDisplacement = 0 }
             let offset = start - 0.5 + centreDisplacement + owner.displacement(from: previous)
             let atCentre = abs(offset) < 0.04
@@ -198,10 +223,28 @@ enum FaderAxis: Equatable { case horizontal, vertical }
         case .ended:
             let count = contacts.count
             contacts.removeAll { event.ending.contains($0.id) }
-            if contacts.count < count, let target = contacts.last?.value { anchor(target, change: change) }
+            if contacts.count < count, let target = contacts.last?.target { anchor(target, change: change) }
         case .cancelled:
             contacts.removeAll(keepingCapacity: true)
+            missed = nil
         }
+    }
+
+    private func admit(_ contact: Contact, current: Double, displayed: Double, time: TimeInterval, change: (Double) -> Void) {
+        let thumb = contact.inset + displayed * contact.travel
+        let onThumb = abs(Float(contact.point) - Float(thumb)) < 22
+        let quickRecontact = missed.map {
+            time - $0.time < 0.245 && abs(Float(contact.point) - Float($0.contact.point)) < 22
+        } ?? false
+        guard onThumb || quickRecontact else {
+            missed = MissedContact(contact: contact, time: time)
+            return
+        }
+        missed = nil
+        contacts.append(contact)
+        lastTarget = current
+        centreDisplacement = 0
+        if quickRecontact { anchor(contact.target, change: change) }
     }
 
     private func anchor(_ target: Double, change: (Double) -> Void) {

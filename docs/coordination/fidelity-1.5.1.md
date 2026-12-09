@@ -696,6 +696,14 @@ The new host test covers an idle and a full native command queue. The first thre
 
 All 44 focused Mac cases, 646 archive checks and the iOS ARM64 Swift parse passed. The related checks cover contact handoff, output gain, isolated cue, waveform cancellation and EQ input under queue pressure.
 
+### iPad crossfader thumb grab and close recontact
+
+R960 runs the archived touch-down entry at `0xFA768` with supplied thumb geometry and time. The first contact arms movement only when its distance along the strip is less than 22 points from the thumb. That contact sends no target until it moves. A missed contact stays available for the next touch after lift. A second touch less than 22 points away and less than 245 ms after the miss sends a direct target through `0xFA640`. The replay verifies both boundaries and the direct target. [Archive crossfader replay](../../tools/fidelity/arm_crossfader_contacts.py)
+
+The GenErik baseline treated touch-down anywhere as an immediate fader move. It failed all ten focused host cases. The iPad now uses the displayed thumb to admit a drag and the newest accepted mixer setting as the drag baseline. A missed contact stays silent on motion and lift. The close recontact and surviving-contact handoff use the archive's direct position curve over GenErik's existing travel. Physical delivery and touch feel remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r960`.
+
+All 32 focused Mac cases, 663 archive checks and the iOS ARM64 Swift parse passed. The Mac run covers both admission boundaries, contact handoff, the Z1 change during drag, and headphone isolation. The streamed waveform and loop regressions also passed.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

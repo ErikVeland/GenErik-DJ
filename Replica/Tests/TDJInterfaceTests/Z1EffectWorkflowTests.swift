@@ -106,7 +106,7 @@ func iPadCrossfaderReleasesToTheSurvivorAndLeavesTheZ1SettingOnFinalLift(cancell
         _ = fixture.playback.core.renderBusesOffline(frames: 512)
     }
     let session = CrossfaderGestureSession()
-    var older = SurfacePoint(id: 1, x: 0.5, y: 0.25)
+    var older = SurfacePoint(id: 1, x: 0.5, y: 0.5)
     var newer = SurfacePoint(id: 2, x: 0.5, y: 0.75)
     func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = [], changed: Set<Int>? = nil) {
         session.handle(.init(phase: phase, points: points, ending: ending, changed: changed), height: 100, inset: 0) {
@@ -128,22 +128,22 @@ func iPadCrossfaderReleasesToTheSurvivorAndLeavesTheZ1SettingOnFinalLift(cancell
     }
     send(.began, [older])
     send(.began, [older, newer])
-    try position(0.75)
+    try position(0.7625)
     older.y = 0.4
     send(.moved, [older, newer], changed: [older.id])
-    try position(0.75)
+    try position(0.7625)
     newer.y = 0.82
     send(.moved, [older, newer], changed: [newer.id])
-    try position(0.82)
+    try position(0.8325)
     let ending = newestFirst ? newer : older
     var survivor = newestFirst ? older : newer
     var finalPoint = ending
     finalPoint.y = 0.96
     lift(ending, points: [finalPoint, survivor])
-    try position(survivor.y)
+    try position(newestFirst ? 0.5 : 0.885)
     survivor.y = 0.62
     send(.moved, [survivor], changed: [survivor.id])
-    try position(0.62)
+    try position(newestFirst ? 0.72 : 0.685)
     let finalHardware = try hardware(1100)
     for fixture in [model, control] { fixture.receiveZ1(finalHardware) }
     let expectedPosition = try #require(control.playback.core.snapshot()).crossfader
