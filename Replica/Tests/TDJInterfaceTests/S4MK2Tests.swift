@@ -4,6 +4,106 @@ import Testing
 
 @testable import TDJInterface
 
+@Test(arguments: [false, true], [false, true])
+func s4MK2ShiftPlayTogglesKeyLockOnTheSelectedLayer(left: Bool, outer: Bool) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let own = left ? 12 : 11
+    let peer = left ? 11 : 12
+    let deck: DeckID = left ? (outer ? .c : .a) : (outer ? .d : .b)
+    let play = S4MK2Event.action(left ? .playA : .playB, deck, 1)
+    let keyLock = S4MK2Event.action(left ? .keylockA : .keylockB, deck, 1)
+    func transportEvents() -> [S4MK2Event] {
+        controls.consume(report).filter {
+            switch $0 {
+            case .action(.playA, _, _), .action(.playB, _, _),
+                .action(.keylockA, _, _), .action(.keylockB, _, _), .cueLatch:
+                true
+            default:
+                false
+            }
+        }
+    }
+    _ = transportEvents()
+    if outer {
+        report[left ? 14 : 9] = 0x20
+        _ = transportEvents()
+    }
+    report[peer] = 8
+    report[own] = 1
+    #expect(transportEvents() == [play])
+    report[own] = 0
+    #expect(transportEvents().isEmpty)
+
+    report[own] = 9
+    #expect(transportEvents() == [play])
+    report[own] = 8
+    #expect(transportEvents().isEmpty)
+    report[own] = 1
+    #expect(transportEvents() == [keyLock])
+    report[own] = 0
+    #expect(transportEvents().isEmpty)
+
+    report[own] = 2
+    _ = transportEvents()
+    report[own] = 3
+    #expect(transportEvents() == [.cueLatch(deck)])
+    report[own] = 10
+    #expect(transportEvents().isEmpty)
+    report[own] = 11
+    #expect(transportEvents() == [keyLock])
+    #expect(transportEvents().isEmpty)
+    report[own] = 2
+    #expect(transportEvents().isEmpty)
+}
+
+@Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    await model.importFiles([base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")])
+    let track = try #require(model.library.tracks.first)
+    model.load(trackID: track.id, deck: .a)
+    await model.flushWrites()
+
+    var controls = S4MK2Controls()
+    var bytes = [UInt8](repeating: 0, count: 98)
+    func send(_ transport: UInt8) {
+        bytes[12] = transport
+        for event in controls.consume(bytes) {
+            if case .action(let action, let deck, let value) = event {
+                model.applyController(action, value: value, targetDeck: deck)
+            }
+        }
+    }
+
+    let ready = try #require(model.playbackSnapshot).a
+    #expect(ready.phase == .ready || ready.phase == .paused)
+    send(8)
+    send(9)
+    await model.flushWrites()
+    let parked = try #require(model.playbackSnapshot).a
+    #expect(parked.phase == ready.phase && parked.sourceFrame == ready.sourceFrame)
+    #expect(parked.keylock != ready.keylock)
+
+    send(0)
+    send(1)
+    _ = model.playback.core.renderOffline(frames: 4096)
+    model.refreshPlayback()
+    let playing = try #require(model.playbackSnapshot).a
+    #expect(playing.phase == .playing)
+    send(8)
+    send(9)
+    _ = model.playback.core.renderOffline(frames: 4096)
+    model.refreshPlayback()
+    await model.flushWrites()
+    let continued = try #require(model.playbackSnapshot).a
+    #expect(continued.phase == .playing && continued.sourceFrame > playing.sourceFrame)
+    #expect(continued.keylock == ready.keylock && continued.synced == ready.synced)
+}
+
 @Test func s4MK2TransportLightsMatchArchivedSteadyAndHeldStates() throws {
     let core = try SampleTransport(sampleRate: 48_000)
     var controls = S4MK2Controls()

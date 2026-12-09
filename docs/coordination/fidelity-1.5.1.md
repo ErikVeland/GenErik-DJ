@@ -811,6 +811,12 @@ GenErik now sends the archived steady light levels. Inactive transport lamps use
 
 All 72 focused Mac tests and the iOS ARM64 syntax check passed. The baseline failed all five transport light checks. Ten archived cases also reproduced a separate Cue phase ramp. The engine state that activates the ramp and the mapping of queued transport feedback remain open. The Shift+Play input action still needs a separate comparison. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r884/`. Physical light output and A10X response remain open.
 
+R885 replayed 22 digital input reports through the archived button decoder and the two Play callbacks. Play sends `0x17`. With Shift held on the same side, Play sends `0x84` for Key Lock. The original processes Play before Shift when both change in one report, so Play uses the previous Shift state. A held Play button and release send no further command. All eight engine checks toggled Key Lock on the addressed deck and kept the peer setting. [ARM replay](../../tools/fidelity/arm_s4mk2_shift_play.py)
+
+GenErik uses the same press order on both sides. The shortcut also follows the selected C or D layer. It takes priority over the held-Cue latch. The unshifted Play press still takes over a held Cue. Physical button timing, queued light feedback and the Cue phase ramp remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r885/`.
+
+All 29 focused Mac tests and the iOS ARM64 syntax check passed. The loaded-track test checked the stopped position, playhead advance during playback and Sync after a Key Lock toggle.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
