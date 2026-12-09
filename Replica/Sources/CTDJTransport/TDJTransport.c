@@ -682,8 +682,8 @@ static uint32_t live_sync_clock_decks(tdj_engine *e) {
             continue;
         if (d->synced && d->bpm > 0)
             references |= 1u << i;
-        if (d->bpm > 0 && d->bpm <= 1000 && !d->map.count && !d->groove.mode && !d->loop_enabled &&
-            !d->loop_rolling && !d->braking && d->performance_rate == 1 && !d->stream_failed)
+        if (d->bpm > 0 && d->bpm <= 1000 && !d->map.count && !d->groove.mode &&
+            !d->loop_rolling && !d->hotcue_loop_tail && !d->braking && d->performance_rate == 1 && !d->stream_failed)
             eligible |= 1u << i;
     }
     if (references & (references - 1))

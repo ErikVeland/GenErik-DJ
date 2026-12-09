@@ -2075,8 +2075,8 @@ private final class LiveSyncReadGate: @unchecked Sendable {
 }
 
 extension StreamedPlaybackIntegrationTests {
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    @MainActor func streamedClockTakeoverKeepsTheIndependentCue(keylock: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    @MainActor func streamedClockTakeoverKeepsTheIndependentCue(keylock: Bool, looped: Bool) async throws {
         let (streamed, resident, root, track, store) = try await fixture(bpm: 24)
         defer {
             streamed.stopAudio()
@@ -2112,7 +2112,13 @@ extension StreamedPlaybackIntegrationTests {
             try controller.setMixer(.cueBlend, value: 0)
             try controller.setMixer(.cue, value: 1, deck: .b)
             for _ in 0..<4 { _ = controller.core.renderBusesOffline(frames: 512) }
+            if looped {
+                try controller.perform(.flux, deck: .a)
+                try controller.perform(.loop, deck: .a, value: 0, end: 3000)
+                await controller.flushSourcePreparations()
+            }
             let before = try #require(controller.core.snapshot())
+            try #require(before.a.loopEnabled == looped && before.a.fluxEnabled == looped)
             try #require(before.a.phase == .playing && before.a.speed == 1.25)
             try controller.restoreSync(deck: .a, bar: true)
             await controller.flushSourcePreparations()
@@ -2120,9 +2126,11 @@ extension StreamedPlaybackIntegrationTests {
             #expect(accepted.a.synced && accepted.a.keylock == keylock)
             #expect(accepted.masterBPM == 24 && accepted.a.speed == 1)
             #expect(accepted.a.sourceFrame == before.a.sourceFrame)
+            #expect(accepted.a.loopEnabled == looped && accepted.a.fluxEnabled == looped)
             #expect(accepted.b.phase == before.b.phase && accepted.b.sourceFrame == before.b.sourceFrame)
             #expect(accepted.b.speed == before.b.speed && accepted.b.synced == before.b.synced)
         }
+        let accepted = try #require(streamed.core.snapshot())
         for _ in 0..<8 {
             let actual = streamed.core.renderBusesOffline(frames: 128)
             let expected = resident.core.renderBusesOffline(frames: 128)
@@ -2131,6 +2139,11 @@ extension StreamedPlaybackIntegrationTests {
             #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
             #expect(actual.cueLeft.allSatisfy { $0 == 0 } && actual.cueRight.allSatisfy { $0 < 0 })
         }
+        let after = try #require(streamed.core.snapshot())
+        let continuousFrame = accepted.a.sourceFrame + 1024 * rate / accepted.sampleRate
+        let expectedFrame = looped ? continuousFrame.truncatingRemainder(dividingBy: 3000) : continuousFrame
+        #expect(continuousFrame > 3000)
+        #expect(abs(after.a.sourceFrame - expectedFrame) < 1e-6)
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 

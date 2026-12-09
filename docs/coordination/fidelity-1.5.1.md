@@ -590,9 +590,19 @@ R1003 applies the TDJ1 takeover rule to a playing deck with a fixed grid when no
 
 The archive clock projection at the press confirms that the phase correction adds to the running clock. In the paired Deck A case at 96 BPM, GenErik now keeps source frame 52,920 and adopts 120 BPM. The parked follower at beat 2.197 starts immediately in all 16 cases for that cue. It previously queued for beat 6. All 48 paired cases agree on whether Play starts immediately. The tested phase differs by at most 0.013 beats. TDJ1 measures its scheduled voice while GenErik uses the live source position.
 
-GenErik retains the shared clock for an already queued start and for active loop or adaptive-grid playback on the selected deck. A playing synced peer still supplies the bar reference. The active clock also stays in place during a waveform contact or when the Loop Recorder or patterns use it. The renderer makes this decision at acceptance. The same eligibility check guides preparation from the published snapshot.
+R1003 retains the shared clock for an already queued start and for active loop or adaptive-grid playback. R1004 extends takeover to ordinary loops below. A playing synced peer still supplies the bar reference. The active clock also stays in place during a waveform contact or when the Loop Recorder or patterns use it. The renderer makes this decision at acceptance. The same eligibility check guides preparation from the published snapshot.
 
 All 49 focused Mac cases passed. Streamed and resident renders matched sample for sample on master and cue through a 1.25× to 1× change with both Key Lock settings. The queued-start test retained the deadline and restored the cue on cancellation. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical A10X timing and the archive comparison for takeover inside an active loop remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1003`. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Paired probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### Live Sync takeover inside an ordinary loop
+
+R1004 uses TDJ1's native loop setup at `0x1799B0` before replaying the Sync button and the tempo consumer. The executable initializes its own loop-type table. All 16 cases adopt the selected track's tempo and retain the one-beat loop and its Flux setting. The eight Flux-off and Flux-on pairs produce the same voice schedule through takeover.
+
+GenErik previously required an existing shared-clock phase inside the loop. All four baseline cases returned no source preparation target because the phase fell outside their one-beat loop. Ordinary fixed-grid loops can now use the takeover path. The renderer prepares the rate at the live cursor and keeps the loop bounds and Flux continuation. Loop rolls, Hotcue tails, queued actions and active contacts still protect their existing clock.
+
+All 18 focused Mac cases passed. Both Key Lock settings kept master and headphone cue audible through an ordinary wrap. The streamed and resident renders matched sample for sample. Flux off exits at the audible position. Flux on exits at the continuing position in the one-beat fixture. All 64 non-loop archive regressions matched. The iOS ARM64 syntax check retained the existing Loop Recorder warning.
+
+The archive setup activates the loop immediately before the press. A separate attempt to warm the loop earlier left gaps in the replay. The controller evidence establishes tempo, bounds and scheduled voices. Exact original wrap audio and the Flux dismissal after takeover remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1004`. [Archive loop replay](../../tools/fidelity/arm_live_sync_loop.py) · [Renderer checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
 
 ### Second Play during an ordinary queued start
 
