@@ -2018,7 +2018,12 @@ extension PlaybackController {
         case .tempo(let target, _, _), .freeRate(let target, _, _): pendingTempoTargets[lane] = target
         default: break
         }
-        if tracked.retriesWhenFull, !tracked.prioritizesSubmission, !pendingTransport.isEmpty {
+        // Let a slice lift use its reserved slot ahead of work for the other deck.
+        let canBypassPeerBacklog = control.isSuperSlicerRelease && pendingTransport.keys.allSatisfy { pendingLane in
+            guard let pendingDeck = pendingLane.deck else { return false }
+            return pendingDeck != lane.deck
+        }
+        if tracked.retriesWhenFull, !tracked.prioritizesSubmission, !canBypassPeerBacklog, !pendingTransport.isEmpty {
             pendingTransport[lane] = tracked
             startControlMaintenance()
             return 0

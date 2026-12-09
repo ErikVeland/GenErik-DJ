@@ -814,6 +814,14 @@ The Mac fixture moves into a prepared Slice or Reverse after original Z1 Stop. I
 
 GenErik now admits the SuperSlicer release in reserved space in the same native FIFO. The Play cancellation reserve has separate capacity. Both busy cases retain the stopped cue and produce zero headphone samples across the deadline. Deck B master matches its control sample for sample. The 26 focused Mac cases and 368 archive comparisons passed. The iOS ARM64 Swift parse passed. The C syntax check passed with the existing recorder conversion warning. Physical delivery and the original's live dispatch-to-callback gap remain open. Logs and the failing baseline are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r966`.
 
+### SuperSlicer lift with a deferred peer command
+
+R976 checks the path from a waveform lift through the Swift controller to the native render queue. The Mac fixture stops Deck A with an original Z1 report. It then submits a prepared slice lift 32 frames before the quarter beat. The native queue holds 127 mixer commands, and the controller has a deferred rate change for Deck B. In the baseline, Slice reaches the headphones and both Slice and Reverse leave the stopped cue.
+
+GenErik now lets the lift use its reserved render slot when all deferred commands belong to the other deck. Commands for the same deck or a shared clock keep their order. Both release cases preserve the exact stopped cue and produce silence in the headphones across the deadline. Deck B master matches its control sample for sample. Its rate change takes effect after maintenance.
+
+The archive dispatch replay confirms that a stopped lift clears the queued slice. The 368 archive comparisons also cover Play handoff, Stop and the deck callback at `0x16E662`. GenErik keeps its quarter-beat onset. The archive fixture supplies the voice before rendering, so the original live dispatch-to-callback interval remains open. All 83 focused Mac cases and the iOS ARM64 Swift parse passed. The failing baseline and replay logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r976`. [Archive dispatch replay](../../tools/fidelity/arm_queued_slice_pad_overlap.py) · [Archive deck callback replay](../../tools/fidelity/arm_cold_waveform_slice_render.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
