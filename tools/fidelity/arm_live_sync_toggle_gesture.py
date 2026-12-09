@@ -54,12 +54,15 @@ class TabletSync(PlayingPhases):
             self.mark_half_sync(selected, player)
         else:
             put(player + 0x1A4, self.phase_aligned)
+        self.emit_toggle(selected)
+        self.phase_after_press = get(player + 0x1A4)[0] & 255
+
+    def emit_toggle(self, selected):
         emitter = self.archive.allocate(0x100)
         for index in (0, 1):
             put(emitter + 0x44 + 24 * index, get(self.players[index] + 0xC)[0])
         self.archive.call(0x148250, emitter, selected)
         self.archive.call(0x51290, root, message, 0, root + 0x3800)
-        self.phase_after_press = get(player + 0x1A4)[0] & 255
 
 
 if __name__ == "__main__":

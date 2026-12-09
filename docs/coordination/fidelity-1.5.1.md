@@ -576,6 +576,16 @@ The eight paired voice replays start both decks through ordinary Play and run th
 
 This replay checks the initial tablet command and the first 2,048 output frames. The display transition after an actual scratch or Hot Cue remains open. GenErik keeps the explicit bar-alignment press. All six focused Mac cases passed. The 16 archived native Play cases match the R1036 results. The replay and executable checksum are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1037/`.
 
+#### Sync report after a playing Hot Cue
+
+R1038 starts two native Play voices, then sends an occupied off-grid Hot Cue to the pad handler at `0x34780`. The playing branch takes `0x36ed0` into the seek at `0x1806f4`. The renderer accepts the cue at source frame 96,469. The display at `0x17f468` reads the new position. The ordinary pad release leaves the phase flag as it was at contact. The replay supplies the two starting phase states and the deck-level Play latch. [Archive replay](../../tools/fidelity/arm_hotcue_sync_report.py)
+
+In 16 paired cases, the phase getter at `0x1865f6` reports the same state before the cue, while held and after release. The cases vary the deck, master tempo, Flux setting and starting phase state. The cue path never calls the phase reporter or the reference adoption function in these cases. An aligned state makes the next native tablet tap turn Sync off. Half-Sync keeps Sync on. The peer PCM matches the control that has no Sync tap across all 4,096 frames.
+
+GenErik sends an ordinary playing pad through `jumpToPlayingHotcue` and the renderer's `TDJ_JUMP_HOTCUE` command. The display and the next tap both read `syncButtonNeedsAlignment`, which calculates the current bar-phase error. The Mac fixture confirms the cue reaches the renderer on either deck. It records an expected failure for the archive's indicator and next-tap result. The next comparison is a tablet waveform scratch release that changes the archive phase flag. Use it to identify when an accepted transport action changes the indicator and the purpose of the next tap. [Host replay](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift) · [Renderer command](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The previous 16 tablet toggle cases, eight paired Half-Sync mixer cases and 16 native Play cases reproduce their saved results. Six focused Mac Sync regressions pass. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1038/`.
+
 #### Cold replacement read during live Sync
 
 R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.

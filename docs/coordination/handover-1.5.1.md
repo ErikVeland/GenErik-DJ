@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Check the Half-Sync recovery from the actual scratch or Hot Cue path through the next display update. R1037 replays the tablet toggle and its first mixer handoff from the native phase report. R1036 keeps the first enable at the live source frame when a synced peer is playing. Paired music through simultaneous Stutter remains open. [Half-Sync tap](fidelity-1.5.1.md#tablet-sync-tap-in-half-sync) · [Steady two-deck exit](fidelity-1.5.1.md#two-deck-phase-after-steady-tempo-stutter-loop-off)
+1. Trace the tablet waveform scratch release through the native phase reporter and the next display update. R1038 shows that a playing Hot Cue preserves the phase flag and records the GenErik gap on both decks. Use the scratch path to identify how the flag changes before fixing the display and tap in GenErik. Paired music through simultaneous Stutter remains open. [Playing Hot Cue](fidelity-1.5.1.md#sync-report-after-a-playing-hot-cue) · [Half-Sync tap](fidelity-1.5.1.md#tablet-sync-tap-in-half-sync) · [Steady two-deck exit](fidelity-1.5.1.md#two-deck-phase-after-steady-tempo-stutter-loop-off)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 

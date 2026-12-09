@@ -85,9 +85,8 @@ class SyncButton(LiveSyncMixer):
         return self.press_prepared(engine, event, selected, request, peer_playing, peer_synced, peer_phase,
                                    tempo, locked, running_clock)
 
-    def press_prepared(self, engine, event, selected, request, peer_playing, peer_synced, peer_phase,
-                       tempo, locked, running_clock):
-        initial_sync, enabled = request
+    def connect_players(self, engine, event, selected, initial_sync, peer_playing, peer_synced, peer_phase,
+                        running_clock):
         arm.mem_write(MIX_CLOCK, bytes(arm.mem_read(CLOCK, 0x30)))
         put(root + 0x804, *words(4 * beat))
         put(root + 0x800, int(running_clock))
@@ -110,6 +109,11 @@ class SyncButton(LiveSyncMixer):
             put(player + 0x30, slot + 4, slot + 8)
             arm.mem_write(player + 0x14, bytes((initial_sync if selected == index else peer_synced,)))
             arm.mem_write(player + 0x1A4, bytes((peer_phase and index != selected,)))
+
+    def press_prepared(self, engine, event, selected, request, peer_playing, peer_synced, peer_phase,
+                       tempo, locked, running_clock):
+        initial_sync, enabled = request
+        self.connect_players(engine, event, selected, initial_sync, peer_playing, peer_synced, peer_phase, running_clock)
         self.recording = True
         self.issue_request(selected, enabled)
         self.recording = False
