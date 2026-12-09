@@ -43,10 +43,11 @@ class EQContactReplay:
         cpu.reg_write(regs[0], result)
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
-    def run(self, ending, peer_contact, offset):
+    def run(self, ending, peer_contact, offset, aligned):
         contacts = [self.archive.allocate(0x40) for _ in range(3)]
+        positions = (0.5, 0.5, 0.75) if aligned else (0.25, 0.5, 0.75)
         for index, contact in enumerate(contacts):
-            put(contact, index + 10, 0, float_word((index + 1) / 4))
+            put(contact, index + 10, 0, float_word(positions[index]))
             put(contact + 0x0C, int(index == 2), 0, 0, float_word(offset))
             arm.mem_write(contact + 0x30, bytes((1, 1, 0, 0)))
         pane_contacts = contacts if peer_contact else contacts[:2]
@@ -65,14 +66,14 @@ class EQContactReplay:
         assert get(self.faders[0] + 0x174)[0] == self.fader_contacts[0] + 4
         assert get(self.fader_contacts[0])[0] == surviving
         assert get(self.faders[1] + 0x174)[0] == self.fader_contacts[1] + 4 * peer_contact
-        assert self.updates == [(self.faders[0], (2 - ending) / 4 - offset)]
+        assert self.updates == [(self.faders[0], positions[1 - ending] - offset)]
 
 
 if __name__ == "__main__":
     archive = ArchiveStretch(b"")
     try:
         replay = EQContactReplay(archive)
-        cases = list(product((0, 1), (False, True), (0, 0.125, -0.125)))
+        cases = list(product((0, 1), (False, True), (0, 0.125, -0.125), (False, True)))
         for case in cases:
             replay.run(*case)
         print(f"{len(cases)} archived EQ releases retained the surviving contact and left the other band alone.")
