@@ -172,18 +172,20 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     "hold", "lift", "late", "late-lift", "late-mid-slice", "late-wrap",
     "late-reverse", "late-reverse-lift", "late-pitch-up", "late-pitch-down",
     "armed-lift", "busy-armed-lift", "busy-armed-reverse-lift",
+    "backlog-armed-lift", "backlog-armed-reverse-lift",
 ]) @MainActor
 func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async throws {
     let delayed = action.hasPrefix("late")
     let liftsEarly = action.hasSuffix("lift")
     let liftsAfterArming = action.contains("armed")
     let fillsLiveQueue = action.hasPrefix("busy")
+    let deferredPeerRate = action.hasPrefix("backlog")
     let cancelsBeforeArming = liftsEarly && !liftsAfterArming
     let family: SuperSlicerFamily? =
         action.contains("reverse") ? .turntablism : action.contains("pitch") ? .pitch : nil
     let row = action.hasSuffix("pitch-up") ? 0.1 : family != nil ? 0.9 : 0.5
     let sliceRate: Double = switch action {
-    case "late-reverse", "late-reverse-lift", "busy-armed-reverse-lift": -1
+    case "late-reverse", "late-reverse-lift", "busy-armed-reverse-lift", "backlog-armed-reverse-lift": -1
     case "late-pitch-up": 5468.0 / 4096
     case "late-pitch-down": 0.75
     default: 1
@@ -198,9 +200,15 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     let span = 16 * rate
     let coldFrame = 12 * rate
     let peer = try PCMAsset(
-        interleavedStereo: Array(repeating: [Float(0.25), 0], count: 120_000).flatMap { $0 }, sampleRate: core.sampleRate)
-    let peerID = try core.load(peer, deck: .b, grid: nil, synced: false)
-    try core.play(deck: .b, generation: peerID)
+        interleavedStereo: Array(repeating: [Float(0.25), 0], count: 120_000).flatMap { $0 },
+        sampleRate: deferredPeerRate ? rate : core.sampleRate)
+    if deferredPeerRate {
+        try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: peer, synced: false)
+        try playback.play(.b)
+    } else {
+        let peerID = try core.load(peer, deck: .b, grid: nil, synced: false)
+        try core.play(deck: .b, generation: peerID)
+    }
     try playback.perform(.loop, deck: .a, value: 0, end: span)
     await playback.flushSourcePreparations()
 
@@ -299,7 +307,14 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         }
         if liftsAfterArming {
             try #require(core.snapshot()?.a.jumpPending == true)
-            if fillsLiveQueue {
+            if deferredPeerRate {
+                for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+                #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+                try playback.setFreeRate(1.05, deck: .b)
+                for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+                #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+                try playback.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+            } else if fillsLiveQueue {
                 for _ in 0..<127 { try core.setMixer(.high, value: 1) }
                 // Submit the waveform lift without idle maintenance draining the queue.
                 let lift = SourceControl.performance(
@@ -327,6 +342,12 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         #expect(core.snapshot()?.a.sourceFrame == parked.a.sourceFrame)
         #expect(onset.cueLeft.allSatisfy { $0 == 0 } && onset.cueRight.allSatisfy { $0 == 0 })
         if fillsLiveQueue { send(.ended, x: 0.8, y: row) }
+    }
+    if deferredPeerRate {
+        #expect(core.snapshot()?.b.speed == 1)
+        playback.maintainControlState()
+        #expect(core.snapshot()?.b.speed == 1.05)
+        send(.ended, x: 0.8, y: row)
     }
     #expect(playback.sourcePreparationFailures == 0 && !core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
