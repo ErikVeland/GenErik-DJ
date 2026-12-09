@@ -83,7 +83,7 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @MainActor private func fixture(bpm: Double = 120) async throws -> (
+    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false) async throws -> (
         PlaybackController, PlaybackController, URL, Track, WorkspaceStore
     ) {
         var project = URL(fileURLWithPath: #filePath)
@@ -101,7 +101,7 @@ import Testing
             key: nil, keyConfidence: 0, chroma: [], timbre: [])
         let track = try Track(title: "Stream loader fixture", mediaFilename: "source.wav", analysis: analysis)
         let streamed = try PlaybackController(offline: true, streamingPlayback: true)
-        let reference = try PlaybackController(offline: true)
+        let reference = try PlaybackController(offline: true, streamingPlayback: streamReference)
         try await streamed.load(track: track, store: store, deck: .a)
         try await reference.load(track: track, store: store, deck: .a)
         complete = true
@@ -132,6 +132,99 @@ import Testing
         #expect(summary.globalReservedPCMBytes <= PCMStreamingLimits.globalPCMBytes)
         #expect(streamed.rejectedCommandCount == 0)
     }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true]) @MainActor
+    func coldLoadKeepsTheOtherDeckSampleExact(replacing: Bool, keylock: Bool) async throws {
+        let (streamed, control, root, playing, store) = try await fixture(streamReference: true)
+        defer {
+            streamed.stopAudio()
+            control.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let incomingFile = "clock-b-128.wav"
+        let fixtureDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures")
+        let incomingURL = store.mediaDirectory.appendingPathComponent(incomingFile)
+        try FileManager.default.copyItem(at: fixtureDirectory.appendingPathComponent(incomingFile), to: incomingURL)
+        let analysis = AudioAnalysis(
+            implementation: "cold-peer-load", configurationID: "fixture",
+            contentSHA256: try AudioAnalyzer.sha256(url: incomingURL), sampleRate: 44_100, frameCount: 661_500,
+            channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 128, beatAnchorFrame: 0,
+            tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        let incoming = try Track(title: "Cold peer", mediaFilename: incomingFile, analysis: analysis)
+        if replacing { try await streamed.load(track: playing, store: store, deck: .b) }
+        for controller in [streamed, control] {
+            try controller.setKeylock(keylock, deck: .a)
+            try controller.setMasterBPM(132)
+            await controller.flushSourcePreparations()
+            try controller.setMixer(.cue, value: 1, deck: .a)
+            try controller.play(.a)
+            await controller.flushSourcePreparations()
+        }
+        let activeGeneration = streamed.generations[.a]
+        let parkedGeneration = streamed.generations[.b]
+        var heardMaster = false
+        var heardCue = false
+        var timings: [(String, UInt64, UInt64)] = []
+        func compareCallback(_ stage: String) throws {
+            let began = DispatchTime.now().uptimeNanoseconds
+            let actual = streamed.core.renderBusesOffline(frames: 128)
+            let switched = DispatchTime.now().uptimeNanoseconds
+            let expected = control.core.renderBusesOffline(frames: 128)
+            timings.append((stage, switched - began, DispatchTime.now().uptimeNanoseconds - switched))
+            #expect(actual.left == expected.left && actual.right == expected.right)
+            #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+            heardMaster = heardMaster || expected.left.contains { $0 != 0 }
+            heardCue = heardCue || expected.cueLeft.contains { $0 != 0 }
+            let state = try #require(streamed.core.snapshot())
+            let baseline = try #require(control.core.snapshot())
+            #expect(state.a.generation == activeGeneration && state.a.phase == .playing && state.a.keylock == keylock)
+            #expect(state.a.sourceFrame == baseline.a.sourceFrame && state.masterBeat == baseline.masterBeat)
+            #expect(state.masterBPM == 132 && state.outputFrame == baseline.outputFrame)
+        }
+
+        for _ in 0..<8 { try compareCallback("before") }
+        var stages: [(String, UInt64)] = []
+        streamed.loadCheckpoint = { checkpoint in
+            let stage: String
+            switch checkpoint {
+            case .decoded: stage = "decoded"
+            case .submitted: stage = "submitted"
+            case .accepted: stage = "accepted"
+            }
+            stages.append((stage, DispatchTime.now().uptimeNanoseconds))
+            try compareCallback(stage)
+        }
+        var loadFinished = false
+        let loadStarted = DispatchTime.now().uptimeNanoseconds
+        let load = Task {
+            defer { loadFinished = true }
+            try await streamed.load(track: incoming, store: store, deck: .b)
+        }
+        defer { load.cancel() }
+        while !loadFinished {
+            try compareCallback("opening")
+            try await Task.sleep(for: .microseconds(2667))
+        }
+        try await load.value
+        streamed.loadCheckpoint = nil
+        for _ in 0..<8 { try compareCallback("after") }
+
+        try #require(stages.map(\.0) == ["decoded", "submitted", "accepted"])
+        #expect(heardMaster && heardCue)
+        let loaded = try #require(streamed.core.snapshot()?.b)
+        #expect(loaded.phase == .ready && loaded.sourceFrame == 0 && loaded.generation != parkedGeneration)
+        #expect(streamed.core.streamingSummary().activeAssets == 2)
+        #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
+        for (stage, actual, expected) in timings where stage == "submitted" {
+            print("Cold load replacing=\(replacing) keylock=\(keylock) blocks=\(timings.count) stage=\(stage) "
+                + "load_ns=\(actual) control_ns=\(expected) "
+                + "decode_ns=\(stages[0].1 - loadStarted) prepare_ns=\(stages[1].1 - stages[0].1) "
+                + "ack_ns=\(stages[2].1 - stages[1].1)")
+        }
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func coldJumpPreparesWhileCurrentAudioKeepsPlaying() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
