@@ -3037,6 +3037,8 @@ static int start_deck(tdj_engine *e, deck *d, int index, uint64_t ticket, uint64
     int stream_status = stream_validate(e, index, &starting, proposed_bpm, ticket, generation);
     if (stream_status != TDJ_OK)
         return stream_status;
+    if (play_pressed)
+        d->keylock_enable_pending = d->keylock;
     if (clock_wait > 0) {
         d->queued_origin = d->position;
         d->position = starting.position;

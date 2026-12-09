@@ -3,6 +3,84 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [64, 128, 512], [(false, false), (true, false), (true, true)]) @MainActor
+func simultaneousPlayStartsShareTheShortCallbackKeyLockBudget(
+    blockSize: Int, scenario: (recording: Bool, streamed: Bool)
+) async throws {
+    let (recording, streamed) = scenario
+    let rate = 44_100.0
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let control = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    if streamed { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false) }
+    defer { if streamed { try? FileManager.default.removeItem(at: directory) } }
+    for transport in [core, control] {
+        transport.setBeatLockEnabled(false)
+        try transport.setMasterBPM(150)
+        try transport.setMixer(.crossfader, value: 0)
+        try transport.setMixer(.cueBlend, value: 0)
+        try transport.setMixer(.cue, value: 1, deck: .b)
+        for deck in [DeckID.a, .b] {
+            let frame: [Float] = deck == .a ? [0.125, 0] : [0, 0.25]
+            let pcm = Array(repeating: frame, count: 44_100).flatMap { $0 }
+            let asset: PCMAsset
+            if streamed && transport === core {
+                let file = directory.appendingPathComponent(deck.rawValue)
+                try pcm.withUnsafeBytes { try Data($0).write(to: file) }
+                asset = try PCMAsset(streamedFile: file, frames: 44_100, sampleRate: rate, outputSampleRate: rate)
+            } else {
+                asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+            }
+            let locked = transport === core || deck == .a || blockSize > 128
+            let generation = try transport.reserveLoad(asset, deck: deck, grid: grid, sourceFrame: 6000,
+                                                       keylock: locked)
+            let ticket = try await asset.prepareSource(.init(position: 6000, speed: 1.25, keylock: locked),
+                                                       generation: generation)
+            try transport.submitPreparedLoad(generation: generation, preparationTicket: ticket)
+            transport.processControlsWhileIdle()
+            #expect(transport.snapshot()?[deck].generation == generation)
+        }
+        _ = transport.renderBusesOffline(frames: 512)
+        let state = try #require(transport.snapshot())
+        if recording { transport.recording.start() }
+        try transport.play(deck: .a, generation: state.a.generation)
+        try transport.play(deck: .b, generation: state.b.generation)
+    }
+    let before = try #require(core.snapshot())
+    let controlGeneration = try #require(control.snapshot()?.b.generation)
+    for index in 0..<2 {
+        if index == 1 && blockSize <= 128 { try control.setKeylock(true, deck: .b, generation: controlGeneration) }
+        let began = metrics.begin()
+        let buses = core.renderBusesOffline(frames: blockSize)
+        metrics.end(began: began, frames: UInt32(blockSize), sampleTime: Double(index * blockSize), validTime: true)
+        #expect(buses.left.dropFirst().allSatisfy { $0 > 0 })
+        #expect(buses.cueRight.dropFirst().allSatisfy { $0 > 0 })
+        let expected = control.renderBusesOffline(frames: blockSize)
+        #expect(buses.left == expected.left && buses.right == expected.right)
+        #expect(buses.cueLeft == expected.cueLeft && buses.cueRight == expected.cueRight)
+    }
+    let after = try #require(core.snapshot())
+    let expected = 6000 + Double(blockSize * 2) * 1.25
+    #expect(after.a.phase == .playing && after.b.phase == .playing)
+    #expect(after.a.lastStartOutputFrame == before.outputFrame && after.b.lastStartOutputFrame == before.outputFrame)
+    #expect(after.a.sourceFrame == expected && after.b.sourceFrame == expected)
+    #expect(core.recording.capturedFrames == (recording ? UInt64(2 * blockSize) : 0))
+    #expect(core.recording.droppedFrames == 0)
+    #expect(!core.streamingSummary().continuityFailed)
+    if recording {
+        core.recording.stop()
+        control.recording.stop()
+    }
+    let events = try #require(metrics.summary().keylockPrimeProbe).events
+    #expect(events.map(\.deck) == [0, 1])
+    #expect(events.map(\.callbackIndex) == (blockSize <= 128 ? [1, 2] : [1, 1]))
+    print("Play \(blockSize) frames, recording \(recording), streamed \(streamed), prime thread CPU µs:", events.map {
+        [$0.callbackIndex, UInt64($0.threadCPUMicroseconds ?? 0)]
+    })
+}
+
 @Test func keylockPrimeProbeJoinsBothDecksToTheRenderCallbackWithoutChangingAudio() throws {
     let metrics = try AudioCallbackMetrics(sampleRate: 8000, traceThreadCPU: true)
     let traced = try SampleTransport(sampleRate: 8000, keylockDiagnostics: metrics)
