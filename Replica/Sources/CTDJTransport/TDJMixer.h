@@ -237,17 +237,26 @@ static void eq_set_band(eq_band *band, double position) {
     band->gain.target = pow(10, db / 20);
 }
 
-static double gain_index(double gain) {
+static int64_t gain_db_code(double gain) {
     double quantized = floor(gain * 2048);
-    return quantized < 2 ? 0 : 1280 * log10(quantized / 2048) - LOWEST_DB_STEP;
+    return quantized < 2 ? INT32_MIN : (int64_t)(20 * log10(quantized / 2048) * (1u << 25));
 }
 
 static void gain_sweep_prepare(gain_sweep *gain, unsigned frames, bool logarithmic) {
+    if (!frames)
+        return;
     gain->moving = gain->current != gain->target;
     if (gain->moving) {
-        double end = logarithmic ? gain_index(gain->target) : gain->target;
-        gain->sample = logarithmic ? gain_index(gain->current) : gain->current;
-        gain->step = (end - gain->sample) / frames;
+        if (logarithmic) {
+            const double units_per_step = 1u << 19;
+            int64_t start = gain_db_code(gain->current), end = gain_db_code(gain->target);
+            gain->sample = start / units_per_step - LOWEST_DB_STEP;
+            // The archive divides each endpoint before it subtracts them.
+            gain->step = (end / frames - start / frames) / units_per_step;
+        } else {
+            gain->sample = gain->current;
+            gain->step = (gain->target - gain->current) / frames;
+        }
         gain->current = gain->target;
     }
 }
@@ -272,8 +281,8 @@ static double gain_sweep_next(gain_sweep *gain, const double *table) {
 }
 
 typedef struct {
-    ramp volume, gain, cue, crossfader_assignment;
-    gain_sweep master_level;
+    ramp volume, gain, crossfader_assignment;
+    gain_sweep master_level, cue;
     double filter_x, filter_y;
     bool filter_enabled;
     channel_filter filter;

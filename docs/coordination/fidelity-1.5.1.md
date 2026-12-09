@@ -705,6 +705,14 @@ R870 traced the archived WAV writer at `0x18A9D8` through the stereo PCM16 conve
 
 GenErik's 24-bit AIFF export passed with two overlapping decks at ±1.5. It saturated the peaks at the 24-bit limits, kept the polarity and preserved the quieter samples that followed. The speaker output remained within full scale at half gain. All three focused Mac tests passed. Paired recording and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r870/`.
 
+### Deck headphone cue switch
+
+R871 traced the cue setter at `0x1716B4` and the separate deck send at `0x171DD8`. The headphone cue uses the processed deck signal at 85% gain when selected. TDJ1 applies neither channel volume nor crossfader gain to this send. Cue fades in or out over one callback. A held deselection is silent. [ARM replay](../../tools/fidelity/arm_deck_pfl.py)
+
+GenErik uses the same deck cue gain and ramp. The beatgrid click follows the selected state and stops at deselection. The shared decibel ramp now divides each fixed-point endpoint before it subtracts them. The compiled code matched 18,168 cue samples and 90,840 manual fader samples within 0.00000048 of normalized gain. The EQ transition comparison stayed within 0.000054 on a ±1 scale.
+
+All 55 selected Mac tests passed, including combined EQ, filter and Delay in the cue, grid clicks, Z1 routing, recording isolation and AutoMix. The iOS ARM64 syntax check reported the existing loop recorder conversion warning. Paired listening and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r871/`.
+
 ### Deck EQ audio response
 
 R863 traced EQ slot 3 to TDJ1 effect type 18. The archive applies a quadratic curve over the travel from centre. The targets reach −20 dB at full cut and +12 dB at full boost. The raw X, Y and Z fields control Low, High and Mid, respectively. The renderer uses second-order crossovers at 300 Hz and 4 kHz. The Mid path passes through both crossovers. Exact centre on all three faders passes samples through unchanged.

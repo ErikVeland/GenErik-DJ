@@ -64,7 +64,7 @@ import Testing
     core.recording.start()
     let silentSpeakers = core.renderBusesOffline(frames: 128)
     #expect(silentSpeakers.left.allSatisfy { $0 == 0 } && silentSpeakers.right.allSatisfy { $0 == 0 })
-    #expect(silentSpeakers.cueRight.allSatisfy { $0 == 0.375 })
+    #expect(silentSpeakers.cueRight.allSatisfy { abs($0 - 0.31875) < 0.000001 })
     try core.setMixer(.master, value: 0.25)
     _ = core.renderBusesOffline(frames: 128)
     let quietSpeakers = core.renderBusesOffline(frames: 64)
