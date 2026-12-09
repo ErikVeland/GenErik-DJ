@@ -931,6 +931,10 @@ R912 follows TDJ1’s reset and the next S4 grid write in one archive sequence. 
 
 The current GenErik behavior agrees with the archive. Five serial Mac tests with 11 cases passed on the same executable built and verified in R911. The tests cover reset with a pending nudge, locked exit, a delayed write on both copies, and stale draft rejection. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r912/`.
 
+R913 follows the S4 grid reset into TDJ1’s playing voice. The archive runs both native source-time conversions around the grid replacement. The resulting beat ticks differ after reset, and convert back to the previous source time and loop edges within half a grid tick. Sixteen cases passed across both decks, Sync, an active loop, and with and without a BPM change. The replay stops at the continuation call and supplies the voice position. [ARM replay](../../tools/fidelity/arm_s4mk2_reset_platter.py)
+
+GenErik previously moved the playhead from frame 12,256 to frame 8,124.218 in one synced loop and to frame zero in another. S4 reset now replaces the grid without seeking or realigning playback. The transport retains the loop edges and validates a streamed source before publishing the change. Seven serial Mac tests with 18 cases and the iOS ARM64 Swift and C syntax checks passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r913/`. Paired listening, reset with a second active synced track and physical controller response remain open.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

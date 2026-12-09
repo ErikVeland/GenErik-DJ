@@ -61,6 +61,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_GRID 5
 #define TDJ_GRID_EDIT_PHASE 1
 #define TDJ_GRID_EDIT_TEMPO 2
+#define TDJ_GRID_EDIT_RESET 3
 #define TDJ_PANIC 6
 #define TDJ_SEEK 7
 #define TDJ_KEYLOCK 8

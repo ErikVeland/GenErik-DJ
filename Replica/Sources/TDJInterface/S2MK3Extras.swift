@@ -280,7 +280,7 @@ extension ReplicaModel {
         case .reset:
             guard let track = track(deck), let baseline = gridResetBaseline(for: track) else { return }
             grid = baseline
-            edit = grid.bpm == contact.original.bpm ? .phase : .tempoFit
+            edit = .reset
         }
         if grid != contact.original {
             writeS4Grid(grid, contact: contact, deck: deck, edit: edit)

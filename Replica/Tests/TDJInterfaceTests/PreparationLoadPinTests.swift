@@ -1122,6 +1122,47 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(false, false, 144.0), (true, false, 144.0), (true, true, 144.0), (true, true, 110.0)])
+@MainActor func s4MK2ResetKeepsTheLiveSourceAndLoop(scenario: (Bool, Bool, Double)) async throws {
+    let (synced, loop, editedBPM) = scenario
+    let original = try BeatGrid(bpm: editedBPM, anchorFrame: 4800, sampleRate: 48_000, downbeatOffset: 2)
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: original, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    let generation = try #require(playback.generations[.a])
+    try playback.setSync(synced, deck: .a)
+    try playback.core.seek(frame: 12_000, deck: .a, generation: generation)
+    if loop { model.setLoop(start: 6_000, end: 24_000, deck: .a) }
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    let before = try #require(playback.core.snapshot()).a
+    try #require(before.phase == .playing && before.synced == synced && before.loopEnabled == loop)
+    try #require(model.s2Grids[.a]?.original == original)
+
+    model.resetS4Grid(deck: .a)
+    await playback.flushSourcePreparations()
+    let after = try #require(playback.core.snapshot()).a
+    #expect(after.sourceFrame == before.sourceFrame)
+    #expect(after.phase == .playing && after.synced == synced)
+    #expect(after.grid == model.gridResetBaseline(for: fixture.a))
+    #expect(after.loopEnabled == loop)
+    if loop {
+        #expect(after.loopStart == before.loopStart && after.loopEnd == before.loopEnd)
+    }
+
+    _ = playback.core.renderOffline(frames: 256)
+    let continued = try #require(playback.core.snapshot()).a
+    #expect(continued.sourceFrame > after.sourceFrame)
+    #expect(continued.phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true])
 @MainActor func s4MK2GridLockPreservesTheOpenDraftAndPersistsBothToggles(initiallyLocked: Bool) async throws {
     let fixture = try pinTestFixture { track in
