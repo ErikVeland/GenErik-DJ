@@ -161,6 +161,7 @@ double tdj_transpose_position(double semitones);
 #define TDJ_MIX_FILTER_Y 11
 #define TDJ_MIX_FILTER_ENABLED 12
 #define TDJ_MIX_CROSSFADE_ASSIGNMENT 13
+#define TDJ_MIX_CUE_TOGGLE 14
 
 #define TDJ_EMPTY 0
 #define TDJ_READY 1

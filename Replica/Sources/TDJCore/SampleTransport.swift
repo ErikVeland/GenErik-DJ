@@ -756,6 +756,13 @@ public final class SampleTransport: @unchecked Sendable {
         command.value = value
         try send(command)
     }
+    package func toggleHeadphoneCue(deck: DeckID) throws {
+        var command = tdj_command()
+        command.kind = TDJ_MIXER
+        command.deck = index(deck)
+        command.flag = TDJ_MIX_CUE_TOGGLE
+        try send(command)
+    }
     package func setFilter(deck: DeckID, x: Double?, y: Double?, enabled: Bool?) throws {
         var command = tdj_command()
         command.kind = TDJ_FILTER_SET

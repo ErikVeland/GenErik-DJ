@@ -756,7 +756,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             case .nativeEQ(let deck, let low, let mid, let high):
                 if submitEQ(.init(low: low, mid: mid, high: high), deck: deck) { mixerChanged = true }
             case .play(let deck): pressPlay(deck: deck, source: .controller)
-            case .cue(let deck): setMixer(.cue, value: playbackSnapshot?[deck].mixer.cue == true ? 0 : 1, deck: deck)
+            case .cue(let deck): toggleHeadphoneCue(deck: deck)
             case .filter(let deck):
                 setMixer(.filterEnabled, value: playbackSnapshot?[deck].mixer.filterEnabled == true ? 0 : 1, deck: deck)
             case .fxMode(let deck):
@@ -2699,6 +2699,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public func setMixer(_ parameter: MixerParameter, value: Double, deck: DeckID = .a) {
         if submitMixer(parameter, value: value, deck: deck) { refreshPlayback() }
+    }
+    func toggleHeadphoneCue(deck: DeckID) {
+        do {
+            try playback.toggleHeadphoneCue(deck: deck)
+            refreshPlayback()
+        } catch {
+            status = error.localizedDescription
+        }
     }
     @discardableResult func submitMixer(_ parameter: MixerParameter, value: Double, deck: DeckID) -> Bool {
         do {

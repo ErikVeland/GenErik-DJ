@@ -596,6 +596,18 @@ The archive replay passed 45,056 mixer messages and ten stereo trim renders. The
 
 All 43 focused Mac cases and the iOS ARM64 Swift parse passed. Both trim stops produced exact silence in master and isolated cue when each deck reached zero. The master gain matched at all five positions. The cue gain matched within 0.000000060 of full scale after allowance for float rounding. Physical control response and A10X timing remain open.
 
+### Original Z1 headphone Cue under load
+
+R952 runs both original Z1 Cue callbacks into their message builder at `0x15C262`. An unshifted press sends the deck ID and a Cue toggle. Release sends no message. MODE plus Cue sends a separate transport command. The toggle handler reads the current deck selection at `0x5DA62`, then inverts it through the existing cue setter. The replay supplies the resolved deck and stops before the UI update. [ARM replay](../../tools/fidelity/arm_z1_headphone_cue.py)
+
+The archive replay passed 96 sequences across both decks, both starting states and three callback sizes. It checks consecutive presses, interleaved absolute selections and the isolated cue signal. The master remained steady and the companion deck's cue stayed selected.
+
+GenErik's baseline used the last displayed cue state to choose an absolute value. With the acknowledgement queue full, it lost a toggle in all four host cases. The renderer now resolves the toggle against the current cue target. Both touchscreen buttons and the Z1 submit this command. If the input queue fills, pending toggles compose in order with explicit selections for the same deck. Two pending toggles cancel each other.
+
+The Mac fixture starts both decks with distinct stereo signals. It checks two Z1 presses and an explicit cue selection followed by a Z1 press. A second fixture varies the starting selection and the order of pending commands. The fixed master and isolated headphone PCM matched the control sample for sample in all four cases.
+
+All 45 focused Mac cases and the iOS ARM64 Swift and C syntax checks passed. The 48 archive regressions confirmed the existing cue ramp. Physical Z1 delivery, paired audio and A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r952`.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)

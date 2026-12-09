@@ -49,8 +49,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private var ejectCommits: [UInt64: (DeckID, () -> Void)] = [:]
     private var pendingKeylock: [UInt64: (DeckID, Bool)] = [:]
     private var latestKeylock: [DeckID: UInt64] = [:]
+    private enum CueSelection {
+        case set(Bool), toggle
+    }
     private enum ControlValue {
         case mixer(MixerParameter, Double, DeckID)
+        case cue(DeckID, CueSelection)
         case eq(DeckID, MixerEQUpdate)
         case filter(DeckID, x: Double?, y: Double?, enabled: Bool?)
         case effect(Int, Int, Double, Double, Bool, DeckID, synced: Bool, dottedDelay: Bool)
@@ -58,6 +62,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
 
         enum Lane: Equatable {
             case mixer(MixerParameter, DeckID?)
+            case cue(DeckID)
             case eq(DeckID)
             case filter(DeckID)
             case effect(Int, DeckID)
@@ -71,6 +76,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                 case .crossfader, .master, .monitor, .cueBlend: return .mixer(parameter, nil)
                 default: return .mixer(parameter, deck)
                 }
+            case .cue(let deck, _): return .cue(deck)
             case .eq(let deck, _): return .eq(deck)
             case .filter(let deck, _, _, _): return .filter(deck)
             case .effect(_, let slot, _, _, _, let deck, _, _): return .effect(slot, deck)
@@ -78,8 +84,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             }
         }
 
-        func replacing(_ earlier: ControlValue) -> ControlValue {
+        func replacing(_ earlier: ControlValue) -> ControlValue? {
             switch (self, earlier) {
+            case (.cue(let deck, .toggle), .cue(_, .set(let selected))):
+                return .cue(deck, .set(!selected))
+            case (.cue(_, .toggle), .cue(_, .toggle)):
+                return nil
             case (.eq(let deck, let eq), .eq(_, let previous)):
                 return .eq(deck, eq.replacing(previous))
             case (.filter(let deck, let x, let y, let enabled), .filter(_, let previousX, let previousY, let previousEnabled)):
@@ -93,6 +103,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             switch self {
             case .mixer(let parameter, let value, let deck):
                 try core.setMixer(parameter, value: value, deck: deck)
+            case .cue(let deck, .set(let selected)):
+                try core.setMixer(.cue, value: selected ? 1 : 0, deck: deck)
+            case .cue(let deck, .toggle):
+                try core.toggleHeadphoneCue(deck: deck)
             case .eq(let deck, let eq):
                 try core.setEQ(deck: deck, low: eq.low, mid: eq.mid, high: eq.high)
             case .filter(let deck, let x, let y, let enabled):
@@ -809,6 +823,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         case .low: try setEQ(.init(low: value), deck: deck)
         case .mid: try setEQ(.init(mid: value), deck: deck)
         case .high: try setEQ(.init(high: value), deck: deck)
+        case .cue: try submitControlValue(.cue(deck, .set(value != 0)))
         case .filterX: try setFilter(deck: deck, x: value)
         case .filterY: try setFilter(deck: deck, y: value)
         case .filterEnabled: try setFilter(deck: deck, enabled: value != 0)
@@ -817,6 +832,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if parameter == .crossfaderAssignment {
             crossfaderAssignments[deck] = CrossfaderAssignment(rawValue: Int32(value))
         }
+    }
+    func toggleHeadphoneCue(deck: DeckID) throws {
+        try submitControlValue(.cue(deck, .toggle))
     }
     func setEQ(_ eq: MixerEQUpdate, deck: DeckID) throws {
         guard !eq.isEmpty,
@@ -847,7 +865,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         if let index = pendingControlValues.firstIndex(where: { $0.lane == value.lane }) {
             let earlier = pendingControlValues.remove(at: index)
-            pendingControlValues.append(value.replacing(earlier))
+            if let combined = value.replacing(earlier) { pendingControlValues.append(combined) }
         } else {
             pendingControlValues.append(value)
         }
