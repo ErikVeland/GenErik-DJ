@@ -734,6 +734,16 @@ The controller now requires Play after an explicit disconnect if the previous ou
 
 The archive comparison covers the route listener at `0x2978F0` and interruption recovery at `0x29AEBA`. All 64 interruption states, 141 output mixer cases, 30 focused Mac cases and the iOS ARM64 Swift parse passed. The GenErik hold follows the project's existing output consent rule. The order of physical USB notifications remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r980`. [Archive interruption replay](../../tools/fidelity/arm_output_interruption.py) · [Archive mixer replay](../../tools/fidelity/arm_output_buses.py)
 
+### Original Z1 replacement first reported at interruption end
+
+R987 follows the TDJ1 route listener at `0x2978F0` and interruption handler at `0x29AEBA`. The route listener forwards the route event. In the interruption replay, an end event leaves a running output unit alone and can restart a stopped unit. The replay provides the session state and does not model a USB port replacement. GenErik keeps its Play consent rule for a changed Z1 port.
+
+The host baseline detects both replacement ports but leaves output recovery inactive if interruption end is the first notification. The handler now uses the existing suspend and graph disposal path when that notification reports a changed Z1. A same-port end leaves normal recovery in place.
+
+The host cases cover another Z1, another split interface, speaker fallback and a disconnect with the old port still listed. The held decks retain both source positions and the master beat. A subsequent configuration event cannot restart output. The next offline master and isolated headphone samples match the uninterrupted control.
+
+All 40 focused Mac cases, 64 archive interruption cases, 141 archive mixer checks and the iOS ARM64 Swift parse passed. Physical route delivery and output timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r987`.
+
 ### Master and recording continuity across a Z1 output rebuild
 
 R956 pairs the archived interruption decision at `0x297BAC` and `0x29AEBA` with the mixer at `0x16EA80`, the recording tap at `0x1901BE` and the cache copy at `0x18BE58`. In three checks at 64, 128 and 512 frames, the second tagged block followed the first in the same capture buffer. Master attenuation did not affect the recording, and independent cue audio stayed in the headphones. The interruption decision runs in a separate fixture. The replay supplies the next callback and does not model the operating system's route change. [Archive recording replay](../../tools/fidelity/arm_recording_backpressure.py)

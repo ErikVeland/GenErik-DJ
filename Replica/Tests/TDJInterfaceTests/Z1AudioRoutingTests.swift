@@ -62,15 +62,25 @@ private let speaker = AudioOutputDevice(name: "iPad Speaker", wired: false)
     }
 }
 
-@Test(arguments: ["replacement-other-model", "replacement-same-model", "disconnect-stale-port"], [false, true])
+@Test(
+    arguments: ["replacement-other-model", "replacement-same-model", "speaker-fallback", "disconnect-stale-port"],
+    ["route", "interruption", "late-end"]
+)
 @MainActor func originalZ1ReplacementWaitsForPlayAndPreservesBothBuses(
-    change: String, duringInterruption: Bool
+    change: String, notification: String
 ) throws {
     let first = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1-first")
     let disconnected = change == "disconnect-stale-port"
+    let usesSpeaker = change == "speaker-fallback"
     let sameModel = change != "replacement-other-model"
-    let next = disconnected ? first : AudioOutputDevice(
-        name: sameModel ? first.name : "Traktor Audio 2 MK2", wired: true, uid: "other-port")
+    let next: AudioOutputDevice
+    if disconnected {
+        next = first
+    } else if usesSpeaker {
+        next = speaker
+    } else {
+        next = AudioOutputDevice(name: sameModel ? first.name : "Traktor Audio 2 MK2", wired: true, uid: "other-port")
+    }
     let controller = try PlaybackController(offline: true)
     defer { controller.stopAudio() }
     let reference = try SampleTransport()
@@ -91,22 +101,25 @@ private let speaker = AudioOutputDevice(name: "iPad Speaker", wired: false)
     controller.updateOutputDevice([first])
     let before = try #require(controller.core.snapshot())
     var restarts = 0
-    if duringInterruption {
+    if notification == "interruption" {
         controller.handleOutputEvent(.interruptionBegan, outputs: []) { restarts += 1 }
-        if disconnected {
-            controller.handleOutputEvent(.routeChanged(disconnected: true), outputs: [next]) { restarts += 1 }
-        }
-        controller.handleOutputEvent(.interruptionEnded(shouldResume: true), outputs: [next]) { restarts += 1 }
-    } else {
+    } else if notification == "late-end" {
+        controller.handleOutputEvent(.interruptionEnded(shouldResume: true), outputs: [first]) { restarts += 1 }
+        #expect(!controller.outputRecoveryPending && restarts == 0)
+    }
+    if notification == "route" || disconnected {
         controller.handleOutputEvent(.routeChanged(disconnected: disconnected), outputs: [next]) { restarts += 1 }
     }
-    if disconnected {
-        #expect(restarts == 0)
+    if notification != "route" {
+        controller.handleOutputEvent(.interruptionEnded(shouldResume: true), outputs: [next]) { restarts += 1 }
+    }
+    #expect(controller.outputRecoveryPending && restarts == 0)
+    if disconnected || notification == "late-end" {
         controller.handleOutputEvent(.configurationChanged, outputs: [next]) { restarts += 1 }
     }
     #expect(restarts == 0)
-    #expect(controller.automaticOutputDevice == (sameModel ? "Z1" : "Audio 2 Mk2"))
-    #expect(controller.outputRoute == .masterAndHeadphones && controller.outputRecoveryPending)
+    #expect(controller.automaticOutputDevice == (usesSpeaker ? nil : (sameModel ? "Z1" : "Audio 2 Mk2")))
+    #expect(controller.outputRoute == (usesSpeaker ? .stereoMaster : .masterAndHeadphones))
     #expect(controller.core.snapshot()?.a.sourceFrame == before.a.sourceFrame)
     #expect(controller.core.snapshot()?.b.sourceFrame == before.b.sourceFrame)
     #expect(controller.core.snapshot()?.masterBeat == before.masterBeat)
