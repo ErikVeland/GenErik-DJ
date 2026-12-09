@@ -13,7 +13,7 @@ from arm_scratch_release_cache import CLOCK, TAG, words
 from compare_key_lock import ArchiveStretch
 
 
-def render_release(mixer, plan, flux, release, parent_loop, *, observe_parent_wrap=False):
+def render_release(mixer, plan, flux, release, parent_loop, *, observe_parent_wrap=False, poll=None):
     block = 64
     frame = plan["launch_frame"]
     descriptor = bytes.fromhex(plan["direct"][-1])
@@ -23,7 +23,10 @@ def render_release(mixer, plan, flux, release, parent_loop, *, observe_parent_wr
     put(voice + 0x30, 300000 // 22050)
     arm.mem_write(deck + 0xBC, b"\1")
     arm.mem_write(deck + 0x16, bytes((flux,)))
-    arm.mem_write(deck + 0x15, bytes((parent_loop,)))
+    if parent_loop is None:
+        parent_loop = get(deck + 0x14)[0] >> 8 & 255
+    else:
+        arm.mem_write(deck + 0x15, bytes((parent_loop,)))
     mixer.report = mixer.archive.allocate(8)
     release_frame = plan["edit_frame"] + 256
     parent_start = 44100
@@ -50,7 +53,10 @@ def render_release(mixer, plan, flux, release, parent_loop, *, observe_parent_wr
         put(mixer.context + 0x20, count)
         pcm = mixer.render((mixer.renderer,), frame, count)
         report = mixer.cursor_report(engine)
-        mixer.archive.call(0x17AF2A, voice)
+        if poll is None:
+            mixer.archive.call(0x17AF2A, voice)
+        else:
+            poll(mixer, frame + count)
         if frame >= release_frame:
             rendered.append((pcm, report, get(voice + 0x100)[0] & 255,
                              get(mixer.renderer + 0x1C0)[0] == renderer_id))

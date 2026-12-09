@@ -6,6 +6,7 @@ from struct import iter_unpack, unpack
 from subprocess import run
 import sys
 
+from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
 
 from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, root, stack, voice
@@ -29,11 +30,22 @@ class TempoChange(StutterSequence):
         self.descriptors = []
         self.direct_descriptors = []
         self.renderer_report = None
+        self.loop_states = []
+        self.loop_writes = []
+
+    def capture_loop_state(self):
+        self.loop_states.append((get(deck + 0x14)[0] >> 8 & 255,
+                                 *(pair(*get(deck + offset, 2)) for offset in (0x1C, 0x24))))
+
+    def capture_loop_write(self, cpu, _access, _address, _size, value, _context):
+        self.loop_writes.append((cpu.reg_read(UC_ARM_REG_PC), value))
 
     def intercept(self, cpu, address):
         r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
         lr = cpu.reg_read(UC_ARM_REG_LR)
         if address == 0x51290 and not self.begun:
+            if self.release_first:
+                self.capture_loop_state()
             result = super().intercept(cpu, address)
             put(self.master, 320000, 0, 0, 0, float_word(self.old_bpm))
             put(voice + 0x124, float_word(self.old_bpm / 120))
@@ -120,9 +132,13 @@ class TempoChange(StutterSequence):
 
     def check(self, mode, _):
         assert mode == 9
+        if self.release_first:
+            self.capture_loop_state()
         self.touch(0xC2, 42, self.second_column)
         if self.release_first:
+            self.capture_loop_state()
             self.touch(0xC4, 41, 1)
+            self.capture_loop_state()
         if self.capture_audio:
             put(voice + 0xFC, float_word(1))
         old_clock, new_clock = self.master, root + 0x9A00
@@ -164,7 +180,8 @@ class TempoChange(StutterSequence):
                         after=[(command[0], descriptor) for command, descriptor in zip(after_schedule, self.descriptors)
                                if command[0] >= edit_tick], edit_tick=edit_tick, period=period,
                         next_refresh=next_refresh, direct=self.direct_descriptors, controller_state=controller_state,
-                        direct_voice_poll=self.direct_voice_poll())
+                        direct_voice_poll=self.direct_voice_poll(), gesture_loop_states=self.loop_states,
+                        gesture_loop_writes=self.loop_writes)
         return dict(old_bpm=self.old_bpm, new_bpm=self.new_bpm, divisor=self.divisor,
                     columns=self.second_column, step=self.step, edit_tick=edit_tick, edit_frame=edit_frame,
                     period=period, launch=launch, launch_frame=launch_frame,
@@ -196,11 +213,16 @@ def compare_native(probe, plan):
 if __name__ == "__main__":
     initialize_modes()
     record, start, length = create_restored_cue(0, 6 * beat, 7 * beat)
-    if sys.argv[2:3] in (["--voices"], ["--release-voices"]):
-        probe = TempoChange(*map(int, sys.argv[3:]), capture_audio=True,
-                            release_first=sys.argv[2] == "--release-voices")
-        print(json.dumps(replay(9, True, True, False, True, beat, 0, start, length, 0xA6,
-                                restored_cue=record, clock_probe=probe, press=0xC2)))
+    if sys.argv[2:3] in (["--voices"], ["--release-voices"], ["--release-open-track-voices"]):
+        mode = sys.argv[2]
+        probe = TempoChange(*map(int, sys.argv[3:]), capture_audio=True, release_first=mode != "--voices")
+        hook = arm.hook_add(UC_HOOK_MEM_WRITE, probe.capture_loop_write, begin=deck + 0x15, end=deck + 0x15)
+        try:
+            result = replay(9, True, True, False, mode != "--release-open-track-voices",
+                            beat, 0, start, length, 0xA6, restored_cue=record, clock_probe=probe, press=0xC2)
+        finally:
+            arm.hook_del(hook)
+        print(json.dumps(result))
         sys.exit(0)
     for tempos, divisor, columns, step, elapsed in product(
             ((90, 150), (150, 90), (120, 150), (120, 90)), (2, 3), (2, 5), (256, 512), (10, 100, 240)):

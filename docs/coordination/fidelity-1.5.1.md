@@ -3062,6 +3062,14 @@ GenErik drops the held rate on the release command. All 32 Mac cases passed with
 
 All 64 earlier direct-voice cases also passed. The next archive comparison needs a scheduler call on the render clock after retirement without a parent loop. Advancing directly to the cached refresh frame produces requests with source frame zero in the current fixture. Those requests cannot establish the audible landing. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1026/`. [Archive renderer replay](../../tools/fidelity/arm_stutter_tempo_release.py) · [GenErik audio checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
 
+#### Stutter reactivates the stored loop
+
+R1027 starts the archived Stutter gesture with stored loop bounds and the loop disabled. The first contact calls `0x18371c`. The deck setter at `0x182ada` enables the loop. The second contact and the first lift leave its bounds intact. Separate replays supplied zero bounds and two other stored ranges. The setter enabled the loop in each case and left those bounds in place.
+
+Eight release cases kept the loop flag from the actual gesture. They ran the native display update at `0x17f468` and scheduler at `0x176cd0` on the render clock. The same direct renderer played through the parent loop wrap with both Flux settings and both tempo directions. No replacement command was sent. Eight controls cleared the loop flag before release. The direct voice retired near the slice edge and the display playing report cleared on the next poll. These controls exercise an injected state. The normal first-touch path enables the loop.
+
+GenErik's waveform path submits the slice as a touch command. It keeps the existing loop flag. The Mac fixture creates and dismisses a loop, starts playback and then presses a Stutter slice. Both Flux cases reproduced the gap. The loop stayed off on press and lift. The fixture and failing run are preserved beside the 16 archived results and 36 passing renderer regressions in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1027/`. The next fix needs the renderer to admit the retained loop and touch together, with prepared audio for both. [Archive display and scheduler replay](../../tools/fidelity/arm_stutter_release_display.py) · [GenErik waveform input](../../Replica/Sources/TDJInterface/WaveformTouch.swift)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
