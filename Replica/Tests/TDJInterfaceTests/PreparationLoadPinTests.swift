@@ -891,8 +891,9 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await f.model.finishForShutdown()
 }
 
-@Test(arguments: [false, true])
-@MainActor func s4MK2GridExitWaitsForAColdWriteOnBothCopies(reopen: Bool) async throws {
+@Test(arguments: [(false, false), (true, false), (false, true)])
+@MainActor func s4MK2GridExitWaitsForAColdWriteOnBothCopies(scenario: (Bool, Bool)) async throws {
+    let (reopen, numbered) = scenario
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
@@ -935,6 +936,7 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(playback.sourcePreparationRequests > preparations)
     #expect(playback.core.snapshot()?.a.grid == original)
     model.moveS2Grid(deck: .a, ticks: -1, s4PlatterHeld: false)
+    if numbered { model.selectS4GridBeat(deck: .a, beat: 2) }
     model.endS2Grid(deck: .a, save: true, s4: true)
     if reopen {
         model.beginS2Grid(deck: .a, anchor: false, s4: true)
@@ -946,17 +948,24 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     model.refreshPlayback()
     #expect(playback.core.snapshot()?.a.grid?.anchorFrame == 88_670)
     #expect(playback.core.snapshot()?.b.grid?.anchorFrame == 88_670)
+    if numbered {
+        model.settleS4GridWrites()
+        await playback.flushSourcePreparations()
+        model.refreshPlayback()
+        #expect(playback.core.snapshot()?.a.grid?.anchorFrame == 132_770)
+        #expect(playback.core.snapshot()?.b.grid?.anchorFrame == 132_770)
+    }
     model.settleS4GridWrites()
     await playback.flushSourcePreparations()
     model.refreshPlayback()
-    #expect(playback.core.snapshot()?.a.grid?.anchorFrame == 88_655)
+    #expect(playback.core.snapshot()?.a.grid?.anchorFrame == (numbered ? 132_755 : 88_655))
     if reopen {
         model.settleS4GridWrites()
         await playback.flushSourcePreparations()
         model.refreshPlayback()
     }
     await model.flushWrites()
-    let expected = reopen ? 88_670.0 : 88_655.0
+    let expected = numbered ? 132_755.0 : (reopen ? 88_670.0 : 88_655.0)
     #expect(playback.core.snapshot()?.a.grid?.anchorFrame == expected)
     #expect(playback.core.snapshot()?.b.grid?.anchorFrame == expected)
     #expect(model.library.track(id: track.id)?.grid?.anchorFrame == expected)
@@ -1010,6 +1019,35 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.flushWrites()
     let preparation = try #require(model.library.track(id: fixture.a.id)?.preparation)
     #expect(preparation.gridIsManual && preparation.grid == saved)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func s4MK2NumberedWritesCommitOnPressAndPreserveThePlatterDraft() async throws {
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: try pinTestGrid(120), gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    try #require(model.s2Grids[.a] != nil)
+    model.moveS2Grid(deck: .a, ticks: -1, s4PlatterHeld: false)
+    model.selectS4GridBeat(deck: .a, beat: 0)
+    #expect(playback.core.snapshot()?.a.grid?.anchorFrame == 0)
+    for expected in [24_000.0, 48_000.0] {
+        model.selectS4GridBeat(deck: .a, beat: 1)
+        let grid = try #require(playback.core.snapshot()?.a.grid)
+        #expect(abs(grid.anchorFrame - expected) < 0.000001)
+        #expect(grid.downbeatOffset == 0)
+        #expect(model.s2Grids[.a]?.s4PhaseTicks == -3333)
+    }
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    let final = try #require(playback.core.snapshot()?.a.grid)
+    #expect(abs(final.anchorFrame * 44_100 / 48_000 - 44_085) < 0.000001)
+    #expect(playback.core.snapshot()?.a.sourceFrame == 0)
+    await model.flushWrites()
+    #expect(model.library.track(id: fixture.a.id)?.grid == final)
     await model.finishForShutdown()
 }
 
