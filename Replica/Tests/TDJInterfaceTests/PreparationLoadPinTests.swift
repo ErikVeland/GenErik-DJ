@@ -58,7 +58,9 @@ private func pinTestWAV(_ file: URL, sample: UInt8) throws {
     try data.write(to: file)
 }
 
-@MainActor private func pinTestFixture() throws -> (model: ReplicaModel, root: URL, a: Track, b: Track) {
+@MainActor private func pinTestFixture(
+    prepareA: (inout Track) throws -> Void = { _ in }
+) throws -> (model: ReplicaModel, root: URL, a: Track, b: Track) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = try WorkspaceStore(root: root)
     func track(_ name: String, sample: UInt8, bpm: Double) throws -> Track {
@@ -73,6 +75,7 @@ private func pinTestWAV(_ file: URL, sample: UInt8) throws {
     }
     var a = try track("pin-a", sample: 1, bpm: 110)
     a.musicLibrarySources = [.init(platform: .iosMusic, persistentID: "4660")]
+    try prepareA(&a)
     let b = try track("pin-b", sample: 2, bpm: 130)
     var library = LibrarySnapshot()
     library.tracks = [a, b]
@@ -959,6 +962,81 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(model.library.track(id: track.id)?.grid?.anchorFrame == expected)
     #expect(playback.core.snapshot()?.a.phase == .playing)
     #expect(!playback.core.streamingSummary().continuityFailed)
+    #expect(model.s4ClosedGrids.isEmpty)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true], [false, true])
+@MainActor func s4MK2EditsTheDetectedGridOnBothCopies(oldPreparation: Bool, periodic: Bool) async throws {
+    let fixture = try pinTestFixture { track in
+        track.analysis.bpm = 120
+        track.analysis.beatAnchorFrame = 9_600
+        track.analysis.detectedDownbeatOffset = 0
+        track.analysis.tempoConfidence = 0.95
+        track.analysis.downbeatConfidence = 0.9
+        track.analysis.barAnalysisVersion = BarStartAnalysis.version
+        if !oldPreparation { track.preparation.grid = nil }
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    await pinTestLoad(model, fixture.a, .b)
+    let original = try #require(playback.core.snapshot()?.a.grid)
+    #expect(original.anchorFrame == 9_600 && original.bpm == 120)
+    #expect(model.gridPreparation(.a)?.grid?.bpm == (oldPreparation ? 110.0 : nil))
+    try playback.play(.a)
+    _ = playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    try #require(model.playbackSnapshot?.a.phase == .playing)
+
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    try #require(model.s2Grids[.a]?.original == original)
+    model.moveS2Grid(deck: .a, ticks: periodic ? 32 : -1, s4PlatterHeld: false)
+    if periodic {
+        model.pollS4GridWrite(.a)
+    } else {
+        model.endS2Grid(deck: .a, save: true, s4: true)
+    }
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let saved = try #require(playback.core.snapshot()?.a.grid)
+    let origin = periodic ? 9_290.0 : 8_805.0
+    #expect(abs(saved.anchorFrame * 44_100 / saved.sampleRate - origin) < 0.000001)
+    #expect(saved.bpm == 120)
+    #expect(playback.core.snapshot()?.b.grid == saved)
+    #expect(playback.core.snapshot()?.a.phase == .playing)
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    await model.flushWrites()
+    let preparation = try #require(model.library.track(id: fixture.a.id)?.preparation)
+    #expect(preparation.gridIsManual && preparation.grid == saved)
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func s4MK2DraftCannotReplaceANewerRendererGrid() async throws {
+    let fixture = try pinTestFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    let original = try #require(playback.core.snapshot()?.a.grid)
+    let generation = try #require(playback.generations[.a])
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    try #require(model.s2Grids[.a]?.original == original)
+    model.moveS2Grid(deck: .a, ticks: 32, s4PlatterHeld: false)
+
+    var updated = original
+    try updated.shiftWaveform(bySourceFrames: -2_000)
+    try playback.updateGrid(updated, deck: .a, edit: .phase)
+    #expect(playback.core.snapshot()?.a.grid == updated)
+    #expect(model.gridPreparation(.a)?.grid == original)
+    model.pollS4GridWrite(.a)
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    model.settleS4GridWrites()
+    #expect(playback.core.snapshot()?.a.grid == updated)
+    #expect(playback.core.snapshot()?.a.generation == generation)
     #expect(model.s4ClosedGrids.isEmpty)
     await model.finishForShutdown()
 }

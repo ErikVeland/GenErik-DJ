@@ -17,3 +17,10 @@ if __name__ == "__main__":
         assert final != combined, (first, residual, final, combined)
         print(first, residual, origin, final, combined)
     print("4 two-write cases preserved the intermediate 44.1 kHz record.")
+
+    for interval, expected in ((106666, 9290), (-3333, 8805)):
+        assert write_record(120, 8820, -1, interval) == expected
+        assert write_record(120, 2205, 8820, interval) == expected
+        assert write_record(120, 8820, 2205, interval) != expected
+        print(interval, expected)
+    print("6 origin selections verified detected origins and manual overrides.")
