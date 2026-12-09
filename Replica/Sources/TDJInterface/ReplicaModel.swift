@@ -474,7 +474,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         return accepted
     }
     func canReturnFromStripePreview(_ deck: DeckID) -> Bool {
-        releasedStripePreviews.contains(deck) && previewing.contains(deck) && !editing.contains(deck)
+        #if os(iOS)
+            if s4StripePreviews[deck] != nil && s4Controls.gridEditing.contains(deck) { return false }
+        #endif
+        return releasedStripePreviews.contains(deck) && previewing.contains(deck) && !editing.contains(deck)
             && !frozen.contains(deck) && !preparingTrack.contains(deck) && pendingNativeSelection[deck] == nil
     }
     let controlDisplay = PlaybackControlDisplay()

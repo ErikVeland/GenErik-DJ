@@ -247,6 +247,40 @@ func s4MK2ShiftSyncUsesThePreviousReportDuringStripePreview(left: Bool, shifts: 
     }
 }
 
+@Test(arguments: [false, true], [100, 400, 401, 800])
+func s4MK2GridTapAndHoldUseTheArchivedReleaseBoundary(left: Bool, milliseconds: Int) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let offset = left ? 12 : 11
+    let deck: DeckID = left ? .a : .b
+    let press = ContinuousClock.now
+    report[offset] = 8
+    _ = controls.consume(report, now: press)
+    report[offset] = 12
+    #expect(controls.consume(report, navigatingStripeDecks: [deck], now: press).contains(.gridToggle(deck)))
+    #expect(controls.gridEditing.contains(deck))
+    report[offset] = 4
+    _ = controls.consume(report, now: press)
+    report[offset] = 0
+    let lift = press.advanced(by: .milliseconds(milliseconds))
+    let release = controls.consume(report, now: lift)
+    let end = S4MK2Event.native(.gridEnd(deck))
+    if milliseconds > 400 {
+        #expect(release.contains(end))
+        #expect(!controls.gridEditing.contains(deck))
+    } else {
+        #expect(!release.contains(end))
+        #expect(controls.gridEditing.contains(deck))
+        report[offset] = 4
+        let tap = controls.consume(report, now: lift)
+        #expect(tap.contains(end))
+        #expect(!tap.contains(.action(left ? .syncA : .syncB, deck, 1)))
+    }
+    report[offset] = 0
+    #expect(!controls.consume(report, now: lift.advanced(by: .seconds(1))).contains(end))
+    #expect(!controls.gridEditing.contains(deck))
+}
+
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
