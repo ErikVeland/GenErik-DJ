@@ -3006,6 +3006,16 @@ The archive replay used prepared tagged PCM and ran 32 cases across both tempos,
 
 The paired unity replay passed all 152 boundaries, including the isolated GenErik cue. The changed-tempo audio replay covers one archive deck. Simultaneous non-unity decks, music splices and live tempo changes during a held Stutter remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r996`. [Archive replay](../../tools/fidelity/arm_rendered_stutter.py) · [Waveform fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift)
 
+#### Two Loop Stutter decks at changed tempos
+
+R1021 installs two groups of native Stutter descriptors through `0x18F24A`. The groups wrap after two and five columns. Both use one output clock and share prepared tagged PCM. The calls to `0x194C40` share an output buffer. The combined render equals the sum of two separate renders across 271,424 stereo frames.
+
+The GenErik fixture sends both holds through `TDJ_TOUCH` and renders with `tdj_render_buses`. Across 16 cases at 90 and 150 BPM, both selected signals stay audible through all 160 changes. Deck A's master audio matches a control with Deck B outside Stutter. Reversing Deck A's polarity leaves Deck B's headphone cue sample-exact over 104,412 frames. Across 2,466 position checks away from the cut, the largest difference is 2.017 source frames. The largest change in the constant channel is 1.97% in the archive and 0.58% in GenErik.
+
+All 152 paired unity boundaries and 304 single-deck changed-tempo boundaries reproduced byte for byte. Nine Mac regression cases passed. They cover streamed Stutter and Key Lock rebuilds across simultaneous wraps. The 64- and 128-frame callbacks each kept one rebuild per callback. The 512-frame callbacks ran both rebuilds together.
+
+The replay uses two- and five-column holds, half and third repeats, and 64- and 128-frame callbacks. It supplies prepared archive cache data and calls the archive voice mixer directly. Paired music splices, tempo edits during a held repeat, archive headphone routing for this case and A10X callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1021`. [Paired replay](../../tools/fidelity/arm_rendered_stutter.py) · [GenErik renderer fixture](../../tools/fidelity/stutter_render_probe.c)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)

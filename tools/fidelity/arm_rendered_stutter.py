@@ -4,7 +4,7 @@ from itertools import product
 import json
 from pathlib import Path
 from struct import iter_unpack, pack, unpack
-from subprocess import check_output
+from subprocess import check_output, run
 import sys
 from unicorn.arm_const import UC_ARM_REG_LR
 
@@ -76,28 +76,32 @@ class StutterMixer(SliceMixer):
         arm.mem_write(left, pack(f"<{length}i", *(16 * frame for frame in range(first, first + length))))
         arm.mem_write(right, pack("<i", 1 << 20) * length)
 
-    def mix(self, descriptors, block, speed=1):
+    def mix(self, descriptors, block, speed=1, peer=()):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.install(speed, speed != 1)
         allocate = self.archive.allocate
         engine = get(voice + 0x1C8)[0]
         clock = get(voice + 0x1C4)[0]
-        renderers = [self.renderer] + [allocate(0x500) for _ in descriptors[1:]]
+        voices = [(0, descriptor) for descriptor in descriptors]
+        voices.extend((1, descriptor) for descriptor in peer)
+        renderers = [self.renderer] + [allocate(0x500) for _ in voices[1:]]
         put(engine, clock)
         put(engine + 0x18, *renderers)
-        put(engine + 0x418, self.media)
-        put(engine + 0xC18, self.media)
+        put(engine + 0x418, self.media, self.media)
+        put(engine + 0xC18, self.media, self.media)
         put(engine + 0x6C34, 17)
         put(self.media + 0x54, 0, 0, 300000, 0)
 
         edges = []
         command = allocate(0x84)
-        for descriptor, renderer in zip(descriptors, renderers):
+        for (group, descriptor), renderer in zip(voices, renderers):
             self.archive.call(0x194030, renderer, 2)
             for offset in (0x134, 0x160):
                 put(renderer + offset, 1 << 24)
             arm.mem_write(command, descriptor)
+            if peer:
+                put(command, group)
             self.archive.call(0x18F24A, engine, command)
             deadline, stop, source = (pair(*get(command + offset, 2)) for offset in (0x14, 0x1C, 0x24))
             start = pair(*get(renderer + 0x190, 2))
@@ -122,7 +126,7 @@ class StutterMixer(SliceMixer):
         put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
         put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
         output, origin = [], edges[0][0]
-        for frame in range(origin, edges[-1][2], block):
+        for frame in range(origin, max(edge[2] for edge in edges), block):
             put(clock + 0x24, *words(frame))
             put(context + 0x28, *words(frame))
             for channel in channels:
@@ -178,6 +182,63 @@ def audit_changed_tempos(probe, command):
                                   boundaries=boundaries)), flush=True)
 
 
+def audit_two_decks(probe, command, native_probe):
+    for speed, divisor, step in product((0.75, 1.25), (2, 3), (256, 512)):
+        banks = [list(map(bytes.fromhex, json.loads(check_output(
+            [*command, *map(str, (divisor, columns, step, speed))])))) for columns in (2, 5)]
+        for block in (64, 128):
+            origin, edges, combined = probe.mix(banks[0], block, speed, banks[1])
+            solo = [probe.mix(bank, block, speed) for bank in banks]
+            assert all(start == origin for start, _, _ in solo)
+            assert edges == solo[0][1] + solo[1][1]
+            for index, (left, right) in enumerate(combined):
+                separate = [pcm[index] for _, _, pcm in solo if index < len(pcm)]
+                assert (left, right) == tuple(map(sum, zip(*separate))), (index, separate, left, right)
+
+            first_cut = edges[0][1]
+            frames = min(deck_edges[-1][2] for _, deck_edges, _ in solo) - first_cut - 128
+            arguments = [native_probe, *map(str, (divisor, 2, step, block, frames, speed))]
+            actual = run([*arguments, "5", "1"], check=True, capture_output=True)
+            native = tuple(iter_unpack("<4f", actual.stdout))
+            control = tuple(iter_unpack("<4f", check_output([*arguments, "0", "1"])))
+            reversed_lead = run([*arguments, "5", "-1"], check=True, capture_output=True)
+            isolated = tuple(iter_unpack("<4f", reversed_lead.stdout))
+            assert len(native) == len(control) == len(isolated) == frames
+            assert all(sample[:2] == reference[:2] for sample, reference in zip(native, control))
+            assert all(sample[2:] == reference[2:] and sample[1] * reference[1] < 0
+                       for sample, reference in zip(native, isolated))
+            assert all(right > 0 and cue_right > 0 for _, right, _, cue_right in native)
+
+            position_errors = []
+            for line in actual.stderr.splitlines():
+                offset, *positions = map(float, line.split())
+                frame = first_cut + offset
+                for position, (_, deck_edges, _) in zip(positions, solo):
+                    for _, deadline, stop, source, _ in reversed(deck_edges):
+                        if deadline + 3 <= frame <= stop - 3:
+                            position_errors.append(abs(position - (source + frame - deadline) * speed))
+                            break
+            assert position_errors and max(position_errors) <= 1 + speed, position_errors
+
+            transitions = []
+            for deck, (_, deck_edges, pcm) in enumerate(solo):
+                for _, deadline, _, _, _ in deck_edges[1:]:
+                    offset = deadline - first_cut
+                    if offset + 128 >= frames:
+                        break
+                    window = pcm[deadline - origin - 255:deadline - origin + 128]
+                    archive_level = maximum_level_change(window, pcm[deadline - origin + 128][1])
+                    bus = [sample[deck * 2:deck * 2 + 2] for sample in native[offset - 255:offset + 128]]
+                    native_level = maximum_level_change(bus, native[offset + 128][deck * 2 + 1])
+                    assert all(right > 0 for _, right in window)
+                    transitions.append(dict(deck=deck, offset=offset, archive_level=archive_level,
+                                            native_level=native_level))
+            print(json.dumps(dict(speed=speed, divisor=divisor, step=step, block=block, frames=frames,
+                                  archive_mix_frames=len(combined), master_exact=True, cue_exact=True,
+                                  paired_positions=len(position_errors), max_source_error=max(position_errors),
+                                  transitions=transitions)), flush=True)
+
+
 def main():
     if sys.argv[2:3] == ["--capture"]:
         print(json.dumps(capture(*map(int, sys.argv[3:6]), float(sys.argv[6]))))
@@ -188,6 +249,9 @@ def main():
         command = [sys.executable, str(Path(__file__).resolve()), sys.argv[1], "--capture"]
         if sys.argv[2:3] == ["--changed-tempos"]:
             audit_changed_tempos(probe, command)
+            return
+        if sys.argv[2:3] == ["--two-decks"]:
+            audit_two_decks(probe, command, sys.argv[3])
             return
         for divisor, columns, step in product((2, 3), (2, 5), (256, 512)):
             descriptors = list(map(bytes.fromhex, json.loads(check_output(
