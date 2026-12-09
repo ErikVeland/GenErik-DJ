@@ -3044,6 +3044,14 @@ All 64 cases cover two- or five-column half repeats at 120 to 150 BPM or 150 to 
 
 The verified state is a direct preview with prepared tagged PCM. The GenErik timing baseline changes the held Stutter playback rate at the tempo edit. The archive's normal transition from direct to scheduled playback, the first audible replacement after retirement and the Key Lock path remain open. The 96 earlier timing cases and 64 staged mixer cases reproduced byte for byte. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1024`. [Direct voice replay](../../tools/fidelity/arm_direct_stutter_voice.py)
 
+#### Hold the Stutter rate through a shared tempo edit
+
+R1025 runs the archived touch path around `0x36584` and `0x36616`. With the deck's playing report set, four contact changes issue direct preview commands. They are the first touch, second touch, second-finger move and first lift. The final lift sends no new direct preview. With the report clear, these same contact changes send no direct preview. All 32 cases passed across both repeat fractions, Sync and Flux settings and two supplied quantize intervals.
+
+GenErik now keeps the audible rate of an active fractional Stutter on a playing, synced fixed-grid deck through a shared tempo edit. The edited shared clock still advances the peer deck and the underlying position that Flux uses. A new range takes the current rate when it starts. Lift keeps the existing Flux destination choice and resumes at the current rate. The stream request covers the held rate and the current transport rate.
+
+All eight resident baseline cases changed the held audio and playhead at the tempo edit. All 16 resident and prepared file-backed cases now keep the held master PCM and source positions sample-exact against their unchanged-tempo controls through wraps. They check Key Lock, Flux, retarget, release and audible headphone cue. All 45 closest regressions passed. The iOS ARM64 syntax check passed with the existing loop recorder conversion warning. The archived first scheduled replacement after natural direct voice retirement and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1025`. [Archive touch replay](../../tools/fidelity/arm_stutter_direct_launch.py) · [GenErik audio checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
