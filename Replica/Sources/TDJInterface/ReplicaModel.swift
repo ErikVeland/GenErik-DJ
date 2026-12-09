@@ -147,7 +147,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     /// CUE button points, per deck, in source frames.
     public internal(set) var cuePoints: [DeckID: Double] = [:]
     public var viewport: [DeckID: Double] = [:]
-    @ObservationIgnored var loadedWaveformPresentations: [DeckID: LoadedWaveformPresentation] = [:]
     public private(set) var applyingGrids: Set<DeckID> = []
     var adaptiveUndo: [String: [Preparation]] = [:]
     @ObservationIgnored private var gridInspectionMaps: [DeckID: (
@@ -335,6 +334,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     @ObservationIgnored private var storedMusicLibraryCatalog: MusicLibraryCatalog?
     public private(set) var musicLibraryCatalogVersion: UInt64 = 0
+    private(set) var musicLibraryAvailabilityCurrent = false
     public var musicLibraryCatalog: MusicLibraryCatalog? {
         get {
             _ = musicLibraryCatalogVersion
@@ -1392,6 +1392,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
 
     func musicLibraryDidChange() {
         musicLibraryChangePending = true
+        musicLibraryAvailabilityCurrent = false
         schedulePendingMusicLibraryRefresh()
     }
 
@@ -1410,6 +1411,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         guard !importing, !waveformShutdown else { return }
         musicLibraryChangePending = false
+        musicLibraryAvailabilityCurrent = false
         musicLibraryRefreshing = true
         musicLibraryError = nil
         let provider = musicLibraryProvider
@@ -1464,6 +1466,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     try Task.checkCancellation()
                     adoptLibrary(reconciled)
                     musicLibraryCatalog = catalog
+                    musicLibraryAvailabilityCurrent = !musicLibraryChangePending
                     musicLibraryNotices.clearFailures()
                     reportLibraryWork(0.025)
                 }
@@ -1669,7 +1672,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
         loadPreparations[deck] = .init(token: token, track: track)
         loaded[deck] = trackID
-        loadedWaveformPresentations[deck] = nil
         stoppedStripePlayheads[deck] = nil
         viewport[deck] = sourceFrame
         gridDraft[deck] = pendingPreparations[trackID]?.value.grid
@@ -1796,18 +1798,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 closeLibraryAfterLoad(libraryPresentation)
                 if track.traktorPreparation == nil, let grid = currentGrid ?? track.grid {
                     synchronizeGridCue(trackID: trackID, grid: grid)
-                }
-                if !frozen.contains(deck), recallState == nil, cloneSource == nil, sourceFrame == 0,
-                    pendingLoadPlay[deck] == nil,
-                    let state = playback.core.snapshot()?[deck], state.generation == committed.generation,
-                    let grid = currentGrid,
-                    let presentation = LoadedWaveformPresentation(
-                        generation: state.generation, phase: state.phase, sourceFrame: state.sourceFrame,
-                        timing: BeatTiming(fixed: grid, adaptive: state.adaptiveMap),
-                        frameCount: current.track.analysis.frameCount)
-                {
-                    loadedWaveformPresentations[deck] = presentation
-                    viewport[deck] = presentation.center
                 }
                 preparingPlayback.remove(deck)
                 if pendingLoadPlay[deck] == (nativeLoadOwner ?? token) {
@@ -2358,7 +2348,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     loaded[deck] = nil
                     if lastLoadedDeck == deck { lastLoadedDeck = DeckID.allCases.first { loaded[$0] != nil } }
                     loadedTrackCache[deck] = nil
-                    loadedWaveformPresentations[deck] = nil
                     stoppedStripePlayheads[deck] = nil
                     viewport[deck] = 0
                     gridDraft[deck] = nil
@@ -2544,12 +2533,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                     } else if !state.jumpPending, !playback.hasPendingJump(deck) {
                         previewing.remove(deck)
                     }
-                }
-                if let presentation = loadedWaveformPresentations[deck] {
-                    if presentation.holds(generation: state.generation, phase: state.phase, sourceFrame: state.sourceFrame) {
-                        continue
-                    }
-                    loadedWaveformPresentations[deck] = nil
                 }
                 guard !editing.contains(deck), !previewing.contains(deck), !frozen.contains(deck),
                     displayedStripePlayhead(deck) == nil else { continue }

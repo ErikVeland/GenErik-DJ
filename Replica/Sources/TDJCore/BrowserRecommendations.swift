@@ -54,6 +54,7 @@ public enum BrowserRecommendations {
     package static func iPadMatches(
         for selected: LibraryBrowserEntry, in entries: [LibraryBrowserEntry], loaded: Set<String>,
         partner: Set<String>, recentLoads: [String: Date], deviceAdditions: [String: Date] = [:], now: Date,
+        mediaDirectory: URL, nativeCatalogIsCurrent: Bool,
         performanceTempo: Double? = nil, limit: Int = 12
     ) -> [Match] {
         guard limit > 0 else { return [] }
@@ -86,7 +87,9 @@ public enum BrowserRecommendations {
             let priority: Priority = (loadedPenalty, key, bpm.tier, energyDistance,
                                       recentPenalty - pairBonus - downloadBonus, order)
             let index = best.firstIndex { priority < $0.priority } ?? best.endIndex
-            guard index < limit else { continue }
+            guard index < limit, let entry = entry.localRecommendationEntry(
+                mediaDirectory: mediaDirectory, nativeCatalogIsCurrent: nativeCatalogIsCurrent)
+            else { continue }
             best.insert((Match(entry: entry, tempoCompatible: bpm.compatible == true, keyCompatible: keyOK), priority),
                         at: index)
             if best.count > limit { best.removeLast() }

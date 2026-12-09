@@ -69,8 +69,20 @@ struct BrowserView: View {
     private var group: String? { panes.group }
     @State private var selectedEntry: LibraryBrowserEntry?
     @State private var recommendations: [BrowserRecommendations.Match] = []
+    private struct IPadRecommendationLibrary: Equatable, Sendable {
+        let revision: Int
+        let catalogueVersion: UInt64
+        let nativeCatalogIsCurrent: Bool
+    }
+    @State private var rankedIPadLibrary: IPadRecommendationLibrary?
+    private var currentIPadLibrary: IPadRecommendationLibrary {
+        .init(revision: model.library.revision, catalogueVersion: model.musicLibraryCatalogVersion,
+              nativeCatalogIsCurrent: model.musicLibraryAvailabilityCurrent)
+    }
     private var visibleRecommendations: [BrowserRecommendations.Match] {
-        if model.usesIPadRecommendationHistory { return recommendations }
+        if model.usesIPadRecommendationHistory {
+            return rankedIPadLibrary == currentIPadLibrary ? recommendations : []
+        }
         let played = model.performedRecommendationIDs
         return recommendations.filter { !BrowserRecommendations.excludes($0.entry, identities: played) }
     }
@@ -963,8 +975,11 @@ extension BrowserView {
         let catalogue = displayedRequest?.catalogueVersion ?? 0
         let tempo = model.usesIPadRecommendationHistory
             ? iPadRecommendationTempo(for: model.recommendationSeedDeck(destination: model.suggestionDestination)) : nil
-        return
-            "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)"
+        let library = model.usesIPadRecommendationHistory ? currentIPadLibrary : nil
+        let libraryKey = library.map {
+            "\(displayedRequest?.revision ?? 0)|\($0.revision)|\($0.catalogueVersion)|\($0.nativeCatalogIsCurrent)"
+        } ?? ""
+        return "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)|\(libraryKey)"
     }
     fileprivate func refreshRecommendations() async {
         if model.usesIPadRecommendationHistory, !model.browserVisible { return }
@@ -978,8 +993,12 @@ extension BrowserView {
             return
         }
         if model.usesIPadRecommendationHistory {
+            let library = currentIPadLibrary
+            guard displayedRequest?.revision == library.revision,
+                displayedRequest?.catalogueVersion == library.catalogueVersion else { return }
             await refreshIPadRecommendations(
-                for: seed, entries: projection.allEntries, performanceTempo: iPadRecommendationTempo(for: seedDeck))
+                for: seed, entries: projection.allEntries, library: library,
+                performanceTempo: iPadRecommendationTempo(for: seedDeck))
             return
         }
         let entries = projection.entries
@@ -998,7 +1017,8 @@ extension BrowserView {
     }
 
     private func refreshIPadRecommendations(
-        for seed: LibraryBrowserEntry, entries: [LibraryBrowserEntry], performanceTempo: Double?
+        for seed: LibraryBrowserEntry, entries: [LibraryBrowserEntry], library: IPadRecommendationLibrary,
+        performanceTempo: Double?
     ) async {
         let revision = model.iPadRecommendationRevision
         var loaded = Set(model.loaded.values)
@@ -1011,15 +1031,19 @@ extension BrowserView {
         let partner = model.iPadRecommendationPartner(for: seed)
         let recentLoads = model.iPadRecentRecommendationLoads
         let deviceAdditions = model.musicLibraryCatalog?.deviceAdditions ?? [:]
+        let mediaDirectory = model.store.mediaDirectory
         while !Task.isCancelled {
             let now = Date()
             let work = Task.detached(priority: .utility) {
                 BrowserRecommendations.iPadMatches(
                     for: seed, in: entries, loaded: loadedIdentities, partner: partner, recentLoads: recentLoads,
-                    deviceAdditions: deviceAdditions, now: now, performanceTempo: performanceTempo)
+                    deviceAdditions: deviceAdditions, now: now, mediaDirectory: mediaDirectory,
+                    nativeCatalogIsCurrent: library.nativeCatalogIsCurrent, performanceTempo: performanceTempo)
             }
             let matches = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-            guard !Task.isCancelled, revision == model.iPadRecommendationRevision else { return }
+            guard !Task.isCancelled, revision == model.iPadRecommendationRevision,
+                library == currentIPadLibrary else { return }
+            rankedIPadLibrary = library
             recommendations = matches
             let playExpiry = recentLoads.values.lazy
                 .map { $0.addingTimeInterval(BrowserRecommendations.recentPlayWindow) }.filter { $0 > now }.min()

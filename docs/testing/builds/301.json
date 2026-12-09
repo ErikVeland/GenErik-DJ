@@ -11,6 +11,16 @@
       "date": "2026-12-06",
       "request": "R603",
       "report": "Erik reported uneven frame delivery while recording the iPad screen. The reported build was not identified."
+    },
+    {
+      "date": "2026-12-09",
+      "request": "R929",
+      "report": "Erik reported a recommendation for a song absent from the iPad. The device reported build 301."
+    },
+    {
+      "date": "2026-12-09",
+      "request": "R930",
+      "report": "Erik reported that newly loaded decks showed the playhead several bars into the track. The device reported build 301."
     }
   ],
   "log": "TestBuilds/ipad/build-301.log",
