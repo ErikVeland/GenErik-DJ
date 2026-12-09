@@ -1180,17 +1180,24 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
     await model.finishForShutdown()
 }
 
-@Test(arguments: [(0.5, 4000.0, [256, 512, 768, 1024, 1280]),
-                  (0.1, 4000.0, [170, 341, 512, 682, 853]),
-                  (0.1, 1000.0, [170, 341, 512, 682, 852])])
+@Test(arguments: [(0.5, 4000.0, 1.0, [256, 512, 768, 1024, 1280]),
+                  (0.1, 4000.0, 1.0, [170, 341, 512, 682, 853]),
+                  (0.1, 1000.0, 1.0, [170, 341, 512, 682, 852]),
+                  (0.5, 2000.0, 0.75, [128, 256, 384, 512, 640]),
+                  (0.5, 2000.0, 1.25, [256, 512, 768, 1024, 1280])])
 @MainActor func fractionalStutterAdvancesAtTheArchivedColumnDeadlines(
-    row: (y: Double, span: Double, ticks: [Int])
+    row: (y: Double, span: Double, speed: Double, ticks: [Int])
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, _) = try await hotcueFixture(root: root)
     let playback = model.playback
     model.performance.slicerQuantize = false
+    if row.speed != 1 {
+        try playback.setKeylock(true, deck: .a)
+        try playback.setMasterBPM(120 * row.speed)
+        try #require(playback.core.snapshot()?.a.speed == row.speed)
+    }
     try playback.perform(.loop, deck: .a, value: 8000, end: 8000 + row.span)
     model.refreshPlayback()
     model.selectSuperSlicerFamily(.loopStutter, deck: .a)
@@ -1204,12 +1211,12 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
     #expect(playback.core.snapshot()?.a.sourceFrame == 8000 + step)
     var rendered = 0
     for (column, tick) in zip([2, 3, 4, 5, 1], row.ticks) {
-        let deadline = Int(ceil(Double(tick) * 4000 / 4096))
+        let deadline = Int(ceil(Double(tick) * 4000 / (4096 * row.speed)))
         _ = playback.core.renderOffline(frames: deadline - rendered)
         rendered = deadline
         let entry = 8000 + Double(column) * step
         let position = try #require(playback.core.snapshot()?.a.sourceFrame)
-        #expect(position >= entry - 0.000001 && position < entry + 1.000001)
+        #expect(position >= entry - 0.000001 && position < entry + row.speed + 0.000001)
     }
     session.handle(.init(phase: .ended, points: [left, right], ending: [1]), model: model, deck: .a, span: row.span)
     let surviving = 8000 + 5 * step

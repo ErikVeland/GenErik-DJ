@@ -2778,6 +2778,16 @@ The sixteen paired renders cover half and third repeats, two and five columns, b
 
 The fixture runs one Stutter deck at unity with a steady peer on the GenErik cue bus. The source comparison covers the settled frame. The level and silence checks cover the transition window. All 216 archive scheduler regressions and nine focused Mac cases passed. Simultaneous non-unity archive voices and music splices remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r995`. [Paired replay](../../tools/fidelity/arm_rendered_stutter.py)
 
+#### Fractional Stutter at changed tempos
+
+R996 keeps the source grid at 120 BPM. It sets the TDJ1 mix clock to 90 or 150 BPM and enables Key Lock. The planner at `0x1771A8` and the group threshold at `0x17A1CE` use the mix tempo to expand repeats below 650 output frames per column. Dispatch at `0x17B118` converts each tick deadline to a frame. The installer at `0x19414C` stores a stretch-cache cursor with a 255-frame output lead.
+
+At 150 BPM, a half repeat of a 256-tick column would take about 551 output frames. TDJ1 doubles it to about 1,103. GenErik's baseline missed four of five column transitions in the five-column test. `WaveformGestureSession` now takes the current renderer speed and converts the output minimum to source frames. It applies the same minimum to a single slice and to a group of slices.
+
+The archive replay used prepared tagged PCM and ran 32 cases across both tempos, two slice widths, two contact ranges and two callback sizes. All 304 windows across column changes and wraps stayed audible. The constant channel deviated by at most 1.97%. All 14 focused Mac cases passed. They cover the waveform-to-renderer deadlines, streamed slices and the Key Lock start budget.
+
+The paired unity replay passed all 152 boundaries, including the isolated GenErik cue. The changed-tempo audio replay covers one archive deck. Simultaneous non-unity decks, music splices and live tempo changes during a held Stutter remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r996`. [Archive replay](../../tools/fidelity/arm_rendered_stutter.py) · [Waveform fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
