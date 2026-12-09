@@ -165,6 +165,18 @@ private final class PCMAssetDisposal: @unchecked Sendable {
     }
 }
 
+private final class GridResetPCMReader {
+    let read: (UInt64, Int, UnsafeMutablePointer<Float>) throws -> Void
+    init(_ asset: PCMAsset) throws {
+        read = try asset.liveVocalReader()
+    }
+}
+
+private actor GridResetPreparationWorker {
+    static let shared = GridResetPreparationWorker()
+    func prepare(_ work: @Sendable () -> Bool) -> Bool { work() }
+}
+
 public enum PlaybackPhase: Int32, Codable, Sendable {
     case empty = 0
     case ready, queued, playing, paused, ended
@@ -277,6 +289,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     let pendingLoopPosition: Double?
     public let pendingJumpIsLoop: Bool
     let pendingGridReset: Bool?
+    let gridResetCommand: UInt64?
     public let pendingTouchRate: Double
     public let pendingTouchRateValid: Bool
     public let generation: UInt64
@@ -345,6 +358,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         pendingLoopEnd = value.pending_loop_end
         pendingJumpIsLoop = value.jump_loop != 0
         pendingGridReset = value.jump_grid_reset != 0 ? true : nil
+        gridResetCommand = value.grid_reset_command > 0 ? value.grid_reset_command : nil
         pendingLoopPosition = jumpPending && pendingJumpIsLoop ? value.pending_loop_position : nil
         pendingTouchRate = value.pending_touch_rate
         pendingTouchRateValid = value.pending_touch_rate_valid != 0
@@ -572,6 +586,41 @@ public final class SampleTransport: @unchecked Sendable {
             return
         }
         optionalWarmings[generation] = preparation
+    }
+
+    @MainActor @discardableResult
+    public func prepareScheduledGridReset(_ deck: DeckID, commandID: UInt64) -> Task<Bool, Never>? {
+        guard let snapshot = snapshot() else { return nil }
+        let state = snapshot[deck]
+        let lead = round(255 * sampleRate / 44_100)
+        let framesUntilFade = ceil((state.pendingJumpBeat - snapshot.masterBeat) * 60 * sampleRate / snapshot.masterBPM
+                                   - 1e-6) - lead
+        guard state.gridResetCommand == commandID, state.keylock, abs(state.speed - 1) > 1e-12,
+              framesUntilFade.isFinite, framesUntilFade > 0, let asset = assets[state.generation], !asset.hasStems
+        else { return nil }
+        let request = tdj_grid_reset_voice_request(
+            command: commandID, generation: state.generation, preparation_deadline: snapshot.outputFrame + UInt64(framesUntilFade),
+            position: state.pendingJumpFrame, speed: state.speed,
+            loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
+        return Task.detached(priority: .utility) { [self, asset] in
+            await GridResetPreparationWorker.shared.prepare { [self, asset] in
+                guard let reader = try? GridResetPCMReader(asset) else { return false }
+                return withExtendedLifetime(reader) {
+                    tdj_prepare_grid_reset_voice(
+                        pointer, UInt32(deck.transportIndex), asset.pointer, request,
+                        { context, first, count, stereo in
+                            guard let context, let stereo else { return false }
+                            let reader = Unmanaged<GridResetPCMReader>.fromOpaque(context).takeUnretainedValue()
+                            do {
+                                try reader.read(first, Int(count), stereo)
+                                return true
+                            } catch {
+                                return false
+                            }
+                        }, Unmanaged.passUnretained(reader).toOpaque())
+                }
+            }
+        }
     }
     public func streamingSummary() -> PCMStreamingSummary {
         var result = retiredStreaming

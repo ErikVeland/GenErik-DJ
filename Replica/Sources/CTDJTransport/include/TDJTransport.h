@@ -228,6 +228,7 @@ typedef struct {
     double loop_start, loop_end, continuing_frame, performance_rate;
     double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     double pending_loop_position;
+    uint64_t grid_reset_command;
     int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
@@ -252,6 +253,15 @@ bool tdj_live_vocal_begin(tdj_engine *, unsigned deck, uint64_t generation, uint
 bool tdj_live_vocal_append(tdj_engine *, const float *samples, uint64_t frames);
 void tdj_live_vocal_mode(tdj_engine *, int mode);
 bool tdj_asset_read_resident(const tdj_asset *, uint64_t first, uint32_t frames, float *stereo);
+
+typedef struct {
+    uint64_t command, generation, preparation_deadline;
+    double position, speed, loop_start, loop_end;
+} tdj_grid_reset_voice_request;
+typedef bool (*tdj_grid_reset_read_frames)(void *, uint64_t first, uint32_t count, float *stereo);
+// Prepare on a worker with the engine, asset and reader alive for the duration of the call.
+bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *, tdj_grid_reset_voice_request,
+                                 tdj_grid_reset_read_frames, void *reader);
 
 tdj_asset *tdj_asset_create(const float *interleaved_stereo, uint64_t frames, double sample_rate);
 // Map and prepare the first read of its pages on the loader, never the audio callback.

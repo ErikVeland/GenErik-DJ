@@ -17,6 +17,7 @@ typedef struct {
 typedef struct tdj_engine tdj_engine;
 void tdj_engine_attach_keylock_trace(tdj_engine *engine, const tdj_keylock_trace *trace);
 void tdj_keylock_set_trace(tdj_keylock *processor, const tdj_keylock_trace *trace, uint32_t deck);
+void tdj_keylock_inherit_trace(tdj_keylock *processor, const tdj_keylock *previous);
 
 typedef bool (*tdj_source_reader)(void *, uint64_t, float *, float *);
 // Immutable interleaved stereo, valid for the current render call. NULL uses the scalar reader.
