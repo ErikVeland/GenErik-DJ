@@ -195,8 +195,8 @@ typedef struct {
     eq_channel main[2], bypass[2];
 } deck_eq;
 
-// Moving gains use 1/64 dB steps and the archive's -64 dB floor.
-enum { LOWEST_DB_STEP = -4096, HIGHEST_DB_STEP = 768 };
+// Moving gains use 1/64 dB steps from the archive's -64 dB floor to four times unity.
+enum { LOWEST_DB_STEP = -4096, HIGHEST_DB_STEP = 770 };
 static const double eq_blend_limit = 255.0 / 256;
 
 static eq_crossover eq_crossover_init(double rate, double cutoff) {
@@ -281,8 +281,8 @@ static double gain_sweep_next(gain_sweep *gain, const double *table) {
 }
 
 typedef struct {
-    ramp volume, gain, crossfader_assignment;
-    gain_sweep master_level, cue;
+    ramp volume, crossfader_assignment;
+    gain_sweep gain, master_level, cue;
     double filter_x, filter_y;
     bool filter_enabled;
     channel_filter filter;
@@ -320,7 +320,7 @@ static void mixer_init(mixer *m, double rate, double gain) {
         mixer_deck *d = &m->decks[i];
         ramp_set(&d->volume, i < 2 ? 1 : 0, 0);
         d->master_level.current = d->master_level.target = d->volume.target;
-        ramp_set(&d->gain, 1, 0);
+        d->gain = (gain_sweep){.current = 1, .target = 1};
         ramp_set(&d->crossfader_assignment, (i & 1) == 0 ? -1 : 1, 0);
         d->eq.low = d->eq.mid = d->eq.high = (eq_band){.position = 1, .gain = {.current = 1, .target = 1}};
         d->filter.feedback.value = 2;
@@ -350,7 +350,7 @@ static void mixer_clear_track(mixer_deck *d) {
 static void mixer_process_split(mixer *m, int index, double *l, double *r, double *dry) {
     mixer_deck *d = &m->decks[index];
     deck_eq *eq = &d->eq;
-    double gain = ramp_next(&d->gain);
+    double gain = gain_sweep_next(&d->gain, m->gain_table);
     double wet = 1, dry_mix = 0, low = 1, mid = 1, high = 1;
     if (eq->active) {
         if (eq->wet_step) {

@@ -713,6 +713,14 @@ GenErik uses the same deck cue gain and ramp. The beatgrid click follows the sel
 
 All 55 selected Mac tests passed, including combined EQ, filter and Delay in the cue, grid clicks, Z1 routing, recording isolation and AutoMix. The iOS ARM64 syntax check reported the existing loop recorder conversion warning. Paired listening and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r871/`.
 
+### Deck trim gain
+
+R872 traced the archived trim command at `0x171C5E` and its renderer at `0x171CA8`. The command supplies a linear gain. Reset supplies unity. The renderer applies the gain to stereo deck audio before the effect slots. It sweeps in decibels over one callback. A held zero is silent. [ARM replay](../../tools/fidelity/arm_deck_trim.py)
+
+GenErik uses the same ramp and keeps the published trim value in its existing range. Its clean stem path uses the same gain as the main stem path. The archive passed 63 ramps across seven callback sizes. The compiled mixer agreed within 0.000000060 of full scale across 45,420 stereo samples. The new trim test reported 49 baseline differences. All 51 selected Mac tests passed on the final source, including cue, split stem sends, recording and AutoMix. The iOS ARM64 syntax check reported the existing loop recorder conversion warning.
+
+The physical S4 encoder's gain step, paired listening and A10X timing remain open. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r872/`.
+
 ### Deck EQ audio response
 
 R863 traced EQ slot 3 to TDJ1 effect type 18. The archive applies a quadratic curve over the travel from centre. The targets reach −20 dB at full cut and +12 dB at full boost. The raw X, Y and Z fields control Low, High and Mid, respectively. The renderer uses second-order crossovers at 300 Hz and 4 kHz. The Mid path passes through both crossovers. Exact centre on all three faders passes samples through unchanged.

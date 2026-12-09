@@ -67,6 +67,33 @@ func channelVolumeMatchesArchivedMasterGain(position: Double, gain: Double) thro
     #expect(core.snapshot()?.a.mixer.volume == position)
 }
 
+@Test(arguments: [(64, 8_200_067), (128, 8_289_052), (256, 8_333_907), (512, 8_363_944), (1024, 8_363_944)])
+func deckTrimMatchesTheArchivedSharedGainRamp(frames: Int, boostEnd: Int) throws {
+    let rate = 44_100.0
+    let level: Float = 0.0625
+    let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: [level, -level], count: 8192).flatMap { $0 },
+                             sampleRate: rate)
+    let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+    try core.setMixer(.monitor, value: 1)
+    try core.setMixer(.cue, value: 1)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderBusesOffline(frames: 512)
+    try core.setMixer(.gain, value: 4)
+    let boost = core.renderBusesOffline(frames: frames)
+    for (frame, expected) in [(0, 2_097_152), (frames / 2, 4_191_902), (frames - 1, boostEnd)] {
+        let sample = Double(level) * Double(expected) / Double(1 << 21)
+        #expect(abs(Double(boost.left[frame]) - sample) < 0.000001)
+        #expect(abs(Double(boost.right[frame]) + sample) < 0.000001)
+        #expect(abs(Double(boost.cueLeft[frame]) - 0.85 * sample) < 0.000001)
+    }
+    #expect(core.renderOffline(frames: 1).left == [0.25])
+    try core.setMixer(.gain, value: 1)
+    _ = core.renderOffline(frames: frames)
+    #expect(core.renderOffline(frames: 1).left == [level])
+    #expect(core.snapshot()?.a.mixer.gain == 1)
+}
+
 @Test(arguments: [(64, 0.00069904), (128, 0.00066328), (256, 0.00064659), (512, 0.00063848)])
 func masterFadersShareTheArchivedCallbackSweep(frames: Int, finalGain: Double) throws {
     let core = try mixerPair()
