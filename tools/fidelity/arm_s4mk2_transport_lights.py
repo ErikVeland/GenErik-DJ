@@ -3,11 +3,79 @@
 from itertools import product
 
 from unicorn import UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
+from unicorn.arm_const import UC_ARM_REG_D8, UC_ARM_REG_D13, UC_ARM_REG_D15, UC_ARM_REG_LR, UC_ARM_REG_PC
+from unicorn.arm_const import UC_ARM_REG_R6, UC_ARM_REG_R8, UC_ARM_REG_SP
 
 from arm_channel_filter import float_word
-from arm_hotcue_launch import arm, put, regs, sentinel
+from arm_hotcue_launch import arm, get, put, regs, sentinel, stack
 from compare_key_lock import ArchiveStretch
+
+
+def verify_publisher(archive, mapping, set_deck, transport):
+    controller, deck, voice, entries, message = (archive.allocate(0x300) for _ in range(5))
+    engine = archive.allocate(0x1000)
+    put(controller, deck, 0, 1)
+    put(deck, 0x7A2B70)
+    put(deck + 0x30, voice + 0x100, voice + 0x104)
+    put(voice + 0x100, voice)
+    put(engine + 0x7F4, entries, entries + 4)
+    put(entries, controller)
+
+    def end_at_hook(cpu, _address, _size, _context):
+        cpu.reg_write(UC_ARM_REG_PC, sentinel)
+
+    # Stop once platter input writes a mode, or reaches ordinary platter handling.
+    hooks = [
+        arm.hook_add(UC_HOOK_CODE, end_at_hook, begin=address, end=address)
+        for address in (0x2A484, 0x37498, 0x33C5A)
+    ]
+    try:
+        for shifted in (0, 1):
+            put(controller + 8, 1)
+            arm.mem_write(deck + 0xC1, b"\1")
+            arm.mem_write(voice + 0x4C, b"\1")
+            archive.call(0x32D2E2, message, 0xB0)
+            archive.call(0x32DACA, message, 0x39, shifted)
+            archive.call(0x33AF4, controller, message, entries)
+            assert get(controller + 8)[0] == (5 if shifted else 1)
+    finally:
+        for hook in hooks:
+            arm.hook_del(hook)
+
+    for side in (0, 1):
+        deck_lights = mapping + 0x90 + side * 0x1B8
+        for requested, armed, stopping in product((0, 1), repeat=3):
+            set_deck(side, 0, 0, 0, 0, 0, 0)
+            arm.mem_write(deck + 0xC1, bytes([requested, 0, stopping]))
+            arm.mem_write(voice + 0x4C, bytes([armed]))
+            archive.call(0x17F274, deck)
+            playing = arm.reg_read(regs[0])
+            assert playing == (stopping or requested and armed)
+            archive.call(0x148D28, mapping + 0x90, side, playing)
+            assert transport(side)[0][3] == (127 if playing else 6)
+
+        for mode in (1, 5):
+            for ticks in (-1, 0, 1, 2047, 2048, 2049, 4095, 4096, 8192):
+                set_deck(side, 1, 0, 0, 0, 0, 0)
+                put(controller + 8, mode)
+                put(stack + 0x3C, side, engine, mapping + 0x90, 0)
+                arm.reg_write(UC_ARM_REG_SP, stack)
+                arm.emu_start(0x4A527, 0x4A550, count=100)
+                assert arm.reg_read(UC_ARM_REG_PC) == 0x4A550
+                assert arm.mem_read(deck_lights + 0x154, 1)[0] == (mode == 5)
+
+                arm.reg_write(UC_ARM_REG_R6, (ticks >> 32) & 0xFFFFFFFF)
+                arm.reg_write(UC_ARM_REG_R8, ticks & 0xFFFFFFFF)
+                arm.reg_write(UC_ARM_REG_D13, 0)
+                arm.reg_write(UC_ARM_REG_D15, float_word(1))
+                arm.emu_start(0x4A439, 0x4A47E, count=100)
+                assert arm.reg_read(UC_ARM_REG_PC) == 0x4A47E
+                pulse = arm.reg_read(UC_ARM_REG_D8) & 0xFFFFFFFF
+                bright_half = ticks < 0 or ticks % 4096 <= 2048
+                assert pulse == float_word(float(bright_half))
+                archive.call(0x148E34, mapping + 0x90, side, pulse)
+                assert transport(side)[0][2] == (54 if mode == 5 and bright_half else 6)
+    print("Both platter modes, 36 published Cue pulse cases and 16 Play voice states passed.")
 
 
 def replay(archive):
@@ -82,6 +150,7 @@ def replay(archive):
         archive.call(0x154950, mapping)
         archive.call(0x16A0A4, accessory, 0)
         assert not packets
+        verify_publisher(archive, mapping, set_deck, transport)
     finally:
         for hook in hooks:
             arm.hook_del(hook)

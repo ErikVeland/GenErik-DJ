@@ -158,6 +158,7 @@ struct S4MK2Controls {
     private(set) var layers = DeckID.primary
     private var cueHeld: Set<DeckID> = []
     private(set) var touched: Set<DeckID> = []
+    private(set) var shiftedPlatterTouches: Set<DeckID> = []
     private(set) var bent: Set<DeckID> = []
     private(set) var shifts: Set<DeckID> = []
     private(set) var gridEditing: Set<DeckID> = []
@@ -236,6 +237,7 @@ struct S4MK2Controls {
             if switched {
                 if cueHeld.remove(old) != nil { events.append(.cue(old, held: false)) }
                 if touched.remove(old) != nil { events.append(.action(touch, old, 0)) }
+                shiftedPlatterTouches.remove(old)
                 if bent.remove(old) != nil { events.append(.bendEnd(old)) }
                 if gridEditing.remove(old) != nil { events.append(.native(.gridEnd(old))) }
                 layers[side] = left ? (old == .a ? .c : .a) : (old == .b ? .d : .b)
@@ -277,6 +279,7 @@ struct S4MK2Controls {
                         events.append(.native(.gridEnd(deck)))
                     } else {
                         if touched.remove(deck) != nil { events.append(.action(touch, deck, 0)) }
+                        shiftedPlatterTouches.remove(deck)
                         if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
                         gridEditing.insert(deck)
                         events.append(.gridToggle(deck))
@@ -318,9 +321,11 @@ struct S4MK2Controls {
             let release = touched.contains(deck) && !held(0x11, touchMask)
             if release {
                 touched.remove(deck)
+                shiftedPlatterTouches.remove(deck)
                 events.append(.action(touch, deck, 0))
             } else if pressed(0x11, touchMask), !switched, !editing {
                 touched.insert(deck)
+                if shifted { shiftedPlatterTouches.insert(deck) }
                 events.append(.action(touch, deck, 1))
             }
             guard let last, !release, !switched else { continue }

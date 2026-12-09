@@ -4,6 +4,79 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2PlayLampLightsBeforeQueuedPlaybackStarts() throws {
+    let core = try SampleTransport(sampleRate: 48_000)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.25, count: 480_000), sampleRate: 48_000)
+    let reference = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+    let incoming = try BeatGrid(bpm: 128, anchorFrame: 0, sampleRate: 48_000)
+    let a = try core.load(asset, deck: .a, grid: reference)
+    let b = try core.load(asset, deck: .b, grid: incoming, sourceFrame: 1234.5)
+    core.processControlsWhileIdle()
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 36_000)
+    let controls = S4MK2Controls()
+    let ready = try #require(core.snapshot())
+    #expect(S4MK2Lights.report(snapshot: ready, controls: controls, feedback: .init())[92] == 6)
+
+    try core.play(deck: .b, generation: b)
+    core.processControlsWhileIdle()
+    let queued = try #require(core.snapshot())
+    try #require(queued.b.phase == .queued)
+    #expect(S4MK2Lights.report(snapshot: queued, controls: controls, feedback: .init())[92] == 127)
+
+    _ = core.renderOffline(frames: 64_000)
+    let playing = try #require(core.snapshot())
+    try #require(playing.b.phase == .playing)
+    #expect(S4MK2Lights.report(snapshot: playing, controls: controls, feedback: .init())[92] == 127)
+}
+
+@Test func s4MK2ShiftedPlatterHoldPulsesCueFromTheMasterBeat() throws {
+    let core = try SampleTransport(sampleRate: 48_000)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.25, count: 192_000), sampleRate: 48_000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 4096)
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    _ = controls.consume(report)
+    let playing = try #require(core.snapshot())
+    try core.perform(.touch, deck: .a, generation: generation, value: playing.a.sourceFrame, touchRate: 0)
+    report[12] = 8
+    report[16] = 1
+    _ = controls.consume(report)
+    report[12] = 0
+    _ = controls.consume(report)
+    _ = core.renderOffline(frames: 256)
+    let early = try #require(core.snapshot())
+    try #require(early.a.touchActive && early.a.touchWasPlaying && early.masterBeat < 0.5)
+    let feedback = S4MK2Lights.Feedback(controllerJogTouched: [.a])
+    #expect(S4MK2Lights.report(snapshot: early, controls: controls, feedback: .init())[83] == 6)
+    var lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
+    #expect(Array(lights[83...84]) == [54, 127])
+    #expect(lights[91] == 6)
+
+    _ = core.renderOffline(frames: 16_000)
+    let late = try #require(core.snapshot())
+    try #require(late.masterBeat > 0.5 && late.masterBeat < 1)
+    lights = S4MK2Lights.report(snapshot: late, controls: controls, feedback: feedback)
+    #expect(Array(lights[83...84]) == [6, 127])
+
+    report[12] = 2
+    _ = controls.consume(report)
+    lights = S4MK2Lights.report(snapshot: late, controls: controls, feedback: feedback)
+    #expect(lights[83] == 127)
+    report[12] = 0
+    report[16] = 0
+    _ = controls.consume(report)
+    lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
+    #expect(lights[83] == 6)
+    report[16] = 1
+    _ = controls.consume(report)
+    lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
+    #expect(lights[83] == 6)
+}
+
 @Test(arguments: [false, true], [false, true])
 func s4MK2ShiftPlayTogglesKeyLockOnTheSelectedLayer(left: Bool, outer: Bool) {
     var controls = S4MK2Controls()
