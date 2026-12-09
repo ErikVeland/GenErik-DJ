@@ -185,6 +185,11 @@ public enum SourceControl: Sendable {
             previewOnly: option == Double(TDJ_TOUCH_CUE_PREVIEW_ONLY))
     }
 
+    package var isHotcuePreviewPark: Bool {
+        guard case .performance(.touch, _, _, let value, _, false, let option, _, _, _, _) = self else { return false }
+        return value == Double(TDJ_TOUCH_CUE_PARK) && option == Double(TDJ_TOUCH_CUE_PREVIEW_ONLY)
+    }
+
     var command: tdj_command {
         var result = tdj_command()
         func deck(_ deck: DeckID, _ generation: UInt64) {

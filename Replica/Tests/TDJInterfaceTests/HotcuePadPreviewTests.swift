@@ -22,6 +22,76 @@ import Testing
     return (model, track)
 }
 
+@Test(arguments: [false, true], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
+func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
+    streamed: Bool, scenario: (queued: Bool, pendingRate: Bool)
+) async throws {
+    let (queued, pendingRate) = scenario
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let pcm = Array(repeating: [Float(0.2), Float(0)], count: 32000).flatMap { $0 }
+    let url = root.appendingPathComponent("hotcue.pcm")
+    if streamed { try pcm.withUnsafeBytes { try Data($0).write(to: url) } }
+    let cue = 18000.5
+    let reference = try PCMAsset(
+        interleavedStereo: Array(repeating: [Float(0), Float(0.2)], count: 32000).flatMap { $0 }, sampleRate: 8000)
+
+    var models: [ReplicaModel] = []
+    for name in ["loaded", "control"] {
+        let source = try streamed ? PCMAsset(streamedFile: url, frames: 32000, sampleRate: 8000, outputSampleRate: 8000)
+            : PCMAsset(interleavedStereo: pcm, sampleRate: 8000)
+        let (model, track) = try await hotcueFixture(
+            root: root.appendingPathComponent(name), preparedAsset: source)
+        let playback = model.playback
+        if !queued { try playback.setSync(false, deck: .a) }
+        try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: reference, synced: true)
+        try playback.play(.b)
+        try playback.core.setMixer(.cueBlend, value: 0)
+        try playback.core.setMixer(.cue, value: 1, deck: .a)
+        _ = playback.core.renderBusesOffline(frames: 3980)
+        model.refreshPlayback()
+        model.performance.quantize = 1
+        model.performance.cues[track.id] = [0: .init(frame: cue)]
+        model.pressHotcuePad(slot: 0, deck: .a)
+        await playback.flushSourcePreparations()
+        if !queued {
+            let preview = playback.core.renderBusesOffline(frames: 128)
+            #expect(preview.cueLeft.contains { $0 > 0.01 })
+        }
+        playback.maintainControlState()
+        let held = try #require(playback.core.snapshot())
+        try #require(held.a.touchActive && held.a.phase == (queued ? .queued : .playing))
+        try #require(held.b.phase == .playing)
+        models.append(model)
+    }
+
+    let actual = models[0].playback
+    let control = models[1].playback
+    defer { actual.stopAudio(); control.stopAudio() }
+    let before = try #require(actual.core.snapshot())
+    for _ in 0..<127 { try actual.core.setMixer(.high, value: 1) }
+    #expect(throws: TransportError.queueFull) { try actual.core.setMixer(.high, value: 1) }
+    if pendingRate {
+        try actual.setFreeRate(1.1, deck: .b)
+        for _ in 0..<127 { try actual.core.setMixer(.high, value: 1) }
+        #expect(throws: TransportError.queueFull) { try actual.core.setMixer(.high, value: 1) }
+    }
+    for playback in [actual, control] {
+        let generation = try #require(playback.generations[.a])
+        try playback.finishCueContact(deck: .a, generation: generation, cue: cue, continuePlaying: false,
+                                      previewOnly: true)
+    }
+    let pressured = actual.core.renderBusesOffline(frames: 128)
+    let onTime = control.core.renderBusesOffline(frames: 128)
+    #expect(pressured.left == onTime.left && pressured.right == onTime.right)
+    #expect(pressured.cueLeft == onTime.cueLeft && pressured.cueRight == onTime.cueRight)
+    let after = try #require(actual.core.snapshot())
+    #expect(after.a.phase == .paused && !after.a.touchActive && after.a.sourceFrame == cue)
+    #expect(after.b.sourceFrame == before.b.sourceFrame + 128)
+    #expect(!actual.core.streamingSummary().continuityFailed)
+}
+
 @Test @MainActor func occupiedHotcuePadPreviewsUntilItsOwnRelease() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
