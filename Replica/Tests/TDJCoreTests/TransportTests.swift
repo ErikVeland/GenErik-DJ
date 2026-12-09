@@ -86,6 +86,24 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     }
 }
 
+@Test func queuedPlayCancellationCannotStartADeckThatAlreadyStopped() throws {
+    let (core, a, b) = try pair(bSource: 1234.5)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: 36_000)
+    try core.play(deck: .b, generation: b)
+    core.processControlsWhileIdle()
+    _ = core.renderOffline(frames: 97_317 - 36_000)
+    try #require(core.snapshot()?.b.phase == .queued)
+    for _ in 0..<127 { try core.setMixer(.master, value: 1) }
+    #expect(throws: TransportError.queueFull) { try core.setMixer(.master, value: 1) }
+    for _ in 0..<2 { try core.submit(.play(.b, b, cancelQueued: true)) }
+    let audio = core.renderOffline(frames: 128)
+    let after = try #require(core.snapshot())
+    #expect(after.a.phase == .playing && audio.left.contains { $0 != 0 })
+    #expect(after.b.phase == .paused && after.b.sourceFrame == 1234.5)
+    #expect(after.b.targetBeat == nil && audio.right.allSatisfy { $0 == 0 })
+}
+
 enum GridResetAudioCase: CaseIterable {
     case resident, streamed, loopIn, streamedNearLoopIn
     case residentLate, streamedLate

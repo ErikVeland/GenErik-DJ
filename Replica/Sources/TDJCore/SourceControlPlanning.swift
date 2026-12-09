@@ -5,7 +5,7 @@ extension SourceControl {
     public var deck: DeckID? {
         switch self {
         case .tempo: nil
-        case .brake(_, _, let deck, _), .play(let deck, _), .slicePreparationPlay(let deck, _, _, _),
+        case .brake(_, _, let deck, _), .play(let deck, _, _), .slicePreparationPlay(let deck, _, _, _),
             .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
@@ -19,7 +19,7 @@ extension SourceControl {
     public var generation: UInt64? {
         switch self {
         case .tempo: nil
-        case .brake(_, _, _, let generation), .play(_, let generation), .slicePreparationPlay(_, let generation, _, _),
+        case .brake(_, _, _, let generation), .play(_, let generation, _), .slicePreparationPlay(_, let generation, _, _),
             .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),

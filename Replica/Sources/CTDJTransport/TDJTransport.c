@@ -21,7 +21,8 @@
 #include "TDJMk2Position.h"
 #include "TDJGroove.h"
 
-#define COMMAND_CAPACITY 128u
+#define STANDARD_COMMAND_CAPACITY 128u
+#define COMMAND_CAPACITY (STANDARD_COMMAND_CAPACITY + TDJ_DECK_COUNT)
 #define MESSAGE_CAPACITY 512u
 
 enum { LOOP_EXPORT_IDLE, LOOP_EXPORT_WAITING, LOOP_EXPORT_READY, LOOP_EXPORT_UNAVAILABLE };
@@ -3426,8 +3427,12 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
         !tdj_beatgrid_validate(command.beatgrid, UINT64_MAX))
         return false;
     unsigned write = atomic_load_explicit(&e->command_write, memory_order_relaxed);
+    unsigned read = atomic_load_explicit(&e->command_read, memory_order_acquire);
     unsigned next = (write + 1) % COMMAND_CAPACITY;
-    if (next == atomic_load_explicit(&e->command_read, memory_order_acquire))
+    // Retain space for time-sensitive Play cancellations in the same FIFO.
+    bool cancels_queued_play = command.kind == TDJ_PLAY && command.flag == TDJ_PLAY_CANCEL_QUEUED;
+    unsigned used = (write + COMMAND_CAPACITY - read) % COMMAND_CAPACITY;
+    if (next == read || (!cancels_queued_play && used >= STANDARD_COMMAND_CAPACITY - 1))
         return false;
     e->commands[write] = command;
     atomic_store_explicit(&e->command_write, next, memory_order_release);
@@ -4375,6 +4380,8 @@ static int apply(tdj_engine *e, tdj_command c) {
         return TDJ_OK;
     }
     if (c.kind == TDJ_PLAY) {
+        if (c.flag == TDJ_PLAY_CANCEL_QUEUED && !deck_active(d))
+            return TDJ_OK;
         bool preparation_play = c.flag == TDJ_PLAY_SLICE_PREPARATION;
         if (preparation_play && c.value == 0) {
             // A prepared slice can reach the renderer just before Stop.

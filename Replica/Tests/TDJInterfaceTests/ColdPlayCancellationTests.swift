@@ -131,3 +131,56 @@ func secondPlayCancelsColdRestartBeforePreparationTaskRuns(_ keylock: Bool) asyn
 func secondPlayCancelsColdRestartAfterRetryQueuesBeforeBarStart(_ keylock: Bool) async throws {
     try await cancelColdPlay(afterRetry: true, keylock: keylock)
 }
+
+@Test(.timeLimit(.minutes(1)), arguments: [false, true], [0, 1]) @MainActor
+func queuedPlayCancelsAtTheBeatWhenTheCommandQueueIsFull(streamed: Bool, framesBeforeBeat: Int) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streamed, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    for deck in DeckID.primary {
+        model.load(trackID: track.id, deck: deck)
+        await model.playbackLoads?.value
+    }
+    let playback = model.playback
+    let core = playback.core
+    model.beatLockEnabled = true
+    try playback.setMixer(.cueBlend, value: 0)
+    try playback.setMixer(.cue, value: 0, deck: .a)
+    try playback.setMixer(.cue, value: 1, deck: .b)
+    model.pressPlay(deck: .a, vinylStop: false)
+    await playback.flushSourcePreparations()
+    for _ in 0..<66 { _ = core.renderOffline(frames: 500) }
+    let cue = 42_350.25
+    model.jump(cue, deck: .b, quantized: false)
+    await playback.flushSourcePreparations()
+    model.pressPlay(deck: .b, vinylStop: false)
+    await playback.flushSourcePreparations()
+    let queued = try #require(core.snapshot())
+    let target = try #require(queued.b.targetBeat)
+    let untilBeat = Int(ceil((target - queued.masterBeat) * 60 * queued.sampleRate / queued.masterBPM - 1e-6))
+    var remaining = untilBeat - framesBeforeBeat
+    try #require(remaining >= 0)
+    while remaining > 0 {
+        let block = min(remaining, 512)
+        _ = core.renderOffline(frames: block)
+        remaining -= block
+    }
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.b.phase == .queued)
+    try #require(before.b.sourceFrame != cue)
+    var queuedControls = 0
+    for _ in 0..<512 {
+        do {
+            try core.setMixer(.master, value: before.masterGain)
+            queuedControls += 1
+        } catch TransportError.queueFull { break }
+    }
+    try #require(queuedControls == 127)
+    try playback.play(.b)
+    let rendered = core.renderBusesOffline(frames: 128)
+    let after = try #require(core.snapshot())
+    #expect(rendered.cueLeft.allSatisfy { $0 == 0 } && rendered.cueRight.allSatisfy { $0 == 0 })
+    #expect(after.b.phase == .paused && after.b.sourceFrame == cue && after.b.targetBeat == nil)
+    #expect(after.b.lastStartOutputFrame == before.b.lastStartOutputFrame)
+    #expect(after.a.phase == .playing && after.a.sourceFrame > before.a.sourceFrame)
+    await model.finishForShutdown()
+}

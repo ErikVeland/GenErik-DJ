@@ -604,8 +604,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             return
         }
         let lane = SourceLane.play(deck)
-        if pendingTransport[lane] != nil {
-            invalidateSource(lane)
+        if let pending = pendingTransport[lane] {
+            if !pending.cancelsQueuedPlay { invalidateSource(lane) }
             return
         }
         let pending = latestSources[lane] != nil || latestSources[.recall(deck)] != nil
@@ -623,7 +623,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             return
         }
         if !offline { try startOutput(userInitiated: true) }
-        try submitSource(.play(deck, generation), canPrepare: !pending)
+        let cancelQueued = state?.generation == generation && state?.phase == .queued
+        try submitSource(.play(deck, generation, cancelQueued: cancelQueued), canPrepare: !pending && !cancelQueued)
         if !outputActive { core.processControlsWhileIdle() }
     }
     public func recallCue(_ cue: PerformanceCue, deck: DeckID, quantum: Double, preview: Bool = false) throws {
@@ -847,6 +848,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     private func flushPendingControls() {
         guard !pendingTransport.isEmpty || !pendingControlValues.isEmpty else { return }
         let ordered = pendingTransport.values.sorted {
+            if $0.cancelsQueuedPlay != $1.cancelsQueuedPlay { return $0.cancelsQueuedPlay }
             if $0.lane.prioritizesRelease != $1.lane.prioritizesRelease { return $0.lane.prioritizesRelease }
             return $0.identity < $1.identity
         }
@@ -1728,7 +1730,7 @@ extension PlaybackController {
         init(_ control: SourceControl) {
             switch control {
             case .brake(_, _, let deck, _): self = .performance(deck, 23)
-            case .play(let deck, _), .promoteHotcue(let deck, _, _, _, _): self = .play(deck)
+            case .play(let deck, _, _), .promoteHotcue(let deck, _, _, _, _): self = .play(deck)
             case .slicePreparationPlay(let deck, _, _, _): self = .slicePreparationPlay(deck)
             case .tempo: self = .tempo
             case .freeRate(_, let deck, _): self = .freeRate(deck)
@@ -1801,6 +1803,10 @@ extension PlaybackController {
         let retryWhenFull: Bool
         var lane: SourceLane { .init(control) }
         var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
+        var cancelsQueuedPlay: Bool {
+            if case .play(_, _, true) = control { return true }
+            return false
+        }
     }
     public var preparingSourceDecks: Set<DeckID> {
         Set(preparationTasks.keys.flatMap { lane in
@@ -1946,7 +1952,7 @@ extension PlaybackController {
         case .tempo(let target, _, _), .freeRate(let target, _, _): pendingTempoTargets[lane] = target
         default: break
         }
-        if tracked.retriesWhenFull, !pendingTransport.isEmpty {
+        if tracked.retriesWhenFull, !tracked.cancelsQueuedPlay, !pendingTransport.isEmpty {
             pendingTransport[lane] = tracked
             startControlMaintenance()
             return 0
