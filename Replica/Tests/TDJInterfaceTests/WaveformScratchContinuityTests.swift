@@ -167,3 +167,94 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     #expect((model.playback.core.snapshot()?.a.sourceFrame ?? 0) > target)
     await model.finishForShutdown()
 }
+
+@Test(arguments: [false, true]) @MainActor
+func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(liftsEarly: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    let playback = model.playback
+    let core = playback.core
+    let rate = track.analysis.sampleRate
+    let span = 16 * rate
+    let coldFrame = 12 * rate
+    let peer = try PCMAsset(
+        interleavedStereo: Array(repeating: [Float(0.25), 0], count: 24_000).flatMap { $0 }, sampleRate: core.sampleRate)
+    let peerID = try core.load(peer, deck: .b, grid: nil, synced: false)
+    try core.play(deck: .b, generation: peerID)
+    try playback.perform(.loop, deck: .a, value: 0, end: span)
+    await playback.flushSourcePreparations()
+
+    var startup = Z1AccessoryProtocol.Startup()
+    for id in UInt8(0xd0)...0xd2 {
+        _ = try startup.consume(.init(reportID: id, payload: Array(repeating: 0xff, count: 32)))
+    }
+    model.applyZ1ConnectionState("Z1", mapper: startup.controlMapper)
+    func hardware(_ buttons: UInt8...) throws {
+        model.receiveZ1Reports(try buttons.map { try performanceZ1Report(buttons: $0) }, refresh: model.refreshPlayback)
+    }
+    try hardware(0, 0x10, 0)
+    model.setMixer(.crossfader, value: 1)
+    model.setMixer(.cueBlend, value: 0)
+    model.setMixer(.monitor, value: 1)
+    _ = core.renderBusesOffline(frames: 512)
+    let peerOnly = core.renderBusesOffline(frames: 128)
+    try #require(peerOnly.left.allSatisfy { $0 > 0 })
+    model.performance.slicerQuantize = true
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = span / 2
+    let gesture = WaveformGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, x: Double) {
+        gesture.handle(
+            .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : []),
+            model: model, deck: .a, span: span, superSlicerEnabled: false)
+    }
+    send(.began, x: 0.04)
+    await playback.flushSourcePreparations()
+    try #require(core.snapshot()?.a.jumpPending == true)
+    try hardware(2, 0x12, 2)
+    try #require(core.snapshot()?.a.slicePlayPromoted == true)
+    try hardware(0x12, 2)
+    let parked = try #require(core.snapshot())
+    try #require(parked.a.phase == .paused && !parked.a.jumpPending && parked.a.loopEnabled)
+    let preparations = playback.sourcePreparationRequests
+    send(.moved, x: 0.8)
+    try #require(playback.preparingSourceDecks.contains(.a))
+    #expect(playback.sourcePreparationRequests > preparations)
+    #expect(core.snapshot()?.a.sourceFrame == parked.a.sourceFrame)
+    #expect(core.snapshot()?.a.jumpPending == false)
+    let loading = core.renderBusesOffline(frames: 128)
+    #expect(loading.left == peerOnly.left && loading.right == peerOnly.right)
+    #expect(loading.cueLeft.allSatisfy { $0 == 0 } && loading.cueRight.allSatisfy { $0 == 0 })
+    if liftsEarly { send(.ended, x: 0.8) }
+    await playback.flushSourcePreparations()
+
+    let armed = try #require(core.snapshot())
+    #expect(armed.a.jumpPending == !liftsEarly && armed.a.touchActive == !liftsEarly)
+    let deadline = ceil(parked.masterBeat * 4) / 4
+    if !liftsEarly {
+        #expect(armed.a.pendingJumpFrame == coldFrame && armed.a.pendingJumpBeat == deadline)
+    }
+    let wait = Int(ceil((deadline - armed.masterBeat) * 60 / armed.masterBPM * core.sampleRate))
+    try #require(wait > 0 && wait <= 6000)
+    for offset in stride(from: 0, to: wait, by: 128) {
+        let block = core.renderBusesOffline(frames: min(128, wait - offset))
+        #expect(block.cueLeft.allSatisfy { $0 == 0 } && block.cueRight.allSatisfy { $0 == 0 })
+        #expect(block.left.elementsEqual(peerOnly.left.prefix(block.left.count)))
+    }
+    let onset = core.renderBusesOffline(frames: 128)
+    #expect(onset.left == peerOnly.left && onset.right == peerOnly.right)
+    #expect(onset.cueLeft.contains { abs($0) > 0.00001 } == !liftsEarly)
+    if !liftsEarly {
+        let sounding = try #require(core.snapshot()?.a)
+        #expect(sounding.phase == .playing && !sounding.jumpPending)
+        #expect(abs(sounding.sourceFrame - (coldFrame + 128 * rate / core.sampleRate)) <= 1)
+        send(.ended, x: 0.8)
+        await playback.flushSourcePreparations()
+    }
+    #expect(core.snapshot()?.a.phase == .paused && core.snapshot()?.a.touchActive == false)
+    #expect(playback.sourcePreparationFailures == 0 && !core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}

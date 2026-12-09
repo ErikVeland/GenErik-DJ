@@ -712,6 +712,16 @@ The new Mac fixture sends decoded original Z1 MODE and Cue reports through `Repl
 
 All 27 focused Mac cases, 192 archive slice and Cue checks, and the iOS ARM64 Swift parse passed. The streamed regression covers Play takeover and release. The Z1 framing replay also passed its established checks.
 
+### Cold slice re-entry after original Z1 Stop
+
+R962 runs the archived re-entry through the slice dispatcher at `0x17B118`. Four new replay cases hold across the next quarter beat. Each sends no voice read before the deadline and sends one read at the changed column on the boundary. Both Flux settings and both original Stop timings pass. The archived fixture establishes the voice request and deadline with supplied source data. [Archive slice replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
+
+The Mac fixture uses a file-backed track and moves the held finger from the first column to the slice at 12 seconds after original Z1 Stop. It verifies an outstanding preparation request and no pending renderer jump before the worker runs. A held contact arms the same quarter-beat deadline and produces headphone audio on entry. Lift during preparation cancels the pending jump and keeps the cue silent through the deadline. Deck B master samples match the settled control throughout both cases. The file-backed renderer reports no preparation or continuity failure.
+
+The checks use the existing production paths. The hold fixture lets preparation finish before the deadline. Archive cache-worker timing after a missed deadline and paired physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r962`.
+
+All 19 focused Mac cases, 196 archive slice and Cue checks, and the iOS ARM64 Swift parse passed. Both established Z1 framing checks also ran. The related Mac cases cover resident Stop re-entry, streamed Play promotion and queued cancellation under pressure.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
