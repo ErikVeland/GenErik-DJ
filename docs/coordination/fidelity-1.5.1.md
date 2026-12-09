@@ -586,6 +586,16 @@ GenErik sends an ordinary playing pad through `jumpToPlayingHotcue` and the rend
 
 The previous 16 tablet toggle cases, eight paired Half-Sync mixer cases and 16 native Play cases reproduce their saved results. Six focused Mac Sync regressions pass. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1038/`.
 
+#### Tablet Sync after a waveform drop
+
+R1039 sends native waveform touch, motion and lift packets `0x8f`, `0x90` and `0x93` through the handler at `0x2c268`. The replay varies the deck, direction, master tempo and Flux setting. TDJ1 keeps its phase flag during motion. Lift calls the phase reporter from `0x18184a` with Flux off and from `0x1806d4` with Flux on. The fixture supplies the initial phase flags and waveform anchor. [Waveform replay](../../tools/fidelity/arm_waveform_sync_report.py)
+
+All 16 tap and control pairs keep Sync on and retain Half-Sync after lift and after the tap. A playing, aligned peer holds the reference clock. Its mixed PCM matches the control sample for sample for 2,048 frames. The selected deck reports the same source time with and without the tap. Its mixer cursor differs by −1 to 0 frames with Flux off and advances by 193 to 323 frames with Flux on. The archive also reschedules the selected voice.
+
+GenErik's first tablet Sync tap after the drop moved the selected deck back 8,268.75 source frames in all four Mac baseline cases. A second tap turned Sync off. The renderer now marks an accepted, unlooped live waveform drop with Sync on and waveform snapping off. With an aligned peer playing and the selected deck in Half-Sync, the tablet tap keeps the exact source and leaves Sync on. A later accepted jump returns to the existing explicit alignment path. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Tablet action](../../Replica/Sources/TDJInterface/PerformanceControls.swift) · [Host fixture](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
+
+All four Mac drop cases now retain the exact frame through two Sync taps. Twelve Mac regressions pass across the snap option, live Sync, explicit alignment and queued Play cancellation. The two Hot Cue cases retain their known indicator and tap differences. The iOS arm64 syntax check passes with the existing loop recorder warning. The held-drag indicator and the archive's small Flux-on mixer correction remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1039/`.
+
 #### Cold replacement read during live Sync
 
 R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.
