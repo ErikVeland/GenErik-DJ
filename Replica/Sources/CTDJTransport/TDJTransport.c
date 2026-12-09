@@ -5394,6 +5394,13 @@ bool tdj_render_recorded_buses(tdj_engine *e, tdj_recording *recording, uint32_t
     return render_buses_internal(e, recording, count, left, right, cue_left, cue_right);
 #endif
 }
+
+static void end_deck_source(deck *d) {
+    d->state = TDJ_ENDED;
+    d->jump_pending = false;
+    d->jump_loop = false;
+}
+
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
                                   float *cue_left, float *cue_right) {
     if (count && (!left || !right || ((cue_left == NULL) != (cue_right == NULL))))
@@ -5750,7 +5757,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition->press_tail.length = 0;
             if (d->state == TDJ_PLAYING && !first_slice_read &&
                 (!isfinite(d->position) || (!scratch_loop && d->position >= d->asset->frames)))
-                d->state = TDJ_ENDED;
+                end_deck_source(d);
             if (d->braking && d->state != TDJ_PLAYING)
                 brake_clear(e, i);
             groove_update(e, d, true, groove_auxiliary_clock);
@@ -6208,7 +6215,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->position = d->asset->frames;
                 if (scratch_fade)
                     d->continuing = d->position;
-                d->state = TDJ_ENDED;
+                end_deck_source(d);
                 brake_clear(e, i);
             }
         }
