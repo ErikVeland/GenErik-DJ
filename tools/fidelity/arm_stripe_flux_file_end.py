@@ -32,7 +32,7 @@ class StripeFluxFileEnd(EndReport):
         else:
             self.release_requests.append(pair(*get(cpu.reg_read(UC_ARM_REG_SP), 2)))
 
-    def replay(self, block, past_end, waits_for_bar):
+    def replay(self, block, past_end, waits_for_bar, outgoing_capture=0, reference_tempo=120):
         archive = self.archive
         self.release_requests.clear()
         self.file_frames = 300_000
@@ -45,7 +45,7 @@ class StripeFluxFileEnd(EndReport):
         put(future + 0x134, 1 << 24)
         put(future + 0x160, 1 << 24)
         put(self.engine + 0x20, future)
-        put(CLOCK, *words(timing.command_frame), *words(timing.beat_tick), float_word(120))
+        put(CLOCK, *words(timing.command_frame), *words(timing.beat_tick), float_word(reference_tempo))
         projected = (14 if past_end else 8) * beat + beat // 2
         put(deck + 0xF4, *words(timing.command_frame), *words(projected), float_word(120),
             0, 0, *words(timing.beat_tick))
@@ -87,6 +87,17 @@ class StripeFluxFileEnd(EndReport):
             for renderer in renderers:
                 archive.call(0x194C40, renderer, context)
             return unpack(f"<{block}i", arm.mem_read(left, block * 4))
+
+        if outgoing_capture:
+            assert past_end and waits_for_bar
+            start = timing.command_frame - 1024
+            output = []
+            for callback in range(start, timing.command_frame + outgoing_capture, block):
+                output.extend(render(callback, (loop,)))
+            plateau = output[1023]
+            assert plateau > 0
+            return dict(release_frame=release_frame - timing.command_frame,
+                        outgoing=[sample / plateau for sample in output[1024:1024 + outgoing_capture]])
 
         for callback in range(timing.command_frame, release_frame + 512, block):
             render(callback, (loop, released, future))
