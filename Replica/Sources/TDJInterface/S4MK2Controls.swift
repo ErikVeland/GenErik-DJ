@@ -55,12 +55,12 @@ struct NIControllerPotCalibration {
             : 0.5 + Double(value - center) / Double(maximum - center) * 0.5
     }
 
-    func s4CenteredPosition(_ value: Int) -> Double {
+    func s4Position(_ value: Int, centered: Bool) -> Double {
         let lower = minimum + 16
         let upper = maximum - 16
         guard upper > lower else { return position(value) }
         let value = min(upper, max(lower, value))
-        guard let center, lower < center - 32, center + 32 < upper else {
+        guard centered, let center, lower < center - 32, center + 32 < upper else {
             return Double(Float(value - lower) / Float(upper - lower))
         }
         if value < center - 32 {
@@ -186,15 +186,15 @@ struct S4MK2Controls {
             let range = calibration[(offset - 7) / 2] ?? .init(minimum: 16, center: 2048, maximum: 4080)
             return range.position(value)
         }
-        func centeredPot(_ offset: Int) -> Double? {
+        func calibratedPot(_ offset: Int, centered: Bool = true) -> Double? {
             let index = offset + 19
             let raw = Self.word(bytes, index)
-            guard raw <= 4095 else { return nil }
+            let previousRaw = last.map { Self.word($0, index) }
+            guard raw <= 4095, raw != previousRaw else { return nil }
             let range = calibration[(offset - 7) / 2] ?? .init(minimum: 0, center: 2048, maximum: 4095)
-            let value = range.s4CenteredPosition(raw)
-            if let last {
-                let previousRaw = Self.word(last, index)
-                if previousRaw <= 4095, range.s4CenteredPosition(previousRaw) == value { return nil }
+            let value = range.s4Position(raw, centered: centered)
+            if let previousRaw, previousRaw <= 4095, range.s4Position(previousRaw, centered: centered) == value {
+                return nil
             }
             return value
         }
@@ -315,13 +315,15 @@ struct S4MK2Controls {
         }
         for (index, (deck, fader, eq)) in Self.mixer.enumerated() {
             let left = deck.leftSide
-            if let value = pot(fader) { events.append(.pot(left ? .levelA : .levelB, deck, value)) }
+            if let value = calibratedPot(fader, centered: false) {
+                events.append(.pot(left ? .levelA : .levelB, deck, value))
+            }
             let bands = MixerEQUpdate(
-                low: centeredPot(eq + 4).map { 2 * $0 },
-                mid: centeredPot(eq + 2).map { 2 * $0 },
-                high: centeredPot(eq).map { 2 * $0 })
+                low: calibratedPot(eq + 4).map { 2 * $0 },
+                mid: calibratedPot(eq + 2).map { 2 * $0 },
+                high: calibratedPot(eq).map { 2 * $0 })
             if !bands.isEmpty { events.append(.eq(deck, bands)) }
-            if let value = centeredPot(eq + 6) { events.append(.pot(left ? .filterA : .filterB, deck, value)) }
+            if let value = calibratedPot(eq + 6) { events.append(.pot(left ? .filterA : .filterB, deck, value)) }
             let outer = index >= 2
             if pressed(left ? 0x0f : 0x0a, outer ? 0x80 : 0x40) {
                 events.append(.action(left ? .cueA : .cueB, deck, 1))
@@ -335,7 +337,7 @@ struct S4MK2Controls {
                 events.append(.fxAssign(unit, deck))
             }
         }
-        if let value = pot(0x07) { events.append(.pot(.crossfader, .a, value)) }
+        if let value = calibratedPot(0x07, centered: false) { events.append(.pot(.crossfader, .a, value)) }
         if let value = pot(0x0d) { events.append(.pot(.cueMix, .a, value)) }
         // NI's factory PotiMicVol is analog control 4.
         if let value = pot(0x0f) { events.append(.micLevel(value)) }
