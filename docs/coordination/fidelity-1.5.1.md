@@ -3078,6 +3078,16 @@ The R1027 Mac baseline reproduced four loop-state failures across both Flux sett
 
 Paired musical phase after a shared tempo edit and an explicit Loop Off during a held Stutter remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1028/`. [Mac waveform fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift) · [Archived loop activation](../../tools/fidelity/arm_stutter_release_display.py)
 
+#### Loop Off during a held Stutter
+
+R1029 sends the tablet Loop Off message `0x96` through `0x2a710` while the direct Stutter renderer plays. The handler at `0x183100` clears both the parent loop flag and the slice flag. The direct voice remains active through the old slice edge. The later final lift sends no mixer command. Leaving the finger held produces identical outgoing and incoming PCM in all eight paired replays.
+
+With a shared tempo edit, the scheduled voice starts three beats into the source, at frame 66,150 in the supplied 44.1 kHz fixture. Its deadline matches the rebased voice origin plus three source-grid beats within one tick. This precedes the next whole beat of the master clock. The first audible sample arrives 254 output frames before the deadline. Both Flux settings give the same result.
+
+Source tags on the outgoing voice stall near the former slice edge while its PCM remains nonzero. The steady-clock controls had no replacement in the observed window. Those controls start from a captured direct preview and need a native ordinary Play setup to establish the full resume path.
+
+GenErik leaves the Stutter touch active when its performance dock sends Loop Off. Both Mac cases reproduced that state. With Flux on, the final lift also moved playback from frame 10,644 to 272 in the fixture. Preserve the failing case when changing the production path. The audio handoff must keep moving through the slice edge and the release must avoid a second seek. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1029/`. [Archive mixer replay](../../tools/fidelity/arm_loop_off_held_stutter.py) · [GenErik Loop Off path](../../Replica/Sources/TDJInterface/PerformanceControls.swift)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
