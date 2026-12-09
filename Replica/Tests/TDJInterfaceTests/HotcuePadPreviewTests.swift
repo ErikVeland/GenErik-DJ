@@ -22,11 +22,15 @@ import Testing
     return (model, track)
 }
 
-@Test(arguments: [false, true], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
+@Test(arguments: [
+    (false, false, false), (true, false, false), (false, true, false),
+    (false, true, true), (true, true, false), (true, true, true),
+], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
 func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
-    streamed: Bool, scenario: (queued: Bool, pendingRate: Bool)
+    sourcePath: (streamed: Bool, slicing: Bool, flux: Bool), scenario: (queued: Bool, pendingRate: Bool)
 ) async throws {
     let (queued, pendingRate) = scenario
+    let (streamed, slicing, flux) = sourcePath
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -34,6 +38,7 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
     let url = root.appendingPathComponent("hotcue.pcm")
     if streamed { try pcm.withUnsafeBytes { try Data($0).write(to: url) } }
     let cue = 18000.5
+    let loopEnd = slicing ? cue + 2000 : nil
     let reference = try PCMAsset(
         interleavedStereo: Array(repeating: [Float(0), Float(0.2)], count: 32000).flatMap { $0 }, sampleRate: 8000)
 
@@ -45,14 +50,16 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
             root: root.appendingPathComponent(name), preparedAsset: source)
         let playback = model.playback
         if !queued { try playback.setSync(false, deck: .a) }
+        if flux { try playback.perform(.flux, deck: .a) }
         try await playback.load(track: track, store: model.store, deck: .b, preparedAsset: reference, synced: true)
         try playback.play(.b)
         try playback.core.setMixer(.cueBlend, value: 0)
         try playback.core.setMixer(.cue, value: 1, deck: .a)
         _ = playback.core.renderBusesOffline(frames: 3980)
         model.refreshPlayback()
+        if slicing { model.toggleFreeze(deck: .a) }
         model.performance.quantize = 1
-        model.performance.cues[track.id] = [0: .init(frame: cue)]
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: loopEnd)]
         model.pressHotcuePad(slot: 0, deck: .a)
         await playback.flushSourcePreparations()
         if !queued {
@@ -62,6 +69,7 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
         playback.maintainControlState()
         let held = try #require(playback.core.snapshot())
         try #require(held.a.touchActive && held.a.phase == (queued ? .queued : .playing))
+        try #require(held.a.loopEnabled == slicing && held.a.fluxEnabled == flux)
         try #require(held.b.phase == .playing)
         models.append(model)
     }
@@ -79,8 +87,12 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
     }
     for playback in [actual, control] {
         let generation = try #require(playback.generations[.a])
-        try playback.finishCueContact(deck: .a, generation: generation, cue: cue, continuePlaying: false,
-                                      previewOnly: true)
+        if let loopEnd {
+            try playback.parkSlicingHotcue(deck: .a, generation: generation, cue: cue, loopEnd: loopEnd)
+        } else {
+            try playback.finishCueContact(deck: .a, generation: generation, cue: cue, continuePlaying: false,
+                                          previewOnly: true)
+        }
     }
     let pressured = actual.core.renderBusesOffline(frames: 128)
     let onTime = control.core.renderBusesOffline(frames: 128)
@@ -88,6 +100,10 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
     #expect(pressured.cueLeft == onTime.cueLeft && pressured.cueRight == onTime.cueRight)
     let after = try #require(actual.core.snapshot())
     #expect(after.a.phase == .paused && !after.a.touchActive && after.a.sourceFrame == cue)
+    #expect(after.a.loopEnabled == slicing && after.a.fluxEnabled == flux)
+    if slicing {
+        #expect(before.a.loopStart != cue && after.a.loopStart == before.a.loopStart && after.a.loopEnd == before.a.loopEnd)
+    }
     #expect(after.b.sourceFrame == before.b.sourceFrame + 128)
     #expect(!actual.core.streamingSummary().continuityFailed)
 }

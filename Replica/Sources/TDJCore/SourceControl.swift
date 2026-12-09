@@ -186,6 +186,7 @@ public enum SourceControl: Sendable {
     }
 
     package var isHotcuePreviewPark: Bool {
+        if case .parkSlicingHotcue = self { return true }
         guard case .performance(.touch, _, _, let value, _, false, let option, _, _, _, _) = self else { return false }
         return value == Double(TDJ_TOUCH_CUE_PARK) && option == Double(TDJ_TOUCH_CUE_PREVIEW_ONLY)
     }

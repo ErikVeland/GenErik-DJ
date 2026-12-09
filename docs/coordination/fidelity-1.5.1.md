@@ -538,6 +538,14 @@ The Mac fixture fills all 127 standard mixer slots before submitting the preview
 
 All eight cases matched the unloaded queue on master and isolated headphones from the first callback. Each preview parked at the exact fractional cue, and the peer advanced by 128 frames. All 35 focused Mac cases passed, including Play handoff, queued cancellation, Stop and SuperSlicer lift. Both iOS ARM64 syntax checks passed with the existing C recorder warning. The saved-loop pad in Freeze uses a separate park command. Queue pressure on that path, an archive PCM comparison for ordinary lift and physical touch timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r968/`.
 
+### Freeze saved-loop lift with a full command queue
+
+R969 replays short saved-loop recall from TDJ1's slicing state through lift at `0x373EC`. With the prior voice's loop flag clear, all 64 targeted cases install the short loop and request a park at the saved cue. They cover Sync, Flux, four Quantize Size settings, two slots and two source positions. The broader replay passed 8,720 dispatch and handoff cases and 334 renderer cases. [Saved-loop replay](../../tools/fidelity/arm_stored_loop_recall.py) · [Renderer replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+GenErik routes this lift through `PlaybackController.parkSlicingHotcue`. The baseline deferred it behind a full mixer queue in all 16 Freeze cases. A queued voice could launch, and an audible voice could keep playing after lift. The controller and renderer now use the existing contact release reserve for this park, including when a peer rate change is still pending.
+
+All 16 Freeze and eight ordinary Hotcue pressure cases matched both output buses from the first callback. Freeze parked at the exact fractional cue and retained both snapped loop edges. The peer played without interruption. All 71 focused Mac cases and both iOS ARM64 syntax checks passed, with the existing C recorder warning. The archive comparison uses a supplied voice flag. A capture of the first mixed callback after lift, and the live path with the prior voice's loop flag set, remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r969/`.
+
 ### Live Key Lock on both decks
 
 R942 follows TDJ1 Key Lock command `0x84` from dispatcher case `0x55042` to the deck toggle at `0x186728` and voice update at `0x17C668`. The voice schedules retirement and requests a replacement cache entry. In the replayed archive profile, the deadline is 27,170 output frames after enable and 1,024 after disable. The 255-frame mixer transition ends at that deadline. Both caches contain prepared samples in this fixture. It does not measure cache-worker latency or the alternate enable profile in the disassembly. [Archive mixer replay](../../tools/fidelity/arm_key_lock_handoff.py)

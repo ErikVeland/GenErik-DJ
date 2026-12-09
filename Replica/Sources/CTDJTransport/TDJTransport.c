@@ -3470,13 +3470,14 @@ bool tdj_submit(tdj_engine *e, tdj_command command) {
     // Keep space for preview lifts and Stop in the same FIFO.
     bool stops_playback = command.kind == TDJ_PLAY &&
         (command.flag == TDJ_PLAY_CANCEL_QUEUED || command.flag == TDJ_PLAY_STOP);
-    bool preview_lift = command.kind == TDJ_TOUCH && !command.flag &&
+    bool touch_lift = command.kind == TDJ_TOUCH && !command.flag &&
         (command.value == TDJ_TOUCH_SUPERSLICER_RELEASE ||
          (command.value == TDJ_TOUCH_CUE_PARK && command.value3 == TDJ_TOUCH_CUE_PREVIEW_ONLY));
+    bool slicing_hotcue_lift = command.kind == TDJ_CUE_RECALL && command.flag == TDJ_CUE_RECALL_PARK_SLICING;
     unsigned capacity = STANDARD_COMMAND_CAPACITY;
     if (stops_playback)
         capacity = COMMAND_CAPACITY;
-    else if (preview_lift)
+    else if (touch_lift || slicing_hotcue_lift)
         capacity = CONTACT_RELEASE_COMMAND_CAPACITY;
     unsigned used = (write + COMMAND_CAPACITY - read) % COMMAND_CAPACITY;
     if (used >= capacity - 1)
