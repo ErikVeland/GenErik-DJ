@@ -3775,6 +3775,24 @@ static int apply_grid_group(tdj_engine *e, const tdj_command *c) {
     return TDJ_OK;
 }
 
+static bool retire_playing_voice(tdj_engine *e, int index, deck *d) {
+    dry_transition *transition = &e->transitions[index];
+    if (d->state != TDJ_PLAYING || !transition->playing || d->braking || d->performance_rate != 1 ||
+        d->ordinary_freeze || d->terminal_flux_end || transition->pending || transition->remaining ||
+        transition->hotcue.length || transition->hotcue.hold_cue || transition->press_tail.length ||
+        transition->preview_fade || transition->preview_started || transition->prepared_varispeed)
+        return false;
+    hotcue_transition tail = playing_voice_tail(e, index);
+    if (!tail.read_outgoing && tail.tail_count != tail.length)
+        return false;
+    tail.stop_step = d->asset->rate / e->rate * source_rate(e, d);
+    if (tail.read_outgoing && d->loop_enabled)
+        tail.stop_seam_length = loop_seam_length(e, d, tail.stop_step);
+    transition->press_tail = tail;
+    transition->playing = false;
+    return true;
+}
+
 static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     dry_transition *transition = &e->transitions[index];
     bool preview_waits_for_file = prepared_hotcue_waits_for_file(transition, d->position, e->frame);
@@ -3787,21 +3805,8 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
             d->stopped_report_frame = e->frame;
         }
     }
-    if (d->state == TDJ_PLAYING && transition->playing && !d->touch_active && !d->braking &&
-        d->performance_rate == 1 && !d->ordinary_freeze && !d->terminal_flux_end &&
-        !transition->pending && !transition->remaining && !transition->hotcue.length && !transition->hotcue.hold_cue &&
-        !transition->press_tail.length && !transition->preview_fade && !transition->preview_started &&
-        !transition->prepared_varispeed) {
-        hotcue_transition tail = playing_voice_tail(e, index);
-        if (tail.read_outgoing || tail.tail_count == tail.length) {
-            // Retire the rendered voice while the deck parks at the Stop position.
-            tail.stop_step = d->asset->rate / e->rate * source_rate(e, d);
-            if (tail.read_outgoing && d->loop_enabled)
-                tail.stop_seam_length = loop_seam_length(e, d, tail.stop_step);
-            transition->press_tail = tail;
-            transition->playing = false;
-        }
-    }
+    if (!d->touch_active)
+        retire_playing_voice(e, index, d);
     brake_clear(e, index);
     d->hotcue_loop_tail = false;
     if (preview_waits_for_file)
@@ -4608,6 +4613,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             if (status != TDJ_OK)
                 return status;
         }
+        bool retired_preview = slicing_park && d->touch_active && !d->touch_was_playing &&
+            d->touch_end == 0 && !d->jump_pending && retire_playing_voice(e, c.deck, d);
         *d = proposed;
         if (waveform_drop)
             brake_clear(e, c.deck);
@@ -4616,7 +4623,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             e->running = false;
         }
         reset_deck_keylock(e, c.deck);
-        transition_request(e, c.deck, 0);
+        if (!retired_preview)
+            transition_request(e, c.deck, 0);
         return TDJ_OK;
     }
     if (c.kind == TDJ_LOOP &&
