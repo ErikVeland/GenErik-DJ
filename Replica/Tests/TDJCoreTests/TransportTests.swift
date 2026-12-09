@@ -90,29 +90,36 @@ enum GridResetAudioCase: CaseIterable {
     case resident, streamed, loopIn, streamedNearLoopIn
     case residentLate, streamedLate
     case residentPhase, streamedPhase
+    case residentKeylock, streamedKeylock
 }
 
 @Test(arguments: [64, 128, 256], GridResetAudioCase.allCases)
 @MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, audioCase: GridResetAudioCase) async throws {
     let rate = block == 128 ? 48_000.0 : 44_100.0
-    let framesPerBeat = rate / 2
+    let keylock = audioCase == .residentKeylock || audioCase == .streamedKeylock
+    let masterBPM = keylock ? 128.0 : 120
+    let speed = masterBPM / 120
+    let framesPerBeat = rate * 60 / masterBPM
+    let sourceFramesPerBeat = rate / 2
     let phaseProbe = audioCase == .residentPhase || audioCase == .streamedPhase
-    let streamed = [.streamed, .streamedNearLoopIn, .streamedLate, .streamedPhase].contains(audioCase)
+    let streamed = [.streamed, .streamedNearLoopIn, .streamedLate, .streamedPhase, .streamedKeylock].contains(audioCase)
     let seam = audioCase == .loopIn || audioCase == .streamedNearLoopIn
-    let late = phaseProbe || audioCase == .residentLate || audioCase == .streamedLate
+    let late = keylock || phaseProbe || audioCase == .residentLate || audioCase == .streamedLate
     let loopStart = seam ? 65_536.0 : 4_000
-    let loop = loopStart..<(loopStart + 4 * framesPerBeat)
+    let loop = loopStart..<(loopStart + 4 * sourceFramesPerBeat)
     let destination = 65_536 + (audioCase == .streamedNearLoopIn ? Int((16 * framesPerBeat / 4096).rounded()) : 0)
     let sourceFrame = seam ? 74_000.0 : 8_000
     let phaseSlope: Float = 1 / 16_384
-    let core = try SampleTransport(sampleRate: rate)
+    let tagWidth = keylock ? 8_000 : 2_000
+    let metrics = keylock ? try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true) : nil
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
     var pcm = [Float](repeating: 0, count: 176_400 * 2)
     for frame in 0..<(pcm.count / 2) {
         if seam && ((Int(loopStart) - 1_024)..<Int(loopStart)).contains(frame) {
             pcm[frame * 2 + 1] = 0.25
         } else if seam && ((Int(loop.upperBound) - 1_024)..<Int(loop.upperBound)).contains(frame) {
             pcm[frame * 2 + 1] = 0.375
-        } else if ((seam ? Int(loopStart) : destination - 2000)..<(destination + 2000)).contains(frame) {
+        } else if ((seam ? Int(loopStart) : destination - tagWidth)..<(destination + tagWidth)).contains(frame) {
             pcm[frame * 2 + 1] = phaseProbe ? 0.125 + Float(frame - destination) * phaseSlope : 0.125
         } else {
             pcm[frame * 2] = 0.125
@@ -129,7 +136,7 @@ enum GridResetAudioCase: CaseIterable {
         asset = try PCMAsset(interleavedStereo: pcm, sampleRate: rate)
     }
     let a = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: sourceFrame, synced: false,
-                                 loop: streamed || seam ? loop : nil)
+                                 keylock: keylock, loop: streamed || seam ? loop : nil)
     func prepare(_ targets: [PCMSourceTarget]) async throws -> UInt64 {
         let deadline = ContinuousClock.now + .seconds(5)
         return try await asset.prepareSources(targets, generation: a) {
@@ -137,13 +144,15 @@ enum GridResetAudioCase: CaseIterable {
         }
     }
     let loadTicket = streamed
-        ? try await prepare([.init(position: sourceFrame, loopStart: loop.lowerBound, loopEnd: loop.upperBound)]) : 0
+        ? try await prepare([.init(position: sourceFrame, loopStart: loop.lowerBound, loopEnd: loop.upperBound,
+                                   keylock: keylock)]) : 0
     try core.submitPreparedLoad(generation: a, preparationTicket: loadTicket)
-    let b = try core.load(stereoAsset(rate: rate, left: 0.0625, right: 0), deck: .b, grid: grid)
-    try core.setMasterBPM(120)
+    let reference = try BeatGrid(bpm: masterBPM, anchorFrame: 0, sampleRate: rate)
+    let b = try core.load(stereoAsset(rate: rate, left: 0.0625, right: 0), deck: .b, grid: reference)
+    try core.setMasterBPM(masterBPM)
     for (deck, generation) in [(DeckID.a, a), (.b, b)] {
         try core.setSync(false, deck: deck, generation: generation)
-        try core.setKeylock(false, deck: deck, generation: generation)
+        try core.setKeylock(keylock && deck == .a, deck: deck, generation: generation)
         try core.play(deck: deck, generation: generation)
     }
     _ = core.renderOffline(frames: block)
@@ -152,7 +161,7 @@ enum GridResetAudioCase: CaseIterable {
     _ = core.renderOffline(frames: block)
     let clock = try #require(core.snapshot())
     try #require(clock.a.phase == .playing && clock.b.phase == .playing)
-    let lead = block == 64 ? 0 : block == 128 ? 40 : 121
+    let lead = keylock || block == 64 ? 0 : block == 128 ? 40 : 121
     let commandBeat = ceil(clock.masterBeat) + (late ? -Double(lead) / framesPerBeat : 1 / 4096.0)
     var framesToCommand = Int(((commandBeat - clock.masterBeat) * framesPerBeat).rounded())
     var outgoingBeforeCommand: Float?
@@ -162,8 +171,11 @@ enum GridResetAudioCase: CaseIterable {
         framesToCommand -= frames
     }
     let before = try #require(core.snapshot())
+    if keylock { try #require(before.a.keylock && abs(before.a.speed - speed) < 0.000001) }
+    let warmPrimes = metrics?.summary().keylockPrimeProbe?.events ?? []
+    if keylock { try #require(warmPrimes.contains { $0.deck == 0 && $0.sourceFrame < Double(destination) }) }
     let deadlineBeat = ceil((before.masterBeat * 4096).rounded() / 4096)
-    let alignment = try BeatGrid(bpm: 120, anchorFrame: Double(destination) - deadlineBeat * framesPerBeat,
+    let alignment = try BeatGrid(bpm: 120, anchorFrame: Double(destination) - deadlineBeat * sourceFramesPerBeat,
                                  sampleRate: rate)
     let reset = SourceControl.grid(alignment, .a, a, edit: .reset)
     let targets = reset.preparationTargets(snapshot: before, deck: .a, frames: asset.frames)
@@ -197,7 +209,12 @@ enum GridResetAudioCase: CaseIterable {
     var right: [Float] = []
     func render(upTo frame: Int) {
         while right.count < frame {
-            let callback = core.renderOffline(frames: min(block, frame - right.count))
+            let frames = min(block, frame - right.count)
+            let began = metrics?.begin()
+            let callback = core.renderOffline(frames: frames)
+            if let metrics, let began {
+                metrics.end(began: began, frames: UInt32(frames), sampleTime: Double(right.count), validTime: true)
+            }
             left += callback.left
             right += callback.right
         }
@@ -210,8 +227,8 @@ enum GridResetAudioCase: CaseIterable {
     render(upTo: untilBeat + framesAfterBeat)
     let incomingLevel = try #require(right.last)
     let referenceLevel = try #require(left.last)
-    let originalLeft = phaseProbe ? outgoingBeforeCommand : left.first
-    let outgoingLevel = late && !phaseProbe ? incomingLevel : try #require(originalLeft) - referenceLevel
+    let originalLeft = phaseProbe || keylock ? outgoingBeforeCommand : left.first
+    let outgoingLevel = late && !phaseProbe && !keylock ? incomingLevel : try #require(originalLeft) - referenceLevel
     try #require(incomingLevel > 0 && outgoingLevel > 0)
     let fade = Int((255 * rate / 44_100).rounded()) + 1
     if phaseProbe {
@@ -226,11 +243,12 @@ enum GridResetAudioCase: CaseIterable {
             #expect(abs(sourceOffset - Float(offset)) < 0.04)
         }
     } else if late {
+        let tolerance: Float = keylock ? 0.025 : 0.002
         for frame in [0, 1, 16, fade / 4, fade / 2, 3 * fade / 4, fade - 1, fade] {
             let incoming = right[frame] / incomingLevel
             let outgoing = (left[frame] - referenceLevel) / outgoingLevel
-            #expect(abs(incoming - Float(frame) / Float(fade)) < 0.002)
-            #expect(abs(outgoing - Float(max(0, fade - 1 - frame)) / Float(fade)) < 0.002)
+            #expect(abs(incoming - Float(frame) / Float(fade)) < tolerance)
+            #expect(abs(outgoing - Float(max(0, fade - 1 - frame)) / Float(fade)) < tolerance)
         }
     } else {
         #expect(right[..<(untilBeat - fade + 2)].allSatisfy { $0 == 0 })
@@ -246,9 +264,18 @@ enum GridResetAudioCase: CaseIterable {
     let continued = try #require(core.snapshot())
     #expect(!continued.a.jumpPending && continued.a.phase == .playing && continued.b.phase == .playing)
     #expect(continued.a.loopEnabled == (streamed || seam))
-    #expect(abs(continued.a.sourceFrame - Double(destination + framesAfterBeat)) < 0.000001)
+    #expect(continued.a.keylock == keylock)
+    #expect(abs(continued.a.sourceFrame - Double(destination) - Double(framesAfterBeat) * speed) < 0.000001)
     #expect(abs(continued.b.sourceFrame - before.b.sourceFrame - Double(untilBeat + framesAfterBeat)) < 0.000001)
     #expect(!core.streamingSummary().continuityFailed)
+    if let metrics {
+        let probe = try #require(metrics.summary().keylockPrimeProbe)
+        let resetPrimes = probe.events.dropFirst(warmPrimes.count)
+        try #require(resetPrimes.count == 1)
+        let prime = try #require(resetPrimes.first)
+        #expect(prime.deck == 0)
+        #expect(abs(prime.sourceFrame - Double(destination)) < 0.000001)
+    }
 }
 
 @Test func aTempoChangeKeepsPhaseAndRetimesTheMusicalTarget() throws {
