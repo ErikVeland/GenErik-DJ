@@ -857,6 +857,10 @@ GenErik tracks this rate per platter and applies the same tick admission to stri
 
 All 46 focused Mac tests, the iOS ARM64 syntax check and the archived transport lamp regression passed. Physical S4 MK2 response and paired A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r891/`.
 
+R899 replays Sync and Shift through TDJ1's S4 MK2 decoder at `0x16BC64`. In eight raw report sequences, the Sync press uses the preceding report's Shift state. With Shift already down, the controller sends `0x9E`. The stripe dispatcher switches to grid mode and replies with `0x45`. Without prior Shift, normal Sync sends `0x23` and leaves stripe mode active. The fixture starts with the accessory's grid feedback flag clear. It checks the press, repeat and release in that fixture state. [ARM replay](../../tools/fidelity/arm_s4mk2_shift_sync.py)
+
+GenErik now uses the same Shift sampling for Play and Sync. The baseline chose the wrong action on four reports where Shift changed with Sync. All five focused Mac tests, the iOS ARM64 syntax check and the archived Play and wheel regressions passed. The first Mac link failed when the system volume ran out of space. The retry passed after moving generated caches to the external analysis volume. Physical controller response and behavior with grid feedback already active remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r899/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
