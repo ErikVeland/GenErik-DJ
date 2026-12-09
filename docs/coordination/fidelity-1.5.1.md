@@ -2115,6 +2115,16 @@ When the unity cache is ready on callback zero or one, the mix remains audible t
 
 Six Mac cases used a 440 Hz source at 0.8×, 1.25× and 1.5× with Key Lock on and off. Resident and streamed output agreed. With Key Lock on, the settled pitch after the cue stayed within 0.002 Hz of 440 Hz. GenErik currently fades from its last mixed sample when the outgoing voice is spectral. The original's later transport updates, paired musical pitch and processed audio on the A10X remain open. Per-case requests, mix measurements and diagnostic attempts are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r790/`. [Key Lock Hotcue replay](../../tools/fidelity/arm_playing_hotcue_keylock.py)
 
+#### Key Lock when both playing Hotcues fire
+
+R1013 presses both TDJ1 pads through `0x34780` on one mixer clock. Both incoming voices request unity-cache PCM at the cue and 255 source frames before it. With a ready cache, both fade in from the first nonzero sample while the outgoing stretched voices continue through sample 254. Releasing both pads sends no further cache request and leaves Key Lock enabled. All 12 native cases cover two tempos, three callback sizes and both press orders.
+
+GenErik previously rebuilt both incoming Key Lock processors in one callback. Across the eight short-callback baseline cases, the two rebuilds took a combined 0.80 to 0.90 ms of Mac thread CPU. The accepted pad press now uses the same short-callback rebuild limit as an ordinary waveform drop.
+
+Both cues still dispatch on the same frame. The first callback at 64 or 128 frames uses varispeed for the second incoming voice while its outgoing tail fades as before. Key Lock starts on that incoming voice in the next callback. The host fixture checks the saved cue, the pre-roll cursor and both output buses with and without active loops.
+
+All 39 focused Mac cases and 52 archive regressions passed. The short callbacks each used 0.43 to 0.51 ms of thread CPU on one rebuild. Both buses matched the staged control sample for sample. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music and hardware timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1013`. [Archive pad replay](../../tools/fidelity/arm_dual_key_lock_hotcue.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 #### Rate updates after a playing Hotcue
 
 R791 extends the archived pad and mixer replay to 45,056 frames, about 1.02 seconds at 44.1 kHz. The six cases start at 0.8×, 1.25× or 1.5× with Key Lock on. Sync and Flux are either both off or both on. The source worker supplies tagged PCM and the mixer uses a fixed output clock multiplier.

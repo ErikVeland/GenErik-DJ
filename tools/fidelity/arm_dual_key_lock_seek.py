@@ -11,6 +11,15 @@ from compare_key_lock import ArchiveStretch, word_float
 
 
 class DualKeyLockSeek(DualKeyLockPlay):
+    def seek(self, index, event):
+        player = self.archive.allocate(0x400)
+        slot = self.archive.allocate(8)
+        put(player + 0x30, slot, slot + 4)
+        put(slot, self.voices[index])
+        location = self.archive.allocate(8)
+        put(location, *words((3 + index) * 10_000_000))
+        self.archive.call(0x1806F4, player, CLOCK, location, 0, stack_args=(0, 1))
+
     def seek_both(self, tempo, block, reverse):
         self.start_both(tempo, block, reverse)
         engine, origin, outgoing, slots = self.layout
@@ -24,13 +33,7 @@ class DualKeyLockSeek(DualKeyLockPlay):
         self.recording = True
         try:
             for index in order:
-                player = self.archive.allocate(0x400)
-                slot = self.archive.allocate(8)
-                put(player + 0x30, slot, slot + 4)
-                put(slot, self.voices[index])
-                location = self.archive.allocate(8)
-                put(location, *words((3 + index) * 10_000_000))
-                self.archive.call(0x1806F4, player, CLOCK, location, 0, stack_args=(0, 1))
+                self.seek(index, event)
         finally:
             self.recording = False
 
