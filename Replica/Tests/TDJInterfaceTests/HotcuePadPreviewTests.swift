@@ -959,6 +959,94 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)], [false, true]) @MainActor
+func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(phase: (entered: Bool, flux: Bool), moves: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (model, _) = try await hotcueFixture(root: root)
+    let playback = model.playback
+    let core = playback.core
+    try playback.play(.a)
+    _ = core.renderOffline(frames: 128)
+    try playback.play(.a)
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.3), 0], count: 8192).flatMap { $0 }, sampleRate: 8000)
+    let peerGeneration = try core.load(peer, deck: .b, grid: nil, synced: false)
+    try core.play(deck: .b, generation: peerGeneration)
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    if phase.flux { try playback.perform(.flux, deck: .a) }
+
+    var startup = Z1AccessoryProtocol.Startup()
+    for id in UInt8(0xd0)...0xd2 {
+        _ = try startup.consume(.init(reportID: id, payload: Array(repeating: 0xff, count: 32)))
+    }
+    model.applyZ1ConnectionState("Z1", mapper: startup.controlMapper)
+    var axes = [UInt16](repeating: 2048, count: 14)
+    axes[10] = 0
+    axes[11] = 4095
+    axes[12] = 4095
+    axes[13] = 4095
+    let bytes = axes.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+    func hardware(_ buttons: UInt8...) throws {
+        let reports = try buttons.map { button in
+            let report = try startup.input(.init(reportID: 1, payload: bytes + [button]))
+            return try #require(report)
+        }
+        model.receiveZ1Reports(reports, refresh: model.refreshPlayback)
+    }
+    try hardware(0, 0x10, 0)
+    model.setMixer(.monitor, value: 1)
+    _ = core.renderBusesOffline(frames: 128)
+    let peerOnly = core.renderBusesOffline(frames: 128)
+    #expect(peerOnly.left.allSatisfy { $0 > 0 })
+
+    model.performance.slicerQuantize = true
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    func send(_ phase: SurfaceEvent.Phase, x: Double) {
+        session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : []),
+                       model: model, deck: .a, span: 4000, superSlicerEnabled: false)
+    }
+    send(.began, x: 0.3)
+    let initial = try #require(core.snapshot())
+    try #require(initial.a.touchActive && initial.a.jumpPending)
+    try hardware(2, 0x12, 2)
+    #expect(core.snapshot()?.a.slicePlayPromoted == true)
+    if phase.entered {
+        let wait = Int(ceil((initial.a.pendingJumpBeat - initial.masterBeat) * 4000))
+        _ = core.renderBusesOffline(frames: wait + 64)
+        #expect(core.snapshot()?.a.jumpPending == false)
+    }
+    try hardware(0x12, 2)
+    let stopped = try #require(core.snapshot())
+    #expect(stopped.a.phase == .paused && !stopped.a.touchActive && !stopped.a.jumpPending)
+    _ = core.renderBusesOffline(frames: 384)
+    let afterStop = core.renderBusesOffline(frames: 128)
+    #expect(afterStop.left == peerOnly.left && afterStop.right == peerOnly.right)
+    #expect(afterStop.cueLeft.allSatisfy { $0 == 0 } && afterStop.cueRight.allSatisfy { $0 == 0 })
+    model.refreshPlayback()
+    send(.moved, x: moves ? 0.55 : 0.31)
+    let afterMove = try #require(core.snapshot())
+    #expect(afterMove.a.touchActive == moves && afterMove.a.jumpPending == moves)
+    #expect(afterMove.a.sourceFrame == stopped.a.sourceFrame)
+    if moves {
+        #expect(afterMove.a.pendingJumpFrame == 10000)
+        #expect(afterMove.a.pendingJumpBeat == ceil(afterMove.masterBeat * 4) / 4)
+    }
+    send(.ended, x: moves ? 0.55 : 0.31)
+    let released = try #require(core.snapshot())
+    #expect(released.a.phase == .paused && !released.a.touchActive && !released.a.jumpPending)
+    #expect(released.a.sourceFrame == stopped.a.sourceFrame && released.a.loopEnabled && released.a.synced)
+    for _ in 0..<12 {
+        let audio = core.renderBusesOffline(frames: 128)
+        #expect(audio.left == peerOnly.left && audio.right == peerOnly.right)
+        #expect(audio.cueLeft.allSatisfy { $0 == 0 } && audio.cueRight.allSatisfy { $0 == 0 })
+    }
+    #expect(core.snapshot()?.b.sourceFrame == stopped.b.sourceFrame + 2048)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [(0.5, 4000.0, [256, 512, 768, 1024, 1280]),
                   (0.1, 4000.0, [170, 341, 512, 682, 853]),
                   (0.1, 1000.0, [170, 341, 512, 682, 852])])
