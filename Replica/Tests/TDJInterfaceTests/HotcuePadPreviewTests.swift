@@ -205,6 +205,65 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
     await model.finishForShutdown()
 }
 
+@Test(arguments: [90.0, 120.0, 150.0], [false, true])
+@MainActor func steadyStutterLoopOffKeepsBothDeckRates(tempo: Double, flux: Bool) async throws {
+    let rate = 44_100.0
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let store = try WorkspaceStore(root: root)
+    let playback = try PlaybackController(offline: true, sampleRate: rate)
+    defer {
+        playback.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let primary = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.2), 0], count: 160_000).flatMap { $0 },
+                               sampleRate: rate)
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: [Float(0), -0.2], count: 160_000).flatMap { $0 },
+                            sampleRate: rate)
+    let analysis = AudioAnalysis(
+        implementation: "stutter-fixture", configurationID: "fixture", contentSHA256: String(repeating: "b", count: 64),
+        sampleRate: rate, frameCount: 160_000, channelCount: 2, waveformFramesPerBin: 80, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Stutter fixture", mediaFilename: "stutter.wav", analysis: analysis)
+    try await playback.load(track: track, store: store, deck: .a, preparedAsset: primary, synced: true, recalledKeylock: false)
+    try await playback.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true, recalledKeylock: false)
+    playback.setBeatLockEnabled(false)
+    try playback.setMasterBPM(tempo)
+    try playback.setMixer(.crossfader, value: 0)
+    try playback.setMixer(.cueBlend, value: 0)
+    try playback.setMixer(.cue, value: 1, deck: .b)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.perform(.loop, deck: .a, value: 44_100, end: 66_150)
+    try playback.play(.a)
+    try playback.play(.b)
+    await playback.flushSourcePreparations()
+    for _ in 0..<8 { _ = playback.core.renderBusesOffline(frames: 128) }
+    try playback.perform(.touch, deck: .a, value: 57_881, end: 60_638, touchRate: 1, restoresRetainedLoop: true)
+    await playback.flushSourcePreparations()
+    for _ in 0..<4 { _ = playback.core.renderBusesOffline(frames: 128) }
+    let held = try #require(playback.core.snapshot())
+    try #require(held.a.touchActive && held.a.loopEnabled && held.a.synced && held.b.synced)
+    try playback.perform(.loop, deck: .a, enabled: false, quantum: 1)
+    await playback.flushSourcePreparations()
+    let atOff = try #require(playback.core.snapshot())
+    #expect(atOff.a.sourceFrame == held.a.sourceFrame && atOff.b.sourceFrame == held.b.sourceFrame)
+    #expect(!atOff.a.loopEnabled && !atOff.a.touchActive && !atOff.a.jumpPending)
+    let tailFrames = 65_536
+    for block in 0..<(tailFrames / 128) {
+        let audio = playback.core.renderBusesOffline(frames: 128)
+        #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 == 0 })
+        #expect(audio.cueLeft.allSatisfy { $0 == 0 } && audio.cueRight.allSatisfy { $0 < 0 })
+        if block == 0 {
+            try playback.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+            await playback.flushSourcePreparations()
+        }
+    }
+    let end = try #require(playback.core.snapshot())
+    let expected = Double(tailFrames) * tempo / 120
+    #expect(abs(end.a.sourceFrame - atOff.a.sourceFrame - expected) < 1e-6)
+    #expect(abs(end.b.sourceFrame - atOff.b.sourceFrame - expected) < 1e-6)
+    #expect(end.a.phase == .playing && end.b.phase == .playing && end.a.synced && end.b.synced)
+}
+
 @Test(arguments: [false, true], [false, true])
 @MainActor func playingStoredLoopPadSeeksWithoutInstallingTheSavedBounds(frozen: Bool, flux: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

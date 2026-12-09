@@ -28,6 +28,8 @@ def remainder(left_low, left_high, right_low, right_high):
 
 
 class LiveSyncMixer(StutterMixer):
+    source_bpms = SOURCE_BPMS
+
     def __init__(self, archive):
         super().__init__(archive)
         self.bridges[0x33164A] = lambda *_: 1
@@ -43,7 +45,7 @@ class LiveSyncMixer(StutterMixer):
     def observe(self, cpu, address, _size, _context):
         if address == 0x3316A2:
             owner = cpu.reg_read(regs[0]) - 0xBC
-            cpu.reg_write(regs[0], float_word(SOURCE_BPMS[self.voices.index(owner)]))
+            cpu.reg_write(regs[0], float_word(self.source_bpms[self.voices.index(owner)]))
             cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
         elif self.recording:
             r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
