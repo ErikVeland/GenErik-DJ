@@ -69,6 +69,32 @@ private func openingFixture() -> URL {
     #expect(await writer.value)
 }
 
+@Test(arguments: [1, 2]) func streamedFileDecoderKeepsChannelOrderAcrossSeeks(channels: Int) throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: AVAudioChannelCount(channels)))
+    let fixture = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096))
+    fixture.frameLength = 4096
+    let samples = try #require(fixture.floatChannelData)
+    for channel in 0..<channels {
+        for frame in 0..<4096 { samples[channel][frame] = Float(frame) / 8192 - Float(channel) / 2 }
+    }
+    do {
+        let writer = try AVAudioFile(forWriting: url, settings: format.settings)
+        try writer.write(from: fixture)
+    }
+
+    let decoder = try DecodedAudioSource.file(url: url)
+    for (start, count) in [(0, 64), (1024, 2048), (38, 129), (4093, 3)] {
+        var stereo = [Float](repeating: .nan, count: count * 2)
+        try stereo.withUnsafeMutableBufferPointer {
+            try decoder.read(first: Int64(start), count: count, into: $0.baseAddress!)
+        }
+        let expected = (start..<start + count).flatMap { [samples[0][$0], samples[channels - 1][$0]] }
+        #expect(stereo == expected)
+    }
+}
+
 @Test func nativeOpeningHasRealPartialWaveformAndKeepsPreparationThroughAnalysis() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
