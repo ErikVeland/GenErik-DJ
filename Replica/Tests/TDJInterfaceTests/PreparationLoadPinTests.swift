@@ -1163,6 +1163,52 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: DeckID.primary)
+@MainActor func s4MK2ResetKeepsTheSharedClockAndOtherSyncedTrackRunning(deck: DeckID) async throws {
+    let edited = try BeatGrid(bpm: 144, anchorFrame: 4800, sampleRate: 48_000)
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: edited, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    let other = deck.opposite
+    await pinTestLoad(model, fixture.a, deck)
+    await pinTestLoad(model, fixture.b, other)
+    try playback.core.setMasterBPM(128)
+    for id in DeckID.primary {
+        try playback.setSync(false, deck: id)
+        let generation = try #require(playback.generations[id])
+        try playback.core.seek(frame: id == deck ? 12_000 : 16_000, deck: id, generation: generation)
+        try playback.play(id)
+    }
+    _ = playback.core.renderOffline(frames: 256)
+    for id in DeckID.primary { try playback.setSync(true, deck: id) }
+    _ = playback.core.renderOffline(frames: 256)
+    model.refreshPlayback()
+    model.beginS2Grid(deck: deck, anchor: false, s4: true)
+    let before = try #require(playback.core.snapshot())
+    try #require(before[deck].phase == .playing && before[other].phase == .playing)
+    try #require(before[deck].synced && before[other].synced && before.masterBPM == 128)
+
+    model.resetS4Grid(deck: deck)
+    await playback.flushSourcePreparations()
+    let after = try #require(playback.core.snapshot())
+    #expect(after[deck].grid == model.gridResetBaseline(for: fixture.a))
+    #expect(after[other].grid == before[other].grid)
+    #expect(after[other].sourceFrame == before[other].sourceFrame)
+    #expect(after[other].speed == before[other].speed)
+    #expect(after[other].phase == .playing && after[other].synced && !after[other].jumpPending)
+    #expect(after.masterBPM == before.masterBPM && after.masterBeat == before.masterBeat)
+    #expect(after[deck].sourceFrame == before[deck].sourceFrame)
+
+    _ = playback.core.renderOffline(frames: 256)
+    let continued = try #require(playback.core.snapshot())
+    #expect(continued[other].sourceFrame > after[other].sourceFrame)
+    #expect(continued[other].phase == .playing)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true])
 @MainActor func s4MK2GridLockPreservesTheOpenDraftAndPersistsBothToggles(initiallyLocked: Bool) async throws {
     let fixture = try pinTestFixture { track in

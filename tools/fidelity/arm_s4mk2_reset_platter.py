@@ -1,6 +1,7 @@
 """Replay TDJ1 grid reset followed by a periodic write or grid exit."""
 
 from itertools import product
+from struct import pack, unpack
 
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_SP
 
@@ -9,7 +10,7 @@ from arm_hotcue_launch import arm, deck, entries, get, message, pair, peer, put,
 from arm_s4mk2_grid_tempo import float_word
 
 
-def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
+def replay(side, original_bpm, pending, expected_origin, poll_first, live=None, shared_clock=None):
     controllers = (root + 0x6000, root + 0x6200)
     selected, other = controllers[side], controllers[1 - side]
     selected_deck, other_deck = (deck, peer)[side], (deck, peer)[1 - side]
@@ -33,6 +34,19 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
     writes, voice_calls, continuations = [], [], []
     voice, voice_array = root + 0x7100, root + 0x7500
     position = 171_000
+    reference_voice, reference_array = root + 0x7300, root + 0x7510
+    clock_address = root + 0xA98
+    if shared_clock is not None:
+        put(clock_address, *words(500_000), *words(160_000), float_word(128))
+        put(root + 0x804, *words(shared_clock))
+        put(reference_array, reference_voice)
+        put(other_deck + 0x30, reference_array, reference_array + 4)
+        put(reference_voice + 0xC, 4, 5)
+        put(reference_voice + 0xBC, 4, 5, float_word(128), 0, *words(12_000), *words(-1))
+        arm.mem_write(other_deck + 0x14, bytes((1,)))
+        arm.mem_write(other_deck + 0xC1, bytes((1,)))
+        arm.mem_write(other_deck + 0x1A4, bytes((1,)))
+        arm.mem_write(reference_voice + 0x4C, bytes((1,)))
     if live is not None:
         synced, loop = live
         put(voice_array, voice)
@@ -44,6 +58,11 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
         arm.mem_write(voice + 0x4C, bytes((1,)))
         if loop:
             put(selected_deck + 0x1C, *words(168_000), *words(184_000))
+
+    def beat_ticks(voice_address, source):
+        bpm = unpack("<f", pack("<I", get(voice_address + 0xC8)[0] or get(voice_address + 0xC4)[0]))[0]
+        phase = pair(*get(voice_address + 0x160, 2))
+        return int((source - phase) / 10_000_000 * 4096 * bpm / 60 + 0.5)
 
     def bridge(cpu, address, _size, _data):
         nonlocal saved_tempo, saved_origin, position
@@ -65,7 +84,14 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
             assert get(r1 + 0x10, 2) == words(detected_origin)
             writes.append((saved_tempo, saved_origin))
         elif address == 0x173830:
+            if shared_clock is not None:
+                return
             cpu.reg_write(regs[0], detected_bpm)
+        elif address == 0x173838:
+            if shared_clock is not None:
+                return
+        elif address in (0x2184BA, 0x218414):
+            cpu.reg_write(regs[0], float_word(1))
         elif address == 0x17ECD0:
             effective = pair(*get(r1 + 0x18, 2))
             voice_calls.append((r0, detected_origin if effective == -1 else effective))
@@ -73,21 +99,32 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
                 return
         elif address == 0x5D055C:
             cpu.reg_write(regs[0], float_word(pair(r0, r1)))
-        elif address == 0x5D05CC:
+        elif address in (0x5D04CC, 0x5D05CC):
             dividend, divisor = pair(r0, r1), pair(r2, r3)
-            remainder = abs(dividend) % abs(divisor)
-            for register, value in zip(regs, words(-remainder if dividend < 0 else remainder)):
-                cpu.reg_write(register, value)
+            quotient = abs(dividend) // abs(divisor)
+            if (dividend < 0) != (divisor < 0):
+                quotient = -quotient
+            value = quotient if address == 0x5D04CC else dividend - quotient * divisor
+            for register, word in zip(regs, words(value)):
+                cpu.reg_write(register, word)
         elif address == 0x18F638:
             cpu.reg_write(regs[0], 0)
+        elif address == 0x17AB48:
+            assert r0 in (voice, reference_voice)
+            put(r2, *words(source_before if r0 == voice else reference_source))
+            put(r3, 0, 0)
         elif address == 0x176450:
-            assert r0 == voice
-            put(r3, *words(position))
+            assert r0 in (voice, reference_voice)
+            if shared_clock is None:
+                put(r3, *words(position))
+            else:
+                source = source_before if r0 == voice else reference_source
+                put(r3, *words(beat_ticks(r0, source)))
         elif address in (0x1791E0, 0x179638):
             assert r0 == voice
             args = get(cpu.reg_read(UC_ARM_REG_SP), 6)
             position = pair(*args[4:6] if address == 0x179638 else args[:2])
-            continuations.append(address)
+            continuations.append((address, position, pair(r2, r3)))
         elif address == 0x2A4D8:
             cpu.reg_write(UC_ARM_REG_PC, 0x2A5C9)
             return
@@ -104,7 +141,7 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
         0x47F80, 0x61058, 0x3E790, 0x490B0, 0x40B68, 0x1C9A6C, 0x4FFC8, 0x5D045C, 0x5D047C,
         0x2A168, 0x60890, 0x244E0, 0x3B2290, 0x2A4D8, 0x5D01EC, 0x3A136A, 0x3A1752, 0x3B26B0,
         0x17FE44, 0x59638, 0x5D055C, 0x5D05CC, 0x18F638, 0x176450, 0x176E10, 0x1791E0, 0x179638,
-        0x17DC78,
+        0x17DC78, 0x2184BA, 0x218414, 0x17C880, 0x17AB48, 0x5D04CC, 0x331A7C, 0x42EE18,
     )
     patches = {**dict.fromkeys(hooks, bridge), **conversions, 0x5D0F9C: clear_message}
 
@@ -115,14 +152,20 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
             call(0x32D326, message, 1, side + 1, patches=patches)
         else:
             call(0x32D326, message, 2, side, patches=patches)
-        call(0x51290, root, message, patches=patches)
+        call(0x51290, root, message, patches=patches, instruction_limit=12_000)
 
-    def source_time(beat_ticks):
+    def source_time(beat_ticks, voice_address=voice):
         result = root + 0x7600
         arm.ctl_flush_tb()
-        call(0x176368, result, voice, *words(beat_ticks), patches=patches)
+        call(0x176368, result, voice_address, *words(beat_ticks), patches=patches)
         return pair(*get(result, 2))
 
+    if shared_clock is not None:
+        arm.ctl_flush_tb()
+        call(0x175928, reference_voice, reference_voice + 0xBC, patches=patches)
+        reference_source = source_time(190_000, reference_voice)
+        reference_before = bytes(arm.mem_read(reference_voice + 0xBC, 0xB0))
+        clock_before = get(clock_address, 5)
     if live is not None:
         arm.ctl_flush_tb()
         call(0x175928, voice, voice + 0xBC, patches=patches)
@@ -136,9 +179,30 @@ def replay(side, original_bpm, pending, expected_origin, poll_first, live=None):
     assert get(selected + 8)[0] == 10
     assert pair(*get(selected + 0x48, 2)) == pending
     assert voice_calls[-2:] == [(deck, detected_origin), (peer, detected_origin)]
+    if shared_clock is not None:
+        expected_call = 0x179638 if loop else 0x1791E0
+        next_beat = (shared_clock + 4095) // 4096 * 4096
+        first_clock = shared_clock + 105
+        expected_count = 2 if original_bpm == 120 else 4
+        assert [item[0] for item in continuations] == [expected_call] * expected_count
+        assert [item[2] for item in continuations] == [first_clock, next_beat] * (expected_count // 2)
+        if original_bpm == 120:
+            expected_target = next_beat
+        elif next_beat == 176128:
+            expected_target = 143360
+        else:
+            expected_target = 152597 if loop else 139264
+        assert [item[1] for item in continuations[1::2]] == [expected_target] * (expected_count // 2)
+        assert get(clock_address, 5) == clock_before
+        assert pair(*get(root + 0x804, 2)) == shared_clock
+        assert bytes(arm.mem_read(reference_voice + 0xBC, 0xB0)) == reference_before
+        assert source_time(190_000, reference_voice) == reference_source
+        print(side, original_bpm, loop, shared_clock, [item[1:] for item in continuations])
+        return
+
     if live is not None:
         expected_call = 0x179638 if loop else 0x1791E0
-        assert continuations and all(item == expected_call for item in continuations)
+        assert continuations and all(item[0] == expected_call for item in continuations)
         assert abs(source_time(position) - source_before) <= 611
         for offset, before in zip((0x1C, 0x24), loop_before):
             assert abs(source_time(pair(*get(selected_deck + offset, 2))) - before) <= 611
@@ -169,3 +233,6 @@ if __name__ == "__main__":
     for side, tempo, synced, loop in product((0, 1), (120, 144), (False, True), (False, True)):
         replay(side, tempo, 3333, 8835, False, live=(synced, loop))
     print("16 playing reset sequences preserved the source time and loop bounds within half a grid tick.")
+    for side, tempo, loop, clock in product((0, 1), (120, 144), (False, True), (171000, 172032, 172500)):
+        replay(side, tempo, 3333, 8835, False, live=(True, loop), shared_clock=clock)
+    print("24 two-voice resets kept the shared clock and reference voice unchanged and scheduled beat alignment.")
