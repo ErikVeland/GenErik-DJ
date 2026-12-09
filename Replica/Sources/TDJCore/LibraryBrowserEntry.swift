@@ -27,6 +27,23 @@ public struct LibraryBrowserEntry: Sendable, Identifiable {
     public func withOccurrenceID(_ id: String) -> Self {
         Self(id: id, membershipID: membershipID, nativeItem: nativeItem, track: track, hint: hint)
     }
+
+    func localRecommendationEntry(mediaDirectory: URL, nativeCatalogIsCurrent: Bool) -> Self? {
+        let files = FileManager.default
+        if nativeCatalogIsCurrent, let nativeItem, nativeItem.isOnDevice, let url = nativeItem.assetURL,
+            !url.isFileURL || files.isReadableFile(atPath: url.path)
+        {
+            return self
+        }
+        guard let track, track.nativeLibraryOnly != true,
+            files.isReadableFile(atPath: mediaDirectory.appendingPathComponent(track.mediaFilename).path)
+        else { return nil }
+        if nativeItem?.isOnDevice == true {
+            return Self(id: id, membershipID: membershipID, nativeItem: nil, track: track, hint: hint)
+        }
+        return self
+    }
+
     private init(
         id: String, membershipID: String, nativeItem: MusicLibraryItem?, track: Track?, hint: BrowserPreparationHint?
     ) {

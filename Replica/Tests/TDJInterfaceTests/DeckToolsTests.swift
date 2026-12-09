@@ -80,11 +80,14 @@ import Testing
     #expect(abs(model.deckTempoPercent(deck: .a)) < 0.01)
 }
 
-private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrowserEntry {
+private func entry(
+    _ id: String, bpm: Double?, key: MusicalKey?, availability: MusicLibraryItem.Availability = .available
+) -> LibraryBrowserEntry {
     LibraryBrowserEntry(
         nativeItem: .init(
-            source: .init(platform: .iosMusic, persistentID: id), title: id, artist: "", duration: 200, assetURL: nil,
-            availability: .notDownloaded), hint: .init(bpm: bpm, key: key, isMix: false))
+            source: .init(platform: .iosMusic, persistentID: id), title: id, artist: "", duration: 200,
+            assetURL: availability == .available ? URL(string: "ipod-library://item/\(id)") : nil,
+            availability: availability), hint: .init(bpm: bpm, key: key, isMix: false))
 }
 
 @Test func ipadRecommendationPartnerBoostAndPlayedWindowChangeOrder() {
@@ -96,13 +99,47 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     func ranked(age: Double? = nil, loaded: Set<String> = []) -> [String] {
         BrowserRecommendations.iPadMatches(
             for: seed, in: [seed, other, partner], loaded: loaded,
-            partner: [partner.id], recentLoads: age.map { [partner.id: now.addingTimeInterval(-$0)] } ?? [:], now: now
+            partner: [partner.id], recentLoads: age.map { [partner.id: now.addingTimeInterval(-$0)] } ?? [:], now: now,
+            mediaDirectory: FileManager.default.temporaryDirectory, nativeCatalogIsCurrent: true
         ).map(\.id)
     }
     #expect(ranked() == [partner.id, other.id])
     #expect(ranked(age: 900) == [other.id, partner.id])
     #expect(ranked(age: 1_800) == [partner.id, other.id])
     #expect(ranked(loaded: [partner.id]) == [other.id, partner.id])
+}
+
+@Test func ipadRecommendationsSkipUnavailableAudioBeforeApplyingLimit() {
+    let key = MusicalKey(tonic: 0, mode: .major)
+    let seed = entry("seed", bpm: 120, key: key)
+    let unavailable = entry("cloud", bpm: 120, key: key, availability: .notDownloaded)
+    let local = entry("local", bpm: 121, key: key)
+    let matches = BrowserRecommendations.iPadMatches(
+        for: seed, in: [unavailable, local], loaded: [], partner: [unavailable.id], recentLoads: [:],
+        now: Date(timeIntervalSince1970: 10_000), mediaDirectory: FileManager.default.temporaryDirectory,
+        nativeCatalogIsCurrent: true, limit: 1)
+    #expect(matches.map(\.id) == [local.id])
+}
+
+@Test @MainActor func ipadRecommendationsRequireReadableManagedAudioWhenMusicAvailabilityIsStale() async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let seed = entry("seed", bpm: 120, key: track.key)
+    let stale = entry("stale", bpm: 120, key: track.key)
+    let alias = try #require(entry("alias", bpm: 120, key: track.key).nativeItem)
+    let managed = LibraryBrowserEntry(nativeItem: alias, track: track)
+    let mediaDirectory = model.store.mediaDirectory
+    func rank() -> [BrowserRecommendations.Match] {
+        BrowserRecommendations.iPadMatches(
+            for: seed, in: [stale, managed], loaded: [], partner: [stale.id], recentLoads: [:], now: Date(),
+            mediaDirectory: mediaDirectory, nativeCatalogIsCurrent: false)
+    }
+    let withAudio = rank()
+    #expect(withAudio.map { $0.entry.track?.id } == [track.id])
+    #expect(withAudio.first?.entry.nativeItem == nil)
+    try FileManager.default.removeItem(at: mediaDirectory.appendingPathComponent(track.mediaFilename))
+    #expect(rank().isEmpty)
+    await model.finishForShutdown()
 }
 
 @Test func ipadRecommendationBoostsNewLocalAudioWithoutChangingItsLibraryDate() throws {
@@ -112,7 +149,7 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     let offline = MusicLibraryItem(source: source, title: "Download", artist: "", dateAdded: libraryDate,
                                    assetURL: nil, availability: .notDownloaded)
     let online = MusicLibraryItem(source: source, title: "Download", artist: "", dateAdded: libraryDate,
-                                  assetURL: URL(fileURLWithPath: "/track.m4a"), availability: .available)
+                                  assetURL: URL(string: "ipod-library://item/download"), availability: .available)
     let current = MusicLibraryCatalog(items: [online], playlists: [])
     let previous = MusicLibraryCatalog(items: [offline], playlists: [])
     #expect(current.trackingDeviceAdditions(previous: current, now: now).deviceAdditions.isEmpty)
@@ -127,7 +164,8 @@ private func entry(_ id: String, bpm: Double?, key: MusicalKey?) -> LibraryBrows
     func top(at date: Date, recentLoads: [String: Date] = [:]) -> String? {
         BrowserRecommendations.iPadMatches(
             for: seed, in: [incumbent, added], loaded: [], partner: [], recentLoads: recentLoads,
-            deviceAdditions: cached.deviceAdditions, now: date
+            deviceAdditions: cached.deviceAdditions, now: date, mediaDirectory: FileManager.default.temporaryDirectory,
+            nativeCatalogIsCurrent: true
         ).first?.id
     }
     #expect(top(at: now) == added.id)

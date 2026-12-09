@@ -32,7 +32,6 @@ extension ReplicaModel {
         else { return }
         stopGridInspectionMotion(deck: deck)
         viewport[deck] = state.waveformFrame
-        loadedWaveformPresentations[deck] = nil
         previewing.insert(deck)
         releasedStripePreviews.insert(deck)
         s4StripePreviews[deck] = state.generation

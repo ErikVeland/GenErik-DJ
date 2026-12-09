@@ -2,32 +2,6 @@ import Foundation
 import QuartzCore
 import TDJCore
 
-struct LoadedWaveformPresentation {
-    let generation: UInt64
-    let center: Double
-
-    init?(generation: UInt64, phase: PlaybackPhase, sourceFrame: Double, timing: BeatTiming?, frameCount: Int64) {
-        guard Self.shouldHold(phase: phase, sourceFrame: sourceFrame), let timing, frameCount > 0 else { return nil }
-        let origin = timing.frame(atBeat: 0)
-        guard origin.isFinite else { return nil }
-        let start = max(0, origin)
-        guard start < Double(frameCount),
-            let firstBeatOne = timing.nearestDownbeatFrame(to: start, within: start..<Double(frameCount)),
-            firstBeatOne != sourceFrame
-        else { return nil }
-        self.generation = generation
-        center = firstBeatOne
-    }
-
-    func holds(generation: UInt64, phase: PlaybackPhase, sourceFrame: Double) -> Bool {
-        self.generation == generation && Self.shouldHold(phase: phase, sourceFrame: sourceFrame)
-    }
-
-    private static func shouldHold(phase: PlaybackPhase, sourceFrame: Double) -> Bool {
-        (phase == .ready || phase == .paused) && sourceFrame == 0
-    }
-}
-
 struct FrozenWaveformScale {
     private let grid: BeatGrid
     private let regionBeats: Double
@@ -220,7 +194,6 @@ extension ReplicaModel {
                 followsPosition: followsPosition, stutter: stutter, freezeSubdivision: freezeSubdivision,
                 retargetFreeze: retargetFreeze, s2MK2Scratch: s2MK2Scratch,
                 scratchEncoderPosition: scratchEncoderPosition, absoluteScratchRate: absoluteScratchRate)
-            if action == .jump { loadedWaveformPresentations[deck] = nil }
             controllerPausedJogs[deck] = nil
             if action == .touch || (action == .rate && controllerPitchBendCommandDeck != deck) {
                 controllerPitchBendButtons[deck] = nil
@@ -246,7 +219,6 @@ extension ReplicaModel {
     }
     public func returnToPlayhead(deck: DeckID) {
         guard !frozen.contains(deck), !editing.contains(deck) else { return }
-        loadedWaveformPresentations[deck] = nil
         refreshPlayback()
         guard let state = playbackSnapshot?[deck] else { return }
         previewing.remove(deck)
@@ -315,7 +287,6 @@ extension ReplicaModel {
         } else if let cue = playback.resumePendingFreezeCue(deck, generation: state.generation) {
             sourceFrame = cue
         }
-        loadedWaveformPresentations[deck] = nil
         releasedStripePreviews.remove(deck)
         viewport[deck] = scale.snappedFrame(near: sourceFrame) + scale.span / 2
         setWaveformZoomSeconds(scale.span / rate, deck: deck, loadID: load)
@@ -351,7 +322,6 @@ extension ReplicaModel {
                 frameCount: track(deck)?.analysis.frameCount ?? 0)
             gridViewportBeforeInspection[deck] = inspection.previous
             gridInspectionZoom[deck] = inspection.zoomSeconds
-            loadedWaveformPresentations[deck] = nil
             editing.insert(deck)
             viewport[deck] = inspection.center
         }
@@ -420,7 +390,6 @@ extension ReplicaModel {
                     slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop,
                     slicingLoopEnd: slicingLoopEnd)
             }
-            loadedWaveformPresentations[deck] = nil
             if !frozen.contains(deck) { previewing.remove(deck) }
             refreshPlayback()
         } catch { status = error.localizedDescription }
@@ -485,7 +454,6 @@ extension ReplicaModel {
             if state.phase != .queued && (state.phase != .playing || cue.loopEnd != nil) {
                 do {
                     try playback.recallCue(cue, deck: deck, quantum: quantized ? performance.quantize : 0)
-                    loadedWaveformPresentations[deck] = nil
                     if cue.loopEnd == nil && !frozen.contains(deck) { previewing.remove(deck) }
                     refreshPlayback()
                 } catch { status = error.localizedDescription }

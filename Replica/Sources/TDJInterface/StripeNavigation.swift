@@ -28,7 +28,6 @@ import TDJCore
     private var wasFrozen = false
     private var frozenGrid: BeatGrid?
     private var stopped: (owner: UUID, generation: UInt64)?
-    private var initialPresentation: LoadedWaveformPresentation?
     private var movedPlayhead = false
 
     func handle(
@@ -80,7 +79,6 @@ import TDJCore
             wasFrozen = model.frozen.contains(deck)
             frozenGrid = fixedFreezeGrid
             if let generation = model.stoppedStripeGeneration(deck) { stopped = (UUID(), generation) }
-            initialPresentation = model.loadedWaveformPresentations[deck]
             let layout = StripeMarkerLayout(
                 width: width, frameCount: frames, visibleFraction: visibleSeconds / track.analysis.duration)
             let halfWindow = layout.windowWidth / max(1, layout.width) / 2
@@ -177,14 +175,12 @@ import TDJCore
     }
 
     private func moveViewport(_ frame: Double, model: ReplicaModel, deck: DeckID) {
-        model.loadedWaveformPresentations[deck] = nil
         if model.viewport[deck] != frame { model.viewport[deck] = frame }
     }
 
     private func restorePreview(model: ReplicaModel, deck: DeckID) {
         if let stopped {
             model.clearStoppedStripePlayhead(deck, owner: stopped.owner)
-            if let initialPresentation { model.loadedWaveformPresentations[deck] = initialPresentation }
             model.viewport[deck] = center
             if !wasPreviewing { model.previewing.remove(deck) }
             if wasReleased { model.releasedStripePreviews.insert(deck) }
@@ -210,7 +206,6 @@ import TDJCore
         zoomBeforePinch = nil
         didPinch = false
         stopped = nil
-        initialPresentation = nil
         frozenGrid = nil
         movedPlayhead = false
     }
@@ -233,7 +228,6 @@ extension ReplicaModel {
             try playback.performStripePreviewJump(
                 to: boundedFrame(frame, deck: deck), deck: deck, barQuantized: performance.quantize == 4)
             pendingStripeJumps[deck] = state.generation
-            loadedWaveformPresentations[deck] = nil
             controllerPausedJogs[deck] = nil
             refreshPlayback()
         } catch {
