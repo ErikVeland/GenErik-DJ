@@ -33,14 +33,15 @@ import Testing
     session.handle(.init(phase: .ended, points: [end], ending: [1]), model: model, deck: .a, span: span)
 }
 
-@Test(arguments: DeckID.primary) @MainActor
-func beatFixTapAppliesTheSourceTimeFitWithoutMovingThePlayingDeck(deck: DeckID) async throws {
+@Test(arguments: DeckID.primary, [false, true]) @MainActor
+func beatFixTapAppliesTheSourceTimeFitWithoutMovingThePlayingDeck(deck: DeckID, synced: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: deck)
     await model.playbackLoads?.value
     model.cancelMagneticGridPreparation(deck: deck)
-    model.setSync(false, deck: deck)
+    model.setMasterBPM(120)
+    model.setSync(synced, deck: deck)
     model.jump(88_200, deck: deck, quantized: false)
     model.pressPlay(deck: deck, vinylStop: false)
     model.toggleGridEditing(deck: deck)
@@ -61,14 +62,19 @@ func beatFixTapAppliesTheSourceTimeFitWithoutMovingThePlayingDeck(deck: DeckID) 
         #expect(model.canApplyBeatFixTaps(deck: deck) == (index == 3))
         if index != 3 { model.applyBeatFixTaps(deck: deck) }
     }
+    let before = try #require(model.playback.core.snapshot())
     model.applyBeatFixTaps(deck: deck)
     await model.flushWrites()
-    let accepted = try #require(model.playback.core.snapshot()?[deck])
+    let after = try #require(model.playback.core.snapshot())
+    let accepted = after[deck]
     let fitted = try #require(accepted.grid)
     #expect(fitted.bpm == 72)
     let bars = fitted.beat(atFrame: 73_500) / 4
     #expect(abs(bars - bars.rounded()) < 1e-9)
     #expect(accepted.phase == .playing && accepted.sourceFrame == Double(prior))
+    #expect(accepted.speed == 1 && accepted.synced == synced)
+    #expect(after.masterBPM == (synced ? 72 : before.masterBPM))
+    #expect(abs(after.masterBeat - before.masterBeat) < 1e-9)
     #expect(model.library.track(id: track.id)?.grid == fitted)
     #expect(model.canApplyBeatFixTaps(deck: deck))
     model.clearBeatFixTaps(deck: deck)

@@ -144,8 +144,12 @@ extension SourceControl {
             target.speed = snapshot.masterBPM / state.sourceBPM
         case .keylock(let enabled, _, _): target.keylock = enabled
         case .grid(let grid, let editedDeck, _, let edit, _):
-            if state.synced { target.speed = snapshot.masterBPM / grid.bpm }
             alignmentTiming = BeatTiming(fixed: grid)
+            if edit == .tapTempo, snapshot.allowsSoloTapGrid(on: editedDeck), let previous = snapshot[editedDeck].grid {
+                if state.synced { target.speed = snapshot.masterBPM / previous.bpm }
+                break
+            }
+            if state.synced { target.speed = snapshot.masterBPM / grid.bpm }
             if edit == .reset {
                 func couldBeAudible(_ state: DeckPlaybackSnapshot) -> Bool {
                     state.mixer.gain > 0 && state.mixer.volume > 0

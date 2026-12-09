@@ -56,7 +56,8 @@ extension ReplicaModel {
             }
             let fit = try? await events?.fit(guide: guide, preview: preview, saved: saved)
             var grid = fit ?? preview
-            var resolvedEdit: BeatGridEdit = fit == saved ? .phase : (fit == nil ? edit : .tempoFit)
+            let tempoEdit: BeatGridEdit = edit == .tapTempo ? .tapTempo : .tempoFit
+            var resolvedEdit: BeatGridEdit = fit == saved ? .phase : (fit == nil ? edit : tempoEdit)
             var index = 0
             while !Task.isCancelled, let pending = self?.pendingMagneticGridFits[deck],
                 pending.request == request, index < pending.followUps.count
@@ -74,7 +75,7 @@ extension ReplicaModel {
                             result != grid
                         {
                             grid = result
-                            resolvedEdit = .tempoFit
+                            resolvedEdit = tempoEdit
                         }
                     } else {
                         grid = FixedGridOriginEdit.phaseDrag(ticks: interval).applying(to: grid)
