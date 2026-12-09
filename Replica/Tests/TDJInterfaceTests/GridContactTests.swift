@@ -106,6 +106,54 @@ func beatFixTapAppliesTheSourceTimeFitWithoutMovingThePlayingDeck(deck: DeckID) 
     await model.finishForShutdown()
 }
 
+enum BeatFixTapDiskCache: CaseIterable {
+    case present, missing, unreadable
+}
+
+@Test(arguments: BeatFixTapDiskCache.allCases) @MainActor
+func beatFixTapReadsDiskCacheWithoutWaitingForAnalysis(cache: BeatFixTapDiskCache) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let gate = model.playback.core.performanceWorkGate
+    gate.setProtected(true)
+    defer { gate.setProtected(false) }
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.cancelMagneticGridPreparation(deck: .a)
+    let directory = root.appendingPathComponent("MagneticGridEvents", isDirectory: true)
+    let path = directory.appendingPathComponent(track.analysis.contentSHA256 + "-v1.json")
+    if cache != .missing {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let events = [4.04, 4.41, 5.05, 5.4].map { ["seconds": $0, "weight": 1.0] }
+        let data = cache == .present
+            ? try JSONEncoder().encode(["events": events]) : Data("Unreadable cache fixture".utf8)
+        try data.write(to: path)
+    }
+    model.correctTempo(deck: .a, factor: 1.1)
+    model.toggleGridEditing(deck: .a)
+    let original = try #require(model.grid(.a))
+    #expect(original.bpm == 132)
+    for seconds in [4.0, 4.5, 5, 5.5] {
+        model.jump(seconds * track.analysis.sampleRate, deck: .a, quantized: false)
+        model.tapTempo(deck: .a)
+    }
+    try #require(model.preparedMagneticGridEvents[.a] == nil)
+    model.applyBeatFixTaps(deck: .a)
+    await model.flushWrites()
+    let accepted = try #require(model.playback.core.snapshot()?.a)
+    let fitted = try #require(accepted.grid)
+    let expected = cache == .present ? (122.4489974975586, 5_292.0) : (120, 0)
+    #expect(fitted.bpm == expected.0)
+    let bars = fitted.beat(atFrame: expected.1) / 4
+    #expect(abs(bars - bars.rounded()) < 1e-9)
+    #expect(accepted.sourceFrame == 242_550)
+    #expect(model.library.track(id: track.id)?.grid == fitted)
+    #expect(model.magneticGridPreparation[.a] == nil)
+    #expect(model.preparedMagneticGridEvents[.a] == nil)
+    if cache == .missing { #expect(!FileManager.default.fileExists(atPath: path.path)) }
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func largeGridDragCommitsThePreparedEventFit() async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
