@@ -8,6 +8,14 @@ The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 
 
 ## Offline fidelity follow-up
 
+### Two-deck iPad and original Z1 priorities
+
+1. Check audio continuity and timing first. Start with a cold load on the inactive deck while its peer plays. Compare the peer's PCM and source position with a no-load control. Capture source requests, load acknowledgement and callback cost. Then cover cold transport reads, Sync, queued Play and Stop, loop edges, Key Lock transitions and recording under load. Treat Z1 output loss or headphone cue leakage as audio defects in this group.
+2. Check touch and display behaviour next. Trace waveform and overview gestures, cues, loops, overlapping contacts, cancelling a gesture and loading. Compare contact ownership and the display state before and after the audio engine accepts the command.
+3. Check the original Kontrol Z1 controls and routing. Cover master and headphones, Cue Mix, EQ, filter, channel faders and crossfader. Combine quick moves with simultaneous screen input and check interruption recovery.
+
+R858 covers the load guard and command acceptance while the other deck plays. The cold-load comparison still needs the active deck's rendered audio and callback cost. R867–R871 cover mixer gain, output buses, recording and headphone cue in separate fixtures. The original Z1 workflow needs the input and route changes combined with those audio checks. Use the same source and clock in both engines when the archive permits it. Record any archive boundary or deliberate product choice with the case it affects.
+
 ### Saved-loop Flux lift during silent file pre-roll
 
 R856 compares lift after a file-start preview renders a callback but before it produces audio. TDJ1 reports a source position during the silent segment. GenErik now uses that report for the release and stream preparation. If the outgoing voice's first readable segment overlaps its retirement, it leaves that segment silent. A replacement that starts before the file advances its signed cursor and fades in from the first readable segment.
@@ -309,6 +317,12 @@ The guide uses a bar on the GenErik inspection grid. TDJ1's engine takes guide e
 The Mac comparison matched 204 archived guide vectors at 44.1 and 48 kHz. The fitter regression matched all 131 archive cases. The release fixture gives both apps the same guide and four irregular events. TDJ1 commits 122.449028 BPM and an anchor of 5,292 ticks. GenErik's fallback before R766 kept the 120 BPM grid with the raw phase shift. The editor still uses the waveform fallback while prepared events are unavailable. Paired guide placement, audio timing, a rapid Play after release and A10X touch response remain open. Replay scripts and logs are under `fidelity-reruns/2026-12-08-r766` on the iTunes evidence volume. [Host release cases](../../Replica/Tests/TDJInterfaceTests/GridContactTests.swift)
 
 All 29 focused host tests passed. They include the matching release fixture, both orders of surviving contact and fit completion, invalidation after an explicit edit, and the same-track reload. The transport checks cover Sync, loop edges, Flux and cancelled Play. [Host transport cases](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+R936 passes the archived fitter's BPM and origin from `0x5AC28` to its grid writer at `0x5BE8C`. The replay checks a prepared fit, an empty event list and an anchor change at the same BPM. With one eligible synced deck, the writer scales the shared clock and keeps its phase within one grid tick. Playing source positions and loop edges stay within half a grid tick. A parked deck keeps its cue. With two synced decks playing, the writer keeps the shared BPM and uses the paired tempo path. All 72 writer cases passed.
+
+The Mac baseline held the shared BPM at 128. All four playing release cases moved the source. In the prepared phase case the playhead moved from frame 12,251.13 to 40,230.11. GenErik now uses the Beat Fix tempo writer for completed magnetic fits from prepared events or the empty-event calculation. Short drags still use the direct phase path. [Writer replay](../../tools/fidelity/arm_magnetic_grid_writer.py)
+
+All eight waveform cases passed after the change, including both gestures on parked and playing decks. The focused run covered 61 distinct Mac cases. Eleven streamed setup cases exhausted stream capacity under parallel testing. All 22 queued and immediate Play cases passed in a serial rerun. The iOS ARM64 Swift parse passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r936/`.
 
 ### Synced Play after magnetic grid release
 

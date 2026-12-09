@@ -183,14 +183,24 @@ func beatFixTapReadsDiskCacheWithoutWaitingForAnalysis(cache: BeatFixTapDiskCach
 @Test(arguments: [
     (false, false, 120.0, 22_050.0), (false, true, 122.4489974975586, 28_224.0),
     (true, false, 144.36087036132812, 18_329.0), (true, true, 144.36087036132812, 20_533.0),
-]) @MainActor
-func magneticFitUsesTheReleasedWaveformGuides(pinch: Bool, prepared: Bool, bpm: Double, recordFrame: Double) async throws {
+], [false, true]) @MainActor
+func magneticFitUsesTheReleasedWaveformGuides(
+    fit: (Bool, Bool, Double, Double), playing: Bool
+) async throws {
+    let (pinch, prepared, bpm, recordFrame) = fit
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let grid = try await prepareMagneticContact(model: model, track: track, events: [4.04, 4.41, 5.05, 5.4])
     if !prepared { model.cancelMagneticGridPreparation(deck: .a) }
-    let cue = 12_000.25
-    model.jump(cue, deck: .a, quantized: false)
+    model.jump(12_000.25, deck: .a, quantized: false)
+    try model.playback.core.setMasterBPM(128)
+    if playing {
+        try model.playback.play(.a)
+        _ = model.playback.core.renderOffline(frames: 256)
+    }
+    model.refreshPlayback()
+    let before = try #require(model.playback.core.snapshot())
+    try #require(before.a.phase == (playing ? .playing : .ready) && before.a.synced)
     model.toggleGridEditing(deck: .a)
     let span = model.waveformZoomSeconds(deck: .a) * grid.sampleRate
     let begin = pinch ? [SurfacePoint(id: 1, x: 0.25, y: 0.5), SurfacePoint(id: 2, x: 0.75, y: 0.5)]
@@ -205,11 +215,15 @@ func magneticFitUsesTheReleasedWaveformGuides(pinch: Bool, prepared: Bool, bpm: 
     session.handle(.init(phase: .ended, points: lift, ending: [1], referenceWidth: 800),
         model: model, deck: .a, span: span)
     await model.flushWrites()
-    let fitted = try #require(model.playback.core.snapshot()?.a.grid)
+    let after = try #require(model.playback.core.snapshot())
+    let fitted = try #require(after.a.grid)
     #expect(fitted.bpm == bpm)
     let barsFromArchiveAnchor = fitted.beat(atFrame: recordFrame) / 4
     #expect(abs(barsFromArchiveAnchor - barsFromArchiveAnchor.rounded()) < 0.0000001)
-    #expect(model.playback.core.snapshot()?.a.sourceFrame == cue)
+    #expect(after.a.sourceFrame == before.a.sourceFrame)
+    #expect(after.a.speed == before.a.speed)
+    #expect(abs(after.masterBPM - before.masterBPM * fitted.bpm / grid.bpm) < 1e-9)
+    #expect(abs(after.masterBeat - before.masterBeat) < 1e-9)
     #expect(model.library.track(id: track.id)?.grid == fitted)
     if let remaining = lift.last, pinch {
         session.handle(.init(phase: .ended, points: [remaining], ending: [remaining.id], referenceWidth: 800),
