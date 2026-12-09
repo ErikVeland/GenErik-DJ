@@ -175,7 +175,7 @@ struct SuperSlicerControls: View {
     var body: some View {
         if visible {
             Button {
-                model.setMixer(.cue, value: model.controlDisplay[deck].mixer.cue ? 0 : 1, deck: deck)
+                model.toggleHeadphoneCue(deck: deck)
             } label: {
                 Image(systemName: "headphones").foregroundStyle(
                     model.controlDisplay[deck].mixer.cue ? PerformancePalette.cyan : PerformancePalette.secondaryText)

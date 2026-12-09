@@ -3930,6 +3930,12 @@ static int apply(tdj_engine *e, tdj_command c) {
             return TDJ_INVALID;
         mixer *m = &e->mix;
         mixer_deck *d = &m->decks[c.deck];
+        if (c.flag == TDJ_MIX_CUE_TOGGLE) {
+            if (c.value != 0)
+                return TDJ_INVALID;
+            c.value = d->cue.target == 0 ? 1 : 0;
+            c.flag = TDJ_MIX_CUE;
+        }
         ramp *r = NULL;
         eq_band *band = NULL;
         double *output = NULL;

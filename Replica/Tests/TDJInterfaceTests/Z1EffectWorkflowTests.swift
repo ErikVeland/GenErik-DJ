@@ -244,6 +244,81 @@ func z1NativeFilterAndFXHandoffUsesCurrentKnobAndReleasesOldMode(deck: DeckID) a
     await model.finishForShutdown()
 }
 
+@Test(arguments: [DeckID.a, .b], [false, true]) @MainActor
+func z1NativeCueTogglesWaitingAudioState(deck: DeckID, screenFirst: Bool) async throws {
+    let (model, root, startup) = try nativeZ1Fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let peer: DeckID = deck == .a ? .b : .a
+    for target in DeckID.primary {
+        let signal: [Float] = target == .a ? [0.125, 0] : [0, 0.125]
+        let asset = try PCMAsset(
+            interleavedStereo: Array(repeating: signal, count: 12_000).flatMap { $0 }, sampleRate: 48_000)
+        let generation = try core.load(asset, deck: target, grid: nil, synced: false)
+        try core.play(deck: target, generation: generation)
+    }
+    let buttons: UInt8 = deck == .a ? 0x10 : 1
+    let released = try nativeZ1FilterReport(startup, deck: deck, x: 2048, buttons: 0)
+    let pressed = try nativeZ1FilterReport(startup, deck: deck, x: 2048, buttons: buttons)
+    model.receiveZ1(released)
+    model.setMixer(.cueBlend, value: 0)
+    model.setMixer(.cue, value: 1, deck: peer)
+    _ = core.renderBusesOffline(frames: 512)
+    let reference = core.renderBusesOffline(frames: 64)
+    _ = core.acknowledgements()
+    for _ in 0..<4 {
+        for _ in 0..<127 { try core.setMixer(.cueBlend, value: 0) }
+        core.processControlsWhileIdle()
+    }
+    for _ in 0..<2 { try core.setMixer(.cueBlend, value: 0) }
+    core.processControlsWhileIdle()
+
+    if screenFirst {
+        model.setMixer(.cue, value: 1, deck: deck)
+    } else {
+        model.receiveZ1(pressed)
+        model.receiveZ1(pressed)
+        model.receiveZ1(released)
+    }
+    #expect(model.playbackSnapshot?[deck].mixer.cue == false)
+    model.receiveZ1(pressed)
+    model.receiveZ1(released)
+    model.playback.maintainControlState()
+    let rendered = core.renderBusesOffline(frames: 64)
+    #expect(core.snapshot()?[deck].mixer.cue == false)
+    #expect(core.snapshot()?[peer].mixer.cue == true)
+    #expect(rendered.left == reference.left && rendered.right == reference.right)
+    #expect(rendered.cueLeft == reference.cueLeft && rendered.cueRight == reference.cueRight)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true], [
+    [nil, nil] as [Bool?], [nil, nil, nil], [true, nil], [false, nil],
+    [nil, false], [nil, true, nil, nil],
+]) @MainActor
+func headphoneCueComposesPendingSelectionsAndToggles(initial: Bool, sequence: [Bool?]) throws {
+    let playback = try PlaybackController(offline: true)
+    defer { playback.stopAudio() }
+    let core = playback.core
+    try playback.setMixer(.cue, value: initial ? 1 : 0, deck: .a)
+    for _ in 0..<127 { try core.setMixer(.cueBlend, value: 0) }
+    var expected = initial
+    for selection in sequence {
+        if let selection {
+            try playback.setMixer(.cue, value: selection ? 1 : 0, deck: .a)
+        } else {
+            try playback.toggleHeadphoneCue(deck: .a)
+        }
+        expected = selection ?? !expected
+    }
+    try playback.toggleHeadphoneCue(deck: .b)
+    #expect(core.snapshot()?.a.mixer.cue == initial)
+    core.processControlsWhileIdle()
+    playback.maintainControlState()
+    #expect(core.snapshot()?.a.mixer.cue == expected)
+    #expect(core.snapshot()?.b.mixer.cue == true)
+}
+
 @Test(arguments: [DeckID.a, .b]) @MainActor
 func z1NativeEQSubmitsOneDeckUpdateAndPreservesTheTouchedBand(deck: DeckID) async throws {
     let (model, root, startup) = try nativeZ1Fixture()

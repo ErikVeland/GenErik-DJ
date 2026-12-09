@@ -2222,7 +2222,7 @@ enum RecordingOutputIndicator {
     var body: some View {
         Group {
             Button {
-                model.setMixer(.cue, value: playback?.mixer.cue == true ? 0 : 1, deck: deck)
+                model.toggleHeadphoneCue(deck: deck)
             } label: {
                 Image(systemName: "headphones").foregroundStyle(
                     playback?.mixer.cue == true ? deckBlue : Color(white: 0.65))
