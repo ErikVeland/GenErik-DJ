@@ -1,0 +1,36 @@
+{
+  "build": 315,
+  "notes": "GenErik DJ 1.5.1. Smoother two-deck mixing under load, more dependable transport and more precise loops and beat-grid editing.",
+  "sourceCommit": "423e1e4eb4c28b7a7e408dd83789310fdc9cf708",
+  "sourceSHA256": "e49545f28bd01fcbff625a665b45d6ee77e833bb9888bf6ccfb9c826b5103354",
+  "state": "exported",
+  "distribution": "TestFlight",
+  "feedback": [],
+  "xcode": "Xcode 27.1\nBuild version 27A9275",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "createdUTC": "2026-12-09T13:53:46.665560+00:00",
+  "archive": "TestBuilds/ipad/315/GenErikDJ.xcarchive",
+  "log": "TestBuilds/ipad/315/archive.log",
+  "app": "TestBuilds/ipad/315/GenErikDJ.xcarchive/Products/Applications/GenErikDJ.app",
+  "appSHA256": "bc507d3e54f1a1b8da992b09a4fb3b7d64dea0f1075ea0c6e8db734dffa47fda",
+  "archiveSHA256": "27e300c8c55833fa475d3f0ddd81a354accf94211947cf486413a14022bf6155",
+  "buildSeconds": 137.63,
+  "distributionAttempts": [
+    {
+      "action": "export",
+      "log": "TestBuilds/ipad/315/export-1.log",
+      "state": "succeeded",
+      "finishedUTC": "2026-12-09T13:56:41.381686+00:00"
+    }
+  ],
+  "ipa": "TestBuilds/ipad/315/export-1/GenErikDJ.ipa",
+  "ipaSHA256": "ab06643cd9a27bfa966b45c0ca5bd80060461c9f198518c2f6126e2a6b495c4a",
+  "version": "1.5.1",
+  "requestIDs": [
+    "R991",
+    "R992"
+  ],
+  "sourceTag": "v1.5.1",
+  "verification": "Verified the signed IPA, SHA-256, iPhone and iPad device families, Production CloudKit, and all six version notes in the exported app. Developer access is disabled. Nine focused Mac cases and six distribution tests passed.",
+  "reviewStatus": "Local export verified. Upload and review submission remain open."
+}
