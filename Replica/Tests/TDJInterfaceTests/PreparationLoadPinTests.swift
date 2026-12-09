@@ -1250,8 +1250,12 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true])
-@MainActor func s4MK2StreamedResetPreparesLiveAndColdAlignmentPositions(crossesDeadline: Bool) async throws {
+enum StreamedResetDelay: CaseIterable, Sendable {
+    case none, beatDeadline, fullQueueBeforeReset, fullQueueAfterPreparation
+}
+
+@Test(arguments: StreamedResetDelay.allCases)
+@MainActor func s4MK2StreamedResetPreparesLiveAndColdAlignmentPositions(delay: StreamedResetDelay) async throws {
     var fixtures = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { fixtures.deleteLastPathComponent() }
     fixtures.appendPathComponent("Analysis/Traktor-DJ-1x/fixtures", isDirectory: true)
@@ -1315,11 +1319,27 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     #expect(targets[0].position == before.a.sourceFrame)
     #expect(abs(targets[1].position - originalAlignment.frame) < 0.000001)
 
+    func fillCommandQueue(_ core: SampleTransport) throws -> Bool {
+        for _ in 0..<256 {
+            do {
+                try core.setMixer(.low, value: before.b.mixer.low, deck: .b)
+            } catch TransportError.queueFull {
+                return true
+            }
+        }
+        return false
+    }
+
+    var queueWasFull = false
     var atSubmission = before
-    if crossesDeadline {
+    if delay == .beatDeadline || delay == .fullQueueAfterPreparation {
         playback.sourcePreparedCheckpoint = { [weak playback] control in
             guard case .grid(_, .a, _, .reset, _) = control, let playback else { return }
             playback.sourcePreparedCheckpoint = nil
+            if delay == .fullQueueAfterPreparation {
+                do { queueWasFull = try fillCommandQueue(playback.core) } catch { Issue.record(error) }
+                return
+            }
             let framesUntilOriginalBeat = (originalAlignment.beat - before.masterBeat) * 60 / before.masterBPM
                 * before.sampleRate
             _ = playback.core.renderOffline(frames: Int(ceil(framesUntilOriginalBeat)) + 128)
@@ -1329,14 +1349,17 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
 
     let preparationCount = playback.sourcePreparationRequests
     let failures = playback.sourcePreparationFailures
+    if delay == .fullQueueBeforeReset { queueWasFull = try fillCommandQueue(playback.core) }
     model.resetS4Grid(deck: .a)
     #expect(playback.gridCommandPending(for: [.a]))
-    #expect(playback.sourcePreparationRequests > preparationCount)
     #expect(playback.core.snapshot()?.a.grid == original)
     await playback.flushSourcePreparations()
+    #expect(playback.sourcePreparationRequests > preparationCount)
+    #expect(!playback.gridCommandPending(for: [.a]))
+    if delay == .fullQueueBeforeReset || delay == .fullQueueAfterPreparation { #expect(queueWasFull) }
     let after = try #require(playback.core.snapshot())
     let (deadline, expected) = alignment(from: atSubmission)
-    if crossesDeadline {
+    if delay == .beatDeadline {
         #expect(atSubmission.masterBeat > originalAlignment.beat)
         #expect(deadline > originalAlignment.beat && expected != originalAlignment.frame)
         #expect(atSubmission.a.grid == original)
@@ -1358,6 +1381,7 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await playback.flushSourcePreparations()
     await model.flushWrites()
     #expect(model.library.track(id: track.id)?.preparation.grid == grid)
+    #expect(try store.load(includeWaveforms: false).track(id: track.id)?.preparation.grid == grid)
     await model.finishForShutdown()
 }
 
