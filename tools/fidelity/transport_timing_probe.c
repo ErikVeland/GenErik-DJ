@@ -1,5 +1,6 @@
 #include "TDJTransport.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,10 +126,16 @@ static int sustained_return(unsigned count) {
     return 0;
 }
 
-static int terminal_stripe_flux(unsigned count) {
+static int terminal_stripe_flux(unsigned count, bool wraps_during_fade) {
     const unsigned file_frames = 300000;
-    const unsigned warmup = 88200;
     const unsigned pre_tap = 128;
+    const char *tempo_setting = getenv("GENERIK_FIDELITY_TERMINAL_TEMPO");
+    double tempo = tempo_setting ? atof(tempo_setting) : 120;
+    double frames_per_beat = 60 * rate / tempo;
+    require(tempo > 0 && floor(frames_per_beat) == frames_per_beat &&
+            (!wraps_during_fade || tempo == 120), "Unsupported terminal Flux fixture tempo.");
+    double start_beat = 1 + 4 * floor((file_frames / frames_per_beat - 1) / 4);
+    unsigned warmup = (unsigned)(4 * frames_per_beat);
     float *input = malloc(2 * file_frames * sizeof(*input));
     require(input != NULL, "Cannot allocate the Flux fixture.");
     for (unsigned frame = 0; frame < 2 * file_frames; ++frame)
@@ -138,18 +145,21 @@ static int terminal_stripe_flux(unsigned count) {
     tdj_engine *engine = tdj_engine_create(rate, 1);
     require(asset && engine, "Cannot create the Flux fixture.");
     submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .flag = 1 | TDJ_LOAD_FLUX,
-                                 .value = 286650, .value2 = 120});
+                                 .value = start_beat * frames_per_beat, .value2 = tempo});
     submit(engine, (tdj_command){.kind = TDJ_PLAY});
-    submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = 22050, .value2 = 44100});
+    submit(engine, (tdj_command){.kind = TDJ_LOOP, .flag = 1, .value = frames_per_beat,
+                                 .value2 = 2 * frames_per_beat + (wraps_during_fade ? 100 : 0)});
     render(engine, warmup - pre_tap, false);
     render(engine, pre_tap, true);
     tdj_snapshot before;
     require(tdj_read_snapshot(engine, &before), "Cannot read the Flux fixture.");
     require(before.a.loop_enabled && before.a.synced && before.a.flux_enabled &&
-            before.a.continuing_frame > file_frames && before.master_beat == 17,
+            before.a.continuing_frame > file_frames && fabs(before.master_beat - (start_beat + 4)) < 1e-6,
             "The Flux continuation did not pass the end at the intended bar phase.");
+    if (wraps_during_fade)
+        require(before.a.loop_end - before.a.source_frame == 400, "The loop seam missed the release fade.");
     submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_STRIPE_PREVIEW,
-                                 .value = 176400, .value2 = 4});
+                                 .value = 4 * frames_per_beat, .value2 = 4});
     render(engine, count, true);
     tdj_snapshot after;
     require(tdj_read_snapshot(engine, &after) && after.a.state == TDJ_ENDED && !after.a.jump_pending,
@@ -169,7 +179,9 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "sustained-return") == 0)
         return sustained_return((unsigned)atoi(argv[2]));
     if (argc == 3 && strcmp(argv[1], "terminal-stripe-flux") == 0)
-        return terminal_stripe_flux((unsigned)atoi(argv[2]));
+        return terminal_stripe_flux((unsigned)atoi(argv[2]), false);
+    if (argc == 3 && strcmp(argv[1], "terminal-stripe-flux-wrap") == 0)
+        return terminal_stripe_flux((unsigned)atoi(argv[2]), true);
     constant_source = argc == 9 && strcmp(argv[8], "constant") == 0;
     if (argc != 8 && argc != 9)
         return 2;

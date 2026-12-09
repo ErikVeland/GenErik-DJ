@@ -343,6 +343,16 @@ func stripePreviewTapWithFluxAlreadyPastTheFile(streaming: Bool, waitsForBar: Bo
     detail.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: .a, span: 2 * rate)
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
+    if waitsForBar {
+        let releasing = try #require(model.playbackSnapshot?.a)
+        #expect(releasing.phase == .playing && !releasing.jumpPending && !releasing.loopEnabled)
+        renderStripeFrames(128, model: model)
+        let audibleTail = try #require(model.playback.core.snapshot()?.a)
+        #expect(audibleTail.phase == .playing && audibleTail.sourceFrame != releasing.sourceFrame)
+        #expect(audibleTail.sourceFrame >= looped.loopStart && audibleTail.sourceFrame < looped.loopEnd)
+        renderStripeFrames(Int(rate * 0.02), model: model)
+        model.refreshPlayback()
+    }
     let after = try #require(model.playbackSnapshot?.a)
     if waitsForBar {
         #expect(after.phase == .ended && after.sourceFrame == end)
