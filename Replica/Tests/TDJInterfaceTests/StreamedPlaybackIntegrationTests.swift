@@ -7,6 +7,67 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
+private final class LiveSyncReadGate: @unchecked Sendable {
+    private let decoder: DecodedAudioSource
+    private let condition = NSCondition()
+    private var paused = false
+    private var waiting = false
+
+    init(decoder: DecodedAudioSource) { self.decoder = decoder }
+
+    func makeAsset(frames: UInt64, rate: Double, outputRate: Double) throws -> PCMAsset {
+        var config = tdj_stream_config(output_rate: outputRate, forward_seconds: 2, backward_seconds: 1,
+                                       max_output_frames: 4096, reserved: 0)
+        var error: Int32 = 0
+        let owner = Unmanaged.passRetained(self)
+        guard let pointer = tdj_asset_open_decoder(
+            frames, rate, &config,
+            { context, first, count, stereo in
+                guard let context, let stereo else { return TDJ_STREAM_INVALID.rawValue }
+                return Unmanaged<LiveSyncReadGate>.fromOpaque(context).takeUnretainedValue().read(first, count: count, into: stereo)
+            }, { context in
+                if let context { Unmanaged<LiveSyncReadGate>.fromOpaque(context).release() }
+            }, owner.toOpaque(), &error)
+        else {
+            owner.release()
+            throw TransportError.allocation
+        }
+        return PCMAsset(streamPointer: pointer, frames: frames, sampleRate: rate) {
+            _, _, _ in throw TransportError.invalid
+        }
+    }
+
+    var hasWaitingRead: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return waiting
+    }
+
+    func setPaused(_ paused: Bool) {
+        condition.lock()
+        self.paused = paused
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func read(_ first: UInt64, count: UInt32, into stereo: UnsafeMutablePointer<Float>) -> Int32 {
+        condition.lock()
+        if paused && first >= 3 * 44_100 {
+            waiting = true
+            let deadline = Date().addingTimeInterval(5)
+            while paused && condition.wait(until: deadline) {}
+            waiting = false
+        }
+        let expired = paused && first >= 3 * 44_100
+        condition.unlock()
+        guard !expired else { return TDJ_STREAM_IO_ERROR.rawValue }
+        do {
+            try decoder.read(first: Int64(first), count: Int(count), into: stereo, validateSamples: false)
+            return TDJ_STREAM_READY.rawValue
+        } catch { return TDJ_STREAM_IO_ERROR.rawValue }
+    }
+}
+
 @Suite(.serialized) struct StreamedPlaybackIntegrationTests {
     @Test(.timeLimit(.minutes(1))) @MainActor
     func streamedCrossfaderSweepsSurviveQueuePressureWithoutRestart() async throws {
@@ -2014,6 +2075,94 @@ import Testing
 }
 
 extension StreamedPlaybackIntegrationTests {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    @MainActor func coldLiveBarSyncKeepsBothBusesUntilTheReadIsReady(keylock: Bool, mixerPressure: Bool) async throws {
+        let (streamed, control, root, track, store) = try await fixture(bpm: 24)
+        defer {
+            streamed.stopAudio()
+            control.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let rate = 44_100.0
+        let url = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
+        let gate = try LiveSyncReadGate(decoder: .file(url: url))
+        defer { gate.setPaused(false) }
+        let gatedAsset = try gate.makeAsset(
+            frames: UInt64(track.analysis.frameCount), rate: rate, outputRate: streamed.core.sampleRate)
+        try await streamed.load(track: track, store: store, deck: .a, preparedAsset: gatedAsset, synced: false)
+        let grid = try BeatGrid(bpm: 24, anchorFrame: 0, sampleRate: rate)
+        let cue = try PCMAsset(
+            interleavedStereo: Array(repeating: [Float(0), -0.2], count: 8 * 44_100).flatMap { $0 },
+            sampleRate: rate)
+        for playback in [streamed, control] {
+            playback.setBeatLockEnabled(false)
+            try playback.setSync(false, deck: .a)
+            try playback.setKeylock(keylock, deck: .a)
+            try playback.setMasterBPM(keylock ? 30 : 24)
+            await playback.flushSourcePreparations()
+            try playback.play(.a)
+            await playback.flushSourcePreparations()
+            let peer = try playback.core.load(cue, deck: .b, grid: grid, sourceFrame: 4 * rate, synced: true)
+            try playback.core.play(deck: .b, generation: peer)
+            try playback.setMixer(.crossfader, value: 0)
+            try playback.setMixer(.cueBlend, value: 0)
+            try playback.setMixer(.cue, value: 1, deck: .b)
+            _ = playback.core.renderBusesOffline(frames: 512)
+        }
+        let before = try #require(streamed.core.snapshot())
+        try #require(before.a.phase == .playing && !before.a.synced && before.a.speed == 1 && before.b.synced)
+        let command = SourceControl.restoreSync(.a, before.a.generation, bar: true)
+        let planned = try #require(command.preparationTargets(snapshot: before, deck: .a, frames: 705_600).first)
+        #expect(planned.position - before.a.sourceFrame > 3 * rate)
+
+        func compareBuses() -> Int {
+            let actual = streamed.core.renderBusesOffline(frames: 128)
+            let held = control.core.renderBusesOffline(frames: 128)
+            #expect(actual.left == held.left && actual.right == held.right)
+            #expect(actual.cueLeft == held.cueLeft && actual.cueRight == held.cueRight)
+            #expect(actual.cueLeft.allSatisfy { $0 == 0 } && actual.cueRight.allSatisfy { $0 < 0 })
+            return actual.left.count
+        }
+        var framesDuringPreparation = 0
+        streamed.sourcePreparedCheckpoint = { [weak streamed] request in
+            guard case .restoreSync(.a, _, true) = request, let streamed else { return }
+            streamed.sourcePreparedCheckpoint = nil
+            framesDuringPreparation += compareBuses()
+            if mixerPressure {
+                do {
+                    for _ in 0..<127 { try streamed.core.setMixer(.high, value: 1) }
+                    #expect(throws: TransportError.queueFull) { try streamed.core.setMixer(.high, value: 1) }
+                } catch { Issue.record(error) }
+            }
+        }
+        gate.setPaused(true)
+        try streamed.restoreSync(deck: .a, bar: true)
+        _ = streamed.snapshotAndMessages()
+        try #require(streamed.preparingSourceDecks.contains(.a))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !gate.hasWaitingRead && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(gate.hasWaitingRead)
+        for _ in 0..<8 { framesDuringPreparation += compareBuses() }
+        let pending = try #require(streamed.core.snapshot())
+        #expect(!pending.a.synced && pending.a.sourceFrame > before.a.sourceFrame)
+        gate.setPaused(false)
+        await streamed.flushSourcePreparations()
+        try control.restoreSync(deck: .a, bar: true)
+        await control.flushSourcePreparations()
+        let accepted = try #require(streamed.core.snapshot())
+        try #require(accepted.a.synced && accepted.a.keylock == keylock)
+        #expect(accepted.a.speed == (keylock ? 1.25 : 1))
+        #expect(framesDuringPreparation == 1152)
+        #expect(accepted.a.sourceFrame == control.core.snapshot()?.a.sourceFrame)
+        #expect(accepted.masterBeat == control.core.snapshot()?.masterBeat)
+        #expect(abs(accepted.a.sourceFrame - pending.a.sourceFrame) > 3 * rate)
+        for _ in 0..<5 { _ = compareBuses() }
+        #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func adaptiveStreamedSyncRestorationWarmsEveryTempoSegment() async throws
     {
         let (streamed, reference, root, track, _) = try await fixture()

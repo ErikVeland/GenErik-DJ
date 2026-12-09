@@ -552,6 +552,16 @@ GenErik previously held the last outgoing sample during its live bar-alignment f
 
 All 48 focused Mac cases passed, including 36 live rate and Key Lock budget cases. The original button starts its audible fade after about 5.8 ms. GenErik starts at acceptance. A paired music render with Key Lock on, an original clock takeover, a cold replacement read and A10X listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r999`. [Button render](../../tools/fidelity/arm_rendered_sync_button.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
 
+#### Cold replacement read during live Sync
+
+R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.
+
+TDJ1 retires the outgoing voice on the original clock. When replacement PCM arrived 384 frames after input, the level fell to 48% of its starting level. At 512 frames, silence lasted 2 to 5 frames. At 640 and 1,024 frames, the gaps lasted 130 to 133 and 514 to 517 frames. The longest gap was 11.7 ms at 44.1 kHz.
+
+GenErik's renderer validates source coverage before it accepts the new playhead. A cold result sends the request to the source preparation worker while the old voice keeps playing. The host fixture stalls that worker's replacement read. In four cases, the master and isolated headphone cue matched uninterrupted controls sample for sample across 1,152 frames. After release, the accepted position, clock and both buses matched the resident reference. The cases include Key Lock at 1.25× and a full 127-command mixer queue before retry.
+
+All ten focused Mac cases passed. Keep GenErik's continuity policy. The original clock takeover, paired Key Lock music splices and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1000`. [Cold button replay](../../tools/fidelity/arm_cold_sync_button.py) · [Gated host fixture](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
