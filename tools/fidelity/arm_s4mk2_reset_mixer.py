@@ -16,9 +16,10 @@ from compare_key_lock import ArchiveStretch, float_word
 FRAME = 88_200
 EXACT_BEAT = 42 * beat
 ENVELOPE_OFFSETS = (-256, -255, -254, -192, -128, -64, -16, -2, -1, 0, 1, 2, 16, 64, 128, 256)
+ATTACK_OFFSETS = (0, 1, 2, 4, 16, 64, 128, 192, 254, 255, 256)
 
 
-def renderers(probe, loop, clock, commands, block, seam_offset=None):
+def renderers(probe, loop, clock, commands, block, seam_offset=None, warm_outgoing=False):
     archive = probe.archive
     timing = ReleaseTiming(command_frame=FRAME, beat_tick=clock, rate=128 / 120, synced=True)
     outgoing, incoming = probe.prepare(True, False, timing)
@@ -34,6 +35,32 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None):
     put(CLOCK, *words(FRAME), *words(clock), float_word(128))
     for media in (probe.media, probe.sound):
         put(media + 0x5C, 1_500_000, 0)
+
+    context = archive.allocate(0x200)
+    left, right, *scratch = (archive.allocate(block * 4) for _ in range(6))
+    put(context, *scratch)
+    put(context + 0x10, 0x1000, 0, left, right)
+    put(context + 0x20, block, 0)
+    put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
+    put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
+
+    def begin_callback(frame):
+        put(context + 0x28, *words(frame))
+        for buffer in (left, right, *scratch):
+            arm.mem_write(buffer, bytes(block * 4))
+
+    primed = set()
+    outgoing_at_command = None
+    if warm_outgoing:
+        position = pair(*get(outgoing + 0xC, 2))
+        primed.update(range(position // CHUNK_FRAMES - 2, (position + 4096) // CHUNK_FRAMES + 2))
+        for chunk in sorted(primed):
+            probe.cache_block(0, chunk, 1, TAG)
+        for frame in range(FRAME - 4 * block, FRAME, block):
+            begin_callback(frame)
+            archive.call(0x194C40, outgoing, context)
+        outgoing_at_command = unpack("<i", arm.mem_read(left + (block - 1) * 4, 4))[0]
+        assert outgoing_at_command > TAG * 0.99, (block, position, outgoing_at_command)
 
     log = []
     for address, stamp, arguments in commands:
@@ -63,7 +90,7 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None):
         chunks.update(range(max(0, entry // CHUNK_FRAMES - 2), (entry + 28_000) // CHUNK_FRAMES + 2))
     if seam is not None:
         chunks.update(range(seam[1] // CHUNK_FRAMES - 2, seam[1] // CHUNK_FRAMES + 2))
-    for chunk in sorted(chunks):
+    for chunk in sorted(chunks - primed):
         probe.cache_block(0, chunk, 1, TAG)
         if seam is not None:
             start, end = seam
@@ -78,25 +105,21 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None):
             ]
             arm.mem_write(pointer, pack(f"<{CHUNK_FRAMES}i", *pcm))
 
-    context = archive.allocate(0x200)
-    left, right, *scratch = (archive.allocate(block * 4) for _ in range(6))
-    put(context, *scratch)
-    put(context + 0x10, 0x1000, 0, left, right)
-    put(context + 0x20, block, 0)
-    put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
-    put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
     capture = [dict(first=None, last=None, audible=0) for _ in slots]
     deadline = log[-1]["nominal_frame"]
     envelope = {offset: [] for offset in ENVELOPE_OFFSETS if deadline + offset >= FRAME}
+    if warm_outgoing:
+        envelope.update({FRAME + offset - deadline: [] for offset in ATTACK_OFFSETS})
     silent_frames = 0
+    first_incoming_cursor = None
     for frame in range(FRAME, max(FRAME, final[-1]["starts"]) + 512 + block, block):
-        put(context + 0x28, *words(frame))
-        for buffer in (left, right, *scratch):
-            arm.mem_write(buffer, bytes(block * 4))
+        begin_callback(frame)
         prior = (0,) * block
         offsets = [offset for offset in envelope if frame <= deadline + offset < frame + block]
         for renderer, output in zip(slots, capture):
             archive.call(0x194C40, renderer, context)
+            if warm_outgoing and frame == FRAME and renderer == slots[-1]:
+                first_incoming_cursor = pair(*get(renderer + 0xC, 2))
             samples = unpack(f"<{block}i", arm.mem_read(left, block * 4))
             for offset in offsets:
                 sample = deadline + offset - frame
@@ -109,7 +132,18 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None):
                 output["audible"] += len(changed)
             prior = samples
         silent_frames += prior.count(0)
-    if clock <= EXACT_BEAT:
+    if warm_outgoing:
+        delay = max(0, final[-1]["starts"] - FRAME)
+        assert capture[-1]["first"] == FRAME + delay + 1, (clock, block, capture)
+        assert silent_frames == 0, (clock, block, capture)
+        for offset in ATTACK_OFFSETS:
+            voices = envelope[FRAME + offset - deadline]
+            age = max(0, offset - delay)
+            incoming = min(1, age / 256)
+            outgoing = 1 if offset < delay else max(0, (255 - age) / 256)
+            assert abs(voices[-1] / TAG - incoming) < 0.001, (clock, block, offset, voices)
+            assert abs(sum(voices[:-1]) / TAG - outgoing) < 0.0015, (clock, block, offset, voices)
+    elif clock <= EXACT_BEAT:
         assert all(output["audible"] == 0 for output in capture[:-1]), (clock, block, capture)
         assert FRAME <= capture[-1]["first"] <= FRAME + 2, (clock, block, capture)
     else:
@@ -134,14 +168,18 @@ def renderers(probe, loop, clock, commands, block, seam_offset=None):
     assert silent_frames <= 2, (clock, block, capture, silent_frames)
     return dict(loop=loop, clock=clock, block=block, commands=log, output=capture, envelope=envelope,
                 seam=seam, seam_offset=seam_offset, loop_reader_enabled=loop_reader_enabled,
+                outgoing_at_command=outgoing_at_command, first_incoming_cursor=first_incoming_cursor,
                 pcm_tag=TAG, silent_frames=silent_frames)
 
 
 def main():
     cases = []
     seam_probe = "--loop-seam" in argv[2:]
+    warm_outgoing = "--immediate" in argv[2:]
     loops = (True,) if seam_probe else (False, True)
     clocks = (EXACT_BEAT + 1,) if seam_probe else (EXACT_BEAT - 1, EXACT_BEAT, EXACT_BEAT + 1)
+    if warm_outgoing:
+        clocks = tuple(EXACT_BEAT - lead for lead in (0, 1, 8, 24, 48, 51))
     for side, bpm, loop, clock in product((0, 1), (120, 144), loops, clocks):
         commands = []
         replay(side, bpm, 3333, 8835, False, live=(True, loop), shared_clock=clock, commands=commands)
@@ -156,7 +194,7 @@ def main():
     archive = ArchiveStretch(b"")
     try:
         probe = S2ReleaseVoice(archive)
-        print(json.dumps([dict(side=side, bpm=bpm, **renderers(probe, loop, clock, commands, block, offset))
+        print(json.dumps([dict(side=side, bpm=bpm, **renderers(probe, loop, clock, commands, block, offset, warm_outgoing))
                           for (side, bpm, loop, clock, commands, offset), block in product(cases, (64, 128, 256))],
                          indent=2))
     finally:
