@@ -750,6 +750,14 @@ The GenErik baseline held Reverse, Pitch Up and Pitch Down until the following q
 
 The archived ready-cache Reverse was 511 frames behind its command position at the deadline. The two Pitch rows had smaller offsets that varied with callback size. This change matches late-read phase relative to GenErik's warm entry. It preserves GenErik's existing warm positions and slice bounds. Absolute pre-roll, Brake, Scratch, adaptive grids and physical timing remain open. All 30 focused Mac cases passed in the serial rerun. The held rows entered at the signed source phase. Lift cancelled the delayed Reverse and Deck B master matched its control sample for sample. The 36 paired row comparisons, 40 Slice regressions and 288 mixed-row archive checks passed. The iOS ARM64 Swift parse and C syntax check passed with the existing C loop recorder warning. Logs and the failing baseline are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r965`.
 
+### SuperSlicer pre-roll and lift at the deadline
+
+R966 runs the archived slice voice through the deck callback at `0x16E662`. A prepared voice first becomes audible 254 frames before the command deadline at 44.1 kHz. The fixed-rate rows reproduce the source positions from the inner mixer, including the Reverse and Pitch offsets. The callback probe installs the descriptor before rendering. It measures the deck mix before final hardware routing. GenErik retains its quarter-beat onset, with no warm audio before the scheduled slice. [Archive callback replay](../../tools/fidelity/arm_cold_waveform_slice_render.py)
+
+The Mac fixture moves into a prepared Slice or Reverse after original Z1 Stop. It submits the waveform lift 32 frames before the quarter beat with 127 mixer commands waiting. The baseline rejects both lifts. The Slice reaches the headphones, and both cases leave the stopped cue. The ordinary lift passes when the queue has room.
+
+GenErik now admits the SuperSlicer release in reserved space in the same native FIFO. The Play cancellation reserve has separate capacity. Both busy cases retain the stopped cue and produce zero headphone samples across the deadline. Deck B master matches its control sample for sample. The 26 focused Mac cases and 368 archive comparisons passed. The iOS ARM64 Swift parse passed. The C syntax check passed with the existing recorder conversion warning. Physical delivery and the original's live dispatch-to-callback gap remain open. Logs and the failing baseline are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r966`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

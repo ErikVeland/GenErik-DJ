@@ -171,15 +171,19 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
 @Test(arguments: [
     "hold", "lift", "late", "late-lift", "late-mid-slice", "late-wrap",
     "late-reverse", "late-reverse-lift", "late-pitch-up", "late-pitch-down",
+    "armed-lift", "busy-armed-lift", "busy-armed-reverse-lift",
 ]) @MainActor
 func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async throws {
     let delayed = action.hasPrefix("late")
     let liftsEarly = action.hasSuffix("lift")
+    let liftsAfterArming = action.contains("armed")
+    let fillsLiveQueue = action.hasPrefix("busy")
+    let cancelsBeforeArming = liftsEarly && !liftsAfterArming
     let family: SuperSlicerFamily? =
         action.contains("reverse") ? .turntablism : action.contains("pitch") ? .pitch : nil
     let row = action.hasSuffix("pitch-up") ? 0.1 : family != nil ? 0.9 : 0.5
     let sliceRate: Double = switch action {
-    case "late-reverse", "late-reverse-lift": -1
+    case "late-reverse", "late-reverse-lift", "busy-armed-reverse-lift": -1
     case "late-pitch-up": 5468.0 / 4096
     case "late-pitch-down": 0.75
     default: 1
@@ -265,11 +269,11 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         #expect(clock.a.sourceFrame == parked.a.sourceFrame && !clock.a.jumpPending)
         #expect(playback.preparingSourceDecks.contains(.a))
     }
-    if liftsEarly { send(.ended, x: 0.8, y: row) }
+    if cancelsBeforeArming { send(.ended, x: 0.8, y: row) }
     await playback.flushSourcePreparations()
 
     let armed = try #require(core.snapshot())
-    #expect(armed.a.touchActive == !liftsEarly)
+    #expect(armed.a.touchActive == !cancelsBeforeArming)
     let resumedLate = delayed && !liftsEarly
     let elapsed = resumedLate ? (armed.masterBeat - originalDeadline) * 60 / armed.masterBPM * rate : 0
     let sliceWidth = span / 8
@@ -280,17 +284,32 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         #expect(armed.a.phase == .playing && !armed.a.jumpPending)
         #expect(abs(armed.a.sourceFrame - (coldFrame + sliceOffset)) <= 1)
     } else {
-        #expect(armed.a.jumpPending == !liftsEarly)
+        #expect(armed.a.jumpPending == !cancelsBeforeArming)
         let deadline = delayed ? (floor(armed.masterBeat * 4) + 1) / 4 : originalDeadline
-        if !liftsEarly {
+        if !cancelsBeforeArming {
             #expect(armed.a.pendingJumpFrame == coldFrame && armed.a.pendingJumpBeat == deadline)
         }
         let wait = Int(ceil((deadline - armed.masterBeat) * 60 / armed.masterBPM * core.sampleRate))
         try #require(wait > 0 && wait <= 6000)
-        for offset in stride(from: 0, to: wait, by: 128) {
-            let block = core.renderBusesOffline(frames: min(128, wait - offset))
+        let silentFrames = liftsAfterArming ? wait - 32 : wait
+        for offset in stride(from: 0, to: silentFrames, by: 128) {
+            let block = core.renderBusesOffline(frames: min(128, silentFrames - offset))
             #expect(block.cueLeft.allSatisfy { $0 == 0 } && block.cueRight.allSatisfy { $0 == 0 })
             #expect(block.left.elementsEqual(peerOnly.left.prefix(block.left.count)))
+        }
+        if liftsAfterArming {
+            try #require(core.snapshot()?.a.jumpPending == true)
+            if fillsLiveQueue {
+                for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+                // Submit the waveform lift without idle maintenance draining the queue.
+                let lift = SourceControl.performance(
+                    .touch, .a, armed.a.generation, value: SourceControl.superSlicerReleaseValue,
+                    end: 0, enabled: false, quantum: 0)
+                do { try core.submit(lift) }
+                catch { Issue.record("The render queue rejected the waveform lift: \(error)") }
+            } else {
+                send(.ended, x: 0.8, y: row)
+            }
         }
     }
     let onset = core.renderBusesOffline(frames: 128)
@@ -304,6 +323,11 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         await playback.flushSourcePreparations()
     }
     #expect(core.snapshot()?.a.phase == .paused && core.snapshot()?.a.touchActive == false)
+    if liftsAfterArming {
+        #expect(core.snapshot()?.a.sourceFrame == parked.a.sourceFrame)
+        #expect(onset.cueLeft.allSatisfy { $0 == 0 } && onset.cueRight.allSatisfy { $0 == 0 })
+        if fillsLiveQueue { send(.ended, x: 0.8, y: row) }
+    }
     #expect(playback.sourcePreparationFailures == 0 && !core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
 }
