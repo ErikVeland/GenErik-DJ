@@ -947,6 +947,10 @@ R916 checks a cold streamed S4 grid reset with two distinct tracks playing in Sy
 
 The fixture uses two streamed files with Key Lock off. It checks that the old grid stays live while the worker fills the cache, then checks the scheduled target and both decks after the deadline. The worker accepted the reset with no preparation failure, and the continuity monitor recorded no dropout. Eight serial Mac tests with 23 cases, all 72 archive reset cases and the iOS ARM64 Swift and C syntax checks passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r916/`. Preparation while the clock crosses the deadline, Key Lock listening and physical performance remain open.
 
+R917 adds a second streamed reset case. The host renders both synced decks past the original alignment beat before the worker submits the prepared reset. The old grid stays live through that render. The renderer uses the current clock to schedule the reset at the next eligible beat and leaves the reference deck alone. The selected deck reaches the new target, the library stores the accepted grid and the continuity monitor records no dropout. This case required no change to the scheduler.
+
+The two streamed cases use Key Lock off and have no active loop. The 72 archive cases verify the native reset and alignment rule. The host case verifies GenErik's worker when preparation crosses a beat. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r917/`. Command queue pressure, Key Lock listening and physical performance remain open.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
