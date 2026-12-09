@@ -631,6 +631,12 @@ R662 adds Sharp Crossfader to Playback settings on app source `9e36daa23`. It de
 
 An optimised host probe matched all 426 original gain targets within the supported fader travel. Six core and three interface tests passed. They include both cut points, the gain ramp, cue isolation, preference restore and automatic recovery with both curve choices. The iOS arm64 transport syntax check passed with the existing loop recorder warning. Paired audio is still required to compare transition timing. Logs are in `TestBuilds/r662/`.
 
+#### S4 MK2 fader calibration
+
+R878 traced the original linear fader setup at `0x169C6A` and the calibration reader at `0x169FBE`. The crossfader and channel faders discard 16 counts at each calibrated end. The remaining range maps linearly to the mixer position. The crossfader sends a signed value, and the channel faders send a value from 0 to 1. The replay used all six calibration blocks and verified 12,288 raw positions and 9,039 mixer messages. [ARM replay](../../tools/fidelity/arm_s4mk2_faders.py)
+
+GenErik uses the same endpoint margins and suppresses repeat values at each stop. The physical C and D channel faders use the same calibration as A and B. The existing mixer curve and pickup policy still apply. The baseline failed three endpoint checks. All 29 selected Mac tests and the iOS ARM64 syntax check passed. Physical fader feel and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r878/`.
+
 ### Filter contact handoff
 
 R665 replayed touch, movement and release in the archived XY pad at `0x3c5876`, `0x3c5c38` and `0x3c5d5c`. The newest finger drives both axes. Motion from an older finger updates its stored position. When the newest finger lifts, the survivor takes over at its updated position. Lifting the older finger leaves the newer finger in control. The last lift sends the final update. The replay isolates contact and coordinate handling from sound. [ARM replay](../../tools/fidelity/arm_filter_contacts.py)

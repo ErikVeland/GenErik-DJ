@@ -4,6 +4,46 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2FadersReachTheirStopsBeforeTheRawEndpoints() {
+    var controls = S4MK2Controls()
+    var calibration = [UInt8](repeating: 255, count: 192)
+    var bytes = [UInt8](repeating: 0, count: 98)
+    func store(_ first: Int, _ second: Int, at offset: Int) {
+        calibration[offset] = UInt8(truncatingIfNeeded: first)
+        calibration[offset + 1] = UInt8(first >> 8)
+        calibration[offset + 2] = UInt8(truncatingIfNeeded: second)
+        calibration[offset + 3] = UInt8(second >> 8)
+    }
+    store(512, 2560, at: 188)
+    store(200, 3800, at: 164)
+    store(320, 3804, at: 168)
+    for block in 0..<6 {
+        controls.addCalibration(.init(reportID: 0xD0 + UInt8(block), payload: Array(calibration[block * 32..<(block + 1) * 32])))
+    }
+    func report(crossfader: Int, a: Int, b: Int) -> [S4MK2Event] {
+        for (offset, value) in [(26, crossfader), (74, a), (76, b)] {
+            bytes[offset] = UInt8(truncatingIfNeeded: value)
+            bytes[offset + 1] = UInt8(value >> 8)
+        }
+        return controls.consume(bytes).filter {
+            switch $0 {
+            case .pot(.crossfader, .a, _), .pot(.levelA, .a, _), .pot(.levelB, .b, _): true
+            default: false
+            }
+        }
+    }
+    #expect(report(crossfader: 528, a: 3784, b: 336) == [
+        .pot(.levelA, .a, 1), .pot(.levelB, .b, 0), .pot(.crossfader, .a, 0),
+    ])
+    #expect(report(crossfader: 512, a: 3800, b: 320).isEmpty)
+    #expect(report(crossfader: 1536, a: 2000, b: 2062) == [
+        .pot(.levelA, .a, 0.5), .pot(.levelB, .b, 0.5), .pot(.crossfader, .a, 0.5),
+    ])
+    #expect(report(crossfader: 2544, a: 216, b: 3788) == [
+        .pot(.levelA, .a, 0), .pot(.levelB, .b, 1), .pot(.crossfader, .a, 1),
+    ])
+}
+
 @Test @MainActor func s4MK2EQAppliesThreeBandsWithOneCommandSlot() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
