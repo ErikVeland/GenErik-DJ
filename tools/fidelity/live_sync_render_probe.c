@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { sample_rate = 44100, source_frames = 180000, warmup = 1024, max_block = 128 };
 static const double source_positions[] = {52920, 60180};
@@ -44,23 +45,32 @@ static void render(tdj_engine *engine, unsigned frames, unsigned block) {
 }
 
 int main(int argc, char **argv) {
-    require(argc == 6 || argc == 8, "Use live-sync TEMPO KEY_LOCK BLOCK FRAMES ACTION [DECK MUSIC_PCM]");
+    const bool parked_peer = argc == 9;
+    require(argc == 6 || argc == 8 || parked_peer,
+            "Use live-sync TEMPO KEY_LOCK BLOCK FRAMES ACTION [DECK MUSIC_PCM | DECK --parked TICKS]");
     const double tempo = strtod(argv[1], NULL);
     const bool key_lock = strtoul(argv[2], NULL, 10) != 0;
     const unsigned block = strtoul(argv[3], NULL, 10);
     const unsigned frames = strtoul(argv[4], NULL, 10);
     const unsigned action = strtoul(argv[5], NULL, 10);
-    const int selected = argc == 8 ? (int)strtol(argv[6], NULL, 10) : -1;
+    const int selected = argc >= 8 ? (int)strtol(argv[6], NULL, 10) : -1;
     require((tempo == 96 || tempo == 150) && (block == 64 || block == max_block) && frames && action <= 2 &&
             (argc == 6 || selected == 0 || selected == 1),
             "Invalid Sync probe parameters.");
+
+    const int peer = selected == 1 ? 0 : 1;
+    const double parked_beat = parked_peer ? strtod(argv[8], NULL) / 4096 : 0;
+    const double parked_frame = parked_beat * (60 * sample_rate / source_bpms[peer]);
+    require(!parked_peer || (strcmp(argv[7], "--parked") == 0 && action == 2 &&
+                             parked_frame > 0 && parked_frame < source_frames),
+            "Invalid stopped-peer Sync probe parameters.");
 
     tdj_engine *engine = tdj_engine_create(sample_rate, 1);
     float *pcm = malloc(2 * source_frames * sizeof(*pcm));
     require(engine && pcm, "Cannot allocate the two-deck probe.");
     tdj_asset *assets[2];
     for (int deck = 0; deck < 2; deck++) {
-        if (deck == selected) {
+        if (deck == selected && !parked_peer) {
             FILE *music = fopen(argv[7], "rb");
             require(music != NULL, "Cannot open the stereo input.");
             int16_t *samples = calloc(source_frames * 2, sizeof(*samples));
@@ -84,27 +94,33 @@ int main(int argc, char **argv) {
                                    .flag = key_lock ? 8 : 0, .value2 = source_bpms[deck]});
     }
     free(pcm);
-    const int peer = selected == 1 ? 0 : 1;
     queue(engine, (tdj_command){.kind = TDJ_TEMPO, .value = tempo});
     queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CROSSFADE, .value = selected == 1 ? 1 : 0});
     queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE_BLEND, .value = 0});
     queue(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
     queue(engine, (tdj_command){.kind = TDJ_MIXER, .deck = peer, .flag = TDJ_MIX_CUE, .value = 1});
-    queue(engine, (tdj_command){.kind = TDJ_PLAY});
-    queue(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
-    accept(engine, 9);
+    if (parked_peer) {
+        tdj_sync_set_beat_lock(engine, false);
+        queue(engine, (tdj_command){.kind = TDJ_PLAY, .deck = selected});
+    } else {
+        queue(engine, (tdj_command){.kind = TDJ_PLAY});
+        queue(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
+    }
+    accept(engine, parked_peer ? 8 : 9);
     const unsigned event = (unsigned)(4 * 60 * sample_rate / tempo);
     render(engine, event - warmup, block);
     for (int deck = 0; deck < 2; deck++) {
         queue(engine, (tdj_command){.kind = TDJ_JUMP, .deck = deck,
-                                   .value = source_positions[deck] - warmup});
+                                   .value = parked_peer && deck == peer ? parked_frame : source_positions[deck] - warmup});
     }
     accept(engine, 2);
     render(engine, warmup, block);
     tdj_snapshot before, after;
+    const double a_start = parked_peer && peer == 0 ? parked_frame : source_positions[0];
+    const double b_start = parked_peer && peer == 1 ? parked_frame : source_positions[1];
     require(tdj_read_snapshot(engine, &before) && before.output_frame == event &&
             fabs(before.master_beat - 4) < 1e-8 &&
-            before.a.source_frame == source_positions[0] && before.b.source_frame == source_positions[1],
+            before.a.source_frame == a_start && before.b.source_frame == b_start,
             "The starting positions do not match the archive fixture.");
     if (selected >= 0) {
         queue(engine, (tdj_command){.kind = TDJ_SYNC, .deck = peer, .flag = 1});
@@ -119,6 +135,25 @@ int main(int argc, char **argv) {
         accept(engine, selected >= 0 ? 1 : 2);
     }
     require(tdj_read_snapshot(engine, &after), "Cannot read the accepted Sync commands.");
+    if (parked_peer) {
+        const tdj_deck_snapshot target = selected == 0 ? after.a : after.b;
+        const tdj_deck_snapshot parked = peer == 0 ? after.a : after.b;
+        require(target.synced && parked.source_frame == parked_frame && parked.state != TDJ_PLAYING,
+                "Sync moved the parked deck or failed to enable Sync.");
+        tdj_sync_set_beat_lock(engine, true);
+        queue(engine, (tdj_command){.kind = TDJ_PLAY, .deck = peer});
+        accept(engine, 1);
+        tdj_snapshot playing;
+        require(tdj_read_snapshot(engine, &playing), "Cannot read the follower's accepted Play command.");
+        const tdj_deck_snapshot follower = peer == 0 ? playing.a : playing.b;
+        printf("%.12f %.12f %.12f %.12f %d %.12f %.12f\n",
+               after.master_bpm, after.master_beat, target.source_frame, target.source_rate,
+               follower.state, follower.source_frame * 4096 / (60 * sample_rate / source_bpms[peer]),
+               follower.target_beat * 4096);
+        tdj_engine_destroy(engine);
+        for (int deck = 0; deck < 2; deck++) tdj_asset_destroy(assets[deck]);
+        return 0;
+    }
     printf("%.12f %.12f %.12f %.12f\n", after.a.source_frame, after.b.source_frame,
            after.a.source_rate, after.b.source_rate);
 
