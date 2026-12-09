@@ -599,6 +599,7 @@ private struct DeckPanelHorizontalBounds: Shape {
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var mixerPanel = MixerPanel.equalizer
+    @State private var mixerPaneInput = MixerPaneInputSession()
     private var mixerVisible: Bool { panels.mixerVisible }
     private var effectsVisible: Bool { panels.effectsVisible }
     private var effectsInput: TouchSurfaceInputGate { panels.effectsInput }
@@ -725,7 +726,7 @@ private struct DeckPanelHorizontalBounds: Shape {
                         ) {
                             DeckMixerView(
                                 model: model, deck: deck, panel: snapshotFilter ? .constant(.filter) : $mixerPanel,
-                                width: max(200, sizes.mixerContent.width)
+                                width: max(200, sizes.mixerContent.width), input: mixerPaneInput
                             ).environment(\.touchSurfaceInputGate, mixerInput)
                         }
                     }.frame(width: sizes.waveformWidth, height: layout.waveformHeight).clipShape(
@@ -787,6 +788,11 @@ private struct DeckPanelHorizontalBounds: Shape {
             sectionPanel.configure(height: height, portrait: portrait, handleExtent: handleExtent)
         }.onChange(of: model.loadIdentity(deck)) { _, _ in
             sectionPanel.validate(trackID: track?.id, loadID: model.loadIdentity(deck))
+        }.onReceive(model.deckPanelShortcuts) { request in
+            guard request.deck == deck else { return }
+            panels.applyShortcut(request.panel, mixerPane: mixerPaneInput, mixerSelection: mixerPanel) {
+                mixerPanel = .equalizer
+            }
         }.onChange(of: scenePhase) { _, phase in if phase != .active { sectionPanel.cancelDrag() } }.overlay(
             alignment: .bottom
         ) {

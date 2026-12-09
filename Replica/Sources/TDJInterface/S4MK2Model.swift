@@ -278,6 +278,8 @@ struct S4MK2FXUnit {
                 self[keyPath: stateKey].quantize.toggle()
             case .snap:
                 self[keyPath: stateKey].snap.toggle()
+            case .fxPanel(let panel, let deck):
+                deckPanelShortcuts.send((deck, panel))
             case .fxAssign(let unit, let deck):
                 if self[keyPath: stateKey].fx[unit].decks.remove(deck) == nil {
                     self[keyPath: stateKey].fx[unit].decks.insert(deck)

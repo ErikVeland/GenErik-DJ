@@ -5,6 +5,51 @@ import Testing
 
 @testable import TDJInterface
 
+@Test @MainActor func deckPanelShortcutTogglesDrawersAndCancelsFilterBeforeShowingEQ() {
+    let panels = DeckPanelPresentation()
+    panels.configure(width: 1000, portrait: false)
+    let input = MixerPaneInputSession()
+    input.bindParent(panels.mixerInput)
+    var selection = MixerPanel.filter
+
+    func apply(_ shortcut: DeckPanelShortcut) {
+        panels.applyShortcut(shortcut, mixerPane: input, mixerSelection: selection) {
+            #expect(!input.filter.isEnabled)
+            selection = .equalizer
+        }
+    }
+
+    let initialMixerVisibility = panels.mixerVisible
+    apply(.equalizer)
+    #expect(panels.mixerVisible == initialMixerVisibility && selection == .filter)
+    panels.setTrackAvailable(true)
+    if panels.mixerVisible { panels.toggleMixer() }
+    if panels.effectsVisible { panels.toggleEffects() }
+    input.synchronize(selection: selection, presented: true)
+
+    apply(.effects)
+    #expect(panels.effectsVisible && panels.effectsInput.isEnabled)
+    apply(.effects)
+    #expect(!panels.effectsVisible && !panels.effectsInput.isEnabled)
+
+    apply(.equalizer)
+    #expect(panels.mixerVisible && selection == .equalizer && input.equalizer.isEnabled)
+    input.select(.filter) { selection = .filter }
+    #expect(input.filter.isEnabled)
+    var filterCancellations = 0
+    let filter = input.filter.register {
+        #expect(selection == .filter)
+        filterCancellations += 1
+    }
+    apply(.equalizer)
+    #expect(filterCancellations == 1)
+    #expect(panels.mixerVisible && selection == .equalizer && input.equalizer.isEnabled)
+    apply(.equalizer)
+    #expect(!panels.mixerVisible && !input.equalizer.isEnabled)
+    input.filter.unregister(filter)
+    input.unbind()
+}
+
 private final class MixerPaneChangeCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
