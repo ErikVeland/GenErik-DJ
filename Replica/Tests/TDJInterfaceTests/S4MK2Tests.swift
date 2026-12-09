@@ -101,11 +101,13 @@ func s4MK2StripeWheelUsesTheContactFromBeforeTheReport(right: Bool) {
     core.processControlsWhileIdle()
     let queued = try #require(core.snapshot())
     try #require(queued.b.phase == .queued)
+    #expect(!queued.b.permitsS4GridWrite)
     #expect(S4MK2Lights.report(snapshot: queued, controls: controls, feedback: .init())[92] == 127)
 
     _ = core.renderOffline(frames: 64_000)
     let playing = try #require(core.snapshot())
     try #require(playing.b.phase == .playing)
+    #expect(playing.b.permitsS4GridWrite)
     #expect(S4MK2Lights.report(snapshot: playing, controls: controls, feedback: .init())[92] == 127)
 }
 
@@ -421,6 +423,49 @@ func s4MK2GridWritesSmallResidualOnExitAndKeepsNewTurns(direction: Int, rate: Do
     #expect(abs(contact.preview.anchorFrame - saved.anchorFrame - residual / 10_000_000 * rate) < 1e-8)
     #expect(contact.s4GridForWrite(periodic: true) == nil)
     #expect(contact.s4GridForWrite(periodic: false) != nil)
+}
+
+@Test(arguments: [false, true], [false, true])
+func s4MK2PlatterWriteUsesThePlayingDeckPhaseEdit(synced: Bool, loop: Bool) throws {
+    let rate = 8000.0
+    let samples = (0..<64_000).flatMap { frame in
+        let value = Float(0.15 + 0.04 * sin(Double(frame) * 0.08))
+        return [value, value]
+    }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+    let original = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    func start() throws -> (SampleTransport, UInt64) {
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.load(asset, deck: .a, grid: original, sourceFrame: 20_000, synced: synced)
+        if loop { try core.perform(.loop, deck: .a, generation: generation, value: 20_000, end: 24_000) }
+        try core.submit(.play(.a, generation))
+        _ = core.renderOffline(frames: 400)
+        return (core, generation)
+    }
+    let (core, generation) = try start()
+    let (control, _) = try start()
+    let playing = try #require(core.snapshot()).a
+    #expect(playing.phase == .playing && playing.permitsS4GridWrite)
+    #expect(playing.loopEnabled == loop)
+    var contact = S2GridContact(generation: generation, original: original, preview: original, anchor: false)
+    try contact.move(ticks: 24, s4PlatterHeld: true)
+    let grid = try #require(contact.s4GridForWrite(periodic: true))
+    #expect(grid.anchorFrame > 0)
+    #expect(core.renderOffline(frames: 128).left == control.renderOffline(frames: 128).left)
+    let before = try #require(core.snapshot())
+    #expect(before.a.grid == original)
+    try core.submit(.grid(grid, .a, generation, edit: .phase))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot()).a
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    #expect(after.phase == .playing && after.grid == grid && after.synced == synced)
+    #expect(after.loopEnabled == loop && after.lastStartOutputFrame == before.a.lastStartOutputFrame)
+    let audible = core.renderOffline(frames: 256)
+    if !synced || !loop {
+        #expect(after.sourceFrame == before.a.sourceFrame)
+        #expect(audible.left == control.renderOffline(frames: 256).left)
+    }
+    #expect(audible.left.allSatisfy { $0 > 0.05 && $0.isFinite })
 }
 
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {

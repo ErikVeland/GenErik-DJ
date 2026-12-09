@@ -2251,7 +2251,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             peers[destination] = peer
                         }
                     }
-                    if !peers.isEmpty {
+                    if !peers.isEmpty || fixedGridCommitted != nil {
                         let destinations = Set(peers.keys).union([deck])
                         try playback.reconcileGrid(grid, deck: deck, generation: generation, edit: edit, peers: peers) {
                             [weak self] in

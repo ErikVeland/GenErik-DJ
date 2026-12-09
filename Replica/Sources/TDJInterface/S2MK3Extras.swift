@@ -1,6 +1,12 @@
 import Foundation
 import TDJCore
 
+extension DeckPlaybackSnapshot {
+    var permitsS4GridWrite: Bool {
+        phase != .empty && phase != .queued && !touchActive && !loopRolling
+    }
+}
+
 struct S2GridContact {
     let identifier = UUID()
     let generation: UInt64
@@ -186,7 +192,7 @@ struct S2GridContact {
             perform(.loopRoll, deck: deck, value: start, end: end)
         }
 
-        func beginS2Grid(deck: DeckID, anchor: Bool) {
+        func beginS2Grid(deck: DeckID, anchor: Bool, s4: Bool = false) {
             if !anchor, !arrangementPlaybackActive, !preparingTrack.contains(deck),
                 let state = playbackSnapshot?[deck], state.timing != nil
             {
@@ -195,12 +201,17 @@ struct S2GridContact {
                     s2MetronomeGenerations[deck] = state.generation
                 } catch { status = error.localizedDescription }
             }
-            if !anchor, playbackSnapshot?[deck].phase.active == true { return }
-            guard !arrangementPlaybackActive, let state = playbackSnapshot?[deck], !state.phase.active,
-                !state.touchActive,
-                !state.loopEnabled, !preparingPlayback.contains(deck), !editing.contains(deck),
+            if !anchor, !s4, playbackSnapshot?[deck].phase.active == true { return }
+            guard !arrangementPlaybackActive, let state = playbackSnapshot?[deck],
+                !preparingPlayback.contains(deck), !editing.contains(deck),
                 let preparation = gridPreparation(deck), !preparation.gridLocked, let grid = preparation.grid
             else {
+                status = "Pause the deck and unlock its grid before editing."
+                return
+            }
+            let fixed = preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+            let stopped = !state.phase.active && !state.touchActive && !state.loopEnabled
+            guard s4 && fixed ? state.permitsS4GridWrite : stopped else {
                 status = "Pause the deck and unlock its grid before editing."
                 return
             }
@@ -249,21 +260,23 @@ struct S2GridContact {
             editing.remove(deck)
             if gridDraft[deck] == contact.preview { gridDraft[deck] = nil }
             guard save, contact.preview != contact.original, let state = playbackSnapshot?[deck],
-                state.generation == contact.generation, !state.phase.active,
-                gridPreparation(deck)?.grid == contact.original
+                state.generation == contact.generation, let preparation = gridPreparation(deck),
+                preparation.grid == contact.original
             else { return }
-            if s4, let preparation = gridPreparation(deck),
-                preparation.adaptiveMap == nil || preparation.gridMode == .fixed
-            {
+            if s4, preparation.adaptiveMap == nil || preparation.gridMode == .fixed {
+                guard state.permitsS4GridWrite, !preparingPlayback.contains(deck),
+                    playback.generations[deck] == state.generation
+                else { return }
                 if let grid = contact.s4GridForWrite(periodic: false) { saveGrid(grid, deck: deck, edit: .phase) }
-            } else {
+            } else if !state.phase.active {
                 saveGrid(contact.preview, deck: deck, edit: .phase)
             }
         }
 
         func pollS4GridWrite(_ deck: DeckID) {
             guard let contact = s2Grids[deck], let state = playbackSnapshot?[deck],
-                  state.generation == contact.generation, !state.phase.active,
+                  state.generation == contact.generation, state.permitsS4GridWrite,
+                  !preparingPlayback.contains(deck), playback.generations[deck] == contact.generation,
                   !playback.gridCommandPending(for: [deck]),
                   let preparation = gridPreparation(deck), !preparation.gridLocked, preparation.grid == contact.original,
                   preparation.adaptiveMap == nil || preparation.gridMode == .fixed,
