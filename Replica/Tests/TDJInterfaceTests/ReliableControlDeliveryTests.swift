@@ -4,6 +4,75 @@ import Testing
 
 @testable import TDJInterface
 
+@Test(arguments: [(false, false), (false, true), (true, false), (true, true)], [false, true]) @MainActor
+func keyLockPressSurvivesTwoDeckMixerPressure(initial: (enabled: Bool, streamed: Bool), pressAgain: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    let core = playback.core
+    let rate = track.analysis.sampleRate
+    let masterFrames = 88_200
+    let masterSamples = (0..<masterFrames).flatMap { frame in
+        let sample = Float(0.2 * sin(2 * .pi * 440 * Double(frame) / rate))
+        return [sample, sample]
+    }
+    let master: PCMAsset
+    if initial.streamed {
+        let file = root.appendingPathComponent("key-lock-test.pcm")
+        try masterSamples.withUnsafeBytes { try Data($0).write(to: file) }
+        master = try PCMAsset(streamedFile: file, frames: UInt64(masterFrames), sampleRate: rate,
+                              outputSampleRate: core.sampleRate)
+    } else {
+        master = try PCMAsset(interleavedStereo: masterSamples, sampleRate: rate)
+    }
+    let peer = try PCMAsset(
+        interleavedStereo: Array(repeating: [Float(0), -0.25], count: 88_200).flatMap { $0 },
+        sampleRate: rate)
+    try await playback.load(track: track, store: model.store, deck: .a, preparedAsset: master, synced: true,
+                            recalledKeylock: initial.enabled)
+    try playback.setKeylock(initial.enabled, deck: .a)
+    let peerID = try core.load(peer, deck: .b, grid: nil, synced: false, keylock: false)
+    try core.play(deck: .b, generation: peerID)
+    playback.setBeatLockEnabled(false)
+    try playback.setMasterBPM(150)
+    await playback.flushSourcePreparations()
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    try core.setMixer(.crossfader, value: 0)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    _ = core.renderBusesOffline(frames: 4096)
+    let settled = core.renderBusesOffline(frames: 128)
+    model.refreshPlayback()
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.a.speed == 1.25 && before.a.keylock == initial.enabled)
+    try #require(settled.cueRight.allSatisfy { $0 < 0 } && settled.cueLeft.allSatisfy { $0 == 0 })
+
+    for _ in 0..<(pressAgain ? 2 : 1) {
+        for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+        #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+        #expect(throws: Never.self) { try playback.toggleKeylock(deck: .a) }
+        core.processControlsWhileIdle()
+        #expect(core.snapshot()?.a.keylock == initial.enabled)
+    }
+    let enabled = pressAgain ? initial.enabled : !initial.enabled
+    #expect(playback.requestedKeylock(.a) == enabled)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    #expect(model.controlDisplay[.a].keylock == enabled)
+    for _ in 0..<4 {
+        let block = core.renderBusesOffline(frames: 128)
+        #expect(block.cueLeft == settled.cueLeft && block.cueRight == settled.cueRight)
+        #expect(block.left.allSatisfy(\.isFinite) && block.left.contains { abs($0) > 0.02 })
+    }
+    let after = try #require(core.snapshot())
+    #expect(after.a.keylock == enabled && after.a.synced)
+    #expect(abs(after.a.sourceFrame - before.a.sourceFrame - 512 * rate / core.sampleRate * 1.25) < 0.00001)
+    #expect(abs(after.b.sourceFrame - before.b.sourceFrame - 512 * rate / core.sampleRate) < 0.00001)
+    #expect(!core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: ["volume", "master"]) @MainActor
 func reliableControlMixerReturnSurvivesQueuePressure(parameterName: String) throws {
     let controller = try PlaybackController(offline: true)
