@@ -53,8 +53,6 @@ enum S4MK2Lights {
             }
         }
 
-        let masterBeatTicks = (snapshot.masterBeat * 4096).rounded(.towardZero)
-        let cuePulseOn = masterBeatTicks.truncatingRemainder(dividingBy: 4096) <= 2048
         for (side, deck) in controls.layers.enumerated() {
             let state = snapshot[deck]
             let transport = deckBase + 0x1d + 8 * side
@@ -62,10 +60,10 @@ enum S4MK2Lights {
             let loaded = state.phase != .empty
             let shifted = controls.shifts.contains(deck)
             let synced = loaded && state.synced
-            let platterCuePulse = cuePulseOn && playing && !state.loopEnabled
-                && state.touchActive && state.touchWasPlaying
+            let platterCuePulse = playing && state.touchActive && state.touchWasPlaying
                 && feedback.controllerJogTouched.contains(deck)
                 && controls.shiftedPlatterTouches.contains(deck)
+                && cuePulseOn(state: state, masterBeat: snapshot.masterBeat)
             bytes[transport] = lamp(shifted || synced, dim: 6)
             bytes[transport + 1] = lamp(synced, dim: 6)
             bytes[transport + 2] = lamp(controls.cueButtonHeld(on: side), dim: (loaded && !playing) || platterCuePulse ? 54 : 6)
@@ -129,5 +127,19 @@ enum S4MK2Lights {
             }
         }
         return bytes
+    }
+
+    private static func cuePulseOn(state: DeckPlaybackSnapshot, masterBeat: Double) -> Bool {
+        let ticksPerBeat = 4096.0
+        var ticks = (masterBeat * ticksPerBeat).rounded(.towardZero)
+        if let timing = state.timing {
+            func sourceTicks(at frame: Double) -> Double {
+                (timing.beat(atFrame: frame) * ticksPerBeat).rounded()
+            }
+            if !state.loopEnabled || sourceTicks(at: state.loopEnd) - sourceTicks(at: state.loopStart) >= ticksPerBeat {
+                ticks = sourceTicks(at: state.sourceFrame)
+            }
+        }
+        return ticks.truncatingRemainder(dividingBy: ticksPerBeat) <= ticksPerBeat / 2
     }
 }

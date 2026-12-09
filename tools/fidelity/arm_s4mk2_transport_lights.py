@@ -4,11 +4,54 @@ from itertools import product
 
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_D8, UC_ARM_REG_D13, UC_ARM_REG_D15, UC_ARM_REG_LR, UC_ARM_REG_PC
-from unicorn.arm_const import UC_ARM_REG_R6, UC_ARM_REG_R8, UC_ARM_REG_SP
+from unicorn.arm_const import UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R8, UC_ARM_REG_SP
 
 from arm_channel_filter import float_word
 from arm_hotcue_launch import arm, get, put, regs, sentinel, stack
-from compare_key_lock import ArchiveStretch
+from arm_scratch_release_cache import words
+from compare_key_lock import ArchiveStretch, long_word
+
+
+def verify_loop_clock(archive, deck, engine, set_deck, transport, mapping):
+    local, length, sample, clock = (archive.allocate(0x40) for _ in range(4))
+    cases = 0
+    for side, playing, looped, live, span, phases in product(
+        (0, 1), (0, 1), (0, 1), (0, 1), (2048, 4095, 4096, 8192),
+        ((2048, 2049), (2049, 2048), (8191, 8192), (18433, 2048), (-2049, 2049)),
+    ):
+        local_tick, master_tick = phases
+        set_deck(side, 1, 0, 0, 0, 0, 0, mode=1)
+        arm.mem_write(deck + 0x15, bytes([looped]))
+        arm.mem_write(deck + 0xC1, bytes([playing, 0, 0]))
+        put(deck + 0x1C, *words(1024), *words(1024 + span))
+        archive.call(0x184356, length, deck)
+        assert long_word(*get(length, 2)) == span
+        # The voice display report keeps the signed phase within a four-beat bar.
+        put(stack + 0x80, *words(local_tick))
+        arm.reg_write(UC_ARM_REG_SP, stack)
+        arm.emu_start(0x17F671, 0x17F68E, count=30)
+        assert arm.reg_read(UC_ARM_REG_PC) == 0x17F68E
+        local_phase = long_word(arm.reg_read(UC_ARM_REG_R6), arm.reg_read(UC_ARM_REG_R4))
+        assert local_phase == local_tick - int(local_tick / 16384) * 16384
+        put(local, *words(local_phase))
+        put(engine + 0x804, *words(master_tick))
+        arm.mem_write(engine + 0x800, bytes([live]))
+        put(clock, 0, 0, *words(master_tick + 4096), float_word(120))
+        put(stack + 0x1C, local, engine + 0x804, sample, clock)
+        put(stack + 0x3C, 0, engine, mapping + 0x90, 0)
+        put(stack + 0xBC, *get(length, 2))
+        arm.reg_write(UC_ARM_REG_SP, stack)
+        arm.reg_write(UC_ARM_REG_D13, 0)
+        arm.emu_start(0x4A35D, 0x4A47E, count=1000)
+        assert arm.reg_read(UC_ARM_REG_PC) == 0x4A47E
+        ticks = long_word(arm.reg_read(UC_ARM_REG_R8), arm.reg_read(UC_ARM_REG_R6))
+        expected = local_phase if playing and (not looped or span >= 4096) else master_tick + live * 4096
+        assert ticks == expected, (side, playing, looped, live, span, phases, ticks, expected)
+        pulse = arm.reg_read(UC_ARM_REG_D8) & 0xFFFFFFFF
+        archive.call(0x148E34, mapping + 0x90, side, pulse)
+        assert transport(side)[0][2] == (54 if expected < 0 or expected % 4096 <= 2048 else 6)
+        cases += 1
+    print(f"{cases} loop clock and Cue lamp cases passed.")
 
 
 def verify_publisher(archive, mapping, set_deck, transport):
@@ -76,6 +119,9 @@ def verify_publisher(archive, mapping, set_deck, transport):
                 archive.call(0x148E34, mapping + 0x90, side, pulse)
                 assert transport(side)[0][2] == (54 if mode == 5 and bright_half else 6)
     print("Both platter modes, 36 published Cue pulse cases and 16 Play voice states passed.")
+    arm.mem_write(voice + 0x4C, b"\1")
+    archive.imports[0x5D055C] = lambda low, high, *_: float_word(long_word(low, high))
+    verify_loop_clock(archive, deck, engine, set_deck, transport, mapping)
 
 
 def replay(archive):

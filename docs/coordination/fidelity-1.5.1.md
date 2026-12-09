@@ -817,13 +817,19 @@ GenErik uses the same press order on both sides. The shortcut also follows the s
 
 All 29 focused Mac tests and the iOS ARM64 syntax check passed. The loaded-track test checked the stopped position, playhead advance during playback and Sync after a Key Lock toggle.
 
-R886 traced the Cue pulse to a shifted platter press on a playing deck. The press selects controller mode 5. For an unlooped deck, the publisher uses the master clock. Cue uses level 54 through tick 2048 of the 4096-tick beat and level 6 for the rest. The archive passed 36 checks across both sides, including the threshold and beat wrap. [ARM replay](../../tools/fidelity/arm_s4mk2_transport_lights.py).
+R886 traced the Cue pulse to a shifted platter press on a playing deck. The press selects controller mode 5. Cue uses level 54 through tick 2048 of the 4096-tick beat and level 6 for the rest. The archive passed 36 checks across both sides, including the threshold and beat wrap. [ARM replay](../../tools/fidelity/arm_s4mk2_transport_lights.py).
 
-GenErik samples same-side Shift when the platter goes down and uses the master beat from its playback snapshot. The pulse ends on platter lift, a deck layer change, or when another touch takes over the jog. The held Cue button still takes priority at level 127.
+GenErik samples same-side Shift when the platter goes down. The pulse ends on platter lift, a deck layer change, or when another touch takes over the jog. The held Cue button still takes priority at level 127.
 
 The archive passed 16 Play lamp checks against the armed voice predicate. The ordinary queued starts in R859 already armed the voice. GenErik shows the Play lamp during the wait and after playback starts. The queued-start cancellation policy remains the one recorded in R859.
 
-The baseline missed the bright Cue level during the first half of the beat. The 42 focused Mac tests passed. A final two-test run confirmed the Cue pulse and the new queued Play lamp check. The iOS ARM64 syntax check passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r886/`. The archived loop clock, physical release timing and A10X light delivery remain open.
+The R886 baseline missed the bright Cue level during the first half of the beat. The 42 focused Mac tests passed. A final two-test run confirmed the Cue pulse and the new queued Play lamp check. The iOS ARM64 syntax check passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r886/`.
+
+R887 replayed the clock selector at `0x4A35C`. It calls the voice predicate and compares the stored Loop Out and Loop In in beat ticks. A playing deck uses its own reported phase when it has no loop or its loop spans at least one beat. A shorter loop uses the master clock. This corrects the unlooped clock choice in R886.
+
+The archive passed 320 cases across both lamp banks. The replay uses separate deck and master phases, both master clock sources, and loop lengths on either side of one beat. It also checks signed bar phase, the half-beat threshold and the actual accessory report byte. GenErik uses its reported deck frame and beat timing for the local phase. If the deck has no grid, it uses the master clock.
+
+The host baseline failed four lamp checks across the no-loop, half-beat and one-beat fixtures. All 43 focused Mac tests and the iOS ARM64 syntax check passed on the updated source. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r887/`. Physical release timing and A10X light delivery remain open.
 
 ### Delay release and re-engagement
 

@@ -30,11 +30,14 @@ import Testing
     #expect(S4MK2Lights.report(snapshot: playing, controls: controls, feedback: .init())[92] == 127)
 }
 
-@Test func s4MK2ShiftedPlatterHoldPulsesCueFromTheMasterBeat() throws {
+@Test(arguments: [0, 12_000, 24_000])
+func s4MK2ShiftedPlatterCueUsesTheArchivedClock(loopLength: Int) throws {
     let core = try SampleTransport(sampleRate: 48_000)
     let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.25, count: 192_000), sampleRate: 48_000)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
-    let generation = try core.load(asset, deck: .a, grid: grid, synced: false)
+    let loop: Range<Double>? = loopLength == 0 ? nil : 0..<Double(loopLength)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, loop: loop)
+    try core.submitPreparedLoad(generation: generation)
     try core.play(deck: .a, generation: generation)
     _ = core.renderOffline(frames: 4096)
     var controls = S4MK2Controls()
@@ -50,6 +53,7 @@ import Testing
     _ = core.renderOffline(frames: 256)
     let early = try #require(core.snapshot())
     try #require(early.a.touchActive && early.a.touchWasPlaying && early.masterBeat < 0.5)
+    try #require(early.a.loopEnabled == (loop != nil))
     let feedback = S4MK2Lights.Feedback(controllerJogTouched: [.a])
     #expect(S4MK2Lights.report(snapshot: early, controls: controls, feedback: .init())[83] == 6)
     var lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
@@ -59,8 +63,11 @@ import Testing
     _ = core.renderOffline(frames: 16_000)
     let late = try #require(core.snapshot())
     try #require(late.masterBeat > 0.5 && late.masterBeat < 1)
+    try #require(late.a.loopEnabled == (loop != nil))
+    try #require(grid.beat(atFrame: late.a.sourceFrame) < 0.5)
     lights = S4MK2Lights.report(snapshot: late, controls: controls, feedback: feedback)
-    #expect(Array(lights[83...84]) == [6, 127])
+    let lateCue: UInt8 = loopLength == 12_000 ? 6 : 54
+    #expect(Array(lights[83...84]) == [lateCue, 127])
 
     report[12] = 2
     _ = controls.consume(report)
