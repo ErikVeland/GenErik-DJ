@@ -311,6 +311,56 @@ func stripePreviewTapClearsThePendingJumpAtTrackEnd(streaming: Bool) async throw
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true], [(32000.0, -1), (32000.0, 0), (32000.0, 1),
+                                 (44100.0, -1), (44100.0, 0), (44100.0, 1),
+                                 (48000.0, -1), (48000.0, 0), (48000.0, 1)]) @MainActor
+func stripePreviewJumpAtTheFileBoundary(streaming: Bool, scenario: (outputRate: Double, outgoingOffset: Int)) async throws {
+    let (outputRate, outgoingOffset) = scenario
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true, outputRate: outputRate)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = track.analysis.sampleRate
+    let end = Double(track.analysis.frameCount)
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.performance.quantize = 4
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
+    renderStripeFrames(Int(outputRate / 2), model: model)
+    let untilJump = Int(1.5 * outputRate)
+    let outgoing = end - 1.5 * rate + Double(outgoingOffset)
+    try model.playback.dropWaveform(at: outgoing, snap: false, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    try #require(model.playbackSnapshot?.a.sourceFrame == outgoing)
+
+    releaseStripePreview(model)
+    let detail = WaveformGestureSession()
+    let tap = SurfacePoint(id: 2, x: 0.61, y: 0.5)
+    detail.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: .a, span: 2 * rate)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let queued = try #require(model.playbackSnapshot)
+    let target = 12 * rate
+    try #require(queued.a.jumpPending && queued.a.pendingJumpFrame == target)
+    try #require((queued.a.pendingJumpBeat - queued.masterBeat) * outputRate / 2 == Double(untilJump))
+
+    renderStripeFrames(untilJump, model: model)
+    model.refreshPlayback()
+    if outgoingOffset <= 0 {
+        #expect(model.playbackSnapshot?.a.jumpPending == true)
+    }
+    _ = model.playback.core.renderOffline(frames: 1)
+    model.refreshPlayback()
+    let after = try #require(model.playbackSnapshot?.a)
+    #expect(!after.jumpPending && model.viewport[.a] == after.sourceFrame)
+    if outgoingOffset > 0 {
+        #expect(after.phase == .ended && after.sourceFrame == end)
+    } else {
+        #expect(after.phase == .playing && abs(after.sourceFrame - target - rate / outputRate) < 0.00001)
+    }
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func stripePreviewTapWithFluxAlreadyPastTheFile(streaming: Bool, waitsForBar: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)

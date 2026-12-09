@@ -5,12 +5,14 @@ import Testing
 @testable import TDJInterface
 
 @MainActor func loadPlayheadFixture(
-    streaming: Bool = false, prepared: Bool = false
+    streaming: Bool = false, prepared: Bool = false, outputRate: Double = 48000
 ) async throws -> (ReplicaModel, URL, Track) {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
     let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let temporaryDirectory = ProcessInfo.processInfo.environment["GENERIK_TEST_FIXTURE_DIRECTORY"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+    let root = temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = try WorkspaceStore(root: root)
     var analysis: AudioAnalysis
     if prepared {
@@ -32,7 +34,8 @@ import Testing
     var library = LibrarySnapshot()
     library.tracks = [track]
     try store.save(library)
-    return (try ReplicaModel(root: root, playback: PlaybackController(offline: true, streamingPlayback: streaming)), root, track)
+    let playback = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: streaming)
+    return (try ReplicaModel(root: root, playback: playback), root, track)
 }
 
 @Test(arguments: DeckID.allCases) @MainActor
