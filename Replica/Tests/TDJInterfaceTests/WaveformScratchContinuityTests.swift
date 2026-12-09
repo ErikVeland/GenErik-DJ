@@ -48,46 +48,61 @@ import Testing
 }
 
 @Test(arguments: [false, true], [false, true])
-@MainActor func fullyStoppedWaveformDropSurvivesRestart(snap: Bool, beatFix: Bool) async throws {
-    let (model, root, track) = try await loadPlayheadFixture(streaming: true)
+@MainActor func stoppedWaveformDragSeeksOrEditsGridAccordingToMode(snap: Bool, beatFix: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
     await model.playbackLoads?.value
     #expect(!model.performance.snapPlayingWaveform)
     model.performance.snapPlayingWaveform = snap
+    model.jump(track.analysis.sampleRate, deck: .a, quantized: false)
+    await model.playback.flushSourcePreparations()
     model.pressPlay(deck: .a, vinylStop: false)
     await model.playback.flushSourcePreparations()
-    _ = model.playback.core.renderOffline(frames: 16000)
+    _ = model.playback.core.renderOffline(frames: 512)
     model.refreshPlayback()
     let atStop = try #require(model.playbackSnapshot?.a.sourceFrame)
+    try #require(atStop >= track.analysis.sampleRate)
     model.pressPlay(deck: .a, vinylStop: false)
     _ = model.playback.core.renderOffline(frames: 4096)
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.phase == .paused)
     #expect(model.playbackSnapshot?.a.sourceFrame == atStop)
+    let originalGrid = try #require(model.grid(.a))
     if beatFix { model.toggleGridEditing(deck: .a) }
     let target = 1234.5
     let span = track.analysis.sampleRate * 2
-    let lift = 0.2 + ((model.viewport[.a] ?? atStop) - target) / span
+    let drag = beatFix ? -target : (model.viewport[.a] ?? atStop) - target
+    let lift = 0.2 + drag / span
     let gesture = WaveformGestureSession()
     func send(_ phase: SurfaceEvent.Phase, x: Double) {
-        gesture.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.6)], ending: phase == .ended ? [1] : []),
-                       model: model, deck: .a, span: span)
+        gesture.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.6)], ending: phase == .ended ? [1] : [],
+                             referenceWidth: 800), model: model, deck: .a, span: span)
     }
     send(.began, x: 0.2)
-    send(.moved, x: lift - 0.01)
+    send(.moved, x: (0.2 + lift) / 2)
     send(.ended, x: lift)
     await model.playback.flushSourcePreparations()
+    await model.flushWrites()
     _ = model.playback.core.renderOffline(frames: 2048)
     model.refreshPlayback()
     #expect(model.playbackSnapshot?.a.phase == .paused)
-    #expect(abs(try #require(model.viewport[.a]) - target) < 0.0001)
-    #expect(abs(try #require(model.playbackSnapshot?.a.sourceFrame) - target) < 0.0001)
+    let editedGrid = try #require(model.playbackSnapshot?.a.grid)
+    let restartPosition = beatFix ? atStop : target
+    if beatFix {
+        #expect(editedGrid.anchorFrame > originalGrid.anchorFrame)
+        #expect(editedGrid.bpm == originalGrid.bpm)
+        model.toggleGridEditing(deck: .a)
+    } else {
+        #expect(editedGrid == originalGrid)
+        #expect(abs(try #require(model.viewport[.a]) - target) < 0.0001)
+    }
+    #expect(abs(try #require(model.playbackSnapshot?.a.sourceFrame) - restartPosition) < 0.0001)
     model.pressPlay(deck: .a, vinylStop: false)
     await model.playback.flushSourcePreparations()
     let restarted = try #require(model.playback.core.snapshot()?.a)
     #expect(restarted.phase == .playing && restarted.synced)
-    #expect(abs(restarted.sourceFrame - target) < 0.0001)
+    #expect(abs(restarted.sourceFrame - restartPosition) < 0.0001)
     await model.finishForShutdown()
 }
 
