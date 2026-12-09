@@ -66,19 +66,19 @@ event(down, 1, 80, 110)
 event(down, 2, 160, 170)
 event(move, 1, 120, 140)
 event(move, 2, 280, -20)
-event(up, 2, 280, -20)
-event(up, 1, 120, 140)
+event(up, 2, 96, 150)
+event(up, 1, 64, 176)
 assert updates == [
     (0.25, 0.25, False), (0.75, 0.75, False), (1.0, 0.0, False),
     (0.5, 0.5, False), (0.5, 0.5, True),
 ], updates
-print("Newest contact drives both axes. Lifting it restores the survivor. The final lift ends the gesture.")
+print("Lifting the newest contact restores the survivor. The final lift uses the last stored coordinates.")
 
 updates.clear()
 event(down, 3, 80, 110)
 event(down, 4, 160, 170)
-event(up, 3, 80, 110)
-event(up, 4, 160, 170)
+event(up, 3, 96, 150)
+event(up, 4, 64, 176)
 assert updates == [
     (0.25, 0.25, False), (0.75, 0.75, False), (0.75, 0.75, False), (0.75, 0.75, True),
 ], updates
