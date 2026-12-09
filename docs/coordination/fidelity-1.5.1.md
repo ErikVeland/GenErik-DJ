@@ -622,6 +622,16 @@ GenErik previously rebuilt both Key Lock processors in the callback after the tw
 
 The Mac fixture confirms both loops exit at command acceptance. Flux off resumes from the audible cursor. Flux on resumes from the continuing cursor in the phase-aligned fixture. Both output buses stay audible and match a staged control sample for sample. The first short callback now uses 0.38 to 0.46 ms of thread CPU on the rebuild. All 12 simultaneous exit cases and 36 focused Mac regressions passed. All eight TDJ1 loop Key Lock regressions also matched. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Native two-deck audio and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1015`. [Archive Loop Out replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
 
+#### Native ordinary Loop Out with Flux off
+
+R1016 runs TDJ1's native Loop On at `0x183100` before the Sync press. It retains the ordinary loop flags at `voice+0x58` and `voice+0x59`. The earlier replay set `voice+0x144`, which selects the slice voice. That replay reached the local clock query without a valid clock. The ordinary Flux-off path bypasses that query.
+
+The controller rounds the current shared clock up to a whole beat. It queries the deck position at that future beat through the player vtable at `0x183362`. In the tested cases, it rounds the projected source beat down for loops through 2,456 ticks and up for longer loops. One beat is 4,096 ticks. The half-beat case selects Loop In. The one-beat case selects Loop Out. The two-beat case selects either Loop Out or the preceding source beat. The controller clears its loop indicator at the press. The separate voice descriptor carries the future replacement time.
+
+All 240 archive cases passed. They cover both decks, two prior master tempos, both Key Lock settings and six release times. The tested loop lengths include 2,456 and 2,457 ticks. The replay renders the first replacement voice with tagged unity-cache PCM. The new voice becomes audible 254 frames before its nominal deadline. This measures the incoming voice. Verify the outgoing mix and replay the specific tablet dismissal event before changing its timing.
+
+GenErik's waveform dismissal and Loop Out both send `TDJ_LOOP` with the enable flag clear. The immediate release retains the audible source position when Flux is off. All 29 focused Mac cases passed for the existing behavior. The new archive result establishes a difference in the synced controller path. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1016`. [Ordinary loop replay](../../tools/fidelity/arm_ordinary_loop_out.py) · [Transport cases](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 ### Synced Play against an ordinary synced loop
 
 R1006 runs TDJ1's Play handler at `0x4CED8` after live Sync takeover inside an ordinary loop. The handler projects the shared mixer clock at the input frame through `0x1737C8`. It passes that clock tick to the deck scheduler at `0x181338`. Independent changes to the audible and continuing positions leave the planned entry the same.
