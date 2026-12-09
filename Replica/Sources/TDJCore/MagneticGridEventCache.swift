@@ -73,9 +73,10 @@ public struct PreparedMagneticGridEvents: Codable, Sendable {
 
 public enum MagneticGridEventCache {
     private static let worker = AnalysisWorker(label: "org.generikdj.magnetic-grid-events")
+    private static let cacheReader = AnalysisWorker(label: "org.generikdj.magnetic-grid-cache-reader")
 
     public static func cached(track: Track, store: WorkspaceStore) async throws -> PreparedMagneticGridEvents? {
-        try await worker.run { _ in
+        try await cacheReader.run { _ in
             guard let destination = destination(track: track, store: store) else { return nil }
             return read(destination, duration: track.analysis.duration)
         }

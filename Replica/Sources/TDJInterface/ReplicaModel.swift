@@ -2849,7 +2849,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         else { return }
         let guide = MagneticGridGuide.taps(beatFixTaps.marks)
         let fallback = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: saved, saved: saved) ?? saved
-        if startPreparedMagneticGridFit(deck: deck, guide: guide, preview: fallback, saved: saved, edit: .tempoFit) { return }
+        if startPreparedMagneticGridFit(
+            deck: deck, guide: guide, preview: fallback, saved: saved, edit: .tempoFit, lookupCachedEvents: true
+        ) { return }
         if fallback != saved { saveGrid(fallback, deck: deck, edit: .tempoFit) }
     }
 

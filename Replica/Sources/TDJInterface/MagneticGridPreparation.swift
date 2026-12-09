@@ -33,20 +33,28 @@ extension ReplicaModel {
     }
 
     func startPreparedMagneticGridFit(
-        deck: DeckID, guide: MagneticGridGuide, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit
+        deck: DeckID, guide: MagneticGridGuide, preview: BeatGrid, saved: BeatGrid, edit: BeatGridEdit,
+        lookupCachedEvents: Bool = false
     ) -> Bool {
-        guard let load = loadIdentity(deck), let track = track(deck),
-            let source = preparedMagneticGridEvents[deck],
-            source.load == load
-        else { return false }
+        guard let load = loadIdentity(deck), let track = track(deck) else { return false }
+        let prepared = preparedMagneticGridEvents[deck]
+        let cached = prepared?.load == load ? prepared?.events : nil
+        guard cached != nil || lookupCachedEvents else { return false }
         cancelPendingMagneticGridFit(deck: deck)
         let content = track.analysis.contentSHA256
         let destinations = Set(DeckID.allCases.filter { loaded[$0] == track.id })
         playback.beginMagneticGridFit(deck: deck, destinations: destinations)
         let request = UUID()
         if gridGestureDraft[deck] != preview { gridGestureDraft[deck] = preview }
+        let modelStore = store
         let task = Task(priority: .userInitiated) { [weak self] in
-            let fit = try? await source.events.fit(guide: guide, preview: preview, saved: saved)
+            let events: PreparedMagneticGridEvents?
+            if let cached {
+                events = cached
+            } else {
+                events = try? await MagneticGridEventCache.cached(track: track, store: modelStore)
+            }
+            let fit = try? await events?.fit(guide: guide, preview: preview, saved: saved)
             var grid = fit ?? preview
             var resolvedEdit: BeatGridEdit = fit == saved ? .phase : (fit == nil ? edit : .tempoFit)
             var index = 0
@@ -62,7 +70,7 @@ extension ReplicaModel {
                     let guides = (left: left, right: left + FixedGridOriginEdit.waveformTicks(for: 4, bpm: grid.bpm))
                     if GridPhaseRelease.usesMagneticFit(interval: interval, guides: guides) {
                         let guide = MagneticGridGuide(leftTicks: guides.left, rightTicks: guides.right, edit: .phase)
-                        if let result = try? await source.events.fit(guide: guide, preview: draft ?? grid, saved: grid),
+                        if let result = try? await events?.fit(guide: guide, preview: draft ?? grid, saved: grid),
                             result != grid
                         {
                             grid = result
