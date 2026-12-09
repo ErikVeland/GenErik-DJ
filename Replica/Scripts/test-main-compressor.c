@@ -1,4 +1,4 @@
-#include "../Sources/CTDJAudioSource/TDJMainCompressor.h"
+#include "../Sources/CTDJTransport/TDJMainCompressor.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
