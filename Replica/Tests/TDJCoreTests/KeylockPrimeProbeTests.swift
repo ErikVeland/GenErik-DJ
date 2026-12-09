@@ -3,6 +3,71 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [64, 128, 512], [0.8, 1.25])
+func simultaneousWaveformDropsShareTheShortCallbackKeyLockBudget(blockSize: Int, speed: Double) throws {
+    let rate = 44_100.0
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let control = try SampleTransport(sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let decks: [DeckID] = [.a, .b]
+    let destinations = [20_007.25, 27_355.5]
+    for transport in [core, control] {
+        transport.setBeatLockEnabled(false)
+        try transport.setMasterBPM(120 * speed)
+        try transport.setMixer(.crossfader, value: 0)
+        try transport.setMixer(.cueBlend, value: 0)
+        try transport.setMixer(.cue, value: 1, deck: .b)
+        for deck in decks {
+            let samples: [Float] = (0..<44_100).flatMap { frame in
+                let signal: Float = frame < 18_000 ? 0.125 : 0.25
+                return deck == .a ? [signal, 0] : [0, signal]
+            }
+            let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+            let generation = try transport.load(asset, deck: deck, grid: grid, sourceFrame: 6000, keylock: true)
+            try transport.play(deck: deck, generation: generation)
+        }
+        for _ in 0..<8 { _ = transport.renderBusesOffline(frames: 512) }
+        let before = try #require(transport.snapshot())
+        if transport === control && blockSize <= 128 {
+            try transport.setKeylock(false, deck: .b, generation: before.b.generation)
+        }
+        for (deck, destination) in zip(decks, destinations) {
+            try transport.submit(.dropWaveform(at: destination, snap: false, deck: deck,
+                                               generation: before[deck].generation))
+        }
+        transport.processControlsWhileIdle()
+        let accepted = try #require(transport.snapshot())
+        #expect(accepted.outputFrame == before.outputFrame && accepted.masterBeat == before.masterBeat)
+        for (deck, destination) in zip(decks, destinations) {
+            #expect(accepted[deck].phase == .playing && accepted[deck].synced)
+            #expect(accepted[deck].sourceFrame == destination)
+            #expect(accepted[deck].lastStartOutputFrame == before[deck].lastStartOutputFrame)
+        }
+    }
+    let generation = try #require(control.snapshot()?.b.generation)
+    for index in 0..<2 {
+        if index == 1 && blockSize <= 128 { try control.setKeylock(true, deck: .b, generation: generation) }
+        let began = metrics.begin()
+        let actual = core.renderBusesOffline(frames: blockSize)
+        metrics.end(began: began, frames: UInt32(blockSize), sampleTime: Double(index * blockSize), validTime: true)
+        let expected = control.renderBusesOffline(frames: blockSize)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+        #expect(actual.left.allSatisfy { $0 > 0 } && actual.cueRight.allSatisfy { $0 > 0 })
+    }
+    let after = try #require(core.snapshot())
+    for (deck, destination) in zip(decks, destinations) {
+        #expect(abs(after[deck].sourceFrame - destination - Double(2 * blockSize) * speed) < 1e-7)
+    }
+    let events = try #require(metrics.summary().keylockPrimeProbe).events.filter { $0.sourceFrame >= 18_000 }
+    #expect(events.map(\.deck) == [0, 1])
+    #expect(events.map(\.callbackIndex) == (blockSize <= 128 ? [1, 2] : [1, 1]))
+    print("Waveform drop \(blockSize) frames, speed \(speed), prime thread CPU µs:", events.map {
+        [$0.callbackIndex, UInt64($0.threadCPUMicroseconds ?? 0)]
+    })
+}
+
 @Test(arguments: [64, 128, 512], [(false, false), (true, false), (true, true)]) @MainActor
 func simultaneousPlayStartsShareTheShortCallbackKeyLockBudget(
     blockSize: Int, scenario: (recording: Bool, streamed: Bool)

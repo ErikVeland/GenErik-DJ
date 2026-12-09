@@ -4685,8 +4685,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         bool retired_preview = slicing_park && d->touch_active && !d->touch_was_playing &&
             d->touch_end == 0 && !d->jump_pending && retire_playing_voice(e, c.deck, d);
         *d = proposed;
-        if (waveform_drop)
+        if (waveform_drop) {
             brake_clear(e, c.deck);
+            d->keylock_enable_pending = d->state == TDJ_PLAYING && d->keylock;
+        }
         if (!any_deck_active(e) && e->running) {
             advance_clock_epoch(e);
             e->running = false;
