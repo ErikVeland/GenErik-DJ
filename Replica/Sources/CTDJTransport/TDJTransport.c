@@ -2295,7 +2295,7 @@ static bool hotcue_has_audible_reference(tdj_engine *e, int index) {
         const deck *peer = &e->decks[i];
         const mixer_deck *channel = &e->mix.decks[i];
         if (i != index && peer->state == TDJ_PLAYING && (!peer->touch_active || peer->touch_was_playing) &&
-            channel->volume.value * channel->gain.value *
+            channel->volume.value * channel->gain.current *
                 mixer_crossfader_gain_at(channel->crossfader_assignment.value, crossfader) > 0.005)
             return true;
     }
@@ -3517,7 +3517,7 @@ static int apply(tdj_engine *e, tdj_command c) {
             r = &d->volume;
             break;
         case TDJ_MIX_GAIN:
-            r = &d->gain;
+            output = &d->gain.target;
             upper = 4;
             break;
         case TDJ_MIX_LOW:
@@ -5530,6 +5530,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     for (int i = 0; i < mix_decks; ++i) {
         e->mix.decks[i].peak = 0;
         eq_prepare(&e->mix.decks[i].eq, count, e->mix.eq_blend_step);
+        gain_sweep_prepare(&e->mix.decks[i].gain, count, true);
         gain_sweep_prepare(&e->mix.decks[i].cue, count, true);
         deck *d = &e->decks[i];
         if (count <= 128 && !uses_scratch_filter(d) && d->scratch_keylock_return &&
