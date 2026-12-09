@@ -53,7 +53,7 @@ typedef struct {
     uint32_t stem_sends;
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
-    uint64_t scratch_resume_at, stopped_report_frame, jump_request_frame, grid_reset_command;
+    uint64_t scratch_resume_at, stopped_report_frame, jump_request_frame, splice_command;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
@@ -117,7 +117,7 @@ typedef struct {
     _Atomic double loop_start, loop_end, continuing, performance_rate;
     _Atomic double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     _Atomic double pending_loop_position;
-    _Atomic uint64_t grid_reset_command;
+    _Atomic uint64_t splice_command;
     _Atomic int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     _Atomic double pending_touch_rate;
     _Atomic int32_t pending_touch_rate_valid;
@@ -2215,7 +2215,7 @@ static bool grid_reset_read_sample(void *context, uint64_t at, float *left, floa
 }
 
 static bool grid_reset_preparation_current(tdj_engine *e, unsigned index, tdj_grid_reset_voice_request request) {
-    return atomic_load_explicit(&e->published[index].grid_reset_command, memory_order_acquire) == request.command &&
+    return atomic_load_explicit(&e->published[index].splice_command, memory_order_acquire) == request.command &&
         atomic_load_explicit(&e->published_frame, memory_order_acquire) < request.preparation_deadline;
 }
 
@@ -2285,25 +2285,27 @@ static bool grid_reset_uses_pcm(tdj_engine *e, int index) {
     return !tdj_keylock_spectral(e->keylocks[index]) && (!d->keylock || fabs(source_rate(e, d) - 1) <= 1e-12);
 }
 
-static bool grid_reset_voice_matches(tdj_engine *e, int index) {
+static bool splice_voice_matches(tdj_engine *e, int index) {
     deck *d = &e->decks[index];
     const tdj_grid_reset_voice_request *request = &e->grid_reset_voices[index].request;
-    return d->jump_pending && d->jump_grid_reset && d->keylock && request->command == d->grid_reset_command &&
+    bool keep_loop = d->jump_grid_reset && d->loop_enabled;
+    return d->jump_pending && (d->jump_grid_reset || ordinary_loop_exit_pending(d)) &&
+        d->keylock && request->command == d->splice_command &&
         request->generation == d->generation && request->position == d->jump_frame &&
         request->speed == source_rate(e, d) &&
-        request->loop_start == (d->loop_enabled ? d->loop_start : 0) &&
-        request->loop_end == (d->loop_enabled ? d->loop_end : 0);
+        request->loop_start == (keep_loop ? d->loop_start : 0) &&
+        request->loop_end == (keep_loop ? d->loop_end : 0);
 }
 
-static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline, unsigned length,
-                                    double *left, double *right) {
+static bool mix_prepared_splice(tdj_engine *e, int index, uint64_t deadline, unsigned length,
+                                double *left, double *right) {
     grid_reset_voice *voice = &e->grid_reset_voices[index];
     unsigned remaining = (unsigned)(deadline - e->frame);
     int state = atomic_load_explicit(&voice->state, memory_order_acquire);
     if (state == RESET_VOICE_READY &&
         atomic_compare_exchange_strong_explicit(&voice->state, &state, RESET_VOICE_MIXING,
                                                 memory_order_acq_rel, memory_order_acquire)) {
-        if (!grid_reset_voice_matches(e, index)) {
+        if (!splice_voice_matches(e, index)) {
             atomic_store_explicit(&voice->state, RESET_VOICE_IDLE, memory_order_release);
             return false;
         }
@@ -2311,7 +2313,7 @@ static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline,
         voice->fade_start = e->frame;
         state = RESET_VOICE_MIXING;
     }
-    if (state != RESET_VOICE_MIXING || voice->cut_frame != deadline || !grid_reset_voice_matches(e, index))
+    if (state != RESET_VOICE_MIXING || voice->cut_frame != deadline || !splice_voice_matches(e, index))
         return false;
     unsigned lead_index = length - 1 - remaining;
     unsigned age = (unsigned)(e->frame - voice->fade_start);
@@ -3162,7 +3164,8 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->touch_active, d->touch_active);
         atomic_store(&p->jump_pending, d->jump_pending);
         atomic_store(&p->jump_grid_reset, d->jump_pending && d->jump_grid_reset);
-        atomic_store(&p->grid_reset_command, d->jump_pending && d->jump_grid_reset ? d->grid_reset_command : 0);
+        atomic_store(&p->splice_command, (d->jump_pending && d->jump_grid_reset) || ordinary_loop_exit_pending(d)
+                                         ? d->splice_command : 0);
         atomic_store(&p->loop_start, d->loop_start);
         atomic_store(&p->loop_end, d->loop_end);
         atomic_store(&p->continuing, d->continuing);
@@ -3717,7 +3720,7 @@ static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed,
     proposed->jump_pending = true;
     proposed->jump_grid_reset = true;
     proposed->jump_request_frame = e->frame;
-    proposed->grid_reset_command = command;
+    proposed->splice_command = command;
     proposed->jump_loop = false;
     proposed->pending_stutter.count = 0;
 }
@@ -3792,7 +3795,7 @@ static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, boo
         d->jump_pending = true;
         d->jump_grid_reset = proposed->jump_grid_reset;
         d->jump_request_frame = proposed->jump_request_frame;
-        d->grid_reset_command = proposed->grid_reset_command;
+        d->splice_command = proposed->splice_command;
         d->jump_loop = false;
         d->pending_stutter.count = 0;
     }
@@ -4973,6 +4976,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 scheduled.pending_loop_end = 0;
                 scheduled.jump_beat = deadline;
                 scheduled.jump_request_frame = e->frame;
+                scheduled.splice_command = c.id;
                 int status = stream_validate(e, c.deck, &scheduled, e->bpm, c.preparation_ticket, c.generation);
                 if (status == TDJ_OK)
                     *d = scheduled;
@@ -6207,7 +6211,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             exit_frames[i] = output_frame_for_beat(e, d->jump_beat, false);
         grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
         if (atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
-            (reset_voice->cut_frame != exit_frames[i] || !grid_reset_voice_matches(e, i)))
+            (reset_voice->cut_frame != exit_frames[i] || !splice_voice_matches(e, i)))
             atomic_store_explicit(&reset_voice->state, RESET_VOICE_IDLE, memory_order_release);
         if (e->transitions[i].prepared_varispeed && d->asset && d->loop_enabled && !d->keylock &&
             !d->map.count && !d->groove.mode && !d->vocal_mode && !stem_active(d) &&
@@ -6569,7 +6573,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     !d->ordinary_freeze && d->promoted_exit == PROMOTED_EXIT_IDLE;
                 bool use_prepared_reset =
                     atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
-                    reset_voice->cut_frame == e->frame && grid_reset_voice_matches(e, i);
+                    reset_voice->cut_frame == e->frame && (!ordinary_loop_exit || completes_loop_fade) &&
+                    splice_voice_matches(e, i);
                 hotcue_transition reset_tail = {0};
                 uint64_t reset_age = e->frame - (use_prepared_reset
                     ? reset_voice->fade_start : d->jump_request_frame);
@@ -6830,15 +6835,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (grid_reset_uses_pcm(e, i))
                     (void)mix_pcm_preroll(d, d->loop_enabled, remaining, age, preview_fade_length, step, &dl, &dr);
                 else if (d->keylock)
-                    (void)mix_prepared_grid_reset(e, i, exit_frames[i], preview_fade_length, &dl, &dr);
+                    (void)mix_prepared_splice(e, i, exit_frames[i], preview_fade_length, &dl, &dr);
             }
             if (ordinary_loop_exit && !jump_due && exit_frames[i] - e->frame < preview_fade_length &&
-                incoming_ready && grid_reset_can_blend(e, i) && grid_reset_uses_pcm(e, i)) {
+                incoming_ready && grid_reset_can_blend(e, i)) {
                 uint64_t remaining = exit_frames[i] - e->frame;
                 unsigned age = preview_fade_length - 1 - (unsigned)remaining;
-                if ((age == 0 || transition->loop_exit_blended_until == e->frame) &&
-                    mix_pcm_preroll(d, false, remaining, age, preview_fade_length, step, &dl, &dr))
-                    transition->loop_exit_blended_until = e->frame + 1;
+                if (age == 0 || transition->loop_exit_blended_until == e->frame) {
+                    bool blended = grid_reset_uses_pcm(e, i)
+                        ? mix_pcm_preroll(d, false, remaining, age, preview_fade_length, step, &dl, &dr)
+                        : d->keylock && mix_prepared_splice(e, i, exit_frames[i], preview_fade_length, &dl, &dr);
+                    if (blended)
+                        transition->loop_exit_blended_until = e->frame + 1;
+                }
             }
             if (completes_loop_fade) {
                 double gain = (double)(preview_fade_length - 1) / preview_fade_length;
@@ -7198,7 +7207,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .touch_active = atomic_load(&p->touch_active),
                                 .jump_pending = atomic_load(&p->jump_pending),
                                 .jump_grid_reset = atomic_load(&p->jump_grid_reset),
-                                .grid_reset_command = atomic_load(&p->grid_reset_command),
+                                .splice_command = atomic_load(&p->splice_command),
                                 .loop_start = atomic_load(&p->loop_start),
                                 .loop_end = atomic_load(&p->loop_end),
                                 .braking = atomic_load(&p->braking),

@@ -115,7 +115,10 @@ class OrdinaryLoopOut(TakeoverLoopOut):
         deadline = pair(*words_from(first, 0x14))
         source = pair(*words_from(first, 0x24))
         rate = word_float(words_from(first, 0x7C, 1)[0])
-        assert rate == 1 and abs(source - source_tick * 60 * 44_100 / (beat * SOURCE_BPMS[selected])) <= 2
+        speed = word_float(get(MIX_CLOCK + 0x10)[0]) / SOURCE_BPMS[selected]
+        cache_speed = rate if locked else 1
+        assert abs(rate - speed) < 1e-6
+        assert abs(source - source_tick * 60 * 44_100 / (beat * SOURCE_BPMS[selected] * cache_speed)) <= 2
         first_sample = self.render_replacement(engine, replacements, selected, deadline, source, block)
         return dict(deck=selected, prior_master_bpm=tempo, key_lock=locked, loop_length=loop_length,
                     loop_on_tick=self.loop_on_tick, loop_out_offset=offset, loop_out_tick=tick,

@@ -289,7 +289,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     let pendingLoopPosition: Double?
     public let pendingJumpIsLoop: Bool
     let pendingGridReset: Bool?
-    let gridResetCommand: UInt64?
+    let spliceCommand: UInt64?
     public let pendingTouchRate: Double
     public let pendingTouchRateValid: Bool
     public let generation: UInt64
@@ -358,7 +358,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         pendingLoopEnd = value.pending_loop_end
         pendingJumpIsLoop = value.jump_loop != 0
         pendingGridReset = value.jump_grid_reset != 0 ? true : nil
-        gridResetCommand = value.grid_reset_command > 0 ? value.grid_reset_command : nil
+        spliceCommand = value.splice_command > 0 ? value.splice_command : nil
         pendingLoopPosition = jumpPending && pendingJumpIsLoop ? value.pending_loop_position : nil
         pendingTouchRate = value.pending_touch_rate
         pendingTouchRateValid = value.pending_touch_rate_valid != 0
@@ -625,17 +625,24 @@ public final class SampleTransport: @unchecked Sendable {
 
     @MainActor @discardableResult
     public func prepareScheduledGridReset(_ deck: DeckID, commandID: UInt64) -> Task<Bool, Never>? {
+        guard snapshot()?[deck].pendingGridReset == true else { return nil }
+        return prepareScheduledSplice(deck, commandID: commandID)
+    }
+
+    @MainActor @discardableResult
+    package func prepareScheduledSplice(_ deck: DeckID, commandID: UInt64) -> Task<Bool, Never>? {
         guard let snapshot = snapshot() else { return nil }
         let state = snapshot[deck]
         let framesUntilBeat = ceil((state.pendingJumpBeat - snapshot.masterBeat) * 60 * sampleRate / snapshot.masterBPM
                                    - 1e-6)
-        guard state.gridResetCommand == commandID, state.keylock, abs(state.speed - 1) > 1e-12,
+        guard state.spliceCommand == commandID, state.keylock, abs(state.speed - 1) > 1e-12,
               framesUntilBeat.isFinite, framesUntilBeat > 0, let asset = assets[state.generation], !asset.hasStems
         else { return nil }
+        let keepLoop = state.loopEnabled && state.pendingGridReset == true
         let request = tdj_grid_reset_voice_request(
             command: commandID, generation: state.generation, preparation_deadline: snapshot.outputFrame + UInt64(framesUntilBeat),
             position: state.pendingJumpFrame, speed: state.speed,
-            loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
+            loop_start: keepLoop ? state.loopStart : 0, loop_end: keepLoop ? state.loopEnd : 0)
         return Task.detached(priority: .utility) { [self, asset] in
             await GridResetPreparationWorker.shared.prepare { [self, asset] in
                 guard let reader = try? GridResetPCMReader(asset) else { return false }

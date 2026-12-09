@@ -2136,8 +2136,13 @@ extension PlaybackController {
             startSourcePreparation(tracked)
             return true
         }
-        if message.error == nil, case .grid(_, let deck, _, .reset, _) = tracked.control {
-            core.prepareScheduledGridReset(deck, commandID: message.commandID)
+        if message.error == nil {
+            switch tracked.control {
+            case .grid(_, let deck, _, .reset, _), .performance(.loop, let deck, _, _, _, false, 1, _, _, _, _):
+                core.prepareScheduledSplice(deck, commandID: message.commandID)
+            default:
+                break
+            }
         }
         if message.error != nil { cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations) }
         latestSources[tracked.lane] = nil
