@@ -719,6 +719,24 @@ public final class SampleTransport: @unchecked Sendable {
         }
         try send(command)
     }
+    package func setEQ(deck: DeckID, low: Double?, mid: Double?, high: Double?) throws {
+        var command = tdj_command()
+        command.kind = TDJ_EQ_SET
+        command.deck = index(deck)
+        if let low {
+            command.flag |= TDJ_EQ_LOW
+            command.value = low
+        }
+        if let mid {
+            command.flag |= TDJ_EQ_MID
+            command.value2 = mid
+        }
+        if let high {
+            command.flag |= TDJ_EQ_HIGH
+            command.value3 = high
+        }
+        try send(command)
+    }
     public func perform(
         _ action: PerformanceAction, deck: DeckID, generation: UInt64, value: Double = 0, end: Double = 0,
         enabled: Bool = true, quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false

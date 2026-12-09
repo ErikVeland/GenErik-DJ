@@ -81,6 +81,7 @@ enum S4MK2Event: Equatable {
     case bendEnd(DeckID)
     case native(NativeTraktorEvent)
     case gain(DeckID, Int?)
+    case eq(DeckID, MixerEQUpdate)
     case filter(DeckID, Int?)
     case loopMark(DeckID, end: Bool)
     case loopRecall(DeckID, stop: Bool)
@@ -315,14 +316,12 @@ struct S4MK2Controls {
         for (index, (deck, fader, eq)) in Self.mixer.enumerated() {
             let left = deck.leftSide
             if let value = pot(fader) { events.append(.pot(left ? .levelA : .levelB, deck, value)) }
-            let mixerKnobs: [(ControllerAction, Int)] = [
-                (left ? .highA : .highB, eq),
-                (left ? .midA : .midB, eq + 2), (left ? .lowA : .lowB, eq + 4),
-                (left ? .filterA : .filterB, eq + 6),
-            ]
-            for (action, offset) in mixerKnobs {
-                if let value = centeredPot(offset) { events.append(.pot(action, deck, value)) }
-            }
+            let bands = MixerEQUpdate(
+                low: centeredPot(eq + 4).map { 2 * $0 },
+                mid: centeredPot(eq + 2).map { 2 * $0 },
+                high: centeredPot(eq).map { 2 * $0 })
+            if !bands.isEmpty { events.append(.eq(deck, bands)) }
+            if let value = centeredPot(eq + 6) { events.append(.pot(left ? .filterA : .filterB, deck, value)) }
             let outer = index >= 2
             if pressed(left ? 0x0f : 0x0a, outer ? 0x80 : 0x40) {
                 events.append(.action(left ? .cueA : .cueB, deck, 1))

@@ -759,7 +759,11 @@ The R864 Mac benchmark measured 4.17 to 6.68 ns per frame for active EQ on one d
 
 R876 replayed all 4,096 raw positions on each of the six EQ knobs across decks A and B. The archived parser reaches the ends of the range 16 counts inside the calibration limits and reports unity within 32 counts of centre. Each changed knob sends all three band positions for its deck. The archived fields carry Low, High and Mid in that order. All 24,576 positions and 21,765 EQ messages passed. [ARM replay](../../tools/fidelity/arm_s4mk2_eq.py)
 
-GenErik applies the same calibration to Low, Mid and High. It skips duplicate values inside the centre detent and at the endpoints. The S4 MK2's additional C and D channels use the same calibration. The baseline failed four assertions for centre, endpoints and band routing. All 55 selected Mac tests and the iOS ARM64 syntax check passed. The app still dispatches changed bands separately. The order and delivery of simultaneous band changes under queue pressure remain open, as do physical knob pickup and paired A10X checks. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r876/`.
+GenErik applies the same calibration to Low, Mid and High. It skips duplicate values inside the centre detent and at the endpoints. The S4 MK2's additional C and D channels use the same calibration. The baseline failed four assertions for centre, endpoints and band routing. All 55 selected Mac tests and the iOS ARM64 syntax check passed. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r876/`.
+
+R877 sends the bands accepted from one S4 MK2 report in one render command per deck. The earlier separate commands produced a partial update with one slot free. During a full queue, the latest target per band survives, whether it comes from the hardware or the screen. Bands that have yet to pass pickup keep their prior values. An invalid band rejects the complete command.
+
+The archived 21,765 messages reproduced R876. The native comparison matched 27,252 stereo samples exactly against separate writes delivered in the same callback, across seven callback sizes. All 59 selected Mac tests passed. The iOS ARM64 syntax checks passed with the existing loop recorder conversion warning. Physical knob pickup, combined touch and hardware timing, and paired A10X checks remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r877/`.
 
 ### Deck EQ transitions
 

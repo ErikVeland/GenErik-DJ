@@ -117,6 +117,10 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_FILTER_POSITION 1
 #define TDJ_FILTER_RESONANCE 2
 #define TDJ_FILTER_ENABLE 4
+#define TDJ_EQ_SET 33
+#define TDJ_EQ_LOW 1
+#define TDJ_EQ_MID 2
+#define TDJ_EQ_HIGH 4
 #define TDJ_LOOP_REC_RECORD 0
 #define TDJ_LOOP_REC_PLAY 1
 #define TDJ_LOOP_REC_UNDO 2
