@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Replay Loop Off during a held Stutter. Determine whether TDJ1 reaches the no-loop release state through the normal controls. R1028 restores the retained loop on a playing deck when it admits the slice. Paired musical phase after a shared tempo edit, live Sync and simultaneous Stutter remain open. [Retained loop restore](fidelity-1.5.1.md#restore-the-retained-loop-when-stutter-starts) · [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
+1. Match the held Stutter exit from the performance dock. R1029 establishes that TDJ1 ends the slice on Loop Off and the later lift leaves audio unchanged. The tempo-edit replay captures the first incoming voice. Seed ordinary Play to verify the steady-clock return and preserve continuous source movement in GenErik. The Mac baseline and archive replay are in the fidelity record. Paired music through live Sync and simultaneous Stutter remains open. [Held Stutter Loop Off](fidelity-1.5.1.md#loop-off-during-a-held-stutter) · [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 
