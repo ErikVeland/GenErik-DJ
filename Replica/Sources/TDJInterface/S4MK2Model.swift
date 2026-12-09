@@ -288,6 +288,8 @@ struct S4MK2FXUnit {
                 }
             case .gridTempoFactor(let deck, let factor):
                 if stateKey == \.s4Performance { scaleS4GridTempo(deck: deck, factor: factor) }
+            case .gridReset(let deck):
+                if stateKey == \.s4Performance { resetS4Grid(deck: deck) }
             case .gridLockToggle(let deck):
                 if stateKey == \.s4Performance { toggleS4GridLock(deck: deck) }
             case .loopMark(let deck, let end):

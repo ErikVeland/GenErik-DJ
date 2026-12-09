@@ -389,6 +389,34 @@ func s4MK2ShiftedTempoPadsFireOnlyOnPress(right: Bool) {
 }
 
 @Test(arguments: [false, true])
+func s4MK2ShiftedThirdPadResetsOnlyOnPress(right: Bool) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let transport = right ? 11 : 12
+    let deck: DeckID = right ? .b : .a
+    let now = ContinuousClock.now
+    func input(_ buttons: UInt8) -> [S4MK2Event] {
+        report[transport] = buttons
+        return controls.consume(report, now: now).filter {
+            switch $0 {
+            case .gridReset, .gridDownbeat: true
+            default: false
+            }
+        }
+    }
+    #expect(input(8).isEmpty)
+    #expect(input(0x28).isEmpty)
+    _ = input(8)
+    _ = input(12)
+    #expect(input(0x2C) == [.gridDownbeat(deck, 2)])
+    #expect(input(12).isEmpty)
+    _ = input(8)
+    #expect(input(0x28) == [.gridReset(deck)])
+    #expect(input(0x28).isEmpty)
+    #expect(input(8).isEmpty)
+}
+
+@Test(arguments: [false, true])
 func s4MK2ShiftedFourthPadTogglesGridLockOnlyOnPress(right: Bool) {
     var controls = S4MK2Controls()
     var report = [UInt8](repeating: 0, count: 98)

@@ -143,16 +143,18 @@ extension ReplicaModel {
     /// RESET: back to the collection grid, or the analysed grid when there is none.
     public func resetGrid(deck: DeckID) {
         guard let track = track(deck), !gridLocked.contains(deck) else { return }
+        guard let original = gridResetBaseline(for: track) else { return }
+        saveGrid(original, deck: deck)
+    }
+
+    func gridResetBaseline(for track: Track) -> BeatGrid? {
         let analysis = track.analysis
-        let original =
-            track.traktorPreparation?.normalized.grid
+        return track.traktorPreparation?.normalized.grid
             ?? analysis.bpm.flatMap { bpm in
                 try? BeatGrid(
                     bpm: bpm, anchorFrame: analysis.beatAnchorFrame ?? 0, sampleRate: analysis.sampleRate,
                     downbeatOffset: analysis.detectedDownbeatOffset ?? 0)
             }
-        guard let original else { return }
-        saveGrid(original, deck: deck)
     }
     /// Makes the given beat the first beat of its bar.
     public func setDownbeat(atBeat beat: Int, deck: DeckID) {

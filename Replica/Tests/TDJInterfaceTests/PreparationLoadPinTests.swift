@@ -1088,6 +1088,40 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: [110.0, 144.0])
+@MainActor func s4MK2ResetRestoresTheGridBaselineAndRetainsPlatterNudge(editedBPM: Double) async throws {
+    let original = try BeatGrid(bpm: editedBPM, anchorFrame: 4800, sampleRate: 48_000, downbeatOffset: 2)
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: original, gridIsManual: true)
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    let baseline = try #require(model.gridResetBaseline(for: fixture.a))
+    let source = try #require(playback.core.snapshot()?.a.sourceFrame)
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    model.moveS2Grid(deck: .a, ticks: 1, s4PlatterHeld: false)
+
+    model.toggleS4GridLock(deck: .a)
+    model.resetS4Grid(deck: .a)
+    #expect(playback.core.snapshot()?.a.grid == original)
+    model.toggleS4GridLock(deck: .a)
+    model.resetS4Grid(deck: .a)
+    #expect(playback.core.snapshot()?.a.grid == baseline)
+    #expect(model.gridDraft[.a]?.downbeatOffset == baseline.downbeatOffset)
+    #expect(model.s2Grids[.a]?.s4PhaseTicks == 3333)
+
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    let final = try #require(playback.core.snapshot()?.a.grid)
+    #expect(final.bpm == baseline.bpm && final.downbeatOffset == baseline.downbeatOffset)
+    #expect(abs(final.anchorFrame * 44_100 / 48_000 - 15) < 0.000001)
+    #expect(playback.core.snapshot()?.a.sourceFrame == source)
+    await model.flushWrites()
+    #expect(model.library.track(id: fixture.a.id)?.grid == final)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [false, true])
 @MainActor func s4MK2GridLockPreservesTheOpenDraftAndPersistsBothToggles(initiallyLocked: Bool) async throws {
     let fixture = try pinTestFixture { track in

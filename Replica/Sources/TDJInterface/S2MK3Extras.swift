@@ -10,6 +10,7 @@ extension DeckPlaybackSnapshot {
 enum S4GridPadEdit {
     case numbered(Int)
     case tempoFactor(Float)
+    case reset
 }
 
 struct S2GridContact {
@@ -60,8 +61,8 @@ struct S2GridContact {
     }
 
     mutating func rebaseS4Grid(on grid: BeatGrid) {
+        let downbeat = preview.downbeatOffset == original.downbeatOffset ? grid.downbeatOffset : preview.downbeatOffset
         original = grid
-        let downbeat = preview.downbeatOffset
         preview = grid
         try? preview.selectDownbeat(downbeat)
         try? preview.shiftWaveform(bySourceFrames: -s4PhaseTicks / FixedGridOriginEdit.clockRate * grid.sampleRate)
@@ -149,6 +150,11 @@ extension ReplicaModel {
     func scaleS4GridTempo(deck: DeckID, factor: Float) {
         guard let contact = s2Grids[deck], contact.usesS4Platter, gridPreparation(deck)?.gridLocked == false else { return }
         queueS4GridPadEdit(.tempoFactor(factor), contact: contact, deck: deck)
+    }
+
+    func resetS4Grid(deck: DeckID) {
+        guard let contact = s2Grids[deck], contact.usesS4Platter, gridPreparation(deck)?.gridLocked == false else { return }
+        queueS4GridPadEdit(.reset, contact: contact, deck: deck)
     }
 
     private func queueS4GridPadEdit(_ edit: S4GridPadEdit, contact: S2GridContact, deck: DeckID) {
@@ -271,6 +277,10 @@ extension ReplicaModel {
             let bpm = Float(grid.bpm) * factor
             guard bpm > 40, bpm < 250, (try? grid.setBPM(Double(bpm))) != nil else { return }
             edit = .tempoFit
+        case .reset:
+            guard let track = track(deck), let baseline = gridResetBaseline(for: track) else { return }
+            grid = baseline
+            edit = grid.bpm == contact.original.bpm ? .phase : .tempoFit
         }
         if grid != contact.original {
             writeS4Grid(grid, contact: contact, deck: deck, edit: edit)
