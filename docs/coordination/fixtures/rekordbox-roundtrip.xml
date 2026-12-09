@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <PRODUCT Name="GenErik DJ Sync Fixture" Version="2.0" Company="GenErik DJ"/>
+  <COLLECTION Entries="2">
+    <TRACK TrackID="101" Name="Grid &amp; Cue" Artist="Fixture" Location="file://localhost/tmp/GenErik%20Sync/grid%20and%20cue.wav" AverageBpm="120.00" Tonality="Am">
+      <TEMPO Inizio="0.125" Bpm="120.00" Metro="4/4" Battito="1"/>
+      <TEMPO Inizio="16.125" Bpm="126.00" Metro="4/4" Battito="1"/>
+      <POSITION_MARK Name="Hot Cue A" Type="0" Start="1.125" Num="0"/>
+      <POSITION_MARK Name="Memory loop" Type="4" Start="8.125" End="10.125" Num="-1"/>
+    </TRACK>
+    <TRACK TrackID="202" Name="Second Track" Artist="Fixture" Location="file://localhost/tmp/GenErik%20Sync/second.wav" AverageBpm="128.00">
+      <TEMPO Inizio="0.250" Bpm="128.00" Metro="4/4" Battito="1"/>
+    </TRACK>
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE Type="0" Name="ROOT" Count="1">
+      <NODE Type="0" Name="Sync Fixtures" Count="1">
+        <NODE Type="1" Name="Two-way round trip" KeyType="0" Entries="2">
+          <TRACK Key="202"/>
+          <TRACK Key="101"/>
+        </NODE>
+      </NODE>
+    </NODE>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>
