@@ -364,6 +364,7 @@ func twoFingerLoopRetainsTouchUpWhileMixing(releaseSecondFirst: Bool) async thro
     #expect(model.playbackSnapshot?.b.mixer.low == 0.5)
     fade(.began, y: 0.3)
     fade(.moved, y: 0.42)
+    fade(.moved, y: 0.66)
     waveform(.began, [shiftedP, shiftedQ, extra])
     try expectLoop(start + beat, beats: 2)
 
@@ -455,7 +456,7 @@ func movingTwoFingerLoopStopsAtTrackEdgeWithoutResizing(towardEnd: Bool) async t
     await model.finishForShutdown()
 }
 
-@Test @MainActor func crossfaderRetainsTheFirstContactAndItsTravelThroughRelease() {
+@Test @MainActor func crossfaderRetainsEachContactTravelAndUsesTheLastSurvivor() {
     let session = CrossfaderGestureSession()
     let first = SurfacePoint(id: 1, x: 0.5, y: 0.25)
     let other = SurfacePoint(id: 2, x: 0.5, y: 0.9)
@@ -470,13 +471,14 @@ func movingTwoFingerLoopStopsAtTrackEdgeWithoutResizing(towardEnd: Bool) async t
     var lifted = first
     lifted.y = 0.75
     send(.ended, [lifted, other], height: 200, ending: [1])
-    send(.moved, [other], height: 200)
+    let moved = SurfacePoint(id: other.id, x: 0.5, y: 0.75)
+    send(.moved, [moved], height: 300)
     send(.ended, [other], height: 200, ending: [2])
-    #expect(values == [0.1875, 0.8125])
+    #expect(values == [0.1875, 170.0 / 180.0, 170.0 / 180.0, 140.0 / 180.0])
 
     send(.began, [other], height: 200)
     send(.cancelled, [other], height: 200, ending: [2])
-    #expect(values == [0.1875, 0.8125, 170.0 / 180.0])
+    #expect(values == [0.1875, 170.0 / 180.0, 170.0 / 180.0, 140.0 / 180.0, 170.0 / 180.0])
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor

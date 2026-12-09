@@ -152,36 +152,43 @@ enum FaderAxis: Equatable { case horizontal, vertical }
 }
 
 @MainActor final class CrossfaderGestureSession {
+    static let systemCancellation = TouchSurfaceSystemCancellation.releaseContacts
+
     private struct Contact {
         let id: Int
         let height: Double
         let inset: Double
-        var lastValue: Double?
+        var y: Double
+
+        var value: Double { CrossfaderGestureSession.value(y: y * height, height: height, inset: inset) }
     }
 
-    private var contact: Contact?
+    private var contacts: [Contact] = []
 
     func handle(_ event: SurfaceEvent, height: Double, inset: Double, change: (Double) -> Void) {
-        if event.phase == .cancelled {
-            contact = nil
-            return
-        }
-        defer {
-            if event.remaining.isEmpty { contact = nil }
-        }
-        if event.phase == .began, contact == nil, let first = event.remaining.first {
-            contact = Contact(id: first.id, height: height, inset: inset)
-        }
-        guard var owner = contact, let point = event.points.first(where: { $0.id == owner.id }) else { return }
-        let value = Self.value(y: point.y * owner.height, height: owner.height, inset: owner.inset)
-        if value != owner.lastValue {
-            owner.lastValue = value
-            contact = owner
-            change(value)
+        switch event.phase {
+        case .began:
+            let count = contacts.count
+            for point in event.points where !contacts.contains(where: { $0.id == point.id }) {
+                contacts.append(Contact(id: point.id, height: height, inset: inset, y: point.y))
+            }
+            if contacts.count > count, let target = contacts.last?.value { change(target) }
+        case .moved:
+            let previous = contacts.last?.value
+            for point in event.points where event.changed?.contains(point.id) != false {
+                if let index = contacts.firstIndex(where: { $0.id == point.id }) { contacts[index].y = point.y }
+            }
+            if let target = contacts.last?.value, target != previous { change(target) }
+        case .ended:
+            let count = contacts.count
+            contacts.removeAll { event.ending.contains($0.id) }
+            if contacts.count < count, let target = contacts.last?.value { change(target) }
+        case .cancelled:
+            contacts.removeAll(keepingCapacity: true)
         }
     }
 
-    static func value(y: Double, height: Double, inset: Double) -> Double {
+    nonisolated static func value(y: Double, height: Double, inset: Double) -> Double {
         min(1, max(0, (y - inset) / max(1, height - inset * 2)))
     }
 }

@@ -74,6 +74,91 @@ import Testing
     return (model, root, startup)
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func iPadCrossfaderReleasesToTheSurvivorAndLeavesTheZ1SettingOnFinalLift(cancelled: Bool, newestFirst: Bool) async throws {
+    let (model, root, startup) = try nativeZ1Fixture()
+    let (control, controlRoot, _) = try nativeZ1Fixture()
+    defer {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: controlRoot)
+    }
+    func hardware(_ raw: UInt16, buttons: UInt8 = 0) throws -> Z1InputReport {
+        var controls = [UInt16](repeating: 2048, count: 14)
+        controls[10] = 0
+        controls[11] = 4095
+        controls[12] = 4095
+        controls[13] = raw
+        let report = try startup.input(.init(reportID: 1, payload: controls.flatMap {
+            [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)]
+        } + [buttons]))
+        return try #require(report)
+    }
+    for fixture in [model, control] {
+        for deck in DeckID.primary {
+            let stereo: [Float] = deck == .a ? [0.25, 0] : [0, -0.125]
+            let pcm = try PCMAsset(interleavedStereo: Array(repeating: stereo, count: 8192).flatMap { $0 }, sampleRate: 48000)
+            let generation = try fixture.playback.core.load(pcm, deck: deck, grid: nil)
+            try fixture.playback.core.play(deck: deck, generation: generation)
+        }
+        fixture.receiveZ1(try hardware(2048))
+        fixture.receiveZ1(try hardware(2048, buttons: 1))
+        fixture.setMixer(.monitor, value: 1)
+        _ = fixture.playback.core.renderBusesOffline(frames: 512)
+    }
+    let session = CrossfaderGestureSession()
+    var older = SurfacePoint(id: 1, x: 0.5, y: 0.25)
+    var newer = SurfacePoint(id: 2, x: 0.5, y: 0.75)
+    func send(_ phase: SurfaceEvent.Phase, _ points: [SurfacePoint], ending: Set<Int> = [], changed: Set<Int>? = nil) {
+        session.handle(.init(phase: phase, points: points, ending: ending, changed: changed), height: 100, inset: 0) {
+            model.setMixer(.crossfader, value: $0)
+        }
+    }
+    func position(_ expected: Double) throws {
+        #expect(abs(try #require(model.playback.core.snapshot()).crossfader - expected) < 0.000001)
+        #expect(abs(model.controlDisplay.crossfader - expected) < 0.000001)
+    }
+    func lift(_ contact: SurfacePoint, points: [SurfacePoint]) {
+        if cancelled {
+            CrossfaderGestureSession.systemCancellation.deliver(ownsContact: true, cancel: {
+                send(.cancelled, points, ending: Set(points.map(\.id)))
+            }, release: { send(.ended, points, ending: [contact.id]) })
+        } else {
+            send(.ended, points, ending: [contact.id])
+        }
+    }
+    send(.began, [older])
+    send(.began, [older, newer])
+    try position(0.75)
+    older.y = 0.4
+    send(.moved, [older, newer], changed: [older.id])
+    try position(0.75)
+    newer.y = 0.82
+    send(.moved, [older, newer], changed: [newer.id])
+    try position(0.82)
+    let ending = newestFirst ? newer : older
+    var survivor = newestFirst ? older : newer
+    var finalPoint = ending
+    finalPoint.y = 0.96
+    lift(ending, points: [finalPoint, survivor])
+    try position(survivor.y)
+    survivor.y = 0.62
+    send(.moved, [survivor], changed: [survivor.id])
+    try position(0.62)
+    let finalHardware = try hardware(1100)
+    for fixture in [model, control] { fixture.receiveZ1(finalHardware) }
+    let expectedPosition = try #require(control.playback.core.snapshot()).crossfader
+    survivor.y = 0.92
+    lift(survivor, points: [survivor])
+    try position(expectedPosition)
+    let actual = model.playback.core.renderBusesOffline(frames: 128)
+    let expected = control.playback.core.renderBusesOffline(frames: 128)
+    #expect(actual.left == expected.left && actual.right == expected.right)
+    #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+    #expect(expected.cueLeft.allSatisfy { $0 == 0 } && expected.cueRight.contains { $0 < 0 })
+    await model.finishForShutdown()
+    await control.finishForShutdown()
+}
+
 private func nativeZ1FilterReport(_ startup: Z1AccessoryProtocol.Startup, deck: DeckID, x: UInt16, buttons: UInt8)
     throws -> Z1InputReport
 {

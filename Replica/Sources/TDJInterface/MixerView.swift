@@ -188,7 +188,7 @@ private struct RetainedFilterGrid: View, Equatable {
     @ViewBuilder private func touchInput(height: CGFloat, inset: CGFloat) -> some View {
         #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad {
-                TouchSurface(geometryPolicy: .retainContactSpace) {
+                TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: CrossfaderGestureSession.systemCancellation) {
                     contact.handle($0, height: height, inset: inset, change: setPosition)
                 }
             } else {
