@@ -83,8 +83,7 @@ class RenderedSyncButton(SyncButton):
         low = min([min(SOURCE_POSITIONS) - WARMUP - 255, *(cursor for _, _, cursor, _ in scheduled)])
         high = max([max(SOURCE_POSITIONS) + FOLLOWUP_FRAMES,
                     *(cursor + FOLLOWUP_FRAMES * max(1, speed) for _, _, cursor, speed in scheduled)])
-        for chunk in range(low // CHUNK_FRAMES, int(high) // CHUNK_FRAMES + 1):
-            self.cache_block(0, chunk, 1, TAG)
+        self.prime_cache(low, high, scheduled, event)
         self.prepare_render_context(engine, block)
         # Begin before the old voice's fade so its cursor reaches the supplied mixer snapshot.
         origin = event - WARMUP - 256
@@ -97,6 +96,10 @@ class RenderedSyncButton(SyncButton):
         combined = [(a + c, b + d) for (a, b), (c, d) in zip(outgoing, incoming)]
         result["canceled_voices"] = len(committed) - sum(not end or start < end for start, end, _, _ in scheduled)
         return result, combined, outgoing, incoming, cue
+
+    def prime_cache(self, low, high, scheduled, event):
+        for chunk in range(low // CHUNK_FRAMES, int(high) // CHUNK_FRAMES + 1):
+            self.cache_block(0, chunk, 1, TAG)
 
     def handoff(self, selected, request, tempo, locked, block):
         result, combined, outgoing, incoming, cue = self.capture(selected, request, tempo, locked, block)
