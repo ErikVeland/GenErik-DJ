@@ -4,7 +4,7 @@ from itertools import product
 
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_D8, UC_ARM_REG_D13, UC_ARM_REG_D15, UC_ARM_REG_LR, UC_ARM_REG_PC
-from unicorn.arm_const import UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R8, UC_ARM_REG_SP
+from unicorn.arm_const import UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R8, UC_ARM_REG_R10, UC_ARM_REG_R11, UC_ARM_REG_SP
 
 from arm_channel_filter import float_word
 from arm_hotcue_launch import arm, get, put, regs, sentinel, stack
@@ -16,12 +16,17 @@ def verify_stripe_release(archive, controller, deck, voice, entries, engine, map
     binding, listener, bits, contact, reply, field, queue = (
         archive.allocate(size) for size in (8, 0x80, 8, 4, 0xCC, 4, 256 * 0xCC)
     )
+    rate_word, unwind = (archive.allocate(size) for size in (4, 0x200))
     provider = get(0x798124)[0]
     saved_provider = bytes(arm.mem_read(provider, 0xDC))
     put(binding + 4, listener)
     put(listener + 0x30, bits)
     motion_targets, preview_requests = [], []
     initial_cursor = 100_000_000
+    parked_cursor = initial_cursor + 2_500_000
+    put(engine + 0x7F8, entries + 4)
+    put(engine + 0xA98, 0, 0, 0, 0, float_word(120))
+    put(rate_word, float_word(2))
 
     def bridge(cpu, address, _size, _context):
         if address == 0x2A4D8:
@@ -34,7 +39,8 @@ def verify_stripe_release(archive, controller, deck, voice, entries, engine, map
             return
         if address == 0x17AB48:
             # Supply the active voice report used to anchor the stripe.
-            put(cpu.reg_read(regs[2]), *words(initial_cursor))
+            cursor = parked_cursor if cpu.reg_read(UC_ARM_REG_LR) == 0x18196F else initial_cursor
+            put(cpu.reg_read(regs[2]), *words(cursor))
             put(cpu.reg_read(regs[3]), 0, 0)
         if address == 0x34BA8:
             motion_targets.append(long_word(*get(cpu.reg_read(regs[1]), 2)))
@@ -46,10 +52,8 @@ def verify_stripe_release(archive, controller, deck, voice, entries, engine, map
 
     hooks = [
         arm.hook_add(UC_HOOK_CODE, bridge, begin=address, end=address)
-        for address in (0x2A4D8, 0x17AB48, 0x33BB0, 0x34BA8, 0x1808FE, 0x352E4)
+        for address in (0x2A4D8, 0x17AB48, 0x33BB0, 0x34BA8, 0x1808FE, 0x352E4, 0x17B118, 0x18E3B0, 0x179524)
     ]
-    arm.mem_write(deck + 0xC1, b"\1\0\0")
-    arm.mem_write(voice + 0x4C, b"\1")
     arm.mem_write(controller + 0xBD, b"\1")
 
     def cue_level(side):
@@ -72,11 +76,27 @@ def verify_stripe_release(archive, controller, deck, voice, entries, engine, map
                 assert arm.reg_read(regs[0]) == 1 and get(field)[0] & 0xFF == shifted
             archive.call(0x2A710, controller, message, entries, reply)
 
+    def move(side, delta, held):
+        cursor = long_word(*get(controller + 0x2C, 2))
+        before = get(provider + 0x10)[0]
+        put(provider + side * 24 + 0x78, delta)
+        archive.call(0x148344, provider, side, rate_word)
+        message = queue + before * 0xCC
+        archive.call(0x32DBF6, message, 0x3A, field)
+        assert arm.reg_read(regs[0]) == 1 and get(field)[0] & 0xFF == held
+        send_packets(side, before, [0xB1])
+        assert motion_targets.pop() == cursor + delta * (500_000 if held else 100_000)
+        assert preview_requests.pop() == 4 * 4096
+        assert get(controller + 8)[0] == 5 and cue_level(side) == 54
+
     try:
         for side, shift_at_lift, rate in product((0, 1), (0, 1), (-3.001, -3, 0, 3, 3.001)):
             callback = (0x1591C6, 0x159240)[side]
             arm.mem_write(provider, bytes(0xDC))
             put(provider + 8, queue, 0, 0)
+            put(deck + 8, 100 + side)
+            arm.mem_write(deck + 0xC1, b"\1\0\0")
+            arm.mem_write(voice + 0x4C, b"\1")
             put(controller + 8, 1, 1)
             put(controller + 0x2C, 0, 0)
             put(bits, 1 << 27 if side == 1 else 0, 1 << 3 if side == 0 else 0)
@@ -85,23 +105,18 @@ def verify_stripe_release(archive, controller, deck, voice, entries, engine, map
             send_packets(side, 0, [0xB0], 1)
             assert get(controller + 8)[0] == 5 and cue_level(side) == 54
             assert long_word(*get(controller + 0x2C, 2)) == initial_cursor
+            move(side, -2, 1)
 
+            before = get(provider + 0x10)[0]
             put(provider + side * 24 + 0x40, float_word(rate))
             put(bits, shift_at_lift << 27 if side == 1 else 0, shift_at_lift << 3 if side == 0 else 0)
             put(contact, 0)
             archive.call(callback, binding, contact)
             lift = [0xB2, 0x26] if abs(rate) <= 3 else [0xB2]
-            send_packets(side, 1, lift, shift_at_lift)
+            send_packets(side, before, lift, shift_at_lift)
             assert get(controller + 8)[0] == 5 and cue_level(side) == 54
 
-            for delta, fast in ((1, 0), (-2, 1)):
-                cursor = long_word(*get(controller + 0x2C, 2))
-                before = 1 + len(lift) + fast
-                archive.call(0x1480EE, provider, side, delta, fast, stack_args=(0,))
-                send_packets(side, before, [0xB1])
-                assert motion_targets.pop() == cursor + delta * (500_000 if fast else 100_000)
-                assert preview_requests.pop() == 4 * 4096
-                assert get(controller + 8)[0] == 5 and cue_level(side) == 54
+            move(side, 1, 0)
 
             message = queue + 5 * 0xCC
             archive.call(0x32D2E2, message, 0x17)
@@ -109,11 +124,23 @@ def verify_stripe_release(archive, controller, deck, voice, entries, engine, map
             archive.call(0x2A710, controller, message, entries, reply)
             assert get(controller + 8)[0] == 1 and cue_level(side) == 6
             assert get(reply)[0] == 0xB5
+            assert arm.mem_read(voice + 0x4C, 1) == b"\1"
+
+            arm.mem_write(stack + 0x1204, bytes(arm.mem_read(reply, 0xCC)))
+            arm.reg_write(UC_ARM_REG_SP, stack)
+            arm.reg_write(UC_ARM_REG_R8, stack + 0xC88)
+            arm.reg_write(UC_ARM_REG_R10, unwind)
+            arm.reg_write(UC_ARM_REG_R11, engine)
+            arm.emu_start(0x57C0B, 0x1819A6, count=1500)
+            assert arm.reg_read(UC_ARM_REG_PC) == 0x1819A6
+            assert arm.mem_read(deck + 0xC1, 3) == bytes(3)
+            assert arm.mem_read(voice + 0x4C, 1) == b"\0"
+            assert long_word(*get(deck + 0x44, 2)) == parked_cursor
     finally:
         arm.mem_write(provider, saved_provider)
         for hook in hooks:
             arm.hook_del(hook)
-    print("20 stripe navigation sequences passed across both sides, with 40 turns after lift.")
+    print("20 stripe navigation sequences, 40 held/released wheel turns and 20 Stop replies passed.")
 
 
 def verify_loop_clock(archive, deck, engine, set_deck, transport, mapping):

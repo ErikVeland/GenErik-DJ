@@ -1,7 +1,7 @@
 import Foundation
-import TDJCore
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
 @Test func s4MK2PlayLampLightsBeforeQueuedPlaybackStarts() throws {
@@ -54,7 +54,7 @@ func s4MK2ShiftedPlatterCueUsesTheArchivedClock(loopLength: Int) throws {
     let early = try #require(core.snapshot())
     try #require(early.a.touchActive && early.a.touchWasPlaying && early.masterBeat < 0.5)
     try #require(early.a.loopEnabled == (loop != nil))
-    let feedback = S4MK2Lights.Feedback(controllerJogTouched: [.a])
+    let feedback = S4MK2Lights.Feedback(stripeNavigation: [.a])
     #expect(S4MK2Lights.report(snapshot: early, controls: controls, feedback: .init())[83] == 6)
     var lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
     #expect(Array(lights[83...84]) == [54, 127])
@@ -77,10 +77,8 @@ func s4MK2ShiftedPlatterCueUsesTheArchivedClock(loopLength: Int) throws {
     report[16] = 0
     _ = controls.consume(report)
     lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
-    #expect(lights[83] == 6)
-    report[16] = 1
-    _ = controls.consume(report)
-    lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: feedback)
+    #expect(lights[83] == 54)
+    lights = S4MK2Lights.report(snapshot: early, controls: controls, feedback: .init())
     #expect(lights[83] == 6)
 }
 
@@ -138,50 +136,98 @@ func s4MK2ShiftPlayTogglesKeyLockOnTheSelectedLayer(left: Bool, outer: Bool) {
 }
 
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {
-    var base = URL(fileURLWithPath: #filePath)
-    for _ in 0..<4 { base.deleteLastPathComponent() }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
-    await model.importFiles([base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")])
-    let track = try #require(model.library.tracks.first)
-    model.load(trackID: track.id, deck: .a)
-    await model.flushWrites()
+    let store = try WorkspaceStore(root: root)
+    let analysis = AudioAnalysis(
+        implementation: "s4-fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: 48_000, frameCount: 96_000, channelCount: 2, waveformFramesPerBin: 80, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "S4 fixture", mediaFilename: "fixture.wav", analysis: analysis)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let playback = try PlaybackController(offline: true)
+    let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.25, count: 192_000), sampleRate: 48_000)
+    try await playback.load(track: track, store: store, deck: .a, preparedAsset: asset)
+    model.loaded[.a] = track.id
+    model.refreshPlayback()
 
     var controls = S4MK2Controls()
     var bytes = [UInt8](repeating: 0, count: 98)
-    func send(_ transport: UInt8) {
+    func send(_ transport: UInt8, platter: UInt8 = 0, wheel: UInt8 = 0) -> [S4MK2Event] {
         bytes[12] = transport
-        for event in controls.consume(bytes) {
-            if case .action(let action, let deck, let value) = event {
+        bytes[16] = platter
+        bytes[0] = wheel
+        let snapshot = model.playbackSnapshot
+        let events = controls.consume(bytes, navigatingStripeDecks: snapshot.map(model.activeS4StripeNavigation) ?? []) {
+            guard let snapshot else { return false }
+            return model.canStartS4StripeNavigation($0, state: snapshot[$0])
+        }
+        for event in events {
+            switch event {
+            case .action(let action, let deck, let value):
                 model.applyController(action, value: value, targetDeck: deck)
+            case .stripeBegin(let deck):
+                model.beginS4StripeNavigation(deck)
+            case .stripeMove(let deck, let ticks, let held):
+                model.moveS4StripeNavigation(deck, ticks: ticks, platterHeld: held)
+            default: break
             }
         }
+        return events
     }
 
     let ready = try #require(model.playbackSnapshot).a
     #expect(ready.phase == .ready || ready.phase == .paused)
-    send(8)
-    send(9)
+    _ = send(8)
+    _ = send(9)
     await model.flushWrites()
     let parked = try #require(model.playbackSnapshot).a
     #expect(parked.phase == ready.phase && parked.sourceFrame == ready.sourceFrame)
     #expect(parked.keylock != ready.keylock)
 
-    send(0)
-    send(1)
+    _ = send(0)
+    _ = send(1)
     _ = model.playback.core.renderOffline(frames: 4096)
     model.refreshPlayback()
     let playing = try #require(model.playbackSnapshot).a
     #expect(playing.phase == .playing)
-    send(8)
-    send(9)
+    _ = send(8)
+    _ = send(9)
     _ = model.playback.core.renderOffline(frames: 4096)
     model.refreshPlayback()
     await model.flushWrites()
     let continued = try #require(model.playbackSnapshot).a
     #expect(continued.phase == .playing && continued.sourceFrame > playing.sourceFrame)
     #expect(continued.keylock == ready.keylock && continued.synced == ready.synced)
+
+    #expect(send(8, platter: 1).contains(.stripeBegin(.a)))
+    let anchor = try #require(model.viewport[.a])
+    #expect(anchor == continued.waveformFrame)
+    #expect(send(0, platter: 1, wheel: 2).contains(.stripeMove(.a, ticks: 2, platterHeld: true)))
+    #expect(!send(0, wheel: 2).contains(.action(.jogTouchA, .a, 0)))
+    #expect(send(0, wheel: 3).contains(.stripeMove(.a, ticks: 1, platterHeld: false)))
+    let sampleRate = try #require(model.playback.core.asset(generation: continued.generation)).sampleRate
+    let target = try #require(model.viewport[.a])
+    #expect(abs(target - anchor - sampleRate * 0.11) < 1e-6)
+
+    let audio = model.playback.core.renderOffline(frames: 1024)
+    #expect(audio.left.allSatisfy { abs($0) > 0.01 })
+    model.refreshPlayback()
+    let moving = try #require(model.playbackSnapshot)
+    #expect(!moving.a.touchActive && moving.a.sourceFrame > continued.sourceFrame)
+    #expect(model.viewport[.a] == target)
+    #expect(model.activeS4StripeNavigation(moving) == [.a])
+
+    #expect(send(1, wheel: 3).contains(.action(.playA, .a, 1)))
+    _ = model.playback.core.renderOffline(frames: 1024)
+    model.refreshPlayback()
+    let stopped = try #require(model.playbackSnapshot)
+    #expect(!stopped.a.phase.active && !model.previewing.contains(.a))
+    #expect(model.activeS4StripeNavigation(stopped).isEmpty)
+    #expect(abs(stopped.a.sourceFrame - moving.a.sourceFrame) < 1024)
 }
 
 @Test func s4MK2TransportLightsMatchArchivedSteadyAndHeldStates() throws {

@@ -10,6 +10,49 @@ extension ReplicaModel {
             status = error.localizedDescription
         }
     }
+
+    func canStartS4StripeNavigation(_ deck: DeckID, state: DeckPlaybackSnapshot) -> Bool {
+        state.phase == .playing && !state.touchActive && !state.braking
+            && !editing.contains(deck) && !frozen.contains(deck)
+            && !preparingTrack.contains(deck) && pendingNativeSelection[deck] == nil
+    }
+
+    func activeS4StripeNavigation(_ snapshot: PlaybackSnapshot) -> Set<DeckID> {
+        Set(s4StripePreviews.keys.filter { isS4StripeNavigationActive($0, state: snapshot[$0]) })
+    }
+
+    private func isS4StripeNavigationActive(_ deck: DeckID, state: DeckPlaybackSnapshot) -> Bool {
+        s4StripePreviews[deck] == state.generation && canStartS4StripeNavigation(deck, state: state)
+            && canReturnFromStripePreview(deck) && pendingStripeJumps[deck] == nil
+    }
+
+    func beginS4StripeNavigation(_ deck: DeckID) {
+        guard let state = playback.core.snapshot()?[deck], canStartS4StripeNavigation(deck, state: state),
+              playback.core.asset(generation: state.generation) != nil
+        else { return }
+        stopGridInspectionMotion(deck: deck)
+        viewport[deck] = state.waveformFrame
+        loadedWaveformPresentations[deck] = nil
+        previewing.insert(deck)
+        releasedStripePreviews.insert(deck)
+        s4StripePreviews[deck] = state.generation
+    }
+
+    func moveS4StripeNavigation(_ deck: DeckID, ticks: Int, platterHeld: Bool) {
+        guard let generation = s4StripePreviews[deck], let snapshot = playback.core.snapshot(),
+              isS4StripeNavigationActive(deck, state: snapshot[deck]),
+              let asset = playback.core.asset(generation: generation)
+        else { return }
+        let current = viewport[deck] ?? snapshot[deck].waveformFrame
+        let step = asset.sampleRate * (platterHeld ? 0.05 : 0.01)
+        let frame = min(Double(asset.frames - 1), max(0, current + Double(ticks) * step))
+        if viewport[deck] != frame { viewport[deck] = frame }
+    }
+
+    func cancelS4StripeNavigation(_ deck: DeckID) {
+        guard s4StripePreviews.removeValue(forKey: deck) != nil else { return }
+        previewing.remove(deck)
+    }
 }
 
 struct S4MK2FXUnit {
@@ -87,7 +130,13 @@ struct S4MK2FXUnit {
             connection.onFrame = { [weak self] frame in
                 guard let self else { return }
                 if frame.reportID == 1 {
-                    for event in s4Controls.consume(frame.payload) { applyNativeMK2Event(event) }
+                    let snapshot = playbackSnapshot
+                    let navigating = snapshot.map(activeS4StripeNavigation) ?? []
+                    let events = s4Controls.consume(frame.payload, navigatingStripeDecks: navigating) { deck in
+                        guard let snapshot else { return false }
+                        return canStartS4StripeNavigation(deck, state: snapshot[deck])
+                    }
+                    for event in events { applyNativeMK2Event(event) }
                 } else {
                     s4Controls.addCalibration(frame)
                 }
@@ -107,6 +156,7 @@ struct S4MK2FXUnit {
                 applyTraktorDeckAction(deck.leftSide ? .jogTouchA : .jogTouchB, deck: deck, value: 0, quantized: false)
             }
             for deck in DeckID.allCases { releaseS4PerformanceContacts(deck) }
+            for deck in Array(s4StripePreviews.keys) { cancelS4StripeNavigation(deck) }
             for deck in s4Controls.bent { resetControllerWheelJog(deck) }
             for deck in s4Controls.gridEditing { endS2Grid(deck: deck, save: false) }
             if s2Connection?.isReceiving != true, s3Connection?.isReceiving != true {
@@ -168,13 +218,16 @@ struct S4MK2FXUnit {
             case .micLevel(let value):
                 playback.core.setS4MicLevel(value)
             case .layer(let deck):
-                releaseS4PerformanceContacts(
-                    deck.leftSide
-                        ? (deck == .a ? .c : .a)
-                        : (deck == .b ? .d : .b), stateKey: stateKey)
+                let old = deck.leftSide ? (deck == .a ? DeckID.c : .a) : (deck == .b ? .d : .b)
+                if stateKey == \.s4Performance { cancelS4StripeNavigation(old) }
+                releaseS4PerformanceContacts(old, stateKey: stateKey)
                 self[keyPath: stateKey].takeover[deck]?[deck.leftSide ? .tempoA : .tempoB] = nil
             case .bendEnd(let deck):
                 resetControllerWheelJog(deck)
+            case .stripeBegin(let deck):
+                beginS4StripeNavigation(deck)
+            case .stripeMove(let deck, let ticks, let platterHeld):
+                moveS4StripeNavigation(deck, ticks: ticks, platterHeld: platterHeld)
             case .native(.move(let deck, let detents, let shifted)):
                 if moveS4SliceBank(deck, detents: detents, resize: shifted, stateKey: stateKey) { return }
                 let beats = self[keyPath: stateKey].jumpBeats[deck, default: 4]
@@ -192,6 +245,7 @@ struct S4MK2FXUnit {
                     applyNativeTraktorEvent(.loopSize(deck, detents, shifted: false), isS3: false)
                 }
             case .native(.eject(let deck)):
+                if stateKey == \.s4Performance { cancelS4StripeNavigation(deck) }
                 releaseS4PerformanceContacts(deck, stateKey: stateKey)
                 ejectNativeTraktorDeck(deck)
             case .native(.park(let deck, let atCue)):
@@ -220,6 +274,7 @@ struct S4MK2FXUnit {
                 guard let bpm = playbackSnapshot?.masterBPM, bpm > 0 else { return }
                 setMasterBPM(min(300, max(30, bpm + Double(detents) * 0.1)))
             case .gridToggle(let deck):
+                if stateKey == \.s4Performance { cancelS4StripeNavigation(deck) }
                 releaseS4PerformanceContacts(deck, stateKey: stateKey)
                 beginS2Grid(deck: deck, anchor: false)
             case .gridDownbeat(let deck, let beat):
@@ -588,7 +643,7 @@ struct S4MK2FXUnit {
         func refreshS4Lights() {
             guard let connection = s4Connection, connection.isReceiving, let snapshot = playbackSnapshot else { return }
             var feedback = S4MK2Lights.Feedback()
-            feedback.controllerJogTouched = controllerJogTouched
+            feedback.stripeNavigation = activeS4StripeNavigation(snapshot)
             feedback.lighting = lightOptions(for: "S4 Mk2")
             feedback.quantize = s4Performance.quantize
             feedback.preview = s4Performance.ownsPreview && s3PreviewHeld && playback.core.previewGeneration != 0

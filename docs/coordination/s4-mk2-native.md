@@ -5,7 +5,7 @@ The app opens the S4 Mk2 accessory automatically. It uses the existing four-deck
 | Control | App action |
 | --- | --- |
 | Deck C and D buttons | Switch the left controls between A and C, or the right controls between B and D. The four physical mixer strips keep their deck assignments. Tempo uses pickup after each switch. |
-| Transport and jog | Play, Cue, Sync, Shift+Cue, Key Lock, Flux, scratch, and temporary pitch bend. Hold Shift, then press Play to toggle Key Lock. Shift+Sync starts or ends grid editing. The jog adjusts grid phase and the four Hot Cue buttons select the downbeat. |
+| Transport and jog | Play, Cue, Sync, Shift+Cue, Key Lock, Flux, scratch, and temporary pitch bend. Hold Shift, then touch the platter on a playing deck to browse its stripe. Turn the platter to move the preview. A tap on the detail waveform commits the jump. Play stops at the playhead. Hold Shift, then press Play to toggle Key Lock. Shift+Sync starts or ends grid editing. The jog adjusts grid phase and the four Hot Cue buttons select the downbeat. |
 | Hot Cue and Remix | Store, recall, or delete four deck cues. The four Remix buttons on each side use the app's sample bank. |
 | Loop controls | Set IN and OUT, change size, toggle or recall a loop, or move the loop. MOVE does beat jumps when the deck has no active loop. |
 | Browser | Browse opens the library, the encoder moves through entries, Shift+turn changes category, and LOAD sends the selection to the active layer. Shift+LOAD ejects a paused deck. The Preview button toggles headphone preview. |

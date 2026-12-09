@@ -837,7 +837,13 @@ R888 identifies mode 5 as stripe navigation. A shifted platter press on a playin
 
 The archive passed 20 lift sequences and 40 wheel turns after lift. The wheel moves the stripe cursor in increments of 100,000 source time units per step. The fast flag multiplies the increment by five. Both paths supply a four-beat span to the stripe position calculation. An ordinary Play press returned to the prior mode in the tested sequences, sent reply `0xB5` and cleared the Cue pulse. The fixture supplies the initial voice position and captures the position requests and accessory report bytes. [ARM replay](../../tools/fidelity/arm_s4mk2_transport_lights.py).
 
-GenErik's three host fixtures still show the existing scratch path and a dim Cue lamp after lift. Matching TDJ1 requires routing the shifted platter into stripe preview and keeping its mode after lift. The audio effect of the `0xB5` reply, the fast flag's raw report source and the paired A10X checks remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r888/`.
+GenErik's R888 host fixtures still routed the shifted hold to scratch and dimmed Cue after lift. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r888/`.
+
+R889 replays the wheel provider at `0x148344`. The contact bit selects 50 ms per wheel step during a hold and 10 ms per step after lift. The master and deck audio clocks continue while the stripe cursor moves. An ordinary Play press sends `0xB5` through the engine's Stop dispatcher at `0x57C0A`. It clears the active voice and parks at the current playback report. The archive passed 20 sequences, 40 held and released turns and 20 Stop replies. The probe supplies the voice position and checks the Stop state before the output callbacks.
+
+GenErik routes Shift and platter touch on a playing deck to its existing stripe preview. Wheel turns move the detached viewport, and lifting the platter keeps the preview and Cue pulse active. The detailed waveform uses the existing tap-to-jump path. An ordinary Play press clears the preview and uses GenErik's standard Stop path. The preview belongs to the loaded track generation. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r889/`. Physical controller response, end-to-end audio and A10X timing remain open.
+
+All 44 focused Mac tests and the iOS ARM64 syntax check passed. The controller fixture uses prepared PCM to verify continuous output during preview and a stop at the moving playhead. The waveform test confirms a single queued jump and resumed following with resident and streamed audio. Earlier host logs retain the disk-space failure and the file-backed fixture failures.
 
 ### Delay release and re-engagement
 
