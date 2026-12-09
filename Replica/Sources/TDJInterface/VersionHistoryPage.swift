@@ -22,6 +22,14 @@ struct VersionHistoryPage: View {
     }()
 
     private static let releases: [(version: String, notes: [String])] = [
+        ("1.5.1", [
+            "Smoother mixing under load. Keep the playing deck going while you load the next track or record your set.",
+            "More dependable Play, Stop and Sync during rapid mixer moves. Tap Play again to cancel a queued start.",
+            "Smoother Key Lock changes when both decks change tempo, engage Sync or repeat Loop Stutter slices.",
+            "More precise loops, Hotcues and SuperSlicer. Slice releases and loop exits follow Flux, and a late overview jump leaves the playhead at the end of the track if playback has already finished.",
+            "Edit beat grids with magnetic snapping. Adjust tempo, phase and downbeat while the other deck keeps playing.",
+            "Find usable tracks sooner. Recommendations favour music ready to load, and the playhead starts at the beginning of a newly loaded track.",
+        ]),
         ("1.5", [
             "Global sharing for track analysis. Get your music ready to mix faster with a shared pool of over 93,000 analysed tracks. GenErik DJ can reuse beat and key analysis when it finds an exact match for a downloaded track in your Music library. Choose whether to use shared analysis, contribute your own automatic results, or both.",
             "Faster launch and more responsive mixing. On iPad, both waveforms scroll with less work while you mix, move panes or record the screen.",
