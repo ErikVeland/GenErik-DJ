@@ -324,6 +324,8 @@ double tdj_loop_wrap_position(double frame, double start, double end);
 double tdj_slice_phase_position(double start, double end, double elapsed, double rate);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
+double tdj_synced_loop_exit_frame(double position, double start, double end, double frames_per_beat,
+                                  double anchor, double clock, double deadline);
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);
 double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double output_rate);
 double tdj_promoted_hotcue_unsynced_frame(double report, double source_rate, double speed,

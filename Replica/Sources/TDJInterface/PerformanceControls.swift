@@ -123,10 +123,17 @@ extension ReplicaModel {
         }
     }
 
-    func toggleLoopFromButton(deck: DeckID) {
+    func toggleLoopFromButton(deck: DeckID, syncedExit: Bool = false) {
+        let active = playbackSnapshot?[deck].loopEnabled == true
         TactileFeedback.selection(
-            whenChanging: playbackSnapshot?[deck].loopEnabled == true || playback.hasPendingLoop(deck)
-        ) { toggleLoop(deck: deck) }
+            whenChanging: active || playback.hasPendingLoop(deck)
+        ) {
+            if active && syncedExit {
+                perform(.loop, deck: deck, enabled: false, quantum: 1)
+            } else {
+                toggleLoop(deck: deck)
+            }
+        }
     }
 
     func toggleSyncFromButton(deck: DeckID) {

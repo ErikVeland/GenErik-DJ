@@ -632,6 +632,14 @@ All 240 archive cases passed. They cover both decks, two prior master tempos, bo
 
 GenErik's waveform dismissal and Loop Out both send `TDJ_LOOP` with the enable flag clear. The immediate release retains the audible source position when Flux is off. All 29 focused Mac cases passed for the existing behavior. The new archive result establishes a difference in the synced controller path. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1016`. [Ordinary loop replay](../../tools/fidelity/arm_ordinary_loop_out.py) · [Transport cases](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
 
+#### Synced release from the Loop button
+
+R1017 sends Loop Off message `0x96` through TDJ1's dispatcher at `0x2A710` with the ordinary loop state active. The call at `0x2CBBA` reaches the same transport routine as R1016. All 240 tablet cases match the direct replay for the cut beat, source landing and incoming audio onset. The replay stops after the native transport call returns.
+
+GenErik's performance dock Loop button now schedules an ordinary fixed-grid exit on the next whole beat when Sync is on and Flux is off. The renderer projects the existing loop cursor to that beat and applies the measured source rounding rule. Source preparation uses the same calculation. The existing loop stays audible until the cut. The release uses the short-callback Key Lock rebuild limit when both decks qualify.
+
+The resident test reproduces the early release on the previous transport. After the change, the loop plays sample for sample against a held control through the deadline. The Mac check covers half-, one- and two-beat loops with Key Lock on and off. The streamed case uses the actual button action and reports no source preparation failures. All 33 focused Mac cases passed. The iOS ARM64 syntax check retained the existing Loop Recorder warning. The waveform dismissal still follows its existing release rule. The loop highlight follows the audible state. TDJ1's outgoing fade, tablet touch producer and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1017`. [Tablet message replay](../../tools/fidelity/arm_ordinary_loop_out.py) · [Renderer checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 ### Synced Play against an ordinary synced loop
 
 R1006 runs TDJ1's Play handler at `0x4CED8` after live Sync takeover inside an ordinary loop. The handler projects the shared mixer clock at the input frame through `0x1737C8`. It passes that clock tick to the deck scheduler at `0x181338`. Independent changes to the audible and continuing positions leave the planned entry the same.

@@ -2,11 +2,12 @@
 
 from itertools import product
 import json
+import sys
 
 from unicorn import UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_SP
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_SP
 
-from arm_hotcue_launch import arm, beat, get, pair, put
+from arm_hotcue_launch import arm, beat, get, pair, put, sentinel
 from arm_key_lock_cache import CHUNK_FRAMES
 from arm_live_sync_button import MIX_CLOCK
 from arm_live_sync_clock import SyncClock
@@ -23,6 +24,32 @@ class OrdinaryLoopOut(TakeoverLoopOut):
     def __init__(self, archive):
         super().__init__(archive)
         arm.hook_add(UC_HOOK_CODE, self.capture_projection, begin=0x183364, end=0x183364)
+        arm.hook_add(UC_HOOK_CODE, self.finish_tablet_release, begin=0x2CBBE, end=0x2CBBE)
+        self.tablet = False
+        self.dispatching_tablet = False
+
+    def message_input(self, cpu, address, size, data):
+        if not self.dispatching_tablet:
+            super().message_input(cpu, address, size, data)
+
+    def finish_tablet_release(self, cpu, _address, _size, _unused):
+        assert self.tablet and self.exiting
+        # Audio dispatch has returned. Leave the UIKit reply outside this fixture.
+        cpu.reg_write(UC_ARM_REG_PC, sentinel)
+
+    def tablet_release(self, player, tick):
+        allocate = self.archive.allocate
+        controller, message, context, reply = (allocate(size) for size in (0x400, 0xCC, 12, 0xCC))
+        put(controller, player)
+        put(controller + 8, 2, 1)
+        put(context, MIX_CLOCK, *words(tick))
+        self.archive.call(0x32D2E2, message, 0x96)
+        self.archive.call(0x32D2D0, reply)
+        self.dispatching_tablet = True
+        try:
+            self.archive.call(0x2A710, controller, message, context, reply)
+        finally:
+            self.dispatching_tablet = False
 
     def capture_projection(self, cpu, _address, _size, _unused):
         if self.exiting:
@@ -35,7 +62,10 @@ class OrdinaryLoopOut(TakeoverLoopOut):
         self.retirements.clear()
         self.exiting = self.recording = True
         try:
-            self.archive.call(OUT, player, MIX_CLOCK, *words(tick), stack_args=(int(enabled),))
+            if self.tablet and not enabled:
+                self.tablet_release(player, tick)
+            else:
+                self.archive.call(OUT, player, MIX_CLOCK, *words(tick), stack_args=(int(enabled),))
         finally:
             self.exiting = self.recording = False
 
@@ -114,6 +144,7 @@ def main():
     archive = ArchiveStretch(b"")
     try:
         replay = OrdinaryLoopOut(archive)
+        replay.tablet = "--tablet" in sys.argv[2:]
         for args in product((0, 1), (96, 150), (False, True), LOOP_LENGTHS,
                             (4096, 8192, 16384, 24576, 32768, 49152)):
             print(json.dumps(replay.replay(*args)), flush=True)

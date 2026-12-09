@@ -2816,6 +2816,16 @@ double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span) {
     return round(loop_span * 4096) > 2456 ? ceil(reported) : floor(reported);
 }
 
+double tdj_synced_loop_exit_frame(double position, double start, double end, double frames_per_beat,
+                                  double anchor, double clock, double deadline) {
+    double projected = position + (deadline - clock) * frames_per_beat;
+    double wrapped = tdj_loop_wrap_position(projected, start, end);
+    if (projected >= end && fabs(wrapped - start) < 1e-7)
+        wrapped = end;
+    double beat = tdj_promoted_hotcue_exit_beat((wrapped - anchor) / frames_per_beat, (end - start) / frames_per_beat);
+    return anchor + beat * frames_per_beat;
+}
+
 double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double output_rate) {
     if (bpm <= 0)
         return round(512 * output_rate / 44100);
@@ -4941,6 +4951,27 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                        c.value2 - c.value < 1))
             return TDJ_INVALID;
         bool releases_loop = !c.flag && d->loop_enabled && !d->touch_active;
+        if (releases_loop && c.value3 == 1 && !d->flux_enabled && !d->loop_rolling &&
+            d->state == TDJ_PLAYING && d->synced && d->bpm > 0 && !d->map.count &&
+            d->position >= d->loop_start && d->position < d->loop_end && !d->braking &&
+            d->performance_rate == 1 && !d->groove.mode && !d->hotcue_loop_tail) {
+            double clock = beat_now(e);
+            double deadline = fmax(clock, ceil(clock - 1e-9));
+            double destination = tdj_synced_loop_exit_frame(d->position, d->loop_start, d->loop_end,
+                d->asset->rate * 60 / d->bpm, d->anchor, clock, deadline);
+            if (destination >= 0 && destination < d->asset->frames) {
+                deck scheduled = *d;
+                scheduled.jump_pending = scheduled.jump_loop = true;
+                scheduled.jump_grid_reset = false;
+                scheduled.jump_frame = scheduled.pending_loop_position = destination;
+                scheduled.pending_loop_end = 0;
+                scheduled.jump_beat = deadline;
+                int status = stream_validate(e, c.deck, &scheduled, e->bpm, c.preparation_ticket, c.generation);
+                if (status == TDJ_OK)
+                    *d = scheduled;
+                return status;
+            }
+        }
         deck proposed = *d;
         proposed.terminal_flux_end = 0;
         proposed.loop_enabled = c.flag != 0;
@@ -6360,6 +6391,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->state = TDJ_PLAYING;
                 d->last_start = e->frame;
             }
+            bool ordinary_loop_exit = d->jump_pending && d->jump_loop && d->pending_loop_end == 0 &&
+                d->promoted_exit == PROMOTED_EXIT_IDLE;
             bool jump_due = d->jump_pending && (d->promoted_exit != PROMOTED_EXIT_IDLE || d->jump_grid_reset
                 ? e->frame >= exit_frames[i] : beat_now(e) >= d->jump_beat);
             bool first_slice_read = jump_due && waiting_for_slice(d);
@@ -6414,7 +6447,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             transition->playing = playing;
             bool held_scratch = playing && uses_scratch_filter(d);
             if (segment_boundary && playing && d->asset && d->loop_enabled && !d->touch_active && !d->keylock &&
-                !d->braking && !d->stream_starved && !d->jump_pending && !d->map.count && !d->groove.mode &&
+                !d->braking && !d->stream_starved && (!d->jump_pending || ordinary_loop_exit) &&
+                !d->map.count && !d->groove.mode &&
                 d->performance_rate == 1) {
                 unsigned frames = count - f < hotcue_segment_frames ? count - f : hotcue_segment_frames;
                 loop_resampler *resampler = &transition->loop_playback;
@@ -6576,7 +6610,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->pending_touch_rate_valid = false;
                 }
                 set_performance_rate(e, i, rate, true);
-                if (ordinary_jump)
+                if (ordinary_jump || ordinary_loop_exit)
                     d->keylock_enable_pending = d->state == TDJ_PLAYING && d->keylock;
                 if (use_prepared_reset) {
                     tdj_keylock *old = e->keylocks[i];
