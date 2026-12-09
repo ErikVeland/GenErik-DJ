@@ -206,13 +206,6 @@ struct S4MK2Controls {
             let index = offset + 19
             return Self.delta(Int(bytes[index] >> shift & 15), Int(last[index] >> shift & 15), modulus: 16)
         }
-        func pot(_ offset: Int) -> Double? {
-            let index = offset + 19
-            let value = Self.word(bytes, index)
-            guard value <= 4095, last.map({ Self.word($0, index) != value }) ?? true else { return nil }
-            let range = calibration[(offset - 7) / 2] ?? Self.defaultCalibration
-            return range.position(value)
-        }
         func calibratedPot(_ offset: Int, centered: Bool = true) -> Double? {
             let index = offset + 19
             let raw = Self.word(bytes, index)
@@ -390,7 +383,9 @@ struct S4MK2Controls {
             if pressed(buttons, mask) { events.append(.fxEnable(unit, nil)) }
             for slot in 0..<3 where pressed(buttons, mask >> (slot + 1)) { events.append(.fxEnable(unit, slot)) }
             for knob in 0..<4 {
-                if let value = pot(0x3f + unit * 8 + knob * 2) { events.append(.fxPot(unit, knob, value)) }
+                if let value = calibratedPot(0x3f + unit * 8 + knob * 2) {
+                    events.append(.fxPot(unit, knob, value))
+                }
             }
         }
         return events

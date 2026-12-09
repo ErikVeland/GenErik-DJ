@@ -4,6 +4,30 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2FXKnobsUseCentredCalibrationOnBothUnits() {
+    var controls = S4MK2Controls()
+    var bytes = [UInt8](repeating: 0xff, count: 98)
+    func report(_ knobs: [Int]) -> [S4MK2Event] {
+        for (index, raw) in knobs.enumerated() {
+            bytes[82 + index * 2] = UInt8(truncatingIfNeeded: raw)
+            bytes[83 + index * 2] = UInt8(raw >> 8)
+        }
+        return controls.consume(bytes).filter {
+            if case .fxPot = $0 { return true }
+            return false
+        }
+    }
+    let positions = [32, 1024, 2016, 3072, 4064, 2080, 3072, 1024]
+    #expect(report(positions) == [
+        .fxPot(0, 0, 0), .fxPot(0, 1, 0.25), .fxPot(0, 2, 0.5), .fxPot(0, 3, 0.75),
+        .fxPot(1, 0, 1), .fxPot(1, 1, 0.5), .fxPot(1, 2, 0.75), .fxPot(1, 3, 0.25),
+    ])
+    #expect(report([16, 1024, 2080, 3072, 4080, 2016, 3072, 1024]).isEmpty)
+    #expect(report([32, 1024, 4064, 3072, 4064, 2080, 32, 1024]) == [
+        .fxPot(0, 2, 1), .fxPot(1, 2, 0),
+    ])
+}
+
 @Test func s4MK2CueMixUsesTheDefaultCentredKnobCalibration() {
     var controls = S4MK2Controls()
     var bytes = [UInt8](repeating: 0xff, count: 98)
