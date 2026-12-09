@@ -27,9 +27,12 @@ class FluxReferencePlay(TakeoverLoopOut):
     def press_play(self, follower_index):
         self.archive.call(0x4CED8, root, follower_index)
 
-    def measure(self, selected, locked, flux, offset, audible_tick, continuation, parked):
+    def prepare_reference(self, selected, locked, flux):
         self.continuing = 8 * beat + beat // 2
         self.measure_loop(selected, 96, locked, flux)
+
+    def measure(self, selected, locked, flux, offset, audible_tick, continuation, parked):
+        self.prepare_reference(selected, locked, flux)
         engine, press, _, _ = self.layout
         frame = press + offset
         put(root + 0x34, *words(frame))
