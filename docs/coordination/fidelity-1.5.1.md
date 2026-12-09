@@ -840,6 +840,16 @@ The archive replay follows the Play button at `0x4CED8`, the Stop update at `0x1
 
 All 69 focused Mac cases, 100 archive regressions and 12 archive report probes passed. The iOS ARM64 Swift and C syntax checks passed with the existing C loop recorder warning. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r978`. [Archive replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
 
+### TDJ1 playing indicator during slice promotion
+
+R979 watches writes to the playing indicator at deck offset `0xBC`. The archived Play path sets the ownership bytes at `0x1818F8`. With Flux on or off, those bytes change while the playing indicator stays clear. The native display update at `0x17F468` leaves it clear before, at and after the scheduled voice dispatch. The lift variants also leave it clear.
+
+The replay then calls TDJ1's separate start helper at `0x37498`. The native store at `0x17FF3E` sets the playing indicator. The same Play button now requests Stop. The Stop update at `0x181990` clears the indicator and removes the voice events. The replay captures dispatch at the mixer boundary and calls the start helper as a control. It leaves the live trigger and timing of that helper open.
+
+GenErik highlights Stop as soon as the renderer publishes Play ownership. The second press cancels the pending start even before the slice becomes audible. This preserves the product rule for cancelling a queued start. [Archive report replay](../../tools/fidelity/arm_waveform_slice_play_report.py)
+
+All 28 focused Mac cases, eight report cases and 100 archive Play and lift regressions passed. The 40 separate archive deck callback cases also passed. A prepared voice still becomes audible 254 frames before its deadline at 44.1 kHz. That callback probe installs its voice descriptor before rendering and does not run the tablet display path. Logs and disassembly are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r979`. [Archive callback replay](../../tools/fidelity/arm_cold_waveform_slice_render.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
