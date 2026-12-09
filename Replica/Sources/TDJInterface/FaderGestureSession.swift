@@ -161,31 +161,53 @@ enum FaderAxis: Equatable { case horizontal, vertical }
         var y: Double
 
         var value: Double { CrossfaderGestureSession.value(y: y * height, height: height, inset: inset) }
+        func displacement(from previous: Contact) -> Double {
+            (y - previous.y) * height / max(1, height - inset * 2)
+        }
     }
 
     private var contacts: [Contact] = []
+    private var lastTarget: Double?
+    private var centreDisplacement = 0.0
 
-    func handle(_ event: SurfaceEvent, height: Double, inset: Double, change: (Double) -> Void) {
+    func handle(
+        _ event: SurfaceEvent, height: Double, inset: Double, current: @autoclosure () -> Double? = nil,
+        change: (Double) -> Void
+    ) {
         switch event.phase {
         case .began:
             let count = contacts.count
             for point in event.points where !contacts.contains(where: { $0.id == point.id }) {
                 contacts.append(Contact(id: point.id, height: height, inset: inset, y: point.y))
             }
-            if contacts.count > count, let target = contacts.last?.value { change(target) }
+            if contacts.count > count, let target = contacts.last?.value { anchor(target, change: change) }
         case .moved:
-            let previous = contacts.last?.value
+            guard let previous = contacts.last else { return }
             for point in event.points where event.changed?.contains(point.id) != false {
                 if let index = contacts.firstIndex(where: { $0.id == point.id }) { contacts[index].y = point.y }
             }
-            if let target = contacts.last?.value, target != previous { change(target) }
+            guard let owner = contacts.last, owner.y != previous.y else { return }
+            let start = current() ?? lastTarget ?? previous.value
+            if start != lastTarget { centreDisplacement = 0 }
+            let offset = start - 0.5 + centreDisplacement + owner.displacement(from: previous)
+            let atCentre = abs(offset) < 0.04
+            centreDisplacement = atCentre ? offset : 0
+            let target = atCentre ? 0.5 : min(1, max(0, 0.5 + offset))
+            lastTarget = target
+            if target != start { change(target) }
         case .ended:
             let count = contacts.count
             contacts.removeAll { event.ending.contains($0.id) }
-            if contacts.count < count, let target = contacts.last?.value { change(target) }
+            if contacts.count < count, let target = contacts.last?.value { anchor(target, change: change) }
         case .cancelled:
             contacts.removeAll(keepingCapacity: true)
         }
+    }
+
+    private func anchor(_ target: Double, change: (Double) -> Void) {
+        lastTarget = target
+        centreDisplacement = 0
+        change(target)
     }
 
     nonisolated static func value(y: Double, height: Double, inset: Double) -> Double {

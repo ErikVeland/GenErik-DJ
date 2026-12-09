@@ -38,15 +38,20 @@ struct MixerEQUpdate: Equatable {
         }
     }
     private var a = Values(), b = Values()
+    private(set) var crossfader: Double?
     func accept(_ parameter: MixerParameter, value: Double, deck: DeckID) {
         let upper: Double
         switch parameter {
-        case .volume: upper = 1
+        case .volume, .crossfader: upper = 1
         case .low, .mid, .high: upper = 2
         case .gain: upper = 4
         default: return
         }
         guard value.isFinite, (0...upper).contains(value) else { return }
+        if parameter == .crossfader {
+            crossfader = value
+            return
+        }
         switch deck {
         case .a: a.accept(parameter, value: value)
         case .b: b.accept(parameter, value: value)
@@ -79,6 +84,7 @@ extension ReplicaModel {
     }
 
     func mixerFaderValue(_ parameter: MixerParameter, deck: DeckID) -> Double? {
+        if parameter == .crossfader { return mixerFaderInputs.crossfader ?? controlDisplay.crossfader }
         if let value = mixerFaderInputs.value(parameter, deck: deck) { return value }
         let display = controlDisplay[deck].mixer
         switch parameter {
