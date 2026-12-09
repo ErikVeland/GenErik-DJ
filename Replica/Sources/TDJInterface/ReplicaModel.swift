@@ -753,6 +753,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             switch action {
             case .mixer(let parameter, let value, let deck):
                 if submitMixer(parameter, value: value, deck: deck) { mixerChanged = true }
+            case .nativeEQ(let deck, let low, let mid, let high):
+                if submitEQ(.init(low: low, mid: mid, high: high), deck: deck) { mixerChanged = true }
             case .play(let deck): pressPlay(deck: deck, source: .controller)
             case .cue(let deck): setMixer(.cue, value: playbackSnapshot?[deck].mixer.cue == true ? 0 : 1, deck: deck)
             case .filter(let deck):

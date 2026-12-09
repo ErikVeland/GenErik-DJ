@@ -85,6 +85,7 @@ struct Z1MixerCalibration: Sendable {
 
 public enum Z1Action: Equatable, Sendable {
     case mixer(MixerParameter, Double, DeckID)
+    case nativeEQ(DeckID, low: Double?, mid: Double?, high: Double?)
     case play(DeckID)
     case cue(DeckID)
     case filter(DeckID)
@@ -113,6 +114,7 @@ public struct Z1ControlMapper: Sendable {
     }
     public mutating func consume(_ report: Z1InputReport) -> [Z1Action] {
         var actions: [Z1Action] = []
+        var eq: [DeckID: (low: Double?, mid: Double?, high: Double?)] = [:]
         let rising = previous.map { report.buttons & ~$0.buttons } ?? 0
         if report.mode, mixerCalibration == nil {
             for (mask, deck) in [(UInt8(4), DeckID.a), (UInt8(8), DeckID.b)] where rising & mask != 0 {
@@ -132,10 +134,18 @@ public struct Z1ControlMapper: Sendable {
             }
             let deck: DeckID = index < 5 ? .a : .b
             switch index {
-            case 0, 5: actions.append(.mixer(.gain, pow(4, 2 * value - 1), deck))
-            case 1, 6: actions.append(.mixer(.high, 2 * value, deck))
-            case 2, 7: actions.append(.mixer(.mid, 2 * value, deck))
-            case 3, 8: actions.append(.mixer(.low, 2 * value, deck))
+            case 0, 5:
+                let gain = mixerCalibration == nil ? pow(4, 2 * value - 1) : 2 * value
+                actions.append(.mixer(.gain, gain, deck))
+            case 1, 6:
+                if mixerCalibration == nil { actions.append(.mixer(.high, 2 * value, deck)) }
+                else { eq[deck, default: (nil, nil, nil)].high = 2 * value }
+            case 2, 7:
+                if mixerCalibration == nil { actions.append(.mixer(.mid, 2 * value, deck)) }
+                else { eq[deck, default: (nil, nil, nil)].mid = 2 * value }
+            case 3, 8:
+                if mixerCalibration == nil { actions.append(.mixer(.low, 2 * value, deck)) }
+                else { eq[deck, default: (nil, nil, nil)].low = 2 * value }
             case 4, 9:
                 actions.append(
                     fxDecks.contains(deck) ? .effectParameter(value, deck) : .mixer(.filterX, 2 * value - 1, deck))
@@ -149,6 +159,11 @@ public struct Z1ControlMapper: Sendable {
                     actions.append(.mixer(.crossfader, calibration.normalise(raw), .a))
                 }
             default: break
+            }
+        }
+        for deck in DeckID.primary {
+            if let bands = eq[deck] {
+                actions.append(.nativeEQ(deck, low: bands.low, mid: bands.mid, high: bands.high))
             }
         }
         // Connection establishes button state without firing buttons already held.

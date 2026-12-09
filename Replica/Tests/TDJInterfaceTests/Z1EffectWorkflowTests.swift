@@ -63,7 +63,7 @@ import Testing
     #expect(model.playbackSnapshot?.b.mixer.filterY == 0.4)
 }
 
-@MainActor private func nativeZ1FilterFixture() throws -> (ReplicaModel, URL, Z1AccessoryProtocol.Startup) {
+@MainActor private func nativeZ1Fixture() throws -> (ReplicaModel, URL, Z1AccessoryProtocol.Startup) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     var startup = Z1AccessoryProtocol.Startup()
@@ -86,7 +86,7 @@ private func nativeZ1FilterReport(_ startup: Z1AccessoryProtocol.Startup, deck: 
 
 @Test(arguments: [DeckID.a, .b]) @MainActor
 func z1NativeFilterAndFXHandoffUsesCurrentKnobAndReleasesOldMode(deck: DeckID) async throws {
-    let (model, root, startup) = try nativeZ1FilterFixture()
+    let (model, root, startup) = try nativeZ1Fixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let peer: DeckID = deck == .a ? .b : .a
     let on: UInt8 = deck == .a ? 4 : 8
@@ -135,7 +135,7 @@ func z1NativeFilterAndFXHandoffUsesCurrentKnobAndReleasesOldMode(deck: DeckID) a
 }
 
 @Test @MainActor func z1NativeFilterRapidOnPressesUseThePendingState() async throws {
-    let (model, root, startup) = try nativeZ1FilterFixture()
+    let (model, root, startup) = try nativeZ1Fixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let core = model.playback.core
     let idle = try nativeZ1FilterReport(startup, deck: .a, x: 4095, buttons: 0)
@@ -153,7 +153,7 @@ func z1NativeFilterAndFXHandoffUsesCurrentKnobAndReleasesOldMode(deck: DeckID) a
 }
 
 @Test @MainActor func z1NativeCueMixKeepsBothHeadphoneFeedsAtCentreAndLeavesMasterSteady() async throws {
-    let (model, root, startup) = try nativeZ1FilterFixture()
+    let (model, root, startup) = try nativeZ1Fixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let core = model.playback.core
     model.setMixer(.master, value: 1)
@@ -192,6 +192,88 @@ func z1NativeFilterAndFXHandoffUsesCurrentKnobAndReleasesOldMode(deck: DeckID) a
         #expect(settled.cueLeft.allSatisfy { abs($0 - Float(min(1, 2 * blend)) * masterLeft) < 1e-6 })
         #expect(settled.cueRight.allSatisfy { abs($0 - Float(min(1, 2 * (1 - blend))) * cueRight) < 1e-6 })
     }
+    await model.finishForShutdown()
+}
+
+@Test @MainActor func z1NativeTrimUsesLinearGainAndCanMuteBothFeeds() async throws {
+    let (model, root, startup) = try nativeZ1Fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    model.setMixer(.master, value: 1)
+    model.setMixer(.monitor, value: 1)
+    for deck in DeckID.primary {
+        let signal: [Float] = deck == .a ? [0.125, 0] : [0, 0.125]
+        let asset = try PCMAsset(
+            interleavedStereo: Array(repeating: signal, count: 12_000).flatMap { $0 }, sampleRate: 48_000)
+        let generation = try core.load(asset, deck: deck, grid: nil, synced: false)
+        try core.play(deck: deck, generation: generation)
+    }
+    var controls = [UInt16](repeating: 2048, count: 14)
+    controls[10] = 0
+    controls[11] = 4095
+    controls[12] = 4095
+    func send(_ a: UInt16, _ b: UInt16, buttons: UInt8 = 0) throws {
+        controls[0] = a
+        controls[5] = b
+        let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+        let input = try startup.input(.init(reportID: 1, payload: bytes + [buttons]))
+        model.receiveZ1(try #require(input))
+    }
+    try send(2048, 2048)
+    try send(2048, 2048, buttons: 0x11)
+    _ = core.renderBusesOffline(frames: 512)
+    let unity = core.renderBusesOffline(frames: 64)
+    #expect(unity.left.allSatisfy { $0 > 0 } && unity.right.allSatisfy { $0 > 0 })
+    #expect(unity.cueLeft.allSatisfy { $0 > 0 } && unity.cueRight.allSatisfy { $0 > 0 })
+    let positions: [UInt16] = [0, 1040, 2048, 3056, 4095]
+    for (index, raw) in positions.enumerated() {
+        try send(raw, positions[4 - index])
+        _ = core.renderBusesOffline(frames: 64)
+        let settled = core.renderBusesOffline(frames: 64)
+        let gainA = Float(index) / 2
+        let gainB = 2 - gainA
+        #expect(core.snapshot()?.a.mixer.gain == Double(gainA) && core.snapshot()?.b.mixer.gain == Double(gainB))
+        #expect(settled.left == unity.left.map { $0 * gainA })
+        #expect(settled.right == unity.right.map { $0 * gainB })
+        let tolerance = Float.ulpOfOne / 2
+        #expect(zip(settled.cueLeft, unity.cueLeft).allSatisfy { abs($0 - $1 * gainA) <= tolerance })
+        #expect(zip(settled.cueRight, unity.cueRight).allSatisfy { abs($0 - $1 * gainB) <= tolerance })
+        if gainA == 0 { #expect(settled.cueLeft.allSatisfy { $0 == 0 }) }
+        if gainB == 0 { #expect(settled.cueRight.allSatisfy { $0 == 0 }) }
+    }
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [DeckID.a, .b]) @MainActor
+func z1NativeEQSubmitsOneDeckUpdateAndPreservesTheTouchedBand(deck: DeckID) async throws {
+    let (model, root, startup) = try nativeZ1Fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0, count: 4096), sampleRate: 48_000)
+    let generation = try core.load(asset, deck: deck, grid: nil, synced: false)
+    var controls = [UInt16](repeating: 2048, count: 14)
+    func send() throws {
+        let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+        let input = try startup.input(.init(reportID: 1, payload: bytes + [0]))
+        model.receiveZ1(try #require(input))
+    }
+    try send()
+    model.setMixer(.mid, value: 1.75, deck: deck)
+    let peer: DeckID = deck == .a ? .b : .a
+    let other = try #require(core.snapshot()?[peer].mixer)
+    let before = try core.setKeylock(false, deck: deck, generation: generation)
+    core.processControlsWhileIdle()
+    _ = core.acknowledgements()
+    for _ in 0..<126 { try core.setMixer(.master, value: 1) }
+    let low = deck == .a ? 3 : 8
+    controls[low] = 0
+    controls[low - 2] = 4095
+    try send()
+    let after = try core.setKeylock(false, deck: deck, generation: generation)
+    #expect(after - before == 128)
+    let mixer = try #require(core.snapshot()?[deck].mixer)
+    #expect(mixer.low == 0 && mixer.mid == 1.75 && mixer.high == 2)
+    #expect(core.snapshot()?[peer].mixer == other)
     await model.finishForShutdown()
 }
 

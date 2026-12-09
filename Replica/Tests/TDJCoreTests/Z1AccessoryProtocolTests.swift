@@ -134,8 +134,7 @@ private func z1NativeCalibration() -> [UInt8] {
     controls[12] = 3790
     controls[13] = missing ? 30 : 115
     let initial = mapper.consume(try report())
-    #expect(initial.contains(.mixer(.high, 1, .a)))
-    #expect(initial.contains(.mixer(.mid, 1, .a)))
+    #expect(initial.contains(.nativeEQ(.a, low: 1, mid: 1, high: 1)))
     #expect(initial.contains(.mixer(.filterX, 0, .b)))
     #expect(initial.contains(.mixer(.cueBlend, 0.5, .a)))
     #expect(initial.contains(.mixer(.volume, 0, .a)))
@@ -151,7 +150,7 @@ private func z1NativeCalibration() -> [UInt8] {
     controls[10] = 1092
     controls[13] = missing ? 2048 : 2000
     let changes = mapper.consume(try report())
-    #expect(changes.contains(.mixer(.high, 0.5, .a)))
+    #expect(changes.contains(.nativeEQ(.a, low: nil, mid: nil, high: 0.5)))
     #expect(changes.contains(.mixer(.filterX, 0.5, .b)))
     #expect(changes.contains(.mixer(.cueBlend, 0.25, .a)))
     #expect(changes.contains(.mixer(.crossfader, 0.5, .a)))
