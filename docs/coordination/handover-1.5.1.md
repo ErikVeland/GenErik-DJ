@@ -16,7 +16,7 @@ Read [AGENTS.md](../../AGENTS.md), the [request ledger](requests.md), and the [s
 
 Track the parallel [2.0 external library sync milestone](external-library-sync-2.0.md) separately from the following fidelity checks.
 
-1. Qualify the steady-clock Stutter return with ordinary Play before the gesture. R1030 ends the slice on Loop Off and uses the rebased source grid for the incoming voice after a tempo edit. Compare the early lift with a cold source read. Paired music through live Sync and simultaneous Stutter remains open. [Held Stutter exit](fidelity-1.5.1.md#end-held-stutter-from-loop-off) · [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
+1. Qualify the steady-clock Stutter return with ordinary Play before the gesture. R1030 ends the slice on Loop Off and uses the rebased source grid after a tempo edit. R1031 checks the early lift during a cold source read. Paired music through live Sync and simultaneous Stutter remains open. [Held Stutter exit](fidelity-1.5.1.md#end-held-stutter-from-loop-off) · [Key Lock replay](fidelity-1.5.1.md#live-key-lock-transition-on-stereo-music)
 2. On separately authorised hardware, use the same tracks, clock and original Z1 for both apps. Measure A10X callback deadlines and both output buses during cold loading, recording and touch input. Check touch presentation and USB notification order.
 3. Keep GenErik's documented choices when the archive would introduce silence or restart audio on a changed output without Play. Record any remaining difference and its evidence in the fidelity record.
 

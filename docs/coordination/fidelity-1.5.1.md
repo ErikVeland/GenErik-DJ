@@ -3098,6 +3098,12 @@ The R1029 Mac baseline reproduced three failures across two Flux settings. The u
 
 All 86 Mac cases and eight archive comparisons passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning. Paired music and physical A10X qualification remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1030/`. [Mac fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift) · [Archive mixer comparison](../../tools/fidelity/arm_loop_off_held_stutter.py)
 
+#### Lift while Loop Off waits for a file read
+
+R1031 blocks the read for the rebased beat during Loop Off. The fixture lifts the final finger while the read is blocked. With Flux on and off, eight 128-frame callbacks match the held-slice control sample for sample on master and headphone cue. After the read completes, the renderer clears the loop and slice in the same update and schedules the jump to the rebased beat. The lift adds no seek. This check uses the R1030 production code.
+
+The saved Mac logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1031/`. The steady-clock archive comparison still needs ordinary Play before the gesture. [Mac streaming fixture](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
