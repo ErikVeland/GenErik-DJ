@@ -145,7 +145,7 @@ extension SourceControl {
         case .keylock(let enabled, _, _): target.keylock = enabled
         case .grid(let grid, let editedDeck, _, let edit, _):
             alignmentTiming = BeatTiming(fixed: grid)
-            if edit == .tapTempo, snapshot.allowsSoloTapGrid(on: editedDeck), let previous = snapshot[editedDeck].grid {
+            if edit == .beatFixTempo, snapshot.allowsSoloBeatFix(on: editedDeck), let previous = snapshot[editedDeck].grid {
                 if state.synced { target.speed = snapshot.masterBPM / previous.bpm }
                 break
             }

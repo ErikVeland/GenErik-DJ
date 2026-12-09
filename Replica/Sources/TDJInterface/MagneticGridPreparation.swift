@@ -56,7 +56,7 @@ extension ReplicaModel {
             }
             let fit = try? await events?.fit(guide: guide, preview: preview, saved: saved)
             var grid = fit ?? preview
-            let tempoEdit: BeatGridEdit = edit == .tapTempo ? .tapTempo : .tempoFit
+            let tempoEdit: BeatGridEdit = edit == .beatFixTempo ? .beatFixTempo : .tempoFit
             var resolvedEdit: BeatGridEdit = fit == saved ? .phase : (fit == nil ? edit : tempoEdit)
             var index = 0
             while !Task.isCancelled, let pending = self?.pendingMagneticGridFits[deck],

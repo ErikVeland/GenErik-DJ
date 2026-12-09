@@ -62,7 +62,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_GRID_EDIT_PHASE 1
 #define TDJ_GRID_EDIT_TEMPO 2
 #define TDJ_GRID_EDIT_RESET 3
-#define TDJ_GRID_EDIT_TAP_TEMPO 4
+#define TDJ_GRID_EDIT_BEAT_FIX_TEMPO 4
 #define TDJ_PANIC 6
 #define TDJ_SEEK 7
 #define TDJ_KEYLOCK 8
@@ -246,7 +246,7 @@ typedef struct {
     double sample_rate, master_bpm, master_beat;
     double crossfader, master_gain, monitor_gain, cue_blend;
     int32_t clock_running;
-    uint32_t tap_grid_clock_decks;
+    uint32_t beat_fix_clock_decks;
     bool extra_decks;
     tdj_deck_snapshot a, b, c, d;
 } tdj_snapshot;

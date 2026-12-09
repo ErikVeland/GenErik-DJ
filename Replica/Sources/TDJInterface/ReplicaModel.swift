@@ -2247,7 +2247,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                             peers[destination] = peer
                         }
                     }
-                    if !peers.isEmpty || fixedGridCommitted != nil || edit == .tapTempo {
+                    if !peers.isEmpty || fixedGridCommitted != nil || edit == .beatFixTempo {
                         let destinations = Set(peers.keys).union([deck])
                         try playback.reconcileGrid(grid, deck: deck, generation: generation, edit: edit, peers: peers) {
                             [weak self] in
@@ -2828,6 +2828,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public func correctTempo(deck: DeckID, factor: Double) {
         guard var grid = grid(deck) else { return }
+        let preparation = gridPreparation(deck)
+        let adaptive = preparation?.adaptiveMap != nil && preparation?.gridMode != .fixed
+        if !adaptive, factor == 0.5 || factor == 2 {
+            if let scaled = grid.scaledBeatFixTempo(by: Float(factor)) {
+                saveGrid(scaled, deck: deck, edit: .beatFixTempo)
+            }
+            return
+        }
         do {
             try grid.setBPM(grid.bpm * factor)
             saveGrid(grid, deck: deck, edit: .tempoFit)
@@ -2850,9 +2858,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let guide = MagneticGridGuide.taps(beatFixTaps.marks)
         let fallback = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: saved, saved: saved) ?? saved
         if startPreparedMagneticGridFit(
-            deck: deck, guide: guide, preview: fallback, saved: saved, edit: .tapTempo, lookupCachedEvents: true
+            deck: deck, guide: guide, preview: fallback, saved: saved, edit: .beatFixTempo, lookupCachedEvents: true
         ) { return }
-        if fallback != saved { saveGrid(fallback, deck: deck, edit: .tapTempo) }
+        if fallback != saved { saveGrid(fallback, deck: deck, edit: .beatFixTempo) }
     }
 
     public func tapTempo(deck: DeckID) {

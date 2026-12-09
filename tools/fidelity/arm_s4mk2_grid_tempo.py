@@ -14,6 +14,7 @@ def float_word(value):
 
 
 def run(side, bpm, factor, light=0, busy=0):
+    arm.ctl_flush_tb()
     ui, ui_table, sink, sink_table, field = (root + offset for offset in (0, 0x800, 0x900, 0xA00, 0xB00))
     deck_slot, submit_slot = sentinel + 4, sentinel + 8
     arm.mem_write(root, bytes(0x1000))
@@ -59,6 +60,7 @@ def run(side, bpm, factor, light=0, busy=0):
             assert get(field)[0] == scaled_word
     expected_flags = (light if busy else 1 - light, 1) if factor == -1 else (1, 0)
     assert tuple(arm.mem_read(ui + 0x46C, 2)) == expected_flags
+    return [bytes(arm.mem_read(address, 0xCC)) for address, _ in dispatched]
 
 
 if __name__ == "__main__":

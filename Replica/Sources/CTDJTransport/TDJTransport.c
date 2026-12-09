@@ -254,7 +254,7 @@ struct tdj_engine {
     _Atomic uint64_t snapshot_sequence, published_frame, published_clock_anchor_frame;
     _Atomic double published_bpm, published_beat;
     _Atomic int32_t published_running;
-    _Atomic uint32_t published_tap_grid_clock_decks;
+    _Atomic uint32_t published_beat_fix_clock_decks;
     atomic_deck published[TDJ_DECK_COUNT];
     stream_claim claims[TDJ_STREAM_MAX_TICKETS * TDJ_DECK_COUNT];
     auxiliary_mix auxiliary;
@@ -631,7 +631,7 @@ static bool groove_clock_in_use(tdj_engine *e) {
     return false;
 }
 
-static uint32_t tap_grid_clock_decks(tdj_engine *e) {
+static uint32_t beat_fix_clock_decks(tdj_engine *e) {
     uint32_t eligible = 0, playing = 0;
     for (int i = 0; i < e->deck_count; ++i) {
         const deck *d = &e->decks[i];
@@ -3021,7 +3021,7 @@ static void publish(tdj_engine *e) {
     atomic_store(&e->published_bpm, e->bpm);
     atomic_store(&e->published_beat, beat);
     atomic_store(&e->published_running, e->running);
-    atomic_store(&e->published_tap_grid_clock_decks, tap_grid_clock_decks(e));
+    atomic_store(&e->published_beat_fix_clock_decks, beat_fix_clock_decks(e));
     int visible_decks = microphone_channels(&e->auxiliary) >= 4 ? TDJ_DECK_COUNT : e->deck_count;
     atomic_store(&e->published_extra, visible_decks > 2);
     atomic_store(&e->published_crossfader, e->mix.crossfader.target);
@@ -3222,7 +3222,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     atomic_init(&e->published_bpm, 120);
     atomic_init(&e->published_beat, 0);
     atomic_init(&e->published_running, 0);
-    atomic_init(&e->published_tap_grid_clock_decks, 0);
+    atomic_init(&e->published_beat_fix_clock_decks, 0);
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         e->decks[i].free_rate = 1;
         e->decks[i].performance_rate = 1;
@@ -3592,7 +3592,7 @@ static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed,
 static int prepare_grid_clock(tdj_engine *e, const tdj_command *c, double *master, bool *keep_source) {
     *master = e->bpm;
     *keep_source = false;
-    if (c->value3 != TDJ_GRID_EDIT_TAP_TEMPO || !(tap_grid_clock_decks(e) & (1u << c->deck)))
+    if (c->value3 != TDJ_GRID_EDIT_BEAT_FIX_TEMPO || !(beat_fix_clock_decks(e) & (1u << c->deck)))
         return TDJ_OK;
     double tempo = e->bpm / e->decks[c->deck].bpm * c->value;
     if (!isfinite(tempo) || tempo <= 0 || tempo > 1000)
@@ -3638,7 +3638,7 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
         return TDJ_OK;
     }
     bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO ||
-                  c->value3 == TDJ_GRID_EDIT_TAP_TEMPO;
+                  c->value3 == TDJ_GRID_EDIT_BEAT_FIX_TEMPO;
     if (editor && d->bpm > 0 && !d->map.count)
         *reanchor = align_grid_edit(e, index, d, proposed, c->value3 == TDJ_GRID_EDIT_PHASE);
     else if (d->state == TDJ_PLAYING && !align_synced_position(proposed, beat_now(e)))
@@ -6995,7 +6995,7 @@ bool tdj_read_snapshot(tdj_engine *e, tdj_snapshot *out) {
                               .master_bpm = atomic_load(&e->published_bpm),
                               .master_beat = atomic_load(&e->published_beat),
                               .clock_running = atomic_load(&e->published_running),
-                              .tap_grid_clock_decks = atomic_load(&e->published_tap_grid_clock_decks),
+                              .beat_fix_clock_decks = atomic_load(&e->published_beat_fix_clock_decks),
                               .a = read_deck(&e->published[0]),
                               .b = read_deck(&e->published[1])};
         value.extra_decks = atomic_load(&e->published_extra);

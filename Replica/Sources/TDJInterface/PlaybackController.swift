@@ -1003,7 +1003,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             throw TransportError.stale
         }
         try submitSource(
-            .grid(grid, deck, generation, edit: edit, peers: peers), retryWhenFull: edit == .reset || edit == .tapTempo,
+            .grid(grid, deck, generation, edit: edit, peers: peers), retryWhenFull: edit == .reset || edit == .beatFixTempo,
             gridCommit: .init(deck: deck, generation: generation, grid: grid, accepted: accepted))
         if !outputActive {
             core.processControlsWhileIdle()
