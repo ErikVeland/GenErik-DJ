@@ -82,16 +82,27 @@ public enum Z1AccessoryProtocol {
         public private(set) var expectedReport: UInt8 = 0xd0
         public private(set) var calibration: Z1CrossfaderCalibration?
         public private(set) var ready = false
+        private var calibrationBytes: [UInt8] = []
+        private var mixerCalibration: Z1MixerCalibration?
         public init() {}
+
+        package var controlMapper: Z1ControlMapper {
+            .init(mixerCalibration: mixerCalibration, crossfader: calibration)
+        }
 
         public mutating func consume(_ frame: Frame) throws -> UInt8? {
             guard !ready, frame.reportID == expectedReport else { return nil }
             guard frame.payload.count == 32 else { throw TransportError.invalid }
             if expectedReport == 0xd2 {
-                calibration = try Z1CrossfaderCalibration(featureD2: frame.payload)
+                let minimum = Z1MixerCalibration.word(frame.payload, at: 28) ?? 16
+                let maximum = Z1MixerCalibration.word(frame.payload, at: 30) ?? 4080
+                calibration = try Z1CrossfaderCalibration(minimum: UInt16(minimum), maximum: UInt16(maximum))
+                mixerCalibration = Z1MixerCalibration(calibrationBytes + frame.payload)
+                calibrationBytes.removeAll()
                 ready = true
                 return 1
             }
+            calibrationBytes += frame.payload
             expectedReport += 1
             return expectedReport
         }

@@ -73,3 +73,47 @@ private func crossfaderReport(_ position: UInt16) throws -> Z1InputReport {
     #expect(audible.left.suffix(256).allSatisfy { $0 > 0.15 })
     await model.finishForShutdown()
 }
+
+@Test @MainActor func z1NativeCalibratedFaderMutesMasterWithoutMutingHeadphoneCue() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    let core = model.playback.core
+    var startup = Z1AccessoryProtocol.Startup()
+    for id in UInt8(0xd0)...0xd2 {
+        _ = try startup.consume(.init(reportID: id, payload: Array(repeating: 0xff, count: 32)))
+    }
+    model.applyZ1ConnectionState("Z1 native controls connected.", mapper: startup.controlMapper)
+
+    for deck in DeckID.primary {
+        let signal: [Float] = deck == .a ? [0.25, 0] : [0, -0.125]
+        let asset = try PCMAsset(
+            interleavedStereo: Array(repeating: signal, count: 12_000).flatMap { $0 }, sampleRate: 48_000)
+        let generation = try core.load(asset, deck: deck, grid: nil, synced: false)
+        try core.play(deck: deck, generation: generation)
+    }
+    var controls = [UInt16](repeating: 2048, count: 14)
+    controls[10] = 30
+    controls[11] = 30
+    controls[12] = 4095
+    func send(buttons: UInt8 = 0) throws {
+        let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+        let report = try startup.input(.init(reportID: 1, payload: bytes + [buttons]))
+        model.receiveZ1(try #require(report))
+    }
+    try send()
+    try send(buttons: 0x10)
+    _ = core.renderBusesOffline(frames: 512)
+    let split = core.renderBusesOffline(frames: 128)
+    #expect(split.left.allSatisfy { $0 == 0 } && split.right.allSatisfy { $0 < 0 })
+    #expect(split.cueLeft.allSatisfy { $0 > 0 } && split.cueRight.allSatisfy { $0 == 0 })
+
+    controls[13] = 20
+    try send()
+    _ = core.renderBusesOffline(frames: 512)
+    let muted = core.renderBusesOffline(frames: 128)
+    #expect(muted.left.allSatisfy { $0 == 0 } && muted.right.allSatisfy { $0 == 0 })
+    #expect(muted.cueLeft == split.cueLeft && muted.cueRight == split.cueRight)
+    #expect(core.snapshot()?.a.phase == .playing && core.snapshot()?.b.phase == .playing)
+    await model.finishForShutdown()
+}

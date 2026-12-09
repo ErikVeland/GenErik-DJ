@@ -562,6 +562,16 @@ The host fixture sends the replacement during a route event or on interruption e
 
 All 54 focused Mac cases, 214 archive cases and the iOS ARM64 Swift parse passed. The archive PCM16 conversion also passed 54,986 sample comparisons. Physical reconnect, audio and timing checks remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r945`.
 
+### Original Z1 mixer calibration
+
+R949 replays the original TDJ1 Z1 accessory handler at `0x16AC24`. It reads calibration replies D0 through D2 at `0x16ADA4` and normalises each input at `0x16BD74`. The 14 controls reach their limits 16 counts inside the calibrated endpoints. Detented knobs return the centre value within 32 counts on either side of the calibrated centre. TDJ1 suppresses repeat updates inside these ranges. [ARM replay](../../tools/fidelity/arm_z1_mixer_calibration.py)
+
+GenErik previously used full-range conversion for every control except the crossfader. The host baseline reported a nonzero channel volume inside the lower stop and sent updates within the EQ detent. It also rejected a missing crossfader calibration. The native accessory mapper now reads all three calibration replies. Missing words use the default range or centre observed in TDJ1. The Mac HID and bridge paths keep their existing mapping.
+
+Both mappers agreed on all 8,192 reports, 114,688 exact analogue positions and 95,196 updates. All 20 focused Mac cases and the iOS ARM64 Swift parse passed. The two-deck render muted Deck A at the channel stop. Deck A stayed audible in isolation in the headphones through a crossfader move that silenced the master.
+
+The replay covers calibration, report parsing and analogue dispatch. The mixer still uses GenErik's current gain and filter curves. Physical control feel, audio device timing and the archive's downstream mixer mappings remain separate checks. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r949`.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)
