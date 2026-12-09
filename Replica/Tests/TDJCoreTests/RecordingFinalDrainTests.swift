@@ -5,6 +5,78 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [64, 128, 512]) @MainActor
+func recordingStopKeepsBothBusesRunningWhileWriterWaits(block: Int) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = 44_100.0
+    let core = try SampleTransport(sampleRate: rate)
+    let reference = try SampleTransport(sampleRate: rate)
+    let masterSamples = (0..<8192).flatMap { index -> [Float] in
+        let left = Float(0.125) + Float(index % 127) / 1024
+        let right = -Float(0.125) - Float(index % 63) / 1024
+        return [left, right]
+    }
+    let a = try PCMAsset(interleavedStereo: masterSamples, sampleRate: rate)
+    let b = try PCMAsset(interleavedStereo: Array(repeating: [Float(0), 0.375], count: 8192).flatMap { $0 },
+                         sampleRate: rate)
+    for engine in [core, reference] {
+        let master = try engine.load(a, deck: .a, grid: nil, synced: false, keylock: false)
+        let cue = try engine.load(b, deck: .b, grid: nil, synced: false, keylock: false)
+        try engine.setMixer(.crossfader, value: 0)
+        try engine.setMixer(.master, value: 0.5)
+        try engine.setMixer(.cueBlend, value: 0)
+        try engine.setMixer(.cue, value: 1, deck: .b)
+        try engine.play(deck: .a, generation: master)
+        try engine.play(deck: .b, generation: cue)
+        _ = engine.renderBusesOffline(frames: 512)
+    }
+    let queue = DispatchQueue(label: "test.recording-stop-with-busy-writer", qos: .utility)
+    queue.suspend()
+    var suspended = true
+    defer { if suspended { queue.resume() } }
+    let recorder = try SetRecorder(directory: root, sampleRate: rate, buffer: core.recording,
+                                   location: "Two deck take", writerQueue: queue)
+
+    func renderAndCompare(_ frames: Int) -> (left: [Float], right: [Float]) {
+        let actual = core.renderBusesOffline(frames: frames)
+        let expected = reference.renderBusesOffline(frames: frames)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+        #expect(actual.cueLeft.allSatisfy { $0 == 0 } && actual.cueRight.allSatisfy { $0 > 0 })
+        return (actual.left.map { 2 * $0 }, actual.right.map { 2 * $0 })
+    }
+    let first = renderAndCompare(block)
+    let last = renderAndCompare(block - 1)
+    let cut = 2 * block - 1
+    for _ in 0..<127 { try core.setMixer(.high, value: 1) }
+    #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1) }
+    let (enqueued, signal) = AsyncStream<Void>.makeStream()
+    let finalise = Task {
+        try await recorder.finish(onWriterEnqueued: {
+            signal.yield(())
+            signal.finish()
+        })
+    }
+    var events = enqueued.makeAsyncIterator()
+    _ = await events.next()
+    for _ in 0..<3 {
+        _ = renderAndCompare(block)
+        #expect(core.recording.capturedFrames == UInt64(cut) && core.recording.droppedFrames == 0)
+    }
+    #expect(core.snapshot()?.a == reference.snapshot()?.a && core.snapshot()?.b == reference.snapshot()?.b)
+    queue.resume()
+    suspended = false
+    let url = try await finalise.value
+    let file = try AVAudioFile(forReading: url)
+    #expect(file.length == Int64(cut))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: UInt32(cut)))
+    try file.read(into: buffer)
+    let channels = try #require(buffer.floatChannelData)
+    #expect(Array(UnsafeBufferPointer(start: channels[0], count: cut)) == first.left + last.left)
+    #expect(Array(UnsafeBufferPointer(start: channels[1], count: cut)) == first.right + last.right)
+}
+
 @Test @MainActor func recordingFinalDrainPreservesBacklogLargerThanTwoNormalPasses() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
