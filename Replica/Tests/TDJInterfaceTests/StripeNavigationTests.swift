@@ -274,6 +274,43 @@ func stripePreviewTapQueuesOneJumpAndFollowsWhenItPlays(streaming: Bool, loopFlu
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func stripePreviewTapClearsThePendingJumpAtTrackEnd(streaming: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streaming, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = track.analysis.sampleRate
+    let end = Double(track.analysis.frameCount)
+    model.load(trackID: track.id, deck: .a)
+    await model.playbackLoads?.value
+    model.performance.quantize = 4
+    try model.playback.play(.a)
+    await model.playback.flushSourcePreparations()
+    renderStripeFrames(Int(rate / 2), model: model)
+    let beforeLoop = try #require(model.playback.core.snapshot())
+    if beforeLoop.a.fluxEnabled { try model.playback.perform(.flux, deck: .a) }
+    model.setLoop(start: end - 0.25 * rate, end: end, deck: .a)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let looped = try #require(model.playbackSnapshot?.a)
+    try #require(looped.loopEnabled && looped.synced && looped.sourceFrame >= end - 0.25 * rate)
+
+    releaseStripePreview(model)
+    let detail = WaveformGestureSession()
+    let tap = SurfacePoint(id: 2, x: 0.61, y: 0.5)
+    detail.handle(.init(phase: .began, points: [tap], ending: []), model: model, deck: .a, span: 2 * rate)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let queued = try #require(model.playbackSnapshot?.a)
+    try #require(queued.jumpPending && !queued.loopEnabled && queued.pendingJumpFrame < looped.sourceFrame)
+
+    renderStripeFrames(Int(rate / 2), model: model)
+    model.refreshPlayback()
+    let ended = try #require(model.playbackSnapshot?.a)
+    #expect(ended.phase == .ended && ended.sourceFrame == end && !ended.jumpPending)
+    #expect(model.viewport[.a] == end && !model.previewing.contains(.a))
+    await model.finishForShutdown()
+}
+
 @Test(arguments: PerformancePreparation.quantizeSizes, [false, true]) @MainActor
 func stripePreviewJumpUsesSyncAndQuantizeSizeDuringTheFirstBeat(quantize: Double, synced: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture()

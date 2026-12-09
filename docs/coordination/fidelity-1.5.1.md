@@ -865,6 +865,10 @@ GenErik turns off the loop as part of the accepted jump command. A synced jump t
 
 All 37 focused Mac tests and the iOS ARM64 syntax checks passed. The host cases cover immediate jumps with Sync off and a loop active. They also cover queued jumps with Flux on and off, in both resident and streamed playback, through the S4 preview and detail touch path. The archive and GenErik matched all 560 existing stripe timing cases again.
 
+R893 checks what happens if the outgoing audio ends before a stripe jump is due. The archive fixture passes a bar destination and deadline to the native deck scheduler. It supplies position reports one frame before, at and one frame past the file boundary, then renders the scheduled destination. A report past the boundary clears the voice through the normal position query, and the scheduled destination stays silent. At or below the boundary, the destination plays. All nine cases passed across 64-, 128- and 256-frame callbacks. [ARM replay](../../tools/fidelity/arm_stripe_jump_track_end.py)
+
+GenErik clears pending jumps when the source ends in the renderer. This lets the waveform leave preview and show the end of the track. Both host baselines reached the end and left the jump pending. All six focused Mac tests and the iOS ARM64 syntax check passed. The archive fixture supplies the position report, so exact callback ordering when the jump and end of file coincide still needs a paired capture. The case where Flux has already passed the end at the time of the tap also remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r893/`.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
