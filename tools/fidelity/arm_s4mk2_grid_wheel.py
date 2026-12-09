@@ -6,6 +6,7 @@ from struct import pack, unpack
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
 
+from arm_grid_tap_record import write_record
 from arm_grid_tap_write import call, clear_message, engine_route, output, write_origin
 from arm_hotcue_launch import arm, get, pair, put, regs
 from arm_scratch_release_cache import double_words, words
@@ -153,18 +154,18 @@ def replay(archive):
             for address in (0x2A4D8, 0x3A136A, 0x3A1752, 0x3B26B0)
         ]
         try:
-            for offset, prior_mode, periodic_first in product(
-                (0, 3333, -3333, 100000, -100000, 140001, -140001), (1, 5), (False, True)
+            for offset, prior_mode, periodic_first, locked in product(
+                (0, 3333, -3333, 100000, -100000, 140001, -140001), (1, 5), (False, True), (False, True)
             ):
                 put(controller + 8, 10, prior_mode)
                 put(controller + 0x14, notices, notices, notices + 0x20)
                 put(controller + 0x2C, cursor, 0)
                 put(controller + 0x48, *words(offset))
-                arm.mem_write(controller + 0xBD, bytes(1))
+                arm.mem_write(controller + 0xBD, bytes((locked,)))
                 arm.mem_write(controller + 0xC8, bytes(1))
                 if periodic_first:
                     step(0x7E)
-                    if abs(offset) > 100000:
+                    if not locked and abs(offset) > 100000:
                         assert dispatch() == 0x37
                         added = wheel(1, 0)
                         assert added == 3333
@@ -188,7 +189,7 @@ def replay(archive):
         finally:
             for exit_hook in hooks:
                 arm.hook_del(exit_hook)
-        print("28 grid exits passed, including signed residuals below the periodic threshold.")
+        print("56 grid exits passed with lock on and off, including signed residuals below the periodic threshold.")
 
     try:
         verify_turns()
@@ -213,6 +214,9 @@ if __name__ == "__main__":
             call(0x32DACA, output, 0x13, 1)
         assert engine_route() == {"worker": "signed interval", "deck": 2, "argument": offset}
     print("6 periodic and exit write packets reached the same signed engine worker.")
+    for offset, expected in ((3333, 44_115), (-3333, 44_085), (140000, 44_717)):
+        assert write_record(120, 44_100, -1, offset) == expected
+    print("3 signed exit offsets reached the expected 44.1 kHz saved origin.")
     archive = ArchiveStretch([])
     try:
         replay(archive)

@@ -224,9 +224,9 @@ extension ReplicaModel {
             }
             var contact = queue.removeFirst()
             s4ClosedGrids[deck] = queue.isEmpty ? nil : queue
-            guard canWriteS4Grid(contact, deck: deck, state: state) else { continue }
+            guard canWriteS4Grid(contact, deck: deck, state: state, finishingPlatterEdit: true) else { continue }
             contact.restoreS4GridWrite()
-            if !contact.s4PadEdits.isEmpty {
+            if !contact.s4PadEdits.isEmpty, gridPreparation(deck)?.gridLocked == false {
                 let edit = contact.s4PadEdits.removeFirst()
                 queue.insert(contact, at: 0)
                 s4ClosedGrids[deck] = queue
@@ -234,7 +234,7 @@ extension ReplicaModel {
                 continue
             }
             guard let grid = contact.s4GridForWrite(periodic: false) else { continue }
-            writeS4Grid(grid, contact: contact, deck: deck)
+            writeS4Grid(grid, contact: contact, deck: deck, finishingPlatterEdit: true)
         }
 
         for deck in Array(s2Grids.keys) {
@@ -249,11 +249,13 @@ extension ReplicaModel {
         }
     }
 
-    private func canWriteS4Grid(_ contact: S2GridContact, deck: DeckID, state: DeckPlaybackSnapshot) -> Bool {
+    private func canWriteS4Grid(
+        _ contact: S2GridContact, deck: DeckID, state: DeckPlaybackSnapshot, finishingPlatterEdit: Bool = false
+    ) -> Bool {
         guard state.generation == contact.generation, state.permitsS4GridWrite,
             state.adaptiveMap == nil, state.grid == contact.original, !preparingPlayback.contains(deck),
             playback.generations[deck] == contact.generation,
-            let preparation = gridPreparation(deck), !preparation.gridLocked
+            let preparation = gridPreparation(deck), finishingPlatterEdit || !preparation.gridLocked
         else { return false }
         return preparation.adaptiveMap == nil || preparation.gridMode == .fixed
     }
@@ -275,10 +277,12 @@ extension ReplicaModel {
         }
     }
 
-    private func writeS4Grid(_ grid: BeatGrid, contact: S2GridContact, deck: DeckID, edit: BeatGridEdit = .phase) {
-        saveGrid(grid, deck: deck, edit: edit, fixedGridCommitted: { [weak self] in
+    private func writeS4Grid(
+        _ grid: BeatGrid, contact: S2GridContact, deck: DeckID, edit: BeatGridEdit = .phase, finishingPlatterEdit: Bool = false
+    ) {
+        saveGrid(grid, deck: deck, edit: edit, finishingS4PlatterEdit: finishingPlatterEdit) { [weak self] in
             self?.rebaseS4GridContacts(from: contact.original, to: grid, deck: deck, generation: contact.generation)
-        })
+        }
     }
 
     private func rebaseS4GridContacts(from prior: BeatGrid, to grid: BeatGrid, deck: DeckID, generation: UInt64) {
