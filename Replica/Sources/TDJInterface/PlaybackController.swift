@@ -1211,7 +1211,11 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let previousRoute = outputRoute
         let previousAutomaticDevice = automaticOutputDevice
         let previousOriginalZ1 = originalZ1OutputID
+        let awaitingZ1Route = interrupted && previousOriginalZ1 != nil && outputs?.isEmpty == true
         switch event {
+        case .configurationChanged where awaitingZ1Route, .routeChanged(disconnected: false) where awaitingZ1Route:
+            // Keep the Z1 port ID while the interrupted session cannot identify an output.
+            break
         case .configurationChanged, .renderStalled, .routeChanged, .mediaServicesReset:
             if let outputs { updateOutputDevice(outputs) }
         case .interruptionEnded where previousOriginalZ1 != nil:

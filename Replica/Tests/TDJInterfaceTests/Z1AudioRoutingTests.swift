@@ -6,6 +6,62 @@ import Testing
 private let originalZ1 = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true)
 private let speaker = AudioOutputDevice(name: "iPad Speaker", wired: false)
 
+@Test(arguments: [false, true], ["same", "replacement", "speaker", "missing", "denied", "disconnected"])
+@MainActor func originalZ1InterruptionCanResolveAnEmptyRouteSnapshot(routeNotification: Bool, ending: String) throws {
+    let z1 = AudioOutputDevice(name: originalZ1.name, wired: true, uid: "z1-first")
+    let controller = try PlaybackController(offline: true)
+    defer { controller.stopAudio() }
+    controller.updateOutputDevice([z1])
+    let reference = try SampleTransport(sampleRate: controller.core.sampleRate)
+    let a = try PCMAsset(interleavedStereo: (0..<(2048 * 2)).map {
+        $0.isMultiple(of: 2) ? Float($0 / 2) / 4096 : 0
+    }, sampleRate: controller.core.sampleRate)
+    let b = try PCMAsset(interleavedStereo: (0..<(2048 * 2)).map {
+        $0.isMultiple(of: 2) ? 0 : -Float($0 / 2) / 4096
+    }, sampleRate: controller.core.sampleRate)
+    for core in [controller.core, reference] {
+        let aID = try core.load(a, deck: .a, grid: nil)
+        let bID = try core.load(b, deck: .b, grid: nil)
+        try core.setMixer(.crossfader, value: 0)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .b)
+        try core.play(deck: .a, generation: aID)
+        try core.play(deck: .b, generation: bID)
+        _ = core.renderBusesOffline(frames: 512)
+    }
+    let before = try #require(controller.core.snapshot())
+    var routes: [AudioOutputRoute] = []
+    controller.handleOutputEvent(.interruptionBegan, outputs: [z1]) { routes.append(controller.outputRoute) }
+    let event: PlaybackController.OutputEvent = routeNotification ? .routeChanged(disconnected: false) : .configurationChanged
+    controller.handleOutputEvent(event, outputs: []) { routes.append(controller.outputRoute) }
+    if ending == "disconnected" {
+        controller.handleOutputEvent(.routeChanged(disconnected: true), outputs: []) { routes.append(controller.outputRoute) }
+    }
+    #expect(routes.isEmpty)
+    let restoredOutputs: [AudioOutputDevice]
+    switch ending {
+    case "replacement": restoredOutputs = [AudioOutputDevice(name: z1.name, wired: true, uid: "z1-other")]
+    case "speaker": restoredOutputs = [speaker]
+    case "missing": restoredOutputs = []
+    default: restoredOutputs = [z1]
+    }
+    controller.handleOutputEvent(.interruptionEnded(shouldResume: ending != "denied"), outputs: restoredOutputs) {
+        routes.append(controller.outputRoute)
+    }
+    let after = try #require(controller.core.snapshot())
+    #expect(after.a.sourceFrame == before.a.sourceFrame && after.b.sourceFrame == before.b.sourceFrame)
+    #expect(after.a.phase == .playing && after.b.phase == .playing && after.masterBeat == before.masterBeat)
+    #expect(routes == (ending == "same" ? [.masterAndHeadphones] : []))
+    if ending == "same" {
+        let actual = controller.core.renderBusesOffline(frames: 128)
+        let expected = reference.renderBusesOffline(frames: 128)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        #expect(actual.cueLeft == expected.cueLeft && actual.cueRight == expected.cueRight)
+        #expect(actual.right.allSatisfy { $0 == 0 } && actual.cueLeft.allSatisfy { $0 == 0 })
+        #expect(actual.left.contains { $0 > 0 } && actual.cueRight.contains { $0 < 0 })
+    }
+}
+
 @Test(arguments: [false, true], [false, true])
 @MainActor func originalZ1ReplacementWaitsForPlayAndPreservesBothBuses(sameModel: Bool, duringInterruption: Bool) throws {
     let first = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1-first")
