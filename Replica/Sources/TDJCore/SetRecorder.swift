@@ -12,7 +12,9 @@ public final class RecordingBuffer: @unchecked Sendable {
     var nativeAudioRenderPointer: OpaquePointer { pointer }
     deinit { tdj_recording_destroy(pointer) }
     func start() { tdj_recording_start(pointer) }
-    func requestStop() { tdj_recording_request_stop(pointer) }
+    package func armStart() { tdj_recording_arm_start(pointer) }
+    func startArmed() { tdj_recording_start_armed(pointer) }
+    package func requestStop() { tdj_recording_request_stop(pointer) }
     func stop() { tdj_recording_stop(pointer) }
     public var hasFailed: Bool { tdj_recording_failed(pointer) }
     func markWriteFailure() { tdj_recording_mark_failed(pointer) }
@@ -79,12 +81,18 @@ public final class SetRecorder: @unchecked Sendable {
     public convenience init(directory: URL, sampleRate: Double, buffer ring: RecordingBuffer, location: String = "")
         throws
     {
+        try self.init(directory: directory, sampleRate: sampleRate, buffer: ring, location: location, startArmed: false)
+    }
+    package convenience init(directory: URL, sampleRate: Double, buffer ring: RecordingBuffer, location: String,
+                             startArmed: Bool) throws
+    {
         try self.init(
             directory: directory, sampleRate: sampleRate, buffer: ring, location: location,
-            writerQueue: DispatchQueue(label: "org.generikdj.set-recording", qos: .utility, autoreleaseFrequency: .workItem))
+            writerQueue: DispatchQueue(label: "org.generikdj.set-recording", qos: .utility, autoreleaseFrequency: .workItem),
+            startArmed: startArmed)
     }
     init(directory: URL, sampleRate: Double, buffer ring: RecordingBuffer, location: String, writerQueue: DispatchQueue,
-         maximumPartFrames: Int64 = (Int64(UInt32.max) - 16 * 1024 * 1024) / 6)
+         maximumPartFrames: Int64 = (Int64(UInt32.max) - 16 * 1024 * 1024) / 6, startArmed: Bool = false)
         throws
     {
         guard maximumPartFrames >= 8192, maximumPartFrames <= (Int64(UInt32.max) - 4096) / 6 else {
@@ -113,7 +121,8 @@ public final class SetRecorder: @unchecked Sendable {
         timer.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100), leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.drain() }
         self.timer = timer
-        ring.start()
+        if startArmed { ring.startArmed() }
+        else { ring.start() }
         timer.resume()
     }
     deinit {

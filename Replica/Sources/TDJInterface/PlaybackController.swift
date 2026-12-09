@@ -222,10 +222,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         startingRecordingTracks = Dictionary(uniqueKeysWithValues: latestRecordingTracks.values.map { ($0.key, $0) })
         recordingStartShouldStop = false
         let ring = core.recording
+        ring.armStart()
         let sampleRate = core.sampleRate
         let task = Task {
             let prepared = try await Task.detached(priority: .utility) {
-                try SetRecorder(directory: directory, sampleRate: sampleRate, buffer: ring, location: location)
+                try SetRecorder(directory: directory, sampleRate: sampleRate, buffer: ring, location: location,
+                                startArmed: true)
             }.value
             await recordingPreparedCheckpoint?()
             self.recorder = prepared
@@ -239,6 +241,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         recordingStartTask = task
         defer {
+            if recorder == nil { ring.requestStop() }
             recordingStartTask = nil
             startingRecordingTracks.removeAll()
         }
@@ -265,6 +268,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     public func finishRecording() async {
         if let recordingStartTask {
             recordingStartShouldStop = true
+            core.recording.requestStop()
             _ = try? await recordingStartTask.value
         }
         if let recordingFinishTask {
@@ -275,7 +279,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         recorder.stopCapture()
         recordingFinishing = true
         let task = Task {
-            do { _ = try await recorder.finish() } catch { recordingError = error.localizedDescription }
+            do {
+                _ = try await recorder.finish()
+            } catch RecordingError.empty where recordingStartShouldStop {
+            } catch {
+                recordingError = error.localizedDescription
+            }
             self.recorder = nil
             recordingFinishing = false
             recordingFinishTask = nil
@@ -1056,6 +1065,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         resumeRequiresPlay = false
         cancelSourcePreparations()
         if recordingStartTask != nil { recordingStartShouldStop = true }
+        core.recording.requestStop()
         suspendOutput()
         if recorder != nil || recordingStartTask != nil { Task { await finishRecording() } }
         // Make room for Stop even after a burst fills the command/message rings.
