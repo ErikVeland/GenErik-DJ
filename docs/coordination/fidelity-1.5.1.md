@@ -498,6 +498,14 @@ R660 replayed 128 Play button states at `0x4ced8`. The original calls Stop at `0
 
 The two offset-grid fixtures extend the original scheduler comparison to 1,462 matching targets. Four host tests passed on app source `3d347d447`. They cover immediate alignment, the Key Lock boundary, the legacy queue and the Beat Lock second press. The revised cancellation test queues frame 500 for beat 3, then confirms the exact selected frame of 345.25 returns and the incoming deck stays silent beyond the original target. Earlier test logs show the legacy timing policy and the expected frame while queued. Evidence is in `TestBuilds/r660/`. [Scheduler replay](../../tools/fidelity/arm_synced_play.py)
 
+### Master tempo during a full mixer command queue
+
+R982 sends master tempo targets of 132 and 144 BPM with all 127 standard render slots in use. Deck A plays on master, and Deck B is selected for headphone Cue. The two Mac cases cover a playing follower and a queued follower. The baseline rejects both requests, keeps 120 BPM and misses the reference's output at 144 BPM.
+
+The absolute tempo control now uses the existing retry path. The later request replaces the earlier target before admission. The renderer keeps both source positions and the current beat as it changes tempo. A queued follower keeps its target beat and reaches it at the output frame calculated from the new rate. Master and Cue match the reference sample for sample. All 24 focused Mac cases and the iOS ARM64 Swift parse passed.
+
+The archive shared tempo setter at `0x416E8` updates both synced decks. Eight master and eight local tempo cases passed using the archived fader fixture. All 1,462 ordinary Synced Play scheduler comparisons passed. These replays cover the tempo and scheduling paths. The Mac fixture supplies the queue pressure. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r982`. [Tempo replay](../../tools/fidelity/arm_hotcue_tempo_fader.py) · [Synced Play replay](../../tools/fidelity/arm_synced_play.py)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)

@@ -915,7 +915,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         if !outputActive { core.processControlsWhileIdle() }
     }
     public func setMasterBPM(_ bpm: Double) throws {
-        try submitSource(.tempo(bpm))
+        try submitSource(.tempo(bpm), retryWhenFull: true)
         if !outputActive { core.processControlsWhileIdle() }
     }
     func adjustTempo(by percent: Double, deck: DeckID) throws {
