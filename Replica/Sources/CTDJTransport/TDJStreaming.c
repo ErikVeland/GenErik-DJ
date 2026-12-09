@@ -349,7 +349,8 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
     if (!isfinite(travel))
         return add_range(a, r, 0, (double)a->frames);
     bool stretch = !t->bidirectional_scratch && t->keylock && t->performance_rate == 1;
-    double history = fmax(stretch ? s->seek_length * step : 0, grid_reset_preroll(t, step, s->config.output_rate));
+    double preroll = grid_reset_preroll(t, step, s->config.output_rate);
+    double history = fmax(stretch ? s->seek_length * step : 0, preroll);
     double ahead = stretch
                        ? (s->input_latency + speed * s->output_latency + 64 * speed + 2) * step
                        : 2;
@@ -371,7 +372,7 @@ static bool target_region(tdj_asset *a, const tdj_stream_target *t, bool reserve
     if (!wrap || length <= 0)
         return add_range(a, r, first, end);
     bool ordinary_read = !t->bidirectional_scratch && t->performance_rate == 1;
-    if (position < lo && ordinary_read) {
+    if (ordinary_read && (position < lo || (preroll > 0 && position - preroll < lo))) {
         if (!add_range(a, r, first, fmin(end, lo + 1)))
             return false;
         if (end <= lo)
@@ -496,14 +497,15 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
     double step = a->rate / s->config.output_rate, speed = target->source_speed;
     double travel = frames * step * travel_rate(target);
     bool stretch = !target->bidirectional_scratch && target->keylock && target->performance_rate == 1;
-    double history = fmax(stretch ? s->seek_length * step : 0,
-                          grid_reset_preroll(target, step, s->config.output_rate));
+    double preroll = grid_reset_preroll(target, step, s->config.output_rate);
+    double history = fmax(stretch ? s->seek_length * step : 0, preroll);
     double ahead = stretch
                        ? (s->input_latency + speed * s->output_latency + 64 * speed + 2) * step
                        : 2;
     double back = history + (target->bidirectional_scratch || target->performance_rate < 0 ? travel : 0) + 2;
     ahead += target->bidirectional_scratch || target->performance_rate >= 0 ? travel : 0;
     bool loop = wrap && target->loop_end > target->loop_start;
+    bool preroll_before_loop = preroll > 0 && position - preroll < target->loop_start;
     double velocity = moving ? speed * step * target->performance_rate : 0;
     future_region r = {
         .first = position - back, .end = position + ahead + 2, .velocity = velocity, .timeline = timeline};
@@ -521,7 +523,7 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
         }
         r.maximum = block_union(intervals, fixed.count);
         block_interval envelope = clipped_blocks(a, position - back, position + ahead + 2);
-        if (loop && target->bidirectional_scratch)
+        if (loop && (target->bidirectional_scratch || preroll_before_loop))
             envelope = clipped_blocks(a, fmin(target->loop_start, position - back),
                                       fmax(target->loop_end + 1, position + ahead + 2));
         else if (loop)
@@ -543,7 +545,7 @@ static future_region make_future_region(tdj_asset *a, const tdj_stream_target *t
             double end = fmax(target->loop_end, position) + ahead + 2;
             envelope = clipped_blocks(a, first, end);
             r.maximum = fmin(2 * width, envelope.end - envelope.first);
-        } else if (position < target->loop_start && ordinary_read) {
+        } else if ((position < target->loop_start || preroll_before_loop) && ordinary_read) {
             envelope = clipped_blocks(a, position - back, target->loop_end + 1);
             r.maximum = fmin(width + 1, envelope.end - envelope.first);
         } else if (!ordinary_read && (position < target->loop_start || position >= target->loop_end)) {

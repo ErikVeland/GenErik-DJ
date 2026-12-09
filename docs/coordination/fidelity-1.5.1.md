@@ -965,6 +965,10 @@ The six host audio cases compare both fade gains at 44.1 and 48 kHz across 64-, 
 
 The fade applies to playback that can read PCM directly. Resets due too soon to render the full lead-in and transitions with active spectral Key Lock keep their existing audio path. Those cases, phase across a loop seam and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r920/`.
 
+R921 tags the source before loop-in, the beginning of the loop and the loop tail. The replay sets the target of the archived reset near loop-in and runs the native voice queue and mixer. The incoming native renderer starts with its loop reader disabled. Its fade reads forward from before loop-in when the target is near the seam. GenErik's baseline used the loop tail at all six host seam cases. The mixer now reads the original file lead-in, and the stream planner prepares that range. The selected deck still aligns at the scheduled beat inside the same loop.
+
+The replay verifies the source region on each side of loop-in. The exact interpolation across the seam remains open, along with immediate fades, spectral Key Lock and physical listening. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r921/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

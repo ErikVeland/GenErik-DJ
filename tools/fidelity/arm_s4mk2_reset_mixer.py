@@ -2,7 +2,8 @@
 
 from itertools import product
 import json
-from struct import unpack
+from struct import pack, unpack
+from sys import argv
 
 from arm_hotcue_launch import arm, beat, get, pair, put, regs, voice
 from arm_key_lock_cache import CHUNK_FRAMES
@@ -14,10 +15,10 @@ from compare_key_lock import ArchiveStretch, float_word
 
 FRAME = 88_200
 EXACT_BEAT = 42 * beat
-ENVELOPE_OFFSETS = (-256, -255, -254, -192, -128, -64, -2, -1, 0, 1, 2, 16, 64, 128, 256)
+ENVELOPE_OFFSETS = (-256, -255, -254, -192, -128, -64, -16, -2, -1, 0, 1, 2, 16, 64, 128, 256)
 
 
-def renderers(probe, loop, clock, commands, block):
+def renderers(probe, loop, clock, commands, block, seam_offset=None):
     archive = probe.archive
     timing = ReleaseTiming(command_frame=FRAME, beat_tick=clock, rate=128 / 120, synced=True)
     outgoing, incoming = probe.prepare(True, False, timing)
@@ -49,12 +50,33 @@ def renderers(probe, loop, clock, commands, block):
             ],
         })
     final = log[-1]["slots"]
+    seam = None
+    loop_reader_enabled = None
+    if seam_offset is not None:
+        arguments = commands[-1][2]
+        seam = tuple(round(pair(*arguments[i:i + 2]) * 22050 / beat) for i in (0, 2))
+        loop_reader_enabled = arm.mem_read(slots[-1] + 0x1F4, 1)[0] != 0
+        assert not loop_reader_enabled, (seam_offset, block)
     chunks = set()
     for slot in final:
         entry = slot["entry"]
         chunks.update(range(max(0, entry // CHUNK_FRAMES - 2), (entry + 28_000) // CHUNK_FRAMES + 2))
+    if seam is not None:
+        chunks.update(range(seam[1] // CHUNK_FRAMES - 2, seam[1] // CHUNK_FRAMES + 2))
     for chunk in sorted(chunks):
         probe.cache_block(0, chunk, 1, TAG)
+        if seam is not None:
+            start, end = seam
+            cache = probe.caches[0]
+            index = get(cache + 0x30B94)[0] - 1
+            pointer = get(cache + 0x25000 + index * 0x30 + 8)[0]
+            pcm = [
+                TAG * (4 if start - 1024 <= frame < start else
+                       2 if start <= frame < start + 1024 else
+                       3 if end - 1024 <= frame < end else 1)
+                for frame in range(chunk * CHUNK_FRAMES, (chunk + 1) * CHUNK_FRAMES)
+            ]
+            arm.mem_write(pointer, pack(f"<{CHUNK_FRAMES}i", *pcm))
 
     context = archive.allocate(0x200)
     left, right, *scratch = (archive.allocate(block * 4) for _ in range(6))
@@ -95,28 +117,47 @@ def renderers(probe, loop, clock, commands, block):
         assert capture[0]["first"] < capture[-2]["first"] < capture[-1]["first"], (clock, block, capture)
         assert all(output["audible"] == 0 for output in capture[1:-2]), (clock, block, capture)
         assert log[-1]["nominal_frame"] - capture[-1]["first"] == 254, (clock, block, log, capture)
-        for offset in (-255, -254, -192, -128, -64, -2, -1):
-            outgoing, incoming = envelope[offset][-2:]
-            assert abs(outgoing / TAG + offset / 256) < 0.0001, (block, offset, outgoing)
-            assert abs(incoming / TAG - (255 + offset) / 256) < 0.0001, (block, offset, incoming)
+        if seam is None:
+            for offset in (-255, -254, -192, -128, -64, -2, -1):
+                outgoing, incoming = envelope[offset][-2:]
+                assert abs(outgoing / TAG + offset / 256) < 0.0001, (block, offset, outgoing)
+                assert abs(incoming / TAG - (255 + offset) / 256) < 0.0001, (block, offset, incoming)
+        else:
+            tags = {
+                0: ((-192, 4), (-128, 4), (-64, 4), (0, 2)),
+                16: ((-192, 4), (-128, 4), (-16, 2)),
+                64: ((-192, 2), (-128, 2), (-16, 2)),
+            }
+            for offset, tag in tags[seam_offset]:
+                expected = tag * (255 + offset) / 256
+                assert abs(envelope[offset][-1] / TAG - expected) < 0.0002, (seam_offset, block, offset, envelope[offset])
     assert silent_frames <= 2, (clock, block, capture, silent_frames)
     return dict(loop=loop, clock=clock, block=block, commands=log, output=capture, envelope=envelope,
+                seam=seam, seam_offset=seam_offset, loop_reader_enabled=loop_reader_enabled,
                 pcm_tag=TAG, silent_frames=silent_frames)
 
 
 def main():
     cases = []
-    for side, bpm, loop, clock in product((0, 1), (120, 144), (False, True),
-                                          (EXACT_BEAT - 1, EXACT_BEAT, EXACT_BEAT + 1)):
+    seam_probe = "--loop-seam" in argv[2:]
+    loops = (True,) if seam_probe else (False, True)
+    clocks = (EXACT_BEAT + 1,) if seam_probe else (EXACT_BEAT - 1, EXACT_BEAT, EXACT_BEAT + 1)
+    for side, bpm, loop, clock in product((0, 1), (120, 144), loops, clocks):
         commands = []
         replay(side, bpm, 3333, 8835, False, live=(True, loop), shared_clock=clock, commands=commands)
-        cases.append((side, bpm, loop, clock, commands))
+        for offset in ((0, 16, 64) if seam_probe else (None,)):
+            adjusted = commands.copy()
+            if offset is not None:
+                for i in range(1, len(commands), 2):
+                    address, stamp, args = commands[i]
+                    adjusted[i] = (address, stamp, (*args[:4], *words(pair(*args[:2]) + offset)))
+            cases.append((side, bpm, loop, clock, adjusted, offset))
 
     archive = ArchiveStretch(b"")
     try:
         probe = S2ReleaseVoice(archive)
-        print(json.dumps([dict(side=side, bpm=bpm, **renderers(probe, loop, clock, commands, block))
-                          for (side, bpm, loop, clock, commands), block in product(cases, (64, 128, 256))],
+        print(json.dumps([dict(side=side, bpm=bpm, **renderers(probe, loop, clock, commands, block, offset))
+                          for (side, bpm, loop, clock, commands, offset), block in product(cases, (64, 128, 256))],
                          indent=2))
     finally:
         archive.accelerate.close()
