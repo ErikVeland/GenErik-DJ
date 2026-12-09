@@ -562,6 +562,18 @@ GenErik's renderer validates source coverage before it accepts the new playhead.
 
 All ten focused Mac cases passed. Keep GenErik's continuity policy. The original clock takeover, paired Key Lock music splices and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1000`. [Cold button replay](../../tools/fidelity/arm_cold_sync_button.py) · [Gated host fixture](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+#### Live Sync clock takeover with a parked follower
+
+R1001 runs the TDJ1 Sync button at `0x51290` with the other deck stopped and Sync enabled. The first setter schedules a voice update. The reference branch at `0x40B68` requests the selected deck's tempo through `0x416E8`. The phase setter at `0x181CA8` uses the installed voice offset to rebase the clock. The stopped follower keeps its cue through the offset update at `0x181F90`. Its next Play reads the new clock in the scheduler at `0x181338`.
+
+All 48 replay cases cover both deck orders, both Key Lock settings, two starting tempos, two archive clock input paths and three parked cues. At a parked cue of beat 2.197, the new clock was between beats 2.388 and 2.924. The TDJ1 scheduler selected a same-press start at that phase in every case for this cue. The earlier and later cues took the scheduler's rounded-beat path.
+
+The paired GenErik probe runs `TDJ_SYNC_RESTORE` at the same initial beat, source positions and tempos. It keeps the clock at beat 4 and the selected deck takes the nearest bar phase. For example, at 96 BPM Deck A moved from source frame 52,920 to 88,200. The follower stayed parked until Play, then queued source beat 2 for clock beat 6. The two products disagree on which clock the next Play uses.
+
+All five focused Mac cases passed. The 384 controller replays and 24 existing host probe runs matched their prior results.
+
+The replay observes the tempo request at the setter boundary. Native application of the tempo and the two-bus render through the takeover remain open. A renderer change also needs to account for an already queued start and active loop or Flux before changing the shared clock. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1001`. [Clock replay](../../tools/fidelity/arm_live_sync_clock.py) · [GenErik probe](../../tools/fidelity/live_sync_render_probe.c)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
