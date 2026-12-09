@@ -803,6 +803,14 @@ GenErik uses these shortcuts on an unshifted press. Hold Shift on the same side 
 
 The baseline host check found two FX-unit assignments on unshifted presses. All 38 focused Mac tests passed, including the shortcut, Shift routing and Filter cancellation checks. The iOS ARM64 syntax check passed. Physical button response, paired sound and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r883/`.
 
+### S4 MK2 transport lights
+
+R884 replayed the transport light mapper at `0x154950` and the report writer at `0x16A0A4`. All 128 steady and held cases passed across both sides. The archive uses report `0x83` with 174 payload bytes. A repeat sends no new report unless the caller requests a forced send. The replay supplies deck state and captures the bytes before the accessory write. [ARM replay](../../tools/fidelity/arm_s4mk2_transport_lights.py) · [S4 MK2 light addresses](https://raw.githubusercontent.com/mixxxdj/mixxx/main/res/controllers/Traktor-Kontrol-S4-MK2-hid-scripts.js).
+
+GenErik now sends the archived steady light levels. Inactive transport lamps use level 6. Cue ready uses 54 and a held Cue button uses 127. Sync lights both Sync and Shift. Hold Shift to see Key Lock on the Play lamp. The USB indicator uses 127.
+
+All 72 focused Mac tests and the iOS ARM64 syntax check passed. The baseline failed all five transport light checks. Ten archived cases also reproduced a separate Cue phase ramp. The engine state that activates the ramp and the mapping of queued transport feedback remain open. The Shift+Play input action still needs a separate comparison. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r884/`. Physical light output and A10X response remain open.
+
 ### Delay release and re-engagement
 
 R715 traced TDJ1's Delay to native effect 22. The enable handler at `0x19F1C4` closes its feed on lift and starts a 882,000-frame countdown at 44.1 kHz. The renderer at `0x19F57C` returns the repeats that were already in the ring. It fades the return at the end of the countdown, then stops advancing the ring. A fresh press clears its history. [ARM replay](../../tools/fidelity/arm_delay_release.py)
