@@ -88,14 +88,16 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
 
 enum GridResetAudioCase: CaseIterable {
     case resident, streamed, loopIn, streamedNearLoopIn
+    case residentLate, streamedLate
 }
 
 @Test(arguments: [64, 128, 256], GridResetAudioCase.allCases)
 @MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, audioCase: GridResetAudioCase) async throws {
     let rate = block == 128 ? 48_000.0 : 44_100.0
     let framesPerBeat = rate / 2
-    let streamed = audioCase == .streamed || audioCase == .streamedNearLoopIn
+    let streamed = audioCase == .streamed || audioCase == .streamedNearLoopIn || audioCase == .streamedLate
     let seam = audioCase == .loopIn || audioCase == .streamedNearLoopIn
+    let late = audioCase == .residentLate || audioCase == .streamedLate
     let loopStart = seam ? 65_536.0 : 4_000
     let loop = loopStart..<(loopStart + 4 * framesPerBeat)
     let destination = 65_536 + (audioCase == .streamedNearLoopIn ? Int((16 * framesPerBeat / 4096).rounded()) : 0)
@@ -147,10 +149,16 @@ enum GridResetAudioCase: CaseIterable {
     _ = core.renderOffline(frames: block)
     let clock = try #require(core.snapshot())
     try #require(clock.a.phase == .playing && clock.b.phase == .playing)
-    let afterBeat = ceil(clock.masterBeat) + 1 / 4096.0
-    _ = core.renderOffline(frames: Int(((afterBeat - clock.masterBeat) * framesPerBeat).rounded()))
+    let lead = block == 64 ? 0 : block == 128 ? 40 : 121
+    let commandBeat = ceil(clock.masterBeat) + (late ? -Double(lead) / framesPerBeat : 1 / 4096.0)
+    var framesToCommand = Int(((commandBeat - clock.masterBeat) * framesPerBeat).rounded())
+    while framesToCommand > 0 {
+        let frames = min(block, framesToCommand)
+        _ = core.renderOffline(frames: frames)
+        framesToCommand -= frames
+    }
     let before = try #require(core.snapshot())
-    let deadlineBeat = ceil(before.masterBeat)
+    let deadlineBeat = ceil((before.masterBeat * 4096).rounded() / 4096)
     let alignment = try BeatGrid(bpm: 120, anchorFrame: Double(destination) - deadlineBeat * framesPerBeat,
                                  sampleRate: rate)
     let reset = SourceControl.grid(alignment, .a, a, edit: .reset)
@@ -179,36 +187,50 @@ enum GridResetAudioCase: CaseIterable {
     try #require(accepted.a.jumpPending && accepted.a.pendingJumpBeat == deadlineBeat)
     try #require(abs(accepted.a.pendingJumpFrame - Double(destination)) < 0.000001)
     let untilBeat = Int(((deadlineBeat - before.masterBeat) * framesPerBeat).rounded())
+    if late { try #require(untilBeat == lead) }
 
     var left: [Float] = []
     var right: [Float] = []
-    while right.count < untilBeat {
-        let callback = core.renderOffline(frames: min(block, untilBeat - right.count))
-        left += callback.left
-        right += callback.right
+    func render(upTo frame: Int) {
+        while right.count < frame {
+            let callback = core.renderOffline(frames: min(block, frame - right.count))
+            left += callback.left
+            right += callback.right
+        }
     }
+    render(upTo: untilBeat)
     let boundary = try #require(core.snapshot())
     #expect(boundary.a.jumpPending)
     #expect(abs(boundary.a.sourceFrame - Double(destination)) > 2000)
-    let settled = core.renderOffline(frames: 512)
-    let incomingLevel = try #require(settled.right.last)
-    let referenceLevel = try #require(settled.left.last)
-    let outgoingLevel = try #require(left.first) - referenceLevel
+    render(upTo: untilBeat + 512)
+    let incomingLevel = try #require(right.last)
+    let referenceLevel = try #require(left.last)
+    let outgoingLevel = late ? incomingLevel : try #require(left.first) - referenceLevel
     try #require(incomingLevel > 0 && outgoingLevel > 0)
     let fade = Int((255 * rate / 44_100).rounded()) + 1
-    #expect(right[..<(untilBeat - fade + 2)].allSatisfy { $0 == 0 })
-    let offsets = seam ? [-3 * fade / 4, -fade / 2, -fade / 4, -16] : [2 - fade, -3 * fade / 4, -fade / 2, -fade / 4, -1]
-    for offset in offsets {
-        let incomingGain = right[untilBeat + offset] / incomingLevel
-        let outgoingGain = (left[untilBeat + offset] - referenceLevel) / outgoingLevel
-        let tag: Float = seam && Double(destination + offset) < loopStart ? 2 : 1
-        #expect(abs(incomingGain - tag * Float(fade - 1 + offset) / Float(fade)) < 0.002)
-        #expect(abs(outgoingGain - Float(-offset) / Float(fade)) < 0.002)
+    if late {
+        for frame in [0, 1, 16, fade / 4, fade / 2, 3 * fade / 4, fade - 1, fade] {
+            let incoming = right[frame] / incomingLevel
+            let outgoing = (left[frame] - referenceLevel) / outgoingLevel
+            #expect(abs(incoming - Float(frame) / Float(fade)) < 0.002)
+            #expect(abs(outgoing - Float(max(0, fade - 1 - frame)) / Float(fade)) < 0.002)
+        }
+    } else {
+        #expect(right[..<(untilBeat - fade + 2)].allSatisfy { $0 == 0 })
+        let offsets = seam ? [-3 * fade / 4, -fade / 2, -fade / 4, -16] : [2 - fade, -3 * fade / 4, -fade / 2, -fade / 4, -1]
+        for offset in offsets {
+            let incomingGain = right[untilBeat + offset] / incomingLevel
+            let outgoingGain = (left[untilBeat + offset] - referenceLevel) / outgoingLevel
+            let tag: Float = seam && Double(destination + offset) < loopStart ? 2 : 1
+            #expect(abs(incomingGain - tag * Float(fade - 1 + offset) / Float(fade)) < 0.002)
+            #expect(abs(outgoingGain - Float(-offset) / Float(fade)) < 0.002)
+        }
     }
     let continued = try #require(core.snapshot())
     #expect(!continued.a.jumpPending && continued.a.phase == .playing && continued.b.phase == .playing)
     #expect(continued.a.loopEnabled == (streamed || seam))
     #expect(abs(continued.a.sourceFrame - Double(destination + 512)) < 0.000001)
+    #expect(abs(continued.b.sourceFrame - before.b.sourceFrame - Double(untilBeat + 512)) < 0.000001)
     #expect(!core.streamingSummary().continuityFailed)
 }
 
