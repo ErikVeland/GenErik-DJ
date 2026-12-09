@@ -9,7 +9,7 @@ typedef struct {
     uint32_t frames;
 } tdj_recording_block;
 
-// Reserve a whole block. Call finish only after writing every reserved frame.
+// Reserve the available prefix. Call finish after writing every reserved frame.
 tdj_recording_block tdj_recording_begin_block(tdj_recording *ring, uint32_t frames);
 static inline void tdj_recording_write_frame(tdj_recording_block *block, float left, float right) {
     block->next[0] = left;

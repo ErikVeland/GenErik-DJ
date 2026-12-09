@@ -6635,7 +6635,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             audible[i] = level > 1e-7 && (fabs(dl) + fabs(dr)) > 1e-7;
             if (!master_audio_frames[i] && audible[i] && master > 1e-7 && !d->touch_active && !preview_lead)
                 master_audio_frames[i] = e->frame + 1;
-            if (capture.samples && recorded_offsets[i] == UINT32_MAX && audible[i]) {
+            if (f < capture.frames && recorded_offsets[i] == UINT32_MAX && audible[i]) {
                 recorded_offsets[i] = f;
                 recorded_generations[i] = d->generation;
             }
@@ -6770,7 +6770,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         if (loop && (loop->armed || loop->recording || loop->playing || loop->mix.remaining || loop->mix.target != 0))
             loop_recorder_render(loop, beat_now(e), e->bpm / (60 * e->rate), e->mix.smoothing, &l, &r);
-        if (capture.samples)
+        if (f < capture.frames)
             tdj_recording_write_frame(&capture, (float)l, (float)r);
         left[f] = (float)(l * master);
         right[f] = (float)(r * master);
