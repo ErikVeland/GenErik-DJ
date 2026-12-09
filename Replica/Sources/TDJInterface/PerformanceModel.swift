@@ -182,7 +182,7 @@ extension ReplicaModel {
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
         quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil,
         freezeSubdivision: Double? = nil, retargetFreeze: Bool = false, s2MK2Scratch: Bool = false, scratchEncoderPosition: Int64? = nil,
-        absoluteScratchRate: Bool = false
+        absoluteScratchRate: Bool = false, fixedRateSlice: Bool = false
     ) {
         guard !preparingPlayback.contains(deck) else { return }
         if (action == .touch && enabled) || action == .jump || action == .loop {
@@ -193,7 +193,8 @@ extension ReplicaModel {
                 action, deck: deck, value: value, end: end, enabled: enabled, quantum: quantum, touchRate: touchRate,
                 followsPosition: followsPosition, stutter: stutter, freezeSubdivision: freezeSubdivision,
                 retargetFreeze: retargetFreeze, s2MK2Scratch: s2MK2Scratch,
-                scratchEncoderPosition: scratchEncoderPosition, absoluteScratchRate: absoluteScratchRate)
+                scratchEncoderPosition: scratchEncoderPosition, absoluteScratchRate: absoluteScratchRate,
+                fixedRateSlice: fixedRateSlice)
             controllerPausedJogs[deck] = nil
             if action == .touch || (action == .rate && controllerPitchBendCommandDeck != deck) {
                 controllerPitchBendButtons[deck] = nil

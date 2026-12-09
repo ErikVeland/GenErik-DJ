@@ -168,10 +168,22 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     await model.finishForShutdown()
 }
 
-@Test(arguments: ["hold", "lift", "late", "late-lift", "late-mid-slice", "late-wrap"]) @MainActor
+@Test(arguments: [
+    "hold", "lift", "late", "late-lift", "late-mid-slice", "late-wrap",
+    "late-reverse", "late-reverse-lift", "late-pitch-up", "late-pitch-down",
+]) @MainActor
 func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async throws {
     let delayed = action.hasPrefix("late")
     let liftsEarly = action.hasSuffix("lift")
+    let family: SuperSlicerFamily? =
+        action.contains("reverse") ? .turntablism : action.contains("pitch") ? .pitch : nil
+    let row = action.hasSuffix("pitch-up") ? 0.1 : family != nil ? 0.9 : 0.5
+    let sliceRate: Double = switch action {
+    case "late-reverse", "late-reverse-lift": -1
+    case "late-pitch-up": 5468.0 / 4096
+    case "late-pitch-down": 0.75
+    default: 1
+    }
     let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
     defer { try? FileManager.default.removeItem(at: root) }
     model.load(trackID: track.id, deck: .a)
@@ -205,15 +217,16 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     try #require(peerOnly.left.allSatisfy { $0 > 0 })
     model.performance.slicerQuantize = true
     model.refreshPlayback()
-    model.toggleFreeze(deck: .a)
+    if let family { model.selectSuperSlicerFamily(family, deck: .a) }
+    else { model.toggleFreeze(deck: .a) }
     model.viewport[.a] = span / 2
     let gesture = WaveformGestureSession()
-    func send(_ phase: SurfaceEvent.Phase, x: Double) {
+    func send(_ phase: SurfaceEvent.Phase, x: Double, y: Double = 0.5) {
         gesture.handle(
-            .init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)], ending: phase == .ended ? [1] : []),
-            model: model, deck: .a, span: span, superSlicerEnabled: false)
+            .init(phase: phase, points: [.init(id: 1, x: x, y: y)], ending: phase == .ended ? [1] : []),
+            model: model, deck: .a, span: span, superSlicerEnabled: family != nil)
     }
-    send(.began, x: 0.04)
+    send(.began, x: 0.04, y: family == .turntablism ? row : 0.5)
     await playback.flushSourcePreparations()
     try #require(core.snapshot()?.a.jumpPending == true)
     try hardware(2, 0x12, 2)
@@ -222,7 +235,7 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     let parked = try #require(core.snapshot())
     try #require(parked.a.phase == .paused && !parked.a.jumpPending && parked.a.loopEnabled)
     let preparations = playback.sourcePreparationRequests
-    send(.moved, x: 0.8)
+    send(.moved, x: 0.8, y: row)
     try #require(playback.preparingSourceDecks.contains(.a))
     #expect(playback.sourcePreparationRequests > preparations)
     #expect(core.snapshot()?.a.sourceFrame == parked.a.sourceFrame)
@@ -233,6 +246,7 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     let originalDeadline = ceil(parked.masterBeat * 4) / 4
     if delayed {
         let missedFrames = switch action {
+        case "late-reverse", "late-reverse-lift": Int(core.sampleRate / 2) - 256
         case "late-mid-slice": Int(core.sampleRate / 2) + 256
         case "late-wrap": Int(core.sampleRate * 2) + 256
         default: 256
@@ -251,20 +265,23 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
         #expect(clock.a.sourceFrame == parked.a.sourceFrame && !clock.a.jumpPending)
         #expect(playback.preparingSourceDecks.contains(.a))
     }
-    if liftsEarly { send(.ended, x: 0.8) }
+    if liftsEarly { send(.ended, x: 0.8, y: row) }
     await playback.flushSourcePreparations()
 
     let armed = try #require(core.snapshot())
     #expect(armed.a.touchActive == !liftsEarly)
     let resumedLate = delayed && !liftsEarly
     let elapsed = resumedLate ? (armed.masterBeat - originalDeadline) * 60 / armed.masterBPM * rate : 0
-    let sliceOffset = elapsed.truncatingRemainder(dividingBy: span / 8)
+    let sliceWidth = span / 8
+    let startOffset = sliceRate < 0 ? sliceWidth - 1 : 0
+    let offset = (startOffset + elapsed * sliceRate).truncatingRemainder(dividingBy: sliceWidth)
+    let sliceOffset = offset < 0 ? offset + sliceWidth : offset
     if resumedLate {
         #expect(armed.a.phase == .playing && !armed.a.jumpPending)
         #expect(abs(armed.a.sourceFrame - (coldFrame + sliceOffset)) <= 1)
     } else {
         #expect(armed.a.jumpPending == !liftsEarly)
-        let deadline = originalDeadline + (delayed ? 0.25 : 0)
+        let deadline = delayed ? (floor(armed.masterBeat * 4) + 1) / 4 : originalDeadline
         if !liftsEarly {
             #expect(armed.a.pendingJumpFrame == coldFrame && armed.a.pendingJumpBeat == deadline)
         }
@@ -282,8 +299,8 @@ func originalZ1StopThenColdSliceMoveHonoursHoldOrLift(action: String) async thro
     if !liftsEarly {
         let sounding = try #require(core.snapshot()?.a)
         #expect(sounding.phase == .playing && !sounding.jumpPending)
-        #expect(abs(sounding.sourceFrame - (coldFrame + sliceOffset + 128 * rate / core.sampleRate)) <= 1)
-        send(.ended, x: 0.8)
+        #expect(abs(sounding.sourceFrame - (coldFrame + sliceOffset + 128 * rate / core.sampleRate * sliceRate)) <= 1)
+        send(.ended, x: 0.8, y: row)
         await playback.flushSourcePreparations()
     }
     #expect(core.snapshot()?.a.phase == .paused && core.snapshot()?.a.touchActive == false)
