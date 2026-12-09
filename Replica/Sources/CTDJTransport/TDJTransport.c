@@ -149,9 +149,11 @@ typedef struct {
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
     double promoted_outgoing_gain, promoted_outgoing_step;
+    double stop_step, stop_seam_from_l, stop_seam_from_r;
     double overlap_power, overlap_difference;
     double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
+    unsigned stop_seam_length, stop_seam_remaining;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool grid_reset_fade;
     bool outgoing_loop_edge, promoted_release, promoted_signed_entry;
@@ -358,6 +360,11 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->pending = true;
     t->requested = length;
 }
+static double transition_curve(unsigned length, unsigned remaining) {
+    double phase = (double)(length - remaining) / (length - 1);
+    return phase * phase * (3 - 2 * phase);
+}
+
 static void transition_sample(dry_transition *t, double *l, double *r) {
     if (t->pending) {
         t->pending = false;
@@ -369,8 +376,7 @@ static void transition_sample(dry_transition *t, double *l, double *r) {
     }
     if (t->remaining) {
         if (t->remaining != 1) {
-            double phase = (double)(t->length - t->remaining) / (t->length - 1);
-            double mix = phase * phase * (3 - 2 * phase);
+            double mix = transition_curve(t->length, t->remaining);
             *l = t->from_l * (1 - mix) + *l * mix;
             *r = t->from_r * (1 - mix) + *r * mix;
         }
@@ -1104,13 +1110,17 @@ static double frame_in_loop(const deck *d, double frame) {
     return tdj_loop_wrap_position(frame, d->loop_start, d->loop_end);
 }
 
+static unsigned loop_seam_length(const tdj_engine *e, const deck *d, double step) {
+    double period = (d->loop_end - d->loop_start) / fmax(1e-12, fabs(step));
+    return (unsigned)fmin(ceil(e->rate * 0.002), floor(period / 4));
+}
+
 static void smooth_loop_seam(tdj_engine *e, int index, double step) {
     deck *d = &e->decks[index];
     if (d->performance_rate != 1 || e->transitions[index].hotcue.length || tdj_keylock_spectral(e->keylocks[index]))
         return;
     // Limit the correction to a quarter loop.
-    double period = (d->loop_end - d->loop_start) / fmax(1e-12, fabs(step));
-    unsigned limit = (unsigned)fmin(ceil(e->rate * 0.002), floor(period / 4));
+    unsigned limit = loop_seam_length(e, d, step);
     if (limit >= 2) {
         bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED;
         bool prepared_varispeed = e->transitions[index].prepared_varispeed;
@@ -1372,6 +1382,7 @@ static double promoted_overlap_gain(hotcue_transition *fade, double left, double
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
                        unsigned callback_frames, double reference_block, double step, bool segment_boundary, bool incoming_ready,
                        double *left, double *right) {
+    bool stop_wrapped = false;
     if (t->scratch_press && t->age == t->length)
         return;
     if (t->scratch_release && t->incoming_age == t->length) {
@@ -1448,15 +1459,31 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             t->outgoing_r = a[1] + (b[1] - a[1]) * fraction;
         }
         if (!loop->step) {
-            double outgoing_step = t->scratch_release ? t->scratch_step : step;
+            double outgoing_step = t->stop_step ? t->stop_step : t->scratch_release ? t->scratch_step : step;
             if (t->promoted_outgoing_step)
                 outgoing_step = t->promoted_outgoing_step;
             t->outgoing_frame += outgoing_step;
             if ((d->loop_enabled || t->promoted_release) && t->outgoing_frame >= d->loop_end) {
                 t->outgoing_frame = frame_in_loop(d, t->outgoing_frame);
                 t->outgoing_loop_edge = t->scratch_press;
+                stop_wrapped = t->stop_seam_length >= 2;
             }
         }
+    }
+    if (t->stop_seam_remaining) {
+        if (t->stop_seam_remaining == t->stop_seam_length &&
+            t->outgoing_l == t->stop_seam_from_l && t->outgoing_r == t->stop_seam_from_r) {
+            t->stop_seam_remaining = 0;
+        } else {
+            double mix = transition_curve(t->stop_seam_length, t->stop_seam_remaining--);
+            t->outgoing_l = t->stop_seam_from_l * (1 - mix) + t->outgoing_l * mix;
+            t->outgoing_r = t->stop_seam_from_r * (1 - mix) + t->outgoing_r * mix;
+        }
+    }
+    if (stop_wrapped) {
+        t->stop_seam_from_l = t->outgoing_l;
+        t->stop_seam_from_r = t->outgoing_r;
+        t->stop_seam_remaining = t->stop_seam_length;
     }
     bool independent_entry = t->scratch_release || t->promoted_signed_entry;
     double incoming = (double)(independent_entry ? t->incoming_age : t->age) / t->length;
@@ -3737,6 +3764,21 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
             d->stopped_report = d->keylock ? round(d->position * 44100 / d->asset->rate) * d->asset->rate / 44100
                 : tdj_prepared_hotcue_report(d->position, 0, d->asset->rate, source_rate(e, d), false, false);
             d->stopped_report_frame = e->frame;
+        }
+    }
+    if (d->state == TDJ_PLAYING && transition->playing && !d->touch_active && !d->braking &&
+        d->performance_rate == 1 && !d->ordinary_freeze && !d->terminal_flux_end &&
+        !transition->pending && !transition->remaining && !transition->hotcue.length && !transition->hotcue.hold_cue &&
+        !transition->press_tail.length && !transition->preview_fade && !transition->preview_started &&
+        !transition->prepared_varispeed) {
+        hotcue_transition tail = playing_voice_tail(e, index);
+        if (tail.read_outgoing || tail.tail_count == tail.length) {
+            // Retire the rendered voice while the deck parks at the Stop position.
+            tail.stop_step = d->asset->rate / e->rate * source_rate(e, d);
+            if (tail.read_outgoing && d->loop_enabled)
+                tail.stop_seam_length = loop_seam_length(e, d, tail.stop_step);
+            transition->press_tail = tail;
+            transition->playing = false;
         }
     }
     brake_clear(e, index);

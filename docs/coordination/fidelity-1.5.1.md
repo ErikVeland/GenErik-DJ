@@ -514,6 +514,14 @@ GenErik now admits a queued cancellation through reserved space in the same comm
 
 All four pressure cases passed after the change. The reference deck continued to play and the cancelled deck stayed silent on the headphone cue. A native render test admitted two cancellations into the full queue and kept the deck parked. All 40 focused Mac cases passed, including cold launch cancellation, launch timing across callback sizes, pending slice contacts and Freeze. The archive also passed 192 slice and saved-loop checks. Both iOS ARM64 syntax checks passed with the existing C loop recorder warning. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r940/`.
 
+### Ordinary Stop audio tail
+
+R941 follows an ordinary Stop from `0x4CED8` through `0x1806EC`, the deck update at `0x181928` and the renderer retirement command at `0x18E3B0`. A source ramp distinguishes advancing audio from a held last sample. All ten archived cases matched the uninterrupted source multiplied by a linear ramp with 255 audible frames at 44.1 kHz. They cover two cues and 32-, 64-, 96-, 127- and 128-frame callbacks. The exploratory larger callbacks showed different gain at some segment boundaries. GenErik keeps a continuous ramp across its supported callback sizes. [Archive mixer replay](../../tools/fidelity/arm_ordinary_stop_mix.py)
+
+The GenErik baseline settles the last dry sample over two milliseconds. Ordinary Stop now uses a separate cursor for a retiring source, with its playback rate captured at Stop. It can use the prepared Key Lock tail when the stretcher supplies the fade. The deck parks at the selected source frame while the outgoing fade plays. Existing transition and starvation fallbacks still cover other transport states.
+
+All 12 initial Mac cases reproduced the baseline difference. After the change, all 20 Stop cases and 15 related Mac cases passed. The Stop cases cover resident and streamed audio, Key Lock, 44.1 and 48 kHz, and a fade that crosses Loop Out. The parked cue, peer source progression and isolated peer headphone samples matched their controls exactly. The prepared Key Lock fade at 48 kHz differed from uninterrupted playback by at most 0.000029 of full scale in the boundary probe. All 154 archive cases and the iOS ARM64 syntax checks passed. A10X audio and callback measurements remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r941`.
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.

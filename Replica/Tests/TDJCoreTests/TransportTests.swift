@@ -104,6 +104,65 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     #expect(after.b.targetBeat == nil && audio.right.allSatisfy { $0 == 0 })
 }
 
+@Test(arguments: [(64, 44_100.0, false), (128, 44_100.0, false), (512, 44_100.0, false),
+                  (128, 48_000.0, false), (128, 44_100.0, true)],
+      [(false, false), (true, false), (false, true), (true, true)]) @MainActor
+func ordinaryStopFadesTheContinuingVoiceAndKeepsTheCue(scenario: (Int, Double, Bool), settings: (Bool, Bool)) async throws {
+    let (block, rate, loopActive) = scenario
+    let (streamed, keylock) = settings
+    let frames = 48_000
+    let speed = 1.25
+    let fadeLength = Int((256 * rate / 44_100).rounded())
+    let loop: Range<Double>? = loopActive ? 0..<5190 : nil
+    let pcm: [Float] = (0..<frames).flatMap { frame in [0, 0.075 + Float((frame * 7) % 257) / 2048] }
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: path) }
+    if streamed { try pcm.withUnsafeBytes { try Data($0).write(to: path) } }
+
+    let peer = try stereoAsset(rate: rate, frames: frames, left: 0.2, right: 0)
+    func makeTransport() async throws -> (SampleTransport, UInt64) {
+        let core = try SampleTransport(sampleRate: rate)
+        let a = try core.load(peer, deck: .a, grid: nil)
+        let source = try streamed ? PCMAsset(streamedFile: path, frames: UInt64(frames), sampleRate: rate,
+                                             outputSampleRate: rate)
+            : PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+        let b = try core.reserveLoad(source, deck: .b, grid: nil, synced: false, keylock: keylock, loop: loop)
+        let target = PCMSourceTarget(position: 0, speed: speed, loopEnd: loop?.upperBound ?? 0, keylock: keylock)
+        let ticket = try await source.prepareSource(target, generation: b)
+        try core.submitPreparedLoad(generation: b, preparationTicket: ticket)
+        try core.setFreeRate(speed, deck: .b, generation: b)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .a)
+        try core.play(deck: .a, generation: a)
+        try core.play(deck: .b, generation: b)
+        for _ in 0..<8 { _ = core.renderOffline(frames: 512) }
+        try #require(core.snapshot()?.b.phase == .playing)
+        _ = core.acknowledgements()
+        return (core, b)
+    }
+
+    let (actual, deck) = try await makeTransport()
+    let (control, _) = try await makeTransport()
+    let before = try #require(actual.snapshot())
+    try actual.play(deck: .b, generation: deck)
+    // Prepared overlap can differ slightly from a fresh stretch block at 48 kHz.
+    let tolerance: Float = keylock && rate == 48_000 ? 0.00005 : 0.000001
+    for start in stride(from: 0, to: 512, by: block) {
+        let stopped = actual.renderBusesOffline(frames: block)
+        let playing = control.renderBusesOffline(frames: block)
+        #expect(stopped.cueLeft == playing.cueLeft && stopped.cueRight == playing.cueRight)
+        let error = zip(stopped.right, playing.right).enumerated().map { i, samples in
+            abs(samples.0 - samples.1 * Float(max(0, fadeLength - 1 - start - i)) / Float(fadeLength))
+        }.max() ?? 0
+        #expect(error < tolerance)
+    }
+    let after = try #require(actual.snapshot())
+    #expect(after.b.phase == .paused && after.b.sourceFrame == before.b.sourceFrame)
+    #expect(after.b.loopEnabled == loopActive && after.b.loopEnd == (loop?.upperBound ?? 0))
+    #expect(after.a.phase == .playing && after.a.sourceFrame == before.a.sourceFrame + 512)
+    #expect(!actual.streamingSummary().continuityFailed)
+}
+
 enum GridResetAudioCase: CaseIterable {
     case resident, streamed, loopIn, streamedNearLoopIn
     case residentLate, streamedLate
