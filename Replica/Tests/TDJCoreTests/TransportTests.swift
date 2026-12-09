@@ -163,6 +163,69 @@ func ordinaryStopFadesTheContinuingVoiceAndKeepsTheCue(scenario: (Int, Double, B
     #expect(!actual.streamingSummary().continuityFailed)
 }
 
+@Test(arguments: [64, 96, 128], [(false, false), (false, true), (true, false), (true, true)]) @MainActor
+func savedLoopPreviewLiftFadesTheContinuingVoice(block: Int, settings: (streamed: Bool, flux: Bool)) async throws {
+    let (streamed, flux) = settings
+    let rate = 44_100.0
+    let frames = 100_000
+    let cue = 44_200.5
+    let loopEnd = cue + 22_050
+    let bounds = 44_100.0..<66_150.0
+    let pcm: [Float] = (0..<frames).flatMap { frame in [0, Float(frame) * 104 / Float(1 << 24)] }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    if streamed { try pcm.withUnsafeBytes { try Data($0).write(to: file) } }
+    let peer = try stereoAsset(rate: rate, frames: frames, left: 0.2, right: 0)
+
+    func playingPreview() async throws -> (SampleTransport, UInt64) {
+        let core = try SampleTransport(sampleRate: rate)
+        let a = try core.load(peer, deck: .a, grid: nil, synced: false)
+        let source = try streamed ? PCMAsset(streamedFile: file, frames: UInt64(frames), sampleRate: rate,
+                                             outputSampleRate: rate)
+            : PCMAsset(interleavedStereo: pcm, sampleRate: rate)
+        let b = try core.reserveLoad(source, deck: .b, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate),
+                                     sourceFrame: bounds.lowerBound, synced: false, fluxEnabled: flux)
+        let load = try await source.prepareSource(.init(position: bounds.lowerBound, speed: 1), generation: b)
+        try core.submitPreparedLoad(generation: b, preparationTicket: load)
+        let target = PCMSourceTarget(position: bounds.lowerBound, speed: 1, loopStart: bounds.lowerBound,
+                                     loopEnd: bounds.upperBound)
+        let preview = try await source.prepareSource(target, generation: b)
+        try core.submit(.cueRecall(.b, b, frame: cue, loopEnd: loopEnd, quantum: 0, preview: true),
+                        preparations: preview == 0 ? [] : [.init(asset: source, deck: .b, generation: b, ticket: preview)])
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: .a)
+        try core.play(deck: .a, generation: a)
+        for _ in 0..<((512 + block - 1) / block) { _ = core.renderBusesOffline(frames: block) }
+        let state = try #require(core.snapshot()?.b)
+        try #require(state.phase == .playing && state.touchActive && !state.touchWasPlaying)
+        try #require(state.loopStart == bounds.lowerBound && state.loopEnd == bounds.upperBound)
+        return (core, b)
+    }
+
+    let (actual, generation) = try await playingPreview()
+    let (control, _) = try await playingPreview()
+    let before = try #require(actual.snapshot())
+    try actual.submit(.parkSlicingHotcue(.b, generation, frame: cue, loopEnd: loopEnd))
+    var peakError: Float = 0
+    var audibleFrames = 0
+    for start in stride(from: 0, to: 384, by: block) {
+        let released = actual.renderBusesOffline(frames: block)
+        let held = control.renderBusesOffline(frames: block)
+        #expect(released.left == held.left && released.cueLeft == held.cueLeft && released.cueRight == held.cueRight)
+        for (index, samples) in zip(released.right, held.right).enumerated() {
+            let gain = Float(max(0, 255 - start - index)) / 256
+            peakError = max(peakError, abs(samples.0 - samples.1 * gain))
+            if samples.0 != 0 { audibleFrames += 1 }
+        }
+    }
+    #expect(audibleFrames == 255 && peakError < 0.000001)
+    let after = try #require(actual.snapshot())
+    #expect(after.b.phase == .paused && !after.b.touchActive && after.b.sourceFrame == cue)
+    #expect(after.b.loopEnabled && after.b.loopStart == bounds.lowerBound && after.b.loopEnd == bounds.upperBound)
+    #expect(after.b.fluxEnabled == flux && after.a.sourceFrame == before.a.sourceFrame + 384)
+    #expect(!actual.streamingSummary().continuityFailed)
+}
+
 enum GridResetAudioCase: CaseIterable {
     case resident, streamed, loopIn, streamedNearLoopIn
     case residentLate, streamedLate
