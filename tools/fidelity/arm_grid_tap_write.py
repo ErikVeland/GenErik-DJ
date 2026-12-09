@@ -31,7 +31,7 @@ def ret(cpu):
     cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
 
-def call(entry, *args, patches=None):
+def call(entry, *args, patches=None, instruction_limit=5000):
     for reg, value in zip(regs, (*args, 0, 0, 0, 0)):
         arm.reg_write(reg, value)
     arm.reg_write(UC_ARM_REG_SP, stack)
@@ -41,7 +41,7 @@ def call(entry, *args, patches=None):
         for address, action in (patches or {}).items()
     ]
     try:
-        arm.emu_start(entry | 1, sentinel, count=5000)
+        arm.emu_start(entry | 1, sentinel, count=instruction_limit)
         assert arm.reg_read(UC_ARM_REG_PC) == sentinel
     finally:
         for hook in hooks:
