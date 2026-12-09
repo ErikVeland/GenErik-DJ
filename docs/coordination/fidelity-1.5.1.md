@@ -562,6 +562,14 @@ GenErik previously settled from the last dry sample over two milliseconds. All 1
 
 All 12 resident and streamed fade cases passed. The peak error against the advancing host control with the archived envelope was below 0.000001 of full scale. The peer advanced through all 384 frames, and its isolated headphones matched the control. All 107 focused Mac cases, 54 archive cases and both iOS ARM64 syntax checks passed. The C check retained the existing recorder warning. The measured lift uses a settled unity-rate voice and occurs away from Loop Out. Paired Key Lock and physical timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r971/`.
 
+### Saved-loop lift at Loop Out and with Key Lock
+
+R972 adds 36 archived fade cases to the 12 R971 controls. All 12 unity-rate Loop Out cases keep the wrap inside the 255 audible frames. All 24 settled Key Lock cases also follow the held preview through the fade, at 0.8× and 1.25×. These cases use tagged PCM in the prepared stretch cache. Each fade is sample-exact against its held archive control with the linear gain applied. [Archive mixer replay](../../tools/fidelity/arm_saved_pad_lift_mix.py)
+
+The extended Mac fixture checks both master channels against a peer-only control and the held preview. It compares the isolated headphone PCM exactly. GenErik passed all 18 new Loop Out and settled Key Lock cases, including resident and streamed audio. All 90 focused Mac cases and the iOS ARM64 Swift parse passed.
+
+The separate archive probe combines Key Lock with a lift just before Loop Out. At 1.25× and a 128-frame callback, the held voice wraps while the retiring voice reads past Loop Out. At 0.8× the released render is silent while its held control is audible. Both results reproduce with the retirement request aligned to the callback. Trace the cache reads before applying either result to GenErik. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r972/`.
+
 ### Live Key Lock on both decks
 
 R942 follows TDJ1 Key Lock command `0x84` from dispatcher case `0x55042` to the deck toggle at `0x186728` and voice update at `0x17C668`. The voice schedules retirement and requests a replacement cache entry. In the replayed archive profile, the deadline is 27,170 output frames after enable and 1,024 after disable. The 255-frame mixer transition ends at that deadline. Both caches contain prepared samples in this fixture. It does not measure cache-worker latency or the alternate enable profile in the disassembly. [Archive mixer replay](../../tools/fidelity/arm_key_lock_handoff.py)
