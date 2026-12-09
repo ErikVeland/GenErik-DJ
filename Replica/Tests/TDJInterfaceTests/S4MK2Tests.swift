@@ -354,6 +354,41 @@ func s4MK2GridPadsSendNumberedEditsOnUnshiftedPress(right: Bool) {
 }
 
 @Test(arguments: [false, true])
+func s4MK2ShiftedTempoPadsFireOnlyOnPress(right: Bool) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let transport = right ? 11 : 12
+    let deck: DeckID = right ? .b : .a
+    let now = ContinuousClock.now
+    func input(_ buttons: UInt8) -> [S4MK2Event] {
+        report[transport] = buttons
+        return controls.consume(report, now: now).filter {
+            switch $0 {
+            case .gridTempoFactor, .gridDownbeat: true
+            default: false
+            }
+        }
+    }
+
+    #expect(input(8).isEmpty)
+    #expect(input(0x88).isEmpty)
+    _ = input(8)
+    _ = input(12)
+    for slot in 0..<2 {
+        let mask = UInt8(0x80 >> slot)
+        #expect(input(12 | mask) == [.gridDownbeat(deck, slot)])
+        #expect(input(12).isEmpty)
+    }
+    _ = input(8)
+    for (slot, factor) in [Float(0.5), 2].enumerated() {
+        let mask = UInt8(0x80 >> slot)
+        #expect(input(8 | mask) == [.gridTempoFactor(deck, factor)])
+        #expect(input(8 | mask).isEmpty)
+        #expect(input(8).isEmpty)
+    }
+}
+
+@Test(arguments: [false, true])
 func s4MK2ShiftedFourthPadTogglesGridLockOnlyOnPress(right: Bool) {
     var controls = S4MK2Controls()
     var report = [UInt8](repeating: 0, count: 98)
