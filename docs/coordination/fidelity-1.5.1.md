@@ -875,6 +875,12 @@ The accessory polls for a grid write at intervals greater than two seconds and c
 
 All seven focused Mac tests and the iOS ARM64 syntax check passed. The host cases cover both platter sides, both contact states, three BPM values and two sample rates. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r902/`.
 
+R903 replays grid-mode exit after a periodic write and before the next one. The archive sends the remaining signed phase change on exit, including values at or below 10 ms. An exit with zero change sends no interval. Both write variants use the same signed engine worker. Twenty-eight exit cases and six engine routes passed. [ARM replay](../../tools/fidelity/arm_s4mk2_grid_wheel.py)
+
+GenErik now polls for writes through the existing S4 refresh loop. A stopped deck with a fixed grid writes after an interval of more than two seconds when the phase change exceeds 10 ms. Exit writes any residual that changes the saved origin. An accepted periodic write rebases the draft and preserves turns received during the write. The native probe supplies controller and deck state. The Mac tests exercise the poll and draft calculations, while the iOS syntax check covers their controller wiring. Playing-deck behavior, delayed writes with the same track on two decks, and physical response remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r903/`.
+
+Nine focused Mac controller tests, four transport regressions and the iOS ARM64 syntax check passed. The transport cases cover matching tracks on both decks, queued Play and Sync at loop edges.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

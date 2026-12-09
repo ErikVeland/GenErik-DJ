@@ -205,6 +205,7 @@ struct S4MK2Controls {
     private(set) var shifts: Set<DeckID> = []
     private(set) var gridEditing: Set<DeckID> = []
     private var gridSyncPresses: [DeckID: ContinuousClock.Instant] = [:]
+    private var gridPolls: [DeckID: ContinuousClock.Instant] = [:]
 
     func cueButtonHeld(on side: Int) -> Bool {
         previous.map { $0[side == 0 ? 12 : 11] & 2 != 0 } ?? false
@@ -236,6 +237,19 @@ struct S4MK2Controls {
         }
         tempoFaders = [NIControllerTempoFader(), NIControllerTempoFader()]
         calibrationBytes.removeAll()
+    }
+
+    mutating func pollGridWrites(now: ContinuousClock.Instant = .now) -> [DeckID] {
+        layers.filter { deck in
+            guard gridEditing.contains(deck) else { return false }
+            guard let last = gridPolls[deck] else {
+                gridPolls[deck] = now
+                return false
+            }
+            guard last.duration(to: now) > .seconds(2) else { return false }
+            gridPolls[deck] = now
+            return true
+        }
     }
 
     mutating func consume(
@@ -310,6 +324,7 @@ struct S4MK2Controls {
                 if touched.remove(old) != nil { events.append(.action(touch, old, 0)) }
                 if bent.remove(old) != nil { events.append(.bendEnd(old)) }
                 gridSyncPresses[old] = nil
+                gridPolls[old] = nil
                 if gridEditing.remove(old) != nil { events.append(.native(.gridEnd(old))) }
                 layers[side] = left ? (old == .a ? .c : .a) : (old == .b ? .d : .b)
                 events.append(.layer(layers[side]))
@@ -350,6 +365,7 @@ struct S4MK2Controls {
             if pressed(transport, 4) {
                 if gridEditing.remove(deck) != nil {
                     gridSyncPresses[deck] = nil
+                    gridPolls[deck] = nil
                     events.append(.native(.gridEnd(deck)))
                 } else if transportShifted {
                     if touched.remove(deck) != nil { events.append(.action(touch, deck, 0)) }
@@ -364,6 +380,7 @@ struct S4MK2Controls {
             if !held(transport, 4), let press = gridSyncPresses.removeValue(forKey: deck),
                 press.duration(to: now) > .milliseconds(400), gridEditing.remove(deck) != nil
             {
+                gridPolls[deck] = nil
                 events.append(.native(.gridEnd(deck)))
             }
             let editing = gridEditing.contains(deck)

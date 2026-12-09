@@ -368,6 +368,61 @@ func s4MK2GridWheelUsesSourceTimeAndPriorPlatterContact(right: Bool, sampleRate:
     }
 }
 
+@Test(arguments: [false, true])
+func s4MK2GridWritePollUsesTheModeClock(right: Bool) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let deck: DeckID = right ? .b : .a
+    let transport = right ? 11 : 12
+    let start = ContinuousClock.now
+    func sync(_ value: UInt8, at milliseconds: Int) {
+        report[transport] = value
+        _ = controls.consume(report, now: start.advanced(by: .milliseconds(milliseconds)))
+    }
+    func poll(_ milliseconds: Int) -> [DeckID] {
+        controls.pollGridWrites(now: start.advanced(by: .milliseconds(milliseconds)))
+    }
+
+    sync(8, at: 0)
+    sync(12, at: 0)
+    sync(8, at: 100)
+    #expect(poll(100).isEmpty)
+    #expect(poll(2100).isEmpty)
+    #expect(poll(2101) == [deck])
+    #expect(poll(4101).isEmpty)
+    #expect(poll(4102) == [deck])
+    sync(12, at: 4300)
+    #expect(poll(4301).isEmpty)
+    sync(8, at: 4400)
+    sync(12, at: 4500)
+    #expect(poll(6500).isEmpty)
+    #expect(poll(8500).isEmpty)
+    #expect(poll(8501) == [deck])
+}
+
+@Test(arguments: [-1, 1], [44_100.0, 48_000.0])
+func s4MK2GridWritesSmallResidualOnExitAndKeepsNewTurns(direction: Int, rate: Double) throws {
+    let original = try BeatGrid(bpm: 120, anchorFrame: 2 * rate, sampleRate: rate)
+    var contact = S2GridContact(generation: 1, original: original, preview: original, anchor: false)
+    #expect(contact.s4GridForWrite(periodic: false) == nil)
+    try contact.move(ticks: direction, s4PlatterHeld: false)
+    #expect(contact.s4GridForWrite(periodic: true) == nil)
+    let smallExit = try #require(contact.s4GridForWrite(periodic: false))
+    #expect(abs(smallExit.anchorFrame - (2 + Double(direction) * 15 / 44_100) * rate) < 1e-8)
+
+    try contact.move(ticks: direction * 31, s4PlatterHeld: false)
+    let submittedTicks = contact.s4PhaseTicks
+    let saved = try #require(contact.s4GridForWrite(periodic: true))
+    try contact.move(ticks: direction * 2, s4PlatterHeld: true)
+    let residual = contact.s4PhaseTicks - submittedTicks
+    contact.acceptS4GridWrite(saved, ticks: submittedTicks)
+    #expect(contact.original == saved)
+    #expect(contact.s4PhaseTicks == residual)
+    #expect(abs(contact.preview.anchorFrame - saved.anchorFrame - residual / 10_000_000 * rate) < 1e-8)
+    #expect(contact.s4GridForWrite(periodic: true) == nil)
+    #expect(contact.s4GridForWrite(periodic: false) != nil)
+}
+
 @Test @MainActor func s4MK2ShiftPlayPreservesTransportThroughTheMappedAction() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

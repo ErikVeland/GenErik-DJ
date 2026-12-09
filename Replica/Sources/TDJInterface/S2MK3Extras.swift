@@ -2,8 +2,9 @@ import Foundation
 import TDJCore
 
 struct S2GridContact {
+    let identifier = UUID()
     let generation: UInt64
-    let original: BeatGrid
+    var original: BeatGrid
     var preview: BeatGrid
     let anchor: Bool
     private(set) var s4PhaseTicks = 0.0
@@ -20,6 +21,22 @@ struct S2GridContact {
             offset = Double(ticks) * preview.framesPerBeat / 600
         }
         try preview.shiftWaveform(bySourceFrames: -offset)
+    }
+
+    func s4GridForWrite(periodic: Bool) -> BeatGrid? {
+        guard !periodic || abs(s4PhaseTicks) > 100_000 else { return nil }
+        var grid = FixedGridOriginEdit.phaseDrag(ticks: s4PhaseTicks).applying(to: original)
+        try? grid.selectDownbeat(periodic ? original.downbeatOffset : preview.downbeatOffset)
+        return grid == original ? nil : grid
+    }
+
+    mutating func acceptS4GridWrite(_ grid: BeatGrid, ticks: Double) {
+        s4PhaseTicks -= ticks
+        original = grid
+        let downbeat = preview.downbeatOffset
+        preview = grid
+        try? preview.selectDownbeat(downbeat)
+        try? preview.shiftWaveform(bySourceFrames: -s4PhaseTicks / FixedGridOriginEdit.clockRate * grid.sampleRate)
     }
 }
 
@@ -224,7 +241,7 @@ struct S2GridContact {
             gridDraft[deck] = contact.preview
         }
 
-        func endS2Grid(deck: DeckID, save: Bool) {
+        func endS2Grid(deck: DeckID, save: Bool, s4: Bool = false) {
             if let generation = s2MetronomeGenerations.removeValue(forKey: deck) {
                 try? playback.setGridMetronome(offset: nil, deck: deck, generation: generation)
             }
@@ -235,7 +252,33 @@ struct S2GridContact {
                 state.generation == contact.generation, !state.phase.active,
                 gridPreparation(deck)?.grid == contact.original
             else { return }
-            saveGrid(contact.preview, deck: deck, edit: .phase)
+            if s4, let preparation = gridPreparation(deck),
+                preparation.adaptiveMap == nil || preparation.gridMode == .fixed
+            {
+                if let grid = contact.s4GridForWrite(periodic: false) { saveGrid(grid, deck: deck, edit: .phase) }
+            } else {
+                saveGrid(contact.preview, deck: deck, edit: .phase)
+            }
+        }
+
+        func pollS4GridWrite(_ deck: DeckID) {
+            guard let contact = s2Grids[deck], let state = playbackSnapshot?[deck],
+                  state.generation == contact.generation, !state.phase.active,
+                  !playback.gridCommandPending(for: [deck]),
+                  let preparation = gridPreparation(deck), !preparation.gridLocked, preparation.grid == contact.original,
+                  preparation.adaptiveMap == nil || preparation.gridMode == .fixed,
+                  let grid = contact.s4GridForWrite(periodic: true)
+            else { return }
+            saveGrid(grid, deck: deck, edit: .phase, fixedGridCommitted: { [weak self] in
+                guard let self, var current = s2Grids[deck], current.identifier == contact.identifier else { return }
+                current.acceptS4GridWrite(grid, ticks: contact.s4PhaseTicks)
+                s2Grids[deck] = current
+                gridDraft[deck] = current.preview
+                if s2MetronomeGenerations[deck] == current.generation {
+                    try? playback.setGridMetronome(
+                        offset: current.preview.anchorFrame - grid.anchorFrame, deck: deck, generation: current.generation)
+                }
+            })
         }
 
         func toggleS2Mic() {

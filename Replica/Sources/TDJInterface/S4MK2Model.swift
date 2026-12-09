@@ -251,6 +251,8 @@ struct S4MK2FXUnit {
             case .native(.park(let deck, let atCue)):
                 releaseS4PerformanceContacts(deck, stateKey: stateKey)
                 applyNativeTraktorEvent(.park(deck, atCue: atCue), isS3: false)
+            case .native(.gridEnd(let deck)) where stateKey == \.s4Performance:
+                endS2Grid(deck: deck, save: true, s4: true)
             case .native(let event):
                 applyNativeTraktorEvent(event, isS3: false)
             case .gain(let deck, let detents):
@@ -643,6 +645,7 @@ struct S4MK2FXUnit {
 
         func refreshS4Lights() {
             guard let connection = s4Connection, connection.isReceiving, let snapshot = playbackSnapshot else { return }
+            for deck in s4Controls.pollGridWrites() { pollS4GridWrite(deck) }
             var feedback = S4MK2Lights.Feedback()
             feedback.stripeNavigation = activeS4StripeNavigation(snapshot)
             feedback.lighting = lightOptions(for: "S4 Mk2")
