@@ -164,7 +164,7 @@ func ordinaryStopFadesTheContinuingVoiceAndKeepsTheCue(scenario: (Int, Double, B
 }
 
 enum SavedLoopLiftWindow {
-    case settled, loopOut, fasterKeyLock, slowerKeyLock
+    case settled, loopOut, fasterKeyLock, slowerKeyLock, fasterKeyLockAtLoopOut, slowerKeyLockAtLoopOut
 }
 
 @Test(arguments: [64, 96, 128], [
@@ -173,17 +173,20 @@ enum SavedLoopLiftWindow {
     (false, false, .loopOut), (true, true, .loopOut),
     (false, true, .fasterKeyLock), (true, false, .fasterKeyLock),
     (false, false, .slowerKeyLock), (true, true, .slowerKeyLock),
+    (false, true, .fasterKeyLockAtLoopOut), (true, false, .fasterKeyLockAtLoopOut),
+    (false, false, .slowerKeyLockAtLoopOut), (true, true, .slowerKeyLockAtLoopOut),
 ]) @MainActor
 func savedLoopPreviewLiftFadesTheContinuingVoice(
     block: Int, settings: (streamed: Bool, flux: Bool, window: SavedLoopLiftWindow)
 ) async throws {
     let (streamed, flux, window) = settings
     let speed: Double = switch window {
-    case .fasterKeyLock: 1.25
-    case .slowerKeyLock: 0.8
+    case .fasterKeyLock, .fasterKeyLockAtLoopOut: 1.25
+    case .slowerKeyLock, .slowerKeyLockAtLoopOut: 0.8
     case .settled, .loopOut: 1
     }
     let keyLock = speed != 1
+    let crossesLoopOut = [.loopOut, .fasterKeyLockAtLoopOut, .slowerKeyLockAtLoopOut].contains(window)
     let rate = 44_100.0
     let frames = 100_000
     let cue = 44_200.5
@@ -220,8 +223,8 @@ func savedLoopPreviewLiftFadesTheContinuingVoice(
         let preview = try await source.prepareSource(target, generation: b)
         try core.submit(.cueRecall(.b, b, frame: cue, loopEnd: loopEnd, quantum: 0, preview: true),
                         preparations: preview == 0 ? [] : [.init(asset: source, deck: .b, generation: b, ticket: preview)])
-        let warmBlocks = window == .loopOut
-            ? (Int(bounds.upperBound - bounds.lowerBound) - 1) / block
+        let warmBlocks = crossesLoopOut
+            ? (Int((bounds.upperBound - bounds.lowerBound) / speed) - 1) / block
             : ((keyLock ? 4096 : 512) + block - 1) / block
         for _ in 0..<warmBlocks { _ = core.renderBusesOffline(frames: block) }
         let state = try #require(core.snapshot()?.b)
@@ -236,8 +239,8 @@ func savedLoopPreviewLiftFadesTheContinuingVoice(
     let peerOnly = try playingPeer()
     for _ in 0..<(Int(before.outputFrame) / block) { _ = peerOnly.renderBusesOffline(frames: block) }
     #expect(before.b.keylock == keyLock && before.b.speed == speed)
-    if window == .loopOut {
-        try #require(before.b.sourceFrame < bounds.upperBound && bounds.upperBound - before.b.sourceFrame < 255)
+    if crossesLoopOut {
+        try #require(before.b.sourceFrame < bounds.upperBound && bounds.upperBound - before.b.sourceFrame < 255 * speed)
     }
     try actual.submit(.parkSlicingHotcue(.b, generation, frame: cue, loopEnd: loopEnd))
     var peakError: Float = 0
@@ -256,7 +259,10 @@ func savedLoopPreviewLiftFadesTheContinuingVoice(
             if released.right[index] != 0 { audibleFrames += 1 }
         }
     }
-    #expect(audibleFrames == 255 && peakError < 0.000001)
+    #expect(audibleFrames == 255)
+    // Held playback can generate another stretch block at the seam.
+    let tolerance: Float = keyLock && crossesLoopOut ? 0.00001 : 0.000001
+    #expect(peakError < tolerance, "Measured peak fade error: \(peakError)")
     let after = try #require(actual.snapshot())
     #expect(after.b.phase == .paused && !after.b.touchActive && after.b.sourceFrame == cue)
     #expect(after.b.loopEnabled && after.b.loopStart == bounds.lowerBound && after.b.loopEnd == bounds.upperBound)

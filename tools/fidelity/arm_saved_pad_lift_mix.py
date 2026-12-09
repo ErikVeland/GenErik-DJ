@@ -21,6 +21,12 @@ class SavedPadLift(SavedLoopKeyLock):
         first = chunk * CHUNK_FRAMES
         arm.mem_write(data, pack(f"<{count}i", *(frame * 104 for frame in range(first, first + count))))
 
+    def lift(self):
+        self.archive.call(LIFT, CONTROLLER, message, TIMING)
+
+    def render_tail(self, lift, block):
+        return [sample for frame in range(lift, lift + 384, block) for sample in self.render(frame, block, True)]
+
     def take(self, block, flux, launch_delay, released, *, speed=1, locked=False, near_out=False):
         launch = ORIGIN + launch_delay
         self.prepare(speed, locked, bool(launch_delay), flux, block, launch)
@@ -33,7 +39,7 @@ class SavedPadLift(SavedLoopKeyLock):
                    for actual, source in zip(entry[1:], (LOOP_IN, LOOP_IN, LOOP_OUT))), self.installs
         if near_out:
             # With no scheduled lead, the first callback renders the 255-frame pre-roll.
-            loop_out_frame = launch_delay + LOOP_OUT - LOOP_IN + (0 if launch_delay else 255)
+            loop_out_frame = launch_delay + int((LOOP_OUT - LOOP_IN) / speed) + (0 if launch_delay else 255)
             lift = ORIGIN + ((loop_out_frame - 1) // block) * block
         else:
             settled_frames = 4096 if locked else 512
@@ -46,12 +52,12 @@ class SavedPadLift(SavedLoopKeyLock):
         put(TIMING, CLOCK, phase, 0)
         put(message, 0xA6)
         if released:
-            self.archive.call(LIFT, CONTROLLER, message, TIMING)
+            self.lift()
             assert get(CONTROLLER + 0xD8) == (0xFFFFFFFF,)
             assert arm.mem_read(deck + 0xC1, 2) == b"\0\0"
             assert get(deck + 0x1C, 4) == (2 * beat, 0, 3 * beat, 0)
             assert pair(*get(deck + 0x44, 2)) == 4 * TICKS_PER_BEAT
-        return [sample for frame in range(lift, lift + 384, block) for sample in self.render(frame, block, True)]
+        return self.render_tail(lift, block)
 
 
 def main():

@@ -570,6 +570,14 @@ The extended Mac fixture checks both master channels against a peer-only control
 
 The separate archive probe combines Key Lock with a lift just before Loop Out. At 1.25× and a 128-frame callback, the held voice wraps while the retiring voice reads past Loop Out. At 0.8× the released render is silent while its held control is audible. Both results reproduce with the retirement request aligned to the callback. Trace the cache reads before applying either result to GenErik. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r972/`.
 
+### Key Lock cache reads when lift reaches Loop Out
+
+R973 traces the retiring voice and cache router at a 128-frame callback boundary. At 1.25× the held voice changes its read from cache frame 52,867 to 35,280 at wrap. The retiring voice reads 128 frames at 52,867 and another 128 at 52,995. Both reads hit the stretch cache and the fade has 255 audible frames.
+
+At 0.8× the first callback makes no source read. The instruction at `0x19692C` sets the cache cursor to 44,100. The second callback reads there instead of the held loop's cache start at 55,125. Supplying the missing stretch block makes 127 frames audible in the second callback. The first callback stays silent. All three traces align the retirement request to the callback. These replays supply prepared PCM and do not model physical audio output or cache-worker timing. [Archive cache replay](../../tools/fidelity/arm_saved_pad_lift_cache.py)
+
+GenErik keeps the prepared Key Lock tail through the selected loop, consistent with the continuous-audio priority and the existing callback budget. Reading outside the loop would require a second stretch path with a different source history. The new Mac cases check the continuous 255-frame fade when a lift crosses Loop Out at 0.8× and 1.25×. Both buses and the parked cue pass. The greatest measured difference from the held control with linear gain was 0.00000481 of full scale. All 102 focused Mac cases, 83 archive cases and the iOS ARM64 Swift parse passed. Paired listening and A10X callback timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r973/`.
+
 ### Live Key Lock on both decks
 
 R942 follows TDJ1 Key Lock command `0x84` from dispatcher case `0x55042` to the deck toggle at `0x186728` and voice update at `0x17C668`. The voice schedules retirement and requests a replacement cache entry. In the replayed archive profile, the deadline is 27,170 output frames after enable and 1,024 after disable. The 255-frame mixer transition ends at that deadline. Both caches contain prepared samples in this fixture. It does not measure cache-worker latency or the alternate enable profile in the disassembly. [Archive mixer replay](../../tools/fidelity/arm_key_lock_handoff.py)
