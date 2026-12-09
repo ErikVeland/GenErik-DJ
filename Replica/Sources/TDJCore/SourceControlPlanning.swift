@@ -42,7 +42,8 @@ extension SourceControl {
         preparationTargets(snapshot: snapshot, deck: deck, frames: frames, sliceDeadline: nil)
     }
     package func preparationTargets(
-        snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64, sliceDeadline: Double?
+        snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64, sliceDeadline: Double?,
+        playRetry: ColdSyncedPlay? = nil
     ) -> [PCMSourceTarget] {
         guard self.deck == nil || self.deck == deck || gridPeers[deck] != nil, frames > 0 else { return [] }
         let state = snapshot[deck]
@@ -641,6 +642,15 @@ extension SourceControl {
             var quantized = target
             quantized.position = alternateCuePosition
             targets.append(quantized)
+        }
+        if case .play = self, let playRetry, let grid = state.grid {
+            let elapsed = max(0, snapshot.masterBeat - playRetry.deadline)
+            let frame = playRetry.sourceFrame + elapsed * grid.framesPerBeat
+            if frame.isFinite, frame >= 0, frame < Double(frames) {
+                target.position = frame
+                target.continuingPosition = frame
+                return [target]
+            }
         }
         if case .play = self, [.ready, .paused, .ended].contains(state.phase), state.synced,
             snapshot.deckIDs.contains(where: { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }),

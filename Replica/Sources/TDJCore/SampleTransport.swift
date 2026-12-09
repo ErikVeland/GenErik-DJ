@@ -449,24 +449,42 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+package struct ColdSyncedPlay: Sendable {
+    let sourceFrame: Double
+    let cueFrame: Double
+    let deadline: Double
+
+    init(_ value: tdj_play_retry) {
+        sourceFrame = value.source_frame
+        cueFrame = value.cue_frame
+        deadline = value.deadline
+    }
+
+    var commandValue: tdj_play_retry {
+        .init(source_frame: sourceFrame, cue_frame: cueFrame, deadline: deadline, valid: true)
+    }
+}
+
 public struct TransportAcknowledgement: Sendable {
     public let commandID: UInt64
     public let generation: UInt64
     public let error: TransportError?
     package let retainsFreezePlay: Bool
     package let coldSliceDeadline: Double?
+    package let coldSyncedPlay: ColdSyncedPlay?
     public init(commandID: UInt64, generation: UInt64, error: TransportError?) {
         self.init(commandID: commandID, generation: generation, error: error, retainsFreezePlay: false)
     }
     fileprivate init(
         commandID: UInt64, generation: UInt64, error: TransportError?, retainsFreezePlay: Bool,
-        coldSliceDeadline: Double? = nil
+        coldSliceDeadline: Double? = nil, coldSyncedPlay: ColdSyncedPlay? = nil
     ) {
         self.commandID = commandID
         self.generation = generation
         self.error = error
         self.retainsFreezePlay = retainsFreezePlay
         self.coldSliceDeadline = coldSliceDeadline
+        self.coldSyncedPlay = coldSyncedPlay
     }
 }
 
@@ -653,13 +671,15 @@ public final class SampleTransport: @unchecked Sendable {
         try submit(control, preparations: preparations, sliceDeadline: nil)
     }
     @discardableResult package func submit(
-        _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?
+        _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?,
+        playRetry: ColdSyncedPlay? = nil
     ) throws -> UInt64 {
         var command = control.command
         if let sliceDeadline {
             command.slice_deadline = sliceDeadline
             command.has_slice_deadline = true
         }
+        if let playRetry { command.play_retry = playRetry.commandValue }
         var decks = Set<DeckID>()
         for preparation in preparations {
             guard preparation.ticket != 0, assets[preparation.generation] === preparation.asset,
@@ -949,7 +969,8 @@ public final class SampleTransport: @unchecked Sendable {
                 }
             result.append(.init(commandID: message.command_id, generation: message.generation, error: error,
                                 retainsFreezePlay: message.status == TDJ_FREEZE_PLAY_SOURCE_COLD,
-                                coldSliceDeadline: message.cold_slice_deadline.isFinite ? message.cold_slice_deadline : nil))
+                                coldSliceDeadline: message.cold_slice_deadline.isFinite ? message.cold_slice_deadline : nil,
+                                coldSyncedPlay: message.cold_play.valid ? .init(message.cold_play) : nil))
         }
         return result
     }

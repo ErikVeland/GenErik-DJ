@@ -197,11 +197,17 @@ double tdj_beatgrid_frame(tdj_beatgrid_map map, double beat);
 double tdj_beatgrid_beat(tdj_beatgrid_map map, double frame);
 
 typedef struct {
+    double source_frame, cue_frame, deadline;
+    bool valid;
+} tdj_play_retry;
+
+typedef struct {
     int32_t kind, deck, flag;
     uint64_t id, generation, reference_generation, scratch_resume_output_frame;
     double value, value2, value3;
     double touch_rate, slice_deadline;
     bool has_slice_deadline;
+    tdj_play_retry play_retry;
     int64_t scratch_encoder_position;
     bool scratch_encoder_position_valid;
     tdj_stutter_sequence stutter;
@@ -217,6 +223,7 @@ typedef struct {
     uint64_t command_id, generation;
     int32_t status;
     double cold_slice_deadline;
+    tdj_play_retry cold_play;
 } tdj_message;
 
 typedef struct {
