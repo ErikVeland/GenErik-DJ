@@ -822,6 +822,14 @@ GenErik now lets the lift use its reserved render slot when all deferred command
 
 The archive dispatch replay confirms that a stopped lift clears the queued slice. The 368 archive comparisons also cover Play handoff, Stop and the deck callback at `0x16E662`. GenErik keeps its quarter-beat onset. The archive fixture supplies the voice before rendering, so the original live dispatch-to-callback interval remains open. All 83 focused Mac cases and the iOS ARM64 Swift parse passed. The failing baseline and replay logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r976`. [Archive dispatch replay](../../tools/fidelity/arm_queued_slice_pad_overlap.py) · [Archive deck callback replay](../../tools/fidelity/arm_cold_waveform_slice_render.py)
 
+### SuperSlicer lift with a deferred rate on the stopped deck
+
+R977 adds a deferred Deck A free-rate command to the stopped-slice fixture. The renderer still has 127 mixer commands. The lift arrives 32 frames before the quarter beat. The baseline sends part of Slice to the headphones, and both Slice and Reverse move the stopped cue. This test injects the rate through the playback controller while the slice still has its synced deadline.
+
+The controller now lets the lift pass a free-rate update on the same deck if the renderer still shows a paused audition with a queued slice. A Play command that can take over the audition keeps its order. Both cases preserve the stopped cue and keep the headphones silent across the deadline. The peer master output matches sample for sample. Maintenance accepts the saved rate after the lift.
+
+The archive replay checks the lift before it dispatches the scheduled voice at `0x17B118`. Early lift clears the read. The Play handoff replay confirms that Play can take over a preview before lift. These replays cover 292 cases and compare slice ownership and timing. All 85 focused Mac cases and the iOS ARM64 Swift parse passed. Cancellation after Play has taken ownership under queue pressure still needs a first-callback comparison. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r977`. [Archive dispatch replay](../../tools/fidelity/arm_queued_slice_pad_overlap.py) · [Play handoff replay](../../tools/fidelity/arm_waveform_slice_play_handoff.py)
+
 ## Continuous audio and physical touch
 
 Use the [ordered capture sequence](fidelity-capture-r630.md) for the final paired checks.
