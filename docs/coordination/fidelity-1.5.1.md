@@ -719,7 +719,13 @@ R872 traced the archived trim command at `0x171C5E` and its renderer at `0x171CA
 
 GenErik uses the same ramp and keeps the published trim value in its existing range. Its clean stem path uses the same gain as the main stem path. The archive passed 63 ramps across seven callback sizes. The compiled mixer agreed within 0.000000060 of full scale across 45,420 stereo samples. The new trim test reported 49 baseline differences. All 51 selected Mac tests passed on the final source, including cue, split stem sends, recording and AutoMix. The iOS ARM64 syntax check reported the existing loop recorder conversion warning.
 
-The physical S4 encoder's gain step, paired listening and A10X timing remain open. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r872/`.
+Paired listening and A10X timing remain open. Logs and fixtures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r872/`.
+
+#### S4 MK2 gain encoder
+
+R873 replayed the archived S4 MK2 report parser at `0x169D68`, its A and B gain callbacks, and the trim command at `0x5FC30`. Each changed report applies one linear step of 0.1 in the reported direction. The range is 0 to 4. A change of eight counts uses the clockwise direction. A press sends unity before any turn in the same report. Holding or releasing the encoder sends no reset. All 1,280 paired report and trim cases passed. [ARM replay](../../tools/fidelity/arm_s4mk2_gain.py)
+
+GenErik uses the last accepted trim target for each step. It applies the same control behavior to its additional C and D decks. The S4 MK1 gain mapping keeps its previous behavior. The 12 selected interface tests and the core trim test passed. The four-channel input test failed in the unchanged core. Physical controller response and A10X timing remain open. Logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r873/`.
 
 ### Deck EQ audio response
 

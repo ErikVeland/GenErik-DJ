@@ -1,7 +1,58 @@
+import Foundation
 import TDJCore
 import Testing
 
 @testable import TDJInterface
+
+@Test func s4MK2GainReportsUseClockwiseTieAndResetBeforeTurn() {
+    var controls = S4MK2Controls()
+    var bytes = [UInt8](repeating: 0, count: 98)
+    _ = controls.consume(bytes)
+    bytes[22] = 0x80
+    bytes[23] = 0x08
+    bytes[16] = 0x60
+    let gains = controls.consume(bytes).filter {
+        if case .gain = $0 { return true }
+        return false
+    }
+    #expect(gains == [.gain(.a, nil), .gain(.b, nil), .gain(.a, 8), .gain(.b, 8)])
+    bytes[16] = 0
+    bytes[22] = 0
+    bytes[23] = 0
+    #expect(controls.consume(bytes).filter {
+        if case .gain = $0 { return true }
+        return false
+    } == [.gain(.a, 8), .gain(.b, 8)])
+    #expect(!controls.consume(bytes).contains(.gain(.a, nil)))
+}
+
+@Test @MainActor func s4MK2GainAppliesOneLinearStepPerReportAndClamps() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+    try model.playback.core.prepareExtraDecks()
+    func gain(_ deck: DeckID) throws -> Double {
+        try #require(model.playback.core.snapshot()?[deck].mixer.gain)
+    }
+    model.applyS4MK2Gain(deck: .a, detents: 7)
+    model.applyS4MK2Gain(deck: .a, detents: 1)
+    #expect(try gain(.a) == Double(Float(1.1) + 0.1))
+    #expect(try gain(.b) == 1)
+    #expect(model.submitMixer(.gain, value: 0.04, deck: .a))
+    model.applyS4MK2Gain(deck: .a, detents: -1)
+    #expect(try gain(.a) == 0)
+    #expect(model.submitMixer(.gain, value: 3.96, deck: .b))
+    model.applyS4MK2Gain(deck: .b, detents: 1)
+    #expect(try gain(.b) == 4)
+    model.applyS4MK2Gain(deck: .b, detents: nil)
+    model.applyS4MK2Gain(deck: .b, detents: -6)
+    #expect(try gain(.b) == Double(Float(0.9)))
+    let asset = try PCMAsset(interleavedStereo: [0, 0], sampleRate: 48_000)
+    _ = try model.playback.core.load(asset, deck: .c, grid: nil)
+    model.playback.core.processControlsWhileIdle()
+    model.applyS4MK2Gain(deck: .c, detents: 6)
+    #expect(try gain(.c) == Double(Float(1.1)))
+}
 
 @Test func s4MK2NegotiatesSixCalibrationReportsAndUsesOneFeedbackReport() throws {
     var startup = S4MK2AccessoryProtocol.startup()

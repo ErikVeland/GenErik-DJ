@@ -279,6 +279,10 @@ struct S4MK2Controls {
             }
         }
 
+        let gainButtons: [UInt8] = [0x20, 0x40, 0x10, 0x80]
+        for (index, (deck, _, _)) in Self.mixer.enumerated() where pressed(0x11, gainButtons[index]) {
+            events.append(.gain(deck, nil))
+        }
         for (index, (deck, fader, eq)) in Self.mixer.enumerated() {
             let left = deck.leftSide
             let mixerPots: [(ControllerAction, Int)] = [
@@ -294,10 +298,8 @@ struct S4MK2Controls {
                 events.append(.action(left ? .cueA : .cueB, deck, 1))
             }
             let gain = encoder([3, 4, 4, 5][index], index.isMultiple(of: 2) ? 4 : 0)
-            if pressed(0x11, [0x20, 0x40, 0x10, 0x80][index]) {
-                events.append(.gain(deck, nil))
-            } else if gain != 0 {
-                events.append(.gain(deck, gain))
+            if gain != 0 {
+                events.append(.gain(deck, gain == -8 ? 8 : gain))
             }
             for unit in 0..<2
             where pressed(left ? 0x12 : 0x10, [[2, 1], [0x80, 0x40], [8, 4], [0x20, 0x10]][index][unit]) {
