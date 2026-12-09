@@ -194,6 +194,57 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(!aligned.syncButtonNeedsAlignment(deck))
 }
 
+@Test(arguments: [DeckID.a, .b])
+@MainActor func playingHotcueThenTabletSyncMatchesArchiveReport(deck: DeckID) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
+    defer {
+        model.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let peer: DeckID = deck == .a ? .b : .a
+    for id in [deck, peer] {
+        model.load(trackID: track.id, deck: id)
+        await model.flushWrites()
+        model.setSync(false, deck: id)
+        model.pressPlay(deck: id)
+    }
+    await model.playback.flushSourcePreparations()
+    let timing = try #require(model.playback.core.snapshot()?[deck].timing)
+    let start = timing.frame(atBeat: 2)
+    for id in [deck, peer] {
+        try model.playback.perform(.jump, deck: id, value: start)
+        try model.playback.setSync(true, deck: id)
+    }
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let before = try #require(model.playbackSnapshot)
+    try #require(before[deck].phase == .playing && before[peer].phase == .playing)
+    try #require(model.controlDisplay[deck].synced && !model.controlDisplay[deck].needsAlignment)
+
+    let cueFrame = timing.frame(atBeat: 4.375)
+    model.performance.cues[track.id] = [0: .init(frame: cueFrame)]
+    model.pressHotcuePad(slot: 0, deck: deck)
+    await model.playback.flushSourcePreparations()
+    _ = model.playback.core.renderOffline(frames: 1024)
+    model.finishHotcuePad(slot: 0, deck: deck)
+    _ = model.playback.core.renderOffline(frames: 1024)
+    model.refreshPlayback()
+    let released = try #require(model.playbackSnapshot)
+    try #require(released[deck].synced && released[deck].sourceFrame >= cueFrame)
+    try #require(released[peer].sourceFrame < cueFrame)
+    let reportedAlignmentNeeded = model.controlDisplay[deck].needsAlignment
+
+    model.toggleSyncFromButton(deck: deck)
+    await model.playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let tapped = try #require(model.playbackSnapshot)
+    #expect(tapped[peer].sourceFrame == released[peer].sourceFrame)
+    let observed = [reportedAlignmentNeeded, tapped[deck].synced]
+    withKnownIssue("R1038. TDJ1 kept its phase flag through an ordinary playing Hot Cue and turned Sync off on tap.") {
+        #expect(observed == [false, false])
+    }
+}
+
 @Test @MainActor func developmentKeylockIsPerDeckAndSurvivesReloadWithoutChangingSync() async throws {
     let (model, root) = try await makeModel(offline: true)
     defer { try? FileManager.default.removeItem(at: root) }

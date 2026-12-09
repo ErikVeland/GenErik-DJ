@@ -13,7 +13,8 @@ from compare_key_lock import ArchiveStretch, RATE, float_word
 
 
 class PlayingPhases(RenderedSyncButton):
-    def play_both(self, engine, event, selected, tempo, peer_start, initially_synced, block):
+    def play_both(self, engine, event, selected, tempo, peer_start, initially_synced, block, *,
+                  selected_start=2 * beat + 3 * beat // 8):
         call = self.archive.call
         begin = event - 2048
         put(CLOCK, event, 0, 4 * beat, 0, float_word(tempo))
@@ -23,7 +24,7 @@ class PlayingPhases(RenderedSyncButton):
         start_tick = get(tick, 2)
         for index, (owner, bpm) in enumerate(zip(self.voices, SOURCE_BPMS)):
             synced = index != selected or initially_synced
-            start = 2 * beat + 3 * beat // 8 if index == selected else peer_start
+            start = selected_start if index == selected else peer_start
             put(owner + 0x124, float_word(tempo / bpm if synced else 1))
             put(owner + 0x30, 300000 // int(60 * RATE / bpm))
             for offset in (0x4C, 0x100, 0x10C, 0x188):
