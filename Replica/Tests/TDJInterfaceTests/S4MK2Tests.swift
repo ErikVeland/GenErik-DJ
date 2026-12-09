@@ -4,6 +4,66 @@ import Testing
 
 @testable import TDJInterface
 
+@Test func s4MK2CueMixUsesTheDefaultCentredKnobCalibration() {
+    var controls = S4MK2Controls()
+    var bytes = [UInt8](repeating: 0xff, count: 98)
+    func mix(_ raw: Int) -> [Double] {
+        bytes[32] = UInt8(truncatingIfNeeded: raw)
+        bytes[33] = UInt8(raw >> 8)
+        return controls.consume(bytes).compactMap {
+            if case .pot(.cueMix, .a, let position) = $0 { return position }
+            return nil
+        }
+    }
+    #expect(mix(32) == [0])
+    #expect(mix(16).isEmpty)
+    #expect(mix(1024) == [0.25])
+    #expect(mix(2016) == [0.5])
+    #expect(mix(2080).isEmpty)
+    #expect(mix(3072) == [0.75])
+    #expect(mix(4064) == [1])
+    #expect(mix(4080).isEmpty)
+}
+
+@Test @MainActor func s4MK2CueMixReportsChangeHeadphonesAndKeepTheMasterMix() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), deferWorkspaceLoad: true)
+    let core = model.playback.core
+    let main = try PCMAsset(interleavedStereo: [Float](repeating: 0.125, count: 16_384), sampleRate: 48_000)
+    let cue = try PCMAsset(interleavedStereo: [Float](repeating: 0.03125, count: 16_384), sampleRate: 48_000)
+    let a = try core.load(main, deck: .a, grid: nil, synced: false)
+    let b = try core.load(cue, deck: .b, grid: nil, synced: false)
+    try core.setMixer(.volume, value: 0, deck: .b)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    try core.setMixer(.master, value: 1)
+    try core.setMixer(.monitor, value: 1)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderBusesOffline(frames: 512)
+
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0xff, count: 98)
+    for (raw, position) in [(32, 0.0), (1024, 0.25), (2048, 0.5), (3072, 0.75), (4064, 1)] {
+        report[32] = UInt8(truncatingIfNeeded: raw)
+        report[33] = UInt8(raw >> 8)
+        let values = controls.consume(report).compactMap { event -> Double? in
+            if case .pot(.cueMix, .a, let value) = event { return value }
+            return nil
+        }
+        let value = try #require(values.first)
+        #expect(value == position)
+        model.applyController(.cueMix, value: value, refreshMixer: false)
+        _ = core.renderBusesOffline(frames: 128)
+        let settled = core.renderBusesOffline(frames: 64)
+        let expected = Float(0.125 * min(1, 2 * position) + 0.03125 * 0.85 * min(1, 2 * (1 - position)))
+        #expect(settled.left.allSatisfy { abs($0 - 0.125) < 0.000001 })
+        #expect(settled.right.allSatisfy { abs($0 - 0.125) < 0.000001 })
+        #expect(settled.cueLeft.allSatisfy { abs($0 - expected) < 0.000001 })
+        #expect(settled.cueRight.allSatisfy { abs($0 - expected) < 0.000001 })
+    }
+}
+
 @Test func s4MK2TempoFadersUseRelativeMotionAndReanchorOnLayerChange() {
     var controls = S4MK2Controls()
     var calibration = [UInt8](repeating: 255, count: 192)
@@ -161,8 +221,8 @@ import Testing
         .eq(.a, .init(mid: 2, high: 0)), .eq(.b, .init(mid: 0, high: 2)),
     ])
     #expect(report([16, 4079, 2015, 4079, 16, 2081]) == [
-        .eq(.a, .init(low: 2 * Double(Float(1999) / 4000))),
-        .eq(.b, .init(low: 2 * Double(0.5 + Float(1) / 3998))),
+        .eq(.a, .init(low: 2 * Double(Float(1983) / 3968))),
+        .eq(.b, .init(low: 2 * Double(0.5 + Float(1) / 3968))),
     ])
 }
 
@@ -448,6 +508,8 @@ import Testing
     bytes[34] = 0x00
     bytes[35] = 0x08
     #expect(levels() == [0.5])
+    bytes[34] = 0x20
+    #expect(levels().isEmpty)
     bytes[32] = 16
     bytes[33] = 0
     bytes[36] = 16
