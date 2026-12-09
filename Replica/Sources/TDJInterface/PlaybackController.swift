@@ -646,8 +646,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         if !offline { try startOutput(userInitiated: true) }
         let cancelQueued = state?.generation == generation && state?.phase == .queued
+        let stopsPendingSlice = state?.phase.active == false && state?.slicePlayPromoted == true &&
+            state?.jumpPending == true && state?.pendingJumpIsLoop == false
         let stopsPlaying = !pending && state?.generation == generation &&
-            state?.phase == .playing && state?.isWaveformAudition == false
+            (stopsPendingSlice || (state?.phase == .playing && state?.isWaveformAudition == false))
         let control: SourceControl = stopsPlaying ? .stop(deck, generation) : .play(deck, generation, cancelQueued: cancelQueued)
         try submitSource(control, canPrepare: !pending && !cancelQueued && !stopsPlaying)
         if !outputActive { core.processControlsWhileIdle() }

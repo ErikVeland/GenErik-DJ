@@ -1069,8 +1069,13 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
     await model.finishForShutdown()
 }
 
-@Test(arguments: [(false, false), (false, true), (true, false), (true, true)], [false, true]) @MainActor
-func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(phase: (entered: Bool, flux: Bool), moves: Bool) async throws {
+@Test(arguments: [
+    (false, false, nil), (false, true, nil), (true, false, nil), (true, true, nil),
+    (false, false, 1), (false, true, 1), (false, false, 32), (false, true, 32),
+] as [(Bool, Bool, Int?)], [false, true]) @MainActor
+func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
+    phase: (entered: Bool, flux: Bool, stopLead: Int?), moves: Bool
+) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, _) = try await hotcueFixture(root: root)
@@ -1128,7 +1133,24 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(phase: (entered: 
         _ = core.renderBusesOffline(frames: wait + 64)
         #expect(core.snapshot()?.a.jumpPending == false)
     }
-    try hardware(0x12, 2)
+    if let stopLead = phase.stopLead {
+        let clock = try #require(core.snapshot())
+        let wait = Int(ceil((clock.a.pendingJumpBeat - clock.masterBeat) * 4000))
+        try #require(wait > stopLead)
+        _ = core.renderBusesOffline(frames: wait - stopLead)
+        let poised = try #require(core.snapshot()?.a)
+        try #require(poised.jumpPending && poised.slicePlayPromoted && poised.phase == .paused)
+        for _ in 0..<127 { try core.setMixer(.high, value: 1, deck: .a) }
+        #expect(throws: TransportError.queueFull) { try core.setMixer(.high, value: 1, deck: .a) }
+        // Use the transport entry point so offline UI refresh cannot flush its pending commands.
+        try playback.play(.a)
+        let boundary = core.renderBusesOffline(frames: 128)
+        #expect(boundary.left == peerOnly.left && boundary.right == peerOnly.right)
+        #expect(boundary.cueLeft.allSatisfy { $0 == 0 } && boundary.cueRight.allSatisfy { $0 == 0 })
+        #expect(core.snapshot()?.a.sourceFrame == poised.sourceFrame)
+    } else {
+        try hardware(0x12, 2)
+    }
     let stopped = try #require(core.snapshot())
     #expect(stopped.a.phase == .paused && !stopped.a.touchActive && !stopped.a.jumpPending)
     _ = core.renderBusesOffline(frames: 384)
@@ -1136,6 +1158,7 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(phase: (entered: 
     #expect(afterStop.left == peerOnly.left && afterStop.right == peerOnly.right)
     #expect(afterStop.cueLeft.allSatisfy { $0 == 0 } && afterStop.cueRight.allSatisfy { $0 == 0 })
     model.refreshPlayback()
+    #expect(DeckPlaybackButton(model: model, deck: .a).presentation.action == .play)
     send(.moved, x: moves ? 0.55 : 0.31)
     let afterMove = try #require(core.snapshot())
     #expect(afterMove.a.touchActive == moves && afterMove.a.jumpPending == moves)
