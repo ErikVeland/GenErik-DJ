@@ -98,7 +98,7 @@ extern "C" __attribute__((noinline)) OSStatus tdj_native_source_render(NativeSou
                 &context->mainCompressor, (float *)output->mBuffers[0].mData,
                 (float *)output->mBuffers[1].mData, count,
                 context->mainCompressorEnabled.load(std::memory_order_relaxed) != 0);
-        *silence = context->validationSilence ? YES : NO;
+        *silence = context->validationSilence || !rendered ? YES : NO;
     }
     if (metrics) {
         const bool valid = (timestamp->mFlags & kAudioTimeStampSampleTimeValid) != 0;

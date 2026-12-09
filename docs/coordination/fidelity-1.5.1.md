@@ -620,6 +620,16 @@ The stopped waveform test sends a Z1 Play chord in a batch. Its earlier 4,096-fr
 
 The mixer fixture passed with one refresh per read in both wire formats. Master and headphones matched serial delivery sample for sample. All 48 focused Mac cases, the archive burst replay and the iOS ARM64 Swift parse passed. Physical input timing and A10X callback cost remain open.
 
+### Original Z1 output callback capacity
+
+R954 traces the silent large render from R953 to the prepared stream bound. The file decoder reserves for a 4,096-frame host callback when no larger route limit has been set. A request for 8,192 frames at that bound returns silence without advancing either deck or the master clock. Preparing for the new route limit is part of normal audio graph setup.
+
+The native callback previously reported that rejected buffer as audible. The direct Mac probe reproduces this with two and four output channels. GenErik now marks the rejected buffer silent. Calls within the prepared limit still use the same render path.
+
+Two archived setup paths pass 4,096 to `AudioUnitSetProperty` for the maximum frames per slice. The archive also passed 141 software output checks across the four-buffer master and headphone mixer and its two- and one-buffer modes. These checks cover setup and the software mixer. Physical route timing and the archive's silence flag remain open. [Archive setup replay](../../tools/fidelity/arm_output_callback_bound.py)
+
+The Mac fixture resizes the prepared limit while both streamed decks are active. The first 8,192-frame rejection leaves both decks parked. The same request after preparation advances them by exactly 8,192 frames. Master and isolated headphone PCM match the resident reference sample for sample, with the same stream pool size and no continuity failures. All 14 Mac cases and the iOS ARM64 syntax checks passed. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r954`.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)
