@@ -1049,6 +1049,6 @@ enum GridWaveformTap {
         if model.startPreparedMagneticGridFit(deck: deck, guide: guide, preview: preview, saved: saved, edit: edit) { return }
         let fit = PreparedMagneticGridEvents.fitWithoutEvents(guide: guide, preview: preview, saved: saved)
         let grid = fit ?? preview
-        if grid != saved { model.saveGrid(grid, deck: deck, edit: fit == nil ? edit : .tempoFit) }
+        if grid != saved { model.saveGrid(grid, deck: deck, edit: fit == nil ? edit : .beatFixTempo) }
     }
 }
