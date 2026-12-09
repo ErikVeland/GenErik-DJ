@@ -102,9 +102,10 @@ class PlayDuringSlice(QueuedOverlap):
 
 
 class StopAfterSlicePlay(PlayDuringSlice):
-    def __init__(self, flux, entered, move_column=None):
+    def __init__(self, flux, entered, move_column=None, hold_reentry=False):
         super().__init__(flux, entered, False)
         self.move_column = move_column
+        self.hold_reentry = hold_reentry
 
     def check_after_play(self, deadline, _entry):
         # Supply the playing indicator consumed by the Play button's Stop route.
@@ -129,6 +130,12 @@ class StopAfterSlicePlay(PlayDuringSlice):
                 assert requests == {"slice request"} and len(self.launches) == previous_requests + 1
                 assert self.launches[-1] == (self.tick + beat // 4 - 1) // (beat // 4) * (beat // 4)
                 assert self.snapshot() == (1, (0, 1))
+                if self.hold_reentry:
+                    reentry = self.launches[-1]
+                    assert self.dispatch_until(reentry) == []
+                    source = (2 * beat + self.move_column * (beat // 8)) * 22050 // beat
+                    assert self.dispatch_until(reentry + 1) == [(reentry, source, 22050 // 8)]
+                    self.tick = reentry + 1
         self.phase = "lift"
         self.touch_event(0xC4)
         assert self.snapshot() == (0, (0, 0)) and not self.replacement
@@ -161,3 +168,8 @@ if __name__ == "__main__":
         replay(9, False, True, flux, True, beat, 0, seek, length, 0xC4, restored_cue=record,
                clock_probe=StopAfterSlicePlay(flux, entered, move_column=column), press=0xC2)
     print(f"{len(moves)} archived same-column and changed-column moves after Stop passed")
+    holds = list(product((False, True), repeat=2))
+    for flux, entered in holds:
+        replay(9, False, True, flux, True, beat, 0, seek, length, 0xC4, restored_cue=record,
+               clock_probe=StopAfterSlicePlay(flux, entered, move_column=4, hold_reentry=True), press=0xC2)
+    print(f"{len(holds)} archived holds through the new slice deadline passed")
