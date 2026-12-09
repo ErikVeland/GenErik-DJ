@@ -76,10 +76,10 @@ class StutterMixer(SliceMixer):
         arm.mem_write(left, pack(f"<{length}i", *(16 * frame for frame in range(first, first + length))))
         arm.mem_write(right, pack("<i", 1 << 20) * length)
 
-    def mix(self, descriptors, block, speed=1, peer=()):
+    def mix(self, descriptors, block, peer=()):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
-        self.install(speed, speed != 1)
+        self.install(1, False)
         allocate = self.archive.allocate
         engine = get(voice + 0x1C8)[0]
         clock = get(voice + 0x1C4)[0]
@@ -94,6 +94,7 @@ class StutterMixer(SliceMixer):
         put(self.media + 0x54, 0, 0, 300000, 0)
 
         edges = []
+        cache_chunks = set()
         command = allocate(0x84)
         for (group, descriptor), renderer in zip(voices, renderers):
             self.archive.call(0x194030, renderer, 2)
@@ -106,16 +107,21 @@ class StutterMixer(SliceMixer):
             deadline, stop, source = (pair(*get(command + offset, 2)) for offset in (0x14, 0x1C, 0x24))
             start = pair(*get(renderer + 0x190, 2))
             cursor = pair(*get(renderer + 0xC, 2))
+            speed = unpack("<f", descriptor[0x7C:0x80])[0]
             assert word_float(get(command + 0x7C)[0]) == speed
-            assert descriptor[0x45:0x47] == bytes((speed == 1, speed != 1))
+            direct, stretched = descriptor[0x45:0x47]
+            assert direct + stretched == 1
+            cache_rate = speed if stretched else 1
             assert deadline - start == 255
-            assert source - cursor == int(255 / speed)
+            assert source - cursor == int(255 / speed), (speed, direct, source, cursor)
             edges.append((start, deadline, stop, source, cursor))
+            first = cursor // CHUNK_FRAMES
+            travel = int((stop - start) * (speed if direct else 1))
+            last = (cursor + travel + 512) // CHUNK_FRAMES
+            cache_chunks.update((cache_rate, chunk) for chunk in range(first, last + 1))
         self.requests.clear()
-        first = min(edge[4] for edge in edges)
-        last = max(edge[4] + edge[2] - edge[0] + 512 for edge in edges)
-        for chunk in range(first // CHUNK_FRAMES, last // CHUNK_FRAMES + 1):
-            self.cache_block(int(speed != 1), chunk, speed, TAG)
+        for rate, chunk in sorted(cache_chunks):
+            self.cache_block(int(rate != 1), chunk, rate, TAG)
 
         context = allocate(0x200)
         channels = [allocate(4096 * 4) for _ in range(6)]
@@ -125,7 +131,7 @@ class StutterMixer(SliceMixer):
         put(context + 0x20, block, 0)
         put(context + 0x30, left, right, engine + 0x1C20, engine + 0x3C20)
         put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
-        output, origin = [], edges[0][0]
+        output, origin = [], min(edge[0] for edge in edges)
         for frame in range(origin, max(edge[2] for edge in edges), block):
             put(clock + 0x24, *words(frame))
             put(context + 0x28, *words(frame))
@@ -157,7 +163,7 @@ def audit_changed_tempos(probe, command):
         while period * frames_per_tick < 650 * columns:
             period *= 2
         for block in (64, 128):
-            origin, edges, pcm = probe.mix(descriptors, block, speed)
+            origin, edges, pcm = probe.mix(descriptors, block)
             boundaries = []
             for index, (start, deadline, stop, source, cursor) in enumerate(edges):
                 cycle, column = divmod(index, columns)
@@ -187,8 +193,8 @@ def audit_two_decks(probe, command, native_probe):
         banks = [list(map(bytes.fromhex, json.loads(check_output(
             [*command, *map(str, (divisor, columns, step, speed))])))) for columns in (2, 5)]
         for block in (64, 128):
-            origin, edges, combined = probe.mix(banks[0], block, speed, banks[1])
-            solo = [probe.mix(bank, block, speed) for bank in banks]
+            origin, edges, combined = probe.mix(banks[0], block, banks[1])
+            solo = [probe.mix(bank, block) for bank in banks]
             assert all(start == origin for start, _, _ in solo)
             assert edges == solo[0][1] + solo[1][1]
             for index, (left, right) in enumerate(combined):

@@ -15,7 +15,7 @@ from compare_key_lock import float_word
 
 
 class TempoChange(StutterSequence):
-    def __init__(self, old_bpm, new_bpm, divisor, columns, step, elapsed):
+    def __init__(self, old_bpm, new_bpm, divisor, columns, step, elapsed, *, capture_audio=False):
         super().__init__(divisor, (1, columns), step, False, True, False)
         self.old_bpm, self.new_bpm = old_bpm, new_bpm
         self.elapsed = elapsed
@@ -24,6 +24,10 @@ class TempoChange(StutterSequence):
         self.plans = []
         self.deadline_frames = []
         self.voice_windows = []
+        self.capture_audio = capture_audio
+        self.descriptors = []
+        self.direct_descriptors = []
+        self.renderer_report = None
 
     def intercept(self, cpu, address):
         r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
@@ -35,10 +39,22 @@ class TempoChange(StutterSequence):
             return result
         if address == 0x173830:
             return True
+        if self.renderer_report is not None and address in (0x18F6F2, 0x18E3B0):
+            if address == 0x18F6F2:
+                put(r2, self.renderer_report, 0)
+                cpu.reg_write(regs[0], int(self.renderer_report != 0))
+            else:
+                self.retirements.append(pair(r1, r2))
+            cpu.reg_write(UC_ARM_REG_PC, lr)
+            return True
         if address == 0x173748 and self.dispatching and lr == 0x17B58F:
             self.deadline_frames.append((r0, pair(r1, r2)))
-        if address == 0x18F24A and self.dispatching:
-            self.voice_windows.append(tuple(pair(*get(r1 + offset, 2)) for offset in (0x14, 0x1C)))
+        if address == 0x18F24A:
+            if self.dispatching:
+                self.voice_windows.append(tuple(pair(*get(r1 + offset, 2)) for offset in (0x14, 0x1C)))
+            if self.capture_audio:
+                destination = self.descriptors if self.dispatching else self.direct_descriptors
+                destination.append(bytes(cpu.mem_read(r1, 0x84)).hex())
         if self.editing:
             if address == 0x1771A8:
                 self.plans.append(r2)
@@ -64,6 +80,7 @@ class TempoChange(StutterSequence):
         self.commands.clear()
         self.deadline_frames.clear()
         self.voice_windows.clear()
+        self.descriptors.clear()
         self.dispatching = True
         put(stack, 0)
         call(0x17B118, voice, clock, end, 0)
@@ -79,9 +96,30 @@ class TempoChange(StutterSequence):
         call(0x173748, clock, tick, 0)
         return pair(*(arm.reg_read(reg) for reg in regs[:2]))
 
+    def direct_voice_poll(self):
+        previous = bytes(arm.mem_read(voice, 0x220))
+        assert get(voice + 0x100)[0] & 255 == 1
+        # Track the continuation flag as the renderer reports an advancing, unchanged or absent cursor.
+        transitions = []
+        for second in (46064, 46000, 0):
+            arm.mem_write(voice, previous)
+            arm.mem_write(voice + 0x10C, b"\1")
+            put(voice + 0x110, 46000, 0)
+            self.retirements.clear()
+            self.renderer_report = second
+            call(0x17AF2A, voice)
+            transitions.append((second, get(voice + 0x100)[0] & 255, len(self.retirements)))
+        self.renderer_report = None
+        self.retirements.clear()
+        arm.mem_write(voice, previous)
+        assert transitions == [(46064, 1, 0), (46000, 0, 1), (0, 0, 0)]
+        return transitions
+
     def check(self, mode, _):
         assert mode == 9
         self.touch(0xC2, 42, self.second_column)
+        if self.capture_audio:
+            put(voice + 0xFC, float_word(1))
         old_clock, new_clock = self.master, root + 0x9A00
         launch = pair(*get(voice + 0x84, 2))
         period = pair(*get(voice + 0x5C, 2))
@@ -95,6 +133,7 @@ class TempoChange(StutterSequence):
         assert abs(self.frame(new_clock, edit_tick) - edit_frame) <= 8
         end = edit_tick + 3 * period
         before = self.schedule(old_clock, end)
+        before_descriptors = self.descriptors[:]
 
         arm.mem_write(voice + 0x118, b"\1")
         arm.mem_write(voice + 0x4C, b"\1")
@@ -106,9 +145,18 @@ class TempoChange(StutterSequence):
         assert pair(*get(voice + 0x84, 2)) == launch
         assert pair(*get(voice + 0x5C, 2)) == period
         assert unpack("<f", arm.mem_read(voice + 0x124, 4))[0] == self.new_bpm / 120
-        after = [command for command in self.schedule(new_clock, end) if command[0] >= edit_tick]
+        after_schedule = self.schedule(new_clock, end)
+        after = [command for command in after_schedule if command[0] >= edit_tick]
         assert after and all(start < stop for _, start, _, _, stop in after)
         overlaps = sum(stop > next_start for (_, _, _, _, stop), (_, next_start, _, _, _) in zip(after, after[1:]))
+        if self.capture_audio:
+            next_refresh = pair(*get(voice + 0x94, 2)) << 14
+            return dict(edit_frame=edit_frame, launch_frame=launch_frame,
+                        before=[(command[0], descriptor) for command, descriptor in zip(before, before_descriptors)],
+                        after=[(command[0], descriptor) for command, descriptor in zip(after_schedule, self.descriptors)
+                               if command[0] >= edit_tick], edit_tick=edit_tick, period=period,
+                        next_refresh=next_refresh, direct=self.direct_descriptors,
+                        direct_voice_poll=self.direct_voice_poll())
         return dict(old_bpm=self.old_bpm, new_bpm=self.new_bpm, divisor=self.divisor,
                     columns=self.second_column, step=self.step, edit_tick=edit_tick, edit_frame=edit_frame,
                     period=period, launch=launch, launch_frame=launch_frame,
@@ -140,6 +188,11 @@ def compare_native(probe, plan):
 if __name__ == "__main__":
     initialize_modes()
     record, start, length = create_restored_cue(0, 6 * beat, 7 * beat)
+    if sys.argv[2:3] == ["--voices"]:
+        probe = TempoChange(*map(int, sys.argv[3:]), capture_audio=True)
+        print(json.dumps(replay(9, True, True, False, True, beat, 0, start, length, 0xA6,
+                                restored_cue=record, clock_probe=probe, press=0xC2)))
+        sys.exit(0)
     for tempos, divisor, columns, step, elapsed in product(
             ((90, 150), (150, 90), (120, 150), (120, 90)), (2, 3), (2, 5), (256, 512), (10, 100, 240)):
         probe = TempoChange(*tempos, divisor, columns, step, elapsed)

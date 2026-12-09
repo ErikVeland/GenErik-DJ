@@ -3026,6 +3026,16 @@ GenErik updates the playback rate and leaves the original source spans in place.
 
 All 216 archive scheduler regressions passed. The 16 fixed-tempo two-deck comparisons reproduced byte for byte. The archive still needs a rendered handoff with any old voices that remain active across the edit. The production change remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1022`. [Tempo replay](../../tools/fidelity/arm_live_stutter_tempo.py) · [GenErik renderer fixture](../../tools/fidelity/stutter_render_probe.c)
 
+#### Archive Stutter audio across a tempo edit
+
+R1023 captures the full renderer commands before and after the tempo edit. It runs their native installer at `0x18F24A` and voice mixer at `0x194C40`. The same prepared PCM supplies both rates. The test uses 32 tempo and slice combinations with 64- and 128-frame callbacks. All 64 unchanged-clock controls stay audible.
+
+With old requests limited to deadlines before the tempo edit, 20 cases contain silent frames. With old requests retained until the first replacement cut, four cases contain silent frames. In a five-column half-repeat example at 120 to 150 BPM, retaining the additional old requests removes a 272-frame gap. The replay sets these admission limits explicitly. Neither limit establishes what the running app admits.
+
+The touch handler also sends a direct preview command. The voice updater at `0x17AF2A` queries its renderer at `0x18F6F2`. An advancing cursor keeps the direct voice active. With a pending comparison, an unchanged cursor retires it. An absent renderer clears the flag. The replay supplies each renderer report. The scheduled-voice mixes do not include this direct preview, so the measured gaps describe the replay conditions.
+
+The 96 paired timing cases, 16 unity renders and 16 paired fixed-tempo renders reproduced byte for byte. The production tempo path stays open until the renderer report and voice admission are tied to the same render clock. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1023`. [Mixer replay](../../tools/fidelity/arm_rendered_stutter_tempo.py) · [Tempo and voice replay](../../tools/fidelity/arm_live_stutter_tempo.py)
+
 ### Original WAV tracklist
 
 R649 replayed eight eligibility cases and five timestamp cases from TDJ1 1.6.8.67. The eligibility update at `0x20cd90` requires strictly more than 220,500 ticks in an uninterrupted active interval. The gain check at `0x40b2a` requires channel gain after crossfade above `0.005` for a playing deck. A drop before qualification resets the start on the next active update. Once qualified, the row keeps the start across later drops. [ARM replay](../../tools/fidelity/arm_recording_tracklist.py)
