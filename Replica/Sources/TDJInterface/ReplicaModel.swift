@@ -409,10 +409,14 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     var releasedStripePreviews: Set<DeckID> = [] {
         didSet {
-            for deck in oldValue where !releasedStripePreviews.contains(deck) { pendingStripeJumps[deck] = nil }
+            for deck in oldValue where !releasedStripePreviews.contains(deck) {
+                pendingStripeJumps[deck] = nil
+                s4StripePreviews[deck] = nil
+            }
         }
     }
     @ObservationIgnored var pendingStripeJumps: [DeckID: UInt64] = [:]
+    @ObservationIgnored var s4StripePreviews: [DeckID: UInt64] = [:]
     struct StoppedStripePlayhead: Equatable {
         let owner: UUID
         let generation: UInt64

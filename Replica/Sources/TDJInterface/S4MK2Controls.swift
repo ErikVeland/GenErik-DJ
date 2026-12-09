@@ -103,6 +103,8 @@ enum S4MK2Event: Equatable {
     case micLevel(Double)
     case layer(DeckID)
     case bendEnd(DeckID)
+    case stripeBegin(DeckID)
+    case stripeMove(DeckID, ticks: Int, platterHeld: Bool)
     case native(NativeTraktorEvent)
     case gain(DeckID, Int?)
     case eq(DeckID, MixerEQUpdate)
@@ -158,7 +160,6 @@ struct S4MK2Controls {
     private(set) var layers = DeckID.primary
     private var cueHeld: Set<DeckID> = []
     private(set) var touched: Set<DeckID> = []
-    private(set) var shiftedPlatterTouches: Set<DeckID> = []
     private(set) var bent: Set<DeckID> = []
     private(set) var shifts: Set<DeckID> = []
     private(set) var gridEditing: Set<DeckID> = []
@@ -195,7 +196,9 @@ struct S4MK2Controls {
         calibrationBytes.removeAll()
     }
 
-    mutating func consume(_ bytes: [UInt8]) -> [S4MK2Event] {
+    mutating func consume(
+        _ bytes: [UInt8], navigatingStripeDecks: Set<DeckID> = [], canStartStripe: (DeckID) -> Bool = { _ in false }
+    ) -> [S4MK2Event] {
         guard bytes.count == S4MK2AccessoryProtocol.inputBytes else { return [] }
         let last = previous
         previous = bytes
@@ -237,7 +240,6 @@ struct S4MK2Controls {
             if switched {
                 if cueHeld.remove(old) != nil { events.append(.cue(old, held: false)) }
                 if touched.remove(old) != nil { events.append(.action(touch, old, 0)) }
-                shiftedPlatterTouches.remove(old)
                 if bent.remove(old) != nil { events.append(.bendEnd(old)) }
                 if gridEditing.remove(old) != nil { events.append(.native(.gridEnd(old))) }
                 layers[side] = left ? (old == .a ? .c : .a) : (old == .b ? .d : .b)
@@ -246,6 +248,7 @@ struct S4MK2Controls {
             }
             let deck = layers[side]
             let shifted = held(transport, 0x08)
+            var navigating = !switched && navigatingStripeDecks.contains(deck)
             if shifted { shifts.insert(deck) }
 
             let tempoCalibration = calibration[side + 1] ?? Self.defaultCalibration
@@ -263,13 +266,16 @@ struct S4MK2Controls {
                     events.append(.cue(deck, held: true))
                 }
             }
-            if pressed(transport, 1) {
+            let playPressed = pressed(transport, 1)
+            if playPressed {
                 // TDJ1 processes the Play edge before the Shift edge in the same report.
                 let playShifted = last.map { $0[transport - 1] & 8 != 0 } ?? false
                 if playShifted {
                     events.append(.action(left ? .keylockA : .keylockB, deck, 1))
                 } else {
-                    events.append(cueHeld.contains(deck) ? .cueLatch(deck) : .action(left ? .playA : .playB, deck, 1))
+                    events.append(!navigating && cueHeld.contains(deck)
+                        ? .cueLatch(deck) : .action(left ? .playA : .playB, deck, 1))
+                    navigating = false
                 }
             }
             if !held(transport, 2), cueHeld.remove(deck) != nil { events.append(.cue(deck, held: false)) }
@@ -279,7 +285,6 @@ struct S4MK2Controls {
                         events.append(.native(.gridEnd(deck)))
                     } else {
                         if touched.remove(deck) != nil { events.append(.action(touch, deck, 0)) }
-                        shiftedPlatterTouches.remove(deck)
                         if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
                         gridEditing.insert(deck)
                         events.append(.gridToggle(deck))
@@ -321,20 +326,28 @@ struct S4MK2Controls {
             let release = touched.contains(deck) && !held(0x11, touchMask)
             if release {
                 touched.remove(deck)
-                shiftedPlatterTouches.remove(deck)
                 events.append(.action(touch, deck, 0))
             } else if pressed(0x11, touchMask), !switched, !editing {
-                touched.insert(deck)
-                if shifted { shiftedPlatterTouches.insert(deck) }
-                events.append(.action(touch, deck, 1))
+                if !navigating {
+                    if shifted && !playPressed && canStartStripe(deck) {
+                        if bent.remove(deck) != nil { events.append(.bendEnd(deck)) }
+                        events.append(.stripeBegin(deck))
+                        navigating = true
+                    } else {
+                        touched.insert(deck)
+                        events.append(.action(touch, deck, 1))
+                    }
+                }
             }
-            guard let last, !release, !switched else { continue }
+            guard let last, !release, !switched, navigating || !navigatingStripeDecks.contains(deck) else { continue }
             let wheel = Self.wheel(bytes, side * 4)
             let before = Self.wheel(last, side * 4)
             let ticks = Self.delta(wheel & 1023, before & 1023, modulus: 1024)
             guard ticks != 0 else { continue }
             if editing {
                 events.append(.native(.gridMove(deck, ticks)))
+            } else if navigating {
+                events.append(.stripeMove(deck, ticks: ticks, platterHeld: held(0x11, touchMask)))
             } else if touched.contains(deck) {
                 let elapsed = ((wheel >> 10) - (before >> 10)) & 0x3fffff
                 if (1...25_000).contains(elapsed) {

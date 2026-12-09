@@ -6,7 +6,7 @@ enum S4MK2Lights {
         var sliceModes: [DeckID: Bool] = [:]
         var heldSlices: [DeckID: Int] = [:]
         var cueHeld: [DeckID: Bool] = [:]
-        var controllerJogTouched: Set<DeckID> = []
+        var stripeNavigation: Set<DeckID> = []
         var frames: [DeckID: UInt64] = [:]
         var cues: [DeckID: Set<Int>] = [:]
         var loops: [DeckID: Double] = [:]
@@ -60,9 +60,7 @@ enum S4MK2Lights {
             let loaded = state.phase != .empty
             let shifted = controls.shifts.contains(deck)
             let synced = loaded && state.synced
-            let platterCuePulse = playing && state.touchActive && state.touchWasPlaying
-                && feedback.controllerJogTouched.contains(deck)
-                && controls.shiftedPlatterTouches.contains(deck)
+            let platterCuePulse = playing && feedback.stripeNavigation.contains(deck)
                 && cuePulseOn(state: state, masterBeat: snapshot.masterBeat)
             bytes[transport] = lamp(shifted || synced, dim: 6)
             bytes[transport + 1] = lamp(synced, dim: 6)
