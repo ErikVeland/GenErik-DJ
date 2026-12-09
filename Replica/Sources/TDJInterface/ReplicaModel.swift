@@ -726,14 +726,18 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 connection.onState = { [weak self] text, calibration in
                     self?.applyZ1ConnectionState(text, mapper: Z1ControlMapper(calibration: calibration))
                 }
+                connection.onReport = { [weak self] report in self?.receiveZ1(report) }
             #else
                 if controllerInput.originalZ1Bridge { controllerInput.setBridgeMode(false) }
                 let connection = NIControllerAccessoryConnection(model: .z1)
                 connection.onState = { [weak self] text, mapper in
                     self?.applyZ1ConnectionState(text, mapper: mapper ?? Z1ControlMapper())
                 }
+                connection.onReports = { [weak self] reports in
+                    guard let self else { return }
+                    receiveZ1Reports(reports, refresh: refreshPlayback)
+                }
             #endif
-            connection.onReport = { [weak self] report in self?.receiveZ1(report) }
             do {
                 try connection.start()
                 z1Connection = connection
@@ -746,24 +750,46 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         z1Mapper = mapper
     }
     public func receiveZ1(_ report: Z1InputReport) {
-        guard acceptControllerInput() else { return }
-        if z1Mode != report.mode { z1Mode = report.mode }
+        receiveZ1Reports(CollectionOfOne(report), refresh: refreshPlayback)
+    }
+    func receiveZ1Reports(_ reports: some Sequence<Z1InputReport>, refresh: () -> Void) {
         var mixerChanged = false
+        for report in reports { receiveZ1Report(report, mixerChanged: &mixerChanged, refresh: refresh) }
+        if mixerChanged { refresh() }
+    }
+    private func receiveZ1Report(_ report: Z1InputReport, mixerChanged: inout Bool, refresh: () -> Void) {
+        guard acceptControllerInput() else { return }
+        if z1Mode != report.mode {
+            z1Mode = report.mode
+            mixerChanged = true
+        }
+        func publishPendingMixerState() {
+            if mixerChanged {
+                refresh()
+                mixerChanged = false
+            }
+        }
         for action in z1Mapper.consume(report) {
             switch action {
             case .mixer(let parameter, let value, let deck):
                 if submitMixer(parameter, value: value, deck: deck) { mixerChanged = true }
             case .nativeEQ(let deck, let low, let mid, let high):
                 if submitEQ(.init(low: low, mid: mid, high: high), deck: deck) { mixerChanged = true }
-            case .play(let deck): pressPlay(deck: deck, source: .controller)
-            case .cue(let deck): toggleHeadphoneCue(deck: deck)
+            case .play(let deck):
+                publishPendingMixerState()
+                pressPlay(deck: deck, source: .controller)
+            case .cue(let deck):
+                if submitHeadphoneCueToggle(deck: deck) { mixerChanged = true }
             case .filter(let deck):
-                setMixer(.filterEnabled, value: playbackSnapshot?[deck].mixer.filterEnabled == true ? 0 : 1, deck: deck)
+                publishPendingMixerState()
+                let value = playbackSnapshot?[deck].mixer.filterEnabled == true ? 0.0 : 1.0
+                if submitMixer(.filterEnabled, value: value, deck: deck) { mixerChanged = true }
             case .fxMode(let deck):
                 status =
                     "Deck \(deck.rawValue.uppercased()): \(z1Mapper.fxDecks.contains(deck) ? "FX" : "Filter") controls"
             case .nativeFilterFX(let deck, let position, let changesMode):
                 let effectMode = z1Mapper.fxDecks.contains(deck)
+                if !changesMode && !effectMode { publishPendingMixerState() }
                 if applyNativeZ1FilterFX(deck: deck, position: position, effectMode: effectMode, changesMode: changesMode) {
                     mixerChanged = true
                 }
@@ -774,7 +800,6 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             case .effectToggle(let deck): toggleHardwareEffect(deck: deck)
             }
         }
-        if mixerChanged { refreshPlayback() }
     }
     func configureZ1Bridge(_ calibration: Z1CrossfaderCalibration?) {
         z1Mapper = Z1ControlMapper(calibration: calibration)
@@ -2701,11 +2726,15 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if submitMixer(parameter, value: value, deck: deck) { refreshPlayback() }
     }
     func toggleHeadphoneCue(deck: DeckID) {
+        if submitHeadphoneCueToggle(deck: deck) { refreshPlayback() }
+    }
+    private func submitHeadphoneCueToggle(deck: DeckID) -> Bool {
         do {
             try playback.toggleHeadphoneCue(deck: deck)
-            refreshPlayback()
+            return true
         } catch {
             status = error.localizedDescription
+            return false
         }
     }
     @discardableResult func submitMixer(_ parameter: MixerParameter, value: Double, deck: DeckID) -> Bool {

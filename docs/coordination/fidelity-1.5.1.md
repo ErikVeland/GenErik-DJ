@@ -608,6 +608,18 @@ The Mac fixture starts both decks with distinct stereo signals. It checks two Z1
 
 All 45 focused Mac cases and the iOS ARM64 Swift and C syntax checks passed. The 48 archive regressions confirmed the existing cue ramp. Physical Z1 delivery, paired audio and A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r952`.
 
+### Original Z1 input bursts
+
+R953 runs 28 complete reports through the archived Z1 stream entry at `0x16ABAC`. The legacy reader preserves all crossfader positions and six button edges when the reports arrive together. The length-prefixed reader preserves them on separate reads but repeats the first packet on a combined read. GenErik keeps its decoder that retains and separates both frame formats. [ARM replay](../../tools/fidelity/arm_z1_input_batch.py)
+
+GenErik decodes and submits each report in order. It publishes the resulting playback and display state at the end of a read. A transport action or filter button that reads existing mixer state can publish earlier. The read remains bounded at 1,024 bytes.
+
+The baseline ran 28 full refreshes for mixer changes in one read. The fixture moves the crossfader, channel volume and Low EQ while it presses both Cue buttons. A prior touchscreen Mid EQ adjustment remains in the mix. The decoder and the mixer fixture check both wire formats, then compare master and headphone audio with serial delivery. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r953`.
+
+The stopped waveform test sends a Z1 Play chord in a batch. Its earlier 4,096-frame render ended inside a silent part of the fixture. A single larger offline render also stayed silent. The final fixture renders 128-frame callbacks through the next click. It verifies audible output and the exact parked start with Sync on and off.
+
+The mixer fixture passed with one refresh per read in both wire formats. Master and headphones matched serial delivery sample for sample. All 48 focused Mac cases, the archive burst replay and the iOS ARM64 Swift parse passed. Physical input timing and A10X callback cost remain open.
+
 ### UIKit cancellation of waveform contacts
 
 R946 runs the archived `EAGLView` cancellation entry at `0x3C7820` and the touch-end handler at `0x3C7534`. Cancellation forwards the same contact set to the end handler. The handler accepts both ended and cancelled UIKit phases. It sends one release per supplied contact and calls its final cleanup only when the event has no surviving contacts. The replay passed all twelve cases with one to three contacts. [Archive touch replay](../../tools/fidelity/arm_waveform_cancelled_contacts.py)

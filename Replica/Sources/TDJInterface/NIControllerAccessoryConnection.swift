@@ -68,7 +68,7 @@
         var onFrame: ((Z1AccessoryProtocol.Frame) -> Void)?
         var onDisconnect: (() -> Void)?
         var isReceiving: Bool { receivedInput }
-        var onReport: ((Z1InputReport) -> Void)?
+        var onReports: (([Z1InputReport]) -> Void)?
         var onState: ((String, Z1ControlMapper?) -> Void)?
         private var enabled = false
         private var session: EASession?
@@ -246,6 +246,7 @@
                 return
             }
             guard count > 0 else { return }
+            var reports: [Z1InputReport] = []
             do {
                 let frames = try decoder.append(Array(bytes.prefix(count)))
                 for frame in frames {
@@ -288,12 +289,15 @@
                             timeout = nil
                             onState?("Z1 native controls connected.", startup.controlMapper)
                         }
-                        onReport?(report)
+                        reports.append(report)
                     }
                 }
             } catch {
+                if !reports.isEmpty { onReports?(reports) }
                 fail("\(name) sent an invalid report. Reconnect the controller.")
+                return
             }
+            if !reports.isEmpty { onReports?(reports) }
         }
 
         private func markReceiving() {
