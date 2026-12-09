@@ -280,12 +280,15 @@ struct S4MK2Controls {
                 let before = Self.wheel(last, side * 4)
                 let movement = (wheel & 1023) - (before & 1023)
                 let ticks = abs(movement) <= 512 ? movement : Self.delta(wheel & 1023, before & 1023, modulus: 1024)
-                wheelTicks[side] = ticks
                 if ticks != 0 {
                     let send = stripeWheelClocks[side].move(
                         ticks, timestamp: wheel >> 10, alternateClock: bytes[19] & 0x80 != 0, at: now, held: wasHeld)
-                    if send && navigatingStripeDecks.contains(deck) {
-                        events.append(.stripeMove(deck, ticks: ticks, platterHeld: wasHeld))
+                    if gridEditing.contains(deck) {
+                        if send { events.append(.native(.gridMove(deck, ticks))) }
+                    } else if navigatingStripeDecks.contains(deck) {
+                        if send { events.append(.stripeMove(deck, ticks: ticks, platterHeld: wasHeld)) }
+                    } else {
+                        wheelTicks[side] = ticks
                     }
                 }
             }
@@ -407,12 +410,10 @@ struct S4MK2Controls {
                     events.append(.action(touch, deck, 1))
                 }
             }
-            guard let last, !release, !switched, !navigating, !startedStripe else { continue }
+            guard let last, !release, !switched, !editing, !navigating, !startedStripe else { continue }
             let ticks = wheelTicks[side]
             guard ticks != 0 else { continue }
-            if editing {
-                events.append(.native(.gridMove(deck, ticks)))
-            } else if touched.contains(deck) {
+            if touched.contains(deck) {
                 let wheel = Self.wheel(bytes, side * 4)
                 let before = Self.wheel(last, side * 4)
                 let elapsed = ((wheel >> 10) - (before >> 10)) & 0x3fffff
