@@ -2017,6 +2017,9 @@ extension PlaybackController {
             startSourcePreparation(tracked)
             return true
         }
+        if message.error == nil, case .grid(_, let deck, _, .reset, _) = tracked.control {
+            core.prepareScheduledGridReset(deck, commandID: message.commandID)
+        }
         if message.error != nil { cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations) }
         latestSources[tracked.lane] = nil
         pendingTempoTargets[tracked.lane] = nil

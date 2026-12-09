@@ -507,10 +507,14 @@ extern "C" void tdj_keylock_destroy(tdj_keylock *p) {
     delete p;
 }
 extern "C" void tdj_keylock_set_trace(tdj_keylock *p, const tdj_keylock_trace *trace, uint32_t deck) {
-    if (!p || !trace)
+    if (!p)
         return;
-    p->trace = *trace;
+    p->trace = trace ? *trace : tdj_keylock_trace{};
     p->traceDeck = deck;
+}
+extern "C" void tdj_keylock_inherit_trace(tdj_keylock *p, const tdj_keylock *old) {
+    p->trace = old->trace;
+    p->traceDeck = old->traceDeck;
 }
 extern "C" void tdj_keylock_reset(tdj_keylock *p) {
     p->reset();

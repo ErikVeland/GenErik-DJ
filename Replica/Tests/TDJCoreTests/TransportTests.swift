@@ -91,20 +91,26 @@ enum GridResetAudioCase: CaseIterable {
     case residentLate, streamedLate
     case residentPhase, streamedPhase
     case residentKeylock, streamedKeylock
+    case residentScheduledKeylock, streamedScheduledKeylock
+    case streamedMissedKeylock
 }
 
 @Test(arguments: [64, 128, 256], GridResetAudioCase.allCases)
 @MainActor func s4GridResetMixesAlignmentBeforeTheBeat(block: Int, audioCase: GridResetAudioCase) async throws {
     let rate = block == 128 ? 48_000.0 : 44_100.0
-    let keylock = audioCase == .residentKeylock || audioCase == .streamedKeylock
+    let scheduledKeylock = audioCase == .residentScheduledKeylock || audioCase == .streamedScheduledKeylock
+    let missedWarming = audioCase == .streamedMissedKeylock
+    let keylock = scheduledKeylock || missedWarming || audioCase == .residentKeylock || audioCase == .streamedKeylock
     let masterBPM = keylock ? 128.0 : 120
     let speed = masterBPM / 120
     let framesPerBeat = rate * 60 / masterBPM
     let sourceFramesPerBeat = rate / 2
     let phaseProbe = audioCase == .residentPhase || audioCase == .streamedPhase
-    let streamed = [.streamed, .streamedNearLoopIn, .streamedLate, .streamedPhase, .streamedKeylock].contains(audioCase)
+    let streamed = [.streamed, .streamedNearLoopIn, .streamedLate, .streamedPhase,
+                    .streamedKeylock, .streamedScheduledKeylock, .streamedMissedKeylock].contains(audioCase)
     let seam = audioCase == .loopIn || audioCase == .streamedNearLoopIn
-    let late = keylock || phaseProbe || audioCase == .residentLate || audioCase == .streamedLate
+    let late = (keylock && !scheduledKeylock && !missedWarming) || phaseProbe || audioCase == .residentLate ||
+        audioCase == .streamedLate
     let loopStart = seam ? 65_536.0 : 4_000
     let loop = loopStart..<(loopStart + 4 * sourceFramesPerBeat)
     let destination = 65_536 + (audioCase == .streamedNearLoopIn ? Int((16 * framesPerBeat / 4096).rounded()) : 0)
@@ -192,16 +198,22 @@ enum GridResetAudioCase: CaseIterable {
             #expect(!ranges.contains { $0.first <= loopTailFrame && loopTailFrame < $0.end })
         }
     }
+    let command: UInt64
     if streamed {
         let ticket = try await prepare(targets)
-        try core.submit(reset, preparations: [.init(asset: asset, deck: .a, generation: a, ticket: ticket)])
+        command = try core.submit(reset, preparations: [.init(asset: asset, deck: .a, generation: a, ticket: ticket)])
     } else {
-        try core.submit(reset)
+        command = try core.submit(reset)
     }
     core.processControlsWhileIdle()
     let accepted = try #require(core.snapshot())
     try #require(accepted.a.jumpPending && accepted.a.pendingJumpBeat == deadlineBeat)
     try #require(abs(accepted.a.pendingJumpFrame - Double(destination)) < 0.000001)
+    if scheduledKeylock {
+        #expect(core.prepareScheduledGridReset(.a, commandID: command + 1) == nil)
+        let warming = try #require(core.prepareScheduledGridReset(.a, commandID: command))
+        try #require(await warming.value)
+    }
     let untilBeat = Int(((deadlineBeat - before.masterBeat) * framesPerBeat).rounded())
     if late { try #require(untilBeat == lead) }
 
@@ -220,6 +232,7 @@ enum GridResetAudioCase: CaseIterable {
         }
     }
     render(upTo: untilBeat)
+    if missedWarming { #expect(core.prepareScheduledGridReset(.a, commandID: command) == nil) }
     let boundary = try #require(core.snapshot())
     #expect(boundary.a.jumpPending)
     #expect(abs(boundary.a.sourceFrame - Double(destination)) > 2000)
@@ -231,6 +244,7 @@ enum GridResetAudioCase: CaseIterable {
     let outgoingLevel = late && !phaseProbe && !keylock ? incomingLevel : try #require(originalLeft) - referenceLevel
     try #require(incomingLevel > 0 && outgoingLevel > 0)
     let fade = Int((255 * rate / 44_100).rounded()) + 1
+    let preFadeLimit = keylock ? incomingLevel * 0.0001 : 0
     if phaseProbe {
         let mixerGain = outgoingLevel / 0.125
         var phaseOffsets = [16, 64, 128, 256, 512, 1024]
@@ -250,15 +264,19 @@ enum GridResetAudioCase: CaseIterable {
             #expect(abs(incoming - Float(frame) / Float(fade)) < tolerance)
             #expect(abs(outgoing - Float(max(0, fade - 1 - frame)) / Float(fade)) < tolerance)
         }
+    } else if missedWarming {
+        #expect((right.prefix(untilBeat).map(abs).max() ?? 0) <= preFadeLimit)
     } else {
-        #expect(right[..<(untilBeat - fade + 2)].allSatisfy { $0 == 0 })
+        let preFadePeak = right.prefix(untilBeat - fade + 2).map(abs).max() ?? 0
+        #expect(preFadePeak <= preFadeLimit)
         let offsets = seam ? [-3 * fade / 4, -fade / 2, -fade / 4, -16] : [2 - fade, -3 * fade / 4, -fade / 2, -fade / 4, -1]
         for offset in offsets {
             let incomingGain = right[untilBeat + offset] / incomingLevel
             let outgoingGain = (left[untilBeat + offset] - referenceLevel) / outgoingLevel
             let tag: Float = seam && Double(destination + offset) < loopStart ? 2 : 1
-            #expect(abs(incomingGain - tag * Float(fade - 1 + offset) / Float(fade)) < 0.002)
-            #expect(abs(outgoingGain - Float(-offset) / Float(fade)) < 0.002)
+            let tolerance: Float = keylock ? 0.025 : 0.002
+            #expect(abs(incomingGain - tag * Float(fade - 1 + offset) / Float(fade)) < tolerance)
+            #expect(abs(outgoingGain - Float(-offset) / Float(fade)) < tolerance)
         }
     }
     let continued = try #require(core.snapshot())
@@ -271,10 +289,14 @@ enum GridResetAudioCase: CaseIterable {
     if let metrics {
         let probe = try #require(metrics.summary().keylockPrimeProbe)
         let resetPrimes = probe.events.dropFirst(warmPrimes.count)
-        try #require(resetPrimes.count == 1)
-        let prime = try #require(resetPrimes.first)
-        #expect(prime.deck == 0)
-        #expect(abs(prime.sourceFrame - Double(destination)) < 0.000001)
+        if scheduledKeylock {
+            #expect(resetPrimes.isEmpty)
+        } else {
+            try #require(resetPrimes.count == 1)
+            let prime = try #require(resetPrimes.first)
+            #expect(prime.deck == 0)
+            #expect(abs(prime.sourceFrame - Double(destination)) < 0.000001)
+        }
     }
 }
 

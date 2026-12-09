@@ -50,7 +50,7 @@ typedef struct {
     uint32_t stem_sends;
     bool stem_split;
     uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
-    uint64_t scratch_resume_at, stopped_report_frame, grid_reset_request_frame;
+    uint64_t scratch_resume_at, stopped_report_frame, grid_reset_request_frame, grid_reset_command;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
@@ -114,6 +114,7 @@ typedef struct {
     _Atomic double loop_start, loop_end, continuing, performance_rate;
     _Atomic double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     _Atomic double pending_loop_position;
+    _Atomic uint64_t grid_reset_command;
     _Atomic int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     _Atomic double pending_touch_rate;
     _Atomic int32_t pending_touch_rate_valid;
@@ -161,6 +162,15 @@ enum { HOTCUE_KEYLOCK_TAIL_CAPACITY = 2230 };
 typedef struct {
     float left[HOTCUE_KEYLOCK_TAIL_CAPACITY], right[HOTCUE_KEYLOCK_TAIL_CAPACITY];
 } hotcue_keylock_tail;
+
+enum { RESET_VOICE_IDLE, RESET_VOICE_WRITING, RESET_VOICE_READY, RESET_VOICE_MIXING };
+typedef struct {
+    _Atomic int state;
+    tdj_grid_reset_voice_request request;
+    uint64_t cut_frame;
+    tdj_keylock *processor;
+    hotcue_keylock_tail lead;
+} grid_reset_voice;
 
 typedef struct {
     int64_t x1, x2, y1, y2;
@@ -231,6 +241,7 @@ struct tdj_engine {
     atomic_flag extra_allocating;
     deck decks[TDJ_DECK_COUNT];
     tdj_keylock *keylocks[TDJ_DECK_COUNT];
+    grid_reset_voice grid_reset_voices[TDJ_DECK_COUNT];
     _Atomic(tdj_keylock *) stem_keylocks[TDJ_DECK_COUNT];
     dry_transition transitions[TDJ_DECK_COUNT];
     hotcue_keylock_tail hotcue_tails[TDJ_DECK_COUNT];
@@ -2052,6 +2063,111 @@ static unsigned prepared_hotcue_fade_length(double output_rate) {
     return (unsigned)fmax(1, round(255 * output_rate / 44100)) + 1;
 }
 
+enum { RESET_READ_FRAMES = 2048 };
+typedef struct {
+    tdj_grid_reset_read_frames read;
+    void *context;
+    uint64_t frames, first[2];
+    uint32_t count[2];
+    unsigned next;
+    bool failed;
+    float stereo[2][RESET_READ_FRAMES * 2];
+} grid_reset_reader;
+
+static const float *grid_reset_read_span(void *context, uint64_t at, uint32_t *available) {
+    grid_reset_reader *reader = context;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (at >= reader->first[i] && at - reader->first[i] < reader->count[i]) {
+            uint32_t offset = (uint32_t)(at - reader->first[i]);
+            *available = reader->count[i] - offset;
+            return reader->stereo[i] + offset * 2;
+        }
+    }
+    *available = 0;
+    if (reader->failed || at >= reader->frames)
+        return NULL;
+    unsigned slot = reader->next++ % 2;
+    uint64_t first = at / RESET_READ_FRAMES * RESET_READ_FRAMES;
+    uint64_t remaining = reader->frames - first;
+    uint32_t count = remaining < RESET_READ_FRAMES ? (uint32_t)remaining : RESET_READ_FRAMES;
+    if (!reader->read(reader->context, first, count, reader->stereo[slot])) {
+        reader->failed = true;
+        return NULL;
+    }
+    reader->first[slot] = first;
+    reader->count[slot] = count;
+    uint32_t offset = (uint32_t)(at - first);
+    *available = count - offset;
+    return reader->stereo[slot] + offset * 2;
+}
+
+static bool grid_reset_read_sample(void *context, uint64_t at, float *left, float *right) {
+    uint32_t available;
+    const float *sample = grid_reset_read_span(context, at, &available);
+    if (!sample)
+        return false;
+    *left = sample[0];
+    *right = sample[1];
+    return true;
+}
+
+static bool grid_reset_preparation_current(tdj_engine *e, unsigned index, tdj_grid_reset_voice_request request) {
+    return atomic_load_explicit(&e->published[index].grid_reset_command, memory_order_acquire) == request.command &&
+        atomic_load_explicit(&e->published_frame, memory_order_acquire) < request.preparation_deadline;
+}
+
+bool tdj_prepare_grid_reset_voice(tdj_engine *e, unsigned index, const tdj_asset *asset,
+                                 tdj_grid_reset_voice_request request, tdj_grid_reset_read_frames read, void *context) {
+    if (!e || index >= TDJ_DECK_COUNT || !asset || !read || !request.command || !valid_deck_command(e, index) ||
+        !grid_reset_preparation_current(e, index, request) ||
+        !supported_keylock_rate(request.speed) || fabs(request.speed - 1) <= 1e-12 ||
+        !(request.position >= 0 && request.position < asset->frames) ||
+        !(request.loop_start >= 0 && request.loop_end >= request.loop_start && request.loop_end <= asset->frames))
+        return false;
+    unsigned lead = prepared_hotcue_fade_length(e->rate) - 1;
+    double step = asset->rate / e->rate * request.speed;
+    double first = request.position - lead * step;
+    if (lead > HOTCUE_KEYLOCK_TAIL_CAPACITY || first < 0)
+        return false;
+    grid_reset_voice *voice = &e->grid_reset_voices[index];
+    int state = atomic_load_explicit(&voice->state, memory_order_acquire);
+    if ((state != RESET_VOICE_IDLE && state != RESET_VOICE_READY) ||
+        !atomic_compare_exchange_strong_explicit(&voice->state, &state, RESET_VOICE_WRITING,
+                                                 memory_order_acq_rel, memory_order_acquire))
+        return false;
+    if (state == RESET_VOICE_READY && voice->request.command >= request.command) {
+        atomic_store_explicit(&voice->state, RESET_VOICE_READY, memory_order_release);
+        return false;
+    }
+    if (!voice->processor)
+        voice->processor = tdj_keylock_create(e->rate);
+    if (!voice->processor) {
+        atomic_store_explicit(&voice->state, RESET_VOICE_IDLE, memory_order_release);
+        return false;
+    }
+    tdj_keylock_set_trace(voice->processor, NULL, index);
+    tdj_keylock_reset(voice->processor);
+    grid_reset_reader reader = {.read = read, .context = context, .frames = asset->frames};
+    bool ready = true;
+    for (unsigned i = 0; i < lead; ++i) {
+        if (!grid_reset_preparation_current(e, index, request)) {
+            ready = false;
+            break;
+        }
+        tdj_keylock_sample_stream_spans(voice->processor, &reader, grid_reset_read_sample, grid_reset_read_span,
+                                       asset->frames, asset->rate, first + i * step, request.speed, true,
+                                       request.loop_start, request.loop_end, &voice->lead.left[i], &voice->lead.right[i]);
+        if (reader.failed || !isfinite(voice->lead.left[i]) || !isfinite(voice->lead.right[i])) {
+            ready = false;
+            break;
+        }
+    }
+    voice->request = request;
+    ready = ready && grid_reset_preparation_current(e, index, request);
+    atomic_store_explicit(&voice->state, ready ? RESET_VOICE_READY : RESET_VOICE_IDLE, memory_order_release);
+    return ready;
+}
+
 static bool grid_reset_can_blend(tdj_engine *e, int index) {
     deck *d = &e->decks[index];
     const dry_transition *transition = &e->transitions[index];
@@ -2064,6 +2180,40 @@ static bool grid_reset_can_blend(tdj_engine *e, int index) {
 static bool grid_reset_uses_pcm(tdj_engine *e, int index) {
     deck *d = &e->decks[index];
     return !tdj_keylock_spectral(e->keylocks[index]) && (!d->keylock || fabs(source_rate(e, d) - 1) <= 1e-12);
+}
+
+static bool grid_reset_voice_matches(tdj_engine *e, int index) {
+    deck *d = &e->decks[index];
+    const tdj_grid_reset_voice_request *request = &e->grid_reset_voices[index].request;
+    return d->jump_pending && d->jump_grid_reset && d->keylock && request->command == d->grid_reset_command &&
+        request->generation == d->generation && request->position == d->jump_frame &&
+        request->speed == source_rate(e, d) &&
+        request->loop_start == (d->loop_enabled ? d->loop_start : 0) &&
+        request->loop_end == (d->loop_enabled ? d->loop_end : 0);
+}
+
+static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline, unsigned length,
+                                    double *left, double *right) {
+    grid_reset_voice *voice = &e->grid_reset_voices[index];
+    unsigned remaining = (unsigned)(deadline - e->frame);
+    int state = atomic_load_explicit(&voice->state, memory_order_acquire);
+    if (state == RESET_VOICE_READY && remaining == length - 1 &&
+        atomic_compare_exchange_strong_explicit(&voice->state, &state, RESET_VOICE_MIXING,
+                                                memory_order_acq_rel, memory_order_acquire)) {
+        if (!grid_reset_voice_matches(e, index)) {
+            atomic_store_explicit(&voice->state, RESET_VOICE_IDLE, memory_order_release);
+            return false;
+        }
+        voice->cut_frame = deadline;
+        state = RESET_VOICE_MIXING;
+    }
+    if (state != RESET_VOICE_MIXING || voice->cut_frame != deadline || !grid_reset_voice_matches(e, index))
+        return false;
+    unsigned age = length - 1 - remaining;
+    double incoming = (double)age / length, outgoing = (double)remaining / length;
+    *left = *left * outgoing + voice->lead.left[age] * incoming;
+    *right = *right * outgoing + voice->lead.right[age] * incoming;
+    return true;
 }
 
 static void mix_grid_reset_preroll(const deck *d, uint64_t remaining, unsigned age, unsigned length, double step,
@@ -2879,6 +3029,7 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->touch_active, d->touch_active);
         atomic_store(&p->jump_pending, d->jump_pending);
         atomic_store(&p->jump_grid_reset, d->jump_pending && d->jump_grid_reset);
+        atomic_store(&p->grid_reset_command, d->jump_pending && d->jump_grid_reset ? d->grid_reset_command : 0);
         atomic_store(&p->loop_start, d->loop_start);
         atomic_store(&p->loop_end, d->loop_end);
         atomic_store(&p->continuing, d->continuing);
@@ -3014,6 +3165,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&e->stem_settings[i], TDJ_STEM_DEFAULT);
         atomic_init(&e->stem_send_settings[i], 0);
         atomic_init(&e->stem_keylocks[i], NULL);
+        atomic_init(&e->grid_reset_voices[i].state, RESET_VOICE_IDLE);
     }
     for (unsigned i = 0; i < PATTERN_KITS; ++i)
         atomic_init(&e->pattern_kits[i], NULL);
@@ -3194,6 +3346,7 @@ void tdj_engine_destroy(tdj_engine *e) {
         tdj_stream_detach(e->decks[i].asset, e);
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         tdj_keylock_destroy(e->keylocks[i]);
+        tdj_keylock_destroy(e->grid_reset_voices[i].processor);
         for (int k = 0; k < 3; k++)
             fx_destroy(&e->effects[i][k]);
     }
@@ -3380,7 +3533,7 @@ static uint64_t tempo_generation(tdj_command c, int i) {
     default: return c.preparation_generation_d;
     }
 }
-static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed) {
+static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed, uint64_t command) {
     if (proposed->state != TDJ_PLAYING || !proposed->synced || proposed->touch_active ||
         proposed->braking || proposed->performance_rate != 1 || proposed->jump_pending || proposed->loop_rolling ||
         !deck_audible_in_mix(&e->mix, index, mixer_current_crossfader_response(&e->mix)) ||
@@ -3404,6 +3557,7 @@ static void queue_grid_reset_alignment(tdj_engine *e, int index, deck *proposed)
     proposed->jump_pending = true;
     proposed->jump_grid_reset = true;
     proposed->grid_reset_request_frame = e->frame;
+    proposed->grid_reset_command = command;
     proposed->jump_loop = false;
     proposed->pending_stutter.count = 0;
 }
@@ -3422,7 +3576,7 @@ static int prepare_grid_edit(tdj_engine *e, const tdj_command *c, int index, dec
     *reanchor = false;
     if (c->value3 == TDJ_GRID_EDIT_RESET) {
         if (index == c->deck)
-            queue_grid_reset_alignment(e, index, proposed);
+            queue_grid_reset_alignment(e, index, proposed, c->id);
         return TDJ_OK;
     }
     bool editor = c->value3 == TDJ_GRID_EDIT_PHASE || c->value3 == TDJ_GRID_EDIT_TEMPO;
@@ -3446,6 +3600,7 @@ static void commit_grid_edit(tdj_engine *e, int index, const deck *proposed, boo
         d->jump_pending = true;
         d->jump_grid_reset = proposed->jump_grid_reset;
         d->grid_reset_request_frame = proposed->grid_reset_request_frame;
+        d->grid_reset_command = proposed->grid_reset_command;
         d->jump_loop = false;
         d->pending_stutter.count = 0;
     }
@@ -5701,6 +5856,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             exit_frames[i] = output_frame_for_beat(e, d->jump_beat, true);
         else if (d->jump_pending && d->jump_grid_reset)
             exit_frames[i] = output_frame_for_beat(e, d->jump_beat, false);
+        grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
+        if (atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
+            (reset_voice->cut_frame != exit_frames[i] || !grid_reset_voice_matches(e, i)))
+            atomic_store_explicit(&reset_voice->state, RESET_VOICE_IDLE, memory_order_release);
         if (e->transitions[i].prepared_varispeed && d->asset && d->loop_enabled && !d->keylock &&
             !d->map.count && !d->groove.mode && !d->vocal_mode && !stem_active(d) &&
             fabs(source_rate(e, d) - 1) > 1e-12)
@@ -6051,6 +6210,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->jump_pending = d->jump_loop = false;
                 d->promoted_exit = PROMOTED_EXIT_IDLE;
             } else if (jump_due) {
+                grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
+                bool use_prepared_reset =
+                    atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
+                    reset_voice->cut_frame == e->frame && grid_reset_voice_matches(e, i);
                 hotcue_transition reset_tail = {0};
                 uint64_t reset_age = e->frame - d->grid_reset_request_frame;
                 if (d->jump_grid_reset && reset_age < preview_fade_length - 1 && grid_reset_can_blend(e, i) &&
@@ -6096,7 +6259,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->pending_touch_rate_valid = false;
                 }
                 set_performance_rate(e, i, rate, true);
-                if (reset_tail.read_outgoing || (reset_tail.length && reset_tail.tail_count >= reset_tail.length)) {
+                if (use_prepared_reset) {
+                    tdj_keylock *old = e->keylocks[i];
+                    tdj_keylock_inherit_trace(reset_voice->processor, old);
+                    e->keylocks[i] = reset_voice->processor;
+                    reset_voice->processor = old;
+                    transition->pending = false;
+                    transition->remaining = 0;
+                    atomic_store_explicit(&reset_voice->state, RESET_VOICE_IDLE, memory_order_release);
+                } else if (reset_tail.read_outgoing || (reset_tail.length && reset_tail.tail_count >= reset_tail.length)) {
                     transition->pending = false;
                     transition->remaining = 0;
                     transition->hotcue = reset_tail;
@@ -6278,14 +6449,16 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             double step = d->asset->rate / e->rate * source_rate(e, d);
             if (d->jump_pending && d->jump_grid_reset && exit_frames[i] > e->frame &&
-                exit_frames[i] - e->frame < preview_fade_length && incoming_ready && grid_reset_can_blend(e, i) &&
-                grid_reset_uses_pcm(e, i)) {
+                exit_frames[i] - e->frame < preview_fade_length && incoming_ready && grid_reset_can_blend(e, i)) {
                 uint64_t remaining = exit_frames[i] - e->frame;
                 unsigned age = preview_fade_length - 1 - (unsigned)remaining;
                 uint64_t since_request = e->frame - d->grid_reset_request_frame;
                 if (since_request < age)
                     age = (unsigned)since_request;
-                mix_grid_reset_preroll(d, remaining, age, preview_fade_length, step, &dl, &dr);
+                if (grid_reset_uses_pcm(e, i))
+                    mix_grid_reset_preroll(d, remaining, age, preview_fade_length, step, &dl, &dr);
+                else if (d->keylock)
+                    (void)mix_prepared_grid_reset(e, i, exit_frames[i], preview_fade_length, &dl, &dr);
             }
             if (fade->length)
                 mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
@@ -6630,6 +6803,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .touch_active = atomic_load(&p->touch_active),
                                 .jump_pending = atomic_load(&p->jump_pending),
                                 .jump_grid_reset = atomic_load(&p->jump_grid_reset),
+                                .grid_reset_command = atomic_load(&p->grid_reset_command),
                                 .loop_start = atomic_load(&p->loop_start),
                                 .loop_end = atomic_load(&p->loop_end),
                                 .braking = atomic_load(&p->braking),
