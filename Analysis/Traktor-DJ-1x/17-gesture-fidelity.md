@@ -209,7 +209,7 @@ TDJ1 1.6.8.67 applies grid edits at a transport update. Depending on the edit an
 | Stopped with Sync on | Accept the grid and retain the source position. |
 | Two linked decks playing, phase or downbeat edit | Match the Sync clock's position within a four-beat bar. Choose the matching bar nearest the old source position on the new grid. |
 | Only one eligible synced deck playing outside a loop, phase or downbeat edit | Keep the audio position and align the clock to the edited grid. See the [stopped follower trace](#stopped-synced-deck-after-a-master-grid-edit--7-december-2026). |
-| Synced deck playing, tempo fit | Use the nearest matching four-beat bar, including with one deck playing. |
+| Synced deck playing, tempo fit | The paired deck handler uses the nearest matching four-beat bar. The Beat Fix Apply writer uses a separate clock update when the edited deck is the sole eligible synced deck. |
 
 The phase and downbeat handler at `0x5b030` checks for a sole eligible deck at `0x43c5c` and passes the edited grid to `0x17ecd0`. The engine projects the existing position to the update time at `0x17edec–0x17ee70`. The paired path selects the new beat at `0x17ef0e–0x17efca`, and the sole-deck path skips that bar selection at `0x17eefa–0x17ef0c`. The tempo-fit path at `0x17e948` selects the beat at `0x17eb82–0x17ec46`. Both paths re-anchor playback through `0x1791e0` or the loop-aware handler `0x179638`. The render handoff at `0x1793be–0x1793e2` passes a source sample position and update time.
 
@@ -264,7 +264,7 @@ The 31 focused transport cases and three interface cases passed. The tempo fit c
 
 ## Stopped synced deck after a master grid edit · 7 December 2026
 
-TDJ1 keeps the stopped deck on the selected audio frame when the playing deck uses a different track. A phase or downbeat edit on the sole playing synced deck keeps its audio in place outside a loop. The shared clock moves forward to the phase of the edited grid. Synced Play reads that phase when you press Play, so an edit can change the start frame or turn an immediate start into a queued start. A tempo fit uses the edited track's new source BPM and retains the active shared BPM.
+TDJ1 keeps the stopped deck on the selected audio frame when the playing deck uses a different track. A phase or downbeat edit on the sole playing synced deck keeps its audio in place outside a loop. The shared clock moves forward to the phase of the edited grid. Synced Play reads that phase when you press Play, so an edit can change the start frame or turn an immediate start into a queued start. The earlier tempo probe measured the deck handler. R932 follows Beat Fix Apply through the writer and verifies the solo shared BPM change. [Beat Fix writer replay](../../docs/coordination/fidelity-1.5.1.md#beat-fix-tap-collection-and-apply)
 
 At `0x17edf2–0x17ee24`, TDJ1 projects the playing deck's position in source time. At `0x17eeea–0x17ef0c`, it converts that position using the new grid and skips the paired bar selector. The clock update at `0x181ca8` routes a clock offset to the stopped deck at `0x181f90`. This leaves the stopped source beat at deck offset `0x3c` intact. Play reads that beat at `0x181352` and uses the latest shared clock position for the one-beat rule. The tempo-fit route at `0x40bf6` reads the playing voice's effective BPM separately from the grid's source BPM.
 
