@@ -151,13 +151,19 @@ func stoppedWaveformDragParksAtLiftAndZ1StartsThere(synced: Bool) async throws {
     send(.moved, 0.2)
     send(.ended, 0.19)
     let target = (0.9 - 0.19) * span
-    for buttons: UInt8 in [0, 2, 0x12, 0x12] {
-        model.receiveZ1(try performanceZ1Report(buttons: buttons))
-    }
+    let reports = try ([0, 2, 0x12, 0x12] as [UInt8]).map { try performanceZ1Report(buttons: $0) }
+    model.receiveZ1Reports(reports, refresh: model.refreshPlayback)
     await model.playback.flushSourcePreparations()
     let state = try #require(model.playback.core.snapshot()?.a)
     #expect(state.phase == .playing && !state.touchActive && state.synced == synced)
     #expect(abs(state.sourceFrame - target) < 0.0001)
-    #expect(model.playback.core.renderOffline(frames: 4096).left.contains { abs($0) > 0.00001 })
+    // The seek lands at 11.36 seconds. Render normal callbacks through the next click at 11.5 seconds.
+    var peak: Float = 0
+    for _ in 0..<64 {
+        let audio = model.playback.core.renderOffline(frames: 128)
+        peak = max(peak, audio.left.map(abs).max() ?? 0)
+    }
+    #expect(peak > 0.00001)
+    #expect((model.playback.core.snapshot()?.a.sourceFrame ?? 0) > target)
     await model.finishForShutdown()
 }

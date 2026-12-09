@@ -319,6 +319,68 @@ func headphoneCueComposesPendingSelectionsAndToggles(initial: Bool, sequence: [B
     #expect(core.snapshot()?.b.mixer.cue == true)
 }
 
+@Test(arguments: [Z1AccessoryProtocol.Framing.legacy, .lengthPrefixed]) @MainActor
+func z1AccessoryReadPublishesOnceAndPreservesTheMixerSequence(framing: Z1AccessoryProtocol.Framing) async throws {
+    let (batch, batchRoot, startup) = try nativeZ1Fixture()
+    let (serial, serialRoot, _) = try nativeZ1Fixture()
+    defer {
+        try? FileManager.default.removeItem(at: batchRoot)
+        try? FileManager.default.removeItem(at: serialRoot)
+    }
+    for model in [batch, serial] {
+        let core = model.playback.core
+        for deck in DeckID.primary {
+            let signal: [Float] = deck == .a ? [0.2, 0] : [0, 0.1]
+            let asset = try PCMAsset(
+                interleavedStereo: Array(repeating: signal, count: 8192).flatMap { $0 }, sampleRate: 48_000)
+            let generation = try core.load(asset, deck: deck, grid: nil, synced: false)
+            try core.play(deck: deck, generation: generation)
+        }
+    }
+    func report(_ step: Int, buttons: UInt8 = 0) throws -> Z1InputReport {
+        var controls = [UInt16](repeating: 2048, count: 14)
+        controls[3] = UInt16(3600 - step * 95)
+        controls[10] = 0
+        controls[11] = UInt16(500 + step * 100)
+        controls[12] = 4095
+        controls[13] = UInt16(200 + step * 138)
+        let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+        let decoded = try startup.input(.init(reportID: 1, payload: bytes + [buttons]))
+        return try #require(decoded)
+    }
+    let first = try report(0)
+    for model in [batch, serial] {
+        model.receiveZ1(first)
+        model.setMixer(.mid, value: 1.75, deck: .a)
+        _ = model.playback.core.renderBusesOffline(frames: 512)
+    }
+    let reports = try (1...28).map { step in
+        try report(step, buttons: step == 5 || step == 21 ? 0x10 : step == 10 ? 1 : 0)
+    }
+    let header: [UInt8] = framing == .legacy ? [0x33, 0xc3, 1] : [0x33, 0xc3, 0, 30, 0, 1]
+    let read = reports.flatMap { report in
+        header + report.controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } + [report.buttons]
+    }
+    var decoder = Z1AccessoryProtocol.Decoder(framing: framing)
+    let decoded = try decoder.append(read).compactMap { try startup.input($0) }
+    #expect(decoded == reports)
+    var refreshes = 0
+    batch.receiveZ1Reports(decoded) {
+        refreshes += 1
+        batch.refreshPlayback()
+    }
+    for report in reports { serial.receiveZ1(report) }
+    #expect(refreshes == 1)
+    #expect(batch.playbackSnapshot?.a.mixer.mid == 1.75)
+    #expect(batch.playbackSnapshot?.a.mixer.cue == false && batch.playbackSnapshot?.b.mixer.cue == true)
+    let a = batch.playback.core.renderBusesOffline(frames: 128)
+    let b = serial.playback.core.renderBusesOffline(frames: 128)
+    #expect(a.left == b.left && a.right == b.right && a.cueLeft == b.cueLeft && a.cueRight == b.cueRight)
+    #expect(a.cueLeft.allSatisfy { $0 == 0 } && a.cueRight.contains { $0 > 0 })
+    await batch.finishForShutdown()
+    await serial.finishForShutdown()
+}
+
 @Test(arguments: [DeckID.a, .b]) @MainActor
 func z1NativeEQSubmitsOneDeckUpdateAndPreservesTheTouchedBand(deck: DeckID) async throws {
     let (model, root, startup) = try nativeZ1Fixture()
