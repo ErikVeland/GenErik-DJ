@@ -1,0 +1,9 @@
+{
+  "notes": "Previous local build retained. Source identity unverified.",
+  "sourceCommit": null,
+  "build": 313,
+  "app": "TestBuilds/ipad/313/GenErikDJ.app",
+  "appSHA256": "8377feb4569944a6bbfe70ad45e1cf5167e3755c5e3d0d514f4537c2604748f0",
+  "state": "ready",
+  "createdUTC": "2026-12-09T06:53:42.439655+00:00"
+}
