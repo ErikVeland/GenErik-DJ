@@ -4,6 +4,44 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
+@Test(arguments: [false, true], [-1, 1])
+func s4MK2StripeWheelSkipsTheCoastEndTick(right: Bool, direction: Int) {
+    let deck: DeckID = right ? .b : .a
+    let offset = right ? 4 : 0
+    let start = ContinuousClock.now
+    for alternate in [false, true] {
+        for idle in [0, 29, 30] {
+            var controls = S4MK2Controls()
+            var report = [UInt8](repeating: 0, count: 98)
+            report[19] = alternate ? 0x80 : 0
+            var now = start
+            func turn(_ position: Int, at timestamp: Int, held: Bool) -> [S4MK2Event] {
+                let wheel = (400 + direction * position) & 1023 | timestamp << 10
+                for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: wheel >> (byte * 8)) }
+                report[16] = held ? (right ? 2 : 1) : 0
+                return controls.consume(report, navigatingStripeDecks: [deck], now: now).filter {
+                    if case .stripeMove = $0 { return true }
+                    return false
+                }
+            }
+            _ = turn(0, at: 0, held: false)
+            _ = turn(0, at: 0, held: true)
+            for step in 1...5 {
+                let held = turn(40 * step, at: 100 * step, held: true)
+                #expect(held == [.stripeMove(deck, ticks: direction * 40, platterHeld: true)])
+            }
+            #expect(turn(200, at: 500, held: false).isEmpty)
+            now = start.advanced(by: .milliseconds(idle))
+            let released = S4MK2Event.stripeMove(deck, ticks: direction, platterHeld: false)
+            for step in 1...4 {
+                #expect(turn(200 + step, at: 500 + 1000 * step, held: false) == [released])
+            }
+            #expect(turn(205, at: 5500, held: false) == (idle == 30 ? [released] : []))
+            #expect(turn(206, at: 6500, held: false) == [released])
+        }
+    }
+}
+
 @Test(arguments: [false, true])
 func s4MK2StripeWheelUsesTheContactFromBeforeTheReport(right: Bool) {
     var controls = S4MK2Controls()
@@ -12,12 +50,15 @@ func s4MK2StripeWheelUsesTheContactFromBeforeTheReport(right: Bool) {
     let offset = right ? 4 : 0
     let transport = right ? 11 : 12
     let touch: UInt8 = right ? 2 : 1
+    let now = ContinuousClock.now
+    var timestamp = 0
     func input(_ position: Int, contact: Bool, buttons: UInt8 = 0, navigating: Bool) -> [S4MK2Event] {
-        report[offset] = UInt8(truncatingIfNeeded: position)
-        report[offset + 1] = UInt8(position >> 8)
+        let wheel = position | timestamp << 10
+        timestamp += 1000
+        for byte in 0..<4 { report[offset + byte] = UInt8(truncatingIfNeeded: wheel >> (byte * 8)) }
         report[16] = contact ? touch : 0
         report[transport] = buttons
-        return controls.consume(report, navigatingStripeDecks: navigating ? [deck] : []) { $0 == deck }
+        return controls.consume(report, navigatingStripeDecks: navigating ? [deck] : [], now: now) { $0 == deck }
     }
     func navigationEvents(_ events: [S4MK2Event]) -> [S4MK2Event] {
         events.filter {
@@ -37,6 +78,7 @@ func s4MK2StripeWheelUsesTheContactFromBeforeTheReport(right: Bool) {
         == [.stripeMove(deck, ticks: 512, platterHeld: false)])
     #expect(navigationEvents(input(1, contact: false, navigating: true))
         == [.stripeMove(deck, ticks: -512, platterHeld: false)])
+    timestamp += 1000
     #expect(navigationEvents(input(1023, contact: false, buttons: 1, navigating: true))
         == [.stripeMove(deck, ticks: -2, platterHeld: false), .action(right ? .playB : .playA, deck, 1)])
 }
@@ -193,10 +235,13 @@ func s4MK2ShiftPlayTogglesKeyLockOnTheSelectedLayer(left: Bool, outer: Bool) {
 
     var controls = S4MK2Controls()
     var bytes = [UInt8](repeating: 0, count: 98)
+    var timestamp = 0
     func send(_ transport: UInt8, platter: UInt8 = 0, wheel: UInt8 = 0) -> [S4MK2Event] {
         bytes[12] = transport
         bytes[16] = platter
-        bytes[0] = wheel
+        let wheelWord = Int(wheel) | timestamp << 10
+        timestamp += 1000
+        for byte in 0..<4 { bytes[byte] = UInt8(truncatingIfNeeded: wheelWord >> (byte * 8)) }
         let snapshot = model.playbackSnapshot
         let events = controls.consume(bytes, navigatingStripeDecks: snapshot.map(model.activeS4StripeNavigation) ?? []) {
             guard let snapshot else { return false }
