@@ -588,6 +588,14 @@ Live enables now share the short-callback budget with scratch returns. An enable
 
 The nine Mac cases compare master and isolated headphones sample for sample with a control, and check Sync and exact source advance. They cover resident and prepared file-backed audio. All 36 focused core cases, six interface cases, 48 archive cases and iOS ARM64 syntax checks passed. A parallel regression run exhausted the shared test stream pool. All Stop cases passed in the serial run. A10X callback cost, matched stretch audio and Key Lock changes at Loop Out remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r942`.
 
+### Key Lock during a full mixer command queue
+
+R981 fills the 127 standard render slots while both decks play. Deck A is synced at 1.25× on master. Deck B is isolated in the headphones. The fixture sends one or two Key Lock presses through the controller and checks the requested state, the renderer and the displayed control. All four resident baseline cases reject each press when the queue is full.
+
+Key Lock now uses the existing transport retry queue. A second press before delivery replaces the first request for that deck. The display follows the renderer's accepted state. All eight resident and file-backed cases pass. Both decks advance by the expected source frames. Deck B's isolated headphone PCM stays sample-exact and Deck A stays audible on master. All 28 focused Mac cases and the iOS ARM64 Swift parse passed.
+
+The TDJ1 replay follows the deck toggle at `0x186728` and the voice update at `0x17C668`. The selected archive profile schedules the handoff 27,170 frames after enable and 1,024 after disable at 44.1 kHz. All 16 tagged archive renders passed, including eight with a loop. GenErik keeps its existing blend timing and short-callback budget. The archive supplies prepared audio. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r981`. [Archive replay](../../tools/fidelity/arm_key_lock_handoff.py)
+
 ### Live Key Lock changes at Loop Out
 
 R943 starts a loop through TDJ1's voice entry at `0x179638` and toggles Key Lock through `0x17C668`. The replacement keeps the source loop bounds and converts them to the destination cache rate. It requests both its projected entry and Loop In. In some cases the projected entry lies past Loop Out. The replacement resets its cursor to Loop In, and the outgoing voice covers the wait. All eight tagged loop renders stayed audible. The cases use 64- and 128-frame callbacks at 44.1 kHz and playback rates of 0.8× and 1.25×. [Archive replay](../../tools/fidelity/arm_key_lock_handoff.py)

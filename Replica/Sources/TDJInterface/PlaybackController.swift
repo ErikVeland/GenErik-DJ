@@ -1831,7 +1831,7 @@ extension PlaybackController {
         }
         var retriesWhenFull: Bool {
             switch self {
-            case .play, .slicePreparationPlay, .seek, .recall, .sync, .freeRate, .touchRelease, .rollRelease:
+            case .play, .slicePreparationPlay, .seek, .recall, .sync, .freeRate, .keylock, .touchRelease, .rollRelease:
                 return true
             case .performance(_, let action):
                 switch action {
