@@ -1051,6 +1051,53 @@ func preparationPinLateAcceptanceMustReconcilePersistedManualGrid(_ cut: String)
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true])
+@MainActor func s4MK2GridLockPreservesTheOpenDraftAndPersistsBothToggles(initiallyLocked: Bool) async throws {
+    let fixture = try pinTestFixture { track in
+        track.preparation = .init(grid: try pinTestGrid(120), gridIsManual: true)
+        track.preparation.gridLocked = initiallyLocked
+    }
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let model = fixture.model
+    let playback = model.playback
+    await pinTestLoad(model, fixture.a)
+    await pinTestLoad(model, fixture.a, .b)
+    let original = try #require(playback.core.snapshot()?.a.grid)
+    model.beginS2Grid(deck: .a, anchor: false, s4: true)
+    let contact = try #require(model.s2Grids[.a]?.identifier)
+    if initiallyLocked {
+        model.moveS2Grid(deck: .a, ticks: 4, s4PlatterHeld: false)
+        #expect(model.s2Grids[.a]?.s4PhaseTicks == 0)
+        model.toggleS4GridLock(deck: .a)
+    }
+    model.moveS2Grid(deck: .a, ticks: 1, s4PlatterHeld: false)
+    #expect(model.s2Grids[.a]?.s4PhaseTicks == 3333)
+    model.toggleS4GridLock(deck: .a)
+    #expect(model.gridPreparation(.a)?.gridLocked == true)
+    #expect(model.gridPreparation(.b)?.gridLocked == true)
+    #expect(model.gridLocked.isSuperset(of: [.a, .b]))
+    model.moveS2Grid(deck: .a, ticks: 32, s4PlatterHeld: false)
+    model.selectS4GridBeat(deck: .a, beat: 2)
+    model.pollS4GridWrite(.a)
+    #expect(model.s2Grids[.a]?.s4PhaseTicks == 3333)
+    #expect(playback.core.snapshot()?.a.grid == original)
+    await model.flushWrites()
+    #expect(model.library.track(id: fixture.a.id)?.preparation.gridLocked == true)
+
+    model.toggleS4GridLock(deck: .a)
+    #expect(model.gridPreparation(.a)?.gridLocked == false)
+    #expect(model.s2Grids[.a]?.identifier == contact)
+    model.moveS2Grid(deck: .a, ticks: 1, s4PlatterHeld: false)
+    model.endS2Grid(deck: .a, save: true, s4: true)
+    await playback.flushSourcePreparations()
+    await model.flushWrites()
+    let final = try #require(playback.core.snapshot()?.a.grid)
+    #expect(abs(final.anchorFrame * 44_100 / 48_000 - 29) < 0.000001)
+    #expect(playback.core.snapshot()?.b.grid == final)
+    #expect(model.library.track(id: fixture.a.id)?.preparation.gridLocked == false)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func s4MK2DraftCannotReplaceANewerRendererGrid() async throws {
     let fixture = try pinTestFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }

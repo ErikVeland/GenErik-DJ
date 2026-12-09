@@ -353,6 +353,32 @@ func s4MK2GridPadsSendNumberedEditsOnUnshiftedPress(right: Bool) {
     }
 }
 
+@Test(arguments: [false, true])
+func s4MK2ShiftedFourthPadTogglesGridLockOnlyOnPress(right: Bool) {
+    var controls = S4MK2Controls()
+    var report = [UInt8](repeating: 0, count: 98)
+    let transport = right ? 11 : 12
+    let deck: DeckID = right ? .b : .a
+    let now = ContinuousClock.now
+    func input(_ buttons: UInt8) -> [S4MK2Event] {
+        report[transport] = buttons
+        return controls.consume(report, now: now).filter {
+            if case .gridLockToggle = $0 { return true }
+            return false
+        }
+    }
+    #expect(input(8).isEmpty)
+    #expect(input(0x18).isEmpty)
+    _ = input(8)
+    _ = input(12)
+    #expect(input(0x1c).isEmpty)
+    _ = input(0)
+    #expect(input(0x18) == [.gridLockToggle(deck)])
+    #expect(input(0x18).isEmpty)
+    #expect(input(0).isEmpty)
+    #expect(input(0x18) == [.gridLockToggle(deck)])
+}
+
 @Test(arguments: [false, true], [44_100.0, 48_000.0])
 func s4MK2GridWheelUsesSourceTimeAndPriorPlatterContact(right: Bool, sampleRate: Double) throws {
     var controls = S4MK2Controls()

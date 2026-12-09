@@ -172,6 +172,10 @@ def replay(archive, grid_gestures=False, wheel_order=False, grid_pads=False):
                     assert arm.reg_read(regs[0]) == 1 and get(field)[0] == ordinal
                     archive.call(0x32DC90, reply, 0x1A, field)
                     assert arm.reg_read(regs[0]) == 0
+                elif reply_kind == 0x3E:
+                    archive.call(0x32DA30, reply, 0x57, field)
+                    assert arm.reg_read(regs[0]) == 1
+                    assert bytes(arm.mem_read(field, 4)) == pack("<f", (0.5, 2.0, -1.0)[ordinal])
             send(side, 0)
             if not locked and not shifted:
                 send(side, 8 | mask)

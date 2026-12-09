@@ -907,6 +907,12 @@ GenErik now writes the numbered edit on press. It waits for an earlier grid writ
 
 Twelve focused Mac tests and the iOS ARM64 syntax check passed. Shifted pad actions, paired continuation timing and physical controller response remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r907/`.
 
+R908 matches Shift plus pad four in S4 grid mode. TDJ1 toggles the selected controller's lock on press and writes that value into the track record. Release has no lock action. The archive engine replay covers lock and unlock on both sides. The replay stops at the record-write call. The controller's platter accumulator retains its value through each toggle. [ARM replay](../../tools/fidelity/arm_s4mk2_grid_lock.py)
+
+GenErik keeps the current grid session open while locked. It blocks new platter and numbered edits and lets the same pad unlock the grid. The track lock takes effect on both loaded copies when the same track is on both decks. The preparation queue persists the change. The archive also shows that shifted pads one through three send factor requests of 0.5, 2 and −1. Their engine effect and the exit behavior of a pre-lock nudge while the grid stays locked remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r908/`.
+
+The Mac test locked and unlocked both loaded copies without replacing the active draft. The saved lock agreed with the app, and the platter correction remained available after unlock. Fourteen focused Mac tests and the iOS ARM64 syntax check passed. A concurrent run briefly lacked the peer grid in one existing cold-source case. The same test selection passed on retry. Paired audio timing and physical controller response remain open.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
