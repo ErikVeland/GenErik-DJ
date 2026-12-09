@@ -412,6 +412,10 @@ The archive replay checked 936 release packets, including 430 direct writes. The
 
 R776 found two cases where the archive takes the magnetic branch and GenErik used the direct write. They have a one-frame saved origin and a 30.9-point drag. R777 traces and matches the cutoff computation with displayed guide timestamps. Paired iPad touch and audio checks remain open.
 
+R935 corrects a stopped waveform test that expected a seek with Beat Fix open. The archived release emits a grid phase command in Beat Fix. The updated Mac test checks two modes with waveform snapping on and off. A performance drag sets the exact source frame and keeps the grid. A short Beat Fix drag changes the anchor and keeps the BPM and parked cue. The test starts from a nonzero cue and checks the next Play. There is no app code change.
+
+All four drag cases and six related Mac cases passed. The related cases cover the magnetic cutoff, a parked cue after Tap Apply and a queued launch. The archive rerun passed 936 phase releases and 15 grid update cases. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r935/`.
+
 ### Magnetic cutoff from the displayed guide
 
 R777 runs the phase release at `0xF5A30–0xF5A6E` with the displayed position, scale and layout. The release maps the left guide to a source timestamp. It adds four waveform beat periods to get the right timestamp. The engine at `0x58162–0x581A4` converts both timestamps to seconds before it subtracts them and compares the drag with 15% of the resulting beat period.
