@@ -14,7 +14,7 @@ from compare_key_lock import ArchiveStretch, RATE, float_word, word_float
 
 
 class KeyLockHandoff(ScratchMix):
-    def run(self, size, speed, enable, loop=False):
+    def run(self, size, speed, enable, loop=False, *, capture=False, toggle=True):
         self.install(speed, int(not enable))
         allocate = self.archive.allocate
         old, new = self.renderer, allocate(0x500)
@@ -37,6 +37,7 @@ class KeyLockHandoff(ScratchMix):
         replacement_rate = speed if enable else 1
         chunk = pair(*get(old + 0xC, 2)) // CHUNK_FRAMES
         old_bank = int(not enable)
+        start_source = pair(*get(old + 0xC, 2)) * (speed if old_bank else 1)
         old_bounds = [pair(*get(old + offset, 2)) for offset in (0x1C, 0x24)]
         first_chunk, last_chunk = (
             (old_bounds[0] // CHUNK_FRAMES - 1, old_bounds[1] // CHUNK_FRAMES + 2)
@@ -54,6 +55,7 @@ class KeyLockHandoff(ScratchMix):
         reports = (engine + 0x1C20, engine + 0x3C20) if loop else (allocate(8), allocate(8))
         put(context + 0x30, left, right, *reports)
         put(context + 0x44, float_word(1), 1, float_word(1), float_word(1))
+        pcm = ([], [])
 
         def render(frame, replacement=False):
             put(context + 0x28, *words(frame))
@@ -64,12 +66,23 @@ class KeyLockHandoff(ScratchMix):
             if replacement:
                 self.archive.call(0x194C40, new, context)
             mixed = unpack(f"<{size}i", arm.mem_read(left, size * 4))
+            if capture:
+                pcm[0].extend(mixed)
+                pcm[1].extend(unpack(f"<{size}i", arm.mem_read(right, size * 4)))
             return outgoing, [combined - prior for combined, prior in zip(mixed, outgoing)]
 
         for frame in range(RATE, RATE + size * 6, size):
             old_pcm, _ = render(frame)
-        assert min(old_pcm) > TAG * 0.48, min(old_pcm)
+        if not capture:
+            assert min(old_pcm) > TAG * 0.48, min(old_pcm)
         event = RATE + size * 6
+        event_source = pair(*get(old + 0xC, 2)) * (speed if old_bank else 1)
+        expected_delay = 27170 if enable else 1024
+        if not toggle:
+            end = event + expected_delay + size * 4 + 1
+            for frame in range(event, end, size):
+                render(frame)
+            return dict(pcm=pcm, start_source=start_source, event_source=event_source)
         put(CLOCK + 0x24, *words(event))
         self.requests.clear()
         self.archive.call(0x186728, deck, CLOCK)
@@ -78,7 +91,7 @@ class KeyLockHandoff(ScratchMix):
         handoff = pair(*get(new + 0x190, 2))
         assert handoff == pair(*get(old + 0x198, 2))
         delay = handoff + 255 - event
-        assert delay == (27170 if enable else 1024), (delay, self.requests)
+        assert delay == expected_delay, (delay, self.requests)
         replacement_start = pair(*get(new + 0xC, 2))
         new_bounds = [pair(*get(new + offset, 2)) for offset in (0x1C, 0x24)]
         requests = [replacement_start, new_bounds[0]] if loop else [replacement_start]
@@ -107,7 +120,7 @@ class KeyLockHandoff(ScratchMix):
             incoming.extend(replacement)
         first_new = next(index for index, sample in enumerate(incoming) if sample)
         last_old = max(index for index, sample in enumerate(outgoing) if sample)
-        if not loop:
+        if not loop and not capture:
             assert first_new == delay - 254 and last_old == delay - 1, (first_new, last_old)
             assert all(outgoing[:delay]) and all(incoming[first_new:])
         assert first_new < last_old, (first_new, last_old)
@@ -126,6 +139,8 @@ class KeyLockHandoff(ScratchMix):
             silent = sum(a == b == 0 for a, b in zip(outgoing, incoming))
             assert silent == 0
             result.update(old_bounds=old_bounds, new_bounds=new_bounds, wraps=wraps, silent_frames=silent)
+        if capture:
+            result.update(pcm=pcm, start_source=start_source, event_source=event_source)
         return result
 
 

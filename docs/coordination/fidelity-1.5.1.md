@@ -622,6 +622,14 @@ Key Lock now uses the existing transport retry queue. A second press before deli
 
 The TDJ1 replay follows the deck toggle at `0x186728` and the voice update at `0x17C668`. The selected archive profile schedules the handoff 27,170 frames after enable and 1,024 after disable at 44.1 kHz. All 16 tagged archive renders passed, including eight with a loop. GenErik keeps its existing blend timing and short-callback budget. The archive supplies prepared audio. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r981`. [Archive replay](../../tools/fidelity/arm_key_lock_handoff.py)
 
+### Live Key Lock transition on stereo music
+
+R994 feeds identical stereo PCM into the archived Key Lock cache and GenErik's production transport. TDJ1 runs its own stretch cache, toggle and voice mixer at `0x194C40`. GenErik renders the master and an independent headphone cue through the existing mixer. Each engine has a separate control that continues playback without the toggle. At the command, the two source cursors agree within 0.6 source frames. The fixture uses prepared archive PCM and resident GenErik PCM.
+
+All 16 pairs use two music excerpts, 128-frame callbacks, 0.8× and 1.25×, Key Lock on and off, and either ordinary playback or a one-beat loop. In the first 256 samples after the command, the TDJ1 renders match their held controls. GenErik changes the audio in that first window. Its level change ranges from −2.41 to +0.51 dB against the held controls. In the 255-frame archive mixer fade, TDJ1's level change ranges from −6.01 to +0.50 dB. These ranges use different response times and program material at each window.
+
+TDJ1's first sample change occurs 26,915 output frames after enable and 769 after disable. GenErik's first sample changes at the command frame. Both renders stayed audible from the toggle through the end of the capture. The GenErik headphone cue stayed sample-exact throughout. All 16 tagged archive regressions also passed. GenErik keeps its immediate blend. Paired listening, physical timing and the analogous live Sync and Stutter mixes remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r994`. [Paired replay](../../tools/fidelity/compare_key_lock_toggle.py)
+
 ### Live Key Lock changes at Loop Out
 
 R943 starts a loop through TDJ1's voice entry at `0x179638` and toggles Key Lock through `0x17C668`. The replacement keeps the source loop bounds and converts them to the destination cache rate. It requests both its projected entry and Loop In. In some cases the projected entry lies past Loop Out. The replacement resets its cursor to Loop In, and the outgoing voice covers the wait. All eight tagged loop renders stayed audible. The cases use 64- and 128-frame callbacks at 44.1 kHz and playback rates of 0.8× and 1.25×. [Archive replay](../../tools/fidelity/arm_key_lock_handoff.py)
