@@ -57,6 +57,16 @@ def check():
         if source in ('home','manual','support'):
             for platform in CONFIG['platforms']:
                 assert platform in text,(route,platform)
+    privacy = (OUT/'privacy/index.html').read_text()
+    choices = (OUT/'privacy/choices/index.html').read_text()
+    release = (OUT/'release-notes/index.html').read_text()
+    home = (OUT/'index.html').read_text()
+    assert 'does not use or contribute to the global pool' in privacy
+    assert 'Both options are off by default' in privacy
+    assert 'links the submission to your iCloud account' in privacy
+    assert all(f'<strong>{option}</strong>' in choices for option in ('Use shared analysis', 'Contribute analysis'))
+    assert 'The global pool is not part of the Mac 1.5 release' in release
+    assert 'On iPhone and iPad, get your music ready' in home
     for route,p in cache.items():
         for tag,attrs in p.tags:
             urls=[attrs[x] for x in ('href','src','poster') if x in attrs]
