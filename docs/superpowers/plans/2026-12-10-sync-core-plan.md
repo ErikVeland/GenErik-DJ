@@ -64,28 +64,32 @@ Expected: PASS.
 
 **Files:**
 - Create: `Replica/Sources/TDJCore/ExternalLibrarySyncMerge.swift`
+- Modify: `Replica/Sources/TDJCore/ExternalLibrarySync.swift`
 - Test: `Replica/Tests/TDJCoreTests/ExternalLibrarySyncMergeTests.swift`
 
 **Interfaces:**
-- Produce `ExternalLibraryWriteProposal` with one external track identity and typed field updates; keep the verified source revision on the enclosing sync proposal.
-- Produce `ExternalLibrarySyncConflict` with the track identity, field and base/local/external values.
-- Produce `ExternalLibrarySyncProposal` with write proposals and conflicts, returned by `ExternalLibrarySyncMerger.propose(base:local:external:) throws`.
-- Produce `ExternalLibraryAdapter`, which composes the reader with `write(_:to:)` for a complete sync proposal.
+- Produce `ExternalLibraryWriteProposal` with a local or external target, track or playlist identity, expected source revision and typed field updates.
+- Produce `ExternalLibrarySyncConflict` with the item identity, field and base/local/external values.
+- Produce `ExternalLibrarySyncProposal` with local and external revisions, writes and conflicts, returned by `ExternalLibrarySyncMerger.propose(base:local:external:) throws`.
+- Produce `ExternalLibraryAdapter`, which composes the reader with `write(_:to:)` for external-target writes in a sync proposal.
 
-- [ ] **Step 1: Write failing merge tests**
+- [x] **Step 1: Write failing merge tests**
   - Test independent local and external edits merge together.
   - Test simultaneous edits to one field produce a conflict.
   - Test an explicit clear transfers and an unknown field remains unchanged.
   - Test duplicate identities reject proposals and an unchanged replay produces no writes.
-- [ ] **Step 2: Run the focused merge tests**
+  - Test playlist order and folder edits merge independently.
+  - Test an unknown media identity blocks writes for that track.
+  - Test a changed field against an unknown value produces a conflict and no write.
+- [x] **Step 2: Run the focused merge tests**
 
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncMergeTests`
 Expected: FAIL because the merger does not exist.
 
-- [ ] **Step 3: Implement the pure merge proposal**
+- [x] **Step 3: Implement the pure merge proposal**
   - Do not persist state or call a vendor adapter from the merger.
   - Use the last common snapshot as the three-way merge base.
-- [ ] **Step 4: Run the focused merge tests**
+- [x] **Step 4: Run the focused merge tests**
 
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncMergeTests`
 Expected: PASS.

@@ -6,6 +6,7 @@ public enum ExternalLibraryKind: String, Codable, CaseIterable, Sendable {
     case serato
 }
 
+/// A field observed in a library, with unsupported or unobserved data kept distinct from a deliberate clear.
 public enum ExternalFieldState<Value: Sendable>: Sendable {
     case unknown
     case cleared
@@ -48,13 +49,18 @@ public struct ExternalLibraryTrackSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct ExternalLibraryPlaylistSnapshot: Codable, Equatable, Sendable {
-    public let nativeID: String
+    public let identity: ExternalPlaylistIdentity
     public let name: String
-    public let parentFolderID: String?
-    public let orderedTrackIDs: [String]
+    public var parentFolderID: ExternalFieldState<String>
+    public var orderedTrackIDs: ExternalFieldState<[String]>
 
-    public init(nativeID: String, name: String, parentFolderID: String? = nil, orderedTrackIDs: [String]) {
-        self.nativeID = nativeID
+    public init(
+        identity: ExternalPlaylistIdentity,
+        name: String,
+        parentFolderID: ExternalFieldState<String> = .unknown,
+        orderedTrackIDs: ExternalFieldState<[String]> = .unknown
+    ) {
+        self.identity = identity
         self.name = name
         self.parentFolderID = parentFolderID
         self.orderedTrackIDs = orderedTrackIDs
@@ -85,4 +91,14 @@ public struct ExternalLibrarySnapshot: Codable, Equatable, Sendable {
 
 public protocol ExternalLibraryReader: Sendable {
     func read(_ data: Data) throws -> ExternalLibrarySnapshot
+}
+
+public struct ExternalPlaylistIdentity: Codable, Equatable, Hashable, Sendable {
+    public let libraryID: String
+    public let nativeID: String
+
+    public init(libraryID: String, nativeID: String) {
+        self.libraryID = libraryID
+        self.nativeID = nativeID
+    }
 }
