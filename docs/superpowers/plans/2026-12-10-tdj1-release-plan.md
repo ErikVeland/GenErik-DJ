@@ -1,0 +1,119 @@
+# TDJ1 Fidelity and 2.0 Release Plan
+
+> **For agentic workers:** Use `superpowers:executing-plans` to implement this plan task by task. Use checkbox steps for tracking.
+
+**Goal:** Bind TDJ1 fidelity and A10X performance acceptance to the exact source and release build for 2.0.
+
+**Architecture:** Re-score the frozen rubric against current `main`, close every unsupported high-priority comparison, and keep device acceptance separate from host results. Release only after all three library plans pass.
+
+**Tech Stack:** Existing `tools/fidelity/benchmark.py`, archived TDJ1 1.6.8.67 evidence, SwiftPM checks, `tools/ipad_test.py` and the A10X iPad.
+
+**Spec:** [Full fidelity 2.0 design](../specs/2026-12-10-full-fidelity-2-0-design.md)
+
+## Global Constraints
+
+- Preserve clean, continuous audio and responsive touch as the first release gates.
+- Do not claim TDJ1 fidelity or gig readiness from host tests or build success alone.
+- Bind each result to the exact source commit, signed app and test conditions.
+- Keep the A10X as the only active acceptance device.
+- Do not install or launch a test build until Erik hands over for that test.
+- Do not submit or publish the release without Erik's final approval.
+
+## Review Focus
+
+- The latest weighted benchmark predates current `main`. Re-score with the archived executable and the exact current source.
+- A host PCM match does not prove physical output continuity. Require A10X listening and callback evidence.
+- A source-level gesture match does not prove touch response. Require physical touches and frame presentation.
+- A device installation failure is incomplete evidence, not acceptance.
+- A known product difference does not close a fidelity case until Erik accepts it in the release record.
+
+---
+
+### Task 1: Refresh the source-bound fidelity baseline
+
+**Files:**
+- Use: `tools/fidelity/benchmark.py`
+- Use: `tools/fidelity/rubric.json`
+- Modify: `docs/coordination/fidelity-1.5.1.md`
+- Modify: `docs/coordination/requests.md`
+
+**Interfaces:**
+- Consumes: the archived TDJ1 executable, transport probe, `tdj-tool`, reference collection and current `main` commit.
+- Produces: a 40-case result with per-case statuses, source commit, reference hash and retained run logs.
+
+- [ ] **Step 1: Check that the archived reference inputs are available**
+  - Use the R843 reference receipt and evidence volume.
+  - Expected: the TDJ1 executable hash matches the frozen rubric and the reference collection hash matches its retained receipt.
+- [ ] **Step 2: Run the frozen benchmark against current `main`**
+  - Run `tools/fidelity/benchmark.py` with its required `--reference`, `--transport`, `--tool`, `--output`, `--source HEAD` and `--collection` arguments.
+  - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
+- [ ] **Step 3: Review every non-match and unverified case**
+  - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
+  - Do not classify an unverified case as a match.
+- [ ] **Step 4: Record the score and remaining comparisons**
+  - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.
+- [ ] **Step 5: Commit the updated fidelity record**
+
+### Task 2: Close audio and touch fidelity gaps
+
+**Files:**
+- Modify: the owning `Replica/Sources/TDJCore`, `TDJInterface` or `CTDJTransport` files identified by Task 1.
+- Test: the owning existing test suite and a focused paired TDJ1 replay.
+- Modify: `docs/coordination/fidelity-1.5.1.md`
+
+**Interfaces:**
+- Consumes: the current-source gap list from Task 1 and the matching archived TDJ1 workflow.
+- Produces: a source change, failing-then-passing focused test and paired evidence for each closed gap.
+
+- [ ] **Step 1: Select the highest-priority open audio or touch case**
+  - Choose a case from audio continuity, physical touch/frame pacing, transport, loops or mixer interaction.
+  - Keep one case per focused request and branch.
+- [ ] **Step 2: Write and run the failing focused test**
+  - Compare the same track, clock, gesture and output condition against the archived routine.
+  - Expected: the test exposes the documented difference before the fix.
+- [ ] **Step 3: Implement the smallest source change that matches TDJ1**
+  - Preserve any explicit project contract that prevents a harmful archived behaviour.
+  - If such a conflict exists, stop and ask Erik to decide the product behaviour.
+- [ ] **Step 4: Run the focused suite and paired replay**
+  - Expected: the test passes and its result records both source revisions and measured output.
+- [ ] **Step 5: Record the comparison and commit**
+
+### Task 3: Complete A10X performance acceptance
+
+**Files:**
+- Use: `docs/coordination/release-gates.md`
+- Record: `docs/testing/builds/<2.0-build-number>.json`
+- Record: `docs/coordination/fidelity-1.5.1.md`
+
+**Interfaces:**
+- Consumes: a signed 2.0 candidate built from committed `main` after the connector plans pass.
+- Produces: Erik's acceptance of audio continuity, touch, UI pacing, routes and sustained operation against the exact build.
+
+- [ ] **Step 1: Prepare the signed test build from `main`**
+  - Use `python3 tools/ipad_test.py build --notes "GenErik DJ 2.0 fidelity candidate"` after all source changes are merged.
+- [ ] **Step 2: Install only after Erik hands over the iPad**
+  - Use the saved numbered build. Record the source identity and install result.
+- [ ] **Step 3: Run the release-gate workload**
+  - Check two decks, Sync, scratch, loops, slices, Flux, six FX slots, recording, background work, route changes and sustained use.
+  - Expected: no audio gaps, missed control deadlines, missed touches, visible stutter or UI stalls.
+- [ ] **Step 4: Record failures and acceptance against the build**
+  - Any failure stays open and returns to a focused implementation plan.
+
+### Task 4: Prepare the 2.0 distribution candidate
+
+**Files:**
+- Create or modify: `docs/app-store/release-2.0.md`
+- Create or modify: `docs/coordination/handover-2.0.md`
+- Record: `docs/testing/builds/<2.0-distribution-build-number>.json`
+
+**Interfaces:**
+- Consumes: all three connector receipts, the current-source TDJ1 evidence and the accepted A10X build.
+- Produces: a verified distribution archive with release notes that match the shipped app.
+
+- [ ] **Step 1: Verify connector and fidelity gates**
+  - Expected: every connector has a passing two-way receipt and no unverified release blocker remains.
+- [ ] **Step 2: Build and inspect the distribution archive**
+  - Use `python3 tools/ipad_test.py testflight --notes "GenErik DJ 2.0"` from committed `main`.
+  - Verify the signed IPA, source commit, version, supported device family, privacy answers and release notes. This command exports the IPA without installing or uploading it.
+- [ ] **Step 3: Present the exact archive and evidence for Erik's release decision**
+  - Do not upload or submit until Erik approves the final distribution action.
