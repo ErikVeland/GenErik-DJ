@@ -1,6 +1,6 @@
 # Current work
 
-**GenErik DJ 2.0** tracks automatic two-way sync with existing external DJ libraries alongside TDJ1 fidelity. Start with rekordbox, then qualify Traktor and Serato. [Scope and acceptance](external-library-sync-2.0.md).
+**GenErik DJ 2.0** tracks automatic two-way sync with existing external DJ libraries alongside TDJ1 fidelity. Start with rekordbox, then qualify Traktor and Serato. [Scope and acceptance](external-library-sync-2.0.md). R994 adds a [disposable rekordbox harness](../testing/rekordbox-roundtrip.md) with independent Python tests and a separate Mac interoperability procedure. Application sync remains open.
 
 **R650–R656 fidelity follow-up.** The host benchmark confirms 34.60 match points across the eight weighted workflows. New WAV exports carry the XML tracklist. The focused host run covers audible history, centre-range overlap and queued load warnings. Human and device testing remain open. [Verification and remaining comparisons](fidelity-1.5.1.md#offline-fidelity-follow-up).
 
