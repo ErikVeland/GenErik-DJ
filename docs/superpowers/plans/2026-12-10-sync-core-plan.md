@@ -94,7 +94,7 @@ Expected: FAIL because the merger does not exist.
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncMergeTests`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ### Task 3: Persist revisions and coordinate external writes
 
@@ -132,7 +132,7 @@ Expected: PASS, including restart, replay and deliberate-clear cases.
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryFileTransactionTests`
 Expected: PASS, including cancellation, read-back and source-change cases.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ### Task 4: Add idle-gated sync orchestration
 

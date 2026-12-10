@@ -24,3 +24,9 @@ The [rekordbox developer format](https://rekordbox.com/en/support/developer/) de
 ## First check
 
 Use the [synthetic rekordbox XML fixture](fixtures/rekordbox-roundtrip.xml) to test mapping of track IDs, escaped paths, playlist order, beatgrid positions and two types of cue. Point its references at disposable audio. Begin with both tracks already in a test collection. Modify one cue and one grid in each direction. Capture the resulting export and check whether rekordbox updates the existing entries. Inspect Hot Cues and memory cues separately. The fixture is prepared for this check. Interoperability and live collection writes remain open.
+
+## 10 December 2026 qualification check
+
+The local environment has no app matching rekordbox in `/Applications`, no mounted vendor-media volume, and no vendor-generated collection file in the project. The only available XML is the synthetic fixture above. The local `NSFileCoordinator` transaction test proves a recoverable write to a normal file; it does not prove that rekordbox imports that file into the same existing collection entry.
+
+Task 1 remains open. Do not implement or claim the rekordbox writer until a disposable collection from a named rekordbox version can be imported, restarted and checked for the same existing record in both directions. Required evidence: the vendor-generated XML and the exact app version, plus access to verify the round trip or a recorded post-restart result from that disposable collection.
