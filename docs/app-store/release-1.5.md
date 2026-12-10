@@ -2,7 +2,7 @@
 
 ## What's New
 
-Global sharing for track analysis. Get your music ready to mix faster with a shared pool of over 93,000 analysed tracks. GenErik DJ can reuse beat and key analysis when it finds an exact match for a downloaded track in your Music library. Choose whether to use shared analysis, contribute your own automatic results, or both.
+Global sharing for track analysis. Get your music ready to mix faster with a shared pool of over 93,000 analysed tracks. GenErik DJ can reuse beat and key analysis when it finds an exact match for a downloaded track in your Music library. On iPhone and iPad, choose whether to use shared analysis, contribute automatic beat and key analysis, or both. Both choices are off by default. The Mac 1.5 release does not use the global pool.
 
 - Faster launch and more responsive mixing. On iPad, both waveforms scroll with less work while you mix, move panes or record the screen.
 - Get back to your set sooner. Your cached Music library and last tracks appear while audio prepares in the background. Playheads, loops, Sync and Key Lock return with both decks stopped.

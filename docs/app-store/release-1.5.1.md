@@ -11,6 +11,12 @@ English (Australia) metadata for App Store Connect app 6832211854. This update f
 - Edit beat grids with magnetic snapping. Adjust tempo, phase and downbeat while the other deck keeps playing.
 - Find usable tracks sooner. Recommendations favour music ready to load, and the playhead starts at the beginning of a newly loaded track.
 
+## Access wording for build 315 only
+
+Mix with the on-screen controls without a time limit or purchase. After the 14-day extras preview, use a controller for 50 minutes and record for 50 minutes per performance at no cost. The two allowances are separate. Reaching either allowance does not stop deck playback. A monthly or lifetime purchase unlocks unlimited use of the corresponding extra. All-in-One Lifetime includes both extras and DJ name and logo personalisation.
+
+Replace current 1.5 access language on the iPhone and iPad listing only when the matching build goes public. Do not use this copy for macOS without verifying the signed Mac build.
+
 ## Promotional Text
 
 Keep your mix moving while the next track loads. This update improves Play, Stop and Sync, and refines loops, slices and beat-grid editing.

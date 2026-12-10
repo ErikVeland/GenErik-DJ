@@ -67,6 +67,12 @@ def check():
     assert all(f'<strong>{option}</strong>' in choices for option in ('Use shared analysis', 'Contribute analysis'))
     assert 'The global pool is not part of the Mac 1.5 release' in release
     assert 'On iPhone and iPad, get your music ready' in home
+    support = (OUT/'support/index.html').read_text()
+    assert '20 minutes each of controller use and recording' in home
+    assert 'After 70 minutes in the performance' in home
+    assert 'Open Format (Multi-hour performances)' in home
+    assert '50 free minutes' not in home
+    assert all('free forever' not in page.lower() for page in (home, support))
     for route,p in cache.items():
         for tag,attrs in p.tags:
             urls=[attrs[x] for x in ('href','src','poster') if x in attrs]

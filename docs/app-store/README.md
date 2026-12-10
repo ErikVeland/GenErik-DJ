@@ -3,8 +3,9 @@
 The current compliance readiness review is in [compliance-readiness.md](compliance-readiness.md). It records the account states checked on 20 November 2026 and the remaining final-build and Account Holder decisions.
 
 `en-AU.json` holds the prepared English (Australia) metadata for app `6832211854`.
-The next description covers free unlimited on-device mixing, the two 50-minute allowances and lifetime DJ branding. The five prepared purchase localisations cover Controller Support, Recording and All-in-One.
-The shipped 1.5 listing uses its approved description. Publish the prepared description with a build that includes the updated access rules.
+The shared description template reflects the current iPhone, iPad and Mac 1.5 release: a 14-day preview, then two 20-minute allowances and a 70-minute playback-start limit per performance. The template does not assert that it matches the text currently published by Apple.
+
+The iPhone and iPad 1.5.1 candidate removes the playback-start limit and raises each allowance to 50 minutes. Use the [build 315 copy](release-1.5.1.md) only for that signed iOS candidate or another verified build with the same access rules. Do not apply it to Mac until a matching Mac build passes verification.
 
 The name, subtitle, promotional text, description and keywords pass the current Apple field limits.
 Purchase names and descriptions also pass their limits. The STE linter is not installed, so the text received manual review.
@@ -13,7 +14,7 @@ Purchase names and descriptions also pass their limits. The STE linter is not in
 
 **Shared track analysis. Get your own music ready to mix faster.**
 
-Lead the App Store description and What’s New with this feature when the production catalogue ships. Use the same headline on the release page. Show how reusing beat and key analysis for exact matches in downloaded Music playlists saves preparation time. Keep manual preparation on the device and in private sync.
+Use this headline only where the production catalogue ships. In 1.5 it is available on iPhone and iPad, not Mac. Keep the same platform scope on the release page. Show how reusing beat and key analysis for exact matches in downloaded Music playlists saves preparation time. Keep manual preparation on the device and in private sync.
 
 **Draft release copy**
 
