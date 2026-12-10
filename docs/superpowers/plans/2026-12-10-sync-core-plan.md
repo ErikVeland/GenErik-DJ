@@ -58,7 +58,7 @@ Expected: FAIL because the shared types do not exist.
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncModelTests`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ### Task 2: Build the three-way merge proposal
 
@@ -110,20 +110,20 @@ Expected: PASS.
 - Produce an injected `ExternalLibraryFileAccess` contract for coordinated read, stage, commit and recovery operations.
 - Produce `ExternalLibraryFileTransaction.commit(_:to:expectedRevision:checkWorkAllowed:) async throws -> ExternalLibraryRevision`.
 
-- [ ] **Step 1: Write failing state and transaction tests**
+- [x] **Step 1: Write failing state and transaction tests**
   - Test state reload after restart, idempotent replay and retained deliberate clears.
   - Test source revision change, cancellation, failed stage and failed read-back leave the original bytes unchanged.
   - Test a successful transaction creates recovery data before replacing the source.
-- [ ] **Step 2: Run the focused storage tests**
+- [x] **Step 2: Run the focused storage tests**
 
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncStoreTests`
 Expected: FAIL because versioned sync state does not exist.
 
-- [ ] **Step 3: Implement state persistence and the injected transaction**
+- [x] **Step 3: Implement state persistence and the injected transaction**
   - Use coordinated document access for provider URLs.
   - Re-read and compare the source revision immediately before commit.
   - Verify the committed document by reading it through the same adapter.
-- [ ] **Step 4: Run both focused test suites**
+- [x] **Step 4: Run both focused test suites**
 
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncStoreTests`
 Expected: PASS, including restart, replay and deliberate-clear cases.
