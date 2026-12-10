@@ -92,6 +92,7 @@ Release qualification must pass the A10X gates for two-deck audio, touch, frame 
 - Current Traktor file linking and refresh are read-only. The existing file picker does not prove write support for any provider.
 - The rekordbox XML fixture is synthetic. It does not prove that rekordbox updates existing native entries.
 - Serato DJ for iOS syncs its own crate changes to desktop through a Serato account. This does not establish a third-party GenErik path or track-field write-back.
+- Serato documents Hot Cues in the track file and writes iOS BPM/key edits directly to audio files. This conflicts with the no-audio-file-write rule until a supported non-file path is qualified or Erik changes the rule.
 - Supported versions, writable provider paths and safe commit rules remain to be established for all three vendors.
 - The current TDJ1 score is stale for current `main`; the latest frozen-rubric run used an earlier source revision.
 

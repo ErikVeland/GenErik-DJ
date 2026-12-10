@@ -25,6 +25,7 @@
 - Track metadata and performance cues may be stored in different places. Map each field from a real disposable record.
 - Duplicate paths or missing external IDs can cause a wrong-track update. Reject ambiguous matches.
 - Serato DJ for iOS documents account-based crate sync to desktop. This is a Serato-to-Serato path. It does not establish access for GenErik DJ or write-back of grids and cues to the same desktop track.
+- Serato documents Hot Cues in the track file and writes iOS BPM/key edits directly to audio files. Test whether the required fields have a supported writable path that does not modify media files. Stop before the writer if the only path violates the approved no-write rule.
 
 ---
 
