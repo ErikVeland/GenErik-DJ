@@ -22,7 +22,7 @@ PAGES = [
     ('/privacy/choices', 'choices', 'Privacy choices', 'Manage GenErik DJ permissions, local data, iCloud preparation and privacy requests.'),
     ('/accessibility', 'accessibility', 'Accessibility', 'Accessibility information for the GenErik DJ website and the app’s current verification limits.'),
     ('/terms', 'terms', 'Terms of use', 'Application licensing, Apple’s Standard EULA and contact details for GenErik DJ.'),
-    ('/release-notes', 'releases', 'Release notes', 'What’s new in GenErik DJ for iPhone, iPad and Mac, including global sharing for track analysis.'),
+    ('/release-notes', 'releases', 'Release notes', 'What’s new in GenErik DJ for iPhone, iPad and Mac, including the global analysis pool on iPhone and iPad.'),
     ('/legal', 'legal', 'Legal', 'GenErik DJ privacy, terms, accessibility, licences and developer contact information.'),
     ('/credits', 'credits', 'Credits & licences', 'Open-source audio, analysis and typography acknowledgements for GenErik DJ.'),
     ('/404', '404', 'Page not found', 'The requested GenErik DJ page does not exist.'),
