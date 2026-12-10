@@ -193,8 +193,13 @@ final class ExternalLibraryFileTransaction: Sendable {
         do {
             try Task.checkCancellation()
             try checkWorkAllowed()
-            let revision = try await access.commit(
-                stagedURL: staged, to: url, expectedRevision: expectedRevision, recoveryURL: recoveryURL)
+            let revision: ExternalLibraryRevision
+            do {
+                revision = try await access.commit(
+                    stagedURL: staged, to: url, expectedRevision: expectedRevision, recoveryURL: recoveryURL)
+            } catch ExternalLibraryFileAccessError.recoveryFailed {
+                throw ExternalLibraryFileTransactionError.rollbackFailed(recoveryURL: recoveryURL)
+            }
             committedRevision = revision
             try Task.checkCancellation()
             try checkWorkAllowed()
