@@ -19,7 +19,7 @@ The release must preserve audio continuity, touch response and the simple live w
 
 ## Non-goals
 
-- Copy, move, rename or rewrite audio files.
+- Copy, move or rename audio files. Serato metadata tag updates may rewrite tag bytes only; they must preserve the encoded audio sample payload exactly and must not re-encode audio.
 - Change the ordinary live mixing surface to configure or monitor library sync.
 - Claim support from an XML or database parse alone.
 - Ship one-way export as a substitute for two-way sync.
@@ -27,7 +27,7 @@ The release must preserve audio continuity, touch response and the simple live w
 
 ## Anti-goals
 
-- Never overwrite a collection after its identity or revision changes without a fresh comparison.
+- Never overwrite a collection or media tag after its identity or revision changes without a fresh comparison.
 - Never delete external cues or metadata because a field is absent from an import.
 - Never write to an external library while its owner app holds an unsafe lock.
 - Never run parsing, hashing or file writes when they can delay audio or touch work.
@@ -50,6 +50,8 @@ Each connector reads its vendor format into a shared library-sync model. The mod
 The sync engine compares the current external entry, the saved common revision and GenErik DJ state. It applies independent changes, preserves deliberate clears and presents conflicting edits for review. It rejects ambiguous track matches. A repeated transfer with no new changes produces no further writes.
 
 Each connector separates parsing, field mapping, comparison, write preparation and read-back verification. It stages a complete proposed update, checks the source revision again, saves a recovery copy where the provider supports it, writes through coordinated file access, then reads the updated entry back. A failed check leaves the source untouched. App-specific write rules and supported versions remain open until the disposable-library checks establish them.
+
+Serato metadata tag writes are approved for fields that the qualified Serato version uses. Preserve the audio sample payload byte-for-byte. Do not re-encode audio. Adapter tests and a disposable-library round trip must verify the sample payload. If the format cannot preserve the payload, keep that field unsupported. Before a Serato tag writer, add a durable multi-file transaction journal. Check each file identity and revision. Save recovery copies before the first replacement. Support rollback after process interruption. Show every file that still needs recovery.
 
 The existing Traktor importer and merge plan provide a starting point for identity checks, protected cue clears and revalidation before persistence. They remain read-only until a safe writer has passed the same checks. The current catalog accepts NML version 17 with `PROGRAM="Traktor DJ"`. It does not accept Traktor Pro collections. Traktor Pro needs its own compatibility work.
 
@@ -92,8 +94,8 @@ Release qualification must pass the A10X gates for two-deck audio, touch, frame 
 - Current Traktor file linking and refresh are read-only. The existing file picker does not prove write support for any provider.
 - The rekordbox XML fixture is synthetic. It does not prove that rekordbox updates existing native entries.
 - Serato DJ for iOS syncs its own crate changes to desktop through a Serato account. This does not establish a third-party GenErik path or track-field write-back.
-- Serato documents Hot Cues in the track file and writes iOS BPM/key edits directly to audio files. This conflicts with the no-audio-file-write rule until a supported non-file path is qualified or Erik changes the rule.
-- The shared file transaction replaces one library document. It does not coordinate edits across Serato track files or recover a partial multi-track update.
+- Serato documents Hot Cues in the track file and writes iOS BPM/key edits directly to audio files. Erik has approved tag-only metadata writes, subject to byte-for-byte preservation of encoded audio samples and qualification against a disposable library.
+- The shared file transaction replaces one library document. It does not coordinate edits across Serato track files or recover a partial multi-track update. A durable journalled multi-file transaction is required before Serato tag writes.
 - Supported versions, writable provider paths and safe commit rules remain to be established for all three vendors.
 - The current TDJ1 score is stale for current `main`; the latest frozen-rubric run used an earlier source revision.
 

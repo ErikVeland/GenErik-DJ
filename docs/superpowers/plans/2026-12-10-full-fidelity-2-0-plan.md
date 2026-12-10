@@ -14,7 +14,7 @@
 
 - The active application target is iPadOS 17 or later. Do not add a companion target without a project-rule change.
 - Sync work must defer while GenErik DJ plays, loads or records.
-- Do not copy, move, rename or rewrite audio files.
+- Do not copy, move or rename audio files. Approved Serato metadata tag writes may change tag bytes only; the encoded audio sample payload must remain byte-for-byte identical, with no re-encoding.
 - Preserve manual edits, deliberate clears and fields that the connector does not support.
 - Do not claim support from a parser test alone. Verify each connector against the same existing entry after the DJ app restarts.
 - Do not claim TDJ1 fidelity or gig readiness from host tests or build success alone.
@@ -38,6 +38,6 @@
 | 4 | [Serato](2026-12-10-serato-plan.md) | The qualified Serato version updates the same tracks and crates in both directions after restart. |
 | 5 | [TDJ1 fidelity and release](2026-12-10-tdj1-release-plan.md) | Current-source fidelity evidence, explicit difference decisions and A10X release acceptance are recorded. |
 
-Complete each plan in order. Do not parallelise connector work. The repository rules keep the iPad as the active target and Erik as the acceptance tester. Each code change uses a short-lived feature branch in the project folder. Merge verified changes to `main` before a build or handover.
+Complete each plan in order. The shared sync-core plan must add a durable journalled multi-file transaction before the Serato writer. Do not parallelise connector work. The repository rules keep the iPad as the active target and Erik as the acceptance tester. Each code change uses a short-lived feature branch in the project folder. Merge verified changes to `main` before a build or handover.
 
 The formats for Traktor Pro and current Serato are not qualified yet. Their plans start with version-specific evidence gates. If either vendor path cannot safely update existing entries, stop before its writer and return with the evidence. Do not mark that library supported or substitute a one-way transfer.

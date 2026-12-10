@@ -16,7 +16,9 @@
 - Sync work must defer while GenErik DJ plays, loads or records.
 - Preserve manual edits, deliberate clears and fields that the connector does not support.
 - A changed source revision invalidates a prepared write.
-- Do not copy, move, rename or rewrite audio files.
+- Do not copy, move or rename audio files.
+- Change tag bytes only for approved connector fields.
+- Keep the encoded audio sample payload byte-for-byte identical. Do not re-encode audio.
 
 ## Review Focus
 
@@ -165,3 +167,47 @@ Run: `swift test --package-path Replica -c release --no-parallel --filter Extern
 Expected: PASS.
 
 - [x] **Step 5: Commit**
+
+### Task 5: Add durable multi-file transactions
+
+**Files:**
+- Create: `Replica/Sources/TDJInterface/ExternalLibraryMultiFileTransaction.swift`
+- Modify: `Replica/Sources/TDJInterface/ExternalLibraryFileTransaction.swift`
+- Test: `Replica/Tests/TDJInterfaceTests/ExternalLibraryMultiFileTransactionTests.swift`
+- Test support: `Replica/Tests/TDJInterfaceTests/ExternalLibraryFileTransactionTests.swift`
+
+**Interfaces:**
+- Consume unique file URLs, expected revisions and replacement bytes. Reject duplicate URLs before staging.
+- Store the transaction ID, target URL, source and proposed revisions, recovery URL and file state in a durable journal.
+- Produce `ExternalLibraryMultiFileTransaction.apply(_:checkWorkAllowed:) async throws -> ExternalLibraryMultiFileReceipt` and `recoverPending(checkWorkAllowed:) async -> [ExternalLibraryRecoveryItem]`.
+- List committed files and files that still need recovery in the receipt.
+- Keep all recovery-copy paths visible after a partial failure.
+
+- [ ] **Step 1: Write failing transaction tests**
+  - Test `multiFileTransactionValidatesEveryRevisionBeforeFirstCommit`.
+  - Test `multiFileTransactionRestoresEarlierFilesAfterLaterCommitFailure`.
+  - Test `multiFileTransactionRecoversInterruptedCommitFromJournalAfterRestart`.
+  - Test `multiFileTransactionDoesNotOverwriteExternalEditDuringRecovery`.
+  - Test `multiFileTransactionRetainsJournalAndAllRecoveryCopiesWhenRollbackIsIncomplete`.
+  - Check cancellation and the performance gate before each stage, commit and recovery operation.
+- [ ] **Step 2: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryMultiFileTransactionTests`
+Expected: FAIL because the journalled transaction does not exist.
+
+- [ ] **Step 3: Implement the durable journal and recovery flow**
+  - Validate all targets and revisions before you change a source.
+  - Stage all replacement data and recovery copies before the first commit.
+  - Save each state change atomically. A later launch must identify committed files.
+  - On failure or restart, restore a target only when its current revision matches this transaction's proposed revision.
+  - Keep the journal and recovery paths for each changed or failed target.
+  - Check cancellation and `checkWorkAllowed` between file operations. Stop during playback, loading or recording.
+- [ ] **Step 4: Run the focused transaction suites**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryMultiFileTransactionTests`
+Expected: PASS, including restart recovery and protection of external edits.
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryFileTransactionTests`
+Expected: PASS; the single-document transaction remains compatible.
+
+- [ ] **Step 5: Commit**

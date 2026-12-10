@@ -15,7 +15,9 @@
 - Support only the exact Serato DJ Pro version range recorded by the disposable-library qualification.
 - Keep the iPad as the product target.
 - Preserve fields and files that the adapter does not own.
-- Do not modify audio files or the legacy DatabaseV2 file.
+- Do not alter or re-encode audio sample payloads.
+- Change Serato tag bytes only for approved fields that pass a same-entry round trip.
+- Do not write the legacy DatabaseV2 file.
 - Do not claim support unless the same existing Serato tracks and crates update in both directions after restart.
 
 ## Review Focus
@@ -25,8 +27,9 @@
 - Track metadata and performance cues may be stored in different places. Map each field from a real disposable record.
 - Duplicate paths or missing external IDs can cause a wrong-track update. Reject ambiguous matches.
 - Serato DJ for iOS documents account-based crate sync to desktop. This is a Serato-to-Serato path. It does not establish access for GenErik DJ or write-back of grids and cues to the same desktop track.
-- Serato documents Hot Cues in the track file and writes iOS BPM/key edits directly to audio files. Test whether the required fields have a supported writable path that does not modify media files. Stop before the writer if the only path violates the approved no-write rule.
-- The shared transaction replaces one library document. Do not use it for per-track audio-file tags. If Erik approves tag writes, add and qualify multi-file revision checks, recovery and partial-failure handling before the adapter writer.
+- Serato saves Hot Cues in the track file. Its iOS app writes BPM and key edits to audio files.
+- Test only formats that can preserve and verify the encoded audio sample payload byte-for-byte. Do not re-encode audio.
+- The shared transaction replaces one library document. Do not use it for per-track tag writes. Complete and qualify the durable multi-file journal, per-file revision checks, recovery and partial-failure handling before the adapter writer.
 
 ---
 
@@ -101,7 +104,8 @@ Run: `swift test --package-path Replica -c release --no-parallel --filter Serato
 Expected: FAIL because the writer does not exist.
 
 - [ ] **Step 3: Implement the writer**
-  - Change only files and fields proven writable in Task 1.
+  - Change only files and fields that Task 1 proves writable.
+  - For metadata tags, prove byte-for-byte sample-payload preservation. Do not re-encode audio.
   - Never infer a cue or grid clear from an absent value.
 - [ ] **Step 4: Run the focused tests**
 
