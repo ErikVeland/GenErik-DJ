@@ -14,7 +14,7 @@ OUT = ROOT / 'dist'
 PLATFORMS = ', '.join(CONFIG['platforms'][:-1]) + ' and ' + CONFIG['platforms'][-1]
 SOCIAL_IMAGE = '/assets/social-live-mix.jpg'
 PAGES = [
-    ('/', 'home', 'GenErik DJ — Native DJ software', f'DJ software for {PLATFORMS}. The next update makes on-screen mixing free forever, with unlimited playback and optional in-app purchases.'),
+    ('/', 'home', 'GenErik DJ — Native DJ software', f'DJ software for {PLATFORMS}. Mix music from your own library with layered waveforms, beat grids, loops, EQ and effects. Free download with optional in-app purchases.'),
     ('/controllers', 'controllers', 'Supported Controllers', 'Search and filter the GenErik DJ hardware controller compatibility directory.'),
     ('/manual', 'manual', 'Manual', 'Task-based help for the GenErik DJ iOS release covering the library, decks, grids, Sync, mixing and recording.'),
     ('/support', 'support', 'Support', 'Get help with GenErik DJ. Troubleshooting, bug reports, feature requests and contact details for Erik Veland.'),

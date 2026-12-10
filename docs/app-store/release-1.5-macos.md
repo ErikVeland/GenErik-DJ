@@ -1,6 +1,6 @@
 # GenErik DJ 1.5 for Mac
 
-## What's New
+## Published 1.5 copy as recorded at submission
 
 Global sharing for track analysis. Get your music ready to mix faster with a shared pool of over 93,000 analysed tracks. GenErik DJ can reuse beat and key analysis when it finds an exact match for a downloaded track in your Music library. Choose whether to use shared analysis, contribute your own automatic results, or both.
 
@@ -24,4 +24,20 @@ On 6 December 2026, App Store Connect confirmed that macOS 1.5 build 309 was Wai
 
 ## R618 Global sharing headline
 
-Apple rejected the What’s New edit for build 309 while the version was Ready for Distribution. The revised copy is ready for the next editable version.
+Apple rejected the What’s New edit for build 309 while the version was Ready for Distribution. The paragraph above is a record of the inaccurate submission, not approved copy to reuse. The Mac build does not use or contribute to the global analysis pool.
+
+## Copy for the next editable Mac listing
+
+**Promotional Text**
+
+Mix music from your own library with layered waveforms, beat grids, loops, EQ and effects. Free download with optional in-app purchases.
+
+**Product description**
+
+Mix local, unprotected tracks on Mac. Keep both waveforms and the controls you use in one window. Scrub the waveform overview to preview a position, then select the detailed waveform to jump there. Use private iCloud preparation to keep compatible preparation data in your Apple account.
+
+**Access wording for the currently shipped Mac build**
+
+Try all features for 14 days. After the preview, free access includes 20 minutes each of controller use and recording per performance. After 70 minutes, the app limits new playback starts. Tracks already playing continue. Optional Controller Support, Recording and Open Format purchases remove their respective limits. All-in-One Lifetime removes all three. Every lifetime purchase includes DJ name and logo personalisation.
+
+Use the actual changes in the signed Mac candidate for What’s New. Verify its access rules, controller and recording flows, and any claimed global pool support before changing this wording. Do not reuse the iOS 1.5.1 candidate’s access or pool claims on Mac.
