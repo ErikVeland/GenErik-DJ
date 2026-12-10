@@ -10,7 +10,7 @@ typealias ExternalLibrarySyncPreparation =
 typealias ExternalLibrarySyncApply =
     @Sendable (
         ExternalLibrarySyncProposal, URL, @escaping ExternalLibrarySyncCheck
-    ) async throws -> Void
+    ) async throws -> URL?
 
 enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
     case idle
@@ -26,6 +26,7 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
 /// Waits for performance work to stop, then prepares and applies one vendor sync proposal.
 @MainActor @Observable final class ExternalLibrarySyncCoordinator {
     private(set) var state: ExternalLibrarySyncCoordinatorState = .idle
+    private(set) var recoveryURL: URL?
     @ObservationIgnored private var isRunning = false
 
     private let waitUntilIdle: @Sendable () async throws -> Void
@@ -58,6 +59,7 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
     func sync(adapter: any ExternalLibraryAdapter, documentURL: URL) async {
         guard !isRunning else { return }
         isRunning = true
+        recoveryURL = nil
         defer { isRunning = false }
 
         do {
@@ -79,7 +81,7 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
                     }
 
                     state = .applying
-                    try await apply(proposal, documentURL, checkWorkAllowed)
+                    recoveryURL = try await apply(proposal, documentURL, checkWorkAllowed)
                     state = .completed
                     return
                 } catch is WaveformWorkPaused {
@@ -89,6 +91,9 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
             }
         } catch is CancellationError {
             state = .cancelled
+        } catch let error as ExternalLibraryFileTransactionError {
+            if case .rollbackFailed(let url) = error { recoveryURL = url }
+            state = .failed(error.localizedDescription)
         } catch {
             state = .failed(error.localizedDescription)
         }

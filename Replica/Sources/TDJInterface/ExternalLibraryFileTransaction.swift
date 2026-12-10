@@ -11,6 +11,11 @@ protocol ExternalLibraryFileAccess: Sendable {
     func discard(_ stagedURL: URL) async
 }
 
+struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
+    let revision: ExternalLibraryRevision
+    let recoveryURL: URL
+}
+
 enum ExternalLibraryFileAccessError: Error, Equatable, Sendable {
     case sourceChanged
     case recoveryFailed
@@ -147,6 +152,17 @@ final class ExternalLibraryFileTransaction: Sendable {
         expectedRevision: ExternalLibraryRevision,
         checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) async throws -> ExternalLibraryRevision {
+        try await commitWithReceipt(
+            proposal, to: url, expectedRevision: expectedRevision, checkWorkAllowed: checkWorkAllowed
+        ).revision
+    }
+
+    func commitWithReceipt(
+        _ proposal: ExternalLibrarySyncProposal,
+        to url: URL,
+        expectedRevision: ExternalLibraryRevision,
+        checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
+    ) async throws -> ExternalLibraryFileCommitReceipt {
         let externalWrites = proposal.writes.filter { $0.target == .external }
         guard !externalWrites.isEmpty, externalWrites.count == proposal.writes.count,
             proposal.externalRevision == expectedRevision.digest,
@@ -171,12 +187,12 @@ final class ExternalLibraryFileTransaction: Sendable {
         try Task.checkCancellation()
         try checkWorkAllowed()
         let staged = try await access.stage(updated)
+        let recoveryURL = recoveryDirectory.appendingPathComponent(
+            "\(expectedRevision.digest)-\(UUID().uuidString).backup", isDirectory: false)
         var committedRevision: ExternalLibraryRevision?
         do {
             try Task.checkCancellation()
             try checkWorkAllowed()
-            let recoveryURL = recoveryDirectory.appendingPathComponent(
-                "\(expectedRevision.digest)-\(UUID().uuidString).backup", isDirectory: false)
             let revision = try await access.commit(
                 stagedURL: staged, to: url, expectedRevision: expectedRevision, recoveryURL: recoveryURL)
             committedRevision = revision
@@ -193,7 +209,7 @@ final class ExternalLibraryFileTransaction: Sendable {
                 throw ExternalLibraryFileTransactionError.readBackMismatch
             }
             await access.discard(staged)
-            return revision
+            return .init(revision: revision, recoveryURL: recoveryURL)
         } catch {
             await access.discard(staged)
             // A recovery failure must be visible. Never replace a source that changed after our commit.
@@ -201,7 +217,7 @@ final class ExternalLibraryFileTransaction: Sendable {
                 do {
                     try await access.restore(original, to: url, expectedRevision: committedRevision)
                 } catch {
-                    throw ExternalLibraryFileTransactionError.rollbackFailed
+                    throw ExternalLibraryFileTransactionError.rollbackFailed(recoveryURL: recoveryURL)
                 }
             }
             throw error
@@ -232,8 +248,17 @@ final class ExternalLibraryFileTransaction: Sendable {
     }
 }
 
-enum ExternalLibraryFileTransactionError: Error, Equatable, Sendable {
+enum ExternalLibraryFileTransactionError: Error, Equatable, LocalizedError, Sendable {
     case invalidProposal
     case readBackMismatch
-    case rollbackFailed
+    case rollbackFailed(recoveryURL: URL)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidProposal: "The external library sync proposal is invalid."
+        case .readBackMismatch: "The library update did not pass read-back verification."
+        case .rollbackFailed(let recoveryURL):
+            "The library could not be restored. The recovery copy is at \(recoveryURL.path)."
+        }
+    }
 }

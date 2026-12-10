@@ -41,7 +41,10 @@ private actor CoordinatorProbe {
     private(set) var prepared = 0
     private(set) var applied = 0
     var source = Data("unchanged".utf8)
+    var recoveryURL: URL?
     private var pauseNextPreparation = true
+
+    func setRecoveryURL(_ url: URL?) { recoveryURL = url }
 
     func shouldPauseDuringNextPreparation() -> Bool {
         defer { pauseNextPreparation = false }
@@ -53,9 +56,10 @@ private actor CoordinatorProbe {
         return proposal
     }
 
-    func apply(_ proposal: ExternalLibrarySyncProposal) {
+    func apply(_ proposal: ExternalLibrarySyncProposal) -> URL? {
         applied += 1
         source = Data("updated".utf8)
+        return recoveryURL
     }
 }
 
@@ -129,6 +133,36 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
     #expect(await probe.source == Data("unchanged".utf8))
 }
 
+@Test @MainActor func externalLibrarySyncExposesRecoveryLocationAfterApply() async {
+    let gate = CoordinatorGate()
+    gate.resume()
+    let probe = CoordinatorProbe()
+    let recoveryURL = URL(fileURLWithPath: "/workspace/recovery/library.backup")
+    await probe.setRecoveryURL(recoveryURL)
+    let coordinator = makeCoordinator(gate: gate, probe: probe, proposal: proposal())
+
+    await coordinator.sync(adapter: CoordinatorAdapter(), documentURL: URL(fileURLWithPath: "/library"))
+
+    #expect(coordinator.state == .completed)
+    #expect(coordinator.recoveryURL == recoveryURL)
+}
+
+@Test @MainActor func externalLibrarySyncExposesRecoveryLocationWhenRollbackFails() async {
+    let gate = CoordinatorGate()
+    gate.resume()
+    let probe = CoordinatorProbe()
+    let recoveryURL = URL(fileURLWithPath: "/workspace/recovery/library.backup")
+    let coordinator = makeCoordinator(
+        gate: gate, probe: probe, proposal: proposal(),
+        applyFailure: .rollbackFailed(recoveryURL: recoveryURL))
+
+    await coordinator.sync(adapter: CoordinatorAdapter(), documentURL: URL(fileURLWithPath: "/library"))
+
+    #expect(
+        coordinator.state == .failed("The library could not be restored. The recovery copy is at \(recoveryURL.path)."))
+    #expect(coordinator.recoveryURL == recoveryURL)
+}
+
 @Test @MainActor func externalLibrarySyncRebuildsProposalAfterPerformanceResumes() async throws {
     let gate = CoordinatorGate()
     gate.resume()
@@ -162,7 +196,8 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
     gate: CoordinatorGate,
     probe: CoordinatorProbe,
     proposal: ExternalLibrarySyncProposal,
-    onPrepare: @escaping @Sendable () async -> Void = {}
+    onPrepare: @escaping @Sendable () async -> Void = {},
+    applyFailure: ExternalLibraryFileTransactionError? = nil
 ) -> ExternalLibrarySyncCoordinator {
     ExternalLibrarySyncCoordinator(
         waitUntilIdle: { await gate.waitUntilIdle() },
@@ -171,7 +206,10 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
             await onPrepare()
             return await probe.prepare(proposal)
         },
-        apply: { proposal, _, _ in await probe.apply(proposal) })
+        apply: { proposal, _, _ in
+            if let applyFailure { throw applyFailure }
+            return await probe.apply(proposal)
+        })
 }
 
 private func proposal(conflicts: [ExternalLibrarySyncConflict] = []) -> ExternalLibrarySyncProposal {

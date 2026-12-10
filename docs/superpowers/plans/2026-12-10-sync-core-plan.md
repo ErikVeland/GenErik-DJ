@@ -109,6 +109,7 @@ Expected: PASS.
 - Produce versioned `ExternalLibrarySyncState` storage keyed by library identity and native track ID.
 - Produce an injected `ExternalLibraryFileAccess` contract for coordinated read, stage, commit and recovery operations.
 - Produce `ExternalLibraryFileTransaction.commit(_:to:expectedRevision:checkWorkAllowed:) async throws -> ExternalLibraryRevision`.
+- Provide a commit receipt for settings to expose the retained recovery copy without changing the revision-returning API.
 
 - [x] **Step 1: Write failing state and transaction tests**
   - Test state reload after restart, idempotent replay and retained deliberate clears.
@@ -156,6 +157,7 @@ Expected: FAIL because the model does not exist.
 
 - [x] **Step 3: Implement the observable coordinator model**
   - Use `WaveformWork.waitUntilIdle` and `WaveformWork.check` around preparation and apply.
+  - Expose conflicts, completion and any recovery URL to the settings layer.
   - Keep vendor file selection out of this generic task until a connector can complete a validated round trip.
 - [x] **Step 4: Run the focused orchestration tests**
 

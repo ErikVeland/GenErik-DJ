@@ -120,7 +120,7 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     let revision = ExternalLibraryRevision(data: original)
 
     await #expect(throws: ExternalLibraryFileAccessError.sourceChanged) {
-        try await transaction.commit(
+        _ = try await transaction.commit(
             libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
             to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
     }
@@ -169,10 +169,22 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     files.changeBeforeRestore = changed
     let revision = ExternalLibraryRevision(data: original)
 
-    await #expect(throws: ExternalLibraryFileTransactionError.rollbackFailed) {
-        try await makeTransaction(files).commit(
+    let recoveryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let transaction = ExternalLibraryFileTransaction(
+        access: files, adapter: JSONLibraryAdapter(), recoveryDirectory: recoveryDirectory)
+    do {
+        try await transaction.commit(
             libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
             to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
+        Issue.record("Expected rollback failure after the source changed.")
+    } catch let error as ExternalLibraryFileTransactionError {
+        guard case .rollbackFailed(let recoveryURL) = error else {
+            Issue.record("Unexpected transaction error: \(error)")
+            return
+        }
+        #expect(recoveryURL.deletingLastPathComponent().path == recoveryDirectory.path)
+    } catch {
+        Issue.record("Unexpected error: \(error)")
     }
 
     #expect(files.currentBytes == changed)
@@ -216,12 +228,15 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     let transaction = ExternalLibraryFileTransaction(
         access: CoordinatedExternalLibraryFileAccess(), adapter: JSONLibraryAdapter(), recoveryDirectory: recovery)
 
-    let committedRevision = try await transaction.commit(proposal, to: source, expectedRevision: revision)
+    let receipt = try await transaction.commitWithReceipt(proposal, to: source, expectedRevision: revision)
 
-    #expect(ExternalLibraryRevision(data: try Data(contentsOf: source)) == committedRevision)
+    #expect(ExternalLibraryRevision(data: try Data(contentsOf: source)) == receipt.revision)
     #expect(try JSONLibraryAdapter().read(Data(contentsOf: source)).tracks.first?.key == .cleared)
+    #expect(receipt.recoveryURL.deletingLastPathComponent() == recovery)
     let recoveryFiles = try FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil)
     #expect(recoveryFiles.count == 1)
+    #expect(recoveryFiles.first?.lastPathComponent == receipt.recoveryURL.lastPathComponent)
+    #expect(try Data(contentsOf: receipt.recoveryURL) == original)
     #expect(try Data(contentsOf: recoveryFiles[0]) == original)
 }
 
