@@ -137,29 +137,29 @@ Expected: PASS, including cancellation, read-back and source-change cases.
 
 **Files:**
 - Create: `Replica/Sources/TDJInterface/ExternalLibrarySyncCoordinator.swift`
-- Modify: `Replica/Sources/TDJInterface/ReplicaModel.swift`
-- Modify: `Replica/Sources/TDJInterface/ReplicaView.swift`
 - Test: `Replica/Tests/TDJInterfaceTests/ExternalLibrarySyncCoordinatorTests.swift`
+
+The coordinator is an observable settings model. Bind it to `ReplicaModel` and add the file-picker flow with the first real connector. Do not show a disabled sync control before a connector can complete a validated round trip.
 
 **Interfaces:**
 - Produce `ExternalLibrarySyncCoordinator.sync(adapter:documentURL:) async` and expose progress, conflict and recovery status to settings.
 - Use `WaveformWork.waitUntilIdle` and `WaveformWork.check` before each expensive or mutating operation.
 
-- [ ] **Step 1: Write failing orchestration tests**
+- [x] **Step 1: Write failing orchestration tests**
   - Test sync waits while playback is active and resumes after idle.
   - Test cancellation before commit leaves the source unchanged.
   - Test conflicts reach the settings model and do not write automatically.
-- [ ] **Step 2: Run the focused orchestration tests**
+- [x] **Step 2: Run the focused orchestration tests**
 
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncCoordinatorTests`
 Expected: FAIL because the model does not exist.
 
-- [ ] **Step 3: Implement the settings model and existing-file-picker flow**
-  - Keep sync controls in Library & Preparation.
-  - Keep merge logic outside views and reuse the existing security-scoped URL pattern.
-- [ ] **Step 4: Run the focused orchestration tests**
+- [x] **Step 3: Implement the observable coordinator model**
+  - Use `WaveformWork.waitUntilIdle` and `WaveformWork.check` around preparation and apply.
+  - Keep vendor file selection out of this generic task until a connector can complete a validated round trip.
+- [x] **Step 4: Run the focused orchestration tests**
 
 Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibrarySyncCoordinatorTests`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
