@@ -24,7 +24,7 @@
 - DatabaseV2 is encrypted and documented as legacy. Test that the writer never targets it.
 - Track metadata and performance cues may be stored in different places. Map each field from a real disposable record.
 - Duplicate paths or missing external IDs can cause a wrong-track update. Reject ambiguous matches.
-- Serato DJ for iOS documents desktop-to-iPad transfer. Test the reverse direction with the same desktop record before release.
+- Serato DJ for iOS documents account-based crate sync to desktop. This is a Serato-to-Serato path. It does not establish access for GenErik DJ or write-back of grids and cues to the same desktop track.
 
 ---
 
