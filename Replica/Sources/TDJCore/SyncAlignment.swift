@@ -56,6 +56,7 @@ extension PlaybackSnapshot {
         guard state.synced, state.phase == .playing, let grid = state.timing else {
             return syncNeedsAlignment(deck)
         }
+        if let retained = state.retainedSyncNeedsAlignment { return retained }
         let reference = barSyncReference(deck)
         let usesFluxClock = state.loopEnabled && state.fluxEnabled && allowsLiveSyncClockTakeover(on: deck)
         let position = usesFluxClock ? state.continuingFrame : state.sourceFrame

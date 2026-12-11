@@ -194,8 +194,8 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     #expect(!aligned.syncButtonNeedsAlignment(deck))
 }
 
-@Test(arguments: [DeckID.a, .b])
-@MainActor func playingHotcueThenTabletSyncMatchesArchiveReport(deck: DeckID) async throws {
+@Test(arguments: [DeckID.a, .b], [false, true])
+@MainActor func playingHotcueThenTabletSyncMatchesArchiveReport(deck: DeckID, halfSync: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: 44_100)
     defer {
         model.stopAudio()
@@ -203,6 +203,16 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     }
     let peer: DeckID = deck == .a ? .b : .a
     let timing = try await startAlignedDecks(model, track: track, deck: deck, peer: peer)
+
+    if halfSync {
+        let dropFrame = timing.frame(atBeat: 2.375)
+        model.perform(.touch, deck: deck, value: dropFrame, touchRate: 0, followsPosition: true)
+        await model.playback.flushSourcePreparations()
+        try model.playback.dropWaveform(at: dropFrame, snap: false, deck: deck)
+        await model.playback.flushSourcePreparations()
+        model.refreshPlayback()
+        try #require(model.controlDisplay[deck].needsAlignment)
+    }
 
     let cueFrame = timing.frame(atBeat: 4.375)
     model.performance.cues[track.id] = [0: .init(frame: cueFrame)]
@@ -215,17 +225,17 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     let released = try #require(model.playbackSnapshot)
     try #require(released[deck].synced && released[deck].sourceFrame >= cueFrame)
     try #require(released[peer].sourceFrame < cueFrame)
-    let reportedAlignmentNeeded = model.controlDisplay[deck].needsAlignment
+    #expect(model.controlDisplay[deck].needsAlignment == halfSync)
+    #expect(!model.controlDisplay[peer].needsAlignment)
 
     model.toggleSyncFromButton(deck: deck)
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
     let tapped = try #require(model.playbackSnapshot)
     #expect(tapped[peer].sourceFrame == released[peer].sourceFrame)
-    let observed = [reportedAlignmentNeeded, tapped[deck].synced]
-    withKnownIssue("R1038. TDJ1 kept its phase flag through an ordinary playing Hot Cue and turned Sync off on tap.") {
-        #expect(observed == [false, false])
-    }
+    #expect(tapped[deck].sourceFrame == released[deck].sourceFrame)
+    #expect(tapped[deck].synced == halfSync)
+    #expect(model.controlDisplay[deck].needsAlignment == halfSync)
 }
 
 @Test(arguments: [DeckID.a, .b], [false, true])
@@ -239,9 +249,15 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     let timing = try await startAlignedDecks(model, track: track, deck: deck, peer: peer)
     model.perform(.flux, deck: deck, enabled: flux)
     let dropFrame = timing.frame(atBeat: 2.375)
-    model.perform(.touch, deck: deck, value: dropFrame, touchRate: 0, followsPosition: true)
-    await model.playback.flushSourcePreparations()
-    try #require(model.playback.core.snapshot()?[deck].touchActive == true)
+    for beat in [2.25, 2.375] {
+        model.perform(.touch, deck: deck, value: timing.frame(atBeat: beat), touchRate: 0, followsPosition: true)
+        await model.playback.flushSourcePreparations()
+        model.setMixer(.low, value: 0.75, deck: peer)
+        model.refreshPlayback()
+        try #require(model.playback.core.snapshot()?[deck].touchActive == true)
+        #expect(!model.controlDisplay[deck].needsAlignment)
+        #expect(!model.controlDisplay[peer].needsAlignment)
+    }
     try model.playback.dropWaveform(at: dropFrame, snap: false, deck: deck)
     await model.playback.flushSourcePreparations()
     model.refreshPlayback()
@@ -249,6 +265,7 @@ func packagedAppDoesNotUseFindersWorkingDirectory(_ appName: String) {
     try #require(released[deck].phase == .playing && released[deck].synced && !released[deck].touchActive)
     #expect(released[deck].sourceFrame == dropFrame)
     #expect(model.controlDisplay[deck].needsAlignment)
+    #expect(!model.controlDisplay[peer].needsAlignment)
     #expect(!released.syncNeedsAlignment(peer))
 
     for _ in 0..<2 {

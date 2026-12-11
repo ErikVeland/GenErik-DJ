@@ -138,10 +138,12 @@ extension ReplicaModel {
 
     func toggleSyncFromButton(deck: DeckID) {
         if let snapshot = playbackSnapshot, snapshot[deck].phase == .playing,
-            snapshot[deck].releasedSyncedWaveform == true, snapshot.syncButtonNeedsAlignment(deck),
+            snapshot[deck].releasedSyncedWaveform == true || snapshot[deck].retainedSyncNeedsAlignment == true,
+            snapshot.syncButtonNeedsAlignment(deck),
             snapshot.deckIDs.contains(where: { peer in
                 peer != deck && snapshot[peer].phase == .playing && snapshot[peer].synced &&
-                    snapshot[peer].timing != nil && !snapshot.syncNeedsAlignment(peer)
+                    snapshot[peer].timing != nil &&
+                    !(snapshot[peer].retainedSyncNeedsAlignment ?? snapshot.syncNeedsAlignment(peer))
             })
         {
             return

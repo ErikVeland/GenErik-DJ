@@ -596,6 +596,14 @@ GenErik's first tablet Sync tap after the drop moved the selected deck back 8,26
 
 All four Mac drop cases now retain the exact frame through two Sync taps. Twelve Mac regressions pass across the snap option, live Sync, explicit alignment and queued Play cancellation. The two Hot Cue cases retain their known indicator and tap differences. The iOS arm64 syntax check passes with the existing loop recorder warning. The held-drag indicator and the archive's small Flux-on mixer correction remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1039/`.
 
+#### Sync indicator during waveform motion and Hot Cue recall
+
+R1040 checks both deck indicators in the R1038 Hot Cue and R1039 waveform replays. The peer keeps its phase flag during contact, motion and release. The selected deck keeps its starting phase through the Hot Cue. A waveform lift can change the selected flag. [Hot Cue replay](../../tools/fidelity/arm_hotcue_sync_report.py) · [Waveform replay](../../tools/fidelity/arm_waveform_sync_report.py)
+
+For an ordinary playing Hot Cue or a live unlooped waveform drag, GenErik captures the phase indicators before the accepted transport action moves the source. Each deck publishes the saved indicator through its existing snapshot. A waveform drop returns the selected indicator to its existing phase calculation. Subsequent accepted transport actions can refresh it. The indicator remains stable while a source command waits for PCM or fails validation.
+
+The next tablet tap turns Sync off after an aligned Hot Cue. After a Hot Cue that starts in Half-Sync, it leaves Sync on and holds the source if the peer is aligned. This follows the archive's indicator and tap outcome. GenErik keeps the R1039 choice to avoid the archive's short reschedule. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Host tests](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
+
 #### Cold replacement read during live Sync
 
 R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.

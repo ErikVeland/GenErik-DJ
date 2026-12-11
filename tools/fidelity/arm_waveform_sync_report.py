@@ -109,6 +109,7 @@ if __name__ == "__main__":
             for result in (held, tapped):
                 assert [report["sync"] for report in result["reports"]] == [1] * 5, result
                 assert [report["phase"] for report in result["reports"]] == [1, 1, 1, 0, 0], result
+                assert [report["peer_phase"] for report in result["reports"]] == [1] * 5, result
                 assert len(result["writes"]) == 1, result
                 caller, master, local = result["writes"][0]
                 assert caller == (0x1806D8 if flux else 0x18184E)

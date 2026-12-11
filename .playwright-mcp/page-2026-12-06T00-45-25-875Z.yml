@@ -1,0 +1,499 @@
+- generic [ref=e4]:
+  - navigation [ref=e7]:
+    - link [ref=e9] [cursor=pointer]:
+      - /url: /
+      - img "Threads" [ref=e11]
+    - generic [ref=e13]:
+      - generic [ref=e14]:
+        - link [ref=e17] [cursor=pointer]:
+          - /url: /
+          - img "Home" [ref=e22]
+        - button [ref=e26] [cursor=pointer]:
+          - img "Create" [ref=e30]
+        - link [ref=e34] [cursor=pointer]:
+          - /url: /search
+          - img "Search" [ref=e38]
+      - generic [ref=e40]:
+        - button [ref=e43] [cursor=pointer]:
+          - img "Messages" [ref=e47]
+        - button [ref=e51] [cursor=pointer]:
+          - img "Notifications" [ref=e55]
+        - button [ref=e59] [cursor=pointer]:
+          - img "Profile" [ref=e63]
+        - button [ref=e68] [cursor=pointer]:
+          - img "Insights" [ref=e72]
+    - button [ref=e78] [cursor=pointer]:
+      - img "More" [ref=e82]
+  - generic [ref=e90]:
+    - generic [ref=e92]:
+      - generic [ref=e93]:
+        - button [ref=e100] [cursor=pointer]:
+          - img "Back" [ref=e104]
+        - link "Column title" [ref=e111] [cursor=pointer]:
+          - /url: /@erikveland
+          - heading "erikveland" [level=1] [ref=e112]
+      - region "Column body" [ref=e116]:
+        - generic [ref=e117]:
+          - generic [ref=e118]:
+            - generic [ref=e119]:
+              - generic [ref=e120]:
+                - heading "Erik Veland" [level=1] [ref=e122]
+                - generic [ref=e123]: erikveland
+              - button [ref=e128] [cursor=pointer]:
+                - img "erikveland's profile picture" [ref=e131]
+            - generic [ref=e132]: He came down from the north Blue hands and a torch Red wine and food for free A possibility 🆓🇵🇸 Custodian of The Epstein Files and The End Times
+            - link "generik.substack.com" [ref=e138] [cursor=pointer]:
+              - /url: https://l.threads.com/?u=https%3A%2F%2Fgenerik.substack.com%2F%3Futm_id%3D97760_v0_s00_e0_tv3&e=AUDrYvY7uZ3iRANRuqhLniZNb-uN8aMorYdZ8x1K9HubFmmmMZr2wDlZr8jLfW_5dkDTnzfoTJYT6ZNDLZSz2p7NPIZgCNkr7XsY-Vib73qPr5ZG
+            - generic [ref=e143]:
+              - link "Free Palestine" [ref=e144] [cursor=pointer]:
+                - /url: /search?q=freepalestine&serp_type=tags&tag_id=18397822423027734
+              - link "Brisbane" [ref=e148] [cursor=pointer]:
+                - /url: /search?q=brisbane&serp_type=tags&tag_id=18321693349108537
+              - link "Piss Threads" [ref=e152] [cursor=pointer]:
+                - /url: /search?q=pissthreads&serp_type=tags&tag_id=18423908221017666
+              - link "Epstein Files" [ref=e156] [cursor=pointer]:
+                - /url: /search?q=epsteinfiles&serp_type=tags&tag_id=18319183741119568
+              - link "Palestine Threads" [ref=e160] [cursor=pointer]:
+                - /url: /search?q=palestinethreads&serp_type=tags&tag_id=18294092962081008
+              - link "Chronic Illness Threads" [ref=e164] [cursor=pointer]:
+                - /url: /search?q=chronicillnessthreads&serp_type=tags&tag_id=18403843354045007
+              - link "Indigenous Threads" [ref=e168] [cursor=pointer]:
+                - /url: /search?q=indigenousthreads&serp_type=tags&tag_id=18309694612123726
+              - link "Transgender" [ref=e172] [cursor=pointer]:
+                - /url: /search?q=transgender&serp_type=tags&tag_id=18315301510116540
+              - link "Schumer and Jeffries Need to Go" [ref=e176] [cursor=pointer]:
+                - /url: /search?q=schumerandjeffriesneedtogo&serp_type=tags&tag_id=18395226907121985
+              - link "iPhone Duo" [ref=e180] [cursor=pointer]:
+                - /url: /search?q=iphoneduo&serp_type=tags&tag_id=18477169402129351
+              - link "Rejoin the EU" [ref=e184] [cursor=pointer]:
+                - /url: /search?q=rejointheeu&serp_type=tags&tag_id=18353436694118668
+              - link "Mutual Aid Saves Lives" [ref=e188] [cursor=pointer]:
+                - /url: /search?q=mutualaidsaveslives&serp_type=tags&tag_id=18463747681045548
+              - link "Anti AI Threads" [ref=e192] [cursor=pointer]:
+                - /url: /search?q=antiaithreads&serp_type=tags&tag_id=18529352371059987
+              - link "Communism Threads" [ref=e196] [cursor=pointer]:
+                - /url: /search?q=communismthreads&serp_type=tags&tag_id=18560693173032727
+              - link "Habibi Threads" [ref=e200] [cursor=pointer]:
+                - /url: /search?q=habibithreads&serp_type=tags&tag_id=18482218426113701
+              - link "Swana Threads" [ref=e204] [cursor=pointer]:
+                - /url: /search?q=swanathreads&serp_type=tags&tag_id=18481050544072570
+              - link "Whimsy Threads" [ref=e208] [cursor=pointer]:
+                - /url: /search?q=whimsythreads&serp_type=tags&tag_id=18556242925048573
+              - link "Nolan Wells" [ref=e212] [cursor=pointer]:
+                - /url: /search?q=nolanwells&serp_type=tags&tag_id=18457610278114859
+              - link "Threads Lore" [ref=e216] [cursor=pointer]:
+                - /url: /search?q=threadslore&serp_type=tags&tag_id=18471777469071009
+              - link "Ms Rachel" [ref=e220] [cursor=pointer]:
+                - /url: /search?q=msrachel&serp_type=tags&tag_id=18410128477017043
+              - link "Leftist Threads" [ref=e224] [cursor=pointer]:
+                - /url: /search?q=leftistthreads&serp_type=tags&tag_id=18324923404108104
+              - link "FTM Threads" [ref=e228] [cursor=pointer]:
+                - /url: /search?q=ftmthreads&serp_type=tags&tag_id=18407776435119309
+              - link "Free Sudan" [ref=e232] [cursor=pointer]:
+                - /url: /search?q=freesudan&serp_type=tags&tag_id=18406669447005848
+              - link "Free Congo" [ref=e236] [cursor=pointer]:
+                - /url: /search?q=freecongo&serp_type=tags&tag_id=18311310247117262
+              - link "Free Lebanon" [ref=e240] [cursor=pointer]:
+                - /url: /search?q=freelebanon&serp_type=tags&tag_id=18330544060096684
+              - link "Israeli War Crimes" [ref=e244] [cursor=pointer]:
+                - /url: /search?q=israeliwarcrimes&serp_type=tags&tag_id=18318025339108142
+              - link "Twin Peaks" [ref=e248] [cursor=pointer]:
+                - /url: /search?q=twinpeaks&serp_type=tags&tag_id=18398345266059140
+              - link "Algorithm" [ref=e252] [cursor=pointer]:
+                - /url: /search?q=algorithm&serp_type=tags&tag_id=18407932054046023
+              - link "Muppets Threads" [ref=e256] [cursor=pointer]:
+                - /url: /search?q=muppetsthreads&serp_type=tags&tag_id=18401794759052129
+              - link "PBS" [ref=e260] [cursor=pointer]:
+                - /url: /search?q=pbs&serp_type=tags&tag_id=18406058938050488
+              - link "Israel Is a Terrorist State" [ref=e264] [cursor=pointer]:
+                - /url: /search?q=israelisaterroriststate&serp_type=tags&tag_id=18396595777031496
+              - link "Muppets" [ref=e268] [cursor=pointer]:
+                - /url: /search?q=muppets&serp_type=tags&tag_id=18387510010065673
+              - link "Viewers Like You" [ref=e272] [cursor=pointer]:
+                - /url: /search?q=viewerslikeyou&serp_type=tags&tag_id=18319296433117993
+              - link "David Lynch" [ref=e276] [cursor=pointer]:
+                - /url: /search?q=davidlynch&serp_type=tags&tag_id=18299654101125606
+              - link "Millennial Threads" [ref=e280] [cursor=pointer]:
+                - /url: /search?q=millennialthreads&serp_type=tags&tag_id=18335112103127823
+              - link "BladeRunner2099" [ref=e284] [cursor=pointer]:
+                - /url: /search?q=bladerunner2099&serp_type=tags&tag_id=18414883474024741
+              - link "simpsonsthreads" [ref=e288] [cursor=pointer]:
+                - /url: /search?q=simpsonsthreads&serp_type=tags&tag_id=18438543505045761
+              - link "pictures of sue" [ref=e292] [cursor=pointer]:
+                - /url: /search?q=picturesofsue&serp_type=tags&tag_id=18555277261009507
+              - link "People Who Hate JD Vance" [ref=e296] [cursor=pointer]:
+                - /url: /search?q=peoplewhohatejdvance&serp_type=tags&tag_id=18653699407049543
+              - link "luigiMangione" [ref=e300] [cursor=pointer]:
+                - /url: /search?q=luigimangione&serp_type=tags&tag_id=18474128047014217
+              - link "iPhone" [ref=e304] [cursor=pointer]:
+                - /url: /search?q=iphone&serp_type=tags&tag_id=18406303606013317
+            - generic [ref=e308]:
+              - link "20.3K followers" [ref=e311] [cursor=pointer]:
+                - /url: /login
+              - generic [ref=e314]:
+                - link [ref=e315] [cursor=pointer]:
+                  - /url: https://www.instagram.com/erikveland/
+                  - img "Instagram" [ref=e317]
+                - button [ref=e320] [cursor=pointer]:
+                  - img "More" [ref=e322]
+          - generic [ref=e326]:
+            - link "Follow" [ref=e327] [cursor=pointer]:
+              - /url: /login?interaction_source=FOLLOW&show_choice_screen=false
+            - link "Mention" [ref=e329] [cursor=pointer]:
+              - /url: /login?interaction_source=OTHER&show_choice_screen=false
+          - generic [ref=e332]:
+            - link "Threads" [ref=e335] [cursor=pointer]:
+              - /url: /@erikveland
+            - link "Replies" [ref=e342] [cursor=pointer]:
+              - /url: /@erikveland/replies
+            - link "Media" [ref=e348] [cursor=pointer]:
+              - /url: /@erikveland/media
+            - link "Reposts" [ref=e354] [cursor=pointer]:
+              - /url: /@erikveland/reposts
+          - generic [ref=e359]:
+            - generic [ref=e362]:
+              - generic [ref=e364] [cursor=pointer]:
+                - generic [ref=e365]: Pinned
+                - generic [ref=e372]:
+                  - link [ref=e378]:
+                    - /url: /@erikveland
+                    - img "erikveland's profile picture" [ref=e380]
+                  - generic [ref=e382]:
+                    - generic [ref=e383]:
+                      - link "erikveland" [ref=e388]:
+                        - /url: /@erikveland
+                      - link [ref=e394]:
+                        - /url: /@erikveland/post/DHpd5t2JRe3
+                        - time [ref=e395]: 25/03/2025
+                    - button [ref=e398]:
+                      - img "More" [ref=e400]
+                  - generic [ref=e404]:
+                    - generic [ref=e405]:
+                      - generic [ref=e406]: MASTER THREAD 🧵
+                      - generic [ref=e408]: Here I'll put link to all my threads, organised by topic and in a sensible reading order. Please share and uhhh...enjoy.
+                    - generic [ref=e411]:
+                      - button "Like 1K" [ref=e413]:
+                        - generic [ref=e415]:
+                          - img "Like" [ref=e416]
+                          - generic [ref=e418]: 1K
+                      - button "Comment 278" [ref=e422]:
+                        - generic [ref=e424]:
+                          - img "Comment" [ref=e425]
+                          - generic [ref=e427]: "278"
+                      - button "Repost 491" [ref=e431]:
+                        - generic [ref=e433]:
+                          - img "Repost" [ref=e434]
+                          - generic [ref=e436]: "491"
+                      - button "Share 116" [ref=e440]:
+                        - generic [ref=e442]:
+                          - img "Share" [ref=e443]
+                          - generic [ref=e445]: "116"
+              - generic [ref=e450] [cursor=pointer]:
+                - link [ref=e456]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e458]
+                - generic [ref=e460]:
+                  - generic [ref=e461]:
+                    - link "erikveland" [ref=e466]:
+                      - /url: /@erikveland
+                    - link [ref=e472]:
+                      - /url: /@erikveland/post/DHpd59iJ0M2
+                      - time [ref=e473]: 25/03/2025
+                  - generic [ref=e474]:
+                    - generic [ref=e475]:
+                      - img "A Threads user's profile picture" [ref=e477]
+                      - img "Liked by original author" [ref=e479]
+                    - button [ref=e485]:
+                      - img "More" [ref=e487]
+                - generic [ref=e490]:
+                  - generic [ref=e491]: 🪡 Fascist America and how to resist
+                  - generic [ref=e495]:
+                    - button "Like 401" [ref=e497]:
+                      - generic [ref=e499]:
+                        - img "Like" [ref=e500]
+                        - generic [ref=e502]: "401"
+                    - button "Comment 75" [ref=e506]:
+                      - generic [ref=e508]:
+                        - img "Comment" [ref=e509]
+                        - generic [ref=e511]: "75"
+                    - button "Repost 125" [ref=e515]:
+                      - generic [ref=e517]:
+                        - img "Repost" [ref=e518]
+                        - generic [ref=e520]: "125"
+                    - button "Share 41" [ref=e524]:
+                      - generic [ref=e526]:
+                        - img "Share" [ref=e527]
+                        - generic [ref=e529]: "41"
+            - generic [ref=e534]:
+              - generic [ref=e537] [cursor=pointer]:
+                - link [ref=e543]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e545]
+                - generic [ref=e547]:
+                  - generic [ref=e548]:
+                    - link "erikveland" [ref=e553]:
+                      - /url: /@erikveland
+                    - generic [ref=e556]:
+                      - link "YouTube" [ref=e563]:
+                        - /url: /search?q=YouTube&serp_type=tags&tag_id=18394116265001868
+                      - link "16 hours ago" [ref=e569]:
+                        - /url: /@erikveland/post/Dgj0H9Ykqsx
+                        - time [ref=e570]:
+                          - generic "16 hours ago" [ref=e572]: 16h
+                  - button [ref=e575]:
+                    - img "More" [ref=e577]
+                - generic [ref=e581]:
+                  - generic [ref=e582]: Someone just commented on a YouTube video I uploaded in 2009. The highest quality version of quite possibly the best most unknown music video in the world, Chris Dane Owen's Shine on Me.
+                  - generic [ref=e586]:
+                    - button [ref=e588]:
+                      - img "Like" [ref=e591]
+                    - button "Comment 2" [ref=e594]:
+                      - generic [ref=e596]:
+                        - img "Comment" [ref=e597]
+                        - generic [ref=e599]: "2"
+                    - button [ref=e603]:
+                      - img "Repost" [ref=e606]
+                    - button [ref=e609]:
+                      - img "Share" [ref=e612]
+              - generic [ref=e616] [cursor=pointer]:
+                - link [ref=e622]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e624]
+                - generic [ref=e626]:
+                  - generic [ref=e627]:
+                    - link "erikveland" [ref=e632]:
+                      - /url: /@erikveland
+                    - generic [ref=e635]:
+                      - link "YouTube" [ref=e642]:
+                        - /url: /search?q=YouTube&serp_type=tags&tag_id=18394116265001868
+                      - link "16 hours ago" [ref=e648]:
+                        - /url: /@erikveland/post/Dgj0ITQkgTl
+                        - time [ref=e649]:
+                          - generic "16 hours ago" [ref=e651]: 16h
+                  - button [ref=e654]:
+                    - img "More" [ref=e656]
+                - generic [ref=e660]:
+                  - generic [ref=e663]:
+                    - text: Which led me to discover I had not read any comments on it for over 17 years! The artist himself commented on it!!
+                    - link "youtube.com/watch…" [ref=e664]:
+                      - /url: https://l.threads.com/?u=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DExCnVZQGgGI%26lc%3DUgyyzaBH645sRQYuqE54AaABAg&e=AUAhJW-ZZXta6qWU1ZKAkpsyOo7sOXGGsxv7IYTwjwqvPtRW-Soa_6sxxFno401oviS8xAhbjQb2wtQJsuMsl0z74QB9d-uvqaUB8C48sIqCevr4fSqCzYv_Gnyli85Js7sqw5hJ8YUgJbCH
+                  - link "Comment from @chuckie5579 youtube.com Comment from @chuckie5579" [ref=e666]:
+                    - /url: https://l.threads.com/?u=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DExCnVZQGgGI%26lc%3DUgyyzaBH645sRQYuqE54AaABAg&e=AUB53IZKLq05X3cnHGsWVbwYiyQ01jOV7FDQ8x8BDoeoEnw1ubMfJ7FjACErblNBCOkgZJVFtbYGrrEH67XPlqNqf4edMcvaHM-8C8MQeD_vLB8QGxXmyJYunM6uZzkIQStmG8_08rSrZ8W7
+                    - generic [ref=e667]:
+                      - img "Comment from @chuckie5579" [ref=e668]
+                      - generic [ref=e670]:
+                        - generic [ref=e671]: youtube.com
+                        - generic [ref=e676]: Comment from @chuckie5579
+                  - generic [ref=e680]:
+                    - button [ref=e682]:
+                      - img "Like" [ref=e685]
+                    - button "Comment 1" [ref=e688]:
+                      - generic [ref=e690]:
+                        - img "Comment" [ref=e691]
+                        - generic [ref=e693]: "1"
+                    - button [ref=e697]:
+                      - img "Repost" [ref=e700]
+                    - button [ref=e703]:
+                      - img "Share" [ref=e706]
+              - generic [ref=e710] [cursor=pointer]:
+                - link [ref=e716]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e718]
+                - generic [ref=e720]:
+                  - generic [ref=e721]:
+                    - link "erikveland" [ref=e726]:
+                      - /url: /@erikveland
+                    - generic [ref=e729]:
+                      - link "YouTube" [ref=e736]:
+                        - /url: /search?q=YouTube&serp_type=tags&tag_id=18394116265001868
+                      - link "16 hours ago" [ref=e742]:
+                        - /url: /@erikveland/post/Dgj0IsLkrvF
+                        - time [ref=e743]:
+                          - generic "16 hours ago" [ref=e745]: 16h
+                  - button [ref=e748]:
+                    - img "More" [ref=e750]
+                - generic [ref=e753]:
+                  - generic [ref=e754]: Sorry I was late to respond everyone!
+                  - generic [ref=e758]:
+                    - button [ref=e760]:
+                      - img "Like" [ref=e763]
+                    - button [ref=e766]:
+                      - img "Comment" [ref=e769]
+                    - button [ref=e772]:
+                      - img "Repost" [ref=e775]
+                    - button [ref=e778]:
+                      - img "Share" [ref=e781]
+            - generic [ref=e785]:
+              - generic [ref=e788] [cursor=pointer]:
+                - link [ref=e794]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e796]
+                - generic [ref=e798]:
+                  - generic [ref=e799]:
+                    - link "erikveland" [ref=e804]:
+                      - /url: /@erikveland
+                    - generic [ref=e807]:
+                      - link "DJ Threads" [ref=e814]:
+                        - /url: /search?q=DJ%20Threads&serp_type=tags&tag_id=18314417938116367
+                      - link "16 hours ago" [ref=e820]:
+                        - /url: /@erikveland/post/Dgjy_r1khKd
+                        - time [ref=e821]:
+                          - generic "16 hours ago" [ref=e823]: 16h
+                  - button [ref=e826]:
+                    - img "More" [ref=e828]
+                - generic [ref=e832]:
+                  - generic [ref=e835]:
+                    - text: "THREAD: Hey, so I made my own DJ app - much like"
+                    - link "@deadmau5" [ref=e839]:
+                      - /url: /@deadmau5
+                    - text: did. Why would I do that? Serato just brought out their own iOS DJ app? How can I possibly compete with these juggernauts? Well... 🧵
+                  - generic [ref=e842]:
+                    - button "Like 25" [ref=e844]:
+                      - generic [ref=e846]:
+                        - img "Like" [ref=e847]
+                        - generic [ref=e849]: "25"
+                    - button "Comment 28" [ref=e853]:
+                      - generic [ref=e855]:
+                        - img "Comment" [ref=e856]
+                        - generic [ref=e858]: "28"
+                    - button "Repost 2" [ref=e862]:
+                      - generic [ref=e864]:
+                        - img "Repost" [ref=e865]
+                        - generic [ref=e867]: "2"
+                    - button "Share 1" [ref=e871]:
+                      - generic [ref=e873]:
+                        - img "Share" [ref=e874]
+                        - generic [ref=e876]: "1"
+              - generic [ref=e881] [cursor=pointer]:
+                - link [ref=e887]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e889]
+                - generic [ref=e891]:
+                  - generic [ref=e892]:
+                    - link "erikveland" [ref=e897]:
+                      - /url: /@erikveland
+                    - generic [ref=e900]:
+                      - link "DJ Threads" [ref=e907]:
+                        - /url: /search?q=DJ%20Threads&serp_type=tags&tag_id=18314417938116367
+                      - link "16 hours ago" [ref=e913]:
+                        - /url: /@erikveland/post/DgjzAMtkgX2
+                        - time [ref=e914]:
+                          - generic "16 hours ago" [ref=e916]: 16h
+                  - button [ref=e919]:
+                    - img "More" [ref=e921]
+                - generic [ref=e925]:
+                  - generic [ref=e926]: "In 2011, Native Instruments released Traktor DJ for the iPad (and later the iPhone). Djay had already released theirs by the time, but what NI did back then was absolute magic: A touch first, digital first - break from existing DJ apps. No virtual platters. No awkward importing of files. No, ugh, Rekordbox."
+                  - link [ref=e933]:
+                    - /url: /@erikveland/post/DgjzAMtkgX2/media
+                  - generic [ref=e939]:
+                    - button "Like 4" [ref=e941]:
+                      - generic [ref=e943]:
+                        - img "Like" [ref=e944]
+                        - generic [ref=e946]: "4"
+                    - button "Comment 1" [ref=e950]:
+                      - generic [ref=e952]:
+                        - img "Comment" [ref=e953]
+                        - generic [ref=e955]: "1"
+                    - button [ref=e959]:
+                      - img "Repost" [ref=e962]
+                    - button [ref=e965]:
+                      - img "Share" [ref=e968]
+              - generic [ref=e972] [cursor=pointer]:
+                - link [ref=e978]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e980]
+                - generic [ref=e982]:
+                  - generic [ref=e983]:
+                    - link "erikveland" [ref=e988]:
+                      - /url: /@erikveland
+                    - generic [ref=e991]:
+                      - link "DJ Threads" [ref=e998]:
+                        - /url: /search?q=DJ%20Threads&serp_type=tags&tag_id=18314417938116367
+                      - link "16 hours ago" [ref=e1004]:
+                        - /url: /@erikveland/post/DgjzA_okhV5
+                        - time [ref=e1005]:
+                          - generic "16 hours ago" [ref=e1007]: 16h
+                  - button [ref=e1010]:
+                    - img "More" [ref=e1012]
+                - generic [ref=e1016]:
+                  - generic [ref=e1017]: The design philosophy and UX flow immediately resonated with me, and it became my DJ tool of choice for the next decade. NI released TDJ2 (of which I was part of the testing team), but it never quite captured the special magic of the combo of TDJ1 + Z1 controller. It was the perfect mobile DJ setup. One that I would bring across the world - to clubs, festivals, weddings, parties, beaches and more.
+                  - generic [ref=e1021]:
+                    - button "Like 2" [ref=e1023]:
+                      - generic [ref=e1025]:
+                        - img "Like" [ref=e1026]
+                        - generic [ref=e1028]: "2"
+                    - button "Comment 1" [ref=e1032]:
+                      - generic [ref=e1034]:
+                        - img "Comment" [ref=e1035]
+                        - generic [ref=e1037]: "1"
+                    - button [ref=e1041]:
+                      - img "Repost" [ref=e1044]
+                    - button [ref=e1047]:
+                      - img "Share" [ref=e1050]
+              - generic [ref=e1054] [cursor=pointer]:
+                - link [ref=e1060]:
+                  - /url: /@erikveland
+                  - img "erikveland's profile picture" [ref=e1062]
+                - generic [ref=e1064]:
+                  - generic [ref=e1065]:
+                    - link "erikveland" [ref=e1070]:
+                      - /url: /@erikveland
+                    - generic [ref=e1073]:
+                      - link "DJ Threads" [ref=e1080]:
+                        - /url: /search?q=DJ%20Threads&serp_type=tags&tag_id=18314417938116367
+                      - link "16 hours ago" [ref=e1086]:
+                        - /url: /@erikveland/post/DgjzBaDEny1
+                        - time [ref=e1087]:
+                          - generic "16 hours ago" [ref=e1089]: 16h
+                  - button [ref=e1092]:
+                    - img "More" [ref=e1094]
+                - generic [ref=e1097]:
+                  - generic [ref=e1098]: But through a series of increasingly baffling array of supported/non-supported hardware releases and a buyout, TDJ was forgotten about. Let alone TDJ1 which was abandoned and removed from the App Store sometime around TDJ2 release - which also has its listing removed.
+                  - generic [ref=e1102]:
+                    - button "Like 2" [ref=e1104]:
+                      - generic [ref=e1106]:
+                        - img "Like" [ref=e1107]
+                        - generic [ref=e1109]: "2"
+                    - button "Comment 1" [ref=e1113]:
+                      - generic [ref=e1115]:
+                        - img "Comment" [ref=e1116]
+                        - generic [ref=e1118]: "1"
+                    - button [ref=e1122]:
+                      - img "Repost" [ref=e1125]
+                    - button [ref=e1128]:
+                      - img "Share" [ref=e1131]
+            - status "Loading..." [ref=e1134]:
+              - img "Loading..." [ref=e1135]
+            - status "Loading..." [ref=e1147]:
+              - img "Loading..." [ref=e1148]
+          - generic [ref=e1158]:
+            - generic [ref=e1159]: Log in to see more from erikveland.
+            - link "Log in" [ref=e1161] [cursor=pointer]:
+              - /url: /login?show_choice_screen=false
+    - generic [ref=e1163]:
+      - generic [ref=e1164]:
+        - generic [ref=e1165]: Log in or sign up for Threads
+        - generic [ref=e1166]: See what people are talking about and join the conversation.
+        - button [ref=e1167] [cursor=pointer]:
+          - generic [ref=e1168]:
+            - img "Instagram" [ref=e1169]
+            - generic [ref=e1171]:
+              - status "Loading..." [ref=e1172]
+              - status "Loading..." [ref=e1173]
+        - link "Log in with username instead" [ref=e1175] [cursor=pointer]:
+          - /url: /login?show_choice_screen=false
+      - contentinfo [ref=e1176]:
+        - list [ref=e1177]:
+          - listitem [ref=e1178]:
+            - generic [ref=e1179]: © 2026
+          - listitem [ref=e1180]:
+            - link "Threads Terms" [ref=e1182] [cursor=pointer]:
+              - /url: https://help.instagram.com/769983657850450
+          - listitem [ref=e1183]:
+            - link "Privacy Policy" [ref=e1185] [cursor=pointer]:
+              - /url: https://help.instagram.com/515230437301944
+          - listitem [ref=e1186]:
+            - link "Cookies Policy" [ref=e1188] [cursor=pointer]:
+              - /url: https://help.instagram.com/1896641480634370/
+          - listitem [ref=e1189]:
+            - button "Report a problem" [ref=e1190] [cursor=pointer]

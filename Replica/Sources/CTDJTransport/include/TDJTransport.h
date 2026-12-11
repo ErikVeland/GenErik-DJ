@@ -105,6 +105,10 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_CUE_RECALL_PREVIEW 1
 #define TDJ_CUE_RECALL_PARK_SLICING 2
 #define TDJ_SYNC_RESTORE 17
+#define TDJ_SYNC_PHASE_FROM_POSITION 0
+#define TDJ_SYNC_PHASE_ALIGNED 1
+#define TDJ_SYNC_PHASE_OFFSET 2
+#define TDJ_SYNC_PHASE_WAVEFORM_RELEASE 3
 #define TDJ_FREE_RATE 18
 #define TDJ_ADAPTIVE_GRID 19
 #define TDJ_RECOVERY_REPLAY 20
@@ -230,7 +234,7 @@ typedef struct {
 typedef struct {
     uint64_t generation, last_start_frame, last_master_audio_frame;
     int32_t state, synced, keylock, groove_sync;
-    bool released_synced_waveform;
+    uint8_t sync_phase;
     double source_frame, scratch_report_frame, scratch_reserve_rate, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
     double prepared_preview_frame, early_preview_exit_frame;
     double source_sample_rate, grid_anchor;

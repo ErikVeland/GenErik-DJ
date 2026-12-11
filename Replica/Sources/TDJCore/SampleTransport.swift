@@ -249,6 +249,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let fluxEnabled: Bool
     public let touchActive: Bool
     package let releasedSyncedWaveform: Bool?
+    package let retainedSyncNeedsAlignment: Bool?
     public let jumpPending: Bool
     public let loopStart: Double
     public let loopEnd: Double
@@ -341,7 +342,13 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         rolling = value.loop_rolling != 0
         fluxEnabled = value.flux_enabled != 0
         touchActive = value.touch_active != 0
-        releasedSyncedWaveform = value.released_synced_waveform ? true : nil
+        let syncPhase = Int32(value.sync_phase)
+        releasedSyncedWaveform = syncPhase == TDJ_SYNC_PHASE_WAVEFORM_RELEASE ? true : nil
+        switch syncPhase {
+        case TDJ_SYNC_PHASE_ALIGNED: retainedSyncNeedsAlignment = false
+        case TDJ_SYNC_PHASE_OFFSET: retainedSyncNeedsAlignment = true
+        default: retainedSyncNeedsAlignment = nil
+        }
         jumpPending = value.jump_pending != 0
         loopStart = value.loop_start
         loopEnd = value.loop_end

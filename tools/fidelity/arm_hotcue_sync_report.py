@@ -50,12 +50,16 @@ class HotcueSyncReport(TabletSync):
     def report(self, player, frame):
         put(MIX_CLOCK + 0x24, *words(frame))
         self.archive.call(0x17F468, player, MIX_CLOCK, self.display)
+        peer = self.players[self.players.index(player) ^ 1]
+        self.archive.call(0x1865F6, peer)
+        peer_phase = arm.reg_read(regs[0])
         self.archive.call(0x17ECCC, player)
         synced = arm.reg_read(regs[0])
         self.archive.call(0x1865F6, player)
         return {
             "sync": synced,
             "phase": arm.reg_read(regs[0]),
+            "peer_phase": peer_phase,
             "source_time": pair(*get(self.display, 2)),
         }
 
@@ -124,11 +128,13 @@ if __name__ == "__main__":
                 assert CUE_TIME < result["held"]["source_time"] < CUE_TIME + 500_000
                 for stage in ("before", "held", "released"):
                     assert (result[stage]["sync"], result[stage]["phase"]) == (1, initial_phase)
+                    assert result[stage]["peer_phase"] == 1
             assert held["phase_calls"] == []
             assert (held["after"]["sync"], held["after"]["phase"]) == (1, initial_phase)
             assert tapped["routes"][0][0:2] == ("set", deck)
             assert tapped["routes"][0][3] == 1 - initial_phase
             assert (tapped["after"]["sync"], tapped["after"]["phase"]) == (1 - initial_phase, 0)
+            assert held["after"]["peer_phase"] == tapped["after"]["peer_phase"] == 1
             assert tapped_pcm[deck ^ 1] == held_pcm[deck ^ 1]
             assert all(left or right for left, right in held_pcm[deck ^ 1])
             print(json.dumps(dict(deck=deck, tempo=tempo, flux=flux, initial_phase=initial_phase,
