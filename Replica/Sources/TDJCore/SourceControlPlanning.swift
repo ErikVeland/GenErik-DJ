@@ -546,8 +546,8 @@ extension SourceControl {
                     } else if value == Self.restartPadPreviewValue {
                         let sourceRate = state.sourceSampleRate ?? snapshot.sampleRate
                         let requested = state.sourceFrame + 512 * sourceRate / 44100 * state.speed
-                        if !state.keylock && state.adaptiveMap == nil && state.speed != 1 {
-                            let firstRead = tdj_prepared_hotcue_preroll(requested, sourceRate, state.speed, false)
+                        if state.adaptiveMap == nil && state.speed != 1 {
+                            let firstRead = tdj_prepared_hotcue_preroll(requested, sourceRate, state.speed, state.keylock)
                             let fadeFrames = round(255 * snapshot.sampleRate / 44100)
                             target.position = bounded(firstRead + fadeFrames * sourceRate / snapshot.sampleRate * state.speed)
                         } else {

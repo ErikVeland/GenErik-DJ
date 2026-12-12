@@ -114,6 +114,57 @@ func freezePadVarispeedKeepsTheArchivedSourceAndOutputClocks(speed: Double, drag
     #expect(abs(after.sourceFrame - (firstRead + 256 * speed)) < 0.000001)
 }
 
+@Test(arguments: [0.8, 1.25], [512, 3584])
+func freezePadKeyLockKeepsTheArchivedScratchAndReturnClocks(speed: Double, dragFrames: Int) throws {
+    let rate = 44100.0
+    let core = try SampleTransport(sampleRate: rate)
+    let asset = try stereoAsset(rate: rate, frames: 160_000, left: 0.2, right: 0.05)
+    let generation = try core.load(
+        asset, deck: .a, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate),
+        synced: false, keylock: true)
+    core.processControlsWhileIdle()
+    try core.setFreeRate(speed, deck: .a, generation: generation)
+    // Start the admitted pad on the same stretched-cache frame as the archive.
+    let pad = tdj_prepared_hotcue_preroll(132_300, rate, speed, true) + 255 * Double(Float(speed))
+    try core.submit(.cueRecall(.a, generation, frame: pad, loopEnd: nil, quantum: 0, preview: true))
+    for _ in 0..<8 { _ = core.renderOffline(frames: 64) }
+
+    try core.submit(.performance(.touch, .a, generation, value: SourceControl.beginPadPreviewDragValue,
+                                 end: 0, enabled: false, quantum: 0))
+    core.processControlsWhileIdle()
+    let scratch = try #require(core.snapshot()?.a)
+    #expect(scratch.sourceFrame == (speed == 0.8 ? 132_406 : 132_750))
+    #expect(scratch.keylock && scratch.touchActive)
+    for _ in 0..<(dragFrames / 64) {
+        let audio = core.renderOffline(frames: 64)
+        #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 > 0 })
+    }
+
+    try core.submit(.performance(.touch, .a, generation, value: SourceControl.restartPadPreviewValue,
+                                 end: 0, enabled: false, quantum: 0))
+    core.processControlsWhileIdle()
+    let scheduled = try #require(core.snapshot())
+    #expect(scheduled.a.jumpPending)
+    let deadline = Int((scheduled.a.pendingJumpBeat * rate / 2).rounded())
+    #expect(deadline == (dragFrames == 512 ? 1534 : 4602))
+    let cacheFrame: Double
+    if speed == 0.8 {
+        cacheFrame = dragFrames == 512 ? 166_208 : 169_275
+    } else {
+        cacheFrame = dragFrames == 512 ? 107_018 : 110_084
+    }
+    var frames = deadline + 1 - (512 + dragFrames)
+    while frames > 0 {
+        let count = min(64, frames)
+        let audio = core.renderOffline(frames: count)
+        #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 > 0 })
+        frames -= count
+    }
+    let continued = try #require(core.snapshot()?.a)
+    #expect(!continued.jumpPending && continued.touchActive && continued.keylock)
+    #expect(abs(continued.sourceFrame - (cacheFrame + 256) * Double(Float(speed))) < 0.001)
+}
+
 @Test func legacyQueuedPlayIsSilentUntilTheSelectedBeatPhase() throws {
     let selectedFrame = 1234.5
     let playPressedAt = 36_000

@@ -519,6 +519,10 @@ extern "C" void tdj_keylock_inherit_trace(tdj_keylock *p, const tdj_keylock *old
 extern "C" void tdj_keylock_reset(tdj_keylock *p) {
     p->reset();
 }
+extern "C" void tdj_keylock_fade_in(tdj_keylock *p) {
+    p->seen = true;
+    p->mix = 0;
+}
 extern "C" bool tdj_keylock_spectral(const tdj_keylock *p) {
     return p->mix > 0;
 }

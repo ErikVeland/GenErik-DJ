@@ -2569,7 +2569,7 @@ static bool grid_reset_voice_matches(tdj_engine *e, int index) {
 }
 
 static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline, unsigned length,
-                                    double *left, double *right) {
+                                    dry_transition *scratch, double *left, double *right) {
     grid_reset_voice *voice = &e->grid_reset_voices[index];
     unsigned remaining = (unsigned)(deadline - e->frame);
     int state = atomic_load_explicit(&voice->state, memory_order_acquire);
@@ -2589,8 +2589,12 @@ static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline,
     unsigned lead_index = length - 1 - remaining;
     unsigned age = (unsigned)(e->frame - voice->fade_start);
     double incoming = (double)age / length, outgoing = (double)(length - 1 - age) / length;
-    *left = *left * outgoing + voice->lead.left[lead_index] * incoming;
-    *right = *right * outgoing + voice->lead.right[lead_index] * incoming;
+    *left *= outgoing;
+    *right *= outgoing;
+    if (scratch)
+        scratch_filter_pair(scratch, left, right, SCRATCH_GAIN_ONE + 1);
+    *left += voice->lead.left[lead_index] * incoming;
+    *right += voice->lead.right[lead_index] * incoming;
     return true;
 }
 
@@ -4287,7 +4291,7 @@ static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) 
         return TDJ_OK;
     double rate = d->asset->rate;
     double speed = source_rate(e, d);
-    if (fabs(speed - 1) > 1e-12 && (d->keylock || d->map.count || d->groove.mode))
+    if (fabs(speed - 1) > 1e-12 && (d->map.count || d->groove.mode))
         return TDJ_OK;
     double report = tdj_prepared_hotcue_report(d->position, 0, rate, speed, d->keylock, false);
     if (d->bpm > 0)
@@ -5125,8 +5129,14 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         uint64_t output = output_frame_for_beat(e, deadline, true);
         double elapsed = output > e->frame ? (double)(output - e->frame) : 0;
         double speed = source_rate(e, d);
-        double step = d->asset->rate / e->rate * speed;
-        double entry = d->position + elapsed * step;
+        bool stretched = d->pad_preview_drag && d->keylock && (float)speed != 1;
+        double step = d->asset->rate / e->rate * (stretched ? (float)speed : speed);
+        double source = d->position;
+        if (stretched) {
+            // The raw voice reports a whole 44.1 kHz frame before projection.
+            source = trunc(source * 44100 / d->asset->rate) * d->asset->rate / 44100;
+        }
+        double entry = source + elapsed * step;
         if (d->bpm > 0)
             entry = round(deck_frame(d, round(deck_beat(d, entry) * 4096) / 4096));
         if (!isfinite(entry) || entry < 0 || entry >= d->asset->frames)
@@ -5142,13 +5152,19 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         if (d->pad_preview_drag) {
             double position = entry;
             if (fabs(speed - 1) > 1e-12) {
-                double first_read = prepared_hotcue_preroll(entry, d->asset->rate, speed, false);
+                double first_read = prepared_hotcue_preroll(entry, d->asset->rate, speed, d->keylock);
                 position = first_read + (prepared_hotcue_fade_length(e->rate) - 1) * step;
             }
             if (position >= 0 && position < d->asset->frames) {
                 proposed.pad_preview_return_frame = output;
                 proposed.pad_preview_return_position = position;
                 proposed.pad_preview_return_step = step;
+                if (stretched) {
+                    proposed.jump_frame = position;
+                    proposed.jump_grid_reset = true;
+                    proposed.grid_reset_command = c.id;
+                    proposed.grid_reset_request_frame = e->frame;
+                }
             }
         }
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
@@ -6668,7 +6684,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             exit_frames[i] = d->tempo_change.deadline && !d->tempo_change.keeps_loop
                 ? d->tempo_change.deadline : output_frame_for_beat(e, d->jump_beat, true);
         else if (d->jump_pending && d->jump_grid_reset)
-            exit_frames[i] = output_frame_for_beat(e, d->jump_beat, false);
+            exit_frames[i] = d->pad_preview_return_frame ? d->pad_preview_return_frame
+                : output_frame_for_beat(e, d->jump_beat, false);
         grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
         if (atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
             (reset_voice->cut_frame != exit_frames[i] || !grid_reset_voice_matches(e, i)))
@@ -7046,6 +7063,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             } else if (jump_due) {
                 bool finished_pad_preroll = d->pad_preview_return_frame && d->pad_preview_return_frame == e->frame &&
                     transition->pad_preview_mixed_through == e->frame;
+                bool pad_keylock_return = d->pad_preview_return_frame && d->keylock && (float)source_rate(e, d) != 1;
                 grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
                 bool use_prepared_reset =
                     atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
@@ -7105,6 +7123,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     e->keylocks[i] = reset_voice->processor;
                     reset_voice->processor = old;
                     atomic_store_explicit(&reset_voice->state, RESET_VOICE_IDLE, memory_order_release);
+                } else if (pad_keylock_return) {
+                    // Keep the raw replacement audible while Key Lock fades in.
+                    tdj_keylock_fade_in(e->keylocks[i]);
+                    d->keylock_enable_pending = true;
                 }
                 if (reset_tail.read_outgoing ||
                     (reset_tail.length && reset_tail.tail_count >= reset_tail.length - reset_tail.age)) {
@@ -7146,7 +7168,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 wrap_start = d->recovery_start;
                 wrap_end = d->recovery_end;
             }
-            bool render_keylock = d->keylock && !d->scratch_resume_at;
+            bool render_keylock = d->keylock && !d->scratch_resume_at && !d->pad_preview_drag;
             if (fade->length && fade->incoming_silent && (segment_boundary || !fade->age)) {
                 if (fade->incoming_preroll < 0) {
                     // A partial mixer segment cannot read across the start of the file.
@@ -7337,7 +7359,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (grid_reset_uses_pcm(e, i))
                     (void)mix_jump_preroll(d, d->jump_frame, remaining, age, preview_fade_length, step, NULL, &dl, &dr);
                 else if (d->keylock)
-                    (void)mix_prepared_grid_reset(e, i, exit_frames[i], preview_fade_length, &dl, &dr);
+                    (void)mix_prepared_grid_reset(e, i, exit_frames[i], preview_fade_length, NULL, &dl, &dr);
             }
             bool pad_filtered_on_entry = d->pad_preview_drag && fade->length;
             if (fade->length) {
@@ -7354,8 +7376,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 bool mixed = false;
                 if (d->jump_pending && incoming_ready && remaining && remaining < preview_fade_length) {
                     unsigned age = preview_fade_length - 1 - (unsigned)remaining;
-                    mixed = mix_jump_preroll(d, d->pad_preview_return_position, remaining, age, preview_fade_length,
-                                             d->pad_preview_return_step, pad_filtered_on_entry ? NULL : transition, &dl, &dr);
+                    dry_transition *scratch = pad_filtered_on_entry ? NULL : transition;
+                    // Select one incoming voice for the fade.
+                    if (d->jump_grid_reset && (!age || atomic_load_explicit(&e->grid_reset_voices[i].state,
+                                                                            memory_order_acquire) == RESET_VOICE_MIXING))
+                        mixed = mix_prepared_grid_reset(e, i, d->pad_preview_return_frame, preview_fade_length,
+                                                        scratch, &dl, &dr);
+                    if (!mixed)
+                        mixed = mix_jump_preroll(d, d->pad_preview_return_position, remaining, age, preview_fade_length,
+                                                d->pad_preview_return_step, scratch, &dl, &dr);
                     if (mixed)
                         transition->pad_preview_mixed_through = e->frame + 1;
                 }

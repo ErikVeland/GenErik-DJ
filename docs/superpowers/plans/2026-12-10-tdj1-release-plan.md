@@ -115,7 +115,8 @@
 - [x] Trace the first source read and output deadline in the archive at 0.8× and 1.25× with Key Lock off. [Archived rate replay](../../coordination/fidelity-1.5.1.md#r994-archived-freeze-drag-at-non-unity-speeds)
 - [x] Match the varispeed source and output clocks at 0.8× and 1.25×. Compare the held scratch and lift fade on stereo music with Key Lock off. [Varispeed results](../../coordination/fidelity-1.5.1.md#r994-varispeed-freeze-handoff-on-music)
 - [x] Trace the TDJ1 switch from the pitch-preserved pad to raw scratch audio and back. Measure the source position, the lift deadline and delayed cache reads. [Key Lock replay](../../coordination/fidelity-1.5.1.md#r994-archived-freeze-drag-with-key-lock)
-- [ ] Implement the Key Lock handoff. Reuse the prepared stretch data where it covers the return. Keep the raw voice audible while the return cache is cold. Check source position, both lift orders and stereo music with resident and streamed audio.
+- [x] Match the Key Lock scratch and lift clocks. Check prepared and late returns with resident and streamed stereo tones. Keep the raw replacement audible while the return cache is cold. [Host handoff](../../coordination/fidelity-1.5.1.md#r994-freeze-key-lock-handoff-in-generik)
+- [ ] Use the verified TDJ1 stretch cache for the prepared voice. Check both lift orders and compare stereo music with resident and streamed audio.
 - [ ] Verify initial pad admission, repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 

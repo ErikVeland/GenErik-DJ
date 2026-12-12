@@ -385,7 +385,17 @@ Lift schedules a pitch-preserved replacement 255 output frames before the deadli
 
 The 48 warm returns had continuous audio. When the replacement cache arrived 65 to 261 frames after its scheduled start, the longest silence was one frame. A delay of 321 to 517 frames left 65 to 257 frames of silence, up to 5.83 ms. The incoming cursor advanced during the wait. It recovered at the same position it would have reached with a warm cache.
 
-GenErik currently bypasses this scratch handoff with Key Lock on away from unity speed. It needs to preserve the stretched pad tail, read raw scratch PCM and return to the prepared stretched position. Keep audio continuous while the return cache is cold. This replay checks routing and timing with tagged samples. Host music comparisons, initial pad admission, repeated movement and file boundaries remain open. Evidence is in `TestBuilds/r994-freeze-keylock.HRI7fe/`.
+The replay checks routing and timing with tagged samples. Evidence is in `TestBuilds/r994-freeze-keylock.HRI7fe/`.
+
+### R994 Freeze Key Lock handoff in GenErik
+
+The first movement fades from the pitch-preserved pad into the raw scratch voice. Lift uses the archived source projection and output deadline. GenErik blends into the prepared stretch when it is ready at the start of the fade. If it is late, GenErik keeps the raw replacement audible and fades Key Lock in at the same source position.
+
+Four host timing cases matched the archived scratch entry, lift deadline and settled source position at 0.8× and 1.25×. Eight stereo tone cases covered resident and streamed audio with preparation before and during the fade. They verified raw pitch during scratch and restored pitch after lift. The prepared return required no additional stretch prime in the callback.
+
+The final host run passed all 76 cases, including the prior Freeze and S4 grid-reset checks. An earlier run reported one cold-source error in an S4 streamed case. All 48 S4 cases passed on the parent and on the final retry.
+
+The host uses the existing scheduled stretch worker. The exact TDJ1 cache audio and the full musical comparison remain open. The checks control preparation timing. Initial pad admission, repeated movement, file boundaries and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-host.EiYlmc/`.
 
 ### R994 session clip lookup
 

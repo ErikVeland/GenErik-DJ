@@ -4,12 +4,18 @@ import Testing
 @testable import TDJCore
 
 private func tonalAsset(
-    rate: Double = 48000, seconds: Double = 4, left: Double = 440, right: Double = 660, polarity: Double = 1
+    rate: Double = 48000, seconds: Double = 4, left: Double = 440, right: Double = 660, polarity: Double = 1,
+    streamURL: URL? = nil
 ) throws -> PCMAsset {
     var data = [Float](repeating: 0, count: Int(rate * seconds) * 2)
     for i in 0..<(data.count / 2) {
         data[i * 2] = Float(0.2 * sin(2 * .pi * left * Double(i) / rate))
         data[i * 2 + 1] = Float(polarity * 0.2 * sin(2 * .pi * right * Double(i) / rate))
+    }
+    if let streamURL {
+        try data.withUnsafeBytes { try Data($0).write(to: streamURL) }
+        return try PCMAsset(streamedFile: streamURL, frames: UInt64(data.count / 2), sampleRate: rate,
+                            outputSampleRate: rate)
     }
     return try PCMAsset(interleavedStereo: data, sampleRate: rate)
 }
@@ -59,6 +65,53 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
         #expect(abs(1200 * log2(frequency / 440)) < 3)
         #expect(abs(try #require(core.snapshot()?.a.sourceFrame) - source * 1.8) < 0.001)
     }
+}
+
+@Test(arguments: [0.8, 1.25], [(false, false), (true, false), (false, true), (true, true)])
+@MainActor func freezePadKeyLockUsesThePreparedLiftVoice(speed: Double, settings: (streamed: Bool, late: Bool)) async throws {
+    let rate = 44100.0
+    let cue = 132_300.0
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { if settings.streamed { try? FileManager.default.removeItem(at: file) } }
+    let asset = try tonalAsset(rate: rate, seconds: 5, streamURL: settings.streamed ? file : nil)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: cue, synced: false, keylock: true)
+    let ticket = try await asset.prepareSource(.init(position: cue, speed: max(1, speed), keylock: true),
+                                               generation: generation)
+    try core.submitPreparedLoad(generation: generation, preparationTicket: ticket)
+    core.processControlsWhileIdle()
+    try core.setFreeRate(speed, deck: .a, generation: generation)
+    try core.submit(.cueRecall(.a, generation, frame: cue, loopEnd: nil, quantum: 0, preview: true))
+    let preview = core.renderOffline(frames: 4096)
+    #expect(abs(measuredFrequency(preview.left[512...], rate: rate) - 440) < 1)
+    #expect(abs(measuredFrequency(preview.right[512...], rate: rate) - 660) < 1)
+
+    try core.submit(.performance(.touch, .a, generation, value: SourceControl.beginPadPreviewDragValue,
+                                 end: 0, enabled: false, quantum: 0))
+    let drag = core.renderOffline(frames: 3584)
+    #expect(abs(measuredFrequency(drag.left[512...], rate: rate) - 440 * speed) < 1)
+    #expect(abs(measuredFrequency(drag.right[512...], rate: rate) - 660 * speed) < 1)
+    let lift = try core.submit(.performance(.touch, .a, generation, value: SourceControl.restartPadPreviewValue,
+                                            end: 0, enabled: false, quantum: 0))
+    core.processControlsWhileIdle()
+    let primes = try #require(metrics.summary().keylockPrimeProbe).events.count
+    let early = settings.late ? core.renderOffline(frames: 320) : (left: [Float](), right: [Float]())
+    let prepared = try #require(core.prepareScheduledGridReset(.a, commandID: lift))
+    #expect(await prepared.value)
+    let remaining = core.renderOffline(frames: 4096 - early.left.count)
+    for (samples, frequency) in [(early.left + remaining.left, 440.0), (early.right + remaining.right, 660.0)] {
+        #expect(abs(measuredFrequency(samples[1024...], rate: rate) - frequency) < 1)
+        for start in stride(from: 0, to: samples.count, by: 64) {
+            #expect(samples[start..<start + 64].contains { abs($0) > 0.005 })
+        }
+    }
+    let finalPrimes = try #require(metrics.summary().keylockPrimeProbe).events.count
+    #expect(finalPrimes == primes + (settings.late ? 1 : 0))
+    #expect(core.snapshot()?.a.keylock == true)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    #expect(!core.streamingSummary().continuityFailed)
 }
 
 @Test(arguments: [44100.0, 48000.0])
