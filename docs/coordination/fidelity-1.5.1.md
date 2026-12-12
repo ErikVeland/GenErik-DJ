@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December long-loop recall benchmark
+
+The frozen 40-case benchmark on local `main` at `229606cc1955ba0955ee06985734d842e0d7f843` recorded **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. All 37 selected host tests passed and all 12 scored ARM groups completed. Every case kept its earlier classification. Logs and per-case results are in `TestBuilds/r994-main-rubric-229606cc/`.
+
+The focused stereo replays verified the prepared opening of an oversized loop and the transition back to live Key Lock. T05 stays open for other cold recall paths, sustained playback and long-loop wrap fidelity. [Long-loop evidence](#r994-prepared-audio-at-the-start-of-a-long-saved-loop)
+
 ### 13 December prepared-rate recall benchmark
 
 The frozen 40-case benchmark on local `main` at `363d44f58e3429d3a809bf4b67bfde4e42237749` recorded **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. All 37 selected host tests passed and all 12 scored ARM groups completed. Every case kept its earlier classification. The source, logs and per-case results are in `TestBuilds/r994-main-rubric-363d44f5/`.
@@ -278,7 +284,7 @@ At 0.5× and 0.625×, the four- and six-beat test loops require 143,482 to 267,0
 
 The original TDJ1 renderer played the opening with the same bounded source PCM. All 64 early lifts on long loops matched the destination and deadline. The largest handoff level difference fell from 7.80 dB with live Key Lock to 0.0024 dB with the prepared opening. The largest relative stereo RMS error during the handoff was 0.052%. The 32 one-beat controls reproduced their prepared output. [Preparation](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift)
 
-The 128 host replays near the cache end included 64 Flux lifts. Simply admitting the opening caused a jump when the cache ran out. Blending into live audio reduced that jump, but six lifts still showed a larger step at the start of the release fade. The release now captures both parts of the outgoing blend. All 128 replays kept their source and output timing. The largest handoff step fell from 35.65% to 32.30% of full scale against the live-only control. Resident and streamed PCM matched with no silent frames or additional samples above full scale in the measured windows. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+The 128 host replays near the cache end included 64 Flux lifts. Simply admitting the opening caused a jump when the cache ran out. Blending into live audio reduced that jump, but six lifts still showed a larger step at the start of the release fade. The release now captures both parts of the outgoing blend. All 128 replays kept their source and output timing. The largest handoff step fell from 35.65% to 32.30% of full scale against the live-only control. Resident and streamed PCM matched with no silent frames. Both modes recorded four samples above full scale in the measured windows. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
 The replays used two 44.1 kHz stereo excerpts and host decoders with prepared source reads. The Swift regression failed before the change and then passed at both speeds with 44.1 and 48 kHz output. All nine focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. The cache budget and idle preparation gate apply. Sustained A10X playback, other source rates and the long-loop wrap still need evidence. Logs, fixture scripts and source digests are in `TestBuilds/r994-long-saved-loop/`.
 
