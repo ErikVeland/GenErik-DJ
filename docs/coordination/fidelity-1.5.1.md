@@ -2175,6 +2175,37 @@ The native stereo regression failed before the phase correction and
 passed after it. All 48 focused Swift gesture cases and the iOS ARM64
 syntax check passed. Physical acceptance stays deferred.
 
+### R994 Stop fade after a settled Freeze return
+
+Once a prepared Freeze return settles, TDJ1 counts the stop fade on its
+44.1 kHz clock. GenErik now uses that gain above 44.1 kHz when the output
+sample aligns with the reference poll. The render keeps the last partial
+gain step when the output fade starts early.
+
+The host replay covers 24 TDJ1 captures, five source rates from 44.1 to
+192 kHz, and seven output rates from 22.05 to 192 kHz. It keeps the same
+44.1 kHz prepared cache for each source-rate variant and resamples the raw
+PCM before supplying it to the engine. The probe checks each command result.
+Its first 192 kHz stream test used too little prepared history and the
+engine rejected Key Lock. A quarter second of source history let both
+render paths run the same commands.
+
+All 840 resident and streamed pairs match byte for byte with no missing
+output frames. The 160 affected cases end on the same audible sample as
+the resampled TDJ1 reference at −90 dBFS. Before the change, their last
+audible sample differed by up to two output frames. The other 680 cases
+retain their PCM. All cases retain their scheduled return, callback of
+retirement and final source position.
+
+The supplied ARMv7 executable reproduced all 24 captures. The native
+gain regression failed before the correction and passed after it. All
+48 focused Swift gesture cases and the iOS ARM64 syntax check passed.
+
+Clipped prepared returns still differ by up to four output samples at
+192 kHz. Raw scratch interpolation, native decoder coverage for these
+rate variants and physical acceptance remain open. Evidence is in
+`TestBuilds/r994-freeze-eof-source-clock/`.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)

@@ -554,6 +554,16 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
             const unsigned check_frame = output_frame(lift + 640);
             const double offset = 165824 - 165000 + check_frame / scale - 907;
             assert(std::abs(right[check_frame - output_frame(lift)] - (0.25 + cache_slope * offset)) < 1e-7);
+            const unsigned poll = lift + (block == 64 ? 1216 : 1280);
+            const unsigned stop = static_cast<unsigned>(std::ceil((poll + 255) * scale));
+            for (unsigned frame : {output_frame(poll), output_frame(poll + 128), stop - 1}) {
+                const double reference_frame = frame / scale;
+                const double gain = (255 - std::max(0.0, reference_frame - poll)) / 256;
+                const double cache_frame = 165824 - 165000 + reference_frame - 907;
+                const double expected = 0.125 + (0.125 + cache_slope * cache_frame) * gain;
+                assert(std::abs(right[frame - output_frame(lift)] - expected) < 1e-7);
+            }
+            assert(right[stop - output_frame(lift)] == 0.125f);
         } else if (kind == FreezeEof::settledRaw) {
             assert(std::abs(left[649] - 0.15f) < 0.001f && left[650] == 0);
         } else if (kind == FreezeEof::settledPrepared) {

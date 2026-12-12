@@ -3364,7 +3364,7 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
         end->stop_frame = e->frame;
         end->stop_gain = age + (age < fade_length);
         end->stop_age = age;
-        if (!end->freeze_return && age == fade_length && e->rate != 44100) {
+        if (age == fade_length && e->rate != 44100 && (!end->freeze_return || e->rate > 44100)) {
             double step = 44100 / e->rate;
             double reference_frame = (double)e->frame * step;
             double phase = reference_frame - round(reference_frame);
@@ -3372,9 +3372,12 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
             bool reference_matches = e->rate > 44100 || phase == 0 ||
                 round(adjacent_reference_frame(reference_frame) * e->rate / 44100) != (double)e->frame;
             if (reference_matches && fabs(phase) <= step * 0.5 &&
-                phase + (fade_length - 2) * step < PREPARED_HOTCUE_FADE_LEAD) {
+                (end->freeze_return || phase + (fade_length - 2) * step < PREPARED_HOTCUE_FADE_LEAD)) {
                 end->stop_reference_step = step;
                 end->stop_reference_phase = phase;
+                // Keep a fractional last gain step if the output fade starts early.
+                if (end->freeze_return)
+                    end->stop_gain = (unsigned)ceil((PREPARED_HOTCUE_FADE_LEAD - phase) / step) + 1;
             }
         }
     }
