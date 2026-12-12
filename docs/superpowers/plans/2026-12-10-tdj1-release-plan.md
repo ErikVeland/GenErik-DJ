@@ -119,7 +119,8 @@
 - [x] Compare current Key Lock playback with TDJ1 on stereo music. Use the native cache in a diagnostic to check the pad, scratch and lift mix. [Music results](../../coordination/fidelity-1.5.1.md#r994-freeze-key-lock-comparison-on-music)
 - [x] Deliver a published stretch cache to the pad and lift voices in the transport. Retain ownership through raw scratch and compare resident and streamed music against TDJ1. [Published cache results](../../coordination/fidelity-1.5.1.md#r994-published-freeze-pad-cache)
 - [x] Prepare the saved-pad caches automatically and select the matching slot on recall. [Automatic cache preparation](../../coordination/fidelity-1.5.1.md#r994-automatic-freeze-pad-cache-preparation)
-- [ ] Compare both lift orders on stereo music through the app entry point.
+- [x] Compare both lift orders on stereo music through the app entry point. [Paired app replay](../../coordination/fidelity-1.5.1.md#r994-freeze-lift-orders-through-the-app)
+- [ ] Resolve the pad-first difference after a drag. Confirm the original touch order and record the accepted behaviour.
 - [ ] Verify initial pad admission, repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 

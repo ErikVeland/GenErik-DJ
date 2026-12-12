@@ -25,7 +25,7 @@ SAVED_FRAME = 132_300
 SCRATCH_CLOCK_SCALE = 0x3FCE3175
 
 
-def capture():
+def capture(pad_first=False):
     from arm_native_stored_loop import create_restored_cue
     from arm_scrolling_freeze_pad import initialize_plot_runtime, make_pad_packet, read_plot_packets
     from arm_scrolling_freeze_pad_clock import SOURCE_TIME, PreviewClock
@@ -55,7 +55,11 @@ def capture():
             self.touch_event(0x8B)
             anchor = pair(*get(controller + 0x20, 2))
             assert anchor == self.source_report
-            for code in (0x8F, 0x92, 0x93):
+            self.touch_event(0x8F)
+            if pad_first:
+                self.touch_event(0xA6)
+                assert not self.park_sources and self.snapshot()[1] == (0, 1)
+            for code in (0x92, 0x93):
                 self.touch_event(code)
             assert pair(*get(controller + 0x20, 2)) == anchor
             assert set(self.commands) == {0x8B, 0x8F, 0x93}
@@ -66,8 +70,14 @@ def capture():
             assert lift[-1] == offset & 0xFFFFFFFF
             assert len(self.projected_ticks) == 1
             descriptor = self.render_requests[-1]
-            return dict(report=anchor, movement=self.movement, drag_start=drag_start, move=move, command=lift,
-                        deadline=pair(*descriptor[5:7]), projected_source=pair(*descriptor[9:11]))
+            result = dict(report=anchor, movement=self.movement, drag_start=drag_start, move=move, command=lift,
+                          deadline=pair(*descriptor[5:7]), projected_source=pair(*descriptor[9:11]))
+            if pad_first:
+                assert not self.park_sources and self.snapshot()[1] == (0, 1)
+                self.touch_event(0xA6)
+                assert self.park_sources == [30_000_000] and self.snapshot()[1] == (0, 0)
+                result.update(pad_first=True, eventual_park_source=self.park_sources[0])
+            return result
 
     initialize_plot_runtime()
     initialize_modes()
@@ -89,6 +99,7 @@ class MovedLiftMixer(ScratchMix):
     playback_rate = 1
     key_lock = False
     tagged_pcm = True
+    preview_output_offset = 0
 
     def __init__(self, archive):
         super().__init__(archive)
@@ -120,7 +131,8 @@ class MovedLiftMixer(ScratchMix):
         put(engine + 0x18, *renderers, *([empty] * 253))
         put(engine, CLOCK)
         put(engine + 0x6C34, 17)
-        put(CLOCK, OUTPUT_FRAME, 0, self.base_tick, 0, float_word(120))
+        preview_output = OUTPUT_FRAME + self.preview_output_offset
+        put(CLOCK, preview_output, 0, self.base_tick, 0, float_word(120))
         arm.mem_write(voice + 0x100, b"\0")
         for renderer in renderers:
             self.archive.call(0x194030, renderer, 2)
@@ -154,11 +166,12 @@ class MovedLiftMixer(ScratchMix):
             return stereo
 
         self.archive.call(0x1791E0, voice, CLOCK, self.base_tick, 0, stack_args=(6 * beat, 0, 0))
-        assert pair(*get(renderers[0] + 0x190, 2)) == OUTPUT_FRAME - PREROLL
+        assert pair(*get(renderers[0] + 0x190, 2)) == preview_output - PREROLL
         preview_source = cache_cue - int(PREROLL / self.playback_rate)
         assert pair(*get(renderers[0] + 0xC, 2)) == preview_source
         cache_speed = self.playback_rate if self.key_lock else 1
         assert self.requests == [(7, preview_source, float_word(cache_speed), 3)]
+        put(CLOCK, OUTPUT_FRAME, 0, self.base_tick, 0, float_word(120))
         return engine, renderers, render
 
     def isolated_lift(self, case, block, seek_ready):
@@ -355,8 +368,8 @@ class MovedLiftMixer(ScratchMix):
 
 
 if __name__ == "__main__":
-    if "--capture" in sys.argv:
-        print(dumps(capture()))
+    if "--capture" in sys.argv or "--capture-pad-first" in sys.argv:
+        print(dumps(capture(pad_first="--capture-pad-first" in sys.argv)))
     else:
         command = [sys.executable, str(Path(__file__)), sys.argv[1], "--capture"]
         records = loads(subprocess.check_output(command, text=True))

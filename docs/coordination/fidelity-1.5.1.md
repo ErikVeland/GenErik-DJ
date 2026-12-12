@@ -437,6 +437,21 @@ The 96-case TDJ1 music replay reproduced the previous output byte for byte with 
 
 All 31 focused host cases passed. The streamed app test checked two distinct saved pads at 0.8× in both lift orders. The waveform-first lift used its pad cache, and the pad-first lift cancelled the return and parked at the saved cue. The native Key Lock check and iOS ARM64 syntax check passed. Paired music through the app and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-cache-prep.v5BAEj/`.
 
+### R994 Freeze lift orders through the app
+
+The offline app test sends waveform touches and pad actions through the model with Key Lock on. It captures two stereo excerpts at 0.8× and 1.25× with 64-, 128- and 256-frame callbacks. Each condition uses a 512- or 3,584-frame drag and one of the two lift orders. All 48 conditions produce identical resident and streamed audio and state. [App capture](../../Replica/Tests/TDJInterfaceTests/FreezePadMusicFidelityTests.swift)
+
+The paired replay uses the TDJ1 ARMv7 controller dispatcher and scratch return from `TestBuilds/ipad/r597-tdj1-superslicer-ui.asm` and `r597-tdj1-superslicer-scratch-return.asm`. It aligns the already audible pad read and accounts for the app's 0.5 master gain. The alignment leaves initial pad admission open. [Paired replay](../../tools/fidelity/compare_freeze_pad_app.py)
+
+| Lift order | Compared behaviour |
+| --- | --- |
+| Waveform first | All 24 cases agree on the scheduled return frame and source position. Audio after the fade has zero sample lag. The maximum relative stereo RMS error is 0.330% in the lift fade and 0.154% after it. |
+| Pad first after movement | GenErik parks at the saved cue and tapers the audio to silence after 88 frames. The archived controller ignores that pad release and schedules a return on waveform lift. TDJ1 produces audio through the end of the 1,024-frame capture. A second pad release after waveform lift parks at the same cue. |
+
+The 12-case controller trace puts the change at drag start (`0x8B`). TDJ1 ignores pad release from that packet until waveform lift (`0x93`), including with an extra half-beat delay. The replay uses generated waveform packets and a typed pad release. The original iPad's event order during that two-finger gesture remains unverified. GenErik keeps its current pad-release behaviour while this difference is open.
+
+The app source is `33ab4465`. The 96 tagged archive controls and 96 direct-transport music controls reproduce their previous results byte for byte. The captured audio, state and replay results are in `TestBuilds/r994-app-freeze-music.KcP3xq/`. Initial pad admission, repeated drags, other recall paths and physical acceptance remain open.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

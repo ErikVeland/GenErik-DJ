@@ -1,0 +1,164 @@
+import AVFAudio
+import Foundation
+import Testing
+
+@testable import TDJCore
+@testable import TDJInterface
+
+private struct FreezePadMusicCapture: Encodable {
+    let excerpt: String
+    let speed: Double
+    let block: Int
+    let duration: Int
+    let streamed: Bool
+    let padFirst: Bool
+    let pcm: String
+    let cue: Double
+    let pad: Double
+    let scratch: Double
+    let atLift: Double
+    let jump: Double?
+    let deadline: Double?
+    let settled: Double
+    let parked: Double
+    let padOutput: UInt64
+    let liftOutput: UInt64
+    let masterBeatAtPad: Double
+}
+
+@Test(.timeLimit(.minutes(3))) @MainActor func offlineFreezePadMusicCaptures() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let input = environment["GENERIK_FIDELITY_FREEZE_MUSIC_INPUT"],
+        let output = environment["GENERIK_FIDELITY_FREEZE_MUSIC_OUTPUT"]
+    else { return }
+    let excerpts = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: input)))
+    let directory = URL(fileURLWithPath: output, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var captures: [FreezePadMusicCapture] = []
+    for path in excerpts {
+        let source = URL(fileURLWithPath: path)
+        for speed in [0.8, 1.25] {
+            for block in [64, 128, 256] {
+                for duration in [512, 3584] {
+                    for streamed in [false, true] {
+                        for padFirst in [false, true] {
+                            let name = "capture-\(captures.count).f32le"
+                            let config = FreezePadMusicGesture(speed: speed, block: block, duration: duration,
+                                                               streamed: streamed, padFirst: padFirst)
+                            captures.append(try await config.capture(source, at: directory.appendingPathComponent(name)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    try JSONEncoder().encode(captures).write(to: directory.appendingPathComponent("captures.json"), options: .atomic)
+}
+
+private struct FreezePadMusicGesture {
+    let speed: Double
+    let block: Int
+    let duration: Int
+    let streamed: Bool
+    let padFirst: Bool
+
+    @MainActor func capture(_ source: URL, at destination: URL) async throws -> FreezePadMusicCapture {
+        let rate = 44100.0
+        let cue = 132300.0
+        let file = try AVAudioFile(forReading: source)
+        try #require(file.fileFormat.sampleRate == rate && file.fileFormat.channelCount == 2)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = try WorkspaceStore(root: root)
+        let playback = try PlaybackController(offline: true, sampleRate: rate, streamingPlayback: streamed)
+        defer {
+            playback.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("fixture.wav"))
+        let analysis = AudioAnalysis(
+            implementation: "freeze-music-fidelity", configurationID: "fixture",
+            contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: rate, frameCount: file.length,
+            channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
+            tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        let track = try Track(title: source.deletingPathExtension().lastPathComponent, mediaFilename: "fixture.wav",
+                              analysis: analysis)
+        try await playback.load(track: track, store: store, deck: .a)
+        try playback.setSync(false, deck: .a)
+        try playback.setFreeRate(speed, deck: .a)
+        try playback.setKeylock(true, deck: .a)
+        await playback.flushSourcePreparations()
+
+        let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.cues[track.id] = [7: .init(frame: cue, loopEnd: cue + rate / 2)]
+        model.refreshPlayback()
+        let preparation = try #require(playback.core.freezePadCachePreparation(deck: .a, pad: 7))
+        try #require(await preparation.value)
+
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = rate / 2
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+            session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                 ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                           model: model, deck: .a, span: rate, superSlicerEnabled: false)
+        }
+
+        var pcm = [Float]()
+        func render(_ frames: Int, capture: Bool = true) {
+            for first in stride(from: 0, to: frames, by: block) {
+                let samples = playback.core.renderOffline(frames: min(block, frames - first))
+                if capture {
+                    for index in samples.left.indices {
+                        pcm.append(samples.left[index])
+                        pcm.append(samples.right[index])
+                    }
+                }
+            }
+        }
+
+        waveform(.began, x: 0.3)
+        await playback.flushSourcePreparations()
+        model.pressHotcuePad(slot: 7, deck: .a)
+        await playback.flushSourcePreparations()
+        let admitted = try #require(playback.core.snapshot())
+        try #require(admitted.a.phase == .playing && admitted.a.keylock && admitted.a.speed == speed)
+        render(256, capture: false)
+        render(256)
+        let pad = try #require(playback.core.snapshot()?.a.sourceFrame)
+        waveform(.moved, x: 0.55)
+        await playback.flushSourcePreparations()
+        let scratch = try #require(playback.core.snapshot()?.a.sourceFrame)
+        render(duration / 2)
+        waveform(.moved, x: 0.67)
+        render(duration / 2)
+        let held = try #require(playback.core.snapshot())
+
+        if padFirst { try #require(model.finishHotcuePad(slot: 7, deck: .a)) }
+        waveform(.ended, x: 0.67)
+        await playback.flushSourcePreparations()
+        let released = try #require(playback.core.snapshot()?.a)
+        #expect(released.jumpPending != padFirst && released.pendingGridReset == nil)
+        render(1024)
+        let settled = try #require(playback.core.snapshot()?.a)
+        if !padFirst {
+            try #require(model.finishHotcuePad(slot: 7, deck: .a))
+            await playback.flushSourcePreparations()
+        }
+        let parked = try #require(playback.core.snapshot()?.a)
+        #expect(parked.phase == .paused && parked.sourceFrame == cue && !parked.jumpPending)
+        #expect(!settled.jumpPending && playback.rejectedCommandCount == 0)
+        #expect(!playback.core.streamingSummary().continuityFailed)
+        let finite = pcm.allSatisfy { $0.isFinite }
+        #expect(finite)
+        try pcm.withUnsafeBytes { try Data($0).write(to: destination, options: .atomic) }
+        await model.finishForShutdown()
+        return .init(excerpt: source.lastPathComponent, speed: speed, block: block, duration: duration,
+                     streamed: streamed, padFirst: padFirst, pcm: destination.lastPathComponent, cue: cue, pad: pad,
+                     scratch: scratch, atLift: held.a.sourceFrame, jump: padFirst ? nil : released.pendingJumpFrame,
+                     deadline: padFirst ? nil : released.pendingJumpBeat, settled: settled.sourceFrame,
+                     parked: parked.sourceFrame, padOutput: admitted.outputFrame, liftOutput: held.outputFrame,
+                     masterBeatAtPad: admitted.masterBeat)
+    }
+}
