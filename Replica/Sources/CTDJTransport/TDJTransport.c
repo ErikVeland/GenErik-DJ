@@ -256,6 +256,7 @@ typedef struct {
     unsigned length, remaining, requested;
     unsigned preview_fade;
     bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
+    bool pad_scratch_waiting;
     uint64_t pad_preview_mixed_through, queued_waveform_request;
     hotcue_transition hotcue, press_tail;
     prepared_loop_end prepared_end;
@@ -496,6 +497,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     e->decks[index].pad_preview_cached_return = false;
     e->decks[index].pad_preview_return_frame = 0;
     t->pad_preview_mixed_through = 0;
+    t->pad_scratch_waiting = false;
     t->queued_waveform = false;
     t->hotcue.length = 0;
     t->hotcue.promoted_release = false;
@@ -4529,8 +4531,25 @@ static bool can_drag_pad_preview(const deck *d) {
            !d->braking && !d->s2mk2_scratch;
 }
 
+static void start_pad_preview_drag(tdj_engine *e, int index, deck *d, double first) {
+    hotcue_transition tail = playing_voice_tail(e, index);
+    d->position = first;
+    reposition_pad_preview(e, index, 1, pad_preview_cache(e, index));
+    d->pad_preview_drag = true;
+    dry_transition *transition = &e->transitions[index];
+    transition->scratch = (scratch_filter){0};
+    scratch_filter_update(&transition->scratch, source_rate(e, d), e->rate);
+    transition->motion = (scratch_motion){.gain = SCRATCH_GAIN_ONE};
+    if (tail.read_outgoing || tail.tail_count == tail.length) {
+        transition->pending = false;
+        transition->remaining = 0;
+        transition->hotcue = tail;
+    }
+}
+
 static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) {
-    if (!can_drag_pad_preview(d) || d->pad_preview_drag || d->performance_rate != 1 ||
+    dry_transition *transition = &e->transitions[c->deck];
+    if (!can_drag_pad_preview(d) || d->pad_preview_drag || transition->pad_scratch_waiting || d->performance_rate != 1 ||
         d->vocal_mode || stem_active(d))
         return TDJ_OK;
     double rate = d->asset->rate;
@@ -4542,34 +4561,57 @@ static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) 
         report = deck_frame(d, round(deck_beat(d, report) * 4096) / 4096);
     if (!isfinite(report))
         return TDJ_OK;
-    double first = fmax(0, (round(report * 44100 / rate) - 255) * rate / 44100);
+    double first = (round(report * 44100 / rate) - 255) * rate / 44100;
     if (first >= d->asset->frames)
         return TDJ_OK;
     deck proposed = *d;
-    proposed.position = first;
+    proposed.position = fmax(0, first);
     int status = stream_validate(e, c->deck, &proposed, e->bpm, c->preparation_ticket, c->generation);
     if (status != TDJ_OK)
         return status;
 
-    hotcue_transition tail = playing_voice_tail(e, c->deck);
-    *d = proposed;
-    reposition_pad_preview(e, c->deck, 1, pad_preview_cache(e, c->deck));
-    d->pad_preview_drag = true;
-    dry_transition *transition = &e->transitions[c->deck];
-    transition->scratch = (scratch_filter){0};
-    scratch_filter_update(&transition->scratch, speed, e->rate);
-    transition->motion = (scratch_motion){.gain = SCRATCH_GAIN_ONE};
-    if (tail.read_outgoing || tail.tail_count == tail.length) {
-        transition->pending = false;
-        transition->remaining = 0;
-        transition->hotcue = tail;
+    if (first < 0) {
+        transition->pad_scratch_waiting = true;
+        transition->motion = (scratch_motion){.signed_head = true};
+        scratch_cursor_begin(&transition->motion, first, (float)(rate / e->rate * speed));
+    } else {
+        start_pad_preview_drag(e, c->deck, d, first);
     }
     return TDJ_OK;
+}
+
+static void advance_pad_preview_scratch(tdj_engine *e, int index, deck *d, unsigned frames) {
+    dry_transition *transition = &e->transitions[index];
+    if (d->jump_pending)
+        return;
+    scratch_motion *motion = &transition->motion;
+    if (!can_drag_pad_preview(d) || d->performance_rate != 1 || d->vocal_mode || stem_active(d) ||
+        motion->last_position >= d->asset->frames) {
+        transition->pad_scratch_waiting = false;
+        return;
+    }
+    if (motion->last_position >= 0) {
+        deck proposed = *d;
+        proposed.position = motion->last_position;
+        if (stream_validate_change(e, index, &proposed, e->bpm, 0, d->generation, false) == TDJ_OK) {
+            start_pad_preview_drag(e, index, d, proposed.position);
+            return;
+        }
+    }
+    float step = (float)(d->asset->rate / e->rate * source_rate(e, d));
+    scratch_cursor_begin(motion, motion->last_position, step);
+    scratch_file_head(motion, frames);
+    // Keep the pad voice audible while the scratch read skips this segment.
+    motion->last_position = motion->silent_frames
+        ? (double)(motion->source_center + motion->head_advance) + motion->phase
+        : motion->last_position + frames * (double)step;
+    motion->cursor_valid = false;
 }
 
 static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     dry_transition *transition = &e->transitions[index];
     transition->queued_waveform = false;
+    transition->pad_scratch_waiting = false;
     bool preview_waits_for_file = prepared_hotcue_waits_for_file(transition, d->position, e->frame);
     if (d->state == TDJ_PLAYING && e->frame > d->last_start && !preview_waits_for_file) {
         d->stopped_report_frame = 0;
@@ -5374,9 +5416,12 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         uint64_t output = output_frame_for_beat(e, deadline, true);
         double elapsed = output > e->frame ? (double)(output - e->frame) : 0;
         double speed = source_rate(e, d);
-        bool stretched = d->pad_preview_drag && d->keylock && (float)speed != 1;
+        dry_transition *transition = &e->transitions[c.deck];
+        bool scratch_waiting = transition->pad_scratch_waiting;
+        bool dragging = d->pad_preview_drag || scratch_waiting;
+        bool stretched = dragging && d->keylock && (float)speed != 1;
         double step = d->asset->rate / e->rate * (stretched ? (float)speed : speed);
-        double source = d->position;
+        double source = scratch_waiting ? transition->motion.last_position : d->position;
         if (stretched) {
             // The raw voice reports a whole 44.1 kHz frame before projection.
             source = trunc(source * 44100 / d->asset->rate) * d->asset->rate / 44100;
@@ -5384,8 +5429,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         double entry = source + elapsed * step;
         if (d->bpm > 0)
             entry = round(deck_frame(d, round(deck_beat(d, entry) * 4096) / 4096));
-        if (!isfinite(entry) || entry < 0 || entry >= d->asset->frames)
+        if (!isfinite(entry) || entry < 0 || entry >= d->asset->frames) {
+            transition->pad_scratch_waiting = false;
             return TDJ_OK;
+        }
         deck proposed = *d;
         proposed.jump_frame = entry;
         proposed.jump_beat = ticks_at(e, output) / (60 * e->rate);
@@ -5394,7 +5441,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         proposed.pending_touch_end = 0;
         proposed.pending_touch_rate_valid = false;
         proposed.pending_stutter.count = 0;
-        if (d->pad_preview_drag) {
+        if (dragging) {
             double position = entry;
             if (fabs(speed - 1) > 1e-12) {
                 double first_read = prepared_hotcue_preroll(entry, d->asset->rate, speed, d->keylock);
@@ -7134,6 +7181,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (i >= 2 && !line && !d->asset && !e->transitions[i].playing && !e->transitions[i].remaining)
                 continue;
             dry_transition *transition = &e->transitions[i];
+            if (segment_boundary && transition->pad_scratch_waiting) {
+                unsigned frames = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
+                advance_pad_preview_scratch(e, i, d, frames);
+            }
             if (d->terminal_flux_end && (d->state != TDJ_PLAYING || !d->loop_enabled || d->touch_active))
                 stop_terminal_flux_tail(e, i);
             saved_loop_cache *queued_waveform = d->state == TDJ_QUEUED && transition->hotcue.waveform_entry &&
@@ -7341,7 +7392,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 bool finished_pad_preroll = d->pad_preview_return_frame && d->pad_preview_return_frame == e->frame &&
                     transition->pad_preview_mixed_through == e->frame;
                 bool pad_keylock_return = d->pad_preview_return_frame && d->keylock && (float)source_rate(e, d) != 1;
-                saved_loop_cache *pad_cache = finished_pad_preroll && d->pad_preview_cached_return
+                saved_loop_cache *pad_cache = (finished_pad_preroll || transition->pad_scratch_waiting) &&
+                    d->pad_preview_cached_return
                     ? pad_preview_cache(e, i) : NULL;
                 grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
                 bool use_prepared_reset =

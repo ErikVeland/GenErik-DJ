@@ -139,7 +139,8 @@
 - [x] Admit prepared audio during the queued lead-in at the current read position. Keep the live fallback continuous if it already started. [Lead-in evidence and worker timing](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-during-the-freeze-lead-in)
 - [ ] Resolve the cold Key Lock PCM difference.
 - [x] Verify repeated moves across both file boundaries in the archived mixer. Measure the current host entry and return for both edges. [Boundary replay](../../coordination/fidelity-1.5.1.md#r994-repeated-freeze-drags-across-file-boundaries)
-- [ ] Match the signed file-start scratch lead-in and the file-end return while keeping the pad and peer audio continuous.
+- [x] Match the signed file-start scratch clock and maintain continuous pad and peer audio while the scratch input is outside the file. Check early lift. [Signed lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-signed-file-start-freeze-scratch-in-generik)
+- [ ] Compare the file-start fade on music and match the file-end return while keeping pad and peer audio continuous.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

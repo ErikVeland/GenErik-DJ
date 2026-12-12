@@ -246,6 +246,95 @@ static void check_early_freeze_pad_fade(double speed) {
     tdj_asset_destroy(asset);
 }
 
+static void check_freeze_drag_at_file_start() {
+    constexpr unsigned rate = 44100, initial_frames = 16, drag_frames = 512, cache_frames = 6855;
+    std::vector<float> source(rate * 2), reference(rate * 2), prepared(cache_frames * 2);
+    for (unsigned i = 0; i < rate; ++i) {
+        source[2 * i] = 0.25f;
+        reference[2 * i + 1] = 0.125f;
+    }
+    for (unsigned i = 0; i < cache_frames; ++i)
+        prepared[2 * i] = 0.5f;
+    auto *asset = tdj_asset_create(source.data(), rate, rate);
+    auto *peer = tdj_asset_create(reference.data(), rate, rate);
+    assert(asset && peer);
+    struct Case { double speed, report; bool keylock; double at_64, at_128; };
+    for (auto test : {Case{0.8, 151, false, 313.2, 309.2}, Case{0.8, 215, true, 373.4, 373.2},
+                      Case{0.5, 97, true, 118, 110}}) {
+        for (unsigned block : {64u, 128u}) {
+            for (bool early_lift : {false, true}) {
+                auto *engine = tdj_engine_create(rate, 1);
+                assert(engine);
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 1,
+                                                       .value2 = 120, .asset = peer}));
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 1}));
+                float left[128], right[128];
+                tdj_render(engine, 128, left, right);
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .generation = 1,
+                                                       .value2 = 120, .asset = asset}));
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = test.speed}));
+                if (test.keylock)
+                    assert(tdj_submit(engine, tdj_command{.kind = TDJ_KEYLOCK, .flag = 1, .generation = 1}));
+                double cue = test.report - initial_frames * test.speed + (test.keylock ? 0 : test.speed - 1);
+                if (test.keylock) {
+                    tdj_saved_loop_cache_expect_at(engine, 0, 1, 1);
+                    assert(tdj_publish_saved_loop_cache_at(engine, 0, 1, {1, 1, 0, test.speed, cue, 0},
+                                                          prepared.data(), cache_frames));
+                }
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
+                                                       .generation = 1, .value = cue}));
+                tdj_render(engine, initial_frames, left, right);
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
+                                                       .value = TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG}));
+                for (unsigned frame = 0; frame < drag_frames; frame += block) {
+                    checking = true;
+                    tdj_render(engine, block, left, right);
+                    checking = false;
+                    assert(std::all_of(left, left + block, [](float sample) { return sample > 0.01f; }));
+                    assert(std::all_of(right, right + block, [](float sample) { return sample == 0.125f; }));
+                    if (early_lift && frame == 0) {
+                        assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
+                                                               .value = TDJ_TOUCH_RESTART_PAD_PREVIEW}));
+                        tdj_render(engine, 0, nullptr, nullptr);
+                        tdj_snapshot scheduled{};
+                        assert(tdj_read_snapshot(engine, &scheduled));
+                        assert(scheduled.a.jump_pending);
+                        double signed_read = test.report - 255 + std::round(static_cast<float>(test.speed) * block) + 4;
+                        double remaining = std::round((scheduled.a.jump_beat - scheduled.master_beat) * rate / 2);
+                        double speed = test.keylock ? static_cast<float>(test.speed) : test.speed;
+                        double tick = std::round((signed_read + remaining * speed) * 4096 / (rate / 2));
+                        double expected = std::round(tick * (rate / 2) / 4096);
+                        if (test.keylock) {
+                            float rate = static_cast<float>(speed);
+                            double first = (std::trunc(static_cast<float>(expected) / rate) - std::trunc(255 / rate)) * speed;
+                            expected = std::max(0.0, first + 255 * speed);
+                        }
+                        assert(std::abs(scheduled.a.jump_frame - expected) < 0.001);
+                    }
+                }
+                tdj_snapshot at_lift{};
+                assert(tdj_read_snapshot(engine, &at_lift));
+                double expected = block == 64 ? test.at_64 : test.at_128;
+                if (!early_lift)
+                    assert(std::abs(at_lift.a.source_frame - expected) < 0.001);
+                else {
+                    assert(at_lift.a.jump_pending);
+                    tdj_render(engine, block, left, right);
+                    assert(std::all_of(left, left + block, [](float sample) { return sample > 0.01f; }));
+                    assert(std::all_of(right, right + block, [](float sample) { return sample == 0.125f; }));
+                    assert(tdj_read_snapshot(engine, &at_lift) && !at_lift.a.jump_pending);
+                }
+                assert(at_lift.a.touch_active && at_lift.b.state == TDJ_PLAYING);
+                tdj_engine_destroy(engine);
+            }
+        }
+    }
+    assert(allocations == 0);
+    tdj_asset_destroy(peer);
+    tdj_asset_destroy(asset);
+    std::puts("Twelve file-start Freeze drags checked the signed scratch clock and early lift with both decks audible.");
+}
+
 static void check_queued_freeze_waveform() {
     constexpr unsigned rate = 44100, fade = 256, deadline = 5513, cache_frames = 6855;
     std::vector<float> source(4 * rate * 2), peer(source.size()), prepared(cache_frames * 2);
@@ -905,6 +994,7 @@ int main() {
     check_early_freeze_pad_fade(0.8);
     check_early_freeze_pad_fade(1.25);
     std::puts("Eight Freeze pad handoffs matched the outgoing and incoming stereo gains.");
+    check_freeze_drag_at_file_start();
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
     check_saved_loop_release_at_file_end();
