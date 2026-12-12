@@ -126,6 +126,7 @@
 - [x] Match the tested synced release deadline and the remaining 96 kHz tempo reads. [Reference clock evidence](../../coordination/fidelity-1.5.1.md#r994-synced-flux-deadlines-on-the-reference-clock)
 - [x] Align the prepared preview and retiring tail to the reference start. Check stereo music through Flux lift at 48 and 96 kHz. [Preview phase evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-preview-phase-through-flux-lift)
 - [x] Wrap both taps of the retiring cache read at Loop Out during resampled Flux release. [Cache boundary evidence](../../coordination/fidelity-1.5.1.md#r994-resampled-retiring-loop-at-loop-out)
+- [x] Keep the retiring gain through the replacement start when tempo edits land close to Flux lift. Compare constant stereo audio and music at 44.1, 48 and 96 kHz. [Gain evidence](../../coordination/fidelity-1.5.1.md#r994-retiring-gain-through-closely-spaced-flux-edits)
 - [ ] Resolve native WAV source position differences, small remaining exact-EOF PCM differences, cold rates, additional source and output rates and untested dense sequences.
 - [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)
 - [x] Replay the original scrolling waveform press and lift packets around a saved-loop pad press. Check the replacement preview and compare with a direct region press. [Waveform route evidence](../../coordination/fidelity-1.5.1.md#r994-scrolling-waveform-lift-after-a-saved-loop-pad-press)

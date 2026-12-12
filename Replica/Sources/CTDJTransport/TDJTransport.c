@@ -193,7 +193,7 @@ typedef struct {
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames, cache_tail_start;
     unsigned cache_tail_loop_start, cache_tail_loop_end;
-    unsigned tempo_retire_age, tempo_tail_frames;
+    unsigned tempo_retire_age, tempo_retire_until_age, tempo_tail_frames;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool linear_fade, waveform_entry, cache_tail_overlap, tempo_fade;
     bool weighted_tempo_tail;
@@ -2103,7 +2103,8 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         }
         if (independent_entry && !t->incoming_silent && t->incoming_age < t->length)
             ++t->incoming_age;
-        if (t->age < t->length && ++t->age == t->length) {
+        if ((t->age < t->length || t->age <= t->tempo_retire_until_age) &&
+            ++t->age >= t->length && t->age > t->tempo_retire_until_age) {
             if (t->scratch_press || t->scratch_release)
                 t->read_outgoing = false;
             else if (!independent_entry)
@@ -2898,7 +2899,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
      */
     bool keeps_queued_exit = queued_exit && deadline > queued_deadline + one_reference_frame;
     follows_exit |= keeps_queued_exit;
-    unsigned remaining_fade = fade->length && (repeating_edit || releasing) ? fade->length - fade->age : 0;
+    unsigned remaining_fade = fade->age < fade->length && (repeating_edit || releasing) ? fade->length - fade->age : 0;
     if (remaining_fade && remaining_fade + fade_length > lead + 1)
         return (saved_loop_tempo_change){0};
     const saved_loop_tempo_queue *queue = &d->queued_tempo_changes;
@@ -3349,7 +3350,7 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
     // The combined file-end tail has more than one cache cursor.
     if (d->tempo_change.follows_exit && t->prepared_end.active)
         tail.cache_tail_overlap = false;
-    unsigned remaining = prior.length - prior.age;
+    unsigned remaining = prior.age < prior.length ? prior.length - prior.age : 0;
     double step = source_rate(e, d) * d->asset->rate / e->rate;
     if (tail.read_outgoing) {
         unsigned count = remaining < HOTCUE_KEYLOCK_TAIL_CAPACITY ? remaining : HOTCUE_KEYLOCK_TAIL_CAPACITY;
@@ -8278,8 +8279,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                                                                    preview_fade_length);
                 if (segment_deadline > d->tempo_change.deadline) {
                     saved_loop_tempo_change selected = skip ? queued_saved_loop_tempo(d, skip - 1) : d->tempo_change;
-                    if (can_retire_released_voice && selected.overlaps_fade && !selected.needs_postroll)
+                    if (can_retire_released_voice && selected.overlaps_fade && !selected.needs_postroll) {
+                        uint64_t fade_clock = e->frame + preview_fade_length - 1;
+                        unsigned until_swap = selected.deadline > fade_clock ? (unsigned)(selected.deadline - fade_clock) : 0;
+                        /**
+                         * Keep the retiring gain until the next voice starts in this segment.
+                         */
                         fade->tempo_retire_age = fade->age + 1;
+                        fade->tempo_retire_until_age = fade->age + until_swap;
+                    }
                     if (e->frame + preview_fade_length > d->tempo_change.deadline) {
                         if (skip)
                             consume_saved_loop_tempo_changes(d, skip, d->tempo_change.outgoing_speed);
@@ -8611,7 +8619,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             bool pad_filtered_on_entry = d->pad_preview_drag && fade->length;
             bool prepared_segment_fade = e->rate == 44100 && (fade->weighted_tempo_tail ||
                 (fade->prepared_release && !fade->promoted_signed_entry && !prepared_end->active));
-            if (prepared_segment_fade && fade->age + 1 == fade->length && segment_boundary)
+            if (prepared_segment_fade && fade->tempo_retire_until_age < fade->length &&
+                fade->age + 1 == fade->length && segment_boundary)
                 fade->length = 0;
             if (fade->length) {
                 unsigned first_block = d->pad_preview_drag ? fade->length : hotcue_segment_frames;

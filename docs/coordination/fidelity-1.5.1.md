@@ -785,6 +785,26 @@ The native regression checks the boundary in both deck routes. The native
 renderer, 35 focused Swift scenarios and iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-retiring-cache-wrap/`.
 
+### R994 Retiring gain through closely spaced Flux edits
+
+When tempo edits land close to Flux lift, TDJ1 can start retiring the first
+release voice before the final replacement is ready. GenErik DJ dropped the
+retiring gain at the end of the original fade and briefly restored full gain.
+The renderer now keeps the retiring ramp through the scheduled takeover in
+the same mixer segment.
+
+In 108 constant-signal replays across 44.1, 48 and 96 kHz output, the largest
+adjacent sample step fell from 0.231115 to 0.001953. TDJ1 also reached
+0.001953. Across 48 music comparisons, the largest relative stereo RMS error
+fell from 53.43% to 0.44%. The replay uses the same prepared PCM and maps the
+original output to each tested rate. The source reads and deadlines match the
+previous renders. Resident and streamed playback match in all 156 comparisons.
+
+The new native regression reproduced the gain jump, then passed with the fix.
+The native renderer, 35 focused Swift scenarios and iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-flux-gain/`. Physical acceptance remains
+open.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file
