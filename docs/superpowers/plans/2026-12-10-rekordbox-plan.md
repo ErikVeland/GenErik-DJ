@@ -35,11 +35,12 @@
 - Record: `docs/coordination/external-library-sync-2.0.md`
 
 **Interfaces:**
-- Consumes: shared sync-core adapter boundary and the synthetic fixture.
+- Consumes: the shared sync-core adapter boundary, a disposable rekordbox collection and the synthetic XML fixture.
 - Produces: exact tested rekordbox version, supported fields and a disposable-library round-trip receipt.
 
 - [ ] **Step 1: Export a disposable library from the supported rekordbox version**
   - Include existing tracks, one playlist folder, a Hot Cue, a memory cue, a grid and a key.
+  - If a database snapshot is available, use a read-only copy to compare native record IDs before and after import. Keep the XML test and app restart as the write-path check.
 - [ ] **Step 2: Test the official XML import route**
   - Change one grid and one cue from GenErik DJ.
   - Import or refresh the XML, restart rekordbox and inspect the same existing record.

@@ -172,9 +172,9 @@ Expected: PASS.
 
 **Files:**
 - Create: `Replica/Sources/TDJInterface/ExternalLibraryMultiFileTransaction.swift`
-- Modify: `Replica/Sources/TDJInterface/ExternalLibraryFileTransaction.swift`
 - Test: `Replica/Tests/TDJInterfaceTests/ExternalLibraryMultiFileTransactionTests.swift`
-- Test support: `Replica/Tests/TDJInterfaceTests/ExternalLibraryFileTransactionTests.swift`
+
+Reuse the existing coordinated revision guard for both replacement and rollback. Keep app-private recovery copies separate from the provider. The connector will qualify file identity and renewed access after restart.
 
 **Interfaces:**
 - Consume unique file URLs, expected revisions and replacement bytes. Reject duplicate URLs before staging.
@@ -183,31 +183,34 @@ Expected: PASS.
 - List committed files and files that still need recovery in the receipt.
 - Keep all recovery-copy paths visible after a partial failure.
 
-- [ ] **Step 1: Write failing transaction tests**
+- [x] **Step 1: Write failing transaction tests**
   - Test `multiFileTransactionValidatesEveryRevisionBeforeFirstCommit`.
   - Test `multiFileTransactionRestoresEarlierFilesAfterLaterCommitFailure`.
-  - Test `multiFileTransactionRecoversInterruptedCommitFromJournalAfterRestart`.
-  - Test `multiFileTransactionDoesNotOverwriteExternalEditDuringRecovery`.
-  - Test `multiFileTransactionRetainsJournalAndAllRecoveryCopiesWhenRollbackIsIncomplete`.
+  - Test `multiFileTransactionRecoversAnUnacknowledgedReplacementAfterRestart`.
+  - Test `multiFileTransactionKeepsExternalEditsAndRecoveryCopies`.
+  - Test `multiFileTransactionRefusesToRestoreACorruptBackup`.
   - Check cancellation and the performance gate before each stage, commit and recovery operation.
-- [ ] **Step 2: Run the focused tests**
+- [x] **Step 2: Run the focused tests**
 
-Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryMultiFileTransactionTests`
+Run: `swift test --package-path Replica -c release --no-parallel --filter multiFileTransaction`
 Expected: FAIL because the journalled transaction does not exist.
 
-- [ ] **Step 3: Implement the durable journal and recovery flow**
+- [x] **Step 3: Implement the durable journal and recovery flow**
   - Validate all targets and revisions before you change a source.
   - Stage all replacement data and recovery copies before the first commit.
   - Save each state change atomically. A later launch must identify committed files.
   - On failure or restart, restore a target only when its current revision matches this transaction's proposed revision.
   - Keep the journal and recovery paths for each changed or failed target.
   - Check cancellation and `checkWorkAllowed` between file operations. Stop during playback, loading or recording.
-- [ ] **Step 4: Run the focused transaction suites**
+  - Use one journal per batch. Record each attempt before the write. On restart, roll back attempted writes. Keep committed batches as recovery receipts.
+- [x] **Step 4: Run the focused transaction suites**
 
-Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryMultiFileTransactionTests`
+Run: `swift test --package-path Replica -c release --no-parallel --filter multiFileTransaction`
 Expected: PASS, including restart recovery and protection of external edits.
 
-Run: `swift test --package-path Replica -c release --no-parallel --filter ExternalLibraryFileTransactionTests`
+Run: `swift test --package-path Replica -c release --no-parallel --filter 'externalLibraryFileTransaction|coordinatedExternalLibraryFileAccess'`
 Expected: PASS; the single-document transaction remains compatible.
 
-- [ ] **Step 5: Commit**
+The focused host runner passed all 36 sync checks, including the new batch and existing single-document cases. The two-process probe also passed. The SwiftPM release run was still compiling its test target at the time of recording.
+
+- [x] **Step 5: Commit**

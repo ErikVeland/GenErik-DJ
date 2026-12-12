@@ -37,6 +37,16 @@ The current Serato iOS app adds a native Serato-to-Serato path. Serato says crat
 
 Serato says Hot Cues are saved to the track file. Its current iOS metadata editor writes fields such as BPM and key directly to the audio file. Erik has approved tag-only metadata writes, with the encoded sample payload kept byte-for-byte identical and no re-encoding. A disposable-library qualification must verify the exact tag fields and read-back behaviour. [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points) · [Serato iOS track metadata](https://support.serato.com/hc/en-us/articles/17923590139535-Editing-Track-Metadata)
 
-The shared file transaction currently replaces one library document per commit. It does not coordinate a set of media files or recover a partially applied set. Before a Serato writer can start, add a durable journalled multi-file transaction with per-track identity and revision checks, backups before the first replacement, restart recovery, and a receipt that exposes every unresolved file. Adapter tests must also prove sample-payload identity across tag updates.
+The shared batch transaction now retains original bytes and replacement data before the first write. It records each attempt before applying it. If a batch fails or the app exits, recovery restores only files whose current revision matches the attempted replacement. It keeps recovery copies and reports files it cannot restore. These checks use disposable local files. The Serato connector still needs qualified track identity, provider access after restart, and proof that its tag writes preserve the encoded sample payload. [Batch recovery evidence](#r994-batch-recovery)
 
 Task 1 remains open. Do not implement or claim the rekordbox writer until a disposable collection from a named rekordbox version can be imported, restarted and checked for the same existing record in both directions. Required evidence: the vendor-generated XML and the exact app version, plus access to verify the round trip or a recorded post-restart result from that disposable collection.
+
+A disposable database snapshot can help identify the native records and compare their values after import. Inspect a read-only copy. A snapshot alone does not show that the app accepts updates to an existing record.
+
+## R994 batch recovery
+
+The shared transaction uses coordinated revision checks for each replacement and restore. An app-private journal records the target URL and the original and proposed revisions. Recovery reverses attempted replacements in order from the last to the first. If a file has a newer revision or its backup fails the digest check, recovery leaves the target unchanged and keeps the backup path visible.
+
+The host checks cover validation before the first write, duplicate targets, backups, late failure, loss of an acknowledgement, a newer edit, a corrupt backup and deferral during performance. All 36 focused sync checks passed in the host runner. A separate process exited immediately after the first replacement. The next process restored the first file from disk and left the untouched second file in place. The host logs are in `TestBuilds/r994-batch-recovery.deTcFZ/`.
+
+Process restart recovery uses the recorded target URL and depends on access through the connector. Qualify stable track identity and writable provider access before enabling recovery for actual vendor libraries. The transaction does not qualify any vendor format or tag writer.
