@@ -1,0 +1,16 @@
+{
+  "notes": "R994 development release. Preserve saved-loop audio through Flux tempo changes and correct cold native-rate release positions at file end. Verify staged library updates before replacement. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "a59815c94afe0d61259c1180bf1089deceb4bc88",
+  "sourceSHA256": "43593a135df61a1fc898a029fb261e2546883789d7d1b53b4b1fe8e264898774",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 140.71,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-321.log",
+  "build": 321,
+  "app": "TestBuilds/ipad/321/GenErikDJ.app",
+  "appSHA256": "736c02008876d441aad5c16d1ae8f2afbe7ca49838effc547fa7a8454382125b",
+  "state": "ready",
+  "createdUTC": "2026-12-12T15:03:20.504912+00:00"
+}
