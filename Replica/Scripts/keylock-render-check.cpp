@@ -270,9 +270,115 @@ static void check_saved_loop_release_during_file_preroll() {
     std::puts("Four early file-start lifts kept the prepared audio, source clock and fade.");
 }
 
+static void check_saved_loop_release_at_file_end() {
+    constexpr unsigned rate = 44100, block = 64, loop_end = 66150;
+    struct ReleaseCase {
+        bool synced;
+        unsigned file_frames;
+        unsigned lift;
+        unsigned destination;
+        unsigned deadline;
+    };
+    const ReleaseCase cases[] = {
+        {false, loop_end, 22272, 66629, 22782},
+        {false, loop_end + 256, 22144, 66495, 22652},
+        {false, loop_end + 256, 22080, 66435, 22588},
+        {true, loop_end, 22208, loop_end, 22562},
+    };
+    std::vector<float> source(2 * rate * 2, 0.25f);
+    std::vector<float> peer_pcm(2 * rate * 2, 0);
+    for (size_t frame = 0; frame < peer_pcm.size() / 2; ++frame)
+        peer_pcm[2 * frame + 1] = 0.0625f;
+    auto *peer = tdj_asset_create(peer_pcm.data(), 2 * rate, rate);
+    assert(peer);
+
+    for (const auto &test : cases) {
+        auto *asset = tdj_asset_create(source.data(), test.file_frames, rate);
+        auto *engine = tdj_engine_create(rate, 1);
+        assert(asset && engine);
+        auto command = [](int kind) {
+            tdj_command value{};
+            value.kind = kind;
+            value.generation = 1;
+            return value;
+        };
+        auto load = command(TDJ_LOAD);
+        load.asset = asset;
+        load.flag = test.synced;
+        load.value2 = 120;
+        load.load_loop_start = rate;
+        load.load_loop_end = loop_end;
+        assert(tdj_submit(engine, load));
+        load.deck = 1;
+        load.generation = 2;
+        load.flag = 0;
+        load.asset = peer;
+        load.load_loop_start = load.load_loop_end = 0;
+        assert(tdj_submit(engine, load));
+        auto play = command(TDJ_PLAY);
+        play.deck = 1;
+        play.generation = 2;
+        assert(tdj_submit(engine, play));
+        auto keylock = command(TDJ_KEYLOCK);
+        keylock.flag = 1;
+        assert(tdj_submit(engine, keylock));
+        auto flux = command(TDJ_FLUX);
+        flux.flag = 1;
+        assert(tdj_submit(engine, flux));
+
+        float left[block], right[block];
+        auto render = [&](unsigned frames) {
+            while (frames) {
+                const auto count = std::min(frames, block);
+                tdj_render(engine, count, left, right);
+                frames -= count;
+            }
+        };
+        const unsigned press = test.synced ? rate - 512 : rate / 2;
+        render(press);
+        auto preview = command(TDJ_CUE_RECALL);
+        preview.flag = TDJ_CUE_RECALL_PREVIEW;
+        preview.value = rate;
+        preview.value3 = test.synced;
+        assert(tdj_submit(engine, preview));
+        render(test.lift);
+        play = command(TDJ_PLAY);
+        play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
+        play.value = rate;
+        play.value3 = test.synced;
+        assert(tdj_submit(engine, play));
+        auto lift = command(TDJ_LOOP);
+        lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
+        lift.value = rate;
+        lift.value2 = loop_end;
+        assert(tdj_submit(engine, lift));
+        tdj_render(engine, 0, nullptr, nullptr);
+
+        tdj_snapshot snapshot{};
+        assert(tdj_read_snapshot(engine, &snapshot));
+        assert(snapshot.a.jump_pending && snapshot.a.pending_loop_position == test.destination);
+        assert(std::lround(snapshot.a.jump_beat * rate / 2) == press + test.deadline);
+        render(test.deadline - test.lift - 256);
+        assert(left[0] > 0.2f);
+        render(256 + 2 * block);
+        assert(tdj_read_snapshot(engine, &snapshot));
+        assert(snapshot.a.state == TDJ_ENDED && !snapshot.a.loop_enabled && !snapshot.a.jump_pending);
+        assert(snapshot.a.source_frame == test.file_frames && snapshot.a.continuing_frame == test.file_frames);
+        assert(snapshot.b.state == TDJ_PLAYING);
+        render(2 * block);
+        assert(std::all_of(left, left + block, [](float sample) { return sample == 0; }));
+        tdj_engine_destroy(engine);
+        tdj_asset_destroy(asset);
+    }
+
+    tdj_asset_destroy(peer);
+    std::puts("Four unity-rate saved-loop releases reached file end at the scheduled handoff.");
+}
+
 int main() {
     check_saved_loop_cache();
     check_saved_loop_release_during_file_preroll();
+    check_saved_loop_release_at_file_end();
     constexpr int rate = 48000, block = 128, calls = 3000;
     std::vector<float> samples(rate * 16 * 2), timings(calls);
     unsigned random = 61;

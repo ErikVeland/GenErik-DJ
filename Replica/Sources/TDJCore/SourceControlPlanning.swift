@@ -338,7 +338,8 @@ extension SourceControl {
                         position += delay * rate / snapshot.sampleRate * state.speed
                     }
                 }
-                if position.isFinite, position >= 0, position < Double(frames) {
+                let terminalEntry = state.keylock && state.adaptiveMap == nil && Float(state.speed) == 1
+                if position.isFinite, position >= 0, position < Double(frames) || terminalEntry {
                     release.position = position
                 }
             }
@@ -350,7 +351,10 @@ extension SourceControl {
                 target.position = tdj_prepared_hotcue_preroll(loopStart, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
             }
             var lead = release
-            lead.position = tdj_prepared_hotcue_preroll(release.position, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
+            let entry = tdj_prepared_hotcue_preroll(
+                release.position, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
+            lead.position = min(Double(frames), entry)
+            if release.position >= Double(frames) { return [target, lead] }
             return state.phase == .queued ? [target, release, lead] : [target, lead]
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             if preview {

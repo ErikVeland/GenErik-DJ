@@ -672,6 +672,52 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func unityRateFluxLiftUsesTheEndOfFile() async throws {
+        let (streamed, resident, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let fileEnd = Double(track.analysis.frameCount)
+        let loop = (fileEnd - 22050)..<fileEnd
+        for controller in [streamed, resident] {
+            try controller.setSync(false, deck: .a)
+            try controller.setKeylock(true, deck: .a)
+            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
+            await controller.flushSourcePreparations()
+        }
+        let snapshot = try #require(streamed.core.snapshot())
+        let previewFrames = Int((22272 * snapshot.sampleRate / track.analysis.sampleRate).rounded())
+        for offset in stride(from: 0, to: previewFrames, by: 128) {
+            let count = min(128, previewFrames - offset)
+            let actual = streamed.core.renderOffline(frames: count)
+            let expected = resident.core.renderOffline(frames: count)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        for controller in [streamed, resident] {
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: loop.lowerBound, quantum: 0)
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
+            await controller.flushSourcePreparations()
+            let pending = try #require(controller.core.snapshot()?.a.pendingLoopPosition)
+            #expect(pending > fileEnd)
+        }
+        for _ in 0..<8 {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        let end = try #require(streamed.core.snapshot()?.a)
+        #expect(end.phase == .ended && end.sourceFrame == fileEnd && end.continuingFrame == fileEnd)
+        #expect(!end.loopEnabled && !end.jumpPending)
+        #expect(streamed.sourcePreparationFailures == 0 && !streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [0.8, 1.0, 1.5])
     @MainActor func coldHotcuePreviewsParksAndExitsThePreparedLoop(speed: Double) async throws {
         let (streamed, reference, root, _, _) = try await fixture()

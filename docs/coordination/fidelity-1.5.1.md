@@ -205,6 +205,16 @@ The file-end PCM test runs TDJ1's original PCM16 decoder against a finite audio 
 
 Eleven focused Mac cases passed. The playback controller test kept a loop that ends at EOF active through a wrap. After lift, the deck reached Ended at the file length. Resident and streamed audio matched sample for sample, with no streaming continuity errors. Physical iPad acceptance stays deferred. The evidence, failed attempts and input digests are in `TestBuilds/r994-keylock-boundary.HIlPA8/`. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+### R994 Saved-loop release at end of file
+
+The archived TDJ1 release can schedule a destination at or beyond EOF. At unity rate with Key Lock on, the incoming voice plays any readable pre-roll and the outgoing voice completes its fade. GenErik had replaced the destination with the loop cursor, which replayed part of the loop. It now keeps the live release destination, bounds stream preparation to the source, and ends at the file length after the fade. The unity-rate projection uses the mixer read head. An extra source frame in the report had moved some requests one grid tick. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stream preparation](../../Replica/Sources/TDJCore/SourceControlPlanning.swift)
+
+The ARMv7 replay used finite PCM and 64-frame callbacks at 44.1 kHz. All 31 unity-rate comparisons matched the requested source frame and deadline. In the 17 cases with a destination at or beyond EOF, the left-channel handoff and last audible frame matched exactly. Resident and streamed host audio matched in both channels. In the other 14 unity-rate cases, GenErik played its existing 88-frame smoothing tail after reaching EOF. The archive poll confirmed Ended when an active voice reported a position strictly beyond the file before the report was clamped.
+
+In the 48 non-unity replay cases, the archived mixer still had synthesised incoming audio near the end of the 2,048-frame capture after the handoff. These replays invoke the original mixer voices directly with records from the original PCM16 decoder and Key Lock worker. The original player's retirement of those voices needs a follow-up comparison. That cache tail and the remaining unity-rate smoothing difference stay open.
+
+Four native cases check the destination, deadline and final deck state, with the peer deck still playing. The 48 kHz playback-controller check passed with identical streamed and resident audio and no streaming continuity errors. Evidence and input digests are in `TestBuilds/r994-keylock-terminal.rC0R3g/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

@@ -766,7 +766,7 @@ static double prepared_hotcue_preroll(double cue, double sample_rate, double spe
 
 static double prepared_hotcue_entry(deck *d, double cue, double master) {
     double speed = d->map.count ? 1 : deck_source_rate(d, master);
-    return tdj_prepared_hotcue_preroll(cue, d->asset->rate, speed, d->keylock);
+    return fmin(d->asset->frames, tdj_prepared_hotcue_preroll(cue, d->asset->rate, speed, d->keylock));
 }
 
 /**
@@ -2529,7 +2529,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, unsigned length, 
         tail.incoming_preroll = entry;
     }
     d->position = fmax(0, entry);
-    tail.hold_cue = d->position < tail.cue;
+    tail.hold_cue = d->position < tail.cue && tail.cue < d->asset->frames;
     d->promoted_exit = PROMOTED_EXIT_MIXING;
     transition->hotcue = tail;
     transition->preview_fade = 0;
@@ -3024,8 +3024,8 @@ double tdj_prepared_hotcue_report(double position, double loop_in, double sample
         }
         return (trunc(reference_position + 0.5) + lead) * sample_rate / 44100;
     }
-    // The direct renderer reports the last interpolation read, including both taps.
-    double report = (keylock ? reference_position + 1 : floor(reference_position - speed) + 2) * sample_rate / 44100;
+    // Unity-rate Key Lock reports the current read head. Varispeed includes both interpolation taps.
+    double report = (keylock ? reference_position : floor(reference_position - speed) + 2) * sample_rate / 44100;
     double minimum_frame = loop_in;
     if (!keylock && fabs(speed - 1) > 1e-12)
         minimum_frame = preview ? prepared_hotcue_preroll(loop_in, sample_rate, speed, false) + 255 * sample_rate / 44100 : 0;
@@ -3143,7 +3143,9 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         } else {
             position += delay * d->asset->rate / e->rate * speed;
         }
-        if (!isfinite(position) || position < 0 || position >= d->asset->frames)
+        // The unity-rate release can schedule beyond EOF and still mix its pre-roll.
+        bool terminal_entry = d->keylock && !d->map.count && (float)speed == 1;
+        if (!isfinite(position) || position < 0 || (position >= d->asset->frames && !terminal_entry))
             position = d->position;
     }
 
@@ -6506,6 +6508,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             double level = mixer_next_master_level(&e->mix, channel, crossfader, automatic_faders);
             double cue = gain_sweep_next(&channel->cue, e->mix.gain_table);
             hotcue_transition *fade = &transition->hotcue;
+            bool terminal_release = fade->length && fade->promoted_release && fade->cue >= d->asset->frames;
             scratch_motion *motion = &transition->motion;
             bool scratch_loop = motion->signed_head && d->loop_enabled && uses_scratch_filter(d);
             if (segment_boundary && fade->length) {
@@ -6524,6 +6527,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition->press_tail.length = 0;
             if (d->state == TDJ_PLAYING && !first_slice_read &&
                 (!isfinite(d->position) || (!scratch_loop && d->position >= d->asset->frames &&
+                 !(terminal_release && fade->length) &&
                  !(jump_due && direct_jump_at_file_end(d)))))
                 end_deck_source(d);
             if (d->braking && d->state != TDJ_PLAYING)
@@ -6650,6 +6654,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 uint64_t until_exit = exit_frames[i] - e->frame;
                 if (jump_due || until_exit < preview_fade_length) {
                     begin_promoted_loop_exit(e, i, preview_fade_length, prepared_step[i]);
+                    terminal_release = fade->cue >= d->asset->frames;
                 } else if (segment_boundary) {
                     unsigned frames = count - f < hotcue_segment_frames ? count - f : hotcue_segment_frames;
                     retire_prepared_preview(e, i, until_exit - preview_fade_length + 1, frames, preview_fade_length);
@@ -6783,7 +6788,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition->preview_silent_until = d->position < -1e-9 || retires_in_segment ? e->frame + frames : 0;
             }
             bool preview_silent = e->frame < transition->preview_silent_until;
-            bool incoming_silent = (fade->length && fade->incoming_silent) || preview_silent;
+            bool incoming_silent = (fade->length && fade->incoming_silent) || preview_silent ||
+                (terminal_release && d->position >= d->asset->frames);
             // Keep the current audio running until a short callback can rebuild this processor.
             if ((d->scratch_keylock_return || d->keylock_enable_pending) && !held_scratch &&
                 !incoming_silent && !d->stream_starved && !d->braking && d->performance_rate == 1) {
@@ -7064,8 +7070,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 bool ties_jump = direct_jump_at_file_end(d) &&
                                 ticks_at(e, e->frame + 1) / (60 * e->rate) >= d->jump_beat;
                 d->position = d->asset->frames;
-                if (!ties_jump) {
-                    if (scratch_fade)
+                if (!ties_jump && !(terminal_release && fade->length)) {
+                    if (scratch_fade || terminal_release)
                         d->continuing = d->position;
                     end_deck_source(d);
                     brake_clear(e, i);
