@@ -83,6 +83,16 @@ The candidate reduced the largest handoff level error from 8.44 to 6.99 dB. The 
 
 The candidate source, both control sets and the live mixer replay are in `TestBuilds/r994-keylock-candidate.iVKWbK/`.
 
+### R994 session clip lookup
+
+The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
+
+The decoder defaults `contplay` to on and honours explicit on and off values. The three tested `mixerpos` values produced identical decoded clip records. The snapshot application kept the parked beat marker and saved loop bounds, cleared the active loop and loop indicator, and left Play clear. The replay stops at the clip load request and tests snapshot application separately. Later playback and playhead changes remain open.
+
+GenErik's host recall keeps an active loop armed and starts both decks stopped. The two-deck test checks silence before Play and wrapping after Play. This confirms an active-loop state difference within B04. The new missing-track test passed with either deck missing. The available deck loaded at file start and stayed silent. All seven focused Xcode SwiftPM tests passed on the `a910af69` app source. The frozen benchmark still records the result from the original run. Physical acceptance stays deferred.
+
+The replay outputs, host test log and input digests are in `TestBuilds/r994-session-recall.FDnduR/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)

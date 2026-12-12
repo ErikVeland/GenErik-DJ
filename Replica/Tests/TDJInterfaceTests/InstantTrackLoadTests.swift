@@ -4,10 +4,14 @@ import Testing
 
 @testable import TDJInterface
 
-@MainActor private func instantLoadModel() async throws -> (ReplicaModel, URL, Track) {
+private func instantLoadFixture(_ filename: String) -> URL {
     var base = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { base.deleteLastPathComponent() }
-    let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    return base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/\(filename)")
+}
+
+@MainActor private func instantLoadModel() async throws -> (ReplicaModel, URL, Track) {
+    let source = instantLoadFixture("clock-a-120.wav")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = try WorkspaceStore(root: root)
     let analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
@@ -231,4 +235,35 @@ import Testing
     #expect(state.loop?.bounds(frameCount: 8000) == 1000..<6000)
     #expect(!state.synced && state.keylock)
     #expect(state.fluxEnabled == nil)
+}
+
+@Test(arguments: DeckID.primary)
+@MainActor func deckRecallSkipsMissingTrackAndRestoresAvailableDeck(_ missingDeck: DeckID) async throws {
+    let (first, root, availableTrack) = try await instantLoadModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let availableDeck: DeckID = missingDeck == .a ? .b : .a
+    let missingAnalysis = try await AnalysisWorker.shared.waveformOnly(url: instantLoadFixture("clock-b-120.wav"))
+    let missingTrack = try Track(title: "Missing track", mediaFilename: "missing.wav", analysis: missingAnalysis)
+    await first.finishForShutdown()
+    let recall = [missingDeck: DeckRecall(missingTrack), availableDeck: DeckRecall(availableTrack)]
+    try JSONEncoder().encode(recall).write(to: first.deckRecallURL)
+
+    let reopened = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true, streamingPlayback: true), deferWorkspaceLoad: true)
+    #expect(reopened.pendingDeckRecall[missingDeck]?.trackID == missingTrack.id)
+    #expect(await reopened.prepareWorkspaceForUse())
+    reopened.startDeckRecall(visibleDecks: [missingDeck, availableDeck])
+    #expect(reopened.deckRecallAudio?.deck == availableDeck)
+    let preparation = try #require(reopened.deckRecallAudio?.task)
+    await preparation.value
+
+    let snapshot = try #require(reopened.playback.core.snapshot())
+    #expect(snapshot[missingDeck].phase == .empty)
+    #expect(reopened.trackLoadFailures[missingDeck]?.contains(missingTrack.title) == true)
+    #expect(snapshot[availableDeck].phase == .ready)
+    #expect(snapshot[availableDeck].sourceFrame == 0)
+    #expect(reopened.track(availableDeck)?.id == availableTrack.id)
+    let rendered = reopened.playback.core.renderOffline(frames: 256)
+    #expect(rendered.left.allSatisfy { $0 == 0 } && rendered.right.allSatisfy { $0 == 0 })
+    await reopened.finishForShutdown()
 }
