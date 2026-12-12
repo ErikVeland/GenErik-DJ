@@ -510,10 +510,26 @@ host render has 347 audible frames after lift. The host probe gave identical res
 streamed sources across the 50 cases. The decoder checked each read against the file bounds and the streamed runs
 reported zero missing output frames. The 30 prior boundary controls reproduced their archived stereo PCM.
 
-The transport needs to admit the readable replacement lead-in, retire it when the reported position exceeds the
-file length, and preserve the outgoing scratch until its fade ends. The replay uses ready caches with tagged stereo
-samples and polls after each callback. Music, the deck polling cadence on the physical device and the corresponding
-GenErik fade remain open. Evidence is in `TestBuilds/r994-freeze-end.xCzJIQ/`.
+The replay uses ready caches with tagged stereo samples and polls after each callback. The outgoing scratch loses
+most of its energy shortly after the last readable frame. A one-bit filter residual accounts for the final frames
+in the 132,650-frame case. Evidence is in `TestBuilds/r994-freeze-end.xCzJIQ/`.
+
+### R994 GenErik Freeze return at file end
+
+When the projected return is past EOF and the lead-in has readable audio, GenErik starts the return fade. At the
+first mixer segment with a source report beyond EOF, the incoming voice fades down from its current gain. The
+outgoing scratch completes its fade and the scratch filter continues to run after its input reaches zero. GenErik
+ends the deck at the file length. Stream preparation and decoder reads stay within the source.
+
+The 44.1 kHz native test reproduces the nine incoming samples and their gain at 0.8× with 64- and 128-frame callbacks.
+The peer deck stays audible in both cases. Across 50 end-of-file cases, resident and streamed audio gave the same
+positions and silence counts. GenErik scheduled and retired all 14 clipped returns with audible lead-in, with Key
+Lock off and on. The 36 other host records matched the previous source. All 96 middle-of-track app music captures
+matched byte for byte.
+
+The file-end comparison uses tagged PCM. It leaves the EOF fade on music, prepared Key Lock PCM at EOF, other source
+rates and device polling cadence open. Physical acceptance stays deferred. Evidence is in
+`TestBuilds/r994-freeze-eof-transport.Rsr6fC/`. [Native render test](../../Replica/Scripts/keylock-render-check.cpp)
 
 ### R994 Initial Freeze pad admission
 

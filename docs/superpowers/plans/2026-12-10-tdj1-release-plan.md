@@ -141,7 +141,8 @@
 - [x] Verify repeated moves across both file boundaries in the archived mixer. Measure the current host entry and return for both edges. [Boundary replay](../../coordination/fidelity-1.5.1.md#r994-repeated-freeze-drags-across-file-boundaries)
 - [x] Match the signed file-start scratch clock and maintain continuous pad and peer audio while the scratch input is outside the file. Check early lift. [Signed lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-signed-file-start-freeze-scratch-in-generik)
 - [x] Measure how TDJ1's file-end poll retires the incoming Freeze return and how long the outgoing scratch remains audible. [File-end replay](../../coordination/fidelity-1.5.1.md#r994-freeze-drag-return-at-file-end)
-- [ ] Compare the file-start fade on music and match the file-end return while keeping pad and peer audio continuous.
+- [x] Match the clipped return gain and retire both voices at EOF in the tagged 44.1 kHz fixture. Keep the peer playing. [GenErik file-end return](../../coordination/fidelity-1.5.1.md#r994-generik-freeze-return-at-file-end)
+- [ ] Compare both file-edge fades on music, including prepared Key Lock at EOF.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
