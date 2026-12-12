@@ -51,6 +51,16 @@ With GenErik's cache withheld, the live Key Lock fallback stayed audible and kep
 
 T05 remains open for the cold fallback, file boundaries and other recall paths. Physical A10X acceptance stays deferred. The weighted baseline above applies to its original source.
 
+### R994 Saved-loop preparation retry
+
+A failed read left the completed preparation task in its slot. Every later idle check reused that task for the same loop and rate. The deck could keep using live Key Lock after the source became readable again.
+
+The transport now clears the failed cache ticket and lets the next idle check retry after one second. The delay limits how often a persistent failure can start work. The existing performance gate still blocks preparation during playback. A ready cache remains available for the matching generation, loop and rate. [Preparation](../../Replica/Sources/TDJCore/SampleTransport.swift)
+
+At 0.625×, both a missing source file and a short read reproduced the failed retry. Both now publish the cache after the same file returns. The checks also cover the retry delay and the performance gate. All 25 focused host cases passed, including the existing preview, Flux, file-end and Freeze comparisons. Logs and source hashes are in `TestBuilds/r994-saved-loop-cache-retry/`. [Regression test](../../Replica/Tests/TDJCoreTests/KeylockTests.swift)
+
+The cold fallback still applies when the cache is unavailable at recall. Its audio difference and physical iPad acceptance remain open.
+
 ### R994 Key Lock fade with identical voice audio
 
 The host probe uses the current `mix_hotcue` routine from `c4404864`. Both mixers receive the two TDJ1 voice buffers captured immediately before the archive applies gain. The reconstructed TDJ1 mix matches the captured output sample for sample across six 256-frame fades. The cases use 0.8×, 1.25× and 1.5× with Sync on and off at 44.1 kHz and 64-frame callbacks.

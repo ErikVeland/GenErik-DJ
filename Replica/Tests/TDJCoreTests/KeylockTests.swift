@@ -224,6 +224,46 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
 }
 
+@Test(arguments: [false, true])
+@MainActor func parkedSavedLoopPreparationRetriesAfterSourceReadFailure(shortRead: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("source.pcm")
+    let displaced = directory.appendingPathComponent("displaced.pcm")
+    let rate = 44100.0
+    let loop = rate..<(rate * 1.5)
+    let asset = try tonalAsset(rate: rate, streamURL: source)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.reserveLoad(
+        asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop, fluxEnabled: true)
+    let sourceTicket = try await asset.prepareSource(.init(position: 0, speed: 1, keylock: true), generation: generation)
+    try core.submitPreparedLoad(generation: generation, preparationTicket: sourceTicket)
+    try core.setFreeRate(0.625, deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let parked = try #require(core.snapshot())
+    try #require(parked.a.generation == generation && parked.a.loopEnabled && parked.a.speed == 0.625)
+
+    try FileManager.default.moveItem(at: source, to: displaced)
+    if shortRead { try Data().write(to: source) }
+    let failed = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+    try #require(await failed.value == false)
+    if shortRead { try FileManager.default.removeItem(at: source) }
+    try FileManager.default.moveItem(at: displaced, to: source)
+
+    let beforeRetry = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+    #expect(await beforeRetry.value == false)
+    try await Task.sleep(for: .seconds(1))
+    core.performanceWorkGate.setProtected(true)
+    #expect(core.prepareSavedLoopCache(deck: .a, snapshot: parked) == nil)
+    core.performanceWorkGate.setProtected(false)
+    let retry = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+    try #require(await retry.value)
+    let ready = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+    #expect(await ready.value)
+}
+
 @Test @MainActor func heldSavedLoopUsesBothRatesPreparedWhileParked() async throws {
     let rate = 44100.0
     let loop = rate..<(rate * 1.5)

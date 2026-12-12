@@ -532,6 +532,12 @@ public final class SampleTransport: @unchecked Sendable {
         let ticket: UInt64
         let work: Task<Bool, Never>
         var ready = false
+        var retryAfter: ContinuousClock.Instant?
+
+        func reusableWork(for plan: SavedLoopKeylockPlan?) -> Task<Bool, Never>? {
+            guard self.plan == plan, retryAfter.map({ ContinuousClock.now < $0 }) ?? true else { return nil }
+            return work
+        }
     }
     private static let savedLoopWorker = AnalysisWorker(label: "org.generikdj.saved-loop-keylock", qos: .background)
     private var savedLoopPreparations: [SavedLoopPreparationKey: SavedLoopPreparation] = [:]
@@ -686,7 +692,7 @@ public final class SampleTransport: @unchecked Sendable {
             cancelSavedLoopPreparation(alternate)
             return nil
         }
-        if let old = savedLoopPreparations[current], old.plan == plan { return old.work }
+        if let work = savedLoopPreparations[current]?.reusableWork(for: plan) { return work }
         for key in [current, alternate] {
             if let old = savedLoopPreparations[key],
                 old.plan.generation != plan.generation || old.plan.start != plan.start || old.plan.end != plan.end
@@ -771,7 +777,7 @@ public final class SampleTransport: @unchecked Sendable {
         key: SavedLoopPreparationKey, plan: SavedLoopKeylockPlan?, asset: PCMAsset?
     ) -> Task<Bool, Never>? {
         if let old = savedLoopPreparations[key] {
-            if old.plan == plan { return old.work }
+            if let work = old.reusableWork(for: plan) { return work }
             cancelSavedLoopPreparation(key)
         }
         guard let plan, let asset else { return nil }
@@ -781,8 +787,9 @@ public final class SampleTransport: @unchecked Sendable {
         let ticket = nextSavedLoopTicket
         tdj_saved_loop_cache_expect_at(pointer, index, slot, ticket)
         let work = Task { [self, asset] in
+            let ready: Bool
             do {
-                let ready = try await Self.savedLoopWorker.run { check in
+                ready = try await Self.savedLoopWorker.run { check in
                     func checkWork() throws {
                         try check()
                         guard !self.performanceWorkGate.isProtected,
@@ -796,17 +803,21 @@ public final class SampleTransport: @unchecked Sendable {
                                                         $0.baseAddress, prepared.frames)
                     }
                 }
-                if ready, savedLoopPreparations[key]?.ticket == ticket {
-                    savedLoopPreparations[key]?.ready = true
-                }
-                return ready
             } catch is CancellationError {
                 if savedLoopPreparations[key]?.ticket == ticket {
                     savedLoopPreparations[key] = nil
                     tdj_saved_loop_cache_expect_at(pointer, index, slot, 0)
                 }
                 return false
-            } catch { return false }
+            } catch { ready = false }
+            if savedLoopPreparations[key]?.ticket == ticket {
+                savedLoopPreparations[key]?.ready = ready
+                if !ready {
+                    savedLoopPreparations[key]?.retryAfter = ContinuousClock.now + .seconds(1)
+                    tdj_saved_loop_cache_expect_at(pointer, index, slot, 0)
+                }
+            }
+            return ready
         }
         savedLoopPreparations[key] = .init(plan: plan, ticket: ticket, work: work)
         return work
