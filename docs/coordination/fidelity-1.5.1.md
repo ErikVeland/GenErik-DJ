@@ -631,6 +631,35 @@ source SHA-256, the paired PCM and the replay summary.
 The remaining PCM differences, wider EOF cases, other source rates and sequence
 queue limits remain open. Physical iPad acceptance stays deferred.
 
+### R994 Saved-loop Flux handoff at 48 and 96 kHz output
+
+The TDJ1 archive mixes at 44.1 kHz. The host replay kept the 44.1 kHz source
+and used the same gesture timing at 48 kHz output. It first rounded each
+callback length to a fixed frame count. In 34 of 180 tagged comparisons,
+this moved tempo edits into the same callback and changed the voice sequence.
+All 180 sequences matched when the replay scaled each callback boundary.
+In those runs, voice starts and deadlines stayed within one output frame
+of the scaled reference. First source reads differed by up to 6.4 frames.
+
+Resident and streamed playback matched sample for sample. The measured
+handoffs had no silent frames or missing stream frames. Twelve prepared
+music comparisons had 2.01% to 11.83% relative RMS error against the
+linearly resampled 44.1 kHz host control. The 48 kHz mix still needs work.
+The largest adjacent sample step in the mapped tagged cases was 0.1066
+on closely spaced edits around the original release.
+
+At 96 kHz output, the renderer captured 557 outgoing frames for a 556-frame
+fade. This rejected valid prepared audio at lift. The release now uses the
+same length for the outgoing capture and the fade. The focused native case
+failed before the change and kept the prepared audio after the change.
+
+The 96 kHz replay retained the prepared audio in all 28 eligible cases and
+kept the original release deadline in all 60. The two other prepared cases
+scheduled a different release voice. All 30 cold 96 kHz controls and 120
+48 kHz tagged comparisons reproduced the previous PCM byte for byte.
+The native renderer check, 35 focused Swift scenarios and iOS ARM64 syntax
+check passed. Evidence is in `TestBuilds/r994-output-48/`.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file

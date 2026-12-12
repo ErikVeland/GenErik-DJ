@@ -702,13 +702,17 @@ static void check_saved_loop_release_during_file_preroll() {
         unsigned held_frames;
         bool signed_entry;
         bool audible_handoff;
+        unsigned output_rate = 44100;
+        bool audible_preview = false;
     };
     const PreviewCase cases[] = {
         {0, 0.5, 64, false, false}, {86, 0.5, 64, false, false},
         {86, 0.5, 256, true, false}, {86, 0.8, 256, false, true},
+        {22050, 0.8, 2048, false, false, 48000, true},
+        {22050, 0.8, 2048, false, false, 96000, true},
     };
     for (const auto &test : cases) {
-        auto *engine = tdj_engine_create(44100, 1);
+        auto *engine = tdj_engine_create(test.output_rate, 1);
         assert(engine);
         double loop_start = test.loop_start;
         double loop_end = loop_start + 22050;
@@ -746,8 +750,11 @@ static void check_saved_loop_release_during_file_preroll() {
         float left[block], right[block];
         for (unsigned frame = 0; frame < test.held_frames; frame += block) {
             tdj_render(engine, block, left, right);
-            assert(std::all_of(left, left + block, [](float sample) { return sample == 0; }));
+            if (!test.audible_preview)
+                assert(std::all_of(left, left + block, [](float sample) { return sample == 0; }));
         }
+        if (test.audible_preview)
+            assert(std::all_of(left, left + block, [](float sample) { return sample > 0.4f; }));
 
         tdj_command play{};
         play.kind = TDJ_PLAY;
@@ -782,7 +789,7 @@ static void check_saved_loop_release_during_file_preroll() {
 
     tdj_asset_destroy(asset);
     assert(allocations == 0);
-    std::puts("Four early file-start lifts kept the prepared audio, source clock and fade.");
+    std::puts("Prepared file-start and audible lifts kept their audio, source clock and fade.");
 }
 
 static void check_saved_loop_release_at_file_end() {

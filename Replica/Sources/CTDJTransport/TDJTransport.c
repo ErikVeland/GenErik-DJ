@@ -2095,21 +2095,24 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
     *right = *right * incoming + old_r;
 }
 
-static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, unsigned outgoing_fade_frames) {
+static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, unsigned prepared_frames,
+                                                    unsigned outgoing_fade_frames) {
     deck *d = &e->decks[index];
     dry_transition *transition = &e->transitions[index];
     tdj_keylock *keylock = e->keylocks[index];
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     unsigned length = (unsigned)fmax(2, round(256 * e->rate / 44100));
     unsigned frames = outgoing_fade_frames ? outgoing_fade_frames : length;
+    if (!prepared_frames)
+        prepared_frames = frames;
     bool prepared_preview = slot && unlooped_preview_cache_matches(e, d, slot) &&
         saved_loop_cache_covers_tail(slot, d->position,
-            d->position + frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
+            d->position + prepared_frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
     bool released_voice = slot && d->tempo_change.follows_exit && slot->released;
     double tail_start = released_voice && transition->prepared_end.active ? transition->prepared_end.cursor : d->position;
     bool prepared_exit = released_voice && saved_loop_cache_playback_matches(e, d, slot) &&
         saved_loop_cache_covers_tail(slot, tail_start,
-            tail_start + frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
+            tail_start + prepared_frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
     bool live = transition->playing && (!transition->hotcue.length || (outgoing_fade_frames && prepared_preview)) &&
         !d->stream_failed && !d->vocal_mode && !stem_active(d);
     bool prepared = slot && (prepared_preview || prepared_exit || saved_loop_cache_matches(e, d, slot));
@@ -2118,6 +2121,8 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
     unsigned cache_loop_start = 0, cache_loop_end = 0;
     if (live && spectral && !transition->pending && !transition->remaining) {
         hotcue_keylock_tail *tail = &e->hotcue_tails[index];
+        if (prepared)
+            frames = prepared_frames;
         unsigned count = frames < HOTCUE_KEYLOCK_TAIL_CAPACITY ? frames : HOTCUE_KEYLOCK_TAIL_CAPACITY;
         if (prepared) {
             double step = 44100 / e->rate * slot->source_frames_per_cache_frame;
@@ -2166,7 +2171,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
 }
 
 static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
-    return playing_voice_tail_at_gain(e, index, 0);
+    return playing_voice_tail_at_gain(e, index, 0, 0);
 }
 
 static inline __attribute__((always_inline)) void advance_playback_timelines(tdj_engine *e, deck *d, double step,
@@ -3472,7 +3477,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     deck *d = &e->decks[index];
     dry_transition *transition = &e->transitions[index];
     bool waiting_for_file = prepared_hotcue_waits_for_file(transition, d->position, e->frame);
-    hotcue_transition tail = playing_voice_tail(e, index);
+    hotcue_transition tail = playing_voice_tail_at_gain(e, index, length, 0);
     unsigned preview_age = length - transition->preview_fade;
     tail.length = length;
     tail.promoted_release = true;
@@ -3984,7 +3989,7 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         (d->asset->rate == 44100 || unlooped_preview_cache(e, c->deck))) {
         const hotcue_transition *entry = &e->transitions[c->deck].hotcue;
         unsigned outgoing = entry->waveform_entry && entry->length ? entry->age : 0;
-        freeze_tail = playing_voice_tail_at_gain(e, c->deck, outgoing);
+        freeze_tail = playing_voice_tail_at_gain(e, c->deck, 0, outgoing);
     }
     int status = install_preview(e, c, d, &proposed, clock);
     if (status == TDJ_OK && prepared_loop) {
