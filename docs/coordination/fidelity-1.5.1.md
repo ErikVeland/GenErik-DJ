@@ -83,6 +83,20 @@ The candidate reduced the largest handoff level error from 8.44 to 6.99 dB. The 
 
 The candidate source, both control sets and the live mixer replay are in `TestBuilds/r994-keylock-candidate.iVKWbK/`.
 
+### R994 Saved-loop Key Lock phase and resets
+
+The TDJ1 cache groups FFT bins around selected spectral peaks. It uses the estimated frequency of each bin to assign it to a peak and applies that peak's phase rotation across the group. The primary stereo lane advances the peak's prior synthesis phase by its measured analysis phase advance, scaled by the ratio of the synthesis hop to the analysis hop.
+
+The primary lane resets a peak when the sum of squared magnitude changes exceeds the prior energy in that peak's region. The calculation includes bins whose magnitude changed by more than `1e-7` and adds a small floor to the prior energy. The side lane calculates its rotation from the primary lane's stored analysis and synthesis phase at the same peak.
+
+GenErik's current Signalsmith processor predicts phase from each bin's earlier state and neighbouring frequencies. It then aligns the other stereo lane to the dominant lane per bin. This accounts for a difference beyond the original window and hop. [Current phase processing](../../Replica/Sources/CTDJTransport/Vendor/signalsmith-stretch/signalsmith-stretch.h#L734)
+
+The archive used all 2,048 bins at 0.8×, 1.25× and 1.30×. It used 1,024 bins at each tested rate from 1.35× to 1.51×. At 1.5× the forward FFT still contained input energy above that limit. The inverse FFT input bins from 11.025 kHz upwards were zero in both stereo lanes. The last peak's reset calculation can still use magnitudes above the synthesis limit. The tested transition lies between 1.30× and 1.35×.
+
+Six replays covered stereo noise and tones with an attack at 0.8×, 1.25× and 1.5×. The 32-bit calculation reproduced the recorded reset scores exactly. The 80 non-silent stereo FFT blocks contained 9,061 continuing anchors and 2,404 resets. Rebuilt inverse FFT inputs had a maximum relative RMS error of `5.72e-8`. Across bins within 80 dB of the peak in both lanes, 81,814 of 82,126 rotations agreed within `2e-6` radians. All 24 traced cache requests returned the same PCM as their untraced controls.
+
+The replay takes the selected peaks and prior state from TDJ1. Peak selection and the resulting PCM through the full saved-loop handoff remain open for an independent implementation. The traces, controls, failed checks and digests are in `TestBuilds/r994-keylock-phase.oEYzYc/`. T05 and physical acceptance remain open. [Phase replay](../../tools/fidelity/arm_key_lock_phase.py)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
