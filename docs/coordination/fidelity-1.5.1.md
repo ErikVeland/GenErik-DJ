@@ -342,10 +342,36 @@ Three original ARM replays matched their retained stereo audio and
 command traces. The native stereo regression failed before the fix and
 passed after it. Five focused Swift tests and the iOS ARM64 syntax
 check passed. All 420 tempo and file-end controls kept their PCM and
-timing. When the outgoing preview has finished its fade-in, up to
-0.2901% fade error remains, including the gain at shared cache record
-boundaries. Physical A10X acceptance stays deferred.
+timing. At this revision the largest fully audible fade error was
+0.2901%, including the gain at shared cache record boundaries.
+Physical A10X acceptance stays deferred.
 Evidence is in `TestBuilds/r994-resampled-early-lift/`.
+
+### R994 Shared cache record gain at 48 and 96 kHz
+
+TDJ1 applies 255/256 gain at shared Key Lock cache records. An isolated
+voice comparison showed that GenErik used full gain in that interval
+when it rendered above 44.1 kHz.
+
+The saved-loop renderer now evaluates that gain at both reference-clock
+taps and interpolates it. The retiring loop uses the same cursor and
+Loop Out wrap as its PCM read. The incoming voice applies the gain as it
+reads each prepared record.
+
+Across 270 paired file-start replays, the largest fully audible fade
+error fell from 0.2901% to 0.0198% at 48 kHz and from 0.2901% to 0.0426%
+at 96 kHz. The 90 captures at 44.1 kHz kept their samples. All 270 kept
+the same cue and deadline. Resident and streamed PCM matched.
+
+All 420 tempo and file-end controls kept their cues, clocks, end states
+and last audible frames. The handoff error fell in 75 controls, rose in
+25 and stayed the same in 320. The largest increase was 0.0452 percentage
+points. The 252 measured terminal windows kept the same end-fade audio.
+
+The native overlap regression failed before the change and passed after
+it. Five focused Swift tests and the iOS ARM64 syntax check passed.
+Physical A10X acceptance stays deferred. Logs and source digests are in
+`TestBuilds/r994-resampled-cache-overlap/`.
 
 ### R994 Saved-loop release at end of file
 

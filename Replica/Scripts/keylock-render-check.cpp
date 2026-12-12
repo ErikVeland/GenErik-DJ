@@ -917,22 +917,30 @@ static void check_saved_loop_file_start_phase() {
         double speed;
         unsigned release;
         bool partial_gain = false;
+        bool chunked = false;
     };
     for (const PhaseCase &test :
          {PhaseCase{false, false, 0.5, 570}, {true, false, 1.5, 15212},
-          {true, true, 0.8, 28074}, {false, true, 0.625, 764, true}}) {
+          {true, true, 0.8, 28074}, {false, true, 0.625, 764, true},
+          {true, true, 0.5, 44612, false, true}}) {
         bool synced = test.synced, check_gain = test.check_gain;
         double speed = test.speed;
         unsigned release = test.release;
         double bpm = synced ? 120 * speed : 120;
-        double loop_start = synced || test.partial_gain ? 86 : 0;
+        double loop_start = test.chunked ? 258 : (synced || test.partial_gain ? 86 : 0);
         double loop_end = loop_start + 22050;
         unsigned press = synced ? (unsigned)std::lround(reference_rate / speed) - 512 : 22050;
         unsigned lift = synced ? 1536 : test.partial_gain ? 256 : 64;
+        if (test.chunked)
+            cache.resize(2 * (27 * 2200 + 255));
         if (check_gain) {
             // The incoming and outgoing reads have distinct levels in the measured window.
             for (unsigned frame = 0; frame < cache.size() / 2; ++frame) {
-                bool incoming = test.partial_gain ? frame < 200 : frame >= 27244 && frame < 27344;
+                bool incoming = frame >= 27244 && frame < 27344;
+                if (test.partial_gain)
+                    incoming = frame < 200;
+                if (test.chunked)
+                    incoming = frame < 43800;
                 cache[frame * 2] = incoming ? 0.5f : 0.1f;
                 cache[frame * 2 + 1] = incoming ? 0.1f : 0.5f;
             }
