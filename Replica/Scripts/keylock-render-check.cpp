@@ -955,6 +955,7 @@ static void check_saved_loop_tempo_edit() {
         double archive_release = 0;
         unsigned archive_deadline = 0;
         unsigned held_edit_frame = 1536;
+        unsigned exact_lift_frame = 0;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -972,6 +973,10 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 128, 0, true, 44404, true, false, 45629, 19708, 17536},
         {1.25, 0.8, 128, 1, true, 44305, true, false, 45532, 19837, 17664},
         {1.25, 1, 128, 1, false, 44356, true, false, 45887, 19837, 17664},
+        {1.25, 0.8, 96, 0, false, 45422, true, true, 66150, 45506, 18528, 20256},
+        {1.25, 0.8, 96, 0, true, 45422, true, true, 66150, 45506, 18528, 20256},
+        {1.25, 0.8, 96, 1, false, 45422, true, true, 66150, 45506, 18528, 20256},
+        {1.25, 0.8, 96, 1, true, 45422, true, true, 66150, 45506, 18528, 20256},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1103,7 +1108,9 @@ static void check_saved_loop_tempo_edit() {
             assert(before.pending_loop_position == loop_end);
         tempo.value = (test.synced ? 120 : 1) * test.new_speed;
         assert(tdj_submit(engine, tempo));
-        const unsigned outgoing_frames = crosses_loop_out ? 256 : lead - 255;
+        const unsigned outgoing_frames = test.exact_lift_frame ? 2 * test.block : crosses_loop_out ? 256 : lead - 255;
+        const unsigned handoff_report = test.exact_lift_frame
+            ? ((lead + test.block - 1) / test.block + 2) * test.block : lead + test.block;
         render(outgoing_frames, true);
         auto waiting = snapshot();
         assert(waiting.jump_pending != test.held && waiting.loop_enabled);
@@ -1111,7 +1118,7 @@ static void check_saved_loop_tempo_edit() {
                                                        rate, loop_end);
         assert(std::abs(waiting.source_frame - old_head) < 1e-6);
         if (crosses_loop_out) {
-            render(lead - outgoing_frames + test.block, true);
+            render(handoff_report - outgoing_frames, true);
         } else {
             render(255, true);
             assert(snapshot().jump_pending != test.held);
@@ -1125,8 +1132,8 @@ static void check_saved_loop_tempo_edit() {
             render(test.block - 1, true);
         assert(std::abs(snapshot().source_frame - test.archive_report) <= 12);
         if (test.held) {
-            const unsigned release_frame = edit_frame + (lift_frame - 1536);
-            render(release_frame - edit_frame - lead - test.block, true);
+            const unsigned release_frame = test.exact_lift_frame ? test.exact_lift_frame : edit_frame + (lift_frame - 1536);
+            render(release_frame - edit_frame - handoff_report, true);
             auto held = snapshot();
             assert(held.loop_start == rate && held.loop_end == loop_end && held.continuing_frame == before.continuing_frame);
             release();
@@ -1134,10 +1141,17 @@ static void check_saved_loop_tempo_edit() {
             auto released = snapshot();
             assert(!released.touch_active && released.jump_pending);
             assert(std::abs(released.pending_loop_position - test.archive_release) <= 12);
-            tdj_snapshot clock{};
-            assert(tdj_read_snapshot(engine, &clock));
-            double remaining = (released.jump_beat - clock.master_beat) * (60 * rate / clock.master_bpm);
-            assert(std::abs(remaining + release_frame - test.archive_deadline) <= 6);
+            if (test.exact_lift_frame) {
+                render(test.archive_deadline - release_frame, true);
+                assert(snapshot().jump_pending);
+                render(1, true);
+                assert(!snapshot().jump_pending && !snapshot().loop_enabled);
+            } else {
+                tdj_snapshot clock{};
+                assert(tdj_read_snapshot(engine, &clock));
+                double remaining = (released.jump_beat - clock.master_beat) * (60 * rate / clock.master_bpm);
+                assert(std::abs(remaining + release_frame - test.archive_deadline) <= 6);
+            }
         }
         render(2048, true);
         tdj_engine_destroy(engine);

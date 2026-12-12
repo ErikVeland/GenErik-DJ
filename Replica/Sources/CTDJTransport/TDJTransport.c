@@ -264,6 +264,7 @@ typedef struct {
     prepared_loop_end prepared_end;
     scratch_filter scratch;
     scratch_motion motion;
+    scratch_flux_clock loop_exit_clock;
     loop_resampler loop_playback;
     uint64_t loop_playback_frame, preview_silent_until;
 } dry_transition;
@@ -526,6 +527,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->preview_silent_until = 0;
     t->prepared_varispeed = false;
     t->saved_loop_audition = false;
+    t->loop_exit_clock = (scratch_flux_clock){0};
     unsigned length = transport_edge_frames(e);
     if (limit && length > limit)
         length = limit;
@@ -773,6 +775,30 @@ static uint64_t output_frame_for_beat(tdj_engine *e, double beat, bool round_dow
     double frame = round_down ? floor(offset + 1e-6) : ceil(offset - 1e-6);
     return frame < (double)(UINT64_MAX - e->epoch_frame)
         ? e->epoch_frame + (uint64_t)frame : UINT64_MAX;
+}
+
+static double scratch_flux_clock_frame(scratch_flux_clock clock, double tick) {
+    return clock.frame + trunc((tick / 4096 - clock.beat) * 60 / clock.bpm * 44100);
+}
+
+static const scratch_flux_clock *promoted_exit_clock(const tdj_engine *e, int index) {
+    const deck *d = &e->decks[index];
+    const scratch_flux_clock *clock = &e->transitions[index].loop_exit_clock;
+    return d->synced && d->bpm > 0 && !d->map.count && !d->groove.mode && clock->bpm > 0 && clock->bpm == (float)e->bpm
+        ? clock : NULL;
+}
+
+static uint64_t promoted_exit_output_frame(tdj_engine *e, int index) {
+    const deck *d = &e->decks[index];
+    const scratch_flux_clock *clock = promoted_exit_clock(e, index);
+    if (clock) {
+        double frame = round(scratch_flux_clock_frame(*clock, d->jump_beat * 4096) * e->rate / 44100);
+        if (frame >= 0 && frame < 0x1p64) {
+            uint64_t output = (uint64_t)frame;
+            return output > e->frame ? output : e->frame;
+        }
+    }
+    return output_frame_for_beat(e, d->jump_beat, true);
 }
 static double deck_source_rate(deck *d, double master) {
     if (!d->braking && d->synced && d->groove.mode)
@@ -1463,10 +1489,13 @@ static void smooth_loop_seam(tdj_engine *e, int index, double step) {
         }
         bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED;
         bool prepared_varispeed = transition->prepared_varispeed;
+        scratch_flux_clock exit_clock = transition->loop_exit_clock;
         transition_request(e, index, limit);
         transition->prepared_varispeed = prepared_varispeed;
-        if (queued_exit)
+        if (queued_exit) {
             d->promoted_exit = PROMOTED_EXIT_QUEUED;
+            transition->loop_exit_clock = exit_clock;
+        }
     }
 }
 
@@ -2371,9 +2400,15 @@ static bool supported_deck_keylock(deck *d, double master) {
     }
     return true;
 }
+static void clear_loop_exit_clocks(tdj_engine *e) {
+    for (int i = 0; i < e->deck_count; ++i)
+        e->transitions[i].loop_exit_clock.bpm = 0;
+}
+
 static void anchor_clock(tdj_engine *e, double beat) {
     e->epoch_ticks = beat * (60 * e->rate);
     e->epoch_frame = e->frame;
+    clear_loop_exit_clocks(e);
 }
 static bool nearest_sync_position(deck *d, double beat, double *position);
 static bool align_synced_position(deck *d, double beat);
@@ -2549,7 +2584,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     enum { LEAD_FRAMES = 512 };
     uint64_t deadline = e->frame + (uint64_t)round(LEAD_FRAMES * e->rate / 44100);
     if (queued_exit && !d->tempo_change.deadline &&
-        output_frame_for_beat(e, d->jump_beat, true) < deadline + prepared_hotcue_fade_length(e->rate))
+        promoted_exit_output_frame(e, index) < deadline + prepared_hotcue_fade_length(e->rate))
         return (saved_loop_tempo_change){0};
     double previous_speed = source_rate(e, d);
     float next_speed = (float)speed;
@@ -3108,13 +3143,16 @@ static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e) {
         .beat = e->epoch_ticks / (60 * e->rate), .bpm = e->bpm};
 }
 
-static double scratch_flux_clock_frame(scratch_flux_clock clock, double tick) {
-    return clock.frame + trunc((tick / 4096 - clock.beat) * 60 / clock.bpm * 44100);
-}
-
 static double scratch_flux_elapsed_ticks(double elapsed, float tempo) {
     float beat_time = (float)elapsed * tempo / (44100.0f / 4096);
     return trunc(beat_time / 60.0);
+}
+
+static void rebase_reference_clock(scratch_flux_clock *clock, double frame, double bpm) {
+    // Rebase at the last whole grid tick from the old tempo segment.
+    double ticks = scratch_flux_elapsed_ticks(frame - clock->frame, (float)clock->bpm);
+    clock->bpm = (float)bpm;
+    clock->frame = frame - trunc(ticks / 4096 * 60 / clock->bpm * 44100);
 }
 
 static void rebase_scratch_flux_clocks(tdj_engine *e, double bpm, bool replace_phase) {
@@ -3129,11 +3167,7 @@ static void rebase_scratch_flux_clocks(tdj_engine *e, double bpm, bool replace_p
             motion->flux_clock.bpm = bpm;
             motion->flux_clock_rebased = false;
         } else {
-            // Rebase at the last whole grid tick from the old tempo segment.
-            scratch_flux_clock *clock = &motion->flux_clock;
-            double ticks = scratch_flux_elapsed_ticks(frame - clock->frame, (float)clock->bpm);
-            clock->bpm = (float)bpm;
-            clock->frame = frame - trunc(ticks / 4096 * 60 / clock->bpm * 44100);
+            rebase_reference_clock(&motion->flux_clock, frame, bpm);
             motion->flux_clock_rebased = true;
         }
     }
@@ -3672,6 +3706,12 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     }
     double delay = quantized ? 0 : tdj_promoted_hotcue_unsynced_delay(e->frame - e->epoch_frame, e->bpm, e->rate);
     double deadline = quantized ? ceil(clock - 1e-9) : clock + delay * e->bpm / (60 * e->rate);
+    const scratch_flux_clock *exit_clock = quantized ? promoted_exit_clock(e, c->deck) : NULL;
+    if (exit_clock) {
+        double elapsed = round((double)e->frame * 44100 / e->rate) - exit_clock->frame;
+        double phase = exit_clock->beat + elapsed * exit_clock->bpm / (60 * 44100);
+        deadline = ceil(round(phase * 4096) / 4096);
+    }
     dry_transition *transition = &e->transitions[c->deck];
     bool prepared_preview = transition->preview_fade || transition->preview_started;
     bool early_preview = prepared_preview && d->position < d->loop_start;
@@ -4481,6 +4521,7 @@ static void commit_grid_clock(tdj_engine *e, double master) {
         return;
     advance_clock_epoch(e);
     rebase_scratch_flux_clocks(e, master, false);
+    clear_loop_exit_clocks(e);
     e->bpm = master;
     e->master_chosen = true;
 }
@@ -4986,6 +5027,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             if (status != TDJ_OK)
                 return status;
         }
+        scratch_flux_clock old_clock = scratch_flux_master_clock(e);
         advance_clock_epoch(e);
         bool replace_phase = false;
         if (reference) {
@@ -5004,8 +5046,22 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             }
         }
         rebase_scratch_flux_clocks(e, c.value, replace_phase);
+        const double reference_frame = round((double)e->frame * 44100 / e->rate);
         for (int i = 0; i < e->deck_count; ++i) {
             deck *d = &e->decks[i];
+            dry_transition *t = &e->transitions[i];
+            scratch_flux_clock *clock = &t->loop_exit_clock;
+            if (replace_phase)
+                clock->bpm = 0;
+            else if (d->synced && c.value != e->bpm &&
+                     (changes[i].keeps_loop ||
+                      (clock->bpm > 0 && (t->saved_loop_audition || d->promoted_exit == PROMOTED_EXIT_QUEUED)))) {
+                if (clock->bpm != (float)e->bpm) {
+                    *clock = old_clock;
+                    clock->beat = round(clock->beat * 4096) / 4096;
+                }
+                rebase_reference_clock(clock, reference_frame, c.value);
+            }
             if (d->synced && !changes[i].deadline)
                 note_live_keylock_rate_change(d, d, e->bpm, c.value);
             d->tempo_change = changes[i];
@@ -5160,6 +5216,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         e->transitions[c.deck].hotcue = (hotcue_transition){0};
         e->transitions[c.deck].press_tail.length = 0;
         e->transitions[c.deck].loop_playback_frame = 0;
+        e->transitions[c.deck].loop_exit_clock.bpm = 0;
         d->stem_mix = TDJ_STEM_DEFAULT;
         d->stem_sends = UINT32_MAX;
         d->stem_split = false;
@@ -7106,7 +7163,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             d->tempo_change = (saved_loop_tempo_change){0};
         if (d->promoted_exit != PROMOTED_EXIT_IDLE)
             exit_frames[i] = d->tempo_change.deadline && !d->tempo_change.keeps_loop
-                ? d->tempo_change.deadline : output_frame_for_beat(e, d->jump_beat, true);
+                ? d->tempo_change.deadline : promoted_exit_output_frame(e, i);
         else if (d->jump_pending && d->jump_grid_reset)
             exit_frames[i] = d->pad_preview_return_frame ? d->pad_preview_return_frame
                 : output_frame_for_beat(e, d->jump_beat, false);

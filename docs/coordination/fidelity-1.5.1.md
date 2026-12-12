@@ -316,7 +316,24 @@ GenErik now applies that clock conversion near Loop Out. If the incoming voice s
 
 Across 288 paired host comparisons, resident and streamed output matched and the constant signal stayed audible. The source report 256 frames after replacement differed by about 11 source frames at most. The later Flux lift used the same callback in 286 comparisons. In the remaining 96-frame scenario, GenErik scheduled the synced lift three output frames early with both prepared and cold preview audio. The 160 earlier tempo-edit comparisons reproduced. Six native Loop Out cases and 21 focused Mac playback-controller cases passed. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
-A wider Mac run also found two failures when transferring contact between the cold saved-loop pad and waveform. Both reproduced on parent `553e5b86`. The exact synced lift clock after a tempo rebase, overlapping releases, repeated edits and musical PCM remain open. Evidence and input digests are in `TestBuilds/r994-tempo-loop-out.2f8BWV/`. Physical iPad acceptance stays deferred.
+A wider Mac run also found two failures when transferring contact between the cold saved-loop pad and waveform. Both reproduced on parent `553e5b86`. Evidence and input digests are in `TestBuilds/r994-tempo-loop-out.2f8BWV/`. Physical iPad acceptance stays deferred.
+
+### R994 Synced lift after a saved-loop tempo rebase
+
+TDJ1 retains the last whole grid tick when it rebases the held loop's tempo. It converts the
+next lift beat to an output frame from that reference clock. The reproduced 96-frame case
+lifts at frame 45,506 after the preview press. GenErik previously lifted at frame 45,503.
+
+GenErik now schedules the lift from the rebased reference clock. Playback and the displayed
+master beat keep the continuous clock. Both prepared and cold previews lift on the measured
+frame on either deck. The regression checks the pending release immediately before and after
+that frame. [Renderer check](../../Replica/Scripts/keylock-render-check.cpp)
+
+All 144 synced comparison pairs matched the archive's exact deadline. All 288 synced and
+unsynced pairs matched the release callback and kept audible output. Resident and streamed
+captures matched. The 26 focused Swift cases and the iOS ARM64 syntax check passed.
+Overlapping releases, repeated tempo edits, musical PCM and A10X acceptance remain open.
+Evidence is in `TestBuilds/r994-rebased-lift-clock.LAVJcI/`.
 
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
