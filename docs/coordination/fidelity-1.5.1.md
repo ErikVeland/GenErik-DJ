@@ -37,6 +37,20 @@ The earlier stereo fixture muted the host reference deck. GenErik needs an audib
 
 T05 stays open for Key Lock and the remaining recall paths. The difference starts during the Key Lock preview and persists after the fade. See the [common PCM comparison](#r994-key-lock-fade-with-identical-voice-audio). Physical acceptance stays deferred until the remaining work is done.
 
+### R994 Current-source saved-loop recall
+
+The 13 December host replay used GenErik source `691b36deab86b4c526171c92f91baf68906802c4`. The TDJ1 1.6.8.67 ARMv7 payload matched the supplied executable byte for byte. The replay ran the original routines documented in `TestBuilds/ipad/r599-tdj1-loop-release.asm`. The input hashes and results are in `TestBuilds/r994-t05-current/`.
+
+All 16 unity-rate parked auditions started on the same output sample and stayed within 0.883 source frames at onset. The playing Hotcue reached the same source frame at output frame 384. Across all 18 Hotcue timing cases, the largest onset difference was 5.828 ms after removal of the scheduled wait. GenErik retained the exact selected frame in all ten Stop cases.
+
+All 12 unity-rate Flux lifts with playable TDJ1 audio matched the destination and deadline. The largest settled difference was 0.045 source frames. Two early archive requests named a source frame before file start. GenErik used Loop In and preserved each deadline. All 180 varispeed lifts near Loop Out matched the destination and deadline at 64, 96 and 128 frames per callback. The largest difference during the fade was 0.574 source-frame equivalents. The largest settled difference was 0.061 source frames. [Paired release replay](../../tools/fidelity/compare_saved_loop_release.py)
+
+The prepared Key Lock replay used two 44.1 kHz music excerpts. It tested each excerpt at both callback sizes (96 and 128 frames), both speeds (0.5× and 0.625×), two lift times and both Sync settings. All 32 releases matched the destination and deadline. Resident and streamed GenErik samples matched. The largest level difference was 0.0000038 dB during the prepared handoff. The measured preview, fade and return contained no silent stereo frames.
+
+With GenErik's cache withheld, the live Key Lock fallback stayed audible and kept the same timing. Its largest handoff level difference against the prepared TDJ1 reference was 10.99 dB at 0.625×, with Sync off and 96 frames per callback. This comparison measures the fallback against ready reference audio. The [cold TDJ1 replay](#r994-cold-saved-loop-release-within-the-file) shows that TDJ1 can stay silent until its own cache arrives. The slow-rate replay supplies the host cache directly. Cache availability under live load and the audible cold difference remain open. [Prepared and fallback replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+T05 remains open for the cold fallback, file boundaries and other recall paths. Physical A10X acceptance stays deferred. The weighted baseline above applies to its original source.
+
 ### R994 Key Lock fade with identical voice audio
 
 The host probe uses the current `mix_hotcue` routine from `c4404864`. Both mixers receive the two TDJ1 voice buffers captured immediately before the archive applies gain. The reconstructed TDJ1 mix matches the captured output sample for sample across six 256-frame fades. The cases use 0.8×, 1.25× and 1.5× with Sync on and off at 44.1 kHz and 64-frame callbacks.
