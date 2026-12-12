@@ -253,6 +253,18 @@ All 32 paired dry stereo replays matched the TDJ1 deadline and last audible fram
 
 The native renderer check and 15 focused Mac controller cases passed. Evidence and input digests are in `TestBuilds/r994-unity-eof.8CknEv/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+### R994 Saved-loop tempo edits
+
+The original TDJ1 deck rate handler and mixer dispatcher ran 88 fixed-grid Flux recall cases with Key Lock on. The fixture supplies tagged cache PCM at 44.1 kHz, local or master tempo edits, and 64- or 128-frame callbacks. It includes 16 fixed-rate controls, 64 edits with the new rate ready and eight queued-release edits with the new rate cold. [Archive replay](../../tools/fidelity/arm_saved_loop_tempo_edit.py)
+
+All 72 edits scheduled a replacement voice with a deadline 512 output frames after the edit. The start position projects TDJ1’s internal source report by 512 frames at the old rate. TDJ1 truncates that projected source frame before dividing by the new rate and truncating the cache index. This reproduced all 72 incoming positions. The internal report differed from the last published mixer report by up to nine source frames.
+
+In all 12 synced queued-release edits, the pending Flux voice retired before it advanced its cache cursor. The imminent unsynced release voice started in all 12 corresponding cases. The tempo replacement retired it by the scheduled handoff. All eight cold replacements were silent by the replacement deadline, including the four that cancelled a pending synced release.
+
+The GenErik host replay ran 160 comparisons from `3381ff7b`, including cold and prepared initial playback. Resident and streamed output matched. The stereo constant signal stayed audible after launch, and the peer cue held its level. In all 16 synced queued-release comparisons the old jump stayed pending at the TDJ1 replacement deadline. It cleared between output frames 18,752 and 26,560 after the preview press.
+
+The implementation needs to preserve the outgoing clock during the replacement and retire the pending jump at the correct handoff. It must keep audio running if the new rate is cold. Musical PCM, repeated edits, other sample rates and physical iPad acceptance remain open. Source and tool digests, dispatcher traces and paired host output are in `TestBuilds/r994-saved-loop-live-rate.D2M2eu/`.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
