@@ -156,7 +156,8 @@
 - [x] Measure scratch entry and cursor advance with the same supplied clock through the archived renderer and callback. Compare GenErik across both lift orders. [Scratch clock evidence](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-entry-and-advance)
 - [x] Trace the original deck's clock input and compare raw PCM and return through both lift orders. [Original touch clock comparison](../../coordination/fidelity-1.5.1.md#r994-tdj1-touch-clock-and-scratch-silence)
 - [ ] Record Erik's decision on the scratch hold and return difference after physical comparison. Keep the acceptance check deferred.
-- [ ] Qualify the other Core Audio formats.
+- [x] Qualify local ALAC in M4A through exact reference reads and paired app recall. [ALAC evidence](../../coordination/fidelity-1.5.1.md#r994-alac-input-for-prepared-recall)
+- [ ] Resolve the remaining bounded AAC seek differences and qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

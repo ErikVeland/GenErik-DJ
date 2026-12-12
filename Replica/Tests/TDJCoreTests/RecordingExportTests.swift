@@ -48,10 +48,14 @@ import Testing
             ], tracklist: tracklist, artwork: try! Data(contentsOf: logo))
     }
 
-    @Test func savedLoopReferenceSeeksMatchSequentialAIFF() throws {
+    @Test(arguments: [RecordingExportFormat.aiff, .alac])
+    func savedLoopReferenceSeeksMatchSequentialPCM(format: RecordingExportFormat) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let source = try fixture(root)
+        let aiff = try fixture(root)
+        let source = format == .aiff ? aiff : try RecordingExport.run(
+            source: aiff, format: format, metadata: metadata(), directory: root).audio
+        let digest = try AudioAnalyzer.sha256(url: source)
         let reference = try ReferenceSavedLoopPCMReader(url: source, sourceRate: 48000, sourceFrames: 96000, check: {})
         #expect(reference.frames == 88200)
 
@@ -71,7 +75,7 @@ import Testing
         try #require(frames == 88200)
         let planes = try #require(buffer.int16ChannelData)
 
-        for first in [44000, 0, 59, 2201, 42420, 87392] {
+        for first in [44000, 0, 59, 2201, 42420, 87944] {
             var actual = [Float](repeating: 0, count: 512)
             try actual.withUnsafeMutableBufferPointer {
                 try reference.read(first: UInt64(first), count: 256, into: $0.baseAddress!)
@@ -81,6 +85,7 @@ import Testing
             }
             #expect(actual == expected)
         }
+        #expect(try AudioAnalyzer.sha256(url: source) == digest)
     }
 
     @Test func wavSharesTheSavedOriginalTracklistCompanion() async throws {

@@ -9,7 +9,7 @@ enum SavedLoopPCMInput: Sendable {
     static func audioFile(_ url: URL) -> Self {
         switch url.pathExtension.lowercased() {
         case "wav": .native
-        case "aif", "aiff", "aifc", "mp3": .normalisedFile(url)
+        case "aif", "aiff", "aifc", "mp3", "m4a": .normalisedFile(url)
         default: .referenceRateOnly
         }
     }

@@ -654,6 +654,24 @@ byte for byte. The reader passed the iOS ARM64 type check. Evidence is in
 
 Remaining work includes the raw scratch mix, other Core Audio file formats and physical A10X qualification.
 
+### R994 ALAC input for prepared recall
+
+Local ALAC in M4A now uses the saved-loop reader's 44.1 kHz signed stereo input. The archived
+decoder configured that format for both tested ALAC file descriptors. GenErik checks the codec
+and packet table before reading. The deck keeps its native source frames and beat grid.
+
+All 50 read windows matched sequential Core Audio byte for byte. These checks used five mono and
+stereo fixtures at 48 and 96 kHz and included the end of the file. All 100 AIFF and MP3 control
+windows still matched. The source digests stayed the same and the iOS ARM64 reader type check passed.
+
+The host recall check used two stereo excerpts at each rate. All 96 resident and streamed pairs
+matched byte for byte through both lift orders. Pad and settled return samples matched the archived
+cache at the app's read positions within 0.000025% relative RMS error.
+
+AAC in M4A keeps the live Key Lock path. The bounded AAC seek still differed by up to 142 signed
+16-bit sample steps in the tested excerpts, even with four packets of decoder history. Other
+formats and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-m4a-saved-loop.W39NBg/`.
+
 ### R994 Native WAV scratch entry and advance
 
 The archive starts the raw scratch read 255 file frames before the pad report. With a continuous

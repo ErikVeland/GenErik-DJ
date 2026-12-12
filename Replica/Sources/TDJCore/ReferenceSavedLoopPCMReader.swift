@@ -40,7 +40,7 @@ final class ReferenceSavedLoopPCMReader {
         case kAudioFormatLinearPCM:
             packetPriming = 0
             decoderPacketTable = nil
-        case kAudioFormatMPEGLayer3:
+        case kAudioFormatAppleLossless, kAudioFormatMPEGLayer3:
             var audioFile: AudioFileID?
             try Self.get(probe, kExtAudioFileProperty_AudioFile, into: &audioFile)
             guard let audioFile else { throw PCMStreamingError.readFailed }
@@ -50,10 +50,14 @@ final class ReferenceSavedLoopPCMReader {
             guard packets.mNumberValidFrames == length, packets.mPrimingFrames >= 0, packets.mRemainderFrames >= 0
             else { throw PCMStreamingError.unsupported }
             packetPriming = Int64(packets.mPrimingFrames)
-            // Let the resampler read the codec padding while keeping the reference length trimmed.
-            packets.mNumberValidFrames += Int64(packets.mRemainderFrames)
-            packets.mRemainderFrames = 0
-            decoderPacketTable = packets
+            if format.mFormatID == kAudioFormatMPEGLayer3 {
+                // Let the resampler read the MP3 padding while keeping the reference length trimmed.
+                packets.mNumberValidFrames += Int64(packets.mRemainderFrames)
+                packets.mRemainderFrames = 0
+                decoderPacketTable = packets
+            } else {
+                decoderPacketTable = nil
+            }
         default:
             throw PCMStreamingError.unsupported
         }
