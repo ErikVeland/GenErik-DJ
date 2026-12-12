@@ -30,6 +30,8 @@
 
 ### Task 1: Capture and qualify a Traktor Pro collection
 
+Three public version 20 samples establish the reference reader shape and a test of the [disposable capture comparison](../../coordination/external-library-sync-2.0.md#r994-traktor-pro-nml-qualification). Use `tools/compare_traktor_capture.py` to compare the captures in Steps 3 and 4. Exact-version vendor evidence remains open.
+
 **Files:**
 - Use: `Replica/Sources/TDJCore/TraktorNMLReferenceReader.swift`
 - Record: `docs/coordination/external-library-sync-2.0.md`

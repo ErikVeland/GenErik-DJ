@@ -7,7 +7,7 @@ The [2.0 milestone](https://github.com/ErikVeland/GenErik-DJ/milestone/1) and [t
 | Library | Verified starting point | First open comparison |
 | --- | --- | --- |
 | rekordbox | AlphaTheta documents XML collection export and playlist import. The exchange format carries track references, playlist order, grid markers and cue or loop positions. GenErik DJ has no rekordbox adapter. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
-| Traktor Pro | GenErik DJ can inspect and import existing NML collections. The import code already retains source evidence and protects cleared cue slots. Native Instruments documents the collection and its backup import. | Qualify write-back and read-back of the same track entry while retaining fields owned by Traktor. |
+| Traktor Pro | The reference reader and capture checker read Traktor Pro 4 NML version 20 samples. The app catalogue importer supports original Traktor DJ NML version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
 | Serato DJ | Serato documents crate exports, a separate library backup and file-based cues. An independent 5.0.0 check found that Serato carried SQLite crate changes into its aggregate on restart. | Compare both SQLite files in an exact-version capture. Qualify crate order, grid modes, cue and loop storage on a disposable library. |
 
 The [rekordbox developer format](https://rekordbox.com/en/support/developer/) defines the first exchange fixture. The [rekordbox 7 manual](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=46) documents playlist import. An XML file round trip alone cannot fulfil automatic sync with the existing collection. Qualify writes by reading the edited entry back from the DJ application after restart. [Traktor collection recovery](https://support.native-instruments.com/support/solutions/articles/69000879494-how-to-restore-the-traktor-track-collection-from-a-backup) · [Serato library files](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points)
@@ -54,6 +54,36 @@ All 52 focused harness tests passed on the Mac. A fresh sandbox in `TestBuilds/r
 The **CUE / GRID / INFO** action and **Update Collection** return cues, beat positions and ratings from a synced USB device or SD card. AlphaTheta requires the tracks to still exist in the Collection on the computer that exported them. This path has an explicit link to existing tracks. The manual documents changes from a DJ player. GenErik access from iPad, additional fields and repeat-safe read-back still need proof. [rekordbox 7.3.0 manual, device return](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=53)
 
 The XML probe remains the first qualification step. If it fails to update the existing entry, capture that result before testing the device route. Use a disposable device export from the same test collection and compare the Collection IDs before and after **Update Collection**. Confirm access to the same files through the iPad document picker before choosing this path for a connector.
+
+## R994 Traktor Pro NML qualification
+
+Three public samples have NML version 20 and the program label `Traktor Pro 4`. The labels omit the patch version. All 16 collection entries have an `AUDIO_ID` and one `CUE_V2/GRID` marker with its own BPM. Each entry also carries a track-level `TEMPO`. [Pinned public samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)
+
+The sample with playlist memberships has nine `TRACK` keys and 27 `STEM` keys. One track key exactly matches a listed entry's concatenated `VOLUME`, `DIR` and `FILE`. Keep the two key types and their original order. Verify the path link with a live collection.
+
+The comparator pairs tracks by the exact `LOCATION` tuple of those three fields. It reports changes to `AUDIO_ID` at a paired location and reports a changed location as a removal and addition. It reports changed field names, nested grid markers, collection order, playlist differences and file digests. The output uses location digests in place of paths. The command requires UTF-8 NML up to 16 MiB and rejects duplicate collection locations.
+
+### Compare two disposable NML captures
+
+1. Record the exact Traktor Pro version.
+2. Create a disposable collection with local tracks, fixed and flexible grids, key, Hot Cues, saved loops and nested playlists.
+3. If stems are available, add them to a playlist.
+4. After you close Traktor Pro, copy `collection.nml` into the first capture folder.
+5. Edit one field on an existing entry in Traktor Pro.
+6. After you restart Traktor Pro, check the edit on the same entry and check the playlist order.
+7. After you close Traktor Pro, copy `collection.nml` into the second capture folder.
+8. Compare the two captures.
+9. Repeat for the other fields and for deliberate clears.
+
+```sh
+python3 tools/compare_traktor_capture.py before/collection.nml after/collection.nml
+```
+
+Keep the app's read-back evidence with each comparison. Traktor loads the collection at launch and updates it on close. Use disposable media if testing the restore workflow with Collection tags. That option can overwrite tags in the media files. [Collection file lifecycle](https://support.native-instruments.com/support/solutions/articles/69000879348-native-access-what-files-and-folders-does-traktor-pro-3-install-on-my-system-) · [Collection restore](https://support.native-instruments.com/support/solutions/articles/69000879494-restore-backup)
+
+The Swift reference reader retained all 16 nested BPM markers. Nine synthetic comparator cases passed. They cover grid BPM, track tempo, key, cue and loop edits, duplicate identities, ordered playlist keys and unsupported input. A controlled edit to one public sample reported one changed grid at the same location and five unchanged tracks. All input file digests stayed the same. The local receipt is in `TestBuilds/r994-traktor-nml-reference/comparison-receipt.json`.
+
+A disposable capture from the installed version still needs to show multiple flexible grid markers, saved-loop storage and native playlist links. The write from GenErik DJ and the return edit both need read-back after restart. Writable access through the iPad document picker remains open. [Traktor Pro 4.5.1 release notes](https://support.native-instruments.com/support/solutions/articles/69000881602-what-s-new-in-traktor-pro-4-5-1)
 
 ## R994 Serato SQLite qualification
 
