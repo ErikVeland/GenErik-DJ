@@ -498,6 +498,16 @@ All 12 warm music comparisons match the first waveform and pad reads. The larges
 
 The cold waveform control reproduces all 96 baseline captures byte for byte. All 14 focused host tests, the native Key Lock check and the iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-freeze-waveform-pcm.ohXYTx/`. Queued and cold fidelity, the remaining cache overlap and physical A10X acceptance remain open.
 
+### R994 Early prepared Freeze pad handoff
+
+If the pad takes over during the waveform entry fade, TDJ1 turns down the waveform from its current gain. A pad press after 64 frames gives the outgoing waveform 64 frames to fade out. The pad still fades in over 256 frames.
+
+GenErik now copies only the remaining audible waveform tail when both prepared caches cover the handoff. The waveform gain falls by one step per output frame. The first pad read and the saved cue used on release follow the existing clock.
+
+All 16 paired music cases match the first reads and settle at zero sample lag. The largest fade error is 0.390% stereo RMS where the archive attenuates overlapping cache samples. The native tests check both stereo gains after 64, 128, 192 and 256 frames. All eight focused host tests and the iOS ARM64 syntax check passed. The settled-waveform replay reproduces all 96 previous app captures byte for byte. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+The archive's mixer position report leads the read cursor by 191, 127 and 63 source frames at the three early boundaries. The replay compares the actual read cursor for audio timing. The display position during entry and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-early-pad.Ys44Ej/`.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

@@ -166,9 +166,9 @@ typedef struct {
     double overlap_power, overlap_difference;
     double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
-    unsigned stop_seam_length, stop_seam_remaining;
+    unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
-    bool linear_fade;
+    bool linear_fade, waveform_entry;
     bool outgoing_loop_edge, promoted_release, promoted_signed_entry, prepared_release;
     retired_loop_voice loop_voice;
 } hotcue_transition;
@@ -1786,6 +1786,8 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
     bool independent_entry = t->scratch_release || t->promoted_signed_entry;
     double incoming = (double)(independent_entry ? t->incoming_age : t->age) / t->length;
     double outgoing = t->age < t->length ? 1 - (double)(t->age + 1) / t->length : 0;
+    if (t->outgoing_fade_frames)
+        outgoing = t->age < t->outgoing_fade_frames ? (double)(t->outgoing_fade_frames - t->age) / t->length : 0;
     if (!incoming_ready) {
         // Keep the outgoing voice audible while the stream recovers.
         incoming = 0;
@@ -1830,23 +1832,24 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
     *right = *right * incoming + old_r;
 }
 
-static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
+static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, unsigned outgoing_fade_frames) {
     deck *d = &e->decks[index];
     dry_transition *transition = &e->transitions[index];
-    bool live = transition->playing && !transition->hotcue.length && !d->stream_failed &&
-                !d->vocal_mode && !stem_active(d);
     tdj_keylock *keylock = e->keylocks[index];
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     unsigned length = (unsigned)fmax(2, round(256 * e->rate / 44100));
+    unsigned frames = outgoing_fade_frames ? outgoing_fade_frames : length;
     bool prepared_preview = slot && unlooped_preview_cache_matches(e, d, slot) &&
-        saved_loop_cache_covers_tail(slot, d->position, d->position + length * 44100 / e->rate * slot->request.speed,
+        saved_loop_cache_covers_tail(slot, d->position, d->position + frames * 44100 / e->rate * slot->request.speed,
                                      e->rate);
+    bool live = transition->playing && (!transition->hotcue.length || (outgoing_fade_frames && prepared_preview)) &&
+        !d->stream_failed && !d->vocal_mode && !stem_active(d);
     bool prepared = slot && (prepared_preview || saved_loop_cache_matches(e, d, slot));
     bool spectral = tdj_keylock_spectral(keylock) || prepared;
     unsigned tail_count = 0;
     if (live && spectral && !transition->pending && !transition->remaining) {
         hotcue_keylock_tail *tail = &e->hotcue_tails[index];
-        unsigned count = length < HOTCUE_KEYLOCK_TAIL_CAPACITY ? length : HOTCUE_KEYLOCK_TAIL_CAPACITY;
+        unsigned count = frames < HOTCUE_KEYLOCK_TAIL_CAPACITY ? frames : HOTCUE_KEYLOCK_TAIL_CAPACITY;
         if (prepared) {
             double step = 44100 / e->rate * slot->request.speed;
             for (unsigned i = 0; i < count; ++i) {
@@ -1863,7 +1866,11 @@ static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
     }
     return (hotcue_transition){.outgoing_frame = d->position, .outgoing_l = transition->last_l,
                                .outgoing_r = transition->last_r, .length = length, .tail_count = tail_count,
-                               .read_outgoing = live && !spectral};
+                               .read_outgoing = live && !spectral, .outgoing_fade_frames = outgoing_fade_frames};
+}
+
+static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
+    return playing_voice_tail_at_gain(e, index, 0);
 }
 
 static inline __attribute__((always_inline)) void advance_playback_timelines(tdj_engine *e, deck *d, double step,
@@ -3303,8 +3310,11 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
             : prepared_hotcue_preroll(proposed.loop_start, proposed.asset->rate, speed, proposed.keylock);
     }
     hotcue_transition freeze_tail = {0};
-    if (replaces_freeze_voice && preview && !proposed.loop_enabled && d->keylock && d->asset->rate == 44100)
-        freeze_tail = playing_voice_tail(e, c->deck);
+    if (replaces_freeze_voice && preview && !proposed.loop_enabled && d->keylock && d->asset->rate == 44100) {
+        const hotcue_transition *entry = &e->transitions[c->deck].hotcue;
+        unsigned outgoing = entry->waveform_entry && entry->length ? entry->age : 0;
+        freeze_tail = playing_voice_tail_at_gain(e, c->deck, outgoing);
+    }
     int status = install_preview(e, c, d, &proposed, clock);
     if (status == TDJ_OK && prepared_loop) {
         dry_transition *transition = &e->transitions[c->deck];
@@ -3320,7 +3330,8 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
             double lead = prepared_hotcue_preroll(c->value, d->asset->rate, pad->request.speed, true);
             if (lead >= 0 && saved_loop_cache_covers_tail(pad, lead, d->position, e->rate)) {
                 d->position = lead;
-                if (freeze_tail.tail_count && freeze_tail.tail_count == freeze_tail.length) {
+                unsigned tail_frames = freeze_tail.outgoing_fade_frames ? freeze_tail.outgoing_fade_frames : freeze_tail.length;
+                if (freeze_tail.tail_count && freeze_tail.tail_count == tail_frames) {
                     dry_transition *transition = &e->transitions[c->deck];
                     freeze_tail.linear_fade = true;
                     transition->pending = false;
@@ -3392,7 +3403,7 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
             transition->pending = false;
             transition->remaining = 0;
             transition->hotcue = (hotcue_transition){.outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
-                .length = prepared_hotcue_fade_length(e->rate), .linear_fade = true};
+                .length = prepared_hotcue_fade_length(e->rate), .linear_fade = true, .waveform_entry = true};
         }
     }
     return status;

@@ -174,6 +174,75 @@ static void check_saved_loop_cache() {
     std::puts("A preview-only span used live Key Lock for the incoming release.");
 }
 
+static void check_early_freeze_pad_fade() {
+    constexpr unsigned rate = 44100, fade = 256, cache_frames = 2048;
+    constexpr double wave_cue = 22050, pad_cue = 132300, speed = 0.8;
+    std::vector<float> source(4 * rate * 2);
+    auto *asset = tdj_asset_create(source.data(), 4 * rate, rate);
+    assert(asset);
+    for (unsigned lead : {64u, 128u, 192u, 256u}) {
+        auto *engine = tdj_engine_create(rate, 1);
+        assert(engine);
+        tdj_command load{};
+        load.kind = TDJ_LOAD;
+        load.generation = 1;
+        load.asset = asset;
+        load.flag = 8;
+        load.value2 = 120;
+        assert(tdj_submit(engine, load));
+        tdj_command set_rate{};
+        set_rate.kind = TDJ_FREE_RATE;
+        set_rate.generation = 1;
+        set_rate.value = speed;
+        assert(tdj_submit(engine, set_rate));
+        tdj_render(engine, 0, nullptr, nullptr);
+
+        std::vector<float> wave(cache_frames * 2), pad(cache_frames * 2);
+        for (unsigned i = 0; i < cache_frames; ++i) {
+            wave[2 * i] = 0.5f;
+            pad[2 * i + 1] = 0.5f;
+        }
+        constexpr unsigned wave_slot = TDJ_FREEZE_PAD_CACHE_COUNT + 1;
+        tdj_saved_loop_cache_request wave_request{1, 1, 26400, speed, wave_cue, 0};
+        tdj_saved_loop_cache_request pad_request{2, 1, 165000, speed, pad_cue, 0};
+        tdj_saved_loop_cache_expect_at(engine, 0, wave_slot, wave_request.ticket);
+        tdj_saved_loop_cache_expect_at(engine, 0, 1, pad_request.ticket);
+        assert(tdj_publish_saved_loop_cache_at(engine, 0, wave_slot, wave_request, wave.data(), cache_frames));
+        assert(tdj_publish_saved_loop_cache_at(engine, 0, 1, pad_request, pad.data(), cache_frames));
+
+        tdj_command waveform{};
+        waveform.kind = TDJ_TOUCH;
+        waveform.flag = TDJ_TOUCH_ORDINARY_FREEZE;
+        waveform.generation = 1;
+        waveform.value = wave_cue;
+        assert(tdj_submit(engine, waveform));
+        float left[fade], right[fade];
+        checking = true;
+        tdj_render(engine, lead, left, right);
+        checking = false;
+        assert(left[lead - 1] == 0.5f * (lead - 1) / fade);
+
+        tdj_command recall{};
+        recall.kind = TDJ_CUE_RECALL;
+        recall.flag = TDJ_CUE_RECALL_PREVIEW;
+        recall.generation = 1;
+        recall.value = pad_cue;
+        assert(tdj_submit(engine, recall));
+        checking = true;
+        tdj_render(engine, fade, left, right);
+        checking = false;
+        int old_gain = static_cast<int>(std::min(lead, fade - 1));
+        for (unsigned i = 0; i < fade; ++i) {
+            assert(left[i] == 0.5f * std::max(0, old_gain - static_cast<int>(i)) / fade);
+            assert(right[i] == 0.5f * i / fade);
+        }
+        assert(allocations == 0);
+        tdj_engine_destroy(engine);
+    }
+    tdj_asset_destroy(asset);
+    std::puts("Four Freeze pad handoffs matched the outgoing and incoming stereo gains.");
+}
+
 static void check_saved_loop_release_during_file_preroll() {
     constexpr unsigned block = 64;
     std::vector<float> source(44100 * 2, 0.05f);
@@ -639,6 +708,7 @@ static void check_saved_loop_tempo_edit() {
 
 int main() {
     check_saved_loop_cache();
+    check_early_freeze_pad_fade();
     check_saved_loop_release_during_file_preroll();
     check_saved_loop_release_at_file_end();
     check_saved_loop_tempo_edit();

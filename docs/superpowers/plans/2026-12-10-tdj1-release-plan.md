@@ -126,7 +126,8 @@
 - [x] Apply the archived waveform-to-pad fade gains when both voices are ready. [Fade evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-waveform-to-pad-fade)
 - [x] Match the initial read of an immediate, fixed-grid Freeze preview at non-unity Key Lock and 44.1 kHz. [Waveform lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-immediate-freeze-waveform-lead-in)
 - [x] Use prepared waveform PCM for the immediate preview and the pad fade. [Waveform cache evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-waveform-audio)
-- [ ] Match queued and cold waveform reads. Check the remaining cache overlap and the early pad handoff.
+- [x] Match a prepared pad handoff during the waveform entry fade. [Early fade evidence](../../coordination/fidelity-1.5.1.md#r994-early-prepared-freeze-pad-handoff)
+- [ ] Match queued and cold waveform reads. Check cache overlap gain and the position report during waveform entry.
 - [ ] Verify repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
