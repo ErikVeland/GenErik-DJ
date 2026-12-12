@@ -427,6 +427,16 @@ All 30 focused host cases and the native Key Lock check passed. The iOS ARM64 sy
 
 The probe publishes PCM from the native worker through the transport API. The app still needs to prepare these caches for its saved-loop pads and attach the matching ticket on recall. Initial pad admission, both lift orders on music and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-cache-delivery.uzfl02/`.
 
+### R994 Automatic Freeze pad cache preparation
+
+The app prepares the saved-loop pads on loaded tracks while the decks and clock are idle. Each pad has its own slot, with up to 12 consecutive cache records. Preparation uses the existing background worker and yields when performance starts. A load or eject cancels the old work for that deck.
+
+Recall checks the track generation, cue, rate and current ticket before adopting a cache. The transport leaves the cache immutable through the pad, scratch and lift. If the matching slot is unavailable or too short, the existing live audio path carries the gesture.
+
+The 96-case TDJ1 music replay reproduced the previous output byte for byte with automatic slot lookup. It covers full and short caches and resident and streamed audio. The replay checked 0.8× and 1.25× with 64-, 128- and 256-frame callbacks.
+
+All 31 focused host cases passed. The streamed app test checked two distinct saved pads at 0.8× in both lift orders. The waveform-first lift used its pad cache, and the pad-first lift cancelled the return and parked at the saved cue. The native Key Lock check and iOS ARM64 syntax check passed. Paired music through the app and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-cache-prep.v5BAEj/`.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

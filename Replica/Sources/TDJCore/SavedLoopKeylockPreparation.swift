@@ -15,27 +15,35 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     let frames: UInt64
     private let minimumFrames: UInt64
 
-    init?(state: DeckPlaybackSnapshot, asset: PCMAsset) {
-        guard state.keylock, state.loopEnabled, !state.loopRolling, state.adaptiveMap == nil, state.grooveSync == nil,
+    init?(state: DeckPlaybackSnapshot, asset: PCMAsset, padCue: Double? = nil) {
+        guard state.keylock, !state.loopRolling, state.adaptiveMap == nil, state.grooveSync == nil,
             state.performanceRate == 1, !state.braking, !asset.hasStems, asset.sampleRate == 44100,
             asset.frames < (1 << 50),
-            state.loopStart >= 0, state.loopEnd - state.loopStart >= 1, state.loopEnd <= Double(asset.frames),
             (0.125...8).contains(state.speed), Float(state.speed) != 1
         else { return nil }
-        let lead = tdj_prepared_hotcue_preroll(state.loopStart, asset.sampleRate, state.speed, true)
-        let first = UInt64(lead / state.speed) / Self.hop
-        let requiredUntil = UInt64((state.loopEnd / state.speed).rounded(.up)) + 2
+        let start = padCue ?? state.loopStart
+        let end = padCue == nil ? state.loopEnd : 0
+        guard start >= 0, start < Double(asset.frames),
+            padCue != nil || (state.loopEnabled && end - start >= 1 && end <= Double(asset.frames))
+        else { return nil }
+        let lead = tdj_prepared_hotcue_preroll(start, asset.sampleRate, state.speed, true)
+        let cacheSpeed = padCue == nil ? state.speed : Double(Float(state.speed))
+        let cacheLead = lead / cacheSpeed
+        let first = UInt64(padCue == nil ? cacheLead : cacheLead.rounded()) / Self.hop
+        let requiredUntil = UInt64((max(start, end) / cacheSpeed).rounded(.up)) + 2
         let minimum = requiredUntil - first * Self.hop
         guard minimum <= Self.capacity else { return nil }
 
         let playableUntil = (Double(asset.frames) / state.speed).rounded(.up)
         let desiredUntil = min(playableUntil, Double(requiredUntil)) + Self.postroll
         let desired = max(minimum, UInt64(desiredUntil) - first * Self.hop)
-        let chunks = min((Self.capacity - Self.overlap) / Self.hop, (desired + Self.hop - 1) / Self.hop)
+        let chunks = padCue == nil
+            ? min((Self.capacity - Self.overlap) / Self.hop, (desired + Self.hop - 1) / Self.hop)
+            : UInt64(TDJ_FREEZE_PAD_CACHE_CHUNKS)
         generation = state.generation
         speed = state.speed
-        start = state.loopStart
-        end = state.loopEnd
+        self.start = start
+        self.end = end
         firstChunk = first
         frames = chunks * Self.hop + Self.overlap
         minimumFrames = minimum

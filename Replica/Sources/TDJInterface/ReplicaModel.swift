@@ -2561,6 +2561,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if let snapshot {
             captureDeckRecall(snapshot)
             playbackSnapshot = snapshot
+            prepareSavedFreezePads(snapshot)
             retainPerformanceRecommendations(snapshot)
             retainPerformedPair(snapshot)
             if usesIPadRecommendationHistory { retainIPadRecommendations(snapshot) }
@@ -2586,6 +2587,19 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
         }
         if let error = messages.compactMap(\.error).last { status = error.localizedDescription }
+    }
+
+    private func prepareSavedFreezePads(_ snapshot: PlaybackSnapshot) {
+        guard !snapshot.anyDeckActive, !snapshot.clockRunning, !isRecording, !recordingFinishing,
+            !playback.core.performanceWorkGate.isProtected
+        else { return }
+        for deck in snapshot.deckIDs where !preparingTrack.contains(deck) && !preparingPlayback.contains(deck) {
+            let cues = loaded[deck].flatMap { performance.cues[$0] } ?? [:]
+            let frames = cues.compactMapValues { cue in
+                cue.loopEnd != nil && cue.frame.isFinite ? boundedFrame(cue.frame, deck: deck) : nil
+            }
+            playback.prepareFreezePadCaches(deck: deck, cues: frames, snapshot: snapshot)
+        }
     }
 
     private func captureDeckRecall(_ snapshot: PlaybackSnapshot, includingPlaying: Bool = false) {

@@ -1101,13 +1101,22 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let result = messages
         messages.removeAll(keepingCapacity: true)
         let snapshot = core.snapshot()
-        if let snapshot, preparationTasks.isEmpty, recorder == nil, recordingStartTask == nil,
-            !interrupted, !mediaServicesUnavailable
-        {
+        if let snapshot, canPrepareSavedCueAudio {
             for deck in snapshot.deckIDs { core.prepareSavedLoopCache(deck: deck, snapshot: snapshot) }
         }
         return (snapshot, result)
     }
+
+    private var canPrepareSavedCueAudio: Bool {
+        preparationTasks.isEmpty && recorder == nil && recordingStartTask == nil &&
+            !interrupted && !mediaServicesUnavailable
+    }
+
+    func prepareFreezePadCaches(deck: DeckID, cues: [Int: Double], snapshot: PlaybackSnapshot) {
+        guard canPrepareSavedCueAudio, generations[deck] == snapshot[deck].generation else { return }
+        core.prepareFreezePadCaches(deck: deck, cues: cues, snapshot: snapshot)
+    }
+
     /// Ownership acknowledgements and recorder failures must progress without visual polling.
     func maintainControlState() {
         if recorder?.hasFailed == true, !recordingFinishing {

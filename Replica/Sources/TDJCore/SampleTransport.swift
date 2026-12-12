@@ -495,13 +495,17 @@ public final class SampleTransport: @unchecked Sendable {
     private var reservedLoads: [UInt64: tdj_command] = [:]
     private var pendingPreparations: [UInt64: [SourcePreparation]] = [:]
     private var optionalWarmings: [UInt64: SourcePreparation] = [:]
+    private struct SavedLoopPreparationKey: Hashable {
+        let deck: DeckID
+        let slot: UInt32
+    }
     private struct SavedLoopPreparation {
         let plan: SavedLoopKeylockPlan
         let ticket: UInt64
         let work: Task<Bool, Never>
     }
     private static let savedLoopWorker = AnalysisWorker(label: "org.generikdj.saved-loop-keylock", qos: .background)
-    private var savedLoopPreparations: [DeckID: SavedLoopPreparation] = [:]
+    private var savedLoopPreparations: [SavedLoopPreparationKey: SavedLoopPreparation] = [:]
     private var nextSavedLoopTicket: UInt64 = 0
     private var retiredStreaming = PCMStreamingSummary()
     public let sampleRate: Double
@@ -643,50 +647,78 @@ public final class SampleTransport: @unchecked Sendable {
     @MainActor @discardableResult
     package func prepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Task<Bool, Never>? {
         let state = snapshot[deck]
-        let index = UInt32(deck.transportIndex)
         let asset = assets[state.generation]
         let plan = asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0) }
-        if let old = savedLoopPreparations[deck] {
-            if old.plan == plan { return old.work }
-            cancelSavedLoopPreparation(deck)
+        return prepareSavedLoopCache(key: .init(deck: deck, slot: 0), plan: plan, asset: asset,
+                                     allowed: canPrepareSavedLoopCache(deck: deck, snapshot: snapshot))
+    }
+
+    @MainActor package func prepareFreezePadCaches(deck: DeckID, cues: [Int: Double], snapshot: PlaybackSnapshot) {
+        guard canPrepareSavedLoopCache(deck: deck, snapshot: snapshot) else { return }
+        let state = snapshot[deck]
+        let asset = assets[state.generation]
+        for pad in 0..<Int(TDJ_FREEZE_PAD_CACHE_COUNT) {
+            let plan = cues[pad].flatMap { cue in
+                asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0, padCue: cue) }
+            }
+            _ = prepareSavedLoopCache(key: .init(deck: deck, slot: UInt32(pad + 1)), plan: plan, asset: asset,
+                                      allowed: true)
         }
-        guard !snapshot.anyDeckActive, !snapshot.clockRunning, !state.touchActive, !performanceWorkGate.isProtected,
-            let plan, let asset
-        else { return nil }
+    }
+
+    @MainActor func freezePadCachePreparation(deck: DeckID, pad: Int) -> Task<Bool, Never>? {
+        guard (0..<Int(TDJ_FREEZE_PAD_CACHE_COUNT)).contains(pad) else { return nil }
+        return savedLoopPreparations[.init(deck: deck, slot: UInt32(pad + 1))]?.work
+    }
+
+    private func canPrepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Bool {
+        !snapshot.anyDeckActive && !snapshot.clockRunning && !snapshot[deck].touchActive && !performanceWorkGate.isProtected
+    }
+
+    @MainActor private func prepareSavedLoopCache(
+        key: SavedLoopPreparationKey, plan: SavedLoopKeylockPlan?, asset: PCMAsset?, allowed: Bool
+    ) -> Task<Bool, Never>? {
+        if let old = savedLoopPreparations[key] {
+            if old.plan == plan { return old.work }
+            cancelSavedLoopPreparation(key)
+        }
+        guard allowed, let plan, let asset else { return nil }
+        let index = UInt32(key.deck.transportIndex)
+        let slot = key.slot
         nextSavedLoopTicket += 1
         let ticket = nextSavedLoopTicket
-        tdj_saved_loop_cache_expect(pointer, index, ticket)
+        tdj_saved_loop_cache_expect_at(pointer, index, slot, ticket)
         let work = Task { [self, asset] in
             do {
                 return try await Self.savedLoopWorker.run { check in
                     func checkWork() throws {
                         try check()
                         guard !self.performanceWorkGate.isProtected,
-                            tdj_saved_loop_cache_can_prepare(self.pointer, index, ticket)
+                            tdj_saved_loop_cache_can_prepare_at(self.pointer, index, slot, ticket)
                         else { throw CancellationError() }
                     }
                     guard let prepared = try plan.generate(asset: asset, check: checkWork) else { return false }
                     try checkWork()
                     return prepared.pcm.withUnsafeBufferPointer {
-                        tdj_publish_saved_loop_cache(self.pointer, index, plan.request(ticket: ticket), $0.baseAddress,
-                                                      prepared.frames)
+                        tdj_publish_saved_loop_cache_at(self.pointer, index, slot, plan.request(ticket: ticket),
+                                                        $0.baseAddress, prepared.frames)
                     }
                 }
             } catch is CancellationError {
-                if savedLoopPreparations[deck]?.ticket == ticket {
-                    savedLoopPreparations[deck] = nil
-                    tdj_saved_loop_cache_expect(pointer, index, 0)
+                if savedLoopPreparations[key]?.ticket == ticket {
+                    savedLoopPreparations[key] = nil
+                    tdj_saved_loop_cache_expect_at(pointer, index, slot, 0)
                 }
                 return false
             } catch { return false }
         }
-        savedLoopPreparations[deck] = .init(plan: plan, ticket: ticket, work: work)
+        savedLoopPreparations[key] = .init(plan: plan, ticket: ticket, work: work)
         return work
     }
 
-    private func cancelSavedLoopPreparation(_ deck: DeckID) {
-        guard let old = savedLoopPreparations.removeValue(forKey: deck) else { return }
-        tdj_saved_loop_cache_expect(pointer, UInt32(deck.transportIndex), 0)
+    private func cancelSavedLoopPreparation(_ key: SavedLoopPreparationKey) {
+        guard let old = savedLoopPreparations.removeValue(forKey: key) else { return }
+        tdj_saved_loop_cache_expect_at(pointer, UInt32(key.deck.transportIndex), key.slot, 0)
         old.work.cancel()
     }
     public func streamingSummary() -> PCMStreamingSummary {
@@ -708,7 +740,7 @@ public final class SampleTransport: @unchecked Sendable {
     ) throws -> UInt64 {
         var command = control.command
         if case .cueRecall(let deck, let generation, _, nil, _, true) = control,
-            let prepared = savedLoopPreparations[deck], prepared.plan.generation == generation
+            let prepared = savedLoopPreparations[.init(deck: deck, slot: 0)], prepared.plan.generation == generation
         {
             command.saved_loop_cache_ticket = prepared.ticket
         }
@@ -1308,7 +1340,10 @@ public final class SampleTransport: @unchecked Sendable {
         if command.kind == TDJ_LOAD || command.kind == TDJ_EJECT,
             DeckID.allCases.indices.contains(Int(command.deck))
         {
-            cancelSavedLoopPreparation(DeckID.allCases[Int(command.deck)])
+            let deck = DeckID.allCases[Int(command.deck)]
+            for key in savedLoopPreparations.keys.filter({ $0.deck == deck }) {
+                cancelSavedLoopPreparation(key)
+            }
         }
         if let began {
             firstSubmission = NativeControlSubmissionTiming(

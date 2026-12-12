@@ -1,5 +1,6 @@
 #include "TDJTransport.h"
 #include "TDJKeylock.h"
+#include "TDJKeylockCache.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <float.h>
@@ -192,11 +193,19 @@ enum { SAVED_LOOP_CACHE_IDLE, SAVED_LOOP_CACHE_WRITING, SAVED_LOOP_CACHE_READY, 
 enum { SAVED_LOOP_CACHE_RETURN_FRAMES = 512, HOTCUE_SEGMENT_FRAMES = 128 };
 typedef struct {
     _Atomic int state;
+    _Atomic uint64_t *expected_ticket;
     tdj_saved_loop_cache_request request;
     uint32_t frames;
     bool released;
-    float pcm[2 * TDJ_SAVED_LOOP_CACHE_MAX_FRAMES];
+    float pcm[];
 } saved_loop_cache;
+
+typedef struct {
+    _Atomic(saved_loop_cache *) cache;
+    _Atomic uint64_t ticket;
+} saved_loop_cache_slot;
+
+enum { SAVED_LOOP_CACHE_SLOTS = 1 + TDJ_FREEZE_PAD_CACHE_COUNT };
 
 typedef struct {
     int64_t x1, x2, y1, y2;
@@ -279,8 +288,7 @@ struct tdj_engine {
     deck decks[TDJ_DECK_COUNT];
     tdj_keylock *keylocks[TDJ_DECK_COUNT];
     grid_reset_voice grid_reset_voices[TDJ_DECK_COUNT];
-    _Atomic(saved_loop_cache *) saved_loop_cache_slot[TDJ_DECK_COUNT];
-    _Atomic uint64_t saved_loop_cache_ticket[TDJ_DECK_COUNT];
+    saved_loop_cache_slot saved_loop_caches[TDJ_DECK_COUNT][SAVED_LOOP_CACHE_SLOTS];
     saved_loop_cache *active_saved_loop_cache[TDJ_DECK_COUNT];
     _Atomic(tdj_keylock *) stem_keylocks[TDJ_DECK_COUNT];
     dry_transition transitions[TDJ_DECK_COUNT];
@@ -351,32 +359,51 @@ static bool valid_deck_command(const tdj_engine *e, int index) {
 }
 
 void tdj_saved_loop_cache_expect(tdj_engine *e, unsigned index, uint64_t ticket) {
-    if (e && index < TDJ_DECK_COUNT)
-        atomic_store_explicit(&e->saved_loop_cache_ticket[index], ticket, memory_order_release);
+    tdj_saved_loop_cache_expect_at(e, index, 0, ticket);
 }
 
 bool tdj_saved_loop_cache_can_prepare(const tdj_engine *e, unsigned index, uint64_t ticket) {
-    return e && index < TDJ_DECK_COUNT && ticket &&
-        !atomic_load_explicit(&e->published_running, memory_order_acquire) &&
-        atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) == ticket;
+    return tdj_saved_loop_cache_can_prepare_at(e, index, 0, ticket);
 }
 
 bool tdj_publish_saved_loop_cache(tdj_engine *e, unsigned index, tdj_saved_loop_cache_request request,
                                   const float *pcm, uint32_t frames) {
+    return tdj_publish_saved_loop_cache_at(e, index, 0, request, pcm, frames);
+}
+
+void tdj_saved_loop_cache_expect_at(tdj_engine *e, unsigned index, unsigned slot, uint64_t ticket) {
+    if (e && index < TDJ_DECK_COUNT && slot < SAVED_LOOP_CACHE_SLOTS)
+        atomic_store_explicit(&e->saved_loop_caches[index][slot].ticket, ticket, memory_order_release);
+}
+
+bool tdj_saved_loop_cache_can_prepare_at(const tdj_engine *e, unsigned index, unsigned slot, uint64_t ticket) {
+    return e && index < TDJ_DECK_COUNT && slot < SAVED_LOOP_CACHE_SLOTS && ticket &&
+        !atomic_load_explicit(&e->published_running, memory_order_acquire) &&
+        atomic_load_explicit(&e->saved_loop_caches[index][slot].ticket, memory_order_acquire) == ticket;
+}
+
+bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
+                                     tdj_saved_loop_cache_request request, const float *pcm, uint32_t frames) {
+    unsigned capacity = slot_index == 0 ? TDJ_SAVED_LOOP_CACHE_MAX_FRAMES
+        : TDJ_FREEZE_PAD_CACHE_CHUNKS * TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP;
     if (!e || index >= TDJ_DECK_COUNT || !valid_deck_command(e, index) || !request.ticket || !request.generation ||
-        !pcm || frames < 2 || frames > TDJ_SAVED_LOOP_CACHE_MAX_FRAMES || request.first_frame >= (UINT64_C(1) << 53) ||
+        slot_index >= SAVED_LOOP_CACHE_SLOTS || (slot_index && request.loop_end != 0) ||
+        !pcm || frames < 2 || frames > capacity || request.first_frame >= (UINT64_C(1) << 53) ||
         !(request.speed >= 0.125 && request.speed <= 8) || (float)request.speed == 1 ||
         !isfinite(request.loop_start) || request.loop_start < 0 || !isfinite(request.loop_end) ||
-        (request.loop_end != 0 && request.loop_end - request.loop_start < 1) ||
-        atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) != request.ticket)
+        (request.loop_end != 0 && request.loop_end - request.loop_start < 1))
         return false;
-    saved_loop_cache *slot = atomic_load_explicit(&e->saved_loop_cache_slot[index], memory_order_acquire);
+    saved_loop_cache_slot *entry = &e->saved_loop_caches[index][slot_index];
+    if (atomic_load_explicit(&entry->ticket, memory_order_acquire) != request.ticket)
+        return false;
+    saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
     if (!slot) {
-        saved_loop_cache *created = malloc(sizeof(*created));
+        saved_loop_cache *created = malloc(sizeof(*created) + 2 * capacity * sizeof(float));
         if (!created)
             return false;
         atomic_init(&created->state, SAVED_LOOP_CACHE_IDLE);
-        if (atomic_compare_exchange_strong_explicit(&e->saved_loop_cache_slot[index], &slot, created,
+        created->expected_ticket = &entry->ticket;
+        if (atomic_compare_exchange_strong_explicit(&entry->cache, &slot, created,
                                                     memory_order_acq_rel, memory_order_acquire))
             slot = created;
         else
@@ -387,7 +414,7 @@ bool tdj_publish_saved_loop_cache(tdj_engine *e, unsigned index, tdj_saved_loop_
         !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_WRITING,
                                                  memory_order_acq_rel, memory_order_acquire))
         return false;
-    bool ready = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) == request.ticket;
+    bool ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
     if (!ready) {
         atomic_store_explicit(&slot->state, state, memory_order_release);
         return false;
@@ -401,7 +428,7 @@ bool tdj_publish_saved_loop_cache(tdj_engine *e, unsigned index, tdj_saved_loop_
     memcpy(slot->pcm, pcm, (size_t)frames * 2 * sizeof(float));
     slot->request = request;
     slot->frames = frames;
-    ready = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) == request.ticket;
+    ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
     atomic_store_explicit(&slot->state, ready ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE, memory_order_release);
     return ready;
 }
@@ -412,7 +439,7 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
         e->active_saved_loop_cache[index] = NULL;
         e->transitions[index].hotcue.prepared_release = false;
         e->transitions[index].prepared_end.active = false;
-        uint64_t expected = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire);
+        uint64_t expected = atomic_load_explicit(slot->expected_ticket, memory_order_acquire);
         int state = expected == slot->request.ticket ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE;
         atomic_store_explicit(&slot->state, state, memory_order_release);
     }
@@ -3178,16 +3205,16 @@ static int install_preview(tdj_engine *e, const tdj_command *c, deck *d, deck *p
     return TDJ_OK;
 }
 
-static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, deck *d) {
-    int index = command->deck;
-    if (!command->saved_loop_cache_ticket)
-        return;
-    saved_loop_cache *slot = atomic_load_explicit(&e->saved_loop_cache_slot[index], memory_order_acquire);
+static bool take_saved_loop_cache_slot(tdj_engine *e, const tdj_command *command, deck *d,
+                                       saved_loop_cache_slot *entry, uint64_t ticket) {
+    if (!ticket)
+        return false;
+    saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
     int state = SAVED_LOOP_CACHE_READY;
     if (!slot || !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_ACTIVE,
                                                           memory_order_acq_rel, memory_order_acquire))
-        return;
-    uint64_t ticket = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire);
+        return false;
+    uint64_t expected = atomic_load_explicit(&entry->ticket, memory_order_acquire);
     double first = floor(fmax(0, d->position) / slot->request.speed);
     double last = ceil(d->loop_end / slot->request.speed) + 1;
     slot->released = false;
@@ -3196,10 +3223,22 @@ static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, dec
             saved_loop_cache_covers_tail(slot, d->position, d->position, e->rate)
         : saved_loop_cache_matches(e, d, slot) &&
             first >= slot->request.first_frame && last < slot->request.first_frame + slot->frames;
-    if (ticket == command->saved_loop_cache_ticket && ticket == slot->request.ticket && matches) {
-        e->active_saved_loop_cache[index] = slot;
-    } else {
-        atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_READY, memory_order_release);
+    if (ticket == expected && ticket == slot->request.ticket && matches) {
+        e->active_saved_loop_cache[command->deck] = slot;
+        return true;
+    }
+    atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_READY, memory_order_release);
+    return false;
+}
+
+static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, deck *d) {
+    saved_loop_cache_slot *slots = e->saved_loop_caches[command->deck];
+    if (take_saved_loop_cache_slot(e, command, d, &slots[0], command->saved_loop_cache_ticket) || d->loop_enabled)
+        return;
+    for (unsigned i = 1; i < SAVED_LOOP_CACHE_SLOTS; ++i) {
+        uint64_t ticket = atomic_load_explicit(&slots[i].ticket, memory_order_acquire);
+        if (take_saved_loop_cache_slot(e, command, d, &slots[i], ticket))
+            return;
     }
 }
 
@@ -3764,8 +3803,10 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&e->stem_send_settings[i], 0);
         atomic_init(&e->stem_keylocks[i], NULL);
         atomic_init(&e->grid_reset_voices[i].state, RESET_VOICE_IDLE);
-        atomic_init(&e->saved_loop_cache_slot[i], NULL);
-        atomic_init(&e->saved_loop_cache_ticket[i], 0);
+        for (unsigned slot = 0; slot < SAVED_LOOP_CACHE_SLOTS; ++slot) {
+            atomic_init(&e->saved_loop_caches[i][slot].cache, NULL);
+            atomic_init(&e->saved_loop_caches[i][slot].ticket, 0);
+        }
     }
     for (unsigned i = 0; i < PATTERN_KITS; ++i)
         atomic_init(&e->pattern_kits[i], NULL);
@@ -3948,7 +3989,8 @@ void tdj_engine_destroy(tdj_engine *e) {
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         tdj_keylock_destroy(e->keylocks[i]);
         tdj_keylock_destroy(e->grid_reset_voices[i].processor);
-        free(atomic_load_explicit(&e->saved_loop_cache_slot[i], memory_order_relaxed));
+        for (unsigned slot = 0; slot < SAVED_LOOP_CACHE_SLOTS; ++slot)
+            free(atomic_load_explicit(&e->saved_loop_caches[i][slot].cache, memory_order_relaxed));
         for (int k = 0; k < 3; k++)
             fx_destroy(&e->effects[i][k]);
     }

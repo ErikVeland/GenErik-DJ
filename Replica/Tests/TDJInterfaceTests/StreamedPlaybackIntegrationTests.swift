@@ -1244,6 +1244,72 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func savedFreezePadsUseTheirOwnPreparedKeyLockReturns(padFirst: Bool) async throws {
+        let rate = 44100.0
+        let (streamed, reference, root, track, _) = try await fixture(outputRate: rate)
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try streamed.setSync(false, deck: .a)
+        try streamed.setFreeRate(0.8, deck: .a)
+        try streamed.setKeylock(true, deck: .a)
+        await streamed.flushSourcePreparations()
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let cues = [0: 6 * rate + 123, 7: 12 * rate + 123]
+        model.performance.cues[track.id] = cues.mapValues { .init(frame: $0, loopEnd: $0 + rate / 2) }
+        model.refreshPlayback()
+        for slot in cues.keys {
+            let preparation = try #require(streamed.core.freezePadCachePreparation(deck: .a, pad: slot))
+            try #require(await preparation.value)
+        }
+
+        for slot in [7, 0] {
+            model.toggleFreeze(deck: .a)
+            model.viewport[.a] = rate / 2
+            let session = WaveformGestureSession()
+            func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+                session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                     ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                               model: model, deck: .a, span: rate, superSlicerEnabled: false)
+            }
+            waveform(.began, x: 0.3)
+            await streamed.flushSourcePreparations()
+            model.pressHotcuePad(slot: slot, deck: .a)
+            await streamed.flushSourcePreparations()
+            for _ in 0..<4 { _ = streamed.core.renderOffline(frames: 128) }
+            waveform(.moved, x: 0.55)
+            await streamed.flushSourcePreparations()
+            for _ in 0..<4 { _ = streamed.core.renderOffline(frames: 128) }
+            if padFirst { #expect(model.finishHotcuePad(slot: slot, deck: .a)) }
+            waveform(.ended, x: 0.55)
+            await streamed.flushSourcePreparations()
+            let released = try #require(streamed.core.snapshot()?.a)
+            #expect(released.speed == 0.8)
+            #expect(released.keylock)
+            if padFirst {
+                #expect(!released.jumpPending && !released.touchActive)
+            } else {
+                try #require(released.jumpPending && released.touchActive)
+                #expect(released.pendingGridReset == nil)
+                for _ in 0..<8 {
+                    let audio = streamed.core.renderOffline(frames: 128)
+                    #expect(audio.left.allSatisfy(\.isFinite) && audio.right.allSatisfy(\.isFinite))
+                }
+                #expect(streamed.core.snapshot()?.a.jumpPending == false)
+                #expect(model.finishHotcuePad(slot: slot, deck: .a))
+                await streamed.flushSourcePreparations()
+            }
+            #expect(streamed.core.snapshot()?.a.sourceFrame == cues[slot])
+        }
+        #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func streamedSliceMovesItsStartWithTheSameEnd() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {
