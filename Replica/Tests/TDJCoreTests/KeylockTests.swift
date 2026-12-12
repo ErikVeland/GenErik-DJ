@@ -342,6 +342,45 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.2 == cold.2)
 }
 
+@Test @MainActor func longSyncedLoopReturnUsesArchivedTick() async throws {
+    let rate = 44_100.0
+    let loop = rate..<(rate * 9)
+    let core = try SampleTransport(sampleRate: rate)
+    let asset = try tonalAsset(rate: rate, seconds: 11)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let generation = try core.reserveLoad(
+        asset, deck: .a, grid: grid, synced: true, keylock: true, loop: loop, fluxEnabled: true)
+    try core.submitPreparedLoad(generation: generation)
+    for bpm in [60.0, 75.0] {
+        try core.setMasterBPM(bpm)
+        core.processControlsWhileIdle()
+        let parked = try #require(core.snapshot())
+        let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+        try #require(await work.value)
+    }
+    let peer = try tonalAsset(rate: rate, seconds: 24)
+    let peerGrid = try BeatGrid(bpm: 75, anchorFrame: 0, sampleRate: rate)
+    try core.play(deck: .b, generation: core.load(peer, deck: .b, grid: peerGrid, synced: false))
+
+    func advance(_ frames: Int) {
+        for offset in stride(from: 0, to: frames, by: 128) {
+            _ = core.renderOffline(frames: min(frames - offset, 128))
+        }
+    }
+
+    advance(70_048)
+    try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 1, preview: true))
+    advance(564_992)
+    try core.setMasterBPM(60)
+    advance(4096)
+    try core.setMasterBPM(75)
+    advance(4096)
+
+    let state = try #require(core.snapshot()?.a)
+    #expect(state.loopEnabled && state.phase == .playing)
+    #expect(state.sourceFrame == 48_384.375)
+}
+
 @Test(arguments: [false, true])
 @MainActor func savedLoopRecallUsesTheMatchingParkedCacheWhileThePeerPlays(synced: Bool) async throws {
     let rate = 44_100.0

@@ -4260,7 +4260,8 @@ static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e) {
 }
 
 static double scratch_flux_elapsed_ticks(double elapsed, float tempo) {
-    float beat_time = (float)elapsed * tempo / (44100.0f / 4096);
+    // TDJ1 rounds the elapsed grid interval before it applies the tempo.
+    float beat_time = (float)elapsed / (44100.0f / 4096) * tempo;
     return trunc(beat_time / 60.0);
 }
 

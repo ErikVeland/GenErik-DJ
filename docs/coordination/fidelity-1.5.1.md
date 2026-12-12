@@ -396,6 +396,14 @@ All 48 host replays matched the full-memory control sample for sample and kept t
 
 The focused Swift and native renderer checks passed. The evidence is in `TestBuilds/r994-long-loop-tempo-read-ahead/`. Physical acceptance remains deferred.
 
+### R994 Reference tick before a long-loop tempo return
+
+TDJ1 rounds the elapsed-frame conversion before it multiplies by tempo. The GenErik calculation could land one tick later when it multiplied first. A synced 16-beat loop reproduced the difference. Changing from 0.625× to 0.5× just before Loop Out and back read the returning cache nine frames late. GenErik now follows the reference operation order for this clock.
+
+The paired replay used the supplied TDJ1 ARMv7 code, two stereo excerpts, both Sync settings and 44.1 kHz output. All 48 tempo deadlines and all 24 Flux deadlines and destinations matched. Resident and streamed GenErik playback matched sample for sample. Twenty-two cases reproduced the previous output byte for byte.
+
+In the two affected cases, the largest settled return error fell from 55.83% to 0.000017% relative stereo RMS. The largest fade error across the full matrix was 0.225%. The Swift regression reproduced the nine-frame discrepancy on the previous source. All 17 focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-long-tempo-tdj1/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
