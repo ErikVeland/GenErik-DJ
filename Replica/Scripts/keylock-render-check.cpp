@@ -899,18 +899,12 @@ static void check_saved_loop_release_during_file_preroll() {
     std::puts("Prepared file-start and audible lifts kept their audio, source clock and fade.");
 }
 
-static void check_saved_loop_file_start_phase() {
+static void check_saved_loop_release_phase() {
     constexpr unsigned reference_rate = 44100, source_frames = 3 * reference_rate;
     constexpr float peer_level = 0.03125f;
     std::vector<float> source(source_frames * 2, peer_level);
     auto *asset = tdj_asset_create(source.data(), source_frames, reference_rate);
     assert(asset);
-    std::vector<float> cache(60000 * 2);
-    for (unsigned frame = 0; frame < cache.size() / 2; ++frame) {
-        cache[frame * 2] = 0.25f + 0.16f * std::sin(0.38 * frame);
-        cache[frame * 2 + 1] = 0.25f + 0.16f * std::cos(0.38 * frame);
-    }
-
     struct PhaseCase {
         bool synced;
         bool check_gain;
@@ -918,9 +912,12 @@ static void check_saved_loop_file_start_phase() {
         unsigned release;
         bool partial_gain = false;
         bool chunked = false;
+        unsigned output_rate = 48000;
+        bool interior = false;
     };
     for (const PhaseCase &test :
          {PhaseCase{false, false, 0.5, 570}, {true, false, 1.5, 15212},
+          {false, false, 0.8, 3709, false, false, 22050, true},
           {true, true, 0.8, 28074}, {false, true, 0.625, 764, true},
           {true, true, 0.5, 44612, false, true}}) {
         bool synced = test.synced, check_gain = test.check_gain;
@@ -931,8 +928,13 @@ static void check_saved_loop_file_start_phase() {
         double loop_end = loop_start + 22050;
         unsigned press = synced ? (unsigned)std::lround(reference_rate / speed) - 512 : 22050;
         unsigned lift = synced ? 1536 : test.partial_gain ? 256 : 64;
-        if (test.chunked)
-            cache.resize(2 * (27 * 2200 + 255));
+        if (test.interior) {
+            loop_start = press = reference_rate;
+            loop_end = loop_start + 22050;
+            lift = 3200;
+        }
+        unsigned cache_frames = test.interior ? 100000 : test.chunked ? 27 * 2200 + 255 : 60000;
+        std::vector<float> cache(cache_frames * 2);
         if (check_gain) {
             // The incoming and outgoing reads have distinct levels in the measured window.
             for (unsigned frame = 0; frame < cache.size() / 2; ++frame) {
@@ -943,6 +945,11 @@ static void check_saved_loop_file_start_phase() {
                     incoming = frame < 43800;
                 cache[frame * 2] = incoming ? 0.5f : 0.1f;
                 cache[frame * 2 + 1] = incoming ? 0.1f : 0.5f;
+            }
+        } else {
+            for (unsigned frame = 0; frame < cache_frames; ++frame) {
+                cache[frame * 2] = 0.25f + 0.16f * std::sin(0.38 * frame);
+                cache[frame * 2 + 1] = 0.25f + 0.16f * std::cos(0.38 * frame);
             }
         }
         auto capture = [&](unsigned rate) {
@@ -996,10 +1003,10 @@ static void check_saved_loop_file_start_phase() {
         };
 
         auto reference = capture(reference_rate);
-        auto actual = capture(48000);
-        double scale = 48000.0 / reference_rate;
-        unsigned begin = synced ? release - 240 : release + 160;
-        unsigned end = synced ? release - 12 : release + 380;
+        auto actual = capture(test.output_rate);
+        double scale = (double)test.output_rate / reference_rate;
+        unsigned begin = synced || test.interior ? release - 240 : release + 160;
+        unsigned end = synced || test.interior ? release - 12 : release + 380;
         if (test.partial_gain) {
             begin = release - 246;
             end = release - 194;
@@ -1025,7 +1032,7 @@ static void check_saved_loop_file_start_phase() {
         assert(squared_signal > 0 && std::sqrt(squared_error / squared_signal) < tolerance);
     }
     tdj_asset_destroy(asset);
-    std::puts("Signed file-start previews and releases kept their stereo phase at 48 kHz.");
+    std::puts("Prepared previews and releases kept their stereo phase at 22.05 and 48 kHz.");
 }
 
 static void check_saved_loop_release_at_file_end() {
@@ -1857,7 +1864,7 @@ int main() {
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
-    check_saved_loop_file_start_phase();
+    check_saved_loop_release_phase();
     check_saved_loop_release_at_file_end();
     check_saved_loop_tempo_edit();
     constexpr int rate = 48000, block = 128, calls = 3000;

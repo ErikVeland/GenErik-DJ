@@ -3733,7 +3733,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
         if ((synced || (tail.prepared_release && d->keylock && !d->map.count)) && deadline >= length - 1) {
             double reference = synced && !d->tempo_change.prior_release_deadline
                 ? promoted_exit_reference_frame(e, index) : (double)deadline * 44100 / e->rate;
-            if (e->rate < 44100 && synced && d->tempo_change.prior_release_deadline &&
+            if (e->rate < 44100 && (!synced || d->tempo_change.prior_release_deadline) &&
                 round(transition->saved_loop_exit_reference * e->rate / 44100) == (double)deadline)
                 reference = transition->saved_loop_exit_reference;
             if (round(reference * e->rate / 44100) == (double)deadline) {
@@ -4561,8 +4561,11 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     int status = stream_validate(e, c->deck, &proposed, e->bpm, c->preparation_ticket, c->generation);
     if (status == TDJ_OK) {
         *d = proposed;
-        if (e->rate < 44100)
-            transition->saved_loop_exit_reference = promoted_exit_reference_frame(e, c->deck);
+        if (e->rate < 44100) {
+            // Keep the reference deadline before the output clock rounds it.
+            transition->saved_loop_exit_reference = quantized ? promoted_exit_reference_frame(e, c->deck)
+                : round((double)e->frame * 44100 / e->rate) + promoted_hotcue_reference_delay(e);
+        }
         if (prepared_preview && proposed.state == TDJ_QUEUED && !audible_queue)
             transition_request(e, c->deck, 0);
     }

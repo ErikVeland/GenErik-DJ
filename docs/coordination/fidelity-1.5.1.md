@@ -1314,6 +1314,33 @@ The native regression failed before the fix and passed after it. Five
 focused Swift tests and the iOS ARM64 syntax check passed. Physical A10X
 acceptance stays deferred. Evidence is in `TestBuilds/r994-tempo-overlap-clock/`.
 
+### R994 Reference phase of an unsynced prepared lift
+
+At 22.05 and 24 kHz output, two reference frames can map to one output
+sample. In the unsynced TDJ1 replay, the prepared release starts its fade
+at reference frame 47,554 and reaches its deadline at 47,809. GenErik
+reconstructed the deadline from the output sample and used frame 47,810.
+That shifted both the prepared PCM read and the gain of the first fade.
+
+GenErik now retains the unsynced reference deadline when it schedules the
+release. It uses the stored phase when the deadline maps to the selected
+output sample. The original ARM replay reproduced the command schedule.
+The native stereo regression failed before the correction and passed after it.
+Five focused Swift tests and the iOS ARM64 syntax check passed.
+
+All 40 affected replays moved closer to the resampled 44.1 kHz GenErik
+control. With the original TDJ1 command times, the worst affected handoff
+error fell from 26.379% to 20.571% relative stereo RMS. With command times
+aligned to output samples, the worst affected error fell from 16.185% to
+0.450% at 22.05 kHz and from 14.719% to 0.265% at 24 kHz. The original
+command times still leave a later tempo replacement difference.
+
+All 420 replays kept their cues, deadlines, end states and last audible
+frames. The other 380 kept their measured PCM. Resident and streamed PCM
+matched. The file-end stop windows kept their PCM in all comparisons.
+Evidence is in `TestBuilds/r994-subrate-tempo-phase/`. Physical acceptance
+stays deferred.
+
 ### R994 Tempo edits during prepared file-end release
 
 The prepared voice now keeps its playback rate through the file-end fade.
