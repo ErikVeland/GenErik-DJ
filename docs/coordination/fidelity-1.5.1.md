@@ -556,6 +556,14 @@ Four app cases check the marker through the normal track load, with resident or 
 
 All 48 queued music captures match the preceding source byte for byte, with the same cursors and deadlines. Five focused Swift tests passed on repeat. The streamed stripe-cancellation test returned `.stale` on the first run and passed on repeat. The evidence is in `TestBuilds/r994-freeze-playhead.GmkcJp/`. Physical display acceptance and cold Key Lock audio remain open.
 
+### R994 Prepared audio that arrives after a Freeze press
+
+The loop-release disassembly calls the TDJ1 preview scheduler at `0x1791e0`. A replay of that scheduler and its mixer checks 36 cases with the supplied ARMv7 executable. In six cases the prepared audio arrives before the lead-in. Each starts the normal fade and becomes audible 254 frames before the queued beat. Audio that arrives after the lead-in starts can delay the fade to a later render block. [Loop-release disassembly](../../TestBuilds/ipad/r599-tdj1-loop-release.asm#L106) · [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+GenErik checks again for prepared audio at the start of the render block that contains the queued lead-in. It uses a matching cache if the worker has already published it. The check keeps the prepared source clock and scheduled beat. It starts no worker and allocates no memory in the renderer. If the cache remains unavailable, live Key Lock continues to start on the scheduled beat. Matching the cold audio and qualifying the available preparation time remain open.
+
+The 48 native queue cases cover ready audio, arrival after the press, cancelled tickets, arrival after the lead-in and a new press after a cancelled preview. They keep the reference deck audible. The 48 app music captures preserve the PCM, source cursor and deadline from the preceding source. The logs and source hashes are in `TestBuilds/r994-freeze-ready-arrival.QUKC5H/`.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

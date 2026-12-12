@@ -153,7 +153,7 @@ def verify_cold_preview(archive_path):
     mixer.key_lock = True
     mixer.base_tick = command
     try:
-        for speed, block, delay in product((0.8, 1.25), (64, 128, 256), (64, 255, 512, None)):
+        for speed, block, delay in product((0.8, 1.25), (64, 128, 256), (-512, 0, 64, 255, 512, None)):
             mixer.playback_rate = word_float(float_word(speed))
             mixer.stretch_ready = False
             _, renderers, render = mixer.prepare_preview(block, source_beat=source, target_beat=target)
@@ -173,11 +173,12 @@ def verify_cold_preview(archive_path):
                     mixer.seed(cursor, TAG * 2, TAG // 2, stretched=True)
                 audio.extend(render(OUTPUT_FRAME + begin)[-1])
             first_audible = next((i for i, sample in enumerate(audio) if any(sample)), None)
-            assert first_audible == (None if publication is None else publication + 1)
+            fade_start = None if publication is None else max(start, publication)
+            assert first_audible == (None if fade_start is None else fade_start + 1)
             if publication is not None:
                 steady = audio[-1][0]
                 assert steady > 0
-                for age, (left, _) in enumerate(audio[publication:publication + PREROLL + 1]):
+                for age, (left, _) in enumerate(audio[fade_start:fade_start + PREROLL + 1]):
                     expected = steady * age / (PREROLL + 1)
                     assert abs(left - expected) <= 2 * steady / (PREROLL + 1), (speed, block, delay, age)
             print(json.dumps(dict(speed=speed, block=block, deadline=start + PREROLL, delay=delay,

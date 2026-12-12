@@ -3372,6 +3372,23 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
     return status;
 }
 
+static void take_freeze_waveform_entry(tdj_engine *e, int index, deck *d) {
+    take_unlooped_preview_cache(e, index, d, d->touch_start, FREEZE_WAVEFORM_CACHE_FIRST, SAVED_LOOP_CACHE_SLOTS);
+    saved_loop_cache *slot = unlooped_preview_cache(e, index);
+    if (!slot)
+        return;
+    double lead = tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, slot->request.speed, true);
+    if (!saved_loop_cache_covers_tail(slot, lead, d->position, e->rate)) {
+        release_saved_loop_cache(e, index);
+        return;
+    }
+    dry_transition *transition = &e->transitions[index];
+    transition->pending = false;
+    transition->remaining = 0;
+    transition->hotcue = (hotcue_transition){.outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
+        .length = prepared_hotcue_fade_length(e->rate), .linear_fade = true, .waveform_entry = true};
+}
+
 static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     if (!isfinite(c->value) || c->value < 0 || c->value >= d->asset->frames ||
         !isfinite(c->value2) || c->value2 < 0 || !isfinite(c->value3) || c->value3 < 0 || c->value3 > 32)
@@ -3428,16 +3445,7 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
         dry_transition *transition = &e->transitions[c->deck];
         transition->queued_waveform = d->state == TDJ_QUEUED;
         transition->queued_waveform_request = e->frame;
-        take_unlooped_preview_cache(e, c->deck, d, d->touch_start, FREEZE_WAVEFORM_CACHE_FIRST, SAVED_LOOP_CACHE_SLOTS);
-        saved_loop_cache *slot = unlooped_preview_cache(e, c->deck);
-        double lead = slot ? tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, slot->request.speed, true) : 0;
-        if (slot && saved_loop_cache_covers_tail(slot, lead, d->position, e->rate)) {
-            transition->pending = false;
-            transition->remaining = 0;
-            transition->hotcue = (hotcue_transition){.outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
-                .length = prepared_hotcue_fade_length(e->rate), .linear_fade = true, .waveform_entry = true};
-        } else if (slot)
-            release_saved_loop_cache(e, c->deck);
+        take_freeze_waveform_entry(e, c->deck, d);
     }
     return status;
 }
@@ -6920,6 +6928,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 unsigned lead = preview_fade_length - 1;
                 uint64_t first = deadline >= lead ? deadline - lead : 0;
                 waveform_leads[i] = first < transition->queued_waveform_request ? transition->queued_waveform_request : first;
+                // Check for a finished cache once more in the block that starts the lead-in.
+                if (!e->active_saved_loop_cache[i] && !transition->playing && e->frame <= waveform_leads[i] &&
+                    waveform_leads[i] - e->frame < count)
+                    take_freeze_waveform_entry(e, i, d);
             }
         }
         bool releasing_loop = d->jump_pending && d->jump_loop && d->pending_loop_end <= 0;
