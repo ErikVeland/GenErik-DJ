@@ -33,6 +33,42 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     #expect(ramp.last == 0.1)
 }
 
+@Test func halfSpeedSavedLoopLiftUsesTheWrappedReadReport() throws {
+    let rate = 44_100.0
+    let loop = 44_100.0..<66_150.0
+    let cue = 88_200.0
+    let core = try SampleTransport(sampleRate: rate)
+    try core.setMasterBPM(60)
+    let asset = try stereoAsset(rate: rate, frames: 220_500, left: 0.2, right: 0)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, loop: loop, fluxEnabled: true)
+    try core.submitPreparedLoad(generation: generation)
+    let peer = try stereoAsset(rate: rate, frames: 220_500, left: 0, right: 0.0625)
+    let reference = try core.load(peer, deck: .b, grid: BeatGrid(bpm: 60, anchorFrame: 0, sampleRate: rate))
+    try core.play(deck: .b, generation: reference)
+    _ = core.renderOffline(frames: 87_688)
+    try core.submit(.cueRecall(.a, generation, frame: cue, loopEnd: nil, quantum: 1, preview: true))
+    for _ in 0..<709 {
+        _ = core.renderOffline(frames: 64)
+    }
+    try core.submit(.promoteHotcue(.a, generation, frame: cue, quantum: 1))
+    core.processControlsWhileIdle()
+
+    let before = try #require(core.snapshot())
+    try #require(before.a.sourceFrame == loop.upperBound - 0.5)
+    let release = SourceControl.releasePromotedHotcue(
+        .a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound)
+    let firstRead = tdj_prepared_hotcue_preroll(loop.lowerBound, rate, 0.5, false)
+    let targets = release.preparationTargets(snapshot: before, deck: .a, frames: UInt64(asset.frames))
+    #expect(targets.contains { $0.loopEnd == 0 && $0.position == firstRead })
+
+    try core.submit(release)
+    core.processControlsWhileIdle()
+    let scheduled = try #require(core.snapshot()?.a)
+    #expect(scheduled.jumpPending && scheduled.pendingLoopPosition == loop.lowerBound)
+    #expect(scheduled.pendingJumpBeat == 4)
+}
+
 @Test(arguments: [64, 128, 256])
 func freezePadDragMatchesArchivedStereoEnvelope(block: Int) throws {
     let rate = 44100.0

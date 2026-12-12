@@ -332,7 +332,7 @@ extension SourceControl {
                     raw = tdj_prepared_hotcue_reference_position(raw, rate, state.speed, snapshot.sampleRate,
                         snapshot.outputFrame, state.lastStartOutputFrame)
                 }
-                let report = tdj_prepared_hotcue_report(raw, loopStart, rate, state.speed, state.keylock, hasPreview)
+                let report = tdj_prepared_hotcue_report(raw, loopStart, loopEnd, rate, state.speed, state.keylock, hasPreview)
                 if state.synced, let timing = state.timing {
                     if unequalRate {
                         position = report

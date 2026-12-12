@@ -13,6 +13,10 @@ from compare_transport_timing import FRAMES_PER_BEAT, ONSET_LEVEL
 from saved_loop_host import host_release
 
 
+VARISPEED_RATES = (0.8, 1.25, 1.5)
+EXTRA_VARISPEED_RATES = (0.5, 0.625, 1.125, 1.375)
+
+
 def standard_cases(block):
     if block == 128:
         return ((0, 1), (0, 2), (0, 4), (0, 5), (0, 8), (0, 21), (512, 0), (512, 3), (512, 4), (512, 8),
@@ -30,11 +34,11 @@ def seam_cases(block, rate):
         yield span, delay, int(seam // block) + offset, True
 
 
-def release_cases(block, seam, varispeed):
-    for rate in (0.8, 1.25, 1.5) if varispeed else (1,):
+def release_cases(block, seam, rates):
+    for rate in rates:
         if seam:
             cases = seam_cases(block, rate)
-        elif varispeed:
+        elif rate != 1:
             cases = ((beat, delay, callbacks, flux)
                      for delay, callbacks, flux in product((0, 512), (5, 8, 21), (False, True)))
         else:
@@ -44,11 +48,13 @@ def release_cases(block, seam, varispeed):
             yield span, delay, callbacks, flux, rate
 
 
-def compare(probe, block=128, seam=False, varispeed=False):
+def compare(probe, block=128, seam=False, varispeed=False, *, rates=None):
+    if rates is None:
+        rates = VARISPEED_RATES if varispeed else (1,)
     rows = []
     record, seek, _ = create_restored_cue(0, 4 * beat, 5 * beat)
     cue = round(seek * sample_rate / 10_000_000)
-    for span, delay, callbacks, flux, rate in release_cases(block, seam, varispeed):
+    for span, delay, callbacks, flux, rate in release_cases(block, seam, rates):
         lift = callbacks * block
         loop_frames = round(FRAMES_PER_BEAT * span / beat)
         mixed, outgoing, constant, constant_outgoing = [], [], [], []
@@ -71,7 +77,7 @@ def compare(probe, block=128, seam=False, varispeed=False):
         if constant[settled] > ONSET_LEVEL and native_constant[settled] > ONSET_LEVEL:
             row["settled_source_difference"] = round(source_tag(native_audio, native_constant, settled)
                                                      - source_tag(mixed, constant, settled), 3)
-            if varispeed:
+            if rate != 1:
                 earlier = settled - 256
                 row["native_rate"] = (source_tag(native_audio, native_constant, settled)
                                       - source_tag(native_audio, native_constant, earlier)) / 256
@@ -129,8 +135,9 @@ if __name__ == "__main__":
     else:
         options = argv[4:]
         verify = "--verify-seam" in options
+        rates = EXTRA_VARISPEED_RATES if "--extra-varispeed-rates" in options else None
         rows = compare(argv[2], int(argv[3]) if len(argv) > 3 else 128,
-                       "--seam" in options or verify, "--varispeed" in options)
+                       "--seam" in options or verify, "--varispeed" in options, rates=rates)
+        print(json.dumps(rows, indent=2))
         if verify:
             verify_seams(rows)
-        print(json.dumps(rows, indent=2))

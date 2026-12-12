@@ -2546,6 +2546,16 @@ All 35 focused Mac tests passed. The first varispeed test expected the nominal 0
 
 Stereo music comparisons and paired A10X acceptance remain open. Evidence is under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r852/whole-voice/`. [Paired seam replay](../../tools/fidelity/compare_saved_loop_release.py).
 
+### R994 Varispeed report at Loop Out
+
+At 0.5× with Sync on, TDJ1 reported source frame 44,101 as the final interpolation tap crossed Loop Out. GenErik still reported the end of the loop. The prepared Flux release landed one beat late in the source, at frame 66,150 instead of 44,100. Both engines used the same output deadline.
+
+The renderer and stream planner now wrap the varispeed read report before they select the destination. All nine checks around the exact Loop Out boundary matched the TDJ1 destination and deadline. They include cases where the raw read report reaches Loop Out exactly. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stream planner](../../Replica/Sources/TDJCore/SourceControlPlanning.swift)
+
+All 240 additional seam cases matched their destination and deadline at 0.5×, 0.625×, 1.125× and 1.375×. The largest settled difference was 0.062 source frame. The largest overlap difference was 0.332 blended source-frame equivalents. Resident and streamed PCM matched with no silent frames in the measured handoffs. The 180 earlier seam reports reproduced byte for byte. [Paired replay](../../tools/fidelity/compare_saved_loop_release.py)
+
+The Swift regression failed before the fix in both stream planning and the renderer. All five focused Swift tests and the iOS ARM64 syntax check then passed. Logs and source hashes are in `TestBuilds/r994-varispeed-seam-rates/`. The replay uses PCM tags at 44.1 kHz. Music across those varispeed seams, cold Key Lock and physical iPad acceptance remain open.
+
 ### Saved-loop audition at the file start
 
 R851 compares prepared saved-loop auditions with Loop In between frame zero and frame 517. The archive advances a signed cursor while the current mixer segment starts before the file. The next segment with a valid read starts the fade. GenErik now keeps that signed cursor for the fixed-grid preview. The display shows Loop In, and the stream planner requests only playable frames.

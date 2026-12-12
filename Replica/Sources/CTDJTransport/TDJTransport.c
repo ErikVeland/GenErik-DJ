@@ -4422,7 +4422,7 @@ double tdj_prepared_hotcue_reference_position(double position, double source_rat
     return position + difference / output_rate * (float)speed * source_rate / 44100;
 }
 
-double tdj_prepared_hotcue_report(double position, double loop_in, double sample_rate, double speed,
+double tdj_prepared_hotcue_report(double position, double loop_in, double loop_out, double sample_rate, double speed,
                                   bool keylock, bool preview) {
     double reference_position = position * 44100 / sample_rate;
     if (keylock && (float)speed != 1) {
@@ -4437,8 +4437,12 @@ double tdj_prepared_hotcue_report(double position, double loop_in, double sample
     // Unity-rate Key Lock reports the current read head. Varispeed includes both interpolation taps.
     double report = (keylock ? reference_position : floor(reference_position - speed) + 2) * sample_rate / 44100;
     double minimum_frame = loop_in;
-    if (!keylock && fabs(speed - 1) > 1e-12)
+    if (!keylock && fabs(speed - 1) > 1e-12) {
+        // The last interpolation tap can wrap the read report before the playhead wraps.
+        if (loop_out > loop_in && report >= loop_out)
+            return tdj_loop_wrap_position(report, loop_in, loop_out);
         minimum_frame = preview ? prepared_hotcue_preroll(loop_in, sample_rate, speed, false) + 255 * sample_rate / 44100 : 0;
+    }
     return fmax(minimum_frame, report);
 }
 
@@ -4473,7 +4477,7 @@ static double early_preview_exit_frame(tdj_engine *e, int index) {
         double head = d->position;
         if (d->keylock && !d->synced && d->state == TDJ_PLAYING)
             head = tdj_prepared_hotcue_reference_position(head, rate, speed, e->rate, e->frame, d->last_start);
-        double report = tdj_prepared_hotcue_report(head, d->loop_start, rate, speed, d->keylock, true);
+        double report = tdj_prepared_hotcue_report(head, d->loop_start, d->loop_end, rate, speed, d->keylock, true);
         if (d->keylock && (float)speed == 1)
             report = fmax(head, d->loop_start + rate / 44100);
         if (d->synced && d->bpm > 0) {
@@ -4560,7 +4564,7 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         if (reference_projection && !d->synced && d->state == TDJ_PLAYING)
             report = tdj_prepared_hotcue_reference_position(report, d->asset->rate, speed, e->rate, e->frame, d->last_start);
         if (!d->map.count)
-            report = tdj_prepared_hotcue_report(report, d->loop_start, d->asset->rate, source_rate(e, d),
+            report = tdj_prepared_hotcue_report(report, d->loop_start, d->loop_end, d->asset->rate, source_rate(e, d),
                                                d->keylock, prepared_preview);
         if (quantized) {
             if (unequal_rate)
@@ -5528,7 +5532,7 @@ static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) 
     double speed = source_rate(e, d);
     if (fabs(speed - 1) > 1e-12 && (d->map.count || d->groove.mode))
         return TDJ_OK;
-    double report = tdj_prepared_hotcue_report(d->position, 0, rate, speed, d->keylock, false);
+    double report = tdj_prepared_hotcue_report(d->position, 0, 0, rate, speed, d->keylock, false);
     if (d->bpm > 0)
         report = deck_frame(d, round(deck_beat(d, report) * 4096) / 4096);
     if (!isfinite(report))
@@ -5601,7 +5605,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
         if (!d->synced && !d->map.count && !d->stream_failed && !d->braking && !d->touch_active &&
             d->performance_rate == 1 && d->position >= 0 && d->position < d->asset->frames) {
             d->stopped_report = d->keylock ? round(d->position * 44100 / d->asset->rate) * d->asset->rate / 44100
-                : tdj_prepared_hotcue_report(d->position, 0, d->asset->rate, source_rate(e, d), false, false);
+                : tdj_prepared_hotcue_report(d->position, 0, 0, d->asset->rate, source_rate(e, d), false, false);
             d->stopped_report_frame = e->frame;
         }
     }

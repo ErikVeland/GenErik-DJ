@@ -342,7 +342,7 @@ tdj_synced_play_entry tdj_grid_reset_alignment_plan(double source_beat, double c
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end);
 double tdj_playing_hotcue_preroll(double cue, double sample_rate);
 double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock);
-double tdj_prepared_hotcue_report(double position, double loop_in, double sample_rate, double speed,
+double tdj_prepared_hotcue_report(double position, double loop_in, double loop_out, double sample_rate, double speed,
                                   bool keylock, bool preview);
 double tdj_prepared_hotcue_reference_position(double position, double source_rate, double speed,
                                               double output_rate, uint64_t frame, uint64_t start);
