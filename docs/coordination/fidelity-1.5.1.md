@@ -195,6 +195,16 @@ Six focused Mac cases checked the launch, rate-change cancellation and release a
 
 Longer loops, other source rates, changes during playback, other recall paths and matching the archive's full cache history remain open. Physical iPad acceptance stays deferred.
 
+### R994 Saved-loop recall at the file boundaries
+
+An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The 90 file-start replays matched all release deadlines. All 60 playable TDJ1 requests matched their source frame. The other 30 used GenErik's existing Loop In fallback for requests before the file. All 60 playable cases stayed within 0.23% relative RMS error after the handoff. Fifty-five of 59 audible handoff windows stayed within 0.3%. The other four handoff differences remain open. The earlier 40 paired releases away from the file boundary also reproduced exactly.
+
+The file-end PCM test runs TDJ1's original PCM16 decoder against a finite audio fixture. The decoder zero-fills the part of a request past the end of the file. All 58 native cache records from 20 short-read replays matched within `4.53e-7` relative RMS error. The archive can also synthesise later tail records. The native worker stops requests whose chunk starts beyond the source. This comparison covers cache output, and it leaves TDJ1's terminal playback mix open.
+
+Eleven focused Mac cases passed. The playback controller test kept a loop that ends at EOF active through a wrap. After lift, the deck reached Ended at the file length. Resident and streamed audio matched sample for sample, with no streaming continuity errors. Physical iPad acceptance stays deferred. The evidence, failed attempts and input digests are in `TestBuilds/r994-keylock-boundary.HIlPA8/`. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

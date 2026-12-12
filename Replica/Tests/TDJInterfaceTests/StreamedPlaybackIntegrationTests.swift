@@ -611,15 +611,16 @@ import Testing
         #expect(streamed.sourcePreparationFailures == 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func parkedLoopWarmsThroughPlaybackController() async throws {
-        let (streamed, resident, root, _, _) = try await fixture()
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+    func parkedLoopWarmsThroughPlaybackController(atFileEnd: Bool) async throws {
+        let (streamed, resident, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
             resident.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
-        let loop = 44100.0..<66150
+        let fileEnd = Double(track.analysis.frameCount)
+        let loop = atFileEnd ? (fileEnd - 22050)..<fileEnd : 44100.0..<66150
         for controller in [streamed, resident] {
             try controller.setKeylock(true, deck: .a)
             try controller.setSync(false, deck: .a)
@@ -640,10 +641,16 @@ import Testing
             try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
             await controller.flushSourcePreparations()
         }
-        for _ in 0..<16 {
+        let previewBlocks = atFileEnd ? 246 : 16
+        for _ in 0..<previewBlocks {
             let actual = streamed.core.renderOffline(frames: 128)
             let expected = resident.core.renderOffline(frames: 128)
             #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        if atFileEnd {
+            let wrapped = try #require(streamed.core.snapshot()?.a)
+            #expect(wrapped.phase == .playing && wrapped.loopEnabled)
+            #expect(wrapped.sourceFrame < loop.lowerBound + 1100)
         }
         for controller in [streamed, resident] {
             let generation = try #require(controller.generations[.a])
@@ -651,12 +658,17 @@ import Testing
             try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
             await controller.flushSourcePreparations()
         }
-        for _ in 0..<24 {
+        let releaseBlocks = atFileEnd ? 252 : 24
+        for _ in 0..<releaseBlocks {
             let actual = streamed.core.renderOffline(frames: 128)
             let expected = resident.core.renderOffline(frames: 128)
             #expect(actual.left == expected.left && actual.right == expected.right)
         }
         #expect(streamed.core.snapshot()?.a.loopEnabled == false)
+        if atFileEnd {
+            #expect(streamed.core.snapshot()?.a.phase == .ended)
+            #expect(streamed.core.snapshot()?.a.sourceFrame == fileEnd)
+        }
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 

@@ -92,6 +92,7 @@
   - In `check-keylock-render.sh`, check ready, cold, cancelled, stale, short and late publications. Keep the peer deck audible and retain the original launch clock.
 - [x] Schedule a bounded cache for a parked, armed loop through `SampleTransport` and the saved-loop command path. Cancel old work on asset replacement or a new rate or loop. [App preparation evidence](../../coordination/fidelity-1.5.1.md#r994-automatic-saved-loop-key-lock-preparation)
 - [x] Use the prepared incoming release voice when the 44.1 kHz cache covers both voices, the handoff and the return fade. Verify the linear fade, deadline and source frames with paired host replays. [Release evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-key-lock-release)
+- [x] Keep prepared audio through signed file-start pre-roll and check the audible outgoing fade at the mixer segment boundary. Verify EOF decoder padding and host playback through an exact EOF loop. [File-boundary evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-recall-at-the-file-boundaries)
 - [ ] Verify rate changes, non-44.1 kHz files, file-end behaviour and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

@@ -174,8 +174,105 @@ static void check_saved_loop_cache() {
     std::puts("A preview-only span used live Key Lock for the incoming release.");
 }
 
+static void check_saved_loop_release_during_file_preroll() {
+    constexpr unsigned block = 64;
+    std::vector<float> source(44100 * 2, 0.05f);
+    auto *asset = tdj_asset_create(source.data(), 44100, 44100);
+    assert(asset);
+    std::vector<float> cache(60000 * 2, 0.6f);
+
+    struct PreviewCase {
+        double loop_start;
+        double speed;
+        unsigned held_frames;
+        bool signed_entry;
+        bool audible_handoff;
+    };
+    const PreviewCase cases[] = {
+        {0, 0.5, 64, false, false}, {86, 0.5, 64, false, false},
+        {86, 0.5, 256, true, false}, {86, 0.8, 256, false, true},
+    };
+    for (const auto &test : cases) {
+        auto *engine = tdj_engine_create(44100, 1);
+        assert(engine);
+        double loop_start = test.loop_start;
+        double loop_end = loop_start + 22050;
+        tdj_command load{};
+        load.kind = TDJ_LOAD;
+        load.generation = 1;
+        load.flag = 8;
+        load.asset = asset;
+        load.value2 = 120;
+        load.load_loop_start = loop_start;
+        load.load_loop_end = loop_end;
+        assert(tdj_submit(engine, load));
+        tdj_command rate{};
+        rate.kind = TDJ_FREE_RATE;
+        rate.generation = 1;
+        rate.value = test.speed;
+        assert(tdj_submit(engine, rate));
+        tdj_command flux{};
+        flux.kind = TDJ_FLUX;
+        flux.generation = 1;
+        flux.flag = 1;
+        assert(tdj_submit(engine, flux));
+        tdj_render(engine, 0, nullptr, nullptr);
+
+        tdj_saved_loop_cache_request request{7, 1, 0, test.speed, loop_start, loop_end};
+        tdj_saved_loop_cache_expect(engine, 0, request.ticket);
+        assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), 60000));
+        tdj_command preview{};
+        preview.kind = TDJ_CUE_RECALL;
+        preview.flag = TDJ_CUE_RECALL_PREVIEW;
+        preview.value = loop_start;
+        preview.generation = 1;
+        preview.saved_loop_cache_ticket = request.ticket;
+        assert(tdj_submit(engine, preview));
+        float left[block], right[block];
+        for (unsigned frame = 0; frame < test.held_frames; frame += block) {
+            tdj_render(engine, block, left, right);
+            assert(std::all_of(left, left + block, [](float sample) { return sample == 0; }));
+        }
+
+        tdj_command play{};
+        play.kind = TDJ_PLAY;
+        play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
+        play.generation = 1;
+        play.value = loop_start;
+        assert(tdj_submit(engine, play));
+        tdj_command lift{};
+        lift.kind = TDJ_LOOP;
+        lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
+        lift.generation = 1;
+        lift.value = loop_start;
+        lift.value2 = loop_end;
+        assert(tdj_submit(engine, lift));
+        for (unsigned call = 0; call < 24; ++call) {
+            checking = true;
+            tdj_render(engine, block, left, right);
+            checking = false;
+            if (test.audible_handoff && call == 3) {
+                assert(left[29] < left[0] && left[29] > 0);
+            }
+        }
+        tdj_snapshot snapshot{};
+        assert(tdj_read_snapshot(engine, &snapshot));
+        assert(snapshot.a.state == TDJ_PLAYING && !snapshot.a.loop_enabled);
+        assert(std::all_of(left, left + block, [](float sample) { return sample > 0.4f; }));
+        if (test.signed_entry) {
+            assert(snapshot.a.source_frame > 590 && snapshot.a.source_frame < 620);
+        }
+        tdj_engine_destroy(engine);
+    }
+
+    tdj_asset_destroy(asset);
+    assert(allocations == 0);
+    std::puts("Four early file-start lifts kept the prepared audio, source clock and fade.");
+}
+
 int main() {
     check_saved_loop_cache();
+    check_saved_loop_release_during_file_preroll();
     constexpr int rate = 48000, block = 128, calls = 3000;
     std::vector<float> samples(rate * 16 * 2), timings(calls);
     unsigned random = 61;
