@@ -1882,6 +1882,34 @@ The first AAC trial differed by up to 142 signed 16-bit sample steps in the test
 even with four packets of decoder history. The next section follows up on that result.
 ALAC evidence is in `TestBuilds/r994-m4a-saved-loop.W39NBg/`.
 
+### R994 ALAC input at 44.1 kHz
+
+The TDJ1 ARM decoder requests signed 16-bit stereo at 44.1 kHz for both
+tested ALAC bit depths. At this rate, GenErik previously prepared ALAC
+loops and Freeze pads from the float playback asset. It now includes
+ALAC in the existing reference reader for local M4A files. The worker
+keeps the native deck clock and uses playback PCM if the reference read
+fails.
+
+Forty bounded read windows matched sequential signed PCM byte for byte,
+including seeks near the file end. The fixtures cover two stereo excerpts
+at each of 16 and 24 bits. The cache comparison uses the TDJ1 ARM stretch
+worker with PCM decoded by current Core Audio.
+
+All 96 resident and streamed recall pairs match sample for sample and
+keep their previous cue, scratch, lift and return positions. The 48
+24-bit pairs improve at both pad onset and settled return. The worst
+settled return error falls from 0.377% to 0.0000273% relative stereo RMS.
+The 48 16-bit pairs keep their previous PCM. All input digests stay the
+same.
+
+The focused ALAC cache test failed before the fix and passed after it.
+Five focused Swift tests, the separate precision capture and the iOS
+ARM64 reader type check passed.
+
+Physical iPad acceptance stays deferred. Evidence is in
+`TestBuilds/r994-alac-44100-recall/`.
+
 ### R994 AAC input for prepared recall
 
 The native-rate AAC float windows matched before sample-rate conversion. One fixture had decoded
@@ -1907,13 +1935,13 @@ Evidence is in `TestBuilds/r994-aac-seek-history.JBkkuu/`.
 The prior 44.1 kHz AAC preparation used the native float playback asset. A trial with a
 separate same-rate converter still changed some signed 16-bit samples by one step. The reader
 now seeks and reads signed stereo directly at 44.1 kHz. It keeps bounded decoder history and
-uses the same deck clock. Other 44.1 kHz M4A codecs keep the existing playback PCM path.
+uses the same deck clock. M4A codecs without a reference reader use the existing playback PCM path.
 The worker also uses that PCM if the reference read fails at this rate.
 
 All 100 bounded windows from two AAC-LC music excerpts matched sequential Core Audio byte
 for byte. All 48 resident and streamed recall pairs matched sample for sample. The largest
 settled return error against the archived TDJ1 cache fell from 0.0925% to 0.0000271% relative
-RMS. The focused cache test also checked 44.1 kHz ALAC against its existing float path. The
+RMS. At that revision, the focused cache test checked 44.1 kHz ALAC against its float path. The
 source digests stayed the same and the iOS ARM64 reader type check passed.
 
 Evidence is in `TestBuilds/r994-aac-44100-recall.z48eZd/`. Other Core Audio formats and

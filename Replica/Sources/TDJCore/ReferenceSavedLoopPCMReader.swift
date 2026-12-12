@@ -23,13 +23,13 @@ final class ReferenceSavedLoopPCMReader {
     private var outputOffset = 0
     private var inputFailure: (any Error)?
 
-    init(url: URL, sourceRate: Double, sourceFrames: UInt64, requiredCodec: AudioFormatID? = nil,
+    init(url: URL, sourceRate: Double, sourceFrames: UInt64, allowedCodecs: [AudioFormatID] = [],
          check: @escaping () throws -> Void) throws {
         let probe = try Self.open(url)
         defer { ExtAudioFileDispose(probe) }
         var format = AudioStreamBasicDescription()
         try Self.get(probe, kExtAudioFileProperty_FileDataFormat, into: &format)
-        if let requiredCodec, format.mFormatID != requiredCodec { throw PCMStreamingError.unsupported }
+        guard allowedCodecs.isEmpty || allowedCodecs.contains(format.mFormatID) else { throw PCMStreamingError.unsupported }
         var length: Int64 = 0
         try Self.get(probe, kExtAudioFileProperty_FileLengthFrames, into: &length)
         let channels = format.mChannelsPerFrame
