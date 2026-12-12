@@ -37,6 +37,7 @@ private struct FreezePadMusicCapture: Encodable {
     let excerpts = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: input)))
     let directory = URL(fileURLWithPath: output, isDirectory: true)
     let includesOnset = environment["GENERIK_FIDELITY_FREEZE_MUSIC_ONSET"] == "1"
+    let warmWaveform = environment["GENERIK_FIDELITY_FREEZE_MUSIC_WARM_WAVEFORM"] == "1"
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var captures: [FreezePadMusicCapture] = []
     for path in excerpts {
@@ -49,7 +50,7 @@ private struct FreezePadMusicCapture: Encodable {
                             let name = "capture-\(captures.count).f32le"
                             let config = FreezePadMusicGesture(speed: speed, block: block, duration: duration,
                                                                streamed: streamed, padFirst: padFirst,
-                                                               includesOnset: includesOnset)
+                                                               includesOnset: includesOnset, warmWaveform: warmWaveform)
                             captures.append(try await config.capture(source, at: directory.appendingPathComponent(name)))
                         }
                     }
@@ -67,6 +68,7 @@ private struct FreezePadMusicGesture {
     let streamed: Bool
     let padFirst: Bool
     let includesOnset: Bool
+    let warmWaveform: Bool
 
     @MainActor func capture(_ source: URL, at destination: URL) async throws -> FreezePadMusicCapture {
         let rate = 44100.0
@@ -105,6 +107,11 @@ private struct FreezePadMusicGesture {
         model.toggleFreeze(deck: .a)
         model.viewport[.a] = rate / 2
         let session = WaveformGestureSession()
+        if includesOnset && warmWaveform {
+            model.setFreezeWaveformPreparationSpan(rate, deck: .a, owner: ObjectIdentifier(session))
+            let preparation = try #require(playback.core.freezeWaveformCachePreparation(deck: .a, column: 4))
+            try #require(await preparation.value)
+        }
         func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
             session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
                                  ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),

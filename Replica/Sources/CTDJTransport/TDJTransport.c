@@ -205,7 +205,10 @@ typedef struct {
     _Atomic uint64_t ticket;
 } saved_loop_cache_slot;
 
-enum { SAVED_LOOP_CACHE_SLOTS = 1 + TDJ_FREEZE_PAD_CACHE_COUNT };
+enum {
+    FREEZE_WAVEFORM_CACHE_FIRST = 1 + TDJ_FREEZE_PAD_CACHE_COUNT,
+    SAVED_LOOP_CACHE_SLOTS = FREEZE_WAVEFORM_CACHE_FIRST + TDJ_FREEZE_WAVEFORM_CACHE_COUNT,
+};
 
 typedef struct {
     int64_t x1, x2, y1, y2;
@@ -773,14 +776,19 @@ static bool saved_loop_cache_matches(tdj_engine *e, deck *d, const saved_loop_ca
         slot->request.loop_end == d->loop_end;
 }
 
-static bool pad_preview_cache_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
-    return slot->request.loop_end == 0 && !d->loop_enabled && d->touch_active && !d->touch_was_playing &&
-        !d->ordinary_freeze && d->touch_end <= 0 && saved_loop_cache_playback_matches(e, d, slot);
+static bool unlooped_preview_cache_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
+    return slot->request.loop_end == 0 && !d->loop_enabled && !d->touch_was_playing && d->touch_end <= 0 &&
+        (d->touch_active || (d->ordinary_freeze && d->slice_play_promoted)) &&
+        saved_loop_cache_playback_matches(e, d, slot);
+}
+
+static saved_loop_cache *unlooped_preview_cache(tdj_engine *e, int index) {
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    return slot && unlooped_preview_cache_matches(e, &e->decks[index], slot) ? slot : NULL;
 }
 
 static saved_loop_cache *pad_preview_cache(tdj_engine *e, int index) {
-    saved_loop_cache *slot = e->active_saved_loop_cache[index];
-    return slot && pad_preview_cache_matches(e, &e->decks[index], slot) ? slot : NULL;
+    return e->decks[index].ordinary_freeze ? NULL : unlooped_preview_cache(e, index);
 }
 
 static double saved_loop_cache_offset(const saved_loop_cache *slot, double position, double output_rate) {
@@ -830,7 +838,7 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         return 0;
     }
     if (slot->request.loop_end == 0) {
-        if (!wrap_end && pad_preview_cache_matches(e, d, slot) &&
+        if (!wrap_end && unlooped_preview_cache_matches(e, d, slot) &&
             read_saved_loop_cache(slot, d->position, e->rate, left, right))
             return saved_loop_cache_tail_gain(slot, d->position, e->rate);
     } else if (slot->released) {
@@ -1830,10 +1838,10 @@ static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
     tdj_keylock *keylock = e->keylocks[index];
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     unsigned length = (unsigned)fmax(2, round(256 * e->rate / 44100));
-    bool prepared_pad = slot && pad_preview_cache_matches(e, d, slot) &&
+    bool prepared_preview = slot && unlooped_preview_cache_matches(e, d, slot) &&
         saved_loop_cache_covers_tail(slot, d->position, d->position + length * 44100 / e->rate * slot->request.speed,
                                      e->rate);
-    bool prepared = slot && (prepared_pad || saved_loop_cache_matches(e, d, slot));
+    bool prepared = slot && (prepared_preview || saved_loop_cache_matches(e, d, slot));
     bool spectral = tdj_keylock_spectral(keylock) || prepared;
     unsigned tail_count = 0;
     if (live && spectral && !transition->pending && !transition->remaining) {
@@ -1843,7 +1851,7 @@ static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
             double step = 44100 / e->rate * slot->request.speed;
             for (unsigned i = 0; i < count; ++i) {
                 double position = d->position + i * step;
-                if (!prepared_pad && position >= d->loop_end)
+                if (!prepared_preview && position >= d->loop_end)
                     position = frame_in_loop(d, position);
                 if (!read_saved_loop_cache(slot, position, e->rate, tail->left + i, tail->right + i))
                     break;
@@ -3205,8 +3213,8 @@ static int install_preview(tdj_engine *e, const tdj_command *c, deck *d, deck *p
     return TDJ_OK;
 }
 
-static bool take_saved_loop_cache_slot(tdj_engine *e, const tdj_command *command, deck *d,
-                                       saved_loop_cache_slot *entry, uint64_t ticket) {
+static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
+                                       saved_loop_cache_slot *entry, uint64_t ticket, double cue) {
     if (!ticket)
         return false;
     saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
@@ -3218,28 +3226,34 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, const tdj_command *command
     double first = floor(fmax(0, d->position) / slot->request.speed);
     double last = ceil(d->loop_end / slot->request.speed) + 1;
     slot->released = false;
+    double cue_error = fabs(cue - slot->request.loop_start);
     bool matches = slot->request.loop_end == 0
-        ? command->value == slot->request.loop_start && pad_preview_cache_matches(e, d, slot) &&
+        ? (d->ordinary_freeze ? cue_error < 1e-6 : cue_error == 0) && unlooped_preview_cache_matches(e, d, slot) &&
             saved_loop_cache_covers_tail(slot, d->position, d->position, e->rate)
         : saved_loop_cache_matches(e, d, slot) &&
             first >= slot->request.first_frame && last < slot->request.first_frame + slot->frames;
     if (ticket == expected && ticket == slot->request.ticket && matches) {
-        e->active_saved_loop_cache[command->deck] = slot;
+        e->active_saved_loop_cache[index] = slot;
         return true;
     }
     atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_READY, memory_order_release);
     return false;
 }
 
-static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, deck *d) {
-    saved_loop_cache_slot *slots = e->saved_loop_caches[command->deck];
-    if (take_saved_loop_cache_slot(e, command, d, &slots[0], command->saved_loop_cache_ticket) || d->loop_enabled)
-        return;
-    for (unsigned i = 1; i < SAVED_LOOP_CACHE_SLOTS; ++i) {
+static void take_unlooped_preview_cache(tdj_engine *e, int index, deck *d, double cue, unsigned first, unsigned last) {
+    saved_loop_cache_slot *slots = e->saved_loop_caches[index];
+    for (unsigned i = first; i < last; ++i) {
         uint64_t ticket = atomic_load_explicit(&slots[i].ticket, memory_order_acquire);
-        if (take_saved_loop_cache_slot(e, command, d, &slots[i], ticket))
+        if (take_saved_loop_cache_slot(e, index, d, &slots[i], ticket, cue))
             return;
     }
+}
+
+static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, deck *d) {
+    saved_loop_cache_slot *slot = &e->saved_loop_caches[command->deck][0];
+    if (!take_saved_loop_cache_slot(e, command->deck, d, slot, command->saved_loop_cache_ticket, command->value) &&
+        !d->loop_enabled)
+        take_unlooped_preview_cache(e, command->deck, d, command->value, 1, FREEZE_WAVEFORM_CACHE_FIRST);
 }
 
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
@@ -3358,17 +3372,30 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     proposed.jump_pending = proposed.jump_loop = proposed.pending_touch_rate_valid = false;
     proposed.stutter.count = proposed.pending_stutter.count = 0;
     proposed.performance_rate = 1;
+    bool uses_waveform_lead = false;
     if (!playing && !retargets_audition && !promoted && proposed.state == TDJ_PLAYING && d->keylock &&
         d->asset->rate == 44100 && d->bpm > 0 && !d->map.count && !d->groove.mode && !d->braking) {
         double master = !e->running && !e->master_chosen ? d->bpm : e->bpm;
         double speed = deck_source_rate(d, master);
         // Keep the selected touch anchor while the live read starts early.
-        if ((float)speed != 1)
+        uses_waveform_lead = (float)speed != 1;
+        if (uses_waveform_lead)
             proposed.position = tdj_prepared_hotcue_preroll(proposed.touch_start, d->asset->rate, speed, true);
     }
     if (!playing && proposed.state == TDJ_PLAYING)
         proposed.last_start = e->frame;
-    return install_preview(e, c, d, &proposed, clock);
+    int status = install_preview(e, c, d, &proposed, clock);
+    if (status == TDJ_OK && uses_waveform_lead) {
+        take_unlooped_preview_cache(e, c->deck, d, d->touch_start, FREEZE_WAVEFORM_CACHE_FIRST, SAVED_LOOP_CACHE_SLOTS);
+        if (unlooped_preview_cache(e, c->deck)) {
+            dry_transition *transition = &e->transitions[c->deck];
+            transition->pending = false;
+            transition->remaining = 0;
+            transition->hotcue = (hotcue_transition){.outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
+                .length = prepared_hotcue_fade_length(e->rate), .linear_fade = true};
+        }
+    }
+    return status;
 }
 
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span) {
@@ -7066,7 +7093,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition->preview_started = true;
             if (playing != transition->playing && !ended_scratch_fade) {
                 if (!transition->preview_fade) {
-                    if (!playing || !pad_preview_cache(e, i))
+                    if (!playing || !unlooped_preview_cache(e, i))
                         transition_request(e, i, 0);
                 } else if (playing && transition->last_l == 0 && transition->last_r == 0)
                     transition->pending = false;

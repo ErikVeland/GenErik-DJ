@@ -277,9 +277,10 @@ bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *
 #define TDJ_SAVED_LOOP_CACHE_MAX_FRAMES 141055
 #define TDJ_FREEZE_PAD_CACHE_COUNT 8
 #define TDJ_FREEZE_PAD_CACHE_CHUNKS 12
+#define TDJ_FREEZE_WAVEFORM_CACHE_COUNT 8
 typedef struct {
     uint64_t ticket, generation, first_frame;
-    // A zero loop_end prepares an unlooped pad at loop_start.
+    // A zero loop_end prepares an unlooped preview at loop_start.
     double speed, loop_start, loop_end;
 } tdj_saved_loop_cache_request;
 /**
@@ -298,7 +299,7 @@ bool tdj_saved_loop_cache_can_prepare(const tdj_engine *, unsigned deck, uint64_
 bool tdj_publish_saved_loop_cache(tdj_engine *, unsigned deck, tdj_saved_loop_cache_request, const float *pcm,
                                   uint32_t frames);
 /**
- * Slot zero holds the armed loop. Slots 1 through TDJ_FREEZE_PAD_CACHE_COUNT hold unlooped pads.
+ * Slot zero holds the armed loop. The remaining slots hold saved pads and then Freeze waveform columns.
  */
 void tdj_saved_loop_cache_expect_at(tdj_engine *, unsigned deck, unsigned slot, uint64_t ticket);
 bool tdj_saved_loop_cache_can_prepare_at(const tdj_engine *, unsigned deck, unsigned slot, uint64_t ticket);

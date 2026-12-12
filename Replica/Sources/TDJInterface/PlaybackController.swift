@@ -1112,9 +1112,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             !interrupted && !mediaServicesUnavailable
     }
 
-    func prepareFreezePadCaches(deck: DeckID, cues: [Int: Double], snapshot: PlaybackSnapshot) {
+    func prepareFreezeCaches(deck: DeckID, cues: [Int: Double], center: Double, span: Double?, snapshot: PlaybackSnapshot) {
         guard canPrepareSavedCueAudio, generations[deck] == snapshot[deck].generation else { return }
         core.prepareFreezePadCaches(deck: deck, cues: cues, snapshot: snapshot)
+        core.prepareFreezeWaveformCaches(deck: deck, center: center, span: span, snapshot: snapshot)
     }
 
     /// Ownership acknowledgements and recorder failures must progress without visual polling.

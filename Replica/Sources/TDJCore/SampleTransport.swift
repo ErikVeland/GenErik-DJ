@@ -671,6 +671,43 @@ public final class SampleTransport: @unchecked Sendable {
         return savedLoopPreparations[.init(deck: deck, slot: UInt32(pad + 1))]?.work
     }
 
+    private static let freezeWaveformFirstSlot = UInt32(1 + TDJ_FREEZE_PAD_CACHE_COUNT)
+
+    @MainActor package func prepareFreezeWaveformCaches(
+        deck: DeckID, center: Double, span: Double?, snapshot: PlaybackSnapshot
+    ) {
+        guard canPrepareSavedLoopCache(deck: deck, snapshot: snapshot) else { return }
+        let state = snapshot[deck]
+        let asset = assets[state.generation]
+        for column in 0..<Int(TDJ_FREEZE_WAVEFORM_CACHE_COUNT) {
+            let key = SavedLoopPreparationKey(deck: deck, slot: Self.freezeWaveformFirstSlot + UInt32(column))
+            guard let span, span.isFinite, span > 0, center.isFinite, let asset, let grid = state.grid,
+                state.adaptiveMap == nil, !state.loopEnabled
+            else {
+                cancelSavedLoopPreparation(key)
+                continue
+            }
+            let left = center - span / 2
+            let width = span / 8
+            let start = left + Double(column) * width
+            let region = max(0, start)
+            guard min(Double(asset.frames), start + width) - region >= 1 else {
+                cancelSavedLoopPreparation(key)
+                continue
+            }
+            let subdivision = (grid.beat(atFrame: center + span / 2) - grid.beat(atFrame: left)) / 8
+            let entry = tdj_ordinary_freeze_beat(grid.beat(atFrame: region), subdivision)
+            let cue = max(0, grid.frame(atBeat: entry))
+            let plan = SavedLoopKeylockPlan(state: state, asset: asset, padCue: cue)
+            _ = prepareSavedLoopCache(key: key, plan: plan, asset: asset, allowed: true)
+        }
+    }
+
+    @MainActor func freezeWaveformCachePreparation(deck: DeckID, column: Int) -> Task<Bool, Never>? {
+        guard (0..<Int(TDJ_FREEZE_WAVEFORM_CACHE_COUNT)).contains(column) else { return nil }
+        return savedLoopPreparations[.init(deck: deck, slot: Self.freezeWaveformFirstSlot + UInt32(column))]?.work
+    }
+
     private func canPrepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Bool {
         !snapshot.anyDeckActive && !snapshot.clockRunning && !snapshot[deck].touchActive && !performanceWorkGate.isProtected
     }

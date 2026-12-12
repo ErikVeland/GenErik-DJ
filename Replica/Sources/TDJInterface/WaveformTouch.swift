@@ -26,6 +26,8 @@ struct WaveformTouch: View {
     @Environment(\.touchSurfaceInputGate) private var inputGate
     var body: some View {
         let _ = session.inputGate = inputGate
+        let preparationSpan = model.frozen.contains(deck) && !model.usesSuperSlicer(deck: deck, enabled: superSlicerEnabled)
+            && scenePhase == .active ? span : nil
         TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: Self.systemCancellation) {
             session.handle(
                 $0, model: model, deck: deck, span: span, superSlicerEnabled: superSlicerEnabled,
@@ -40,6 +42,9 @@ struct WaveformTouch: View {
         }.accessibilityLabel("Deck \(deck.rawValue) waveform").onDisappear {
             session.cancel(model: model, deck: deck, onZoom: onZoom)
             contactChanged?(deck, false)
+            model.setFreezeWaveformPreparationSpan(nil, deck: deck, owner: ObjectIdentifier(session))
+        }.onChange(of: preparationSpan, initial: true) { _, span in
+            model.setFreezeWaveformPreparationSpan(span, deck: deck, owner: ObjectIdentifier(session))
         }.onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 session.cancel(model: model, deck: deck, onZoom: onZoom)

@@ -117,7 +117,7 @@ def compare(manifest, captures, excerpt, speed, block, archived, reference, wave
         assert all(row[key] == value for key, value in state.items())
         assert (captures / row["pcm"]).read_bytes()[:size] == body
     candidate = [(2 * l, 2 * r) for l, r in iter_unpack("<2f", body)]
-    spans = dict(waveform=(LEAD_IN - 256, LEAD_IN), fade=(LEAD_IN, LEAD_IN + 256),
+    spans = dict(waveform_entry=(0, PREROLL + 1), waveform=(LEAD_IN - 256, LEAD_IN), fade=(LEAD_IN, LEAD_IN + 256),
                  pad=(LEAD_IN + 256, LEAD_IN + PAD_CAPTURE))
     windows = {name: differences(reference[start:end], candidate[start:end]) for name, (start, end) in spans.items()}
     pad_end = LEAD_IN + PAD_CAPTURE
@@ -148,6 +148,7 @@ def verify_envelope(archive_path):
     mixer.key_lock = True
     mixer.samples = [(0, 0)] * SOURCE_FRAMES
     fade = PREROLL + 1
+    initial = [(tag * frame // fade, 0) for frame in range(fade)]
     expected = [(tag * (PREROLL - frame) // fade, tag * frame // fade) for frame in range(fade)]
     try:
         for speed, block in product((0.8, 1.25), (64, 128, 256)):
@@ -155,7 +156,11 @@ def verify_envelope(archive_path):
             waveform = records(RATE // 2, mixer.playback_rate, (values, silence))
             pad = records(SAVED_FRAME, mixer.playback_rate, (silence, values))
             _, audio = mixer.capture_onset(block, requests, waveform, pad)
+            entry = [(int(l * PCM_SCALE), int(r * PCM_SCALE)) for l, r in audio[:fade]]
             observed = [(int(l * PCM_SCALE), int(r * PCM_SCALE)) for l, r in audio[LEAD_IN:LEAD_IN + fade]]
+            # The original attenuates a cache overlap by one gain step.
+            assert all(abs(l - want_l) <= tag // fade and r == want_r
+                       for (l, r), (want_l, want_r) in zip(entry, initial, strict=True)), (speed, block)
             assert observed == expected, (speed, block)
             print(json.dumps(dict(speed=speed, block=block, first=observed[0], middle=observed[128], last=observed[-1])))
     finally:
@@ -170,6 +175,7 @@ def main():
     parser.add_argument("excerpts", nargs="+", type=Path)
     parser.add_argument("--verify-pad-read", action="store_true")
     parser.add_argument("--verify-waveform-read", action="store_true")
+    parser.add_argument("--verify-waveform-pcm", action="store_true")
     args = parser.parse_args()
     requests = json.loads(check_output([sys.executable, __file__, args.archive, "--controller"], text=True))
     waveform_frame = round(requests[0][1] * RATE / (2 * beat))
@@ -203,6 +209,10 @@ def main():
                     if args.verify_waveform_read:
                         assert abs(result["app"]["waveformStart"] - archived["waveform_first_read"]) < 1e-6, result
                         assert abs(result["app"]["waveformAtPad"] - archived["waveform_at_pad"]) < 1, result
+                    if args.verify_waveform_pcm:
+                        assert result["windows"]["waveform"]["relative_rms"] < 1e-4, result
+                        assert result["windows"]["waveform_entry"]["relative_rms"] < 0.005, result
+                        assert result["windows"]["fade"]["relative_rms"] < 1e-4, result
     finally:
         archive.accelerate.close()
 

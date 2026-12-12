@@ -488,6 +488,16 @@ The host tests reproduced the first-read difference before the change. All 14 fo
 
 The music replay compares the waveform and pad requests independently at 0.8× and 1.25×. Both first reads match exactly across all 12 cases. The waveform position at pad press differs by less than one source frame, and the settled pad audio has zero sample lag. The mixed fade error falls in three excerpt and speed combinations and rises in one. The live waveform PCM still differs. The native Key Lock cache worker reproduces the reference waveform spans within 0.005% stereo RMS in this fixture. Evidence is in `TestBuilds/r994-freeze-waveform-read.QcU5Dd/`. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
 
+### R994 Prepared Freeze waveform audio
+
+The app prepares Key Lock audio for the eight visible columns of ordinary Freeze while the decks are idle. The waveform slots are separate from the saved pads and armed loop. The worker cancels obsolete preparation. Each deck can retain up to 1.63 MiB of waveform PCM.
+
+The renderer takes a matching waveform cache at an immediate preview start. It plays the archived 256-frame entry ramp and uses the same PCM for the outgoing tail when a saved pad takes over. If the waveform cache is cold, the current live Key Lock path carries the preview. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+All 12 warm music comparisons match the first waveform and pad reads. The largest stereo RMS error is 0.000013% in the settled waveform, 0.000093% in the waveform-to-pad fade and 0.000022% in the settled pad. The entry error reaches 0.370% where TDJ1 attenuates an overlapping cache record by one gain step. Resident and streamed captures agree.
+
+The cold waveform control reproduces all 96 baseline captures byte for byte. All 14 focused host tests, the native Key Lock check and the iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-freeze-waveform-pcm.ohXYTx/`. Queued and cold fidelity, the remaining cache overlap and physical A10X acceptance remain open.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

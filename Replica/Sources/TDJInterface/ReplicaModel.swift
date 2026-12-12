@@ -50,6 +50,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let ordinaryFreeze: Bool
     }
     @ObservationIgnored var slicerWaveformContacts: [DeckID: SlicerWaveformContact] = [:]
+    @ObservationIgnored private var freezeWaveformWindows: [DeckID: (owner: ObjectIdentifier, span: Double)] = [:]
     @ObservationIgnored var controllerPausedJogs: [DeckID: (generation: UInt64, resolution: Double, frame: Double)] = [:]
     @ObservationIgnored var controllerCountJogs: [DeckID: ControllerCountJogMotion] = [:]
     @ObservationIgnored var controllerCountJogTasks: [DeckID: Task<Void, Never>] = [:]
@@ -2561,7 +2562,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if let snapshot {
             captureDeckRecall(snapshot)
             playbackSnapshot = snapshot
-            prepareSavedFreezePads(snapshot)
+            prepareFreezeAudio(snapshot)
             retainPerformanceRecommendations(snapshot)
             retainPerformedPair(snapshot)
             if usesIPadRecommendationHistory { retainIPadRecommendations(snapshot) }
@@ -2589,7 +2590,16 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if let error = messages.compactMap(\.error).last { status = error.localizedDescription }
     }
 
-    private func prepareSavedFreezePads(_ snapshot: PlaybackSnapshot) {
+    func setFreezeWaveformPreparationSpan(_ span: Double?, deck: DeckID, owner: ObjectIdentifier) {
+        if let span {
+            freezeWaveformWindows[deck] = (owner, span)
+        } else if freezeWaveformWindows[deck]?.owner == owner {
+            freezeWaveformWindows[deck] = nil
+        } else { return }
+        if let snapshot = playback.core.snapshot() { prepareFreezeAudio(snapshot) }
+    }
+
+    private func prepareFreezeAudio(_ snapshot: PlaybackSnapshot) {
         guard !snapshot.anyDeckActive, !snapshot.clockRunning, !isRecording, !recordingFinishing,
             !playback.core.performanceWorkGate.isProtected
         else { return }
@@ -2598,7 +2608,9 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             let frames = cues.compactMapValues { cue in
                 cue.loopEnd != nil && cue.frame.isFinite ? boundedFrame(cue.frame, deck: deck) : nil
             }
-            playback.prepareFreezePadCaches(deck: deck, cues: frames, snapshot: snapshot)
+            let span = frozen.contains(deck) && !editing.contains(deck) ? freezeWaveformWindows[deck]?.span : nil
+            playback.prepareFreezeCaches(deck: deck, cues: frames, center: viewport[deck] ?? 0, span: span,
+                                         snapshot: snapshot)
         }
     }
 
