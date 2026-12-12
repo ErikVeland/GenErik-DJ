@@ -404,18 +404,34 @@ extension ReplicaModel {
         } catch { status = error.localizedDescription }
     }
 
-    func updatePadPreviewDrag(_ owner: ObjectIdentifier, deck: DeckID, lifted: Bool) {
-        guard let contact = hotcuePreviewContacts[deck], contact.freezeWaveform == owner else { return }
-        if lifted { hotcuePreviewContacts[deck]?.freezeWaveform = nil }
+    func updatePadPreviewDrag(_ owner: ObjectIdentifier, deck: DeckID, lifted: Bool, cancelled: Bool = false) {
+        guard var contact = hotcuePreviewContacts[deck], contact.freezeWaveform == owner,
+            contact.generation == playback.generations[deck] else { return }
+        if lifted {
+            if cancelled && contact.freezeDrag == .releasedPad {
+                finishHotcuePad(deck: deck)
+                return
+            }
+            contact.freezeWaveform = nil
+            contact.freezeDrag = nil
+            hotcuePreviewContacts[deck] = contact
+        }
         do {
             try playback.updateHeldPadPreviewDrag(deck: deck, generation: contact.generation, lifted: lifted)
+            if !lifted { hotcuePreviewContacts[deck]?.freezeDrag = .holdingPad }
         } catch { status = error.localizedDescription }
     }
 
     @discardableResult func finishHotcuePad(
-        slot: Int? = nil, deck: DeckID, continuePlaying: Bool = false
+        slot: Int? = nil, deck: DeckID, continuePlaying: Bool = false, cancelled: Bool = false
     ) -> Bool {
         guard var contact = hotcuePreviewContacts[deck], slot == nil || contact.slot == slot else { return false }
+        if slot != nil && !continuePlaying && !cancelled && contact.freezeDrag != nil,
+            playback.generations[deck] == contact.generation {
+            // TDJ1 keeps the preview under the waveform finger once the drag starts.
+            hotcuePreviewContacts[deck]?.freezeDrag = .releasedPad
+            return true
+        }
         hotcuePreviewContacts[deck] = nil
         guard playback.generations[deck] == contact.generation else { return false }
         func park() throws {

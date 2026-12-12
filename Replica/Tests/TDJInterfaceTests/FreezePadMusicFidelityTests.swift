@@ -274,17 +274,21 @@ private struct FreezePadMusicGesture {
         render(duration / 2)
         let held = try #require(playback.core.snapshot())
 
-        if padFirst { try #require(model.finishHotcuePad(slot: 7, deck: .a)) }
+        if padFirst {
+            try #require(model.finishHotcuePad(slot: 7, deck: .a))
+            let afterPadLift = try #require(playback.core.snapshot()?.a)
+            #expect(afterPadLift.phase == .playing && afterPadLift.touchActive)
+            #expect(afterPadLift.sourceFrame == held.a.sourceFrame)
+        }
         waveform(.ended, x: 0.67)
         await playback.flushSourcePreparations()
         let released = try #require(playback.core.snapshot()?.a)
-        #expect(released.jumpPending != padFirst && released.pendingGridReset == nil)
+        #expect(released.jumpPending && released.pendingGridReset == nil)
         render(1024)
         let settled = try #require(playback.core.snapshot()?.a)
-        if !padFirst {
-            try #require(model.finishHotcuePad(slot: 7, deck: .a))
-            await playback.flushSourcePreparations()
-        }
+        #expect(settled.phase == .playing && settled.touchActive)
+        try #require(model.finishHotcuePad(slot: 7, deck: .a))
+        await playback.flushSourcePreparations()
         let parked = try #require(playback.core.snapshot()?.a)
         #expect(parked.phase == .paused && parked.sourceFrame == cue && !parked.jumpPending)
         #expect(!settled.jumpPending && playback.rejectedCommandCount == 0)
@@ -295,8 +299,8 @@ private struct FreezePadMusicGesture {
         await model.finishForShutdown()
         return .init(excerpt: source.lastPathComponent, speed: speed, block: block, duration: duration,
                      streamed: streamed, padFirst: padFirst, pcm: destination.lastPathComponent, cue: cue, pad: pad,
-                     scratch: scratch, atLift: held.a.sourceFrame, jump: padFirst ? nil : released.pendingJumpFrame,
-                     deadline: padFirst ? nil : released.pendingJumpBeat, settled: settled.sourceFrame,
+                     scratch: scratch, atLift: held.a.sourceFrame, jump: released.pendingJumpFrame,
+                     deadline: released.pendingJumpBeat, settled: settled.sourceFrame,
                      parked: parked.sourceFrame, padOutput: admitted.outputFrame, liftOutput: held.outputFrame,
                      masterBeatAtPad: admitted.masterBeat, waveformStart: waveformStart,
                      waveformAtPad: waveformAtPad, cueAtPad: includesOnset ? admitted.a.sourceFrame : nil)

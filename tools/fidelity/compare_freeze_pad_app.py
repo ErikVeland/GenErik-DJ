@@ -42,27 +42,30 @@ def compare(capture, candidate, mixer, template):
         scratch_error=capture["scratch"] - (archive["anchor_frame"] - PREROLL),
         lift_source_error=capture["atLift"] - archive["outgoing_at_lift"],
     )
+    assert capture["parked"] == SAVED_FRAME
+    start = PRE_DRAG + deadline - 512
+    spans.update(lift_fade=(start - PREROLL, start), continuation=(start + 64, len(reference) - 8))
+    late = slice(*spans["continuation"])
+    lag = min(range(-8, 9), key=lambda offset: differences(
+        reference[late], candidate[late.start + offset:late.stop + offset])["relative_rms"])
+    result.update(deadline_error=round(capture["deadline"] * RATE / 2) - deadline,
+                  source_return_error=capture["jump"] - archive_return,
+                  settled_error=capture["settled"] - archive["settled_cursor"] * archive["cache_speed"],
+                  settled_lag=lag)
+    assert result["deadline_error"] == 0 and abs(result["source_return_error"]) < 0.001 and lag == 0, result
     if capture["padFirst"]:
-        assert capture["parked"] == capture["settled"] == SAVED_FRAME and capture.get("deadline") is None
         eventual_park = template["eventual_park_source"] * RATE // CLOCK_RATE
+        assert capture["parked"] == eventual_park
+        assert any(candidate[-1]) and any(reference[-1])
         result.update(archive_park_on_first_lift=False, archive_eventual_park=eventual_park,
                       app_last_audible_after_lift=max((i + 1 for i, sample in enumerate(candidate[lift:])
                                                        if any(sample)), default=0),
                       tdj1_last_audible_after_lift=max((i + 1 for i, sample in enumerate(reference[lift:])
                                                         if any(sample)), default=0))
-    else:
-        assert capture["parked"] == SAVED_FRAME
-        start = PRE_DRAG + deadline - 512
-        spans.update(lift_fade=(start - PREROLL, start), continuation=(start + 64, len(reference) - 8))
-        late = slice(*spans["continuation"])
-        lag = min(range(-8, 9), key=lambda offset: differences(
-            reference[late], candidate[late.start + offset:late.stop + offset])["relative_rms"])
-        result.update(deadline_error=round(capture["deadline"] * RATE / 2) - deadline,
-                      source_return_error=capture["jump"] - archive_return,
-                      settled_error=capture["settled"] - archive["settled_cursor"] * archive["cache_speed"],
-                      settled_lag=lag)
     result["windows"] = {name: differences(reference[start:end], candidate[start:end])
                          for name, (start, end) in spans.items()}
+    assert result["windows"]["lift_fade"]["relative_rms"] < 0.004, result
+    assert result["windows"]["continuation"]["relative_rms"] < 0.002, result
     return result
 
 

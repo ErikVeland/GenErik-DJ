@@ -1245,7 +1245,8 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "park-before-deadline", "cancel-drag"],
+    @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "pad-first-then-play",
+                                              "park-before-deadline", "cancel-drag", "pad-first-then-cancel", "cancel-pad"],
           [44100.0, 48000.0])
     @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String, outputRate: Double) async throws {
         let (streamed, reference, root, track, _) = try await fixture(outputRate: outputRate)
@@ -1290,11 +1291,18 @@ import Testing
         try #require(before.a.phase == .playing && before.a.touchActive && !before.a.loopEnabled)
         #expect(abs(before.a.sourceFrame - firstRead - 256 * sourceRate / outputRate) < 0.000001)
         #expect(!before.a.jumpPending)
-        if order == "pad-first" { #expect(model.finishHotcuePad(slot: 0, deck: .a)) }
-        waveform(order == "cancel-drag" ? .cancelled : .ended, x: 0.67)
+        let padFirst = order.hasPrefix("pad-first")
+        if padFirst {
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+            let stillDragging = try #require(streamed.core.snapshot()?.a)
+            try #require(stillDragging.phase == .playing && stillDragging.touchActive)
+            #expect(stillDragging.sourceFrame == before.a.sourceFrame)
+        }
+        if order == "cancel-pad" { #expect(model.finishHotcuePad(slot: 0, deck: .a, cancelled: true)) }
+        waveform(order == "cancel-drag" || order == "pad-first-then-cancel" ? .cancelled : .ended, x: 0.67)
         await streamed.flushSourcePreparations()
 
-        if order != "pad-first" {
+        if order != "pad-first-then-cancel" && order != "cancel-pad" {
             let queued = try #require(streamed.core.snapshot()?.a)
             try #require(queued.jumpPending && queued.touchActive && !queued.loopEnabled)
             let lookahead = floor(Float(before.masterBPM) * Float(512.0 * 4096 / 44100) / 60)
@@ -1304,7 +1312,7 @@ import Testing
             let entry = round(round(projected * 4096 / 22050) * 22050 / 4096)
             #expect(queued.pendingJumpFrame == entry)
             #expect(!queued.pendingJumpIsLoop && queued.pendingTouchEnd == 0)
-            if order == "waveform-first" || order == "cancel-drag" {
+            if order != "park-before-deadline" {
                 _ = streamed.core.renderOffline(frames: frames)
                 #expect(streamed.core.snapshot()?.a.jumpPending == true)
                 _ = streamed.core.renderOffline(frames: 1)
@@ -1312,6 +1320,22 @@ import Testing
                 #expect(!restarted.jumpPending && restarted.touchActive)
                 #expect(restarted.touchStart == entry)
                 #expect(abs(restarted.sourceFrame - entry - sourceRate / before.sampleRate) < 0.000001)
+            }
+            if order == "pad-first-then-play" {
+                model.pressPlay(deck: .a)
+                await streamed.flushSourcePreparations()
+                _ = streamed.core.renderOffline(frames: 1024)
+                let playing = try #require(streamed.core.snapshot()?.a)
+                #expect(playing.phase == .playing && !playing.touchActive)
+                #expect(playing.sourceFrame > entry)
+                #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+                #expect(streamed.rejectedCommandCount == 0 && !streamed.core.streamingSummary().continuityFailed)
+                await model.finishForShutdown()
+                return
+            }
+            if padFirst {
+                model.pressHotcuePad(slot: 0, deck: .a)
+                await streamed.flushSourcePreparations()
             }
             #expect(model.finishHotcuePad(slot: 0, deck: .a))
         }
@@ -1377,19 +1401,15 @@ import Testing
             let released = try #require(streamed.core.snapshot()?.a)
             #expect(released.speed == 0.8)
             #expect(released.keylock)
-            if padFirst {
-                #expect(!released.jumpPending && !released.touchActive)
-            } else {
-                try #require(released.jumpPending && released.touchActive)
-                #expect(released.pendingGridReset == nil)
-                for _ in 0..<8 {
-                    let audio = streamed.core.renderOffline(frames: 128)
-                    #expect(audio.left.allSatisfy(\.isFinite) && audio.right.allSatisfy(\.isFinite))
-                }
-                #expect(streamed.core.snapshot()?.a.jumpPending == false)
-                #expect(model.finishHotcuePad(slot: slot, deck: .a))
-                await streamed.flushSourcePreparations()
+            try #require(released.jumpPending && released.touchActive)
+            #expect(released.pendingGridReset == nil)
+            for _ in 0..<8 {
+                let audio = streamed.core.renderOffline(frames: 128)
+                #expect(audio.left.allSatisfy(\.isFinite) && audio.right.allSatisfy(\.isFinite))
             }
+            #expect(streamed.core.snapshot()?.a.jumpPending == false)
+            #expect(model.finishHotcuePad(slot: slot, deck: .a))
+            await streamed.flushSourcePreparations()
             #expect(streamed.core.snapshot()?.a.sourceFrame == cues[slot])
         }
         #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)

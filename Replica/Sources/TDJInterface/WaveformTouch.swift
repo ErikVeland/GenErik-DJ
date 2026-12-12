@@ -303,7 +303,7 @@ enum GridWaveformTap {
         stopMotion(model: model, deck: deck)
         if !initial.isEmpty, activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
             if padPreviewDragStarted {
-                model.updatePadPreviewDrag(ObjectIdentifier(self), deck: deck, lifted: true)
+                model.updatePadPreviewDrag(ObjectIdentifier(self), deck: deck, lifted: true, cancelled: true)
             }
             if audition { releaseAudition(model: model, deck: deck) }
             if ownsGrid, model.editing.contains(deck) {

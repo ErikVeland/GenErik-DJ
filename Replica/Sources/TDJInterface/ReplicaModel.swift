@@ -35,6 +35,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var controllerJogTouchCommandDeck: DeckID?
     @ObservationIgnored var controllerCueContacts: [DeckID: ControllerCueContact] = [:]
     struct HotcuePreviewContact {
+        enum FreezeDrag {
+            case holdingPad, releasedPad
+        }
+
         let slot: Int
         let generation: UInt64
         let frame: Double
@@ -42,6 +46,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         let loop: Range<Double>?
         let slicingLoopEnd: Double?
         var freezeWaveform: ObjectIdentifier? = nil
+        var freezeDrag: FreezeDrag? = nil
         var promoted = false
     }
     var hotcuePreviewContacts: [DeckID: HotcuePreviewContact] = [:]

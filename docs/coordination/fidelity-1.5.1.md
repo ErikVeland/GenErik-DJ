@@ -458,9 +458,17 @@ The original iPad pad handler at `0xF2E20` emits one `0xA6` packet on lift. It s
 
 All 60 lift-order cases passed across slots 1 and 8, both drag directions, no movement and Sync off or on. A pad lift before drag start or after waveform lift parks the preview. A pad lift between drag start and waveform lift leaves the preview active. Waveform lift schedules a return in that case. Each of the 24 retained preview cases parks on another tap of the same pad or transfers to transport playback on Play. A repeated pad-up packet also parks it.
 
-The current app capture provides 96 recordings. The 48 paired conditions match between resident and streamed playback. With waveform first, the source and deadline match with zero settled sample lag. The maximum stereo RMS error is 0.3301% during the lift fade. With pad first, GenErik fades to silence after 88 frames. TDJ1 stays audible through the 1,024-frame window. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
+The app baseline at `30503f66` provides 96 recordings. The 48 paired conditions match between resident and streamed playback. With waveform first, the source and deadline match with zero settled sample lag. The maximum stereo RMS error is 0.3301% during the lift fade. With pad first, GenErik fades to silence after 88 frames. TDJ1 stays audible through the 1,024-frame window. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
 
-The software replay confirms that the pad-first difference also occurs with the real UI packet fields. The remaining behaviour change is to preserve the dragged preview on pad lift and allow the observed follow-up actions. The physical iPad test must still confirm how the two contacts arrive and how the preview feels. Evidence is in `TestBuilds/r994-freeze-pad-input.Xqu62e/`.
+The software replay confirms that the pad-first difference also occurs with the real UI packet fields. Evidence is in `TestBuilds/r994-freeze-pad-input.Xqu62e/`.
+
+### R994 Pad-first Freeze release in GenErik
+
+On the first waveform drag movement, GenErik keeps the saved-loop preview under the waveform contact. If the pad lifts during that drag, the waveform continues. Lifting the waveform schedules the return. Tapping the same pad again parks at the saved cue. Play transfers the preview to normal playback. A cancelled pad touch parks, as does cancellation of the waveform gesture after the pad already lifted.
+
+The host cases check both lift orders, explicit exits and cancellation at 44.1 and 48 kHz. Across 48 paired music conditions, both lift orders match the TDJ1 return position and deadline with zero settled sample lag. The largest stereo RMS error is 0.3301% during the lift fade and 0.000022% after it. All 24 pad-first conditions stay audible through the 1,024-frame window. Waveform-first PCM matches the preceding app source byte for byte.
+
+Physical event delivery and how the gesture feels remain part of deferred A10X acceptance. Evidence is in `TestBuilds/r994-pad-first-ownership.gfqjOB/`. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
 
 ### R994 Initial Freeze pad admission
 
