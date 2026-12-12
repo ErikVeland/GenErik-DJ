@@ -1,0 +1,16 @@
+{
+  "notes": "R994 iPad test release. Match TDJ1 prepared Key Lock recall for PCM CAF and extend cold WAV file-end checks. Preserve independent cue and loop slot edits and verify track links before playlist writes. Add vendor capture checks for rekordbox, Traktor Pro and Serato. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "20688ca473a1922de99a9abd5dbe504e10cc4e19",
+  "sourceSHA256": "491a122a9cb922b322b62eb4520d57eed4424cdd39be248d96137d4e7bebd3dd",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 132.75,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-324.log",
+  "build": 324,
+  "app": "TestBuilds/ipad/324/GenErikDJ.app",
+  "appSHA256": "6ccd9d61eeedf5ea55fd97ae8e6e946bf84467ded20dde01f29f7e67830ea04b",
+  "state": "ready",
+  "createdUTC": "2026-12-12T17:33:44.408864+00:00"
+}
