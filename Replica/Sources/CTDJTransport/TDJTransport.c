@@ -4643,8 +4643,7 @@ static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) 
     if (first < 0) {
         transition->pad_scratch_waiting = true;
         transition->pad_scratch_wait_started = e->frame;
-        transition->motion = (scratch_motion){.signed_head = true};
-        scratch_cursor_begin(&transition->motion, first, (float)(rate / e->rate * speed));
+        transition->motion = (scratch_motion){.last_position = first};
     } else {
         start_pad_preview_drag(e, c->deck, d, first, 0);
     }
@@ -4669,14 +4668,18 @@ static void advance_pad_preview_scratch(tdj_engine *e, int index, deck *d, unsig
             return;
         }
     }
-    float step = (float)(d->asset->rate / e->rate * source_rate(e, d));
-    scratch_cursor_begin(motion, motion->last_position, step);
-    scratch_file_head(motion, frames);
     // Keep the pad voice audible while the scratch read skips this segment.
-    motion->last_position = motion->silent_frames
-        ? (double)(motion->source_center + motion->head_advance) + motion->phase
-        : motion->last_position + frames * (double)step;
-    motion->cursor_valid = false;
+    double speed = source_rate(e, d);
+    if (motion->last_position < 0) {
+        // TDJ1 rounds the skipped span on the 44.1 kHz scratch clock.
+        double scale = d->asset->rate / 44100;
+        float step = (float)(44100 / e->rate * speed);
+        double cursor = round(motion->last_position / scale);
+        motion->last_position = (cursor + roundf(step * frames) + 4) * scale;
+    } else {
+        float step = (float)(d->asset->rate / e->rate * speed);
+        motion->last_position += frames * (double)step;
+    }
 }
 
 static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
@@ -5498,8 +5501,11 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             source = trunc(source * 44100 / d->asset->rate) * d->asset->rate / 44100;
         }
         double entry = source + elapsed * step;
-        if (d->bpm > 0)
-            entry = round(deck_frame(d, round(deck_beat(d, entry) * 4096) / 4096));
+        if (d->bpm > 0) {
+            double scale = d->asset->rate / 44100;
+            double grid_frame = deck_frame(d, round(deck_beat(d, entry) * 4096) / 4096);
+            entry = round(grid_frame / scale) * scale;
+        }
         bool terminal = entry >= d->asset->frames;
         if (!isfinite(entry) || entry < 0 || (terminal && !d->pad_preview_drag)) {
             transition->pad_scratch_waiting = false;

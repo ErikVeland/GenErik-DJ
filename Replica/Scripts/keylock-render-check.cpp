@@ -337,6 +337,52 @@ static void check_freeze_drag_at_file_start() {
     std::puts("Twelve file-start Freeze drags checked the signed scratch clock and early lift with both decks audible.");
 }
 
+static void check_freeze_file_start_source_clock() {
+    constexpr unsigned reference_rate = 44100, lead = 16, file_frames = 24000;
+    std::vector<float> source(file_frames * 2, 0.25f);
+    struct Case { unsigned block, first_readable; double lift, target; };
+    for (double source_rate : {48000.0, 192000.0}) {
+        double scale = source_rate / reference_rate;
+        auto *asset = tdj_asset_create(source.data(), file_frames, source_rate);
+        assert(asset);
+        for (auto test : {Case{64, 128, 313.2, 721}, Case{128, 128, 309.2, 716}}) {
+            auto *engine = tdj_engine_create(reference_rate, 1);
+            assert(engine);
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .generation = 1, .value2 = 120, .asset = asset}));
+            constexpr double speed = 0.8;
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+            double cue = (151 - lead * speed + speed - 1) * scale;
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
+                                                   .generation = 1, .value = cue}));
+            float left[128], right[128];
+            tdj_render(engine, lead, left, right);
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
+                                                   .value = TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG}));
+            tdj_snapshot state{};
+            unsigned first_readable = 512;
+            double previous = 151 * scale;
+            for (unsigned frame = 0; frame < 512; frame += test.block) {
+                tdj_render(engine, test.block, left, right);
+                assert(tdj_read_snapshot(engine, &state));
+                if (first_readable == 512 && state.a.source_frame < previous)
+                    first_readable = frame;
+                previous = state.a.source_frame;
+                assert(std::all_of(left, left + test.block, [](float sample) { return sample > 0.01f; }));
+            }
+            assert(first_readable == test.first_readable);
+            assert(std::abs(state.a.source_frame / scale - test.lift) < 0.001);
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
+                                                   .value = TDJ_TOUCH_RESTART_PAD_PREVIEW}));
+            tdj_render(engine, 0, nullptr, nullptr);
+            assert(tdj_read_snapshot(engine, &state) && state.a.jump_pending);
+            assert(std::abs(state.a.jump_frame / scale - test.target) < 0.001);
+            tdj_engine_destroy(engine);
+        }
+        tdj_asset_destroy(asset);
+    }
+    std::puts("48 and 192 kHz Freeze sources use the same signed lead-in and return clock as 44.1 kHz sources.");
+}
+
 enum class FreezeEof { scratch, clippedRaw, clippedPrepared, settledRaw, settledPrepared };
 
 static void check_freeze_drag_at_file_end(FreezeEof kind) {
@@ -1108,6 +1154,7 @@ int main() {
     check_early_freeze_pad_fade(1.25);
     std::puts("Eight Freeze pad handoffs matched the outgoing and incoming stereo gains.");
     check_freeze_drag_at_file_start();
+    check_freeze_file_start_source_clock();
     for (auto kind : {FreezeEof::scratch, FreezeEof::clippedRaw, FreezeEof::clippedPrepared,
                       FreezeEof::settledRaw, FreezeEof::settledPrepared})
         check_freeze_drag_at_file_end(kind);

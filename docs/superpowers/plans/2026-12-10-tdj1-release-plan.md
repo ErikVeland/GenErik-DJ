@@ -146,7 +146,8 @@
 - [x] Match the prepared return when the file ends during its first mixer block. [Prepared EOF poll comparison](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-return-across-the-eof-poll)
 - [x] Match ordinary return retirement and prepared post-roll on music at 0.8×. [Settled EOF comparison](../../coordination/fidelity-1.5.1.md#r994-settled-freeze-return-at-eof)
 - [x] Compare the file-start fade on music and complete the handoff within the remaining fade time while preserving audible pad playback. [File-start fade](../../coordination/fidelity-1.5.1.md#r994-freeze-scratch-fade-at-file-start-on-music)
-- [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
+- [x] Verify the signed lead-in and return clock across 44.1, 48, 96 and 192 kHz sources. [Source-rate comparison](../../coordination/fidelity-1.5.1.md#r994-freeze-file-start-clock-across-source-rates)
+- [ ] Compare non-44.1 kHz music PCM and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
 

@@ -86,7 +86,8 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false, outputRate: Double = 48000) async throws -> (
+    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false, outputRate: Double = 48000,
+                                    sourceRate: Double = 44100) async throws -> (
         PlaybackController, PlaybackController, URL, Track, WorkspaceStore
     ) {
         var project = URL(fileURLWithPath: #filePath)
@@ -96,10 +97,22 @@ import Testing
         var complete = false
         defer { if !complete { try? FileManager.default.removeItem(at: root) } }
         let store = try WorkspaceStore(root: root)
-        try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("source.wav"))
+        let media = store.mediaDirectory.appendingPathComponent("source.wav")
+        if sourceRate == 44100 {
+            try FileManager.default.copyItem(at: source, to: media)
+        } else {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sourceRate, channels: 2))
+            let frames = AVAudioFrameCount(sourceRate)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            let channels = try #require(buffer.floatChannelData)
+            buffer.frameLength = frames
+            for channel in 0..<2 { channels[channel].initialize(repeating: 0.25, count: Int(frames)) }
+            let file = try AVAudioFile(forWriting: media, settings: format.settings)
+            for _ in 0..<16 { try file.write(from: buffer) }
+        }
         let analysis = AudioAnalysis(
             implementation: "stream-loader-fixture", configurationID: "fixture",
-            contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44100, frameCount: 705600,
+            contentSHA256: try AudioAnalyzer.sha256(url: media), sampleRate: sourceRate, frameCount: Int64(16 * sourceRate),
             channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: bpm, beatAnchorFrame: 0, tempoConfidence: 1,
             key: nil, keyConfidence: 0, chroma: [], timbre: [])
         let track = try Track(title: "Stream loader fixture", mediaFilename: "source.wav", analysis: analysis)
@@ -1247,9 +1260,10 @@ import Testing
 
     @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "pad-first-then-play",
                                               "park-before-deadline", "cancel-drag", "pad-first-then-cancel", "cancel-pad"],
-          [44100.0, 48000.0])
-    @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String, outputRate: Double) async throws {
-        let (streamed, reference, root, track, _) = try await fixture(outputRate: outputRate)
+          [(44100.0, 44100.0), (44100.0, 48000.0), (48000.0, 44100.0), (48000.0, 48000.0)])
+    @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String, rates: (source: Double, output: Double)) async throws {
+        let outputRate = rates.output
+        let (streamed, reference, root, track, _) = try await fixture(outputRate: outputRate, sourceRate: rates.source)
         defer {
             streamed.stopAudio()
             reference.stopAudio()
@@ -1259,8 +1273,9 @@ import Testing
         model.library.tracks = [track]
         model.loaded[.a] = track.id
         let sourceRate = track.analysis.sampleRate
+        let referenceScale = sourceRate / 44100
         let cue = 12 * sourceRate + 123
-        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 22050)]
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + sourceRate / 2)]
         model.refreshPlayback()
         model.toggleFreeze(deck: .a)
         model.viewport[.a] = sourceRate / 2
@@ -1280,9 +1295,9 @@ import Testing
         waveform(.moved, x: 0.55)
         await streamed.flushSourcePreparations()
         let scratch = try #require(streamed.core.snapshot()?.a)
-        let report = floor(pad.sourceFrame) + 1
-        let firstRead = round(round(report * 4096 / 22050) * 22050 / 4096) - 255
-        #expect(scratch.sourceFrame == firstRead)
+        let report = floor(pad.sourceFrame / referenceScale) + 1
+        let firstRead = (round(round(report * 4096 / 22050) * 22050 / 4096) - 255) * referenceScale
+        #expect(abs(scratch.sourceFrame - firstRead) < 0.000001)
         #expect(scratch.touchActive && !scratch.loopEnabled)
         let onset = streamed.core.renderOffline(frames: 256)
         #expect(onset.left.contains { abs($0) > 0.0001 } && onset.right.contains { abs($0) > 0.0001 })
@@ -1308,8 +1323,8 @@ import Testing
             let lookahead = floor(Float(before.masterBPM) * Float(512.0 * 4096 / 44100) / 60)
             let deadline = (floor(before.masterBeat * 4096) + Double(lookahead)) / 4096
             let frames = Int(floor((deadline - before.masterBeat) * 60 * before.sampleRate / before.masterBPM + 0.000001))
-            let projected = before.a.sourceFrame + Double(frames) * sourceRate / before.sampleRate * before.a.speed
-            let entry = round(round(projected * 4096 / 22050) * 22050 / 4096)
+            let projected = before.a.sourceFrame / referenceScale + Double(frames) * 44100 / before.sampleRate * before.a.speed
+            let entry = round(round(projected * 4096 / 22050) * 22050 / 4096) * referenceScale
             #expect(queued.pendingJumpFrame == entry)
             #expect(!queued.pendingJumpIsLoop && queued.pendingTouchEnd == 0)
             if order != "park-before-deadline" {

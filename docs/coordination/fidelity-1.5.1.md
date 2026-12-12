@@ -507,6 +507,27 @@ the resident and streamed renders agree. The native test checks that the other d
 lifts. All 96 middle-of-track app audio controls reproduce byte for byte. Other source rates and physical acceptance
 remain open. Evidence is in `TestBuilds/r994-freeze-head-music.njo54O/`.
 
+### R994 Freeze file-start clock across source rates
+
+The signed scratch lead-in now rounds each skipped segment on TDJ1's 44.1 kHz clock, then converts the result
+to the file's source frames. The return rounds its grid position on the same reference clock. Previously, the
+192 kHz raw fixture waited an extra 128-frame callback. The previous 48 kHz timing also shifted the read position
+in several cases.
+
+The archive compares tagged cache PCM with 44.1 and 48 kHz source metadata and several drag anchors. All 24
+matched host traces agree on the first readable callback and the return target. The scratch position at lift differs
+by less than one 44.1 kHz frame. A separate native fixture uses real source rates of 44.1, 48, 96 and 192 kHz at
+a 44.1 kHz output rate. All 24 resident and streamed pairs agree on the normalised clock and keep stereo audio
+audible through the drag and lift. All decoder reads stay within the file.
+
+The app gesture test passed 28 cases with 44.1 and 48 kHz source files at either output rate. It checks the
+scratch entry, scheduled return, lift order and cue parking. All 96 prior 44.1 kHz music captures reproduced
+byte for byte.
+
+The archive metadata check uses prepared tagged cache records. The native non-44.1 kHz Key Lock path uses its
+live fallback. Paired music PCM, prepared cache support for other source rates and device acceptance remain open.
+Evidence is in `TestBuilds/r994-freeze-source-rate.VwP2e2/`.
+
 ### R994 Freeze drag return at file end
 
 The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the
