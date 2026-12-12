@@ -932,7 +932,7 @@ static double promoted_exit_reference_frame(const tdj_engine *e, int index) {
     const scratch_flux_clock *clock = promoted_exit_clock(e, index);
     if (clock)
         return scratch_flux_clock_frame(*clock, d->jump_beat * 4096);
-    if (e->rate != 44100 && synced_fixed_grid(d))
+    if (synced_fixed_grid(d))
         return scratch_flux_clock_frame(scratch_flux_master_clock(e), d->jump_beat * 4096);
     return NAN;
 }

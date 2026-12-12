@@ -1901,7 +1901,118 @@ static void check_saved_loop_tempo_edit() {
     std::puts("Saved-loop tempo edits preserved the held loop or replaced the queued Flux exit.");
 }
 
+static void check_saved_loop_release_clock_anchor() {
+    constexpr unsigned rate = 44100, block = 128, launch = 70560;
+    constexpr double loop_start = rate;
+    struct Case {
+        bool reanchor;
+        unsigned beats, lift, deadline;
+    };
+    const Case cases[] = {
+        {false, 4, 141696, 246959}, {true, 4, 141696, 246960},
+        {false, 6, 212224, 317520}, {true, 6, 212224, 317519},
+    };
+    std::vector<float> pcm(2 * 8 * rate, 0.125f);
+    auto *asset = tdj_asset_create(pcm.data(), 8 * rate, rate);
+    assert(asset);
+    for (const auto &test : cases) {
+        const double loop_end = loop_start + test.beats * rate / 2;
+        const unsigned lift_frame = launch - 512 + test.lift;
+        auto *engine = tdj_engine_create(rate, 1);
+        assert(engine);
+        uint64_t next_id = 1;
+        auto submit = [&](tdj_command command) {
+            command.id = next_id++;
+            command.generation = command.deck + 1;
+            assert(tdj_submit(engine, command));
+            tdj_render(engine, 0, nullptr, nullptr);
+            tdj_message message{};
+            bool accepted = false;
+            while (tdj_read_message(engine, &message))
+                if (message.command_id == command.id) {
+                    assert(message.status == TDJ_OK);
+                    accepted = true;
+                }
+            assert(accepted);
+        };
+        auto render = [&](unsigned frames) {
+            float left[block], right[block];
+            while (frames) {
+                const auto count = std::min(frames, block);
+                tdj_render(engine, count, left, right);
+                frames -= count;
+            }
+        };
+        auto snapshot = [&] {
+            tdj_snapshot state{};
+            assert(tdj_read_snapshot(engine, &state));
+            return state;
+        };
+        tdj_command tempo{};
+        tempo.kind = TDJ_TEMPO;
+        tempo.value = 75;
+        submit(tempo);
+        tdj_command load{};
+        load.kind = TDJ_LOAD;
+        load.asset = asset;
+        load.flag = 1;
+        load.value2 = 120;
+        load.load_loop_start = loop_start;
+        load.load_loop_end = loop_end;
+        submit(load);
+        load.deck = 1;
+        load.flag = 0;
+        load.value2 = 75;
+        load.load_loop_start = load.load_loop_end = 0;
+        submit(load);
+        tdj_command play{};
+        play.kind = TDJ_PLAY;
+        play.deck = 1;
+        submit(play);
+        tdj_command lock{};
+        lock.kind = TDJ_KEYLOCK;
+        lock.flag = 1;
+        submit(lock);
+        tdj_command flux{};
+        flux.kind = TDJ_FLUX;
+        flux.flag = 1;
+        submit(flux);
+        render(launch - 512);
+        tdj_command cue{};
+        cue.kind = TDJ_CUE_RECALL;
+        cue.flag = TDJ_CUE_RECALL_PREVIEW;
+        cue.value = loop_start;
+        cue.value3 = 1;
+        submit(cue);
+        render(512);
+        if (test.reanchor)
+            submit(tempo);
+        assert(snapshot().clock_anchor_frame == (test.reanchor ? launch : 0));
+        render(lift_frame - launch);
+        assert(snapshot().a.last_start_frame == launch);
+        play.deck = 0;
+        play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
+        play.value = loop_start;
+        play.value3 = 1;
+        submit(play);
+        tdj_command lift{};
+        lift.kind = TDJ_LOOP;
+        lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
+        lift.value = loop_start;
+        lift.value2 = loop_end;
+        submit(lift);
+        assert(snapshot().a.jump_pending && snapshot().a.pending_loop_position == loop_end);
+        render(test.deadline - lift_frame);
+        assert(snapshot().output_frame == test.deadline && snapshot().a.jump_pending);
+        render(1);
+        assert(!snapshot().a.jump_pending && !snapshot().a.loop_enabled);
+        tdj_engine_destroy(engine);
+    }
+    tdj_asset_destroy(asset);
+}
+
 int main() {
+    check_saved_loop_release_clock_anchor();
     check_saved_loop_cache();
     check_queued_saved_loop_cache();
     check_early_freeze_pad_fade(0.8);

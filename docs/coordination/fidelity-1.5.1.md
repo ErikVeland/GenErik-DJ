@@ -302,11 +302,21 @@ Two host prototypes used the current 1,128,440-byte PCM budget per cache slot. O
 
 Keeping the opening and tail reproduced audio at both wraps. The missing middle needed live Key Lock. Relative stereo RMS error during a Flux lift from that section reached 214%. Packed PCM kept the error below 0.006% across both passes of every held loop. It also stayed below 0.022% for the 118 Flux handoffs with matching timing. The packed renderer had zero silent frames and matched TDJ1's above-full-scale sample counts in the measured windows. Resident and streamed output matched sample for sample, with zero missed reads.
 
-Both layouts matched all 64 held wrap frames and all 128 Flux destinations. Ten synced lifts around the 0.625× six-beat wrap landed one output frame late. The current app source reproduced all ten clock differences. The largest handoff error in those cases was 32.8% relative RMS.
+Both layouts matched all 64 held wrap frames and all 128 Flux destinations. Ten synced lifts around the 0.625× six-beat wrap differed by one output frame in this comparison. The largest handoff error in those cases was 32.8% relative RMS. The later [matched-clock replay](#r994-flux-lift-from-the-same-master-clock) checks that difference with the same clock in both engines.
 
 The first packed prototype could round a positive peak past the signed 24-bit limit. A polarity-inverted fixture reproduced the sign change. Limiting the integer magnitude before storage reduced its maximum absolute sample error from 2.84 to `2.39e-7` of full scale. The updated prototype passed the iOS ARM64 syntax check and two host sanitizer replays.
 
 Across eight Mac runs, the median 95th-percentile render time for the same 128-frame workload rose from 19.52 to 20.13 microseconds. The prototype uses a temporary full float buffer during preparation. Production needs to bound that buffer as well as the published cache. Longer spans, other output rates and physical acceptance remain open. Replay data and input digests are in `TestBuilds/r994-bounded-long-loop/`.
+
+### R994 Flux lift from the same master clock
+
+The first archive fixture anchored the master clock at the preview. The host kept the clock from the start of the reference deck. At 75 BPM, TDJ1 schedules beat nine at frame 317,520 from beat zero, or at frame 317,519 from beat two. The original comparison used different anchors. Re-anchoring the host to beat two through the tempo command exposed the same one-frame difference with both engines on the same clock.
+
+Fixed-grid synced Flux lifts now convert the target beat from the reference clock at 44.1 kHz as well as at other output rates. The native regression reads the loop state immediately before and after the release frame. It covers the running reference and the re-anchor. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+Across 128 paired lifts, the corrected renderer matched every TDJ1 deadline and source destination. The previous renderer landed one frame late in 20 cases with the same clock anchors. Resident and streamed output matched, with zero missed source reads. A separate packed-cache prototype with the correction had at most 0.011% relative stereo RMS error at the handoff. The production path still uses live Key Lock when the prepared opening runs out.
+
+The 28 earlier nominal releases reproduced their baseline results. All 84 stereo varispeed seam controls, 30 focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Physical acceptance remains deferred. Clock traces, replays and input hashes are in `TestBuilds/r994-loop-exit-clock/`.
 
 ### R994 Saved-loop recall at the file boundaries
 
