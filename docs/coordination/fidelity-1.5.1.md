@@ -1073,7 +1073,7 @@ command rounding takes the first prepared tempo replacement outside its
 output sample, the replacement uses the original Sync reference if that
 reference maps to the scheduled output sample.
 
-Across 36 file-end replays at 32 kHz output, the largest handoff error fell
+In the first 36 file-end replays at 32 kHz output, the largest handoff error fell
 from 42.909% to 0.502% relative stereo RMS. The largest error across the
 full handoff and stop fell from 37.437% to 0.515%. The replay uses archived
 TDJ1 schedules and compares GenErik's output with its resampled 44.1 kHz
@@ -1083,15 +1083,45 @@ controls also improved.
 
 All 348 comparisons kept their transition clocks, end states and last
 audible frames. Resident and streamed renders match. The tested 44.1,
-48 and 96 kHz controls kept their PCM. At 32 kHz, the largest residual
-stop-window error is 16.765%. That unsynced case starts its stop about
-25.55 reference frames after the control. Other lower-rate handoff
-differences remain open.
+48 and 96 kHz controls kept their PCM. The original replay measured a
+16.765% stop-window error in an unsynced 32 kHz case. The corrected
+callback schedule below supersedes that stop measurement.
 
 The native stereo regression checks the cache read after the 32 kHz Sync
 handoff. It failed before the change and passed after it. The native
 renderer, 12 focused Swift cases and iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-prepared-32k/`.
+
+### R994 Map replay callbacks from the original reference clock
+
+The replay rounded each callback from the previous output frame. At
+32 kHz, that discarded the original reference frame when two adjacent
+frames mapped to one output sample. The error accumulated between
+commands. In the unsynced case, the 251st callback after the last tempo
+command requested output frame 52,016 instead of frame 51,997.
+
+The corrected replay maps each absolute 44.1 kHz callback boundary to
+the output clock. It uses the archived command time as the origin for
+each render call. With the same GenErik source, the unsynced stop begins
+at frame 51,997 and its error falls from 16.765% to 0.439% relative
+stereo RMS against the 44.1 kHz GenErik control.
+
+The corrected replay covers 252 file-end cases across three WAV source
+rates and seven output rates. Every stop begins on the mapped reference
+callback. Resident and streamed renders match. The Sync phase change
+still improves all 12 affected 32 kHz handoffs and keeps every last
+audible frame. At 32 kHz, the largest error across the full handoff and
+stop is 0.233%. The largest handoff-window error remains 0.502%.
+
+One replacement case still differs at 22.05, 24 and 36 kHz when the replay
+uses the original command times. A diagnostic aligns the control's
+commands with the hardware sample times. In that case the handoff error
+falls to 0.401% at 22.05 kHz and 0.195% at 24 kHz. At 36 kHz, that
+diagnostic selects an earlier cache entry in the 44.1 kHz control. The
+tempo replacement and cue projection remain open in the archival comparison.
+
+Evidence is in `TestBuilds/r994-unsynced-eof-stop/`. The corrected probe
+and the two source revisions reproduce the stop comparison there.
 
 ### R994 Tempo edits during prepared file-end release
 
