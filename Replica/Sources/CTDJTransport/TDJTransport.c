@@ -296,7 +296,7 @@ typedef struct {
     scratch_flux_clock loop_exit_clock;
     loop_resampler loop_playback;
     uint64_t loop_playback_frame, preview_silent_until;
-    double saved_loop_report_phase, saved_loop_preview_phase;
+    double saved_loop_report_phase, saved_loop_preview_phase, saved_loop_exit_reference;
 } dry_transition;
 
 enum { SYNC_LEGACY = 0, SYNC_TEMPO_ONLY, SYNC_BAR };
@@ -646,6 +646,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->preview_silent_until = 0;
     t->prepared_varispeed = false;
     t->saved_loop_audition = false;
+    t->saved_loop_exit_reference = 0;
     t->loop_exit_clock = (scratch_flux_clock){0};
     unsigned length = transport_edge_frames(e);
     if (limit && length > limit)
@@ -3572,8 +3573,19 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     if (released && prepared_incoming) {
         saved_loop_cache *incoming = e->active_saved_loop_cache[index];
         t->prepared_end = (prepared_loop_end){0};
-        if (saved_loop_cache_covers_postroll(e, d, incoming, d->position))
+        if (saved_loop_cache_covers_postroll(e, d, incoming, d->position)) {
             start_prepared_loop_end(d, t, incoming, d->position);
+            uint64_t release = d->promoted_exit_frame;
+            if (e->rate < 44100 && release && !t->hotcue.tempo_fade && synced_fixed_grid(d) &&
+                fabs(t->saved_loop_report_phase) > 22050 / e->rate &&
+                round(t->saved_loop_exit_reference * e->rate / 44100) == (double)release) {
+                // Keep the first replacement on the original Sync reference when command rounding crosses a sample.
+                double scale = 44100 / e->rate;
+                double reference = round(t->saved_loop_exit_reference) + round(((double)e->frame - release) * scale);
+                if (round(reference / scale) == (double)e->frame)
+                    t->saved_loop_report_phase = reference - (double)e->frame * scale;
+            }
+        }
     }
     if (!overlapping && prepared_outgoing && prepared_incoming && tail.tail_count == length) {
         hotcue_keylock_tail *pcm = &e->hotcue_tails[index];
@@ -3657,6 +3669,9 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
         if ((synced || (tail.prepared_release && d->keylock && !d->map.count)) && deadline >= length - 1) {
             double reference = synced && !d->tempo_change.prior_release_deadline
                 ? promoted_exit_reference_frame(e, index) : (double)deadline * 44100 / e->rate;
+            if (e->rate < 44100 && synced && d->tempo_change.prior_release_deadline &&
+                round(transition->saved_loop_exit_reference * e->rate / 44100) == (double)deadline)
+                reference = transition->saved_loop_exit_reference;
             if (round(reference * e->rate / 44100) == (double)deadline) {
                 uint64_t fade_frame = deadline - (length - 1);
                 double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
@@ -4473,6 +4488,8 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     int status = stream_validate(e, c->deck, &proposed, e->bpm, c->preparation_ticket, c->generation);
     if (status == TDJ_OK) {
         *d = proposed;
+        if (e->rate < 44100)
+            transition->saved_loop_exit_reference = promoted_exit_reference_frame(e, c->deck);
         if (prepared_preview && proposed.state == TDJ_QUEUED && !audible_queue)
             transition_request(e, c->deck, 0);
     }

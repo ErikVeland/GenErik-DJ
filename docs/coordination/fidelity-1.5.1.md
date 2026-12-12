@@ -1055,13 +1055,43 @@ and 88.2 kHz output, match the previous stereo PCM.
 
 All 252 comparisons, including 72 interior and oversized cache controls,
 keep their handoff PCM, transition clocks, end state and last audible frame.
-The resident and streamed renders match. A 32 kHz synced tempo edit still
-differs by up to 42.9% relative RMS during the handoff. That difference
-starts before the stop ramp and remains open.
+The resident and streamed renders match. This replay found a difference
+of up to 42.9% relative RMS before the stop ramp during a 32 kHz synced
+tempo edit. The reference-frame change below addresses that handoff.
 
 The native stereo regression failed before the phase change and passed
 after it. Twelve focused Swift cases and an iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-prepared-stop-phase/`.
+
+### R994 Sync reference below 44.1 kHz
+
+At 32 kHz, one output sample can represent two adjacent reference frames.
+Reconstructing the reference frame from the output deadline shifted a
+prepared cache read by one frame in the tested synced releases. GenErik
+now keeps the queued Sync reference alongside the output deadline. When
+command rounding takes the first prepared tempo replacement outside its
+output sample, the replacement uses the original Sync reference if that
+reference maps to the scheduled output sample.
+
+Across 36 file-end replays at 32 kHz output, the largest handoff error fell
+from 42.909% to 0.502% relative stereo RMS. The largest error across the
+full handoff and stop fell from 37.437% to 0.515%. The replay uses archived
+TDJ1 schedules and compares GenErik's output with its resampled 44.1 kHz
+render of the same input. Twelve 32 kHz file-end cases improved. Eighteen
+more file-end cases improved at 22.05, 24 and 36 kHz. Sixteen cache
+controls also improved.
+
+All 348 comparisons kept their transition clocks, end states and last
+audible frames. Resident and streamed renders match. The tested 44.1,
+48 and 96 kHz controls kept their PCM. At 32 kHz, the largest residual
+stop-window error is 16.765%. That unsynced case starts its stop about
+25.55 reference frames after the control. Other lower-rate handoff
+differences remain open.
+
+The native stereo regression checks the cache read after the 32 kHz Sync
+handoff. It failed before the change and passed after it. The native
+renderer, 12 focused Swift cases and iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-prepared-32k/`.
 
 ### R994 Tempo edits during prepared file-end release
 
