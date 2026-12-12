@@ -13,6 +13,7 @@ from arm_playing_hotcue_keylock import TIMING
 from arm_saved_loop_keylock import LIFT, PLAY, PREVIEW, SavedLoopKeyLock
 from arm_scratch_release_cache import CLOCK, CONTROLLER, TAG, words
 from compare_key_lock import ArchiveStretch, RATE
+from saved_loop_host import expected_peer_sample
 
 
 PRESS = 2 * RATE
@@ -66,6 +67,7 @@ def archive_release(replay, speed, locked, block, loop_frames):
 
 def host_release(probe, speed, locked, block, loop_frames):
     rows = []
+    expected_peer = expected_peer_sample(locked)
     for streamed in (0, 1):
         args = [probe, *map(str, (6, 1, 0, PRESS, 2 * RATE, streamed, 0)), "constant"]
         env = {**environ, "GENERIK_FIDELITY_CALLBACK_FRAMES": str(block),
@@ -75,7 +77,7 @@ def host_release(probe, speed, locked, block, loop_frames):
             env["GENERIK_FIDELITY_PROMOTED_KEYLOCK"] = "1"
         result = run(args, env=env, capture_output=True, check=True)
         left, peer = zip(*iter_unpack("<2f", result.stdout))
-        assert all(sample == 0.0625 for sample in peer)
+        assert all(sample == expected_peer for sample in peer)
         _, _, _, _, misses, pending, source, jump, _, _, loop = map(float, result.stderr.split())
         assert misses == 0 and pending == 1 and loop == 0
         rows.append((left, {"source": int(source), "deadline": round(jump * RATE / 2 - PRESS)}))

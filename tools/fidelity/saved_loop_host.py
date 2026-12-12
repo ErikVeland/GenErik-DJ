@@ -1,11 +1,17 @@
 """Run prepared saved-loop release cases on the native transport probe."""
 
 from os import environ
-from struct import iter_unpack
+from struct import iter_unpack, pack, unpack
 from subprocess import run
 
 
 FRAMES_PER_BEAT = 22050
+
+
+def expected_peer_sample(key_lock):
+    """Return the peer level on the cue bus for Key Lock, or on master otherwise."""
+    level = 0.0625 * (0.85 if key_lock else 1)
+    return unpack("<f", pack("<f", level))[0]
 
 
 def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames=FRAMES_PER_BEAT, rate=1, key_lock=False, loop_start=None):
@@ -13,6 +19,7 @@ def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames
     clock_frames_per_beat = FRAMES_PER_BEAT / rate if delay else FRAMES_PER_BEAT
     clock_beats = 2 if rate != 1 and delay else 1
     press = round(clock_frames_per_beat * clock_beats) - delay
+    expected_peer = expected_peer_sample(key_lock)
     renders = []
     for streamed in (0, 1):
         args = [str(value) for value in (6 if flux else 5, 1, int(delay > 0), press, cue, streamed, lift)]
@@ -26,7 +33,7 @@ def host_release(probe, flux, delay, cue, lift, constant, block=128, loop_frames
         process = run([probe, *args, *(["constant"] if constant else [])], capture_output=True, check=True,
                       env=fixture_env)
         audio, peer = map(tuple, zip(*iter_unpack("<2f", process.stdout)))
-        assert all(sample == 0.0625 for sample in peer)
+        assert all(sample == expected_peer for sample in peer)
         position, low, high, launch, misses, pending, source, jump, queued, parked, loop = map(float, process.stderr.split())
         assert misses == 0 and bool(loop) != flux
         deadline = round((jump if pending else queued) * clock_frames_per_beat - press) if flux else None

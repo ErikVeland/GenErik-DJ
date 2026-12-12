@@ -35,7 +35,19 @@ The file-start and stereo probes initially expected unity gain on the isolated c
 
 The earlier stereo fixture muted the host reference deck. GenErik needs an audible reference deck to quantise the preview. The tagged source trace confirmed that the muted fixture started 257 output frames early in all three synced varispeed cases. This also affects the synced comparisons in R853 and R854. The corrected fixture keeps the peer deck audible and subtracts its known constant from the captured right channel. It checks the scheduled preview frame and release request. Both stereo runs preserve resident and streamed agreement and contain no silent stereo frames in the measured windows. The first attempts, calibration diff, probe source and replay outputs are in `TestBuilds/r994-saved-loop.G0QLVp/`.
 
-T05 stays open for Key Lock and the remaining recall paths. The difference starts during the Key Lock preview and persists after the fade. Use a common stretched PCM input to isolate the mixer and fade from the stretch output. Physical acceptance stays deferred until the remaining work is done.
+T05 stays open for Key Lock and the remaining recall paths. The difference starts during the Key Lock preview and persists after the fade. See the [common PCM comparison](#r994-key-lock-fade-with-identical-voice-audio). Physical acceptance stays deferred until the remaining work is done.
+
+### R994 Key Lock fade with identical voice audio
+
+The host probe uses the current `mix_hotcue` routine from `c4404864`. Both mixers receive the two TDJ1 voice buffers captured immediately before the archive applies gain. The reconstructed TDJ1 mix matches the captured output sample for sample across six 256-frame fades. The cases use 0.8×, 1.25× and 1.5× with Sync on and off at 44.1 kHz and 64-frame callbacks.
+
+TDJ1 uses complementary linear ramps. GenErik's linear control matches to within two of the archive's fixed-point sample units. GenErik's level recovery increases the fade level by up to 1.47 dB with the same input. The largest sample difference is 0.046 of full scale. This isolates the mixer difference. The full playback path still has different Key Lock PCM before, during and after the fade.
+
+The aligned full-render comparison covered 48 lifts and 48 held-loop controls across the two R854 stereo excerpts. Both native variants used the current stretch processor. The diagnostic linear variant reduced the worst handoff level error against TDJ1 from 8.44 to 6.99 dB. It increased the mean error against TDJ1's release-to-hold level from 2.46 to 2.78 dB. It also deepened the worst release-to-hold dip from 10.87 to 11.27 dB. Both variants had zero silent frames in the handoff windows. Keep the existing recovery gain while the underlying stretch difference is open.
+
+The tracked stereo probe now checks the scheduled preview frame. It keeps the peer audible for Sync and subtracts the known signal only from the capture. The saved-loop probes check the R871 cue gain at the appropriate output. The original probe waited zero frames in the 512-frame check. The corrected probe passed. It reproduced 24 aligned stereo lifts and 24 hold controls, 192 file-start cases, 48 early releases and 16 auditions. No app audio code changed.
+
+The voice trace, controlled comparison and diagnostic source are in `TestBuilds/r994-shared-keylock.A2o4wW/`. [Host fade](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stereo replay](../../tools/fidelity/compare_saved_loop_stereo.py)
 
 ## Signed build baseline
 

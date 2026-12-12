@@ -12,6 +12,7 @@ static bool constant_source;
 static bool capture_peer_cue;
 static int16_t *music_samples;
 static unsigned callback_frames = block;
+static const float peer_level = 0.0625f;
 
 static float tag(uint64_t frame) {
     return 0.125f + (float)frame / 1048576;
@@ -81,7 +82,8 @@ static void render(tdj_engine *engine, unsigned count, bool capture) {
                 float channels[] = {left[frame], capture_peer_cue ? cue_right[frame] : right[frame], 0};
                 size_t width = 2;
                 if (music_samples) {
-                    channels[1] = right[frame];
+                    // Keep the peer audible for Sync and remove its known signal from the capture.
+                    channels[1] = right[frame] - peer_level;
                     channels[2] = cue_right[frame];
                     width = 3;
                 }
@@ -306,7 +308,7 @@ int main(int argc, char **argv) {
     }
     for (unsigned frame = 0; frame < frames; ++frame) {
         input[2 * frame] = 0;
-        input[2 * frame + 1] = 0.0625f;
+        input[2 * frame + 1] = peer_level;
     }
     tdj_asset *peer = tdj_asset_create(input, frames, rate);
     free(input);
@@ -340,8 +342,6 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
     }
-    if (music_samples)
-        submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_VOLUME, .value = 0});
     if (flux)
         submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
     if (playing)
