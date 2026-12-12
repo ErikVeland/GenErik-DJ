@@ -631,6 +631,29 @@ byte for byte. The reader passed the iOS ARM64 type check. Evidence is in
 
 Remaining work includes the raw scratch mix, other Core Audio file formats and physical A10X qualification.
 
+### R994 Native WAV scratch entry and advance
+
+The archive starts the raw scratch read 255 file frames before the pad report. With a continuous
+scratch clock, it advances by the deck speed in file frames per output frame. The 96 renderer cases
+verified this at 44.1, 48, 96 and 192 kHz, at 0.8× and 1.25×, and through both lift orders.
+
+All 32 callback replays at 44.1 and 48 kHz matched the renderer's entry and lift cursor when given
+the same continuous scratch clock. TDJ1 splits the callback into segments of at most 128 frames.
+With a zero reference clock, the longer drag tests slowed from the 22nd segment. The lift cursor
+was 287 frames earlier at 0.8× and 448 frames earlier at 1.25×. The tested callback uses a fixture
+clock provider. The original deck's clock input for this gesture still needs a trace.
+
+GenErik converts the 255-frame lead to the file rate and advances at deck speed multiplied by the
+ratio of file rate to output rate. The 192 host captures used two excerpts at 44.1 and 48 kHz. All
+96 resident and streamed pairs matched byte for byte. At 44.1 kHz the scratch entries matched the
+archive and the largest lift cursor difference was 0.6 file frames. At 48 kHz GenErik started
+22.38–22.86 frames earlier and advanced 36.82–396.19 frames farther. At lift it was 14.44–373.33
+frames ahead. The archive's separate lift projection still uses the 44.1 kHz divisor.
+
+The transport is unchanged in this comparison. Trace the original deck clock input before using
+the fixture's advance to change playback. Then compare the PCM and return through both lift orders.
+Evidence is in `TestBuilds/r994-wav-scratch-clock.6gn3hw/`.
+
 ### R994 Freeze drag return at file end
 
 The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the
