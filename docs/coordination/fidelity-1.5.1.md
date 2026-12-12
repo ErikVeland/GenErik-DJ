@@ -4,11 +4,23 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December recommendation benchmark
+
+The frozen 40-case benchmark on local `main` at `aeb015705364b48bfac2e28cfda0605a45072e2a` confirmed **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. There were 15 matches, five differences and 20 open cases. The score range is **37.00% to 87.60%**.
+
+R05 was the only case to change classification. The top-ten recommendation order differed in all six shared catalogue scenarios. The app ranker and rubric stayed the same. The original compatibility indicators and history from an actual catalogue still need a paired check. [Recommendation replay](#r994-paired-recommendation-order) · [Score terms and row grades](#r994-recommendation-score-terms-and-row-grades)
+
+All 37 selected host tests passed and all 12 scored ARM probe groups completed. The TDJ1 ARMv7 payload matched the supplied executable byte for byte. The container and rubric hashes match the 12 December run. P05 stays open because the original NML was unavailable. T05 stays open for other recall rates and loop seams. The scored results and captures are in `TestBuilds/r994-main-rubric-aeb01570/`.
+
+Signed 1.5.1 test build 325 contains `6e784c7af9731b20fef2c228528f4c95ac9e14fb`. A10X acceptance stays deferred. rekordbox, Traktor Pro and Serato still require two-way edits to the same existing entries, read-back after a vendor restart and writable iPad provider access. [Build 325](../testing/builds/325.json) · [A10X gates](release-gates.md) · [Vendor qualification](external-library-sync-2.0.md)
+
+### 13 December earlier run
+
 On 13 December 2026, the frozen 40-case benchmark on local `main` at `9e83ac0df0c093002640ad964a16e5eae552e9f0` confirmed **37.00 match points**, **11.00 difference points** and **52.00 unverified points**. All 40 case results stayed the same as on 12 December. There were 15 matches, four differences and 21 open cases. The score range remains **37.00% to 89.00%**.
 
 All 36 selected host tests passed. All 11 scored ARM probe groups completed. The TDJ1 1.6.8.67 ARMv7 payload matched the supplied executable byte for byte. The container and rubric hashes match the 12 December run below. The original NML was unavailable, so P05 remains open. Logs and per-case results are in `TestBuilds/r994-main-rubric-9e83ac0d/`.
 
-Signed 1.5.1 test build 324 contains `20688ca473a1922de99a9abd5dbe504e10cc4e19`. Its signature and archived app digest verify. The current host run includes later saved-loop changes. A10X acceptance stays deferred. The shared sync core and capture tools are available. rekordbox, Traktor Pro and Serato all still require same-entry round trips after vendor restart and writable iPad provider access. [Build 324](../testing/builds/324.json) · [A10X gates](release-gates.md) · [Vendor qualification](external-library-sync-2.0.md)
+Signed 1.5.1 test build 324 contains `20688ca473a1922de99a9abd5dbe504e10cc4e19`. Its signature and archived app digest verify. This earlier host run includes saved-loop changes after build 324. A10X acceptance stays deferred. The shared sync core and capture tools are available. rekordbox, Traktor Pro and Serato all still require same-entry round trips after vendor restart and writable iPad provider access. [Build 324](../testing/builds/324.json) · [A10X gates](release-gates.md) · [Vendor qualification](external-library-sync-2.0.md)
 
 ### 12 December run
 
