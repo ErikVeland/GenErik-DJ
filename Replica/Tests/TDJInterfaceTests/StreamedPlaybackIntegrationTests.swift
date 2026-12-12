@@ -1103,6 +1103,67 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func savedLoopPadReplacesSyncedFreezePreviewWithoutWaitingForQuantize(waveformAlreadyAudible: Bool) async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let generation = try #require(reference.generations[.a])
+        let peer = try #require(reference.core.asset(generation: generation))
+        for controller in [streamed, reference] {
+            try await controller.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true)
+            try controller.setSync(true, deck: .a)
+            try controller.play(.b)
+            _ = controller.core.renderOffline(frames: 512)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.quantize = 1
+        let cue = 12 * track.analysis.sampleRate + 123
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 22050)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = 6 * track.analysis.sampleRate
+        let session = WaveformGestureSession()
+        let finger = SurfacePoint(id: 1, x: 0.06, y: 0.5)
+        func waveform(_ phase: SurfaceEvent.Phase) {
+            session.handle(.init(phase: phase, points: [finger], ending: phase == .ended ? [finger.id] : []),
+                           model: model, deck: .a, span: 12 * track.analysis.sampleRate, superSlicerEnabled: false)
+        }
+
+        waveform(.began)
+        let queued = try #require(streamed.core.snapshot()?.a)
+        try #require(queued.phase == .queued && queued.ordinaryFreezeActive)
+        if waveformAlreadyAudible {
+            for _ in 0..<50 { _ = streamed.core.renderOffline(frames: 512) }
+            try #require(streamed.core.snapshot()?.a.phase == .playing)
+        }
+        model.pressHotcuePad(slot: 0, deck: .a)
+        waveform(.ended)
+        _ = streamed.snapshotAndMessages()
+        try #require(streamed.preparingSourceDecks.contains(.a))
+        if !waveformAlreadyAudible {
+            for _ in 0..<50 {
+                let actual = streamed.core.renderOffline(frames: 512)
+                let control = reference.core.renderOffline(frames: 512)
+                #expect(actual.left == control.left && actual.right == control.right)
+            }
+        }
+        await streamed.flushSourcePreparations()
+        let held = try #require(streamed.core.snapshot()?.a)
+        #expect(held.phase == .playing && held.synced && held.touchActive && !held.loopEnabled)
+        #expect(held.sourceFrame == cue)
+        #expect(!model.frozen.contains(.a))
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        #expect(streamed.core.snapshot()?.a.sourceFrame == cue)
+        #expect(streamed.rejectedCommandCount == 0 && streamed.sourcePreparationFailures == 0)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func streamedSliceMovesItsStartWithTheSameEnd() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

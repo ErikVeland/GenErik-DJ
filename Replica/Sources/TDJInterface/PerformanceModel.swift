@@ -358,16 +358,18 @@ extension ReplicaModel {
         let waveformWasPlaying = state.touchActive ? state.touchWasPlaying : state.phase == .playing
         let replacesSlice = heldSlicer && !waveformWasPlaying
         let exitsFreeze = replacesSlice && !state.loopEnabled && slicerWaveformContacts[deck]?.ordinaryFreeze == true
+        let takesQueuedFreeze = exitsFreeze && state.ordinaryFreezeActive
         let otherTouch = state.touchActive && hotcuePreviewContacts[deck] == nil
         if cue.loopEnd != nil,
             (otherTouch && !heldSlicer) || state.loopRolling
-                || !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking)
+                || (!takesQueuedFreeze && !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking))
         {
             self.cue(slot: slot, deck: deck)
             return
         }
         let replaced = finishHotcuePad(deck: deck)
-        if !replaced && (state.phase == .queued || (state.phase == .playing && state.touchActive && !heldSlicer)) {
+        if !replaced && ((state.phase == .queued && !takesQueuedFreeze)
+            || (state.phase == .playing && state.touchActive && !heldSlicer)) {
             self.cue(slot: slot, deck: deck)
             return
         }
@@ -379,7 +381,7 @@ extension ReplicaModel {
                 controllerPausedJogs[deck] = nil
             } else {
                 cancelCloudSyncForPlayback()
-                let quantum = performance.quantize
+                let quantum = exitsFreeze ? 0 : performance.quantize
                 let slicingLoopEnd = frozen.contains(deck) && !exitsFreeze ? cue.loopEnd : nil
                 try playback.recallCue(
                     .init(frame: cueFrame, loopEnd: slicingLoopEnd), deck: deck, quantum: quantum, preview: true)

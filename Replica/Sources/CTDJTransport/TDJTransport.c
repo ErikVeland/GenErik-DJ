@@ -4883,10 +4883,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
     bool slicing_park = c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_SLICING;
     if (c.kind == TDJ_CUE_RECALL && !slicing_park) {
         bool waiting = waiting_for_slice(d);
-        bool replaces_slice = c.flag == TDJ_CUE_RECALL_PREVIEW &&
-                              (c.value2 > 0 || (d->ordinary_freeze && !d->loop_enabled)) &&
-                              (d->state == TDJ_PLAYING || waiting) && d->touch_active && !d->touch_was_playing;
-        if (((d->state == TDJ_PLAYING || waiting) && !replaces_slice) || d->state == TDJ_QUEUED)
+        bool replaces_contact = c.flag == TDJ_CUE_RECALL_PREVIEW && d->touch_active && !d->touch_was_playing;
+        bool takes_freeze = replaces_contact && c.value2 == 0 && d->ordinary_freeze && !d->loop_enabled;
+        bool replaces_slice = takes_freeze || (replaces_contact && c.value2 > 0 && (d->state == TDJ_PLAYING || waiting));
+        if (((d->state == TDJ_PLAYING || waiting) && !replaces_slice) || (d->state == TDJ_QUEUED && !takes_freeze))
             return TDJ_UNRESOLVED;
         if ((c.flag != 0 && c.flag != TDJ_CUE_RECALL_PREVIEW) || !isfinite(c.value) || c.value < 0 ||
             c.value >= d->asset->frames || !isfinite(c.value2) ||
@@ -4896,7 +4896,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         if (c.flag == TDJ_CUE_RECALL_PREVIEW) {
             if (d->braking || (d->touch_active && !replaces_slice))
                 return TDJ_ACTIVE_PERFORMANCE;
-            return start_hotcue(e, &c, d, true);
+            int status = start_hotcue(e, &c, d, true);
+            if (status == TDJ_SOURCE_COLD && takes_freeze && d->state == TDJ_QUEUED)
+                stop_deck_playback(e, c.deck, d);
+            return status;
         }
         deck proposed = *d;
         proposed.jump_loop = false;

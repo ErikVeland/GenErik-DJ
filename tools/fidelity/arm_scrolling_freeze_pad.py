@@ -50,7 +50,7 @@ def check_waveform_hit_targets():
     print("16 archived Freeze and Loop Slicer waveform hit targets passed")
 
 
-def read_plot_packets(lift_mode, source_time, contact_id, moved):
+def read_plot_packets(lift_mode, source_time, contact_id, movement):
     ui, wave, packet_copy, point, table, delegate = (root + index * 0x800 for index in range(6))
     deck_id, capture, position, width, activate = (root + i for i in range(0x3000, 0x3050, 0x10))
     arm.mem_write(root, bytes(0x4000))
@@ -117,18 +117,18 @@ def read_plot_packets(lift_mode, source_time, contact_id, moved):
     arm.ctl_flush_tb()
     call_ui(0xE4920, wave, point, contact_id, 1, patches=hooks)
     put(ui + 0x4C0, lift_mode)
-    if moved:
-        put(point, float_word(600), float_word(200))
+    if movement:
+        put(point, float_word(400 + movement), float_word(200))
         call_ui(0xE49D8, wave, point, contact_id, patches=hooks)
     call_ui(0xE4A84, wave, point, contact_id, patches=hooks)
 
-    codes = (0x8A, 0x8E, 0x8B, 0x8F, 0x92, 0x93) if moved else (0x8A, 0x92, 0x94)
+    codes = (0x8A, 0x8E, 0x8B, 0x8F, 0x92, 0x93) if movement else (0x8A, 0x92, 0x94)
     assert len(packets) == len(codes)
     for expected, packet in zip(codes, packets):
         arm.mem_write(packet_copy, packet)
         assert get(packet_copy)[0] == expected
         fields = [(0x32D736, 0x01, 1), (0x32D736, 0x35, contact_id)]
-        if expected == 0x8A or not moved:
+        if expected == 0x8A or not movement:
             fields.append((0x32DC90, 0x19, source_time))
         for getter, tag, value in fields:
             put(point, 0, 0)
@@ -227,7 +227,7 @@ if __name__ == "__main__":
     cue, start, length = create_restored_cue(0, 6 * beat, 7 * beat)
     cases = list(product(product((False, True), repeat=5), ((12_500_000, 41), (13_125_000, 42))))
     for (region_first, sync, flux, pad_lifts_first, moved), (source_time, contact) in cases:
-        packets = read_plot_packets(9 if region_first else 2, source_time, contact, moved)
+        packets = read_plot_packets(9 if region_first else 2, source_time, contact, 200 if moved else 0)
         for code in (0xA4, 0xA6):
             packets[code] = make_pad_packet(code)
         # The controller harness installs a different Unicorn code hook from the UI fixture.
