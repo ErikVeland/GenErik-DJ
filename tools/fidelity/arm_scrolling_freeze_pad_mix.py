@@ -120,7 +120,7 @@ class MovedLiftMixer(ScratchMix):
             channel = get(cache + 0x25000 + slot * 0x30 + 0xC)[0]
             arm.mem_write(channel, pack("<i", right) * length)
 
-    def prepare_preview(self, block, following_frames=4096, *, source_beat=6 * beat):
+    def prepare_preview(self, block, following_frames=4096, *, source_beat=6 * beat, target_beat=None):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.install(self.playback_rate, int(self.key_lock))
@@ -166,8 +166,14 @@ class MovedLiftMixer(ScratchMix):
                 stereo.append(tuple(zip(*channels)))
             return stereo
 
-        self.archive.call(0x1791E0, voice, CLOCK, self.base_tick, 0, stack_args=(source_beat, 0, 0))
-        assert pair(*get(renderers[0] + 0x190, 2)) == preview_output - PREROLL
+        deadline = preview_output
+        if target_beat is None:
+            target_beat = self.base_tick
+        else:
+            self.archive.call(0x173748, CLOCK, target_beat, 0)
+            deadline = pair(*(arm.reg_read(reg) for reg in regs[:2]))
+        self.archive.call(0x1791E0, voice, CLOCK, target_beat, 0, stack_args=(source_beat, 0, 0))
+        assert pair(*get(renderers[0] + 0x190, 2)) == deadline - PREROLL
         preview_source = cache_cue - int(PREROLL / self.playback_rate)
         assert pair(*get(renderers[0] + 0xC, 2)) == preview_source
         cache_speed = self.playback_rate if self.key_lock else 1

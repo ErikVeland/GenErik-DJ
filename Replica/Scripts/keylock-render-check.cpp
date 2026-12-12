@@ -243,6 +243,83 @@ static void check_early_freeze_pad_fade() {
     std::puts("Four Freeze pad handoffs matched the outgoing and incoming stereo gains.");
 }
 
+static void check_queued_freeze_waveform() {
+    constexpr unsigned rate = 44100, fade = 256, deadline = 5513, cache_frames = 4096;
+    std::vector<float> source(4 * rate * 2), peer(source.size()), prepared(cache_frames * 2);
+    for (unsigned i = 0; i < peer.size() / 2; ++i)
+        peer[2 * i + 1] = 0.125f;
+    for (unsigned i = 0; i < cache_frames; ++i)
+        prepared[2 * i] = 0.5f;
+    auto *asset = tdj_asset_create(source.data(), 4 * rate, rate);
+    auto *reference = tdj_asset_create(peer.data(), 4 * rate, rate);
+    assert(asset && reference);
+    for (double local_bpm : {150.0, 96.0}) {
+        const double speed = 120 / local_bpm;
+        const double cue = 2 * 60 * rate / local_bpm;
+        const double read = tdj_prepared_hotcue_preroll(cue, rate, speed, true);
+        for (unsigned wait : {64u, 128u, 255u, 512u}) {
+            auto *engine = tdj_engine_create(rate, 1);
+            assert(engine);
+            tdj_command load{};
+            load.kind = TDJ_LOAD;
+            load.asset = asset;
+            load.generation = 1;
+            load.flag = 1 | 8;
+            load.value2 = local_bpm;
+            assert(tdj_submit(engine, load));
+            load.deck = 1;
+            load.asset = reference;
+            load.flag = 0;
+            load.value2 = 120;
+            assert(tdj_submit(engine, load));
+            tdj_command play{};
+            play.kind = TDJ_PLAY;
+            play.deck = 1;
+            play.generation = 1;
+            assert(tdj_submit(engine, play));
+            std::vector<float> left(deadline), right(deadline);
+            tdj_render(engine, deadline - wait, left.data(), right.data());
+
+            // Publish before the touch. The renderer still checks the live Sync rate.
+            constexpr unsigned slot = TDJ_FREEZE_PAD_CACHE_COUNT + 1;
+            tdj_saved_loop_cache_request cache{1, 1, static_cast<uint64_t>(std::floor(read / speed)), speed, cue, 0};
+            tdj_saved_loop_cache_expect_at(engine, 0, slot, cache.ticket);
+            assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, cache, prepared.data(), cache_frames));
+            tdj_command press{};
+            press.kind = TDJ_TOUCH;
+            press.flag = TDJ_TOUCH_ORDINARY_FREEZE;
+            press.generation = 1;
+            press.value = cue;
+            press.value3 = 0.25;
+            assert(tdj_submit(engine, press));
+            tdj_render(engine, 0, nullptr, nullptr);
+            tdj_snapshot snapshot{};
+            assert(tdj_read_snapshot(engine, &snapshot));
+            assert(snapshot.a.state == TDJ_QUEUED && snapshot.a.target_beat == 0.25 && snapshot.a.source_frame == cue);
+
+            checking = true;
+            tdj_render(engine, wait, left.data(), right.data());
+            checking = false;
+            assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_QUEUED);
+            // The archive rounds the audio deadline down from 5512.5 while the app queues the beat at 5513.
+            const unsigned start = wait > fade ? wait - fade : 0;
+            for (unsigned i = 0; i < wait; ++i) {
+                assert(left[i] == (i < start ? 0 : 0.5f * (i - start) / fade));
+                assert(right[i] == 0.125f);
+            }
+            assert(std::abs(snapshot.a.source_frame - (read + (wait - start) * speed)) < 1e-6);
+            tdj_render(engine, 1, left.data(), right.data());
+            assert(left[0] == 0.5f * (wait - start) / fade);
+            assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
+            tdj_engine_destroy(engine);
+        }
+    }
+    assert(allocations == 0);
+    tdj_asset_destroy(reference);
+    tdj_asset_destroy(asset);
+    std::puts("Eight prepared Freeze waveforms used the queued entry ramp while the reference deck continued.");
+}
+
 static void check_saved_loop_release_during_file_preroll() {
     constexpr unsigned block = 64;
     std::vector<float> source(44100 * 2, 0.05f);
@@ -709,6 +786,7 @@ static void check_saved_loop_tempo_edit() {
 int main() {
     check_saved_loop_cache();
     check_early_freeze_pad_fade();
+    check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
     check_saved_loop_release_at_file_end();
     check_saved_loop_tempo_edit();

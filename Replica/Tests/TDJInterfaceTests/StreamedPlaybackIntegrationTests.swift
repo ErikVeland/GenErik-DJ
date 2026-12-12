@@ -1167,6 +1167,84 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["lift", "ready-pad", "cold-pad"])
+    @MainActor func preparedSyncedFreezeHandlesLiftAndPadDuringQueue(action: String) async throws {
+        let rate = 44100.0
+        let waveCue = 35280.0
+        let padCue = action == "ready-pad" ? waveCue + 20 : 132300
+        let (streamed, reference, root, track, store) = try await fixture(bpm: 150, outputRate: rate)
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let generation = try #require(reference.generations[.a])
+        let peer = try #require(reference.core.asset(generation: generation))
+        try await streamed.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true)
+        try streamed.setMasterBPM(120)
+        try streamed.setSync(true, deck: .a)
+        try streamed.setKeylock(true, deck: .a)
+        await streamed.flushSourcePreparations()
+
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.quantize = 0.25
+        model.performance.cues[track.id] = [0: .init(frame: padCue, loopEnd: padCue + rate / 2)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = waveCue
+        let session = WaveformGestureSession()
+        model.setFreezeWaveformPreparationSpan(waveCue * 2, deck: .a, owner: ObjectIdentifier(session))
+        let pad = try #require(streamed.core.freezePadCachePreparation(deck: .a, pad: 0))
+        let wave = try #require(streamed.core.freezeWaveformCachePreparation(deck: .a, column: 4))
+        try #require(await pad.value)
+        try #require(await wave.value)
+
+        try streamed.play(.b)
+        _ = streamed.core.renderOffline(frames: 512)
+        let finger = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+        func waveform(_ phase: SurfaceEvent.Phase) {
+            session.handle(.init(phase: phase, points: [finger], ending: phase == .ended ? [1] : []),
+                           model: model, deck: .a, span: waveCue * 2, superSlicerEnabled: false)
+        }
+        waveform(.began)
+        await streamed.flushSourcePreparations()
+        let queued = try #require(streamed.core.snapshot())
+        try #require(queued.a.phase == .queued && queued.a.synced && queued.a.speed == 0.8)
+        #expect(queued.a.sourceFrame == waveCue)
+        let target = try #require(queued.a.targetBeat)
+        let framesPerBeat = rate * 60 / queued.masterBPM
+        let wait = Int(ceil((target - queued.masterBeat) * framesPerBeat - 1e-6))
+        try #require(wait > 255)
+        func render(_ frames: Int) {
+            for first in stride(from: 0, to: frames, by: 128) {
+                _ = streamed.core.renderOffline(frames: min(128, frames - first))
+            }
+        }
+        if action != "lift" {
+            render(wait - 255 + 32)
+            let leading = try #require(streamed.core.snapshot()?.a)
+            #expect(leading.phase == .queued && leading.sourceFrame < waveCue)
+            model.pressHotcuePad(slot: 0, deck: .a)
+            await streamed.flushSourcePreparations()
+            waveform(.ended)
+            let held = try #require(streamed.core.snapshot()?.a)
+            #expect(held.phase == .playing && held.synced && held.touchActive && !held.loopEnabled)
+            let padRead = (Double(Int(Float(padCue) / Float(0.8))) - 318) * Double(Float(0.8))
+            #expect(abs(held.sourceFrame - (action == "ready-pad" ? padRead : padCue)) < 1e-6)
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        } else {
+            waveform(.ended)
+        }
+        render(wait + 256)
+        let settled = try #require(streamed.core.snapshot())
+        #expect(settled.a.phase == .paused && settled.a.sourceFrame == (action == "lift" ? waveCue : padCue))
+        #expect(settled.b.phase == .playing)
+        #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "park-before-deadline", "cancel-drag"],
           [44100.0, 48000.0])
     @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String, outputRate: Double) async throws {

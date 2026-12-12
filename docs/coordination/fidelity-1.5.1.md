@@ -508,6 +508,16 @@ All 16 paired music cases match the first reads and settle at zero sample lag. T
 
 The archive's mixer position report leads the read cursor by 191, 127 and 63 source frames at the three early boundaries. The replay compares the actual read cursor for audio timing. The display position during entry and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-early-pad.Ys44Ej/`.
 
+### R994 Prepared queued Freeze waveform
+
+The archived Sync controller requests a future waveform deadline. The original clock conversion puts the captured deadline 2,411 frames after the press. With ready audio, the mixer starts the fade 255 output frames before the deadline and first contributes audio 254 frames before it.
+
+When the press arrives inside that lead-in, the next render starts from the first prepared sample and gain step. The archive replay covers 36 marker cases at 0.8× and 1.25× with 64-, 128- and 256-frame callbacks. The ramp stays within one gain step across cache and callback boundaries. [Queued waveform replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+GenErik uses the matching waveform cache through the queued lead-in. It rounds the audio deadline down and keeps the existing logical beat transition. A saved pad can take over the audible lead-in while the reference deck continues. The native stereo controls cover both rates and four waits, including presses inside the lead-in.
+
+Eight native marker cases and eight focused Swift tests passed. The app tests cover lifting before the fade and pressing a pad during the fade with either ready or cold source pages. The ready pad starts from its prepared read. The cold pad starts at its saved cue when its source is ready. The final runs and source hashes are in `TestBuilds/r994-queued-freeze.LBm1Rz/`. An earlier run saw one intermittent late grid-reset failure. The case passed on the final run.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
