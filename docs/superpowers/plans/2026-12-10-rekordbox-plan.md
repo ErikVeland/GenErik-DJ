@@ -30,6 +30,8 @@
 
 ### Task 1: Qualify the vendor round trip
 
+Use `tools/compare_rekordbox_db_capture.py` for paired authorised plaintext database snapshots and Collection XML exports. The [native capture evidence](../../coordination/external-library-sync-2.0.md#native-rekordbox-database-captures) shows why XML TrackID and desktop content ID need independent verification.
+
 **Files:**
 - Use: `docs/coordination/fixtures/rekordbox-roundtrip.xml`
 - Record: `docs/coordination/external-library-sync-2.0.md`

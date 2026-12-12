@@ -55,6 +55,23 @@ The **CUE / GRID / INFO** action and **Update Collection** return cues, beat pos
 
 The XML probe remains the first qualification step. If it fails to update the existing entry, capture that result before testing the device route. Use a disposable device export from the same test collection and compare the Collection IDs before and after **Update Collection**. Confirm access to the same files through the iPad document picker before choosing this path for a connector.
 
+### Native rekordbox database captures
+
+The pinned public XML exports report versions 5.8.6 and 6.6.2. Both pass the collection XML reader. Each has six tracks and 11 grid markers. The 5.8.6 export also holds eight memory cues and four playlist memberships. The 6.6.2 export has zero position marks and zero playlist memberships. [pyrekordbox XML example](https://pyrekordbox.readthedocs.io/en/stable/tutorial/xml.html) · [Pinned public fixtures](https://github.com/dylanljones/pyrekordbox/tree/50b4604d98dfd52740aa9e76d80c3a32dfa451ba/.testdata)
+
+The published plaintext desktop database has six tracks with distinct native IDs and UUIDs. The 6.6.2 XML and the database share six track titles. Their TrackIDs and full paths have zero exact matches. Treat these files as separate captures. Use XML and database copies from the same collection state before interpreting an identity change.
+
+```sh
+python3 tools/compare_rekordbox_db_capture.py before.sqlite after.sqlite \
+  --before-xml before.xml --after-xml after.xml
+```
+
+The command opens authorised plaintext captures in read-only mode. It checks native track IDs and UUID changes, both cue tables, key fields, folders and playlist membership rows. Optional XML exports link to native records only through unique full locations. The report retains unmatched and ambiguous counts and identifies missing tables. Use closed backups with matching schemas and no pending SQLite journal.
+
+A controlled tempo edit on a copy of the public database changed one existing track. The other five tracks and the other compared rows kept their values. Six new capture tests, 52 rekordbox XML tests and six Serato capture tests passed. The local receipt and fixture hashes are in `TestBuilds/r994-rekordbox-native-reference/`.
+
+The public v7 fixture failed the plaintext header check. Current-version qualification still needs paired XML and native captures from a named desktop version and an app read-back after restart. [Pinned rbox fixtures](https://github.com/dylanljones/rbox/tree/6d16c7b0047e1338e644346499d9daba647875d8/.testdata/RBv7)
+
 ## R994 Traktor Pro NML qualification
 
 Three public samples have NML version 20 and the program label `Traktor Pro 4`. The labels omit the patch version. All 16 collection entries have an `AUDIO_ID` and one `CUE_V2/GRID` marker with its own BPM. Each entry also carries a track-level `TEMPO`. [Pinned public samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)
