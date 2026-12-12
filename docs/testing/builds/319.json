@@ -1,0 +1,16 @@
+{
+  "notes": "R994 development release. Keep saved-loop tempo changes and queued releases on schedule. Reuse prepared Key Lock audio when a held loop returns to its previous tempo. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "5cefd23f43b3f54fbfffc9a99d7fd678512fb11f",
+  "sourceSHA256": "501c534ac98cb9ee6dce0773b333a940cc98bc2a0b1a9816978d62f7cf5f5114",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 13.97,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-319.log",
+  "build": 319,
+  "app": "TestBuilds/ipad/319/GenErikDJ.app",
+  "appSHA256": "6583f20d0746eac7828393ae6277f16754337351f5f2c44f149bc6048dd9565b",
+  "state": "ready",
+  "createdUTC": "2026-12-12T12:27:16.712781+00:00"
+}
