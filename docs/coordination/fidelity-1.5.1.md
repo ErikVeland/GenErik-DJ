@@ -331,9 +331,19 @@ GenErik now takes over a queued or audible ordinary Freeze preview at the exact 
 
 GenErik keeps the superseded waveform contact linked to the pad that took over. When that finger moves and lifts before the pad, the transport schedules a new unbounded read from the projected pad voice position. The transport rounds the projection to the source beat-tick grid. Pad lift parks at the saved cue and clears any scheduled read.
 
-The archived renderer separately places its start and source cursor 255 frames before the values in the replacement descriptor. GenErik uses its existing transport transition at the scheduled deadline. The archived mixer fixture reached voice installation with those positions. Paired mixed PCM, the preroll and a moved lift before the pad source is ready remain open. [Archive clock replay](../../tools/fidelity/arm_scrolling_freeze_pad_clock.py) · [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+GenErik uses its existing transport transition at the scheduled deadline. The archive uses an earlier audio handoff, as the mixed stereo replay below shows. [Archive clock replay](../../tools/fidelity/arm_scrolling_freeze_pad_clock.py) · [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
 All 28 focused Mac cases passed. The moved-finger test checks both lift orders, cancellation before the deadline and the exact first source frame after restart. Its file runs at 44.1 kHz with 48 kHz output. The separate mixer-load check passed all 40 cases serially. Its parallel run returned 19 capacity errors in streamed cases. Evidence is in `TestBuilds/r994-moved-freeze-runtime.oOvqlU/`. [Host tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Archived stereo audio on a moved Freeze lift
+
+TDJ1 latches the deck's reported source position when the waveform move starts. When that finger lifts first, TDJ1 seeks to the latched position plus the signed movement from the lift packet. The test supplies two deck reports and captures the original controller's seek commands. The mixer then runs the captured commands against a live pad voice and tagged stereo PCM. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+
+At unity rate and 44.1 kHz, the old pad voice fades as the seek voice starts. The seek voice reads 255 frames before the seek target and plays a different source region. The replacement pad voice starts 255 frames before its deadline and reads 255 frames before the projected continuation. In the replay, lift was at output frame 321,024 and the replacement started at 321,290 for a deadline of 321,545.
+
+All 24 replay cases passed with 64-, 128- and 256-frame callbacks. The 12 cases with prepared seek audio produced continuous stereo output. The other 12 cases produced 12 silent frames between the old and replacement pad voices. The pad audio was prepared in both sets. Evidence and input digests are in `TestBuilds/r994-moved-freeze-mix.YynOaC/`.
+
+Matching the warm stereo handoff in GenErik and checking a lift before the pad itself is ready remain open. The continuous-audio requirement applies when the intermediate seek audio is unavailable.
 
 ### R994 session clip lookup
 
