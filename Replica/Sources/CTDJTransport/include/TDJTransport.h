@@ -344,6 +344,8 @@ double tdj_playing_hotcue_preroll(double cue, double sample_rate);
 double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock);
 double tdj_prepared_hotcue_report(double position, double loop_in, double sample_rate, double speed,
                                   bool keylock, bool preview);
+double tdj_prepared_hotcue_reference_position(double position, double source_rate, double speed,
+                                              double output_rate, uint64_t frame, uint64_t start);
 double tdj_controller_scratch_press_frame(double position, double sample_rate, double bpm, double anchor);
 double tdj_controller_scratch_resume_frame(double position, double sample_rate, double speed, bool keylock);
 double tdj_controller_unsynced_scratch_resume_frame(double position, double sample_rate, double bpm,

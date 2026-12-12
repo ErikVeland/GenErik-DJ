@@ -4245,6 +4245,16 @@ double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double out
     return fmax(0, round(deadline * output_rate / 44100) - elapsed);
 }
 
+double tdj_prepared_hotcue_reference_position(double position, double source_rate, double speed,
+                                              double output_rate, uint64_t frame, uint64_t start) {
+    if (output_rate == 44100 || frame <= start)
+        return position;
+    // Correct the read head for rounding at launch and lift on the output clock.
+    double reference = round((double)frame * 44100 / output_rate) - round((double)start * 44100 / output_rate);
+    double difference = reference * output_rate - (double)(frame - start) * 44100;
+    return position + difference / output_rate * (float)speed * source_rate / 44100;
+}
+
 double tdj_prepared_hotcue_report(double position, double loop_in, double sample_rate, double speed,
                                   bool keylock, bool preview) {
     double reference_position = position * 44100 / sample_rate;
@@ -4275,6 +4285,11 @@ double tdj_promoted_hotcue_unsynced_frame(double report, double source_rate, dou
     return scratch_grid_frame(tick, anchor_time, time_per_tick) * source_rate / 44100;
 }
 
+static double promoted_hotcue_reference_delay(const tdj_engine *e) {
+    double elapsed = round((double)(e->frame - e->epoch_frame) * 44100 / e->rate);
+    return tdj_promoted_hotcue_unsynced_delay(elapsed, e->bpm, 44100);
+}
+
 static double early_preview_exit_frame(tdj_engine *e, int index) {
     deck *d = &e->decks[index];
     dry_transition *transition = &e->transitions[index];
@@ -4283,23 +4298,31 @@ static double early_preview_exit_frame(tdj_engine *e, int index) {
 
     double rate = d->asset->rate;
     double speed = source_rate(e, d);
-    double delay = d->synced ? 0 : tdj_promoted_hotcue_unsynced_delay(e->frame - e->epoch_frame, e->bpm, e->rate);
+    double projection_rate = d->keylock ? 44100 : e->rate;
+    double delay = d->synced ? 0 : d->keylock ? promoted_hotcue_reference_delay(e) :
+        tdj_promoted_hotcue_unsynced_delay(e->frame - e->epoch_frame, e->bpm, e->rate);
     double position;
     if (transition->preview_started && prepared_hotcue_waits_for_file(transition, d->position, e->frame)) {
-        double report = tdj_prepared_hotcue_report(d->position, d->loop_start, rate, speed, d->keylock, true);
+        double head = d->position;
+        if (d->keylock && !d->synced && d->state == TDJ_PLAYING)
+            head = tdj_prepared_hotcue_reference_position(head, rate, speed, e->rate, e->frame, d->last_start);
+        double report = tdj_prepared_hotcue_report(head, d->loop_start, rate, speed, d->keylock, true);
         if (d->keylock && (float)speed == 1)
-            report = fmax(d->position, d->loop_start + rate / 44100);
+            report = fmax(head, d->loop_start + rate / 44100);
         if (d->synced && d->bpm > 0) {
             double span = deck_beat(d, d->loop_end) - deck_beat(d, d->loop_start);
             double ticks = trunc((deck_beat(d, report) - d->downbeat) * 4096 + 0.5);
             double beat = tdj_promoted_hotcue_exit_beat(ticks / 4096, span);
             position = deck_frame(d, beat + d->downbeat);
         } else {
-            position = tdj_promoted_hotcue_unsynced_frame(report, rate, speed, d->bpm, d->anchor, delay, e->rate);
+            position = tdj_promoted_hotcue_unsynced_frame(report, rate, speed, d->bpm, d->anchor, delay, projection_rate);
         }
     } else if (!transition->preview_started && d->stopped_report_frame && !d->synced) {
-        double elapsed = (double)(e->frame - d->stopped_report_frame) + delay;
-        position = tdj_promoted_hotcue_unsynced_frame(d->stopped_report, rate, speed, d->bpm, d->anchor, elapsed, e->rate);
+        double elapsed = (double)(e->frame - d->stopped_report_frame);
+        if (d->keylock)
+            elapsed = round((double)e->frame * 44100 / e->rate) - round((double)d->stopped_report_frame * 44100 / e->rate);
+        position = tdj_promoted_hotcue_unsynced_frame(d->stopped_report, rate, speed, d->bpm, d->anchor,
+                                                     elapsed + delay, projection_rate);
     } else {
         return NAN;
     }
@@ -4366,8 +4389,11 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
     if (!preview_waits_for_file && ((audible_queue && unequal_rate) ||
         (d->state == TDJ_PLAYING && e->frame > d->last_start))) {
         double report = d->position;
+        bool reference_projection = d->keylock && !d->map.count;
+        if (reference_projection && !d->synced && d->state == TDJ_PLAYING)
+            report = tdj_prepared_hotcue_reference_position(report, d->asset->rate, speed, e->rate, e->frame, d->last_start);
         if (!d->map.count)
-            report = tdj_prepared_hotcue_report(d->position, d->loop_start, d->asset->rate, source_rate(e, d),
+            report = tdj_prepared_hotcue_report(report, d->loop_start, d->asset->rate, source_rate(e, d),
                                                d->keylock, prepared_preview);
         if (quantized) {
             if (unequal_rate)
@@ -4378,13 +4404,13 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
             position = deck_frame(d, beat + downbeat);
         } else if (!d->map.count) {
             position = tdj_promoted_hotcue_unsynced_frame(report, d->asset->rate, speed, d->bpm,
-                                                         d->anchor, delay, e->rate);
+                                                         d->anchor, reference_projection ? promoted_hotcue_reference_delay(e) : delay,
+                                                         reference_projection ? 44100 : e->rate);
         } else {
             position += delay * d->asset->rate / e->rate * speed;
         }
         // Keep the projected EOF destination while Key Lock supplies any readable pre-roll.
-        bool terminal_entry = d->keylock && !d->map.count;
-        if (!isfinite(position) || position < 0 || (position >= d->asset->frames && !terminal_entry))
+        if (!isfinite(position) || position < 0 || (position >= d->asset->frames && !reference_projection))
             position = d->position;
     }
 

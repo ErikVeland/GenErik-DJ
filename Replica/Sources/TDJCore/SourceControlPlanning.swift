@@ -325,8 +325,13 @@ extension SourceControl {
                 release.position = earlyExit
             } else if audiblePreview || (state.phase == .playing && snapshot.outputFrame > state.lastStartOutputFrame) {
                 var position = state.sourceFrame
-                let raw = state.preparedPreviewFrame ?? position
+                var raw = state.preparedPreviewFrame ?? position
                 let rate = state.sourceSampleRate ?? snapshot.sampleRate
+                let referenceProjection = state.keylock && state.adaptiveMap == nil
+                if referenceProjection, !state.synced, state.phase == .playing {
+                    raw = tdj_prepared_hotcue_reference_position(raw, rate, state.speed, snapshot.sampleRate,
+                        snapshot.outputFrame, state.lastStartOutputFrame)
+                }
                 let report = tdj_prepared_hotcue_report(raw, loopStart, rate, state.speed, state.keylock, hasPreview)
                 if state.synced, let timing = state.timing {
                     if unequalRate {
@@ -338,16 +343,17 @@ extension SourceControl {
                     position = timing.frame(atBeat: beat + offset)
                 } else {
                     let age = Double(snapshot.outputFrame - (snapshot.clockAnchorFrame ?? 0))
-                    let delay = tdj_promoted_hotcue_unsynced_delay(age, snapshot.masterBPM, snapshot.sampleRate)
+                    let projectionRate = referenceProjection ? 44_100 : snapshot.sampleRate
+                    let elapsed = referenceProjection ? (age * 44_100 / snapshot.sampleRate).rounded() : age
+                    let delay = tdj_promoted_hotcue_unsynced_delay(elapsed, snapshot.masterBPM, projectionRate)
                     if state.adaptiveMap == nil {
                         position = tdj_promoted_hotcue_unsynced_frame(report, rate, state.speed,
-                            state.grid?.bpm ?? 0, state.grid?.anchorFrame ?? 0, delay, snapshot.sampleRate)
+                            state.grid?.bpm ?? 0, state.grid?.anchorFrame ?? 0, delay, projectionRate)
                     } else {
                         position += delay * rate / snapshot.sampleRate * state.speed
                     }
                 }
-                let terminalEntry = state.keylock && state.adaptiveMap == nil && (Float(state.speed) == 1 || rate == 44100)
-                if position.isFinite, position >= 0, position < Double(frames) || terminalEntry {
+                if position.isFinite, position >= 0, position < Double(frames) || referenceProjection {
                     release.position = position
                 }
             }

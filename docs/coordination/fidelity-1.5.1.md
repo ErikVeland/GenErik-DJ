@@ -199,11 +199,39 @@ Longer loops, other source rates, changes during playback, other recall paths an
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
-The 90 file-start replays matched all release deadlines. All 60 playable TDJ1 requests matched their source frame. The other 30 used GenErik's existing Loop In fallback for requests before the file. All 60 playable cases stayed within 0.23% relative RMS error after the handoff. Fifty-five of 59 audible handoff windows stayed within 0.3%. The other four handoff differences remain open. The earlier 40 paired releases away from the file boundary also reproduced exactly.
+The 90 file-start replays matched all release deadlines. All 60 playable TDJ1 requests matched their source frame. The other 30 used GenErik's existing Loop In fallback for requests before the file. All 60 playable cases stayed within 0.23% relative RMS error after the handoff. Fifty-five of 59 audible handoff windows stayed within 0.3%. The [reference-clock replay](#r994-early-saved-loop-lift-on-the-reference-clock) revisits the other four handoffs. The earlier 40 paired releases away from the file boundary also reproduced exactly.
 
 The file-end PCM test runs TDJ1's original PCM16 decoder against a finite audio fixture. The decoder zero-fills the part of a request past the end of the file. All 58 native cache records from 20 short-read replays matched within `4.53e-7` relative RMS error. The archive can also synthesise later tail records. The native worker stops requests whose chunk starts beyond the source. This comparison covers cache output, and it leaves TDJ1's terminal playback mix open.
 
 Eleven focused Mac cases passed. The playback controller test kept a loop that ends at EOF active through a wrap. After lift, the deck reached Ended at the file length. Resident and streamed audio matched sample for sample, with no streaming continuity errors. Physical iPad acceptance stays deferred. The evidence, failed attempts and input digests are in `TestBuilds/r994-keylock-boundary.HIlPA8/`. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Early saved-loop lift on the reference clock
+
+Before this change, output-frame rounding moved eight unsynced Key Lock releases one grid tick at 48 and 96 kHz.
+The transport now projects the read head and delay on the 44.1 kHz reference clock.
+The audio handoff still uses its scheduled output frame. Stream preparation uses the same projection and supports native-rate file-end destinations.
+[Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stream preparation](../../Replica/Sources/TDJCore/SourceControlPlanning.swift)
+
+The early file-start stereo replay uses the original TDJ1 mixer and cache with one 44.1 kHz WAV excerpt.
+All 180 playable destinations and all 270 deadlines match across 44.1, 48 and 96 kHz output.
+The 90 destinations before the file use Loop In. Resident and streamed renders match, with zero missed reads.
+
+Three of the four earlier 44.1 kHz fade differences now match within 0.00019% relative RMS.
+In the fourth case, TDJ1 leaves 129 silent frames between voices. GenErik mixes the incoming voice earlier to shorten that gap.
+For the other playable cases, maximum fade RMS error is 0.00019% at 44.1 kHz, 6.52% at 48 kHz and 0.772% at 96 kHz.
+The higher-rate comparison uses linearly resampled TDJ1 PCM. At 48 kHz some settled reads differ by about one cache frame.
+An isolated deadline-phase trial reduced several 48 kHz errors and increased some fade errors. It remains outside the app source.
+A second trial kept that phase through signed pre-roll. Its largest settled 48 kHz error fell from 5.94% to 0.221%.
+Its largest 96 kHz settled error fell from 0.722% to 0.221%. Positions and deadlines stayed the same in both sets.
+The largest fade error in that trial was 3.06% in a synced lift. Further checks of `deadline-signed-phase.c` remain open.
+The stereo differences and physical acceptance remain open.
+
+The three-case native regression failed before the fix and passed after it.
+All 576 cold file-end comparisons reproduced their previous PCM, destinations and deadlines.
+The native renderer, 25 focused Swift cases and iOS ARM64 syntax check passed.
+The parked-loop test now checks the preparation task that the controller started while idle.
+The replay, source, failed attempts and stereo captures are in `TestBuilds/r994-early-file-boundary/`.
+[Native check](../../Replica/Scripts/keylock-render-check.cpp)
 
 ### R994 Saved-loop release at end of file
 

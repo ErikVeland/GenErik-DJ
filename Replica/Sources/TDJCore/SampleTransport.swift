@@ -705,6 +705,10 @@ public final class SampleTransport: @unchecked Sendable {
         return prepareSavedLoopCache(key: key, plan: plan, asset: asset)
     }
 
+    @MainActor package func savedLoopCachePreparation(deck: DeckID) -> Task<Bool, Never>? {
+        savedLoopPreparations[.init(deck: deck, slot: selectedSavedLoopSlots[deck, default: 0])]?.work
+    }
+
     @MainActor package func prepareFreezePadCaches(deck: DeckID, cues: [Int: Double], snapshot: PlaybackSnapshot) {
         guard canPrepareSavedLoopCache(deck: deck, snapshot: snapshot) else { return }
         let state = snapshot[deck]

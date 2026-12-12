@@ -643,10 +643,7 @@ import Testing
             await controller.flushSourcePreparations()
             let parked = try #require(controller.snapshotAndMessages().0)
             #expect(parked.a.loopEnabled && !parked.anyDeckActive)
-            // The gate lets this call retrieve existing work only.
-            controller.core.performanceWorkGate.setProtected(true)
-            let warming = controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked)
-            controller.core.performanceWorkGate.setProtected(false)
+            let warming = controller.core.savedLoopCachePreparation(deck: .a)
             let ready = await (try #require(warming)).value
             #expect(ready)
         }

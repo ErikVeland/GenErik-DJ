@@ -704,12 +704,16 @@ static void check_saved_loop_release_during_file_preroll() {
         bool audible_handoff;
         unsigned output_rate = 44100;
         bool audible_preview = false;
+        double release_position = 0;
     };
     const PreviewCase cases[] = {
         {0, 0.5, 64, false, false}, {86, 0.5, 64, false, false},
         {86, 0.5, 256, true, false}, {86, 0.8, 256, false, true},
         {22050, 0.8, 2048, false, false, 48000, true},
         {22050, 0.8, 2048, false, false, 96000, true},
+        {86, 0.625, 279, false, false, 48000, false, 307},
+        {258, 0.8, 1115, false, false, 48000, false, 1227},
+        {258, 0.625, 2229, false, false, 96000, false, 964},
     };
     for (const auto &test : cases) {
         auto *engine = tdj_engine_create(test.output_rate, 1);
@@ -736,6 +740,22 @@ static void check_saved_loop_release_during_file_preroll() {
         flux.flag = 1;
         assert(tdj_submit(engine, flux));
         tdj_render(engine, 0, nullptr, nullptr);
+        float left[block], right[block];
+        if (test.release_position) {
+            load.deck = 1;
+            load.load_loop_start = load.load_loop_end = 0;
+            assert(tdj_submit(engine, load));
+            tdj_command reference{};
+            reference.kind = TDJ_PLAY;
+            reference.deck = 1;
+            reference.generation = 1;
+            assert(tdj_submit(engine, reference));
+            for (unsigned remaining = test.output_rate / 2; remaining;) {
+                unsigned count = std::min(block, remaining);
+                tdj_render(engine, count, left, right);
+                remaining -= count;
+            }
+        }
 
         tdj_saved_loop_cache_request request{7, 1, 0, test.speed, loop_start, loop_end};
         tdj_saved_loop_cache_expect(engine, 0, request.ticket);
@@ -747,11 +767,11 @@ static void check_saved_loop_release_during_file_preroll() {
         preview.generation = 1;
         preview.saved_loop_cache_ticket = request.ticket;
         assert(tdj_submit(engine, preview));
-        float left[block], right[block];
         for (unsigned frame = 0; frame < test.held_frames; frame += block) {
-            tdj_render(engine, block, left, right);
-            if (!test.audible_preview)
-                assert(std::all_of(left, left + block, [](float sample) { return sample == 0; }));
+            unsigned count = std::min(block, test.held_frames - frame);
+            tdj_render(engine, count, left, right);
+            if (!test.audible_preview && !test.release_position)
+                assert(std::all_of(left, left + count, [](float sample) { return sample == 0; }));
         }
         if (test.audible_preview)
             assert(std::all_of(left, left + block, [](float sample) { return sample > 0.4f; }));
@@ -769,6 +789,12 @@ static void check_saved_loop_release_during_file_preroll() {
         lift.value = loop_start;
         lift.value2 = loop_end;
         assert(tdj_submit(engine, lift));
+        if (test.release_position) {
+            tdj_render(engine, 0, nullptr, nullptr);
+            tdj_snapshot snapshot{};
+            assert(tdj_read_snapshot(engine, &snapshot));
+            assert(snapshot.a.jump_pending && snapshot.a.pending_loop_position == test.release_position);
+        }
         for (unsigned call = 0; call < 24; ++call) {
             checking = true;
             tdj_render(engine, block, left, right);
