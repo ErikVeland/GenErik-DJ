@@ -21,11 +21,13 @@ final class ReferenceSavedLoopPCMReader {
     private var nextFrame: UInt64?
     private var inputFailure: (any Error)?
 
-    init(url: URL, sourceRate: Double, sourceFrames: UInt64, check: @escaping () throws -> Void) throws {
+    init(url: URL, sourceRate: Double, sourceFrames: UInt64, aacOnly: Bool = false,
+         check: @escaping () throws -> Void) throws {
         let probe = try Self.open(url)
         defer { ExtAudioFileDispose(probe) }
         var format = AudioStreamBasicDescription()
         try Self.get(probe, kExtAudioFileProperty_FileDataFormat, into: &format)
+        guard !aacOnly || format.mFormatID == kAudioFormatMPEG4AAC else { throw PCMStreamingError.unsupported }
         var length: Int64 = 0
         try Self.get(probe, kExtAudioFileProperty_FileLengthFrames, into: &length)
         let channels = format.mChannelsPerFrame
@@ -116,7 +118,8 @@ final class ReferenceSavedLoopPCMReader {
         var skip = frame
         let file = try Self.open(url)
         self.file = file
-        if nativeFirst >= sourcePeriod {
+        let canSeek = nativeFirst >= sourcePeriod
+        if canSeek && sourcePeriod != referencePeriod {
             if var decoderPacketTable {
                 try Self.requireSuccess(ExtAudioFileSetProperty(
                     file, kExtAudioFileProperty_PacketTable, UInt32(MemoryLayout<AudioFilePacketTableInfo>.size),
@@ -131,6 +134,10 @@ final class ReferenceSavedLoopPCMReader {
             skip = frame + referencePriming - (nativeFirst + priming) / sourcePeriod * referencePeriod
         } else {
             try Self.setClientFormat(output.format, on: file)
+            if canSeek {
+                try Self.requireSuccess(ExtAudioFileSeek(file, nativeFirst))
+                skip -= nativeFirst
+            }
         }
         while skip > 0 {
             let count = AVAudioFrameCount(min(skip, Int64(Self.capacity)))

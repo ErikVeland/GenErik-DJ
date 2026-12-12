@@ -690,10 +690,24 @@ and settled return PCM. The largest difference through scratch and the return fa
 0.00000024 of full scale. The largest prepared return error against the sequential TDJ1
 reference was 0.0162% relative RMS. The iOS ARM64 reader type check passed.
 
-The existing 44.1 kHz AAC path still uses the native float asset for preparation. Its largest
-settled return error was 0.0925% relative RMS in 48 control pairs. That input path, the other
-Core Audio formats and physical iPad acceptance remain open. Evidence is in
-`TestBuilds/r994-aac-seek-history.JBkkuu/`.
+Evidence is in `TestBuilds/r994-aac-seek-history.JBkkuu/`.
+
+### R994 AAC input at 44.1 kHz
+
+The prior 44.1 kHz AAC preparation used the native float playback asset. A trial with a
+separate same-rate converter still changed some signed 16-bit samples by one step. The reader
+now seeks and reads signed stereo directly at 44.1 kHz. It keeps bounded decoder history and
+uses the same deck clock. Other 44.1 kHz M4A codecs keep the existing playback PCM path.
+The worker also uses that PCM if the reference read fails at this rate.
+
+All 100 bounded windows from two AAC-LC music excerpts matched sequential Core Audio byte
+for byte. All 48 resident and streamed recall pairs matched sample for sample. The largest
+settled return error against the archived TDJ1 cache fell from 0.0925% to 0.0000271% relative
+RMS. The focused cache test also checked 44.1 kHz ALAC against its existing float path. The
+source digests stayed the same and the iOS ARM64 reader type check passed.
+
+Evidence is in `TestBuilds/r994-aac-44100-recall.z48eZd/`. Other Core Audio formats and
+physical iPad acceptance remain open.
 
 ### R994 Native WAV scratch entry and advance
 

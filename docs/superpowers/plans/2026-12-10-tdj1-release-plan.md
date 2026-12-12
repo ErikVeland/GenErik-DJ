@@ -158,7 +158,8 @@
 - [ ] Record Erik's decision on the scratch hold and return difference after physical comparison. Keep the acceptance check deferred.
 - [x] Qualify local ALAC in M4A through exact reference reads and paired app recall. [ALAC evidence](../../coordination/fidelity-1.5.1.md#r994-alac-input-for-prepared-recall)
 - [x] Qualify bounded AAC-LC reads and prepared recall at 24, 32 and 48 kHz. [AAC evidence](../../coordination/fidelity-1.5.1.md#r994-aac-input-for-prepared-recall)
-- [ ] Align the existing 44.1 kHz AAC preparation input with the reference and qualify the other Core Audio formats.
+- [x] Align the 44.1 kHz AAC-LC preparation input with the reference. [Same-rate AAC evidence](../../coordination/fidelity-1.5.1.md#r994-aac-input-at-441-khz)
+- [ ] Qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

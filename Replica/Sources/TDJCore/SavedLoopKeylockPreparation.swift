@@ -4,12 +4,13 @@ import Foundation
 enum SavedLoopPCMInput: Sendable {
     case native
     case referenceRateOnly
-    case normalisedFile(URL)
+    case normalisedFile(URL, atReferenceRate: Bool = false)
 
     static func audioFile(_ url: URL) -> Self {
         switch url.pathExtension.lowercased() {
         case "wav": .native
-        case "aif", "aiff", "aifc", "mp3", "m4a": .normalisedFile(url)
+        case "aif", "aiff", "aifc", "mp3": .normalisedFile(url)
+        case "m4a": .normalisedFile(url, atReferenceRate: true)
         default: .referenceRateOnly
         }
     }
@@ -47,8 +48,8 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         case .referenceRateOnly:
             guard rate == 44100 else { return nil }
             normalisedFile = nil
-        case .normalisedFile(let url):
-            normalisedFile = rate != 44100 ? url : nil
+        case .normalisedFile(let url, let atReferenceRate):
+            normalisedFile = rate != 44100 || atReferenceRate ? url : nil
         }
         let stretch = Double(tdj_saved_loop_cache_rate(state.speed, normalisedFile == nil ? rate : 44100))
         guard (0.125...8).contains(stretch), rate != 44100 || stretch != 1 else { return nil }
@@ -98,17 +99,25 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
 
     private func generateCache(asset: PCMAsset, check: @escaping () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
         try check()
-        let reader: TransportPCMReader
-        let sourceFrames: UInt64
         if let normalisedFile {
-            let source = try ReferenceSavedLoopPCMReader(url: normalisedFile, sourceRate: asset.sampleRate,
-                                                          sourceFrames: asset.frames, check: check)
-            reader = TransportPCMReader(read: source.read)
-            sourceFrames = source.frames
-        } else {
-            reader = try TransportPCMReader(asset)
-            sourceFrames = asset.frames
+            let atReferenceRate = sourceRate == ReferenceSavedLoopPCMReader.rate
+            do {
+                let source = try ReferenceSavedLoopPCMReader(url: normalisedFile, sourceRate: sourceRate,
+                                                              sourceFrames: asset.frames, aacOnly: atReferenceRate,
+                                                              check: check)
+                let cache = try generateCache(sourceFrames: source.frames, reader: TransportPCMReader(read: source.read),
+                                              check: check)
+                if cache != nil || !atReferenceRate { return cache }
+            } catch is PCMStreamingError where atReferenceRate {
+                // The existing playback PCM has the same clock at this rate.
+            }
+            try check()
         }
+        return try generateCache(sourceFrames: asset.frames, reader: TransportPCMReader(asset), check: check)
+    }
+
+    private func generateCache(sourceFrames: UInt64, reader: TransportPCMReader,
+                               check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
         if cacheRate == 1 {
             return try generateUnity(sourceFrames: sourceFrames, reader: reader, check: check)
         }
