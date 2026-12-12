@@ -275,6 +275,16 @@ Two 48 kHz Mac playback-controller cases produced identical resident and streame
 
 This path applies to 44.1 kHz sources when the replacement window precedes the original exit fade. Edits while holding the loop or during an overlapping handoff, exact musical PCM, other source rates and repeated edits remain open. Evidence and input digests are in `TestBuilds/r994-queued-tempo-replacement.nsCYuG/`. Physical iPad acceptance stays deferred.
 
+### R994 Tempo edit during a held saved loop
+
+A local or master tempo edit keeps the saved loop and its continuing position armed. When the handoff fits inside the loop, the renderer keeps the outgoing rate and schedules the replacement 512 reference frames after the edit. The existing stereo tail buffer carries the mix into live Key Lock. The later Flux lift projects from the new position. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+In 32 paired 44.1 kHz host comparisons, the source report 256 output frames after the handoff was within nine source frames of TDJ1. The later Flux lift reached its deadline in the same callback in every comparison. Lift destinations matched with Sync on and differed by five source frames with Sync off. Resident and streamed PCM matched, and the constant stereo signal stayed audible. The other 128 paired results reproduced. Six held-loop native cases checked the outgoing rate, the loop bounds and the later lift on both decks. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+The 48 kHz playback-controller cases matched resident and streamed PCM for both the master and local edit. All 19 focused Mac cases passed. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+Eight archive cases with a cold replacement went silent by the handoff. Four of eight additional Loop Out cases installed the replacement past the loop boundary and wrapped it on a mixer segment. That seam timing, overlapping releases, repeated edits and exact musical PCM remain open. Evidence and input digests are in `TestBuilds/r994-held-loop-tempo.CQbLCp/`. Physical iPad acceptance stays deferred.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

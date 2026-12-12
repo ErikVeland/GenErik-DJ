@@ -740,57 +740,86 @@ import Testing
         #expect(streamed.sourcePreparationFailures == 0 && !streamed.core.streamingSummary().continuityFailed)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [(0.8, 1.25), (1.25, 0.8)]) @MainActor
-    func masterTempoEditReplacesQueuedSavedLoopExit(rates: (Double, Double)) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (0.8, 1.25, false, true), (1.25, 0.8, false, true),
+        (0.8, 1.25, true, true), (1.25, 0.8, true, false),
+    ]) @MainActor
+    func savedLoopTempoEdit(scenario: (oldSpeed: Double, newSpeed: Double, held: Bool, synced: Bool)) async throws {
         let (streamed, resident, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
             resident.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
-        let (oldSpeed, newSpeed) = rates
+        let (oldSpeed, newSpeed, held, synced) = scenario
         let loop = 44100.0..<66150.0
-        for controller in [streamed, resident] {
-            try controller.setSync(true, deck: .a)
-            try controller.setKeylock(true, deck: .a)
-            try controller.setMasterBPM(120 * oldSpeed)
-            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
-            try controller.perform(.flux, deck: .a)
-            await controller.flushSourcePreparations()
+        func setRate(_ speed: Double, on controller: PlaybackController) throws {
+            if synced {
+                try controller.setMasterBPM(120 * speed)
+            } else {
+                try controller.setFreeRate(speed, deck: .a)
+            }
+        }
+        func lift(on controller: PlaybackController) async throws {
             let generation = try #require(controller.generations[.a])
-            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
-            await controller.flushSourcePreparations()
-            for _ in 0..<25 { _ = controller.core.renderOffline(frames: 128) }
             try controller.promoteHotcue(deck: .a, generation: generation, cue: loop.lowerBound, quantum: 0)
             try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
             await controller.flushSourcePreparations()
-            _ = controller.core.renderOffline(frames: 128)
-            let pending = try #require(controller.core.snapshot()?.a)
-            try #require(pending.jumpPending && pending.pendingLoopPosition == loop.upperBound)
+        }
+        for controller in [streamed, resident] {
+            try controller.setSync(synced, deck: .a)
+            try controller.setKeylock(true, deck: .a)
+            try setRate(oldSpeed, on: controller)
+            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+            if held && synced {
+                let parked = try #require(controller.core.snapshot())
+                let work = try #require(controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+                #expect(await work.value)
+            }
+            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
+            await controller.flushSourcePreparations()
+            for _ in 0..<(held ? 12 : 25) { _ = controller.core.renderOffline(frames: 128) }
+            if !held {
+                try await lift(on: controller)
+                _ = controller.core.renderOffline(frames: 128)
+                let pending = try #require(controller.core.snapshot()?.a)
+                try #require(pending.jumpPending && pending.pendingLoopPosition == loop.upperBound)
+            }
         }
         let before = try #require(streamed.core.snapshot())
         for controller in [streamed, resident] {
-            try controller.setMasterBPM(120 * newSpeed)
+            try setRate(newSpeed, on: controller)
             await controller.flushSourcePreparations()
         }
         let lead = Int((512 * before.sampleRate / track.analysis.sampleRate).rounded())
         let queued = try #require(streamed.core.snapshot())
         let pendingFrames = (queued.a.pendingJumpBeat - queued.masterBeat) * queued.sampleRate * 60 / queued.masterBPM
-        #expect(abs(pendingFrames - Double(lead)) < 0.001)
+        if !held { #expect(abs(pendingFrames - Double(lead)) < 0.001) }
         for offset in stride(from: 0, to: lead, by: 128) {
             let count = min(128, lead - offset)
             let actual = streamed.core.renderOffline(frames: count)
             let expected = resident.core.renderOffline(frames: count)
             #expect(actual.left == expected.left && actual.right == expected.right)
         }
-        #expect(streamed.core.snapshot()?.a.jumpPending == true)
+        #expect(streamed.core.snapshot()?.a.jumpPending == !held)
         let actual = streamed.core.renderOffline(frames: 1)
         let expected = resident.core.renderOffline(frames: 1)
         #expect(actual.left == expected.left && actual.right == expected.right)
         let released = try #require(streamed.core.snapshot()?.a)
-        #expect(released.phase == .playing && !released.loopEnabled && !released.jumpPending)
+        #expect(released.phase == .playing && released.loopEnabled == held && !released.jumpPending)
         #expect(released.sourceFrame > before.a.sourceFrame && released.sourceFrame - before.a.sourceFrame < 1024)
-        #expect(abs(released.sourceFrame - released.continuingFrame) < 2)
+        if held {
+            #expect(released.touchActive && released.loopStart == loop.lowerBound && released.loopEnd == loop.upperBound)
+            #expect(released.continuingFrame == before.a.continuingFrame)
+            for controller in [streamed, resident] { try await lift(on: controller) }
+            let planned = try #require(streamed.core.snapshot()?.a)
+            #expect(!planned.touchActive && planned.jumpPending)
+            #expect(planned.pendingLoopPosition == resident.core.snapshot()?.a.pendingLoopPosition)
+        } else {
+            #expect(abs(released.sourceFrame - released.continuingFrame) < 2)
+        }
         #expect(streamed.sourcePreparationFailures == 0 && !streamed.core.streamingSummary().continuityFailed)
     }
 
