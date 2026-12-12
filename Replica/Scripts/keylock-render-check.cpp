@@ -797,6 +797,8 @@ static void check_saved_loop_release_at_file_end() {
         double speed = 1;
         unsigned last_audible = 0;
         bool prepared = true;
+        unsigned tempo_edit = 0;
+        double next_rate = 0;
     };
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
@@ -810,6 +812,9 @@ static void check_saved_loop_release_at_file_end() {
         {false, loop_end, 17664, 66565, 18174, 1.25, 18173, false},
         {true, loop_end, 17664, loop_end, 18152, 1.25, 0, false},
         {true, loop_end, 44416, loop_end, 44612, 0.5, 0, false},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28408, true, 27514, 1.25},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28456, true, 27690, 1.25},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28520, true, 28138, 1.25},
     };
     std::vector<float> source(2 * rate * 2, 0.25f);
     std::vector<float> peer_pcm(4 * rate * 2, 0);
@@ -881,7 +886,7 @@ static void check_saved_loop_release_at_file_end() {
         preview.value = rate;
         preview.value3 = test.synced;
         if (test.speed != 1 && test.prepared) {
-            constexpr unsigned cache_frames = 25000;
+            const unsigned cache_frames = test.speed < 1 ? 40000 : 25000;
             std::vector<float> cache(2 * cache_frames, 0.25f);
             const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.speed, true) /
                                                      test.speed / 2200) * 2200;
@@ -889,6 +894,14 @@ static void check_saved_loop_release_at_file_end() {
             tdj_saved_loop_cache_expect(engine, 0, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
             preview.saved_loop_cache_ticket = request.ticket;
+            if (test.tempo_edit) {
+                const auto alternate_first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(
+                    rate, rate, test.next_rate, true) / test.next_rate / 2200) * 2200;
+                tdj_saved_loop_cache_request alternate{8, 1, alternate_first, test.next_rate, rate, loop_end};
+                tdj_saved_loop_cache_expect_at(engine, 0, TDJ_SAVED_LOOP_ALTERNATE_SLOT, alternate.ticket);
+                assert(tdj_publish_saved_loop_cache_at(engine, 0, TDJ_SAVED_LOOP_ALTERNATE_SLOT, alternate,
+                                                       cache.data(), cache_frames));
+            }
         }
         assert(tdj_submit(engine, preview));
         render(test.lift);
@@ -907,24 +920,33 @@ static void check_saved_loop_release_at_file_end() {
         tdj_snapshot snapshot{};
         assert(tdj_read_snapshot(engine, &snapshot));
         assert(snapshot.a.jump_pending && snapshot.a.pending_loop_position == test.destination);
-        assert(std::lround(snapshot.a.jump_beat * beat_frames) == press + test.deadline);
+        if (!test.tempo_edit)
+            assert(std::lround(snapshot.a.jump_beat * beat_frames) == press + test.deadline);
         if (test.last_audible) {
             unsigned last_audible = 0;
             float previous = 0;
             float largest_end_step = 0;
-            for (unsigned frame = test.lift; frame < test.last_audible + 2 * block; frame += block) {
-                render(block);
-                for (unsigned i = 0; i < block; ++i) {
+            const unsigned check_from = test.tempo_edit ? test.tempo_edit : test.last_audible - 88;
+            for (unsigned frame = test.lift; frame < test.last_audible + 2 * block;) {
+                if (frame == test.tempo_edit) {
+                    auto tempo = command(TDJ_TEMPO);
+                    tempo.value = 120 * test.next_rate;
+                    assert(tdj_submit(engine, tempo));
+                }
+                const unsigned count = test.tempo_edit > frame ? std::min(block, test.tempo_edit - frame) : block;
+                render(count);
+                for (unsigned i = 0; i < count; ++i) {
                     if (std::abs(left[i]) > 1e-7f)
                         last_audible = frame + i;
-                    if (frame + i >= test.last_audible - 88 && frame + i <= test.last_audible + 1)
+                    if (frame + i >= check_from && frame + i <= test.last_audible + 1)
                         largest_end_step = std::max(largest_end_step, std::abs(left[i] - previous));
                     previous = left[i];
                 }
+                frame += count;
             }
-            assert(last_audible == test.last_audible);
-            if (test.speed == 1)
+            if (test.speed == 1 || test.tempo_edit)
                 assert(largest_end_step < 0.006f);
+            assert(last_audible == test.last_audible);
         } else {
             const unsigned handoff_wait = test.deadline - test.lift;
             if (handoff_wait > 256) {

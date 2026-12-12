@@ -639,6 +639,32 @@ return audio. The native renderer, 36 focused Swift cases and iOS ARM64 syntax
 check passed. Evidence is in `TestBuilds/r994-flux-native-rate/`. Other output
 clocks, broader EOF and physical acceptance remain open.
 
+### R994 Tempo edits during prepared file-end release
+
+The prepared voice now keeps its playback rate through the file-end fade.
+When a tempo edit cannot start a complete replacement before EOF, GenErik
+keeps the scheduled release and its prepared audio. If a replacement starts
+and its cache covers the tail, it uses that cache through retirement. Once
+the file-end stop begins, a pending tempo fade cannot restart the voice.
+
+In 72 prepared tagged replays, the largest sample step fell from 0.288 to
+0.00195 on a ±1 sample scale. All 144 prepared and cold resident and
+streamed pairs reached Ended. No comparison had a silent frame in the
+measured handoff. The 72 cold captures and 460 earlier interior captures
+reproduced byte for byte.
+
+In 24 stereo comparisons at EOF, the retained voice matched the no-edit
+control sample for sample. Both captures used the same callback boundaries.
+The previous source differed in 20 of those comparisons. These checks
+verify continuity through the retained release. In the prepared tagged
+comparisons, 30 of 72 last audible frames now match TDJ1, up from 10.
+
+Three new native cases cover edits before the scheduled fade and after the
+loop clears. The native renderer, 34 focused Swift cases and iOS ARM64 syntax
+check passed. Evidence is in `TestBuilds/r994-flux-tempo-eof/`. Exact terminal
+replacement timing, cold EOF audio differences and physical acceptance
+remain open.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)
