@@ -115,3 +115,19 @@ Expected: PASS.
 - [ ] **Step 5: Repeat Task 1 on the app build**
   - Expected: the same Serato entries update after restart in both directions.
 - [ ] **Step 6: Commit**
+
+### Qualification helper for MP3 tag edits
+
+**Files**
+
+- `tools/check_mp3_tag_update.py` compares a disposable original and edited copy.
+- `tools/test_mp3_tag_update.py` checks the comparison and rejects malformed input.
+
+**Verification**
+
+- [x] Check that inserting or resizing a leading ID3 tag preserves all later bytes.
+- [x] Check that changing a sample byte, a gapless header byte or a trailing tag fails.
+- [x] Run the check on generated constant and variable bitrate MP3 files.
+- [x] Record the supported layouts and retain the disposable-library gate for Serato.
+
+See [R994 MP3 tag verification](../../coordination/external-library-sync-2.0.md#r994-mp3-tag-verification).

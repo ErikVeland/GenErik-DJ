@@ -50,3 +50,17 @@ The shared transaction uses coordinated revision checks for each replacement and
 The host checks cover validation before the first write, duplicate targets, backups, late failure, loss of an acknowledgement, a newer edit, a corrupt backup and deferral during performance. All 36 focused sync checks passed in the host runner and the SwiftPM release run, including nine batch transaction checks. A separate process exited immediately after the first replacement. The next process restored the first file from disk and left the untouched second file in place. The host logs are in `TestBuilds/r994-batch-recovery.deTcFZ/`.
 
 Process restart recovery uses the recorded target URL and depends on access through the connector. Qualify stable track identity and writable provider access before enabling recovery for actual vendor libraries. The transaction does not qualify any vendor format or tag writer.
+
+## R994 MP3 tag verification
+
+Run this command on two disposable copies of the same MP3.
+
+```sh
+python3 tools/check_mp3_tag_update.py original.mp3 edited.mp3
+```
+
+The command compares every byte after the leading ID3v2 tag. It reports the encoded MPEG frame count, byte count and SHA-256 digest. The comparison includes the Xing or LAME frame and any trailing ID3v1 tag. The digest covers the encoded MPEG frames. The checker accepts standard leading ID3v2.3 or ID3v2.4 tags with zero header flags, as well as untagged MPEG Layer III files. Use the qualification record to track cases with other tag layouts. [ID3v2.4 structure](https://id3.org/id3v2.4.0-structure)
+
+All seven focused tests passed. They include a changed audio byte, a changed gapless header byte, a changed trailing tag and a malformed input. Four generated MP3 pairs passed the byte comparison and produced identical decoded WAVs. A padding edit to a GenErik MP3 export also passed. On the variable-bitrate fixture, `afinfo` reported byte 547 as the audio offset. The first MPEG frame starts at byte 130 and contains the Xing header. The checker covered that frame and rejected a change inside it. Evidence is in `TestBuilds/r994-tag-proof.MpPq7o/`. [AudioFile data offset](https://developer.apple.com/documentation/audiotoolbox/kaudiofilepropertydataoffset)
+
+Serato qualification still needs a disposable library with the exact app version, the fields it writes, the same track after restart and iPad provider access.
