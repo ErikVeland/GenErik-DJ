@@ -244,3 +244,9 @@ The three new tests failed before the fix. All 39 focused sync tests passed afte
 - [x] Clear a denied replacement from the journal and retain any earlier write for recovery.
 - [x] Run the focused sync and security-scope checks. All 48 Swift tests passed.
 - [ ] Verify the result with the provider used by each qualified connector. [Host evidence](../../coordination/external-library-sync-2.0.md#playback-gate-at-the-provider-boundary)
+
+### Task 10: Verify new playlist members
+
+- [x] Require a common track link before the merge adds an ID to an existing destination playlist.
+- [x] Reject a staged addition if the provider document has no matching track with a reported media identity.
+- [x] Preserve the order and repeated occurrences of existing members. [Playlist link verification](../../coordination/external-library-sync-2.0.md#verify-new-playlist-members)

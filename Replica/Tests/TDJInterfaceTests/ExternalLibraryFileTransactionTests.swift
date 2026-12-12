@@ -73,18 +73,24 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     func write(_ proposal: ExternalLibrarySyncProposal, to data: Data) throws -> Data {
         let snapshot = try read(data)
         var tracks = snapshot.tracks
+        var playlists = snapshot.playlists
         for write in proposal.writes {
-            guard case .track(let identity) = write.itemIdentity,
-                let index = tracks.firstIndex(where: { $0.identity == identity })
-            else { continue }
-            if write.fields.key != .unknown { tracks[index].key = write.fields.key }
-            if write.fields.beatGrid != .unknown { tracks[index].beatGrid = write.fields.beatGrid }
-            if write.fields.cues != .unknown { tracks[index].cues = write.fields.cues }
+            switch write.itemIdentity {
+            case .track(let identity):
+                guard let index = tracks.firstIndex(where: { $0.identity == identity }) else { continue }
+                if write.fields.key != .unknown { tracks[index].key = write.fields.key }
+                if write.fields.beatGrid != .unknown { tracks[index].beatGrid = write.fields.beatGrid }
+                if write.fields.cues != .unknown { tracks[index].cues = write.fields.cues }
+            case .playlist(let identity):
+                guard let index = playlists.firstIndex(where: { $0.identity == identity }) else { continue }
+                if write.fields.orderedTrackIDs != .unknown { playlists[index].orderedTrackIDs = write.fields.orderedTrackIDs }
+                if write.fields.parentFolderID != .unknown { playlists[index].parentFolderID = write.fields.parentFolderID }
+            }
         }
         return try JSONEncoder.sorted.encode(
             ExternalLibrarySnapshot(
                 kind: snapshot.kind, libraryID: snapshot.libraryID, sourceRevision: snapshot.sourceRevision,
-                tracks: rewriteTracks(tracks), playlists: snapshot.playlists))
+                tracks: rewriteTracks(tracks), playlists: playlists))
     }
 }
 
@@ -324,6 +330,52 @@ func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: Inval
     #expect(files.replacementCount == 0)
 }
 
+@Test func externalLibraryFileTransactionRejectsNewPlaylistMemberMissingFromTheDestination() async throws {
+    let playlist = ExternalLibraryPlaylistSnapshot(
+        identity: .init(libraryID: "library", nativeID: "playlist"), name: "Warm up", orderedTrackIDs: .value(["track"]))
+    let original = try libraryData(key: .unknown, playlists: [playlist])
+    let revision = ExternalLibraryRevision(data: original)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    var fields = ExternalLibraryWriteFields()
+    fields.orderedTrackIDs = .value(["track", "unlinked"])
+    let write = ExternalLibraryWriteProposal(
+        target: .external, itemIdentity: .playlist(playlist.identity), expectedRevision: revision.digest, fields: fields)
+    let proposal = ExternalLibrarySyncProposal(
+        localRevision: "local", externalRevision: revision.digest, writes: [write], conflicts: [])
+
+    await #expect(throws: ExternalLibraryFileTransactionError.invalidProposal) {
+        try await makeTransaction(files).commit(
+            proposal, to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
+    }
+
+    #expect(files.currentBytes == original)
+    #expect(files.replacementCount == 0)
+}
+
+@Test func externalLibraryFileTransactionAddsATrackAlreadyInTheDestination() async throws {
+    let playlist = ExternalLibraryPlaylistSnapshot(
+        identity: .init(libraryID: "library", nativeID: "playlist"), name: "Warm up", orderedTrackIDs: .value([]))
+    let original = try libraryData(key: .unknown, playlists: [playlist])
+    let revision = ExternalLibraryRevision(data: original)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    var fields = ExternalLibraryWriteFields()
+    fields.orderedTrackIDs = .value(["track"])
+    let write = ExternalLibraryWriteProposal(
+        target: .external, itemIdentity: .playlist(playlist.identity), expectedRevision: revision.digest, fields: fields)
+    let proposal = ExternalLibrarySyncProposal(
+        localRevision: "local", externalRevision: revision.digest, writes: [write], conflicts: [])
+
+    _ = try await makeTransaction(files, recovery: recovery).commit(
+        proposal, to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
+
+    let saved = try JSONLibraryAdapter().read(files.currentBytes)
+    #expect(saved.playlists.first?.orderedTrackIDs == .value(["track"]))
+    #expect(saved.tracks == (try JSONLibraryAdapter().read(original).tracks))
+    #expect(files.replacementCount == 1)
+}
+
 @Test func coordinatedExternalLibraryFileAccessCommitsARecoverableLocalDocument() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -381,10 +433,12 @@ private func libraryProposal(
         ], conflicts: [])
 }
 
-private func libraryData(key: ExternalFieldState<MusicalKey>) throws -> Data {
+private func libraryData(
+    key: ExternalFieldState<MusicalKey>, playlists: [ExternalLibraryPlaylistSnapshot] = []
+) throws -> Data {
     let track = ExternalLibraryTrackSnapshot(
         identity: .init(libraryID: "library", nativeID: "track"), mediaIdentity: .value("media"), key: key)
     let snapshot = ExternalLibrarySnapshot(
-        kind: .rekordbox, libraryID: "library", sourceRevision: "placeholder", tracks: [track], playlists: [])
+        kind: .rekordbox, libraryID: "library", sourceRevision: "placeholder", tracks: [track], playlists: playlists)
     return try JSONEncoder.sorted.encode(snapshot)
 }

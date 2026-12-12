@@ -204,6 +204,14 @@ final class ExternalLibraryFileTransaction: Sendable {
                 guard var playlist = playlists[identity] else {
                     throw ExternalLibraryFileTransactionError.invalidProposal
                 }
+                let linkedMembers = ExternalLibrarySyncMerger.playlistOrderUsesLinkedTracks(
+                    fields.orderedTrackIDs, replacing: playlist.orderedTrackIDs
+                ) { nativeID in
+                    let trackID = ExternalTrackIdentity(libraryID: identity.libraryID, nativeID: nativeID)
+                    guard case .value(let media)? = tracks[trackID]?.mediaIdentity else { return false }
+                    return !media.isEmpty
+                }
+                guard linkedMembers else { throw ExternalLibraryFileTransactionError.invalidProposal }
                 if fields.parentFolderID != .unknown { playlist.parentFolderID = fields.parentFolderID }
                 if fields.orderedTrackIDs != .unknown { playlist.orderedTrackIDs = fields.orderedTrackIDs }
                 playlists[identity] = playlist

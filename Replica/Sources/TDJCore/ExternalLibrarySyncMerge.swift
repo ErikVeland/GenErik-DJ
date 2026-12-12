@@ -140,6 +140,7 @@ public enum ExternalLibrarySyncMerger {
         var localWrites: [ExternalLibraryWriteProposal] = []
         var externalWrites: [ExternalLibraryWriteProposal] = []
         var conflicts: [ExternalLibrarySyncConflict] = []
+        var linkedTrackIDs = Set<String>()
 
         for identity in baseTracks.keys.sorted(by: trackIdentityOrder) {
             guard let baseTrack = baseTracks[identity] else { continue }
@@ -166,6 +167,7 @@ public enum ExternalLibrarySyncMerger {
                         external: .mediaIdentity(externalTrack.mediaIdentity)))
                 continue
             }
+            linkedTrackIDs.insert(identity.nativeID)
 
             var localFields = ExternalLibraryWriteFields()
             var externalFields = ExternalLibraryWriteFields()
@@ -212,6 +214,20 @@ public enum ExternalLibrarySyncMerger {
                 identity: .playlist(identity), wrap: ExternalLibraryFieldValue.orderedTrackIDs,
                 setLocal: { localFields.orderedTrackIDs = $0 }, setExternal: { externalFields.orderedTrackIDs = $0 },
                 conflicts: &conflicts)
+            if !playlistOrderUsesLinkedTracks(localFields.orderedTrackIDs, replacing: localPlaylist.orderedTrackIDs,
+                                             isLinked: linkedTrackIDs.contains)
+                || !playlistOrderUsesLinkedTracks(externalFields.orderedTrackIDs, replacing: externalPlaylist.orderedTrackIDs,
+                                                  isLinked: linkedTrackIDs.contains)
+            {
+                localFields.orderedTrackIDs = .unknown
+                externalFields.orderedTrackIDs = .unknown
+                conflicts.append(
+                    .init(
+                        itemIdentity: .playlist(identity), field: .orderedTrackIDs,
+                        base: .orderedTrackIDs(basePlaylist.orderedTrackIDs),
+                        local: .orderedTrackIDs(localPlaylist.orderedTrackIDs),
+                        external: .orderedTrackIDs(externalPlaylist.orderedTrackIDs)))
+            }
             mergeField(
                 base: basePlaylist.parentFolderID, local: localPlaylist.parentFolderID,
                 external: externalPlaylist.parentFolderID, field: .parentFolderID,
@@ -331,13 +347,24 @@ public enum ExternalLibrarySyncMerger {
         return result
     }
 
+    /// Existing memberships can move in the order. New members must already have a track link.
+    package static func playlistOrderUsesLinkedTracks(
+        _ order: ExternalFieldState<[String]>, replacing existingOrder: ExternalFieldState<[String]>,
+        isLinked: (String) -> Bool
+    ) -> Bool {
+        guard case .value(let ids) = order else { return true }
+        let existing: Set<String>
+        if case .value(let members) = existingOrder { existing = Set(members) } else { existing = [] }
+        return ids.allSatisfy { existing.contains($0) || isLinked($0) }
+    }
+
     private static func mediaIdentityUnverifiedOrChanged(
         base: ExternalFieldState<String>, local: ExternalFieldState<String>, external: ExternalFieldState<String>
     ) -> Bool {
         guard case .value(let baseIdentity) = base, case .value(let localIdentity) = local,
             case .value(let externalIdentity) = external
         else { return true }
-        return localIdentity != baseIdentity || externalIdentity != baseIdentity
+        return baseIdentity.isEmpty || localIdentity != baseIdentity || externalIdentity != baseIdentity
     }
 
     private static func trackIdentityOrder(_ left: ExternalTrackIdentity, _ right: ExternalTrackIdentity) -> Bool {

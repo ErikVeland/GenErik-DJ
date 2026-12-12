@@ -12,12 +12,13 @@ private let syncBaseGrid = try! BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 4
 private let syncExternalGrid = try! BeatGrid(bpm: 123, anchorFrame: 20, sampleRate: 48_000)
 
 private func syncTrack(
+    identity: ExternalTrackIdentity = syncTrackIdentity,
     mediaIdentity: ExternalFieldState<String> = .value("sha256:media-42"),
     key: ExternalFieldState<MusicalKey> = .unknown,
     beatGrid: ExternalFieldState<BeatGrid> = .unknown,
     cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
 ) -> ExternalLibraryTrackSnapshot {
-    .init(identity: syncTrackIdentity, mediaIdentity: mediaIdentity, key: key, beatGrid: beatGrid, cues: cues)
+    .init(identity: identity, mediaIdentity: mediaIdentity, key: key, beatGrid: beatGrid, cues: cues)
 }
 
 private func syncSnapshot(
@@ -150,4 +151,51 @@ private func syncSnapshot(
     #expect(localWrite.fields.parentFolderID == .value("folder-b"))
     #expect(externalWrite.itemIdentity == .playlist(syncPlaylistIdentity))
     #expect(externalWrite.fields.orderedTrackIDs == .value(["track-43", "track-42"]))
+}
+
+@Test(arguments: [false, true])
+func externalSyncRejectsNewPlaylistMembersWithoutACommonTrackLink(targetHasTrack: Bool) throws {
+    let existing = syncTrack()
+    let new = syncTrack(
+        identity: .init(libraryID: syncTrackIdentity.libraryID, nativeID: "track-43"),
+        mediaIdentity: .value("sha256:media-43"))
+    let original = ExternalLibraryPlaylistSnapshot(
+        identity: syncPlaylistIdentity, name: "Warm up", orderedTrackIDs: .value(["track-42"]))
+    var changed = original
+    changed.orderedTrackIDs = .value(["track-42", "track-43"])
+    let base = syncSnapshot(revision: "base", tracks: [existing], playlists: [original])
+    let local = syncSnapshot(revision: "local-2", tracks: [existing, new], playlists: [changed])
+    let external = syncSnapshot(
+        revision: "external-2", tracks: targetHasTrack ? [existing, new] : [existing], playlists: [original])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+
+    #expect(proposal.writes.isEmpty)
+    let conflict = try #require(proposal.conflicts.first)
+    #expect(conflict.itemIdentity == .playlist(syncPlaylistIdentity))
+    #expect(conflict.field == .orderedTrackIDs)
+    #expect(conflict.local == .orderedTrackIDs(changed.orderedTrackIDs))
+}
+
+@Test func externalSyncAddsAnAlreadyLinkedTrackAndPreservesRepeatedMembers() throws {
+    let tracks = [
+        syncTrack(),
+        syncTrack(
+            identity: .init(libraryID: syncTrackIdentity.libraryID, nativeID: "track-43"),
+            mediaIdentity: .value("sha256:media-43")),
+    ]
+    let original = ExternalLibraryPlaylistSnapshot(
+        identity: syncPlaylistIdentity, name: "Warm up", orderedTrackIDs: .value(["track-42", "track-42"]))
+    var changed = original
+    changed.orderedTrackIDs = .value(["track-42", "track-43", "track-42"])
+    let base = syncSnapshot(revision: "base", tracks: tracks, playlists: [original])
+    let local = syncSnapshot(revision: "local-2", tracks: tracks, playlists: [original])
+    let external = syncSnapshot(revision: "external-2", tracks: tracks, playlists: [changed])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+
+    #expect(proposal.conflicts.isEmpty)
+    let write = try #require(proposal.writes.first)
+    #expect(write.target == .local)
+    #expect(write.fields.orderedTrackIDs == changed.orderedTrackIDs)
 }

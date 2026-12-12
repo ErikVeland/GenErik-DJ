@@ -171,6 +171,14 @@ The host tests delay provider access on disposable files. They check the first r
 
 All five cases reproduced before the change and passed after it. All 48 focused Swift tests passed. Logs and source hashes are in `TestBuilds/r994-coordinated-library-gate/`.
 
+### Verify new playlist members
+
+A playlist update can add a track only after the last common snapshot links the same native ID and media identity. Both apps must still report that identity. The merger records a playlist-order conflict if a new member fails that check. Existing members can move, and the list keeps repeated occurrences.
+
+Before a single-document replacement, staged validation checks that each new member resolves to a track in the current destination document. The destination must report a media identity. This catches proposals that bypass the merger.
+
+Three invalid cases reproduced before the fix. The final checks cover both merge directions, a valid addition, repeated membership, rejection before replacement and provider recovery. All 52 focused Swift tests and the iOS ARM64 Swift parse passed. See `TestBuilds/r994-playlist-member-links/`.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.
