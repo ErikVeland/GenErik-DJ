@@ -1,0 +1,16 @@
+{
+  "notes": "R994 iPad test release. Match the TDJ1 reference for prepared Key Lock saved-loop recall on 44.1 kHz AIFF and AIFC. Add checks for MP3 recall and qualify Serato metadata comparisons. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "624e3f03bdc7cd71f6cbbacd078eafac0c064448",
+  "sourceSHA256": "e7c8e7e6452e0cadb0728ae8e747300e9e2b0b1b32007d10824c44619d074111",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 48.32,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-323.log",
+  "build": 323,
+  "app": "TestBuilds/ipad/323/GenErikDJ.app",
+  "appSHA256": "ada72bdc80d4fad249bf27997906e3d3bc38406460ad857ed08e60f0e475a49e",
+  "state": "ready",
+  "createdUTC": "2026-12-12T16:53:55.481290+00:00"
+}
