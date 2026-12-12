@@ -1017,6 +1017,7 @@ static void check_saved_loop_tempo_edit() {
         saturated.later_edits.push_back(offset);
     const Burst after_release{{64, 128}, 4031, 46962.5};
     const Burst after_synced_release{{64, 128}, 18474, 66671.2};
+    const Burst after_release_48{{}, 4387, 49003.13573};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -1035,6 +1036,7 @@ static void check_saved_loop_tempo_edit() {
         bool compare_prepared_fade = false;
         bool compare_prepared_release = false;
         unsigned file_rate = rate;
+        unsigned output_rate = rate;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -1101,6 +1103,7 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release},
         {0.8, 1.25, 64, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3773, &after_release, 0, false, false, 48000},
         {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release, 0, false, false, 96000},
+        {1.25, 0.8, 70, 0, true, 0, false, false, 48482, 4037, 1536, 0, 0, 4107, &after_release_48, 0, false, false, rate, 48000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1120,7 +1123,8 @@ static void check_saved_loop_tempo_edit() {
     for (auto test : cases) {
         const double loop_end = 1.5 * test.file_rate;
         const double source_scale = static_cast<double>(test.file_rate) / rate;
-        auto *engine = tdj_engine_create(rate, 1);
+        const double output_scale = static_cast<double>(test.output_rate) / rate;
+        auto *engine = tdj_engine_create(test.output_rate, 1);
         assert(engine);
         auto command = [&](int kind) {
             tdj_command value{};
@@ -1198,7 +1202,7 @@ static void check_saved_loop_tempo_edit() {
             test.prepared_return_frame || test.compare_prepared_fade;
         const auto press = test.synced ? std::lround(2 * 22050 / test.old_speed) - lead
                                        : 2 * 22050 + (align_archive_clock ? 0 : 11130);
-        render(press);
+        render(static_cast<unsigned>(std::lround(press * output_scale)));
         auto preview = command(TDJ_CUE_RECALL);
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
         preview.value = test.file_rate;
@@ -1253,10 +1257,11 @@ static void check_saved_loop_tempo_edit() {
             assert(tdj_submit(engine, lift));
         };
         if (test.release_edit_frame) {
-            render(lift_frame);
+            const auto lift_output_frame = static_cast<unsigned>(std::lround(lift_frame * output_scale));
+            render(lift_output_frame);
             release();
             unsigned elapsed = test.release_edit_frame;
-            render(elapsed - lift_frame, true);
+            render(elapsed - lift_output_frame, true);
             tempo.value = (test.synced ? 120 : 1) * test.new_speed;
             assert(tdj_submit(engine, tempo));
             if (test.burst) {

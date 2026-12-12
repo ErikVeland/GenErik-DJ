@@ -660,6 +660,31 @@ scheduled a different release voice. All 30 cold 96 kHz controls and 120
 The native renderer check, 35 focused Swift scenarios and iOS ARM64 syntax
 check passed. Evidence is in `TestBuilds/r994-output-48/`.
 
+### R994 Source reads after Flux release at 48 kHz output
+
+The tempo planner now measures the source report and the remaining fade from
+the incoming voice's start on the 44.1 kHz reference clock. At 48 kHz, rounding
+the live output cursor first could move the report to the next source-grid tick.
+The planner uses the recorded phase when it selects the next source read.
+
+Across 180 tagged comparisons with equivalent callback boundaries, all 604
+voice starts select the same first cache sample as TDJ1. The previous replay
+differed by up to 6.4 source frames. All 52 music comparisons also match the
+first reads. The output starts and deadlines reproduce the previous timing.
+Resident and streamed playback match, with no silent or missing frames in the
+measured handoffs.
+
+In the two affected music captures, relative RMS error fell from 11.83% to
+2.57% on Dune and from 42.38% to 7.25% on I Like It. The comparison uses a
+linearly resampled 44.1 kHz host control. Other prepared 48 kHz music captures
+still differ by up to 33.20%, including the remaining fade and sample phase.
+
+The 44.1 kHz controls reproduced their PCM byte for byte. The 60 checks at
+96 kHz retained their voice sequences, source reads and prepared admission.
+The new native regression failed on the old source and passed after the
+change. The native renderer, 35 focused Swift scenarios and iOS ARM64 syntax
+check passed. Evidence is in `TestBuilds/r994-output-phase/`.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file
