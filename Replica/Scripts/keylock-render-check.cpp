@@ -8,6 +8,7 @@ extern "C" {
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <new>
 #include <time.h>
 #include <vector>
@@ -945,6 +946,17 @@ static void check_saved_loop_release_at_file_end() {
 static void check_saved_loop_tempo_edit() {
     constexpr unsigned rate = 44100, loop_end = 66150, lift_frame = 3200, lead = 512;
     constexpr float source_left = 0.25f, source_right = -0.125f, peer_level = 0.0625f;
+    struct Burst {
+        std::initializer_list<unsigned> later_edits;
+        unsigned check_frame;
+        double source_frame;
+    };
+    const Burst three{{64, 128}, 1920, 45753.75};
+    const Burst dense{{16, 32, 48}, 1840, 45268.75};
+    const Burst same_frame{{0, 0, 0}, 1856, 45995};
+    const Burst six{{64, 128, 192, 256, 320}, 2112, 45301.25};
+    const Burst twenty{{8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152},
+                       1944, 46332};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -958,6 +970,7 @@ static void check_saved_loop_tempo_edit() {
         unsigned exact_lift_frame = 0;
         unsigned repeat_after = 0;
         unsigned release_edit_frame = 0;
+        const Burst *burst = nullptr;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -1005,6 +1018,11 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 1, 64, 0, true, 49373, false, false, 48482, 3709, 1536, 0, 0, 3456},
         {1.25, 0.8, 64, 0, true, 66363, false, true, 66150, 18153, 1536, 0, 0, 17641},
         {1.25, 0.8, 64, 1, false, 66363, false, true, 66150, 18152, 1536, 0, 0, 17642},
+        {1.25, 0.8, 64, 0, true, 47006, true, true, 66150, 27477, 1536, 0, 0, 0, &three},
+        {0.8, 1.25, 64, 1, false, 46584, true, false, 46991, 3709, 1536, 0, 0, 0, &dense},
+        {1.25, 0.8, 64, 1, true, 47675, true, false, 48310, 3709, 1536, 0, 0, 0, &same_frame},
+        {0.8, 1.25, 64, 0, false, 46534, true, true, 66150, 27992, 1536, 0, 0, 0, &six},
+        {1.25, 0.8, 64, 0, false, 47674, true, false, 48310, 3709, 1536, 0, 0, 0, &twenty},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1088,11 +1106,9 @@ static void check_saved_loop_tempo_edit() {
             assert(other.state == TDJ_PLAYING);
             return test.deck == 0 ? state.a : state.b;
         };
-        /**
-         * Start the release comparisons on the reference beat phase.
-         */
+        const bool align_archive_clock = test.release_edit_frame || test.burst;
         const auto press = test.synced ? std::lround(2 * 22050 / test.old_speed) - lead
-                                       : 2 * 22050 + (test.release_edit_frame ? 0 : 11130);
+                                       : 2 * 22050 + (align_archive_clock ? 0 : 11130);
         render(press);
         auto preview = command(TDJ_CUE_RECALL);
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
@@ -1177,6 +1193,33 @@ static void check_saved_loop_tempo_edit() {
             assert(before.pending_loop_position == loop_end);
         tempo.value = (test.synced ? 120 : 1) * test.new_speed;
         assert(tdj_submit(engine, tempo));
+        if (test.burst) {
+            unsigned elapsed = edit_frame;
+            double next_speed = test.old_speed;
+            for (unsigned offset : test.burst->later_edits) {
+                render(edit_frame + offset - elapsed, true);
+                elapsed = edit_frame + offset;
+                tempo.value = (test.synced ? 120 : 1) * next_speed;
+                assert(tdj_submit(engine, tempo));
+                next_speed = next_speed == test.old_speed ? test.new_speed : test.old_speed;
+            }
+            render(test.burst->check_frame - elapsed, true);
+            assert(std::abs(snapshot().source_frame - test.burst->source_frame) <= 16);
+            render(lift_frame - test.burst->check_frame, true);
+            const auto held = snapshot();
+            assert(held.loop_enabled && held.touch_active && held.continuing_frame == before.continuing_frame);
+            assert(std::abs(held.source_frame - test.archive_report) <= 16);
+            release();
+            tdj_render(engine, 0, nullptr, nullptr);
+            assert(!snapshot().touch_active && snapshot().jump_pending);
+            assert(std::abs(snapshot().pending_loop_position - test.archive_release) <= 16);
+            render(test.archive_deadline - lift_frame, true);
+            assert(snapshot().jump_pending);
+            render(1, true);
+            assert(!snapshot().jump_pending && !snapshot().loop_enabled);
+            tdj_engine_destroy(engine);
+            continue;
+        }
         if (test.repeat_after) {
             render(test.repeat_after, true);
             const auto before_repeat = snapshot();

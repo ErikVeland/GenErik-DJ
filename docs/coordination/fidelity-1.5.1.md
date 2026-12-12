@@ -373,7 +373,32 @@ pairs had identical resident and streamed output. Each 32-frame stereo window th
 fades contained audible samples. The 26 focused Swift cases and the iOS ARM64 syntax check
 passed. Evidence is in `TestBuilds/r994-early-held-tempo/`.
 
-Wider overlapping edit sequences, archived musical PCM and A10X acceptance remain open.
+### R994 Longer tempo sequences during a held loop
+
+The TDJ1 ARMv7 replay registered each tempo edit. Within one mixer segment, only the last
+replacement due in that segment started reading. Edits due in successive segments kept
+their own fade starts. The projection used the previous requested rate, including when
+that request had yet to start.
+
+GenErik now queues up to 32 future edits behind the next scheduled edit. It reserves the
+source ranges and selects the last replacement due in each mixer segment. The outgoing
+voice keeps its audible rate through the handoff. The renderer reuses the bounded stereo
+tail for overlapping fades. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+All 204 tagged host pairs matched the selected fades and Flux lift frames at 44.1 kHz.
+The tests covered 64-, 96- and 128-frame callbacks, repeated edits at one timestamp and
+sequences of up to 24 edits. First reads differed by up to 21.6 source frames. Lift
+destinations differed by up to 11 frames. The seven-frame offset from the original synced
+ramp replay disappeared when the host and the archive used equivalent clock anchors.
+
+All 152 music pairs had identical resident and streamed output and kept audible stereo
+through the handoffs. The 36-edit saturation cases preserved the last requested tempo and
+lift frame. One intermediate fade ran 12 frames early and used a different rate in those
+cases. The native renderer check, 26 focused Swift cases and iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-held-tempo-burst/`.
+
+Tempo bursts across release, archived musical PCM and other source rates remain open.
+Physical iPad acceptance stays deferred.
 
 ### R994 Tempo edits during and after a saved-loop release
 
