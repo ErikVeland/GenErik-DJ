@@ -975,6 +975,15 @@ static double saved_loop_cache_offset(const saved_loop_cache *slot, double posit
     return (output_rate == 44100 ? round(frame) : frame) - slot->request.first_frame;
 }
 
+static double released_saved_loop_cache_offset(const saved_loop_cache *slot, const dry_transition *transition,
+                                                double position, double output_rate) {
+    double offset = saved_loop_cache_offset(slot, position, output_rate);
+    if (!transition->saved_loop_report_phase || transition->hotcue.promoted_signed_entry)
+        return offset;
+    double aligned = offset - transition->saved_loop_report_phase;
+    return aligned >= 0 && aligned < slot->frames - 1 ? aligned : offset;
+}
+
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
     if (!(offset >= 0 && offset < slot->frames - 1))
         return false;
@@ -1030,7 +1039,8 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
             release_saved_loop_cache(e, index);
         return 0;
     }
-    prepared_loop_end *end = &e->transitions[index].prepared_end;
+    dry_transition *transition = &e->transitions[index];
+    prepared_loop_end *end = &transition->prepared_end;
     if (end->active) {
         bool matches = end->freeze_return ? unlooped_preview_cache_matches(e, d, slot)
                                          : !d->touch_active && saved_loop_cache_playback_matches(e, d, slot);
@@ -1054,7 +1064,7 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
             return saved_loop_cache_tail_gain(slot, offset);
         }
     } else if (slot->released) {
-        double offset = saved_loop_cache_offset(slot, d->position, e->rate);
+        double offset = released_saved_loop_cache_offset(slot, transition, d->position, e->rate);
         if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
             read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, e->rate, offset, render_age, left, right);
@@ -2141,6 +2151,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                     cache_loop_end = (unsigned)end;
                 }
             }
+            bool align_released_voice = prepared_exit && !transition->prepared_end.active;
             for (unsigned i = 0; i < count; ++i) {
                 double offset;
                 if (cache_loop_end) {
@@ -2151,7 +2162,8 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                     double position = tail_start + i * step;
                     if (!prepared_preview && !prepared_exit && position >= d->loop_end)
                         position = frame_in_loop(d, position);
-                    offset = saved_loop_cache_offset(slot, position, e->rate);
+                    offset = align_released_voice ? released_saved_loop_cache_offset(slot, transition, position, e->rate)
+                                                  : saved_loop_cache_offset(slot, position, e->rate);
                 }
                 if (!read_saved_loop_cache_at_offset(slot, offset, tail->left + i, tail->right + i))
                     break;
@@ -3287,7 +3299,8 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
     memcpy(overlap->left, samples->left, bytes);
     memcpy(overlap->right, samples->right, bytes);
     t->hotcue.length = 0;
-    hotcue_transition tail = playing_voice_tail(e, index);
+    unsigned prepared_frames = d->tempo_change.follows_exit ? prior.length : 0;
+    hotcue_transition tail = playing_voice_tail_at_gain(e, index, prepared_frames, 0);
     // The combined file-end tail has more than one cache cursor.
     if (d->tempo_change.follows_exit && t->prepared_end.active)
         tail.cache_tail_overlap = false;
@@ -3399,6 +3412,16 @@ static bool select_saved_loop_tempo_cache(tdj_engine *e, int index, deck *d, sav
     return false;
 }
 
+static double saved_loop_tempo_phase(const tdj_engine *e, uint64_t deadline, unsigned length) {
+    // Keep the reference start tied to the command when hardware rounding moves the fade one frame.
+    uint64_t request_frame = deadline - saved_loop_tempo_lead(e->rate);
+    uint64_t fade_frame = deadline - (length - 1);
+    double request = round((double)request_frame * 44100 / e->rate);
+    double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
+    return request + SAVED_LOOP_TEMPO_LEAD - PREPARED_HOTCUE_FADE_LEAD +
+           late - (double)e->frame * 44100 / e->rate;
+}
+
 static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned length, unsigned segment_remaining,
                                          unsigned segment_age) {
     deck *d = &e->decks[index];
@@ -3435,30 +3458,23 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
         }
     }
     bool postroll_overlap = postroll && overlapping && d->promoted_exit == PROMOTED_EXIT_MIXING;
+    bool released = change->follows_exit;
     hotcue_transition tail = overlapping ? overlapping_saved_loop_tempo_tail(e, index, postroll_overlap, segment_age)
-                                         : playing_voice_tail(e, index);
+                                         : playing_voice_tail_at_gain(e, index, released ? length : 0, 0);
     tail.length = length;
     tail.continuous = true;
     tail.tempo_fade = true;
-    tail.unlooped_outgoing = change->follows_exit;
+    tail.unlooped_outgoing = released;
     tail.retire_eof_tail = postroll_overlap;
     tail.stop_step = change->outgoing_speed * d->asset->rate / e->rate;
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     bool held = change->keeps_loop;
-    bool released = change->follows_exit;
     bool prepared_outgoing = slot && (held ? saved_loop_cache_matches(e, d, slot)
                                           : released && slot->released);
     d->position = entry;
     d->prepared_end_speed = 0;
-    if (released && e->rate != 44100) {
-        // Keep the reference start tied to the command, even when hardware rounding moves the fade one frame.
-        uint64_t request_frame = change->deadline - saved_loop_tempo_lead(e->rate);
-        uint64_t fade_frame = change->deadline - (length - 1);
-        double request = round((double)request_frame * 44100 / e->rate);
-        double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
-        t->saved_loop_report_phase = request + SAVED_LOOP_TEMPO_LEAD - PREPARED_HOTCUE_FADE_LEAD +
-                                    late - (double)e->frame * 44100 / e->rate;
-    }
+    if (released && e->rate != 44100)
+        t->saved_loop_report_phase = saved_loop_tempo_phase(e, change->deadline, length);
     consume_saved_loop_tempo_changes(d, 1, change->incoming_speed);
     bool prepared_incoming;
     if (postroll) {
@@ -3552,7 +3568,8 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     d->promoted_exit_frame = deadline;
     if (e->rate != 44100) {
         double now = (double)e->frame * 44100 / e->rate;
-        transition->saved_loop_report_phase = round(now) - now;
+        transition->saved_loop_report_phase = replaces_exit ? saved_loop_tempo_phase(e, deadline, length)
+                                                            : round(now) - now;
     }
     transition->preview_fade = 0;
     transition->preview_started = false;

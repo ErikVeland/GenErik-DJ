@@ -685,6 +685,33 @@ The new native regression failed on the old source and passed after the
 change. The native renderer, 35 focused Swift scenarios and iOS ARM64 syntax
 check passed. Evidence is in `TestBuilds/r994-output-phase/`.
 
+### R994 Prepared stereo phase after Flux release
+
+The renderer uses the fractional reference-clock phase for prepared PCM after
+release, including each retiring tempo voice. If a tempo edit replaces the
+original release, the read keeps the scheduled start of that edit. The
+renderer uses the fade length for prepared tempo tails, which lets the
+96 kHz mix keep its independent gain ramps.
+
+The replay converts each absolute gesture time and callback boundary to the
+nearest output frame. Rounding offsets from the press separately can move a
+command across a reference-frame boundary. The comparison uses a linearly
+resampled 44.1 kHz host control with the same prepared audio.
+
+Across 26 prepared music comparisons at each output rate, relative RMS error
+fell in every case. The median fell from 8.63% to 0.95% at 48 kHz and from
+28.88% to 0.81% at 96 kHz. The largest 48 kHz error fell from 43.58% to
+8.14%. The largest 96 kHz error is 84.63%. The final tempo edit in that
+synced case still reads five source frames early.
+
+Resident and streamed playback match, with no silent or missing frames in
+the comparison windows. The 44.1 kHz controls and cold output-rate controls
+reproduce the previous PCM. The tagged replays retain the prior voice
+selection and timing. The two native regressions failed before their fixes
+and passed after them. The native renderer, 35 focused Swift scenarios
+and iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-stereo-phase/`.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file

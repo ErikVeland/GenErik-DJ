@@ -1005,6 +1005,8 @@ static void check_saved_loop_tempo_edit() {
         std::vector<unsigned> later_edits;
         unsigned check_frame;
         double source_frame;
+        double last_cache_offset = -1;
+        float first_fade_left = 0;
     };
     const Burst three{{64, 128}, 1920, 45753.75};
     const Burst dense{{16, 32, 48}, 1840, 45268.75};
@@ -1017,7 +1019,8 @@ static void check_saved_loop_tempo_edit() {
         saturated.later_edits.push_back(offset);
     const Burst after_release{{64, 128}, 4031, 46962.5};
     const Burst after_synced_release{{64, 128}, 18474, 66671.2};
-    const Burst after_release_48{{}, 4387, 49003.13573};
+    const Burst after_release_48{{}, 4387, 49003.13573, 9158.2375};
+    const Burst after_release_96{{}, 8774, 49002.76823, -1, 0.4f * 555 / 556};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -1104,6 +1107,7 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 64, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3773, &after_release, 0, false, false, 48000},
         {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release, 0, false, false, 96000},
         {1.25, 0.8, 70, 0, true, 0, false, false, 48482, 4037, 1536, 0, 0, 4107, &after_release_48, 0, false, false, rate, 48000},
+        {1.25, 0.8, 128, 0, true, 0, false, false, 48482, 8074, 1536, 0, 0, 8213, &after_release_96, 0, false, false, rate, 96000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1166,6 +1170,8 @@ static void check_saved_loop_tempo_edit() {
         assert(tdj_submit(engine, flux));
 
         const bool prepared_release_burst = test.prepared && test.release_edit_frame && test.burst;
+        const bool check_cache_phase = prepared_release_burst && test.burst->last_cache_offset >= 0;
+        constexpr float cache_left_step = 0x1p-18f, cache_right_step = -0x1p-19f;
         float left[128], right[128];
         float last_left = 0, last_right = 0;
         auto render = [&](unsigned frames, bool verify_audio = false) {
@@ -1229,8 +1235,8 @@ static void check_saved_loop_tempo_edit() {
             if (test.compare_prepared_fade || prepared_release_burst) {
                 constexpr unsigned alternate = TDJ_SAVED_LOOP_ALTERNATE_SLOT;
                 for (size_t frame = 0; frame < cache.size(); frame += 2) {
-                    cache[frame] = 0.3f;
-                    cache[frame + 1] = -0.16f;
+                    cache[frame] = 0.3f + (check_cache_phase ? cache_left_step * (frame / 2) : 0);
+                    cache[frame + 1] = -0.16f + (check_cache_phase ? cache_right_step * (frame / 2) : 0);
                 }
                 const auto alternate_first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(
                     rate, rate, test.new_speed, true) / test.new_speed / 2200) * 2200;
@@ -1281,10 +1287,13 @@ static void check_saved_loop_tempo_edit() {
                 }
                 render(test.burst->check_frame - elapsed, true);
                 assert(std::abs(snapshot().source_frame / source_scale - test.burst->source_frame) < 0.002);
+                if (test.burst->first_fade_left)
+                    assert(std::abs(last_left - test.burst->first_fade_left) < 1e-7f);
                 render(768, true);
                 if (prepared_release_burst) {
-                    assert(std::abs(last_left - 0.3f) < 1e-6f);
-                    assert(std::abs(last_right - (-0.16f + peer_level)) < 1e-6f);
+                    const double offset = check_cache_phase ? test.burst->last_cache_offset : 0;
+                    assert(std::abs(last_left - (0.3f + cache_left_step * offset)) < 1e-7);
+                    assert(std::abs(last_right - (-0.16f + cache_right_step * offset + peer_level)) < 1e-7);
                 }
                 assert(!snapshot().jump_pending && !snapshot().loop_enabled);
                 tdj_engine_destroy(engine);
