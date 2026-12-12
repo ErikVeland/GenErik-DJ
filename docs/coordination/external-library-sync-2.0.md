@@ -8,7 +8,7 @@ The [2.0 milestone](https://github.com/ErikVeland/GenErik-DJ/milestone/1) and [t
 | --- | --- | --- |
 | rekordbox | AlphaTheta documents XML collection export and playlist import. The exchange format carries track references, playlist order, grid markers and cue or loop positions. GenErik DJ has no rekordbox adapter. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
 | Traktor Pro | GenErik DJ can inspect and import existing NML collections. The import code already retains source evidence and protects cleared cue slots. Native Instruments documents the collection and its backup import. | Qualify write-back and read-back of the same track entry while retaining fields owned by Traktor. |
-| Serato DJ | Serato documents crate storage and file-based cues. Its database and crate handling varies by version. | Identify the supported versions and qualify crate, beatgrid, cue and loop storage separately on a copy. |
+| Serato DJ | Serato documents crate exports, a separate library backup and file-based cues. An independent 5.0.0 check found that Serato carried SQLite crate changes into its aggregate on restart. | Compare both SQLite files in an exact-version capture. Qualify crate order, grid modes, cue and loop storage on a disposable library. |
 
 The [rekordbox developer format](https://rekordbox.com/en/support/developer/) defines the first exchange fixture. The [rekordbox 7 manual](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=46) documents playlist import. An XML file round trip alone cannot fulfil automatic sync with the existing collection. Qualify writes by reading the edited entry back from the DJ application after restart. [Traktor collection recovery](https://support.native-instruments.com/support/solutions/articles/69000879494-how-to-restore-the-traktor-track-collection-from-a-backup) · [Serato library files](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points)
 
@@ -35,7 +35,7 @@ Official documentation adds a path risk. The developer guide says to select a ge
 
 OneLibrary does not close this gate. AlphaTheta documents USB export of playlists and track data for compatible hardware. It warns that full compatibility between DJ applications is not guaranteed. Its current software list shows rekordbox, marks Traktor Pro 4 as available in the coming months, and does not list Serato. This does not establish iPad access or write-back to any existing vendor collection. Do not count OneLibrary as support for the three requested connectors without separate same-entry round-trip evidence. [AlphaTheta OneLibrary compatibility and FAQ](https://alphatheta.com/en/onelibrary/)
 
-The current Serato iOS app adds a native Serato-to-Serato path. Serato says crates created or changed on iOS sync through a Serato account and appear in desktop Serato. Its documented computer transfer sends desktop crates to the iOS app. This does not establish a third-party GenErik interface or prove that beatgrid and cue edits update the same desktop track. Serato's current storage guide lists `Subcrates` as the primary crate store and `DatabaseV2` as legacy. Keep the disposable-library test for GenErik's own connector. [Serato iOS crates](https://support.serato.com/hc/en-us/articles/17923584393871-Crates-in-Serato-DJ-for-iOS) · [Serato iOS transfer](https://support.serato.com/hc/en-us/articles/18042171009167-Adding-files-to-the-Serato-DJ-for-iOS-Library) · [Current Serato folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder)
+Serato says iOS crate changes sync through a Serato account and appear in desktop Serato. Its documented computer transfer sends desktop crates to the iOS app. GenErik still needs to qualify its own path to the same desktop tracks and crates. [Serato iOS crates](https://support.serato.com/hc/en-us/articles/17923584393871-Crates-in-Serato-DJ-for-iOS) · [Serato iOS transfer](https://support.serato.com/hc/en-us/articles/18042171009167-Adding-files-to-the-Serato-DJ-for-iOS-Library)
 
 Serato says Hot Cues are saved to the track file. Its current iOS metadata editor writes fields such as BPM and key directly to the audio file. Erik has approved tag-only metadata writes, with the encoded sample payload kept byte-for-byte identical and no re-encoding. A disposable-library qualification must verify the exact tag fields and read-back behaviour. [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points) · [Serato iOS track metadata](https://support.serato.com/hc/en-us/articles/17923590139535-Editing-Track-Metadata)
 
@@ -54,6 +54,34 @@ All 52 focused harness tests passed on the Mac. A fresh sandbox in `TestBuilds/r
 The **CUE / GRID / INFO** action and **Update Collection** return cues, beat positions and ratings from a synced USB device or SD card. AlphaTheta requires the tracks to still exist in the Collection on the computer that exported them. This path has an explicit link to existing tracks. The manual documents changes from a DJ player. GenErik access from iPad, additional fields and repeat-safe read-back still need proof. [rekordbox 7.3.0 manual, device return](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=53)
 
 The XML probe remains the first qualification step. If it fails to update the existing entry, capture that result before testing the device route. Use a disposable device export from the same test collection and compare the Collection IDs before and after **Update Collection**. Confirm access to the same files through the iPad document picker before choosing this path for a connector.
+
+## R994 Serato SQLite qualification
+
+Serato documents `Subcrates` in the `_Serato_` folder and includes it in export backups. Its migration guide separately requires the user’s Serato `Library` folder. Capture both locations to determine which files the installed version uses for crate membership and order. [Folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Library migration and backup](https://support.serato.com/hc/en-us/articles/202305054-Backing-up-and-moving-your-library-to-a-new-computer)
+
+An independent macOS test on one Serato DJ Pro 5.0.0 library observed crate additions and track path edits flowing from `root.sqlite` to `master.sqlite` after restart. The report also found a Serato-specific collation in the aggregate. Capture both files before selecting a connector write path. The current 5.2.0 release still needs its own round trip. [Independent 5.0 observations](https://github.com/LegendT/serato-crates-sync/blob/f639281b9b12b74779af385853b719f6f7e4e3e3/docs/internals.md#what-the-statements-about-serato-rest-on) · [Serato 5.2.0 release notes](https://serato.com/dj/pro/downloads/5.2.0)
+
+Serato 5 stores Lucid Beatgrid data alongside the previous grid. An earlier Serato version can display the previous grid. Capture Fixed and Flexible edits separately and check that a Flexible edit retains the warp-marker timing and previous grid. Include a Cue Loop and a saved loop with its lock state. [Serato Fixed and Flexible beatgrids](https://support.serato.com/hc/en-us/articles/17557222838543-Fixed-and-Flexible-beatgrids) · [Serato release notes](https://serato.com/dj/pro/downloads/5.2.0)
+
+### Compare two disposable SQLite captures
+
+1. Create a disposable collection with two local tracks and nested crates. Record the installed Serato version and the initial values.
+2. Close Serato and take complete copies of `root.sqlite` and `master.sqlite` into the first capture folder.
+3. Reopen Serato and edit one field on an existing record. Restart Serato and verify the record in the app.
+4. Close Serato and take complete copies of both databases into the second capture folder.
+5. Compare the two folders. Repeat for crate order, folder placement, key, Fixed and Flexible grids, Hot Cues, loops and deliberate clears.
+
+```sh
+python3 tools/compare_serato_capture.py before after
+```
+
+The command uses read-only SQLite connections. It reports added and removed integer row IDs, changed columns, and file and schema digests. It scans ordinary tables without relying on vendor sort indexes. It reports which tables it could not compare. Use the report to check identity within each database. IDs are local to that database.
+
+The command rejects mismatched schemas and non-empty SQLite journals. Use complete backup files so the comparison includes the latest committed edits. Compare the track copies with the tag checkers where the app writes audio-file metadata. Keep the vendor restart result with the comparison.
+
+Six synthetic tests passed. They cover same-record edits, replacement IDs, an unavailable vendor collation, incompatible schemas and incomplete captures. The command also found the same membership-order change in each synthetic database and preserved all four file hashes. The receipt is in `TestBuilds/r994-serato-sqlite/`.
+
+The current-version native capture, the GenErik-to-Serato write and access through the iPad document picker remain open.
 
 ## R994 Staged single-document validation
 

@@ -4,7 +4,7 @@
 
 **Goal:** Sync supported fields with existing Serato DJ Pro records and crates through a verified iPad-accessible path.
 
-**Architecture:** Use a separate adapter over the shared sync core. Target the current Subcrates format for the qualified version. Treat field locations as unknown until a disposable library proves them. Do not write the legacy DatabaseV2 file.
+**Architecture:** Use a separate adapter over the shared sync core. Qualify the live crate store and per-track metadata for the exact version. Compare `root.sqlite` and `master.sqlite` after restart before selecting a write path. Keep DatabaseV2 read-only.
 
 **Tech Stack:** Swift 6, Foundation, shared `TDJCore` sync types and the iPad document picker.
 
@@ -22,8 +22,9 @@
 
 ## Review Focus
 
-- Current Serato uses Subcrates. Test the current format and do not infer its schema from legacy `Crates` or DatabaseV2.
-- DatabaseV2 is encrypted and documented as legacy. Test that the writer never targets it.
+- Serato documents Subcrates exports and a separate Library folder. Inspect both on the disposable test. Verify which SQLite file owns the record the current app reads. [SQLite qualification](../../coordination/external-library-sync-2.0.md#r994-serato-sqlite-qualification)
+- Treat DatabaseV2 as legacy. Test that the writer never targets it.
+- Preserve both the previous and Lucid beatgrid data. Qualify Fixed and Flexible grids, warp markers and deliberate clears on the exact version.
 - Track metadata and performance cues may be stored in different places. Map each field from a real disposable record.
 - Duplicate paths or missing external IDs can cause a wrong-track update. Reject ambiguous matches.
 - Serato DJ for iOS documents account-based crate sync to desktop. This is a Serato-to-Serato path. It does not establish access for GenErik DJ or write-back of grids and cues to the same desktop track.
@@ -37,6 +38,7 @@
 
 **Files:**
 - Use: `docs/coordination/external-library-sync-2.0.md`
+- Use: `tools/compare_serato_capture.py`
 - Fixture: `Replica/Tests/TDJCoreTests/Fixtures/serato-current-library/`
 
 **Interfaces:**
@@ -44,8 +46,9 @@
 - Produces: exact app version, sanitised fixture, field map and two-way update receipt.
 
 - [ ] **Step 1: Capture a disposable current library**
-  - Include existing tracks, one nested crate, keys, grids, Hot Cues and saved loops.
-  - Record which files change after editing one field at a time in Serato.
+  - Include existing tracks, one nested crate, keys, Fixed and Flexible grids, Hot Cues, Cue Loops and saved loops.
+  - Capture both SQLite databases, the related Subcrates and the audio tags before and after each native Serato edit.
+  - Compare the closed SQLite copies and record which surviving row IDs, fields and track files change.
 - [ ] **Step 2: Test both update directions**
   - Change a grid and cue from GenErik DJ, restart Serato and check the same entries.
   - Change a key and playlist position in Serato, then refresh GenErik DJ.
