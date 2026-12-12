@@ -201,13 +201,14 @@ private struct FreezePadMusicGesture {
             playback.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
-        try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("fixture.wav"))
+        let mediaFilename = "fixture." + source.pathExtension
+        try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent(mediaFilename))
         let analysis = AudioAnalysis(
             implementation: "freeze-music-fidelity", configurationID: "fixture",
             contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: rate, frameCount: file.length,
             channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
             tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
-        let track = try Track(title: source.deletingPathExtension().lastPathComponent, mediaFilename: "fixture.wav",
+        let track = try Track(title: source.deletingPathExtension().lastPathComponent, mediaFilename: mediaFilename,
                               analysis: analysis)
         try await playback.load(track: track, store: store, deck: .a)
         try playback.setSync(false, deck: .a)

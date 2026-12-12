@@ -284,6 +284,8 @@ typedef struct {
     double speed, loop_start, loop_end;
     // Native source rate. Zero denotes a 44.1 kHz source.
     double source_rate;
+    // Core Audio supplied the worker input at 44.1 kHz.
+    bool normalised_input;
 } tdj_saved_loop_cache_request;
 float tdj_saved_loop_cache_rate(double speed, double source_rate);
 /**

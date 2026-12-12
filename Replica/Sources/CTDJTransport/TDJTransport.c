@@ -399,7 +399,7 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slo
         : TDJ_FREEZE_PAD_CACHE_CHUNKS * TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP;
     if (!request.source_rate)
         request.source_rate = 44100;
-    float cache_rate = tdj_saved_loop_cache_rate(request.speed, request.source_rate);
+    float cache_rate = tdj_saved_loop_cache_rate(request.speed, request.normalised_input ? 44100 : request.source_rate);
     if (!e || index >= TDJ_DECK_COUNT || !valid_deck_command(e, index) || !request.ticket || !request.generation ||
         slot_index >= SAVED_LOOP_CACHE_SLOTS || (slot_index && request.loop_end != 0) ||
         !pcm || frames < 2 || frames > capacity || request.first_frame >= (UINT64_C(1) << 53) ||

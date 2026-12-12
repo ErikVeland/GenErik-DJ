@@ -1,4 +1,19 @@
 import CTDJTransport
+import Foundation
+
+enum SavedLoopPCMInput: Sendable {
+    case native
+    case referenceRateOnly
+    case normalisedFile(URL)
+
+    static func audioFile(_ url: URL) -> Self {
+        switch url.pathExtension.lowercased() {
+        case "wav": .native
+        case "aif", "aiff", "aifc", "mp3": .normalisedFile(url)
+        default: .referenceRateOnly
+        }
+    }
+}
 
 struct SavedLoopKeylockPlan: Equatable, Sendable {
     private static let hop = UInt64(TDJ_KEYLOCK_CACHE_HOP)
@@ -11,6 +26,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     let speed: Double
     private let sourceRate: Double
     private let cacheRate: Double
+    private let normalisedFile: URL?
     let start: Double
     let end: Double
     let firstChunk: UInt64
@@ -20,12 +36,21 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     init?(state: DeckPlaybackSnapshot, asset: PCMAsset, padCue: Double? = nil) {
         guard state.keylock, !state.loopRolling, state.adaptiveMap == nil, state.grooveSync == nil,
             state.performanceRate == 1, !state.braking, !asset.hasStems,
-            asset.sampleRate == 44100 || asset.usesNativeRateForSavedLoopCache,
             asset.frames < (1 << 50),
             (0.125...8).contains(state.speed)
         else { return nil }
         let rate = asset.sampleRate
-        let stretch = Double(tdj_saved_loop_cache_rate(state.speed, rate))
+        let normalisedFile: URL?
+        switch asset.savedLoopPCMInput {
+        case .native:
+            normalisedFile = nil
+        case .referenceRateOnly:
+            guard rate == 44100 else { return nil }
+            normalisedFile = nil
+        case .normalisedFile(let url):
+            normalisedFile = rate != 44100 ? url : nil
+        }
+        let stretch = Double(tdj_saved_loop_cache_rate(state.speed, normalisedFile == nil ? rate : 44100))
         guard (0.125...8).contains(stretch), rate != 44100 || stretch != 1 else { return nil }
         let start = padCue ?? state.loopStart
         let end = padCue == nil ? state.loopEnd : 0
@@ -37,7 +62,9 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         let cacheLead = lead / cacheSpeed
         let first = UInt64(padCue == nil ? cacheLead : cacheLead.rounded()) / Self.hop
         let requiredUntil = UInt64((max(start, end) / cacheSpeed).rounded(.up)) + 2
-        let minimum = requiredUntil - first * Self.hop
+        let firstFrame = first * Self.hop
+        guard requiredUntil > firstFrame else { return nil }
+        let minimum = requiredUntil - firstFrame
         guard minimum <= Self.capacity else { return nil }
 
         let playableUntil = (Double(asset.frames) / (state.speed * (rate / 44100))).rounded(.up)
@@ -50,6 +77,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         speed = state.speed
         sourceRate = rate
         cacheRate = stretch
+        self.normalisedFile = normalisedFile
         self.start = start
         self.end = end
         firstChunk = first
@@ -59,16 +87,32 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
 
     func request(ticket: UInt64) -> tdj_saved_loop_cache_request {
         .init(ticket: ticket, generation: generation, first_frame: firstChunk * Self.hop, speed: speed, loop_start: start,
-              loop_end: end, source_rate: sourceRate)
+              loop_end: end, source_rate: sourceRate, normalised_input: normalisedFile != nil)
     }
 
     func generate(asset: PCMAsset, check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
-        try check()
-        let reader = try TransportPCMReader(asset)
-        if cacheRate == 1 {
-            return try generateUnity(asset: asset, reader: reader, check: check)
+        try withoutActuallyEscaping(check) { check in
+            try generateCache(asset: asset, check: check)
         }
-        guard let worker = tdj_keylock_cache_create(asset.frames, firstChunk, cacheRate) else { return nil }
+    }
+
+    private func generateCache(asset: PCMAsset, check: @escaping () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
+        try check()
+        let reader: TransportPCMReader
+        let sourceFrames: UInt64
+        if let normalisedFile {
+            let source = try ReferenceSavedLoopPCMReader(url: normalisedFile, sourceRate: asset.sampleRate,
+                                                          sourceFrames: asset.frames, check: check)
+            reader = TransportPCMReader(read: source.read)
+            sourceFrames = source.frames
+        } else {
+            reader = try TransportPCMReader(asset)
+            sourceFrames = asset.frames
+        }
+        if cacheRate == 1 {
+            return try generateUnity(sourceFrames: sourceFrames, reader: reader, check: check)
+        }
+        guard let worker = tdj_keylock_cache_create(sourceFrames, firstChunk, cacheRate) else { return nil }
         defer { tdj_keylock_cache_destroy(worker) }
         let context = Unmanaged.passRetained(reader)
         defer { context.release() }
@@ -81,7 +125,10 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
                                        $0.baseAddress! + Int(filled * 2))
             }
             if result == TDJ_KEYLOCK_CACHE_END { break }
-            if result == TDJ_KEYLOCK_CACHE_RETRY { return nil }
+            if result == TDJ_KEYLOCK_CACHE_RETRY {
+                try check()
+                return nil
+            }
             if result == TDJ_KEYLOCK_CACHE_READY { filled += Self.hop }
         }
         try check()
@@ -90,11 +137,11 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         return (pcm, UInt32(written))
     }
 
-    private func generateUnity(asset: PCMAsset, reader: TransportPCMReader,
+    private func generateUnity(sourceFrames: UInt64, reader: TransportPCMReader,
                                check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
         let first = firstChunk * Self.hop
-        guard first < asset.frames else { return nil }
-        let remaining = asset.frames - first
+        guard first < sourceFrames else { return nil }
+        let remaining = sourceFrames - first
         let written = min(frames, ((remaining + Self.hop + 1) / Self.hop) * Self.hop)
         guard written >= minimumFrames else { return nil }
         let available = min(written, remaining)

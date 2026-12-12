@@ -53,7 +53,7 @@ public enum PCMCache {
             return try asset(
                 cache: cache, frames: UInt64(frames), sampleRate: track.analysis.sampleRate, streamed: streamed,
                 outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
-                usesNativeRateForSavedLoopCache: source.pathExtension.lowercased() == "wav")
+                savedLoopPCMInput: .audioFile(source))
         }
         if streamed {
             let decoder = try DecodedAudioSource.file(url: source)
@@ -79,7 +79,7 @@ public enum PCMCache {
         return try asset(
             cache: cache, frames: UInt64(frames), sampleRate: track.analysis.sampleRate, streamed: streamed,
             outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
-            usesNativeRateForSavedLoopCache: source.pathExtension.lowercased() == "wav")
+            savedLoopPCMInput: .audioFile(source))
     }
     public static func writeStructurePCM(source: URL, destination: URL, matching analysis: AudioAnalysis) async throws {
         try await AnalysisWorker.shared.run { check in
@@ -138,15 +138,15 @@ public enum PCMCache {
     }
     private static func asset(
         cache: URL, frames: UInt64, sampleRate: Double, streamed: Bool, outputSampleRate: Double,
-        maximumOutputFrames: UInt32, compactPool: Bool, usesNativeRateForSavedLoopCache: Bool
+        maximumOutputFrames: UInt32, compactPool: Bool, savedLoopPCMInput: SavedLoopPCMInput
     ) throws -> PCMAsset {
         if streamed {
             return try PCMAsset(
                 streamedFile: cache, frames: frames, sampleRate: sampleRate, outputSampleRate: outputSampleRate,
                 maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
-                usesNativeRateForSavedLoopCache: usesNativeRateForSavedLoopCache)
+                savedLoopPCMInput: savedLoopPCMInput)
         }
         return try PCMAsset(mappedFile: cache, frames: frames, sampleRate: sampleRate,
-                            usesNativeRateForSavedLoopCache: usesNativeRateForSavedLoopCache)
+                            savedLoopPCMInput: savedLoopPCMInput)
     }
 }

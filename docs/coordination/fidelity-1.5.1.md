@@ -606,9 +606,30 @@ With at least one conversion phase of lead, all 320 window checks matched sequen
 The inputs were 32 and 48 kHz MP3s and 48 and 96 kHz AIFFs from two stereo excerpts. At 48 kHz one phase
 spans 160 file frames. Truncating the output priming caused a one-frame error at 32 kHz. A single
 converter that sought directly in 48 kHz MP3s also differed from its sequential PCM after seeks with
-packet-aligned lead. Production delivery and iPad codec qualification remain open.
+packet-aligned lead. The next section covers app delivery. iPad codec qualification remains open.
 
 Evidence is in `TestBuilds/r994-wav-lift-coordinates.zugTYd/`. Physical acceptance stays deferred.
+
+### R994 Core Audio input for prepared recall
+
+Saved-loop preparation can now read local AIFF and MP3 files at TDJ1's 44.1 kHz signed stereo format when
+the file has a different rate. The deck keeps its native source frames and beat grid. The idle worker
+checks cancellation at each read, then publishes the prepared audio through the existing cache ticket.
+
+The reader aligns a seek to the conversion phase after it accounts for MP3 encoder priming. It opens the
+decoder for reading and uses the MP3 packet padding to finish the resampler. The reader exposes the
+original valid length. All 100 signed PCM windows matched the sequential reference byte for byte,
+including the final samples. The checks used ten mono and stereo files. The source file digests stayed
+the same. Cancelling at four checkpoints and retrying gave the same PCM.
+
+The native and prepared return paths use the deck's source positions. All 192 resident and streamed
+pairs produced identical audio across two excerpts at each of 32 and 48 kHz MP3 and 48 and 96 kHz AIFF.
+Every tested music block stayed audible. The pad and settled return matched the archived cache at the
+app's read positions within 0.00003% relative RMS error. The 96 WAV controls reproduced their prior PCM
+byte for byte. The reader passed the iOS ARM64 type check. Evidence is in
+`TestBuilds/r994-core-audio-recall.UimKuB/`.
+
+Remaining work includes the raw scratch mix, other Core Audio file formats and physical A10X qualification.
 
 ### R994 Freeze drag return at file end
 

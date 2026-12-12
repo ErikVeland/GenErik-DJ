@@ -62,7 +62,7 @@ public final class PCMAsset: @unchecked Sendable {
         pointer = asset
         frames = master.frames
         sampleRate = master.sampleRate
-        usesNativeRateForSavedLoopCache = master.usesNativeRateForSavedLoopCache
+        savedLoopPCMInput = master.savedLoopPCMInput
         streamCopy = nil
         stemParts = [master] + stems
     }
@@ -70,7 +70,7 @@ public final class PCMAsset: @unchecked Sendable {
     var accountedStreamingTelemetry = tdj_stream_telemetry()
     public let frames: UInt64
     public let sampleRate: Double
-    let usesNativeRateForSavedLoopCache: Bool
+    let savedLoopPCMInput: SavedLoopPCMInput
     public init(interleavedStereo: [Float], sampleRate: Double) throws {
         guard !interleavedStereo.isEmpty, interleavedStereo.count.isMultiple(of: 2),
             interleavedStereo.allSatisfy(\.isFinite),
@@ -82,21 +82,35 @@ public final class PCMAsset: @unchecked Sendable {
         streamCopy = nil
         frames = UInt64(interleavedStereo.count / 2)
         self.sampleRate = sampleRate
-        usesNativeRateForSavedLoopCache = true
+        savedLoopPCMInput = .native
     }
-    public init(mappedFile: URL, frames: UInt64, sampleRate: Double, usesNativeRateForSavedLoopCache: Bool = true) throws {
+    public convenience init(
+        mappedFile: URL, frames: UInt64, sampleRate: Double, usesNativeRateForSavedLoopCache: Bool = true
+    ) throws {
+        try self.init(mappedFile: mappedFile, frames: frames, sampleRate: sampleRate,
+                      savedLoopPCMInput: usesNativeRateForSavedLoopCache ? .native : .referenceRateOnly)
+    }
+    init(mappedFile: URL, frames: UInt64, sampleRate: Double, savedLoopPCMInput: SavedLoopPCMInput) throws {
         guard let pointer = mappedFile.path.withCString({ tdj_asset_map($0, frames, sampleRate) }) else {
             throw TransportError.cache("Invalid or incomplete PCM cache.")
         }
         self.pointer = pointer
         self.frames = frames
         self.sampleRate = sampleRate
-        self.usesNativeRateForSavedLoopCache = usesNativeRateForSavedLoopCache
+        self.savedLoopPCMInput = savedLoopPCMInput
         streamCopy = nil
     }
-    public init(
+    public convenience init(
         streamedFile: URL, frames: UInt64, sampleRate: Double, outputSampleRate: Double = 48000,
         maximumOutputFrames: UInt32 = 4096, compactPool: Bool = false, usesNativeRateForSavedLoopCache: Bool = true
+    ) throws {
+        try self.init(streamedFile: streamedFile, frames: frames, sampleRate: sampleRate, outputSampleRate: outputSampleRate,
+                      maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
+                      savedLoopPCMInput: usesNativeRateForSavedLoopCache ? .native : .referenceRateOnly)
+    }
+    init(
+        streamedFile: URL, frames: UInt64, sampleRate: Double, outputSampleRate: Double,
+        maximumOutputFrames: UInt32, compactPool: Bool, savedLoopPCMInput: SavedLoopPCMInput
     ) throws {
         var configuration = tdj_stream_config()
         configuration.output_rate = outputSampleRate
@@ -116,23 +130,23 @@ public final class PCMAsset: @unchecked Sendable {
         self.pointer = pointer
         self.frames = frames
         self.sampleRate = sampleRate
-        self.usesNativeRateForSavedLoopCache = usesNativeRateForSavedLoopCache
+        self.savedLoopPCMInput = savedLoopPCMInput
         streamingWorker = PCMStreamWorker(pointer: pointer)
         liveVocalFile = streamedFile
         streamCopy = { rate, maximum, compact in
             try PCMAsset(
                 streamedFile: streamedFile, frames: frames, sampleRate: sampleRate,
                 outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact,
-                usesNativeRateForSavedLoopCache: usesNativeRateForSavedLoopCache)
+                savedLoopPCMInput: savedLoopPCMInput)
         }
     }
-    init(streamPointer: OpaquePointer, frames: UInt64, sampleRate: Double, usesNativeRateForSavedLoopCache: Bool,
+    init(streamPointer: OpaquePointer, frames: UInt64, sampleRate: Double, savedLoopPCMInput: SavedLoopPCMInput,
          streamCopy: @escaping StreamCopy) {
         pointer = streamPointer
         self.streamCopy = streamCopy
         self.frames = frames
         self.sampleRate = sampleRate
-        self.usesNativeRateForSavedLoopCache = usesNativeRateForSavedLoopCache
+        self.savedLoopPCMInput = savedLoopPCMInput
         streamingWorker = PCMStreamWorker(pointer: streamPointer)
     }
     package func copyForDeck(outputSampleRate: Double, maximumOutputFrames: UInt32, compactPool: Bool) throws -> PCMAsset {
@@ -177,6 +191,9 @@ final class TransportPCMReader {
     let read: (UInt64, Int, UnsafeMutablePointer<Float>) throws -> Void
     init(_ asset: PCMAsset) throws {
         read = try asset.liveVocalReader()
+    }
+    init(read: @escaping (UInt64, Int, UnsafeMutablePointer<Float>) throws -> Void) {
+        self.read = read
     }
     static let copy: tdj_grid_reset_read_frames = { context, first, count, stereo in
         guard let context, let stereo else { return false }

@@ -46,7 +46,9 @@ final class DecodedAudioSource: @unchecked Sendable {
     var rate: Double { input.rate }
     var frames: Int64 { input.frames }
     var channels: Int { input.channels }
-    var usesNativeRateForSavedLoopCache: Bool { input.url.pathExtension.lowercased() == "wav" }
+    var savedLoopPCMInput: SavedLoopPCMInput {
+        input.asset == nil ? .audioFile(input.url) : .referenceRateOnly
+    }
 
     private init(input: DecoderInput) throws {
         self.input = input
@@ -379,7 +381,7 @@ extension PCMAsset {
             throw TransportError.allocation
         }
         self.init(streamPointer: pointer, frames: UInt64(decoder.frames), sampleRate: decoder.rate,
-                  usesNativeRateForSavedLoopCache: decoder.usesNativeRateForSavedLoopCache) { rate, maximum, compact in
+                  savedLoopPCMInput: decoder.savedLoopPCMInput) { rate, maximum, compact in
             try PCMAsset(
                 decoder: decoder.duplicate(), outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact)
         }
