@@ -117,9 +117,10 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                     throw ExternalLibraryFileAccessError.sourceChanged
                 }
                 try Self.check(checkWorkAllowed)
-                try await store(original, at: backupURL(journal.id, index))
+                try await storePayload(original, at: backupURL(journal.id, index), checkWorkAllowed: checkWorkAllowed)
                 try Self.check(checkWorkAllowed)
-                try await store(writes[index].replacement, at: stageURL(journal.id, index))
+                try await storePayload(writes[index].replacement, at: stageURL(journal.id, index),
+                                       checkWorkAllowed: checkWorkAllowed)
             }
 
             for index in journal.entries.indices {
@@ -328,6 +329,27 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
         }.get()
     }
 
+    private func storePayload(_ data: Data, at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let check: ExternalLibrarySyncCheck = {
+            if cancelled.withLock({ $0 }) { throw CancellationError() }
+            try checkWorkAllowed()
+        }
+        try await withTaskCancellationHandler {
+            try await files.run {
+                Result {
+                    let temporary = url.appendingPathExtension("partial")
+                    defer { try? FileManager.default.removeItem(at: temporary) }
+                    try ExternalLibraryFilePayload.write(data, to: temporary, check: check)
+                    try check()
+                    try FileManager.default.moveItem(at: temporary, to: url)
+                }
+            }.get()
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
     private func data(at url: URL) async throws -> Data {
         try await files.run { Result { try Data(contentsOf: url) } }.get()
     }
@@ -338,8 +360,13 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
 
     private func discardStaging(_ journal: Journal) async {
         for index in journal.entries.indices {
-            let url = stageURL(journal.id, index)
-            _ = await files.run { try? FileManager.default.removeItem(at: url) }
+            let staged = stageURL(journal.id, index)
+            let backup = backupURL(journal.id, index)
+            await files.run {
+                for url in [staged, staged.appendingPathExtension("partial"), backup.appendingPathExtension("partial")] {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
         }
     }
 

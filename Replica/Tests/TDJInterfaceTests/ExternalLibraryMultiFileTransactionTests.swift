@@ -277,13 +277,14 @@ func coordinatedLibraryFileAccessYieldsDuringRead(replacing: Bool) async throws 
     let original = Data(repeating: 0x5a, count: 3 * 1_048_576 + 17)
     try original.write(to: fixture.first)
     let checks = OSAllocatedUnfairLock(initialState: 0)
+    let pauseAt = replacing ? 9 : 5
     let access = CoordinatedExternalLibraryFileAccess()
     let check: ExternalLibrarySyncCheck = {
         let count = checks.withLock { count in
             count += 1
             return count
         }
-        if count >= 5 { throw WaveformWorkPaused() }
+        if count >= pauseAt { throw WaveformWorkPaused() }
     }
     let revision = ExternalLibraryRevision(data: original)
 
@@ -302,6 +303,77 @@ func coordinatedLibraryFileAccessYieldsDuringRead(replacing: Bool) async throws 
     #expect(try await access.read(at: fixture.first, checkWorkAllowed: {}) == original)
     try await access.replace(fixture.updated, at: fixture.first, expectedRevision: revision, checkWorkAllowed: {})
     #expect(try Data(contentsOf: fixture.first) == fixture.updated)
+}
+
+@Test(arguments: [false, true])
+func coordinatedLibraryFileAccessStopsDuringStaging(protectPlayback: Bool) async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let replacement = Data(repeating: 0x5a, count: 3 * 1_048_576 + 17)
+    try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: fixture.first.path)
+    let checks = OSAllocatedUnfairLock(initialState: 0)
+    let access = CoordinatedExternalLibraryFileAccess()
+    let check: ExternalLibrarySyncCheck = {
+        let count = checks.withLock { count in
+            count += 1
+            return count
+        }
+        if count == 8 {
+            if protectPlayback { throw WaveformWorkPaused() }
+            try fixture.externalEdit.write(to: fixture.first)
+        }
+    }
+
+    do {
+        try await access.replace(
+            replacement, at: fixture.first, expectedRevision: .init(data: fixture.original), checkWorkAllowed: check)
+        Issue.record("Expected the staged replacement to stop before it changed the source.")
+    } catch let deferred as ExternalLibraryFileWorkDeferred {
+        #expect(protectPlayback && deferred.cause is WaveformWorkPaused)
+    } catch ExternalLibraryFileAccessError.sourceChanged {
+        #expect(!protectPlayback)
+    }
+
+    let retained = protectPlayback ? fixture.original : fixture.externalEdit
+    try #require(Data(contentsOf: fixture.first) == retained)
+    try await access.replace(
+        replacement, at: fixture.first, expectedRevision: .init(data: retained), checkWorkAllowed: {})
+    #expect(try Data(contentsOf: fixture.first) == replacement)
+    let attributes = try FileManager.default.attributesOfItem(atPath: fixture.first.path)
+    #expect(attributes[.posixPermissions] as? Int == 0o640)
+}
+
+@Test func multiFileTransactionPausesDuringJournalPayloadStaging() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let access = BatchFileAccess()
+    let transaction = fixture.transaction(access)
+    let replacement = Data(repeating: 0x5a, count: 3 * 1_048_576 + 17)
+    let write = ExternalLibraryMultiFileWrite(
+        targetURL: fixture.first, expectedRevision: .init(data: fixture.original), replacement: replacement)
+
+    await #expect(throws: WaveformWorkPaused.self) {
+        try await transaction.apply([write]) {
+            let manager = FileManager.default
+            guard let journals = try? manager.contentsOfDirectory(at: fixture.recovery, includingPropertiesForKeys: nil)
+            else { return }
+            if journals.contains(where: { journal in
+                let staged = journal.appendingPathComponent("0.stage.partial")
+                guard let size = try? staged.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
+                return size > 0
+            }) { throw WaveformWorkPaused() }
+        }
+    }
+
+    #expect(await access.replacements.isEmpty)
+    try #require(Data(contentsOf: fixture.first) == fixture.original)
+    let journals = try FileManager.default.contentsOfDirectory(at: fixture.recovery, includingPropertiesForKeys: nil)
+    let aborted = try #require(journals.first)
+    #expect(try Data(contentsOf: aborted.appendingPathComponent("0.backup")) == fixture.original)
+    #expect(!FileManager.default.fileExists(atPath: aborted.appendingPathComponent("0.stage.partial").path))
+    #expect(await transaction.recoverPending().isEmpty)
+    _ = try await transaction.apply([write])
+    #expect(try Data(contentsOf: fixture.first) == replacement)
 }
 
 @Test(arguments: [false, true])

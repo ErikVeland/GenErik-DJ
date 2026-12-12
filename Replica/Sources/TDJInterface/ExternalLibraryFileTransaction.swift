@@ -29,6 +29,26 @@ struct ExternalLibraryFileWorkDeferred: Error {
     }
 }
 
+enum ExternalLibraryFilePayload {
+    static let blockSize = 1_048_576
+
+    /// Writes a private staging file and checks the work gate between blocks.
+    static func write(_ data: Data, to url: URL, check: ExternalLibrarySyncCheck) throws {
+        try check()
+        guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        else { throw CocoaError(.fileWriteUnknown) }
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        for start in stride(from: data.startIndex, to: data.endIndex, by: blockSize) {
+            try check()
+            let end = start + min(blockSize, data.endIndex - start)
+            try file.write(contentsOf: data[start..<end])
+        }
+        try check()
+        try file.synchronize()
+    }
+}
+
 /// Coordinates reads and revision-checked replacements through the file provider.
 final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sendable {
     private let securityScope: SecurityScopedFileAccess
@@ -50,13 +70,27 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
     ) async throws {
         try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check in
             try Self.coordinatedWrite(url) { coordinatedURL in
+                try check()
+                let files = FileManager.default
+                let staging = try files.url(
+                    for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: coordinatedURL, create: true)
+                let replacement = staging.appendingPathComponent(coordinatedURL.lastPathComponent)
+                var replacementInDoubt = false
+                defer {
+                    if !replacementInDoubt { try? files.removeItem(at: staging) }
+                }
+                try ExternalLibraryFilePayload.write(data, to: replacement, check: check)
+
                 var hash = SHA256()
                 try Self.readChunks(at: coordinatedURL, check: check) { hash.update(data: $0) }
                 guard ExternalLibraryRevision(sha256: hash.finalize()) == expectedRevision else {
                     throw ExternalLibraryFileAccessError.sourceChanged
                 }
                 try check()
-                try data.write(to: coordinatedURL, options: .atomic)
+                // Keep the temporary directory if Foundation has to relocate the original on error.
+                replacementInDoubt = true
+                _ = try files.replaceItemAt(coordinatedURL, withItemAt: replacement)
+                replacementInDoubt = false
             }
         }
     }
@@ -110,7 +144,7 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         defer { try? file.close() }
         while true {
             try check()
-            guard let chunk = try file.read(upToCount: 1_048_576), !chunk.isEmpty else { break }
+            guard let chunk = try file.read(upToCount: ExternalLibraryFilePayload.blockSize), !chunk.isEmpty else { break }
             consume(chunk)
         }
         try check()

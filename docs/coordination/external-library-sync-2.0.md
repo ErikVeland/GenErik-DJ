@@ -192,7 +192,17 @@ All five cases reproduced before the change and passed after it. All 48 focused 
 
 The coordinated reader checks the playback gate between 1 MiB reads. Revision verification before replacement hashes the original in the same chunks. A pause during verification leaves the original file in place. The final gate check still runs immediately before the atomic replacement.
 
-The local regression uses a disposable file with three full chunks and a short final chunk. It tests a pause during a plain read and during replacement verification. All 63 focused Swift tests and the iOS ARM64 syntax check passed. iPad provider access and large atomic write timing remain open. Evidence is in `TestBuilds/r994-yield-during-provider-read/`.
+The local regression uses a disposable file with three full chunks and a short final chunk. It tests a pause during a plain read and during replacement verification. All 63 focused Swift tests and the iOS ARM64 syntax check passed. iPad provider access and timing remain open. Evidence is in `TestBuilds/r994-yield-during-provider-read/`.
+
+#### Pause during library write staging
+
+The journal writes recovery copies and proposed payloads in 1 MiB blocks. A pause discards the incomplete copy. An idle recovery pass removes partial payloads left by a stopped process and keeps complete backups.
+
+Provider writes prepare a temporary file on the destination volume. The app verifies the source revision before replacement. It checks the playback gate again before it calls Foundation. [Foundation file replacement](https://developer.apple.com/documentation/foundation/filemanager/replaceitemat%28_%3Awithitemat%3Abackupitemname%3Aoptions%3A%29)
+
+One host process exited after the first staging block. Recovery removed the partial payload and kept the original file and backup. A second process exited after the coordinated replacement. Recovery paused during playback. It restored the original bytes and kept the backup after playback stopped.
+
+All 65 focused Swift tests and the iOS ARM64 syntax check passed. The host checks cover a pause and a source edit during staging. They also verify the file permissions after replacement. iPad provider access and replacement timing remain open. Evidence is in `TestBuilds/r994-yield-during-library-write/`.
 
 ### Verify new playlist members
 
