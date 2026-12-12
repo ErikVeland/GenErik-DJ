@@ -288,6 +288,14 @@ The 128 host replays near the cache end included 64 Flux lifts. Simply admitting
 
 The replays used two 44.1 kHz stereo excerpts and host decoders with prepared source reads. The Swift regression failed before the change and then passed at both speeds with 44.1 and 48 kHz output. All nine focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. The cache budget and idle preparation gate apply. Sustained A10X playback, other source rates and the long-loop wrap still need evidence. Logs, fixture scripts and source digests are in `TestBuilds/r994-long-saved-loop/`.
 
+### R994 Repeated long saved-loop wraps
+
+The host replay compared the original TDJ1 ARMv7 mixer with GenErik source `229606cc`. It used two 44.1 kHz stereo excerpts, four-beat loops at 0.5× and 0.625×, both Sync settings and 64- and 128-frame callbacks. The 16 held replays each crossed Loop Out twice. All 32 wraps matched the reference frame. All 48 Flux lifts near the first wrap matched the release destination and deadline.
+
+The 138,855-frame prepared opening matched TDJ1 within 0.000016% relative stereo RMS error. After the transition to live Key Lock, the stereo error in the measured wrap windows reached 175%. The largest Flux handoff level difference was 7.11 dB. Resident and streamed output matched sample for sample. The measured windows contained zero silent frames or samples above full scale. The streaming decoder reported zero missed output frames, and the reference deck remained audible.
+
+An isolated host build kept 185,055 prepared frames through Loop Out and the Flux handoff at 0.5×. Across 16 replays of one excerpt, the largest relative RMS error was 0.000051% across the wrap windows and 0.000147% at the handoff. All tested positions and deadlines matched. The longer span used 369,600 additional bytes of stereo PCM for this fixture. The app still needs a memory-bounded way to retain TDJ1 output through longer loops. Physical acceptance remains deferred. Replay scripts, input hashes and results are in `TestBuilds/r994-long-loop-wrap/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
