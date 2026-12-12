@@ -1,5 +1,6 @@
 """Compare the TDJ1 and GenErik Freeze drag on the same stereo PCM."""
 
+import argparse
 from hashlib import sha256
 from itertools import product
 import json
@@ -7,14 +8,14 @@ from math import log10, sqrt
 from pathlib import Path
 from struct import iter_unpack, pack
 from subprocess import check_output, run
-from sys import argv, executable
+from sys import executable
 from tempfile import TemporaryDirectory
 import wave
 
 from arm_hotcue_launch import arm, get
 from arm_key_lock_cache import CHUNK_FRAMES
 from arm_scrolling_freeze_pad_mix import MovedLiftMixer, OUTPUT_FRAME, PREROLL
-from compare_key_lock import ArchiveStretch, RATE
+from compare_key_lock import ArchiveStretch, RATE, float_word, word_float
 
 PCM_SCALE = 1 << 24
 PRE_DRAG = 256
@@ -38,10 +39,10 @@ class MusicMixer(MovedLiftMixer):
                 arm.mem_write(pointer, pack(f"<{CHUNK_FRAMES}i", *(sample * 512 for sample in samples)))
 
 
-def host_capture(binary, source, block, duration, streamed):
-    process = run([binary, "freeze-pad-drag", source, str(block), str(duration), str(int(streamed))],
+def host_capture(binary, source, block, duration, streamed, speed):
+    process = run([binary, "freeze-pad-drag", source, str(block), str(duration), str(int(streamed)), str(speed)],
                   capture_output=True, check=True)
-    fields = ("pad", "scratch", "outgoing_at_lift", "continuation", "deadline")
+    fields = ("pad", "scratch", "outgoing_at_lift", "continuation", "deadline", "settled_cursor")
     track = dict(zip(fields, map(float, process.stderr.split()), strict=True))
     return track, list(iter_unpack("<2f", process.stdout))
 
@@ -61,12 +62,13 @@ def differences(reference, candidate):
                 correlation=inner(reference, candidate) / sqrt(reference_power * candidate_power))
 
 
-def compare(binary, source, mixer, template, block, duration):
+def compare(binary, source, mixer, template, block, duration, speed):
     archive, pad, drag = mixer.capture_drag(template, block, duration, False)
-    host, candidate = host_capture(binary, source, block, duration, False)
-    assert (host, candidate) == host_capture(binary, source, block, duration, True)
+    host, candidate = host_capture(binary, source, block, duration, False, speed)
+    assert (host, candidate) == host_capture(binary, source, block, duration, True, speed)
     assert host["scratch"] == archive["anchor_frame"] - PREROLL
-    assert host["outgoing_at_lift"] == archive["outgoing_at_lift"]
+    assert abs(host["outgoing_at_lift"] - archive["outgoing_at_lift"]) < 1
+    assert abs(host["settled_cursor"] - archive["settled_cursor"]) <= 1.001
     assert host["continuation"] == archive["continuation"]
     assert host["deadline"] == archive["deadline"] - OUTPUT_FRAME
     reference = [(l / PCM_SCALE, r / PCM_SCALE) for l, r in pad + drag]
@@ -88,32 +90,40 @@ def compare(binary, source, mixer, template, block, duration):
                       key=lambda lag: differences(reference[start:end], candidate[start + lag:end + lag])["relative_rms"])
     assert settled_lag == 0
     assert all(row["relative_rms"] < 0.006 for row in windows.values()), windows
-    return dict(block=block, duration=duration, host_gain=gain,
+    return dict(block=block, duration=duration, host_gain=gain, speed=speed,
                 archive_scratch=archive["anchor_frame"] - PREROLL,
                 archive_lift_frame=archive["outgoing_at_lift"], archive_continuation=archive["continuation"],
+                archive_settled_cursor=archive["settled_cursor"],
                 archive_deadline=archive["deadline"] - OUTPUT_FRAME, host=host,
                 windows=windows, settled_lag=settled_lag,
                 settled_aligned=differences(reference[start:end], candidate[start + settled_lag:end + settled_lag]))
 
 
 def main():
-    archive_path, binary, *excerpts = argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive")
+    parser.add_argument("binary")
+    parser.add_argument("excerpts", nargs="+")
+    parser.add_argument("--varispeed", action="store_true")
+    args = parser.parse_args()
     capture = Path(__file__).with_name("arm_scrolling_freeze_pad_mix.py")
-    template = json.loads(check_output([executable, capture, archive_path, "--capture"], text=True))[0]
+    template = json.loads(check_output([executable, capture, args.archive, "--capture"], text=True))[0]
     archive = ArchiveStretch(b"")
     try:
         mixer = MusicMixer(archive)
         with TemporaryDirectory(prefix="generik-freeze-drag-") as directory:
             source = Path(directory) / "stereo.s16le"
-            for excerpt in map(Path, excerpts):
+            for excerpt in map(Path, args.excerpts):
                 with wave.open(str(excerpt), "rb") as reader:
                     assert (reader.getnchannels(), reader.getsampwidth(), reader.getframerate()) == (2, 2, RATE)
                     pcm = reader.readframes(SOURCE_FRAMES)
                 assert len(pcm) == 4 * SOURCE_FRAMES
                 mixer.samples = list(iter_unpack("<hh", pcm))
                 source.write_bytes(pcm)
-                for block, duration in product((64, 128, 256), (512, 3584)):
-                    row = compare(binary, source, mixer, template, block, duration)
+                speeds = (0.8, 1.25) if args.varispeed else (1,)
+                for speed, block, duration in product(speeds, (64, 128, 256), (512, 3584)):
+                    mixer.playback_rate = word_float(float_word(speed))
+                    row = compare(args.binary, source, mixer, template, block, duration, speed)
                     print(json.dumps(dict(excerpt=excerpt.name, pcm_sha256=sha256(pcm).hexdigest(), **row)))
     finally:
         archive.accelerate.close()

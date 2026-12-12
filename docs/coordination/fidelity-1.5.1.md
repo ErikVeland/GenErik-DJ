@@ -365,7 +365,15 @@ The largest stereo RMS error was 0.44% during drag entry and 0.071% during the l
 
 The tagged archive replay passed 48 cases with Key Lock off at 0.8× and 1.25×. The fixture keeps the master clock at 120 BPM. The replacement starts 255 frames before the output deadline at both rates. Its first source read leads the requested position by 318 source frames at 0.8× and 204 at 1.25×. The measured replacement cursor continues at the set playback speed from that earlier read. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
 
-GenErik's scratch handoff applies at unity speed. The non-unity return needs to keep the requested position, first source read and output deadline. Both replays and their input digests are in `TestBuilds/r994-freeze-drag-music.oLFXOy/`.
+The archive replays and their input digests are in `TestBuilds/r994-freeze-drag-music.oLFXOy/`.
+
+### R994 Varispeed Freeze handoff on music
+
+GenErik preserves the requested return position and derives the actual source cursor at the output deadline from the earlier source read. The scratch voice uses the archived four-point interpolation. It applies the fade gain before the low-pass filter on entry and exit.
+
+All 24 paired music cases at 0.8× and 1.25× matched the scratch entry, requested return position and output deadline with Key Lock off. The settled cursors agreed within one source frame and the settled audio matched at zero sample lag. Resident and streamed GenErik output matched sample for sample. The replay aligns the audible pad voice before the first movement. [Paired music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+The largest stereo RMS error was 0.251% during drag entry and 0.024% during the lift fade. All 12 unity-rate music cases and 19 focused Mac cases also passed. The Mac cases include both lift orders, cancellation, cold pad preparation and 48 kHz unity output. Non-unity Key Lock, initial pad admission, repeated moves and file boundaries remain open. Evidence is in `TestBuilds/r994-freeze-varispeed.mJgduq/`.
 
 ### R994 session clip lookup
 

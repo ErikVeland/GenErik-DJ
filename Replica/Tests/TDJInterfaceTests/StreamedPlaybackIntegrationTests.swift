@@ -1202,7 +1202,7 @@ import Testing
         await streamed.flushSourcePreparations()
         let scratch = try #require(streamed.core.snapshot()?.a)
         let report = floor(pad.sourceFrame) + 1
-        let firstRead = floor(round(report * 4096 / 22050) * 22050 / 4096) - 255
+        let firstRead = round(round(report * 4096 / 22050) * 22050 / 4096) - 255
         #expect(scratch.sourceFrame == firstRead)
         #expect(scratch.touchActive && !scratch.loopEnabled)
         let onset = streamed.core.renderOffline(frames: 256)

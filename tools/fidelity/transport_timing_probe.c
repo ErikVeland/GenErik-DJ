@@ -265,10 +265,11 @@ static void capture_freeze_drag(tdj_engine *engine, unsigned count, unsigned cal
     }
 }
 
-static int freeze_pad_drag(const char *path, unsigned callback, unsigned duration, bool streamed) {
+static int freeze_pad_drag(const char *path, unsigned callback, unsigned duration, bool streamed, double speed) {
     enum { file_frames = 300000, cue = 132300 };
     require(callback && callback <= 256 && 256 % callback == 0 && duration % (2 * callback) == 0,
             "Invalid Freeze drag fixture timing.");
+    require(speed >= 0.5 && speed <= 1.5, "Invalid Freeze drag fixture rate.");
     FILE *file = fopen(path, "rb");
     int16_t *samples = malloc(2 * file_frames * sizeof(*samples));
     float *input = malloc(2 * file_frames * sizeof(*input));
@@ -301,7 +302,10 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
                                  .preparation_ticket = ticket});
     if (ticket)
         tdj_asset_release_preparation(asset, ticket);
-    submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = cue});
+    // Align the already admitted pad to the archive at the comparison origin.
+    double aligned_pad = tdj_prepared_hotcue_preroll(cue, rate, speed, false) + 255 * speed;
+    submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = speed});
+    submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = aligned_pad});
     capture_freeze_drag(engine, 256, callback, false);
     capture_freeze_drag(engine, 256, callback, true);
     tdj_snapshot pad, scratch, lift, scheduled;
@@ -313,12 +317,14 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_RESTART_PAD_PREVIEW});
     require(tdj_read_snapshot(engine, &scheduled) && scheduled.a.jump_pending, "The replacement was not scheduled.");
     capture_freeze_drag(engine, 1024, callback, true);
+    tdj_snapshot after;
+    require(tdj_read_snapshot(engine, &after) && !after.a.jump_pending, "The replacement did not start.");
     tdj_stream_telemetry telemetry = {0};
     if (streamed)
         tdj_asset_stream_telemetry(asset, &telemetry);
     require(telemetry.missing_output_frames == 0, "The Freeze drag missed a streamed read.");
-    fprintf(stderr, "%.17g %.17g %.17g %.17g %.17g\n", pad.a.source_frame, scratch.a.source_frame,
-            lift.a.source_frame, scheduled.a.jump_frame, scheduled.a.jump_beat * rate / 2);
+    fprintf(stderr, "%.17g %.17g %.17g %.17g %.17g %.17g\n", pad.a.source_frame, scratch.a.source_frame,
+            lift.a.source_frame, scheduled.a.jump_frame, scheduled.a.jump_beat * rate / 2, after.a.source_frame);
     tdj_engine_destroy(engine);
     tdj_asset_destroy(asset);
     free(input);
@@ -326,8 +332,9 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
 }
 
 int main(int argc, char **argv) {
-    if (argc == 6 && strcmp(argv[1], "freeze-pad-drag") == 0)
-        return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0);
+    if ((argc == 6 || argc == 7) && strcmp(argv[1], "freeze-pad-drag") == 0)
+        return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0,
+                               argc == 7 ? atof(argv[6]) : 1);
     const char *requested_callback = getenv("GENERIK_FIDELITY_CALLBACK_FRAMES");
     if (requested_callback) {
         int requested = atoi(requested_callback);

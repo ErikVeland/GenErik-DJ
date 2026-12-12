@@ -113,7 +113,8 @@
 - [x] Match the unity-rate scratch entry, projected lift and constant-signal stereo envelope. Check both lift orders, cancellation and a moved lift while the pad audio is cold. [Host results](../../coordination/fidelity-1.5.1.md#r994-scratch-handoff-during-a-saved-loop-pad-preview)
 - [x] Compare the unity-rate scratch handoff on stereo music over two drag durations. [Paired music replay](../../coordination/fidelity-1.5.1.md#r994-musical-freeze-drag-at-unity-speed)
 - [x] Trace the first source read and output deadline in the archive at 0.8× and 1.25× with Key Lock off. [Archived rate replay](../../coordination/fidelity-1.5.1.md#r994-archived-freeze-drag-at-non-unity-speeds)
-- [ ] Match the non-unity source and output clocks in GenErik. Compare music with and without Key Lock. Check repeated moves and crossings near either end of the file.
+- [x] Match the varispeed source and output clocks at 0.8× and 1.25×. Compare the held scratch and lift fade on stereo music with Key Lock off. [Varispeed results](../../coordination/fidelity-1.5.1.md#r994-varispeed-freeze-handoff-on-music)
+- [ ] Verify non-unity Key Lock, initial pad admission, repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
