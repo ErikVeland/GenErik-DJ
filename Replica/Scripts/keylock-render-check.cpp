@@ -1054,7 +1054,9 @@ static void check_saved_loop_release_at_file_end() {
         float checked_left = 0;
         unsigned marked_cache_frame = 0;
         unsigned file_rate = rate;
+        unsigned output_rate = rate;
     };
+    constexpr unsigned subrate_stop = 15088;
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
         {false, loop_end + 256, 22144, 66495, 22652},
@@ -1082,6 +1084,8 @@ static void check_saved_loop_release_at_file_end() {
         {false, loop_end, 17664, 66565, 18174, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 88200},
         {true, loop_end, 18176, loop_end, 35792, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 176400},
         {false, loop_end, 17664, 66565, 18174, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 192000},
+        {false, loop_end + 1764, 1600, 46813, 1855, 0.8, subrate_stop + 127, true, 0, 0, false,
+         48, subrate_stop + 64, 0.25f * 127 / 256, 0, rate, 22050},
     };
     std::vector<float> peer_pcm(4 * rate * 2, 0);
     for (size_t frame = 0; frame < peer_pcm.size() / 2; ++frame)
@@ -1095,7 +1099,7 @@ static void check_saved_loop_release_at_file_end() {
         const double native_loop_end = loop_end * source_scale;
         const std::vector<float> source(2 * file_frames, 0.25f);
         auto *asset = tdj_asset_create(source.data(), file_frames, test.file_rate);
-        auto *engine = tdj_engine_create(rate, 1);
+        auto *engine = tdj_engine_create(test.output_rate, 1);
         assert(asset && engine);
         auto command = [](int kind) {
             tdj_command value{};
@@ -1104,7 +1108,7 @@ static void check_saved_loop_release_at_file_end() {
             return value;
         };
         const double clock_bpm = test.synced ? 120 * test.speed : 120;
-        const double beat_frames = 60 * rate / clock_bpm;
+        const double beat_frames = 60 * test.output_rate / clock_bpm;
         if (clock_bpm != 120) {
             auto tempo = command(TDJ_TEMPO);
             tempo.value = clock_bpm;

@@ -1168,6 +1168,32 @@ The native stereo regression failed before the phase change and passed
 after it. Twelve focused Swift cases and an iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-prepared-stop-phase/`.
 
+### R994 Prepared stop gain below 44.1 kHz
+
+The settled saved-loop voice now uses the reference stop ramp below
+44.1 kHz when the clocks coincide or only one reference frame maps to
+the output sample. The ramp keeps the last audible sample. The stop
+callback and deck end state stay the same.
+
+All 78 affected stop windows improved across 420 replays with the original
+TDJ1 command times. Every handoff window kept its PCM. Resident and streamed
+renders match. When the tempo commands align to output samples, the worst
+affected stop error falls from 0.227% to 0.063% at 22.05 kHz and from
+0.118% to 0.075% at 24 kHz. The comparison uses the resampled 44.1 kHz
+GenErik control. The native regression failed before the fix and passed
+after it. Five focused Swift tests and the iOS ARM64 syntax check passed.
+
+Two original ARM replays isolate the remaining tempo replacement difference.
+Moving the final edit from reference frame 47,563 to 47,564 maps to the
+same output command at both rates. The resampled TDJ1 stereo clips differ
+by 26.49% relative RMS at 22.05 kHz and 24.51% at 24 kHz. The current
+command carries the same rate and output frame in both cases. The exact
+later replacement timing remains open when the reference times coincide
+on the output clock.
+
+Evidence is in `TestBuilds/r994-subrate-stop-gain/`. Physical acceptance
+stays deferred.
+
 ### R994 Sync reference below 44.1 kHz
 
 At 32 kHz, one output sample can represent two adjacent reference frames.

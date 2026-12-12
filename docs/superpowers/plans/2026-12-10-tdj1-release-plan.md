@@ -139,6 +139,7 @@
 - [x] Apply the shared cache record gain during resampled saved-loop playback and Flux release. Check the two interpolation taps and compare 48 and 96 kHz PCM. [Overlap gain evidence](../../coordination/fidelity-1.5.1.md#r994-shared-cache-record-gain-at-48-and-96-khz)
 - [x] Carry the reference-clock gain through the prepared file-end handoff and settled voice. [File-end gain evidence](../../coordination/fidelity-1.5.1.md#r994-reference-clock-gains-at-file-end)
 - [x] Apply the reference phase to the settled stop ramp at higher output rates. Preserve the last audible frame. [Stop fade evidence](../../coordination/fidelity-1.5.1.md#r994-reference-phase-of-the-prepared-stop-fade)
+- [x] Apply the same stop ramp below 44.1 kHz when the output sample identifies the reference phase. [Stop gain evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-stop-gain-below-441-khz)
 - [x] Keep the queued Sync reference through the tested 32 kHz prepared release and first tempo replacement. [Lower-rate evidence](../../coordination/fidelity-1.5.1.md#r994-sync-reference-below-441-khz)
 - [x] Map the unsynced file-end replay from absolute reference callback frames. Check the stop against the prepared 44.1 kHz control. [Callback mapping evidence](../../coordination/fidelity-1.5.1.md#r994-map-replay-callbacks-from-the-original-reference-clock)
 - [x] Resolve the reference frame of the equivalent 36 kHz tempo replacement from its prepared read head and cue. [Replacement evidence](../../coordination/fidelity-1.5.1.md#r994-reference-frame-for-a-queued-tempo-replacement)
