@@ -1418,6 +1418,16 @@ byte for byte. The reader passed the iOS ARM64 type check. Evidence is in
 
 Remaining work includes the raw scratch mix, other Core Audio file formats and physical A10X qualification.
 
+### R994 MP3 input at 44.1 kHz
+
+The playback PCM path produced the same prepared cache as sequential signed 16-bit Core Audio for a generated 44.1 kHz MP3. The regression compares every cache sample. GenErik keeps its existing preparation path at this rate.
+
+The paired replay used a stereo constant-bitrate file with the reconstructed Serato loop tags and a stereo variable-bitrate control. All 100 reader windows matched sequential Core Audio byte for byte, including random seeks and the end of each file. [Serato fixture provenance](external-library-sync-2.0.md#serato-mp3-marker-ownership)
+
+All 48 resident and streamed recall pairs produced identical audio. Both lift orders and both speeds stayed audible at 64, 128 and 256 frames per callback. The largest settled return error against the archived TDJ1 cache was 0.0000476% relative RMS at the reported source position.
+
+The app source was `1a59d9c6`. The logs, fixture hashes, captures and archive comparison are in `TestBuilds/r994-mp3-44100-recall/`. Coverage applies to the tested MP3 formats and recall path. Physical iPad acceptance remains deferred.
+
 ### R994 ALAC input for prepared recall
 
 Local ALAC in M4A now uses the saved-loop reader's 44.1 kHz signed stereo input. The archived
