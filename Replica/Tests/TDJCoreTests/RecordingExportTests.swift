@@ -205,6 +205,57 @@ import Testing
         #expect(cacheMatches, "The CAF preparation cache differs from the reference PCM.")
     }
 
+    @Test(arguments: [44100.0, 48000.0, 96000.0], [16, 24])
+    func wavSavedLoopUsesNativeSignedFrames(rate: Double, bitDepth: Int) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let aiff = try AVAudioFile(forReading: fixture(root, rate: rate, amplitude: 0.999))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: aiff.processingFormat, frameCapacity: AVAudioFrameCount(aiff.length)))
+        try aiff.read(into: buffer)
+        let source = root.appendingPathComponent("Native samples.wav")
+        do {
+            var settings = aiff.processingFormat.settings
+            settings[AVLinearPCMBitDepthKey] = bitDepth
+            settings[AVLinearPCMIsFloatKey] = false
+            settings[AVLinearPCMIsBigEndianKey] = false
+            settings[AVLinearPCMIsNonInterleaved] = false
+            let output = try AVAudioFile(forWriting: source, settings: settings,
+                                         commonFormat: .pcmFormatFloat32, interleaved: false)
+            try output.write(from: buffer)
+        }
+
+        let playbackPCM = root.appendingPathComponent("playback.pcm")
+        let frameCount = try writePlaybackPCM(source, to: playbackPCM)
+        let asset = try PCMAsset(mappedFile: playbackPCM, frames: frameCount, sampleRate: rate, savedLoopPCMInput: .audioFile(source))
+        let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true)
+        try core.submitPreparedLoad(generation: generation)
+        try core.setFreeRate(1.25, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        let state = try #require(core.snapshot()?.a)
+        let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
+        #expect(!plan.request(ticket: 1).normalised_input)
+
+        let wave = try AVAudioFile(forReading: source, commonFormat: .pcmFormatInt32, interleaved: false)
+        #expect(wave.fileFormat.streamDescription.pointee.mBitsPerChannel == UInt32(bitDepth))
+        let signed = try #require(AVAudioPCMBuffer(pcmFormat: wave.processingFormat, frameCapacity: AVAudioFrameCount(wave.length)))
+        try wave.read(into: signed)
+        let channels = try #require(signed.int32ChannelData)
+        let referencePCM = (0..<Int(signed.frameLength)).flatMap { frame in
+            [Float(channels[0][frame] >> 16) / 32768, Float(channels[1][frame] >> 16) / 32768]
+        }
+        let referenceFile = root.appendingPathComponent("reference.pcm")
+        try referencePCM.withUnsafeBytes { try Data($0).write(to: referenceFile) }
+        let reference = try PCMAsset(mappedFile: referenceFile, frames: frameCount, sampleRate: rate)
+        let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
+        let actual = try #require(plan.generate(asset: asset) {})
+        let expected = try #require(expectedPlan.generate(asset: reference) {})
+        #expect(actual.frames == expected.frames)
+        let cacheMatches = actual.pcm.elementsEqual(expected.pcm)
+        #expect(cacheMatches, "The WAV preparation cache differs from the native signed PCM.")
+    }
+
     @Test(arguments: [RecordingExportFormat.m4a, .alac, .mp3, .aiff])
     func referenceRateSavedLoopPreparationUsesTheExpectedPCM(format: RecordingExportFormat) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

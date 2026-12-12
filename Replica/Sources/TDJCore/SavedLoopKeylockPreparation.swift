@@ -4,12 +4,13 @@ import Foundation
 
 enum SavedLoopPCMInput: Sendable {
     case native
+    case nativeWave(URL)
     case referenceRateOnly
     case normalisedFile(URL, referenceRateCodec: AudioFormatID? = nil)
 
     static func audioFile(_ url: URL) -> Self {
         switch url.pathExtension.lowercased() {
-        case "wav": .native
+        case "wav": .nativeWave(url)
         case "aif", "aiff", "aifc", "caf", "caff": .normalisedFile(url, referenceRateCodec: kAudioFormatLinearPCM)
         case "mp3": .normalisedFile(url)
         case "m4a": .normalisedFile(url, referenceRateCodec: kAudioFormatMPEG4AAC)
@@ -30,6 +31,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     let speed: Double
     private let sourceRate: Double
     private let cacheRate: Double
+    private let nativeWave: URL?
     private let normalisedFile: URL?
     private let requiredCodec: AudioFormatID?
     let start: Double
@@ -46,9 +48,13 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         else { return nil }
         let rate = asset.sampleRate
         let normalisedFile: URL?
+        var nativeWave: URL?
         var requiredCodec: AudioFormatID?
         switch asset.savedLoopPCMInput {
         case .native:
+            normalisedFile = nil
+        case .nativeWave(let url):
+            nativeWave = url
             normalisedFile = nil
         case .referenceRateOnly:
             guard rate == 44100 else { return nil }
@@ -84,6 +90,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         speed = state.speed
         sourceRate = rate
         cacheRate = stretch
+        self.nativeWave = nativeWave
         self.normalisedFile = normalisedFile
         self.requiredCodec = requiredCodec
         self.start = start
@@ -120,7 +127,37 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
             }
             try check()
         }
-        return try generateCache(sourceFrames: asset.frames, reader: TransportPCMReader(asset), check: check)
+        return try generateCache(sourceFrames: asset.frames, reader: nativeReader(asset), check: check)
+    }
+
+    private func nativeReader(_ asset: PCMAsset) throws -> TransportPCMReader {
+        let reader = try TransportPCMReader(asset)
+        guard let nativeWave, isPacked24BitWave(nativeWave) else { return reader }
+        return TransportPCMReader { first, count, stereo in
+            try reader.read(first, count, stereo)
+            // TDJ1 keeps the high 16 bits of each packed WAV sample.
+            for index in 0..<(count * 2) {
+                stereo[index] = (stereo[index] * 32768).rounded(.down) / 32768
+            }
+        }
+    }
+
+    private func isPacked24BitWave(_ url: URL) -> Bool {
+        var handle: AudioFileID?
+        guard AudioFileOpenURL(url as CFURL, .readPermission, kAudioFileWAVEType, &handle) == noErr,
+              let handle else { return false }
+        defer { AudioFileClose(handle) }
+        var fileType: AudioFileTypeID = 0
+        var size = UInt32(MemoryLayout<AudioFileTypeID>.size)
+        guard AudioFileGetProperty(handle, kAudioFilePropertyFileFormat, &size, &fileType) == noErr,
+              fileType == kAudioFileWAVEType else { return false }
+        var format = AudioStreamBasicDescription()
+        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        guard AudioFileGetProperty(handle, kAudioFilePropertyDataFormat, &size, &format) == noErr else { return false }
+        let signedPacked = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+        return format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate == sourceRate
+            && format.mFormatFlags & signedPacked == signedPacked && format.mBitsPerChannel == 24
+            && (1...2).contains(format.mChannelsPerFrame) && format.mBytesPerFrame == 3 * format.mChannelsPerFrame
     }
 
     private func generateCache(sourceFrames: UInt64, reader: TransportPCMReader,

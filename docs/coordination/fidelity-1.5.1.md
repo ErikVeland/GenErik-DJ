@@ -1588,6 +1588,34 @@ All 192 controls made from 16-bit PCM kept the same audio and timelines. All 144
 
 The checks cover two lift orders, two rates of playback and three callback sizes. Logs, hashes and the reference comparisons are in `TestBuilds/r994-aiff-44100-recall/`. Other recall paths and physical iPad acceptance remain open.
 
+### R994 Packed 24-bit WAV input for prepared recall
+
+The archived native WAV reader keeps the file's sample rate and passes
+the high 16 bits of each packed 24-bit sample to Key Lock. The conversion
+rounds negative values down. Core Audio's direct signed 16-bit conversion
+can round the same samples differently.
+
+The saved-loop worker now checks the WAV format and applies the archived
+conversion to its local PCM reads. Playback keeps the decoded audio, the
+native source clock and the existing cue and loop positions. The 16-bit
+WAV controls keep their previous prepared PCM.
+
+The archived reader matched the upper sample bits in 24 controlled mono
+and stereo PCM cases at 44.1, 48 and 96 kHz. They cover both standard and
+extensible WAV headers. It also matched all 24 native-rate stereo windows
+across the six music fixtures, including reads near file end.
+
+All 144 resident and streamed recall pairs matched sample for sample.
+The pad and settled return matched the archived cache at the GenErik read
+positions. The largest relative stereo RMS difference was 0.0000368%.
+All six source hashes stayed the same. The native 24-bit regression failed
+before the change and passed after it. Thirteen focused Swift cases and
+the iOS ARM64 syntax check passed.
+
+Evidence is in `TestBuilds/r994-wav-precision/`. The native reader accepted
+the 32-bit headers in this probe and left their sample buffers untouched.
+The separate 32-bit decoding path remains open.
+
 ### R994 PCM CAF input for prepared recall
 
 Local PCM CAF now uses the idle worker's 44.1 kHz signed 16-bit stereo input for saved-loop Key Lock. Before the fix, a 44.1 kHz float CAF produced a different cache. At 48 and 96 kHz, the app used live Key Lock because it could not prepare a saved-loop cache. The worker keeps the native deck clock and the same cue and loop positions. [Apple CAF format specification](https://developer.apple.com/library/archive/documentation/MusicAudio/Reference/CAFSpec/CAF_spec/CAF_spec.html)
