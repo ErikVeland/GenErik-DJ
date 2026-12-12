@@ -337,13 +337,13 @@ All 28 focused Mac cases passed. The moved-finger test checks both lift orders, 
 
 ### R994 Archived stereo audio on a moved Freeze lift
 
-TDJ1 latches the deck's reported source position when the waveform move starts. When that finger lifts first, TDJ1 seeks to the latched position plus the signed movement from the lift packet. The test supplies two deck reports and captures the original controller's seek commands. The mixer then runs the captured commands against a live pad voice and tagged stereo PCM. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+The first drag packet latches TDJ1's live deck report and starts a scratch voice 255 source frames before it. A later move and lift add the signed displacement to that latched position and request a read of the displaced region. In the full sequence, the scratch voice keeps advancing from its first read. The lift projects that voice to the replacement deadline and starts the replacement 255 frames early. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
 
-At unity rate and 44.1 kHz, the old pad voice fades as the seek voice starts. The seek voice reads 255 frames before the seek target and plays a different source region. The replacement pad voice starts 255 frames before its deadline and reads 255 frames before the projected continuation. In the replay, lift was at output frame 321,024 and the replacement started at 321,290 for a deadline of 321,545.
+All 24 full-sequence cases kept stereo output continuous at unity rate and 44.1 kHz. They covered both movement directions, two drag durations, and 64-, 128- and 256-frame callbacks. The prepared and cold displaced regions gave identical stereo PCM in each pair. For the 512-frame drag, the first move reported source frame 132,811. The scratch voice reached frame 133,068 at lift. The replacement started at source frame 133,321 and reached frame 133,576 at its deadline.
 
-All 24 replay cases passed with 64-, 128- and 256-frame callbacks. The 12 cases with prepared seek audio produced continuous stereo output. The other 12 cases produced 12 silent frames between the old and replacement pad voices. The pad audio was prepared in both sets. Evidence and input digests are in `TestBuilds/r994-moved-freeze-mix.YynOaC/`.
+The 24 isolated lift controls use a pad voice without a preceding drag. In that state, the lift can start a separate seek voice that plays the displaced region. The 12 cold controls produced a 12-frame gap. The full sequence kept the scratch voice audible. Evidence and input digests are in `TestBuilds/r994-live-freeze-report.1J3FSx/`.
 
-Matching the warm stereo handoff in GenErik and checking a lift before the pad itself is ready remain open. The continuous-audio requirement applies when the intermediate seek audio is unavailable.
+GenErik records the movement and keeps the original pad voice during the drag. Its lift therefore projects from that pad voice. Five focused Mac controls passed on the existing app source. The remaining checks cover the scratch handoff, the replacement preroll, and a drag and lift before the pad audio is ready.
 
 ### R994 session clip lookup
 

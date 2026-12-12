@@ -108,9 +108,9 @@
 - [x] Check which view receives touches in all eight Freeze and Loop Slicer columns. Replay a waveform move and lift across the saved-loop pad handoff. [Hit targets and movement](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
 - [x] Match the stopped Freeze handoff when the old waveform finger lifts without moving. Check the loop flag, stereo audio past the saved Loop Out and the exact park position. [Host check](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
 - [x] Match the immediate saved-cue takeover with an audible Sync reference. Check that a cold pad cancels the old queued read before its deadline. Trace the moved-lift source and clock through the original position calculator. [Clock and host results](../../coordination/fidelity-1.5.1.md#r994-synced-freeze-takeover-and-moved-lift-clock)
-- [x] Schedule the projected source and deadline when the moved waveform finger lifts during an admitted pad preview. Check both lift orders and cancellation before the deadline. [Host and archive results](../../coordination/fidelity-1.5.1.md#r994-moved-freeze-lift-during-a-held-pad-preview)
-- [x] Replay the original three voices on a moved-finger lift. Check the 255-frame preroll and stereo output with and without prepared seek audio. [Archived stereo replay](../../coordination/fidelity-1.5.1.md#r994-archived-stereo-audio-on-a-moved-freeze-lift)
-- [ ] Compare GenErik's stereo output with the archive when the seek audio is ready. Keep audio continuous if that read is cold. Verify lifts before the pad audio is ready.
+- [x] Check scheduling from the pad voice when the moved waveform finger lifts. Check both lift orders and cancellation before the deadline. [Host and isolated archive results](../../coordination/fidelity-1.5.1.md#r994-moved-freeze-lift-during-a-held-pad-preview)
+- [x] Replay the drag start, later movement and lift through the archive mixer. Check the scratch cursor, replacement preroll and stereo output with and without prepared seek audio. [Archived stereo replay](../../coordination/fidelity-1.5.1.md#r994-archived-stereo-audio-on-a-moved-freeze-lift)
+- [ ] Match the scratch voice at drag start and the projected replacement at lift. Check both phases against the archived stereo output. Verify cold seek reads and lifts before the pad audio is ready.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
