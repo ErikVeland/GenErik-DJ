@@ -78,6 +78,57 @@ def verify_queued_preview(archive_path):
         archive.accelerate.close()
 
 
+def verify_cache_overlap(archive_path):
+    command, target, _ = json.loads(check_output([sys.executable, __file__, archive_path, "--controller"], text=True))
+    tag = 1 << 20
+    record_frames = CHUNK_FRAMES + OVERLAP_FRAMES
+    value = array("i", [tag]) * record_frames
+    silence = array("i", [0]) * record_frames
+    archive = ArchiveStretch(b"")
+    mixer = OnsetMixer(archive)
+    mixer.key_lock = True
+    mixer.samples = [(0, 0)] * SOURCE_FRAMES
+    fade = PREROLL + 1
+    try:
+        for delay, speed, block, source in product((None, 64, 128), (0.8, 1.25), (64, 128, 256, 512), (beat, 10240, 6 * beat)):
+            mixer.base_tick = command if delay is None else target
+            mixer.preview_output_offset = delay or 0
+            mixer.playback_rate = word_float(float_word(speed))
+            cue = round(source * RATE / (2 * beat))
+            read = int(word_float(float_word(cue / mixer.playback_rate))) - int(PREROLL / mixer.playback_rate)
+            first = read // CHUNK_FRAMES
+            mixer.stretched = {first + chunk: (value, value if chunk % 2 else silence) for chunk in range(6)}
+            _, renderers, render = mixer.prepare_preview(block, following_frames=8192, source_beat=source, target_beat=target)
+            start = max(0, pair(*get(renderers[0] + 0x190, 2)) - OUTPUT_FRAME)
+            put(CLOCK, OUTPUT_FRAME + (delay or 0), 0, mixer.base_tick, 0, float_word(120))
+            overlap_samples = 0
+            segment_frames = min(block, 128)
+            for begin in range(0, start + 4600, block):
+                active = max(begin, start)
+                for frame, (left, right) in enumerate(render(OUTPUT_FRAME + begin)[-1], begin):
+                    if frame < start:
+                        assert (left, right) == (0, 0)
+                        continue
+                    age = frame - start
+                    segment = active + (frame - active) // segment_frames * segment_frames
+                    cursor = read + age
+                    chunk, inside = divmod(cursor, CHUNK_FRAMES)
+                    overlaps = chunk > first and read + segment - start < chunk * CHUNK_FRAMES + OVERLAP_FRAMES
+                    new_gain = min(inside, OVERLAP_FRAMES) if overlaps else fade
+                    old_gain = OVERLAP_FRAMES - new_gain if overlaps else 0
+                    wave_gain = min(age, PREROLL) if segment < start + fade else fade
+                    right_gain = new_gain if (chunk - first) % 2 else old_gain
+                    expected = (tag * (new_gain + old_gain) * wave_gain // (fade * fade),
+                                tag * right_gain * wave_gain // (fade * fade))
+                    assert (left, right) == expected, (delay, speed, block, source, frame, (left, right), expected)
+                    overlap_samples += overlaps
+            assert overlap_samples > 0
+            print(json.dumps(dict(speed=speed, block=block, delay=delay, source=source, read=read,
+                                  start=start, overlap_samples=overlap_samples)))
+    finally:
+        archive.accelerate.close()
+
+
 class ColdMixer(MovedLiftMixer):
     stretch_ready = False
 
@@ -130,6 +181,8 @@ def verify_cold_preview(archive_path):
 if __name__ == "__main__":
     if "--controller" in sys.argv:
         print(json.dumps(capture_controller()))
+    elif "--cache-overlap" in sys.argv:
+        verify_cache_overlap(sys.argv[1])
     elif "--cold" in sys.argv:
         verify_cold_preview(sys.argv[1])
     else:

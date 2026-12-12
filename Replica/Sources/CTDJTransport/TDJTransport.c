@@ -166,9 +166,9 @@ typedef struct {
     double overlap_power, overlap_difference;
     double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
-    unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames;
+    unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames, cache_tail_start;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
-    bool linear_fade, waveform_entry;
+    bool linear_fade, waveform_entry, cache_tail_overlap;
     bool outgoing_loop_edge, promoted_release, promoted_signed_entry, prepared_release;
     retired_loop_voice loop_voice;
 } hotcue_transition;
@@ -196,7 +196,7 @@ typedef struct {
     _Atomic uint64_t *expected_ticket;
     tdj_saved_loop_cache_request request;
     uint32_t frames;
-    bool released;
+    bool released, has_chunk_overlaps;
     float pcm[];
 } saved_loop_cache;
 
@@ -431,6 +431,8 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slo
     memcpy(slot->pcm, pcm, (size_t)frames * 2 * sizeof(float));
     slot->request = request;
     slot->frames = frames;
+    slot->has_chunk_overlaps = request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
+        frames > TDJ_KEYLOCK_CACHE_RECORD && frames % TDJ_KEYLOCK_CACHE_HOP == TDJ_KEYLOCK_CACHE_OVERLAP;
     ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
     atomic_store_explicit(&slot->state, ready ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE, memory_order_release);
     return ready;
@@ -797,9 +799,7 @@ static double saved_loop_cache_offset(const saved_loop_cache *slot, double posit
     return (output_rate == 44100 ? round(frame) : frame) - slot->request.first_frame;
 }
 
-static bool read_saved_loop_cache(const saved_loop_cache *slot, double position, double output_rate,
-                                  float *left, float *right) {
-    double offset = saved_loop_cache_offset(slot, position, output_rate);
+static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
     if (!(offset >= 0 && offset < slot->frames - 1))
         return false;
     uint32_t first = (uint32_t)offset;
@@ -810,19 +810,31 @@ static bool read_saved_loop_cache(const saved_loop_cache *slot, double position,
     return true;
 }
 
+static bool read_saved_loop_cache(const saved_loop_cache *slot, double position, double output_rate,
+                                  float *left, float *right) {
+    return read_saved_loop_cache_at_offset(slot, saved_loop_cache_offset(slot, position, output_rate), left, right);
+}
+
 static bool saved_loop_cache_covers_tail(const saved_loop_cache *slot, double start, double end, double output_rate) {
     return saved_loop_cache_offset(slot, start, output_rate) >= 0 &&
         saved_loop_cache_offset(slot, end, output_rate) + SAVED_LOOP_CACHE_RETURN_FRAMES < slot->frames - 1;
 }
 
-static double saved_loop_cache_tail_gain(const saved_loop_cache *slot, double position, double output_rate) {
-    double remaining = slot->frames - 1 - saved_loop_cache_offset(slot, position, output_rate);
+static double saved_loop_cache_tail_gain(const saved_loop_cache *slot, double offset) {
+    double remaining = slot->frames - 1 - offset;
     double gain = fmin(1, remaining / SAVED_LOOP_CACHE_RETURN_FRAMES);
     return gain * gain * (3 - 2 * gain);
 }
 
+static float keylock_cache_overlap_gain(unsigned frame, unsigned render_age) {
+    unsigned offset = frame % TDJ_KEYLOCK_CACHE_HOP;
+    unsigned segment_age = render_age % HOTCUE_SEGMENT_FRAMES;
+    // The adjacent records share the first 255 samples. Their gains sum to 255/256 through the segment.
+    return frame >= TDJ_KEYLOCK_CACHE_HOP && offset < TDJ_KEYLOCK_CACHE_OVERLAP + segment_age ? 255.0f / 256 : 1;
+}
+
 static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double wrap_start, double wrap_end,
-                                      float *left, float *right) {
+                                      unsigned render_age, float *left, float *right) {
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     if (!slot)
         return 0;
@@ -839,13 +851,21 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         return 0;
     }
     if (slot->request.loop_end == 0) {
+        double offset = saved_loop_cache_offset(slot, d->position, e->rate);
         if (!wrap_end && unlooped_preview_cache_matches(e, d, slot) &&
-            read_saved_loop_cache(slot, d->position, e->rate, left, right))
-            return saved_loop_cache_tail_gain(slot, d->position, e->rate);
+            read_saved_loop_cache_at_offset(slot, offset, left, right)) {
+            if (e->rate == 44100 && slot->has_chunk_overlaps) {
+                float gain = keylock_cache_overlap_gain((unsigned)offset, render_age);
+                *left *= gain;
+                *right *= gain;
+            }
+            return saved_loop_cache_tail_gain(slot, offset);
+        }
     } else if (slot->released) {
+        double offset = saved_loop_cache_offset(slot, d->position, e->rate);
         if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
-            read_saved_loop_cache(slot, d->position, e->rate, left, right))
-            return saved_loop_cache_tail_gain(slot, d->position, e->rate);
+            read_saved_loop_cache_at_offset(slot, offset, left, right))
+            return saved_loop_cache_tail_gain(slot, offset);
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end &&
                read_saved_loop_cache(slot, d->position, e->rate, left, right)) {
         return 1;
@@ -1679,7 +1699,8 @@ static double promoted_overlap_gain(hotcue_transition *fade, double left, double
 }
 
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
-                       unsigned callback_frames, double reference_block, double step, bool segment_boundary, bool incoming_ready,
+                       unsigned callback_frames, unsigned render_age, double reference_block, double step,
+                       bool segment_boundary, bool incoming_ready,
                        double *left, double *right) {
     bool stop_wrapped = false;
     if (t->scratch_press && t->age == t->length)
@@ -1713,8 +1734,9 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         if (!t->loop_voice.step)
             t->outgoing_frame += step;
     } else if (t->tail_read < t->tail_count) {
-        t->outgoing_l = tail->left[t->tail_read];
-        t->outgoing_r = tail->right[t->tail_read++];
+        float gain = t->cache_tail_overlap ? keylock_cache_overlap_gain(t->cache_tail_start + t->tail_read, render_age) : 1;
+        t->outgoing_l = tail->left[t->tail_read] * gain;
+        t->outgoing_r = tail->right[t->tail_read++] * gain;
     } else if (t->read_outgoing && t->filtered_scratch) {
         scratch_motion *motion = &transition->motion;
         float l = 0, r = 0;
@@ -1865,9 +1887,12 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
             tail_count = tdj_keylock_copy_tail(keylock, count, tail->left, tail->right);
         }
     }
+    bool cache_tail_overlap = tail_count && prepared_preview && e->rate == 44100 && slot->has_chunk_overlaps;
     return (hotcue_transition){.outgoing_frame = d->position, .outgoing_l = transition->last_l,
                                .outgoing_r = transition->last_r, .length = length, .tail_count = tail_count,
-                               .read_outgoing = live && !spectral, .outgoing_fade_frames = outgoing_fade_frames};
+                               .read_outgoing = live && !spectral, .outgoing_fade_frames = outgoing_fade_frames,
+                               .cache_tail_overlap = cache_tail_overlap,
+                               .cache_tail_start = cache_tail_overlap ? (unsigned)saved_loop_cache_offset(slot, d->position, e->rate) : 0};
 }
 
 static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
@@ -6869,6 +6894,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     unsigned preview_fade_length = prepared_hotcue_fade_length(e->rate);
     uint64_t target_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     uint64_t waveform_leads[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
+    unsigned waveform_begin[TDJ_DECK_COUNT] = {0};
     uint64_t exit_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     double prepared_step[TDJ_DECK_COUNT] = {0};
     for (int i = 0; i < e->deck_count; ++i) {
@@ -7083,8 +7109,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             saved_loop_cache *queued_waveform = d->state == TDJ_QUEUED && transition->hotcue.waveform_entry &&
                 e->frame >= waveform_leads[i]
                 ? unlooped_preview_cache(e, i) : NULL;
-            if (queued_waveform && !transition->hotcue.age)
+            if (queued_waveform && !transition->hotcue.age) {
                 d->position = tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, queued_waveform->request.speed, true);
+                waveform_begin[i] = f;
+            }
             if (d->state == TDJ_QUEUED && e->frame >= target_frames[i]) {
                 if (d->position != d->queued_origin && !queued_waveform) {
                     bool prepared_preview = transition->preview_fade || transition->preview_started ||
@@ -7233,10 +7261,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double zero_l = line ? live[pair * 2] : 0;
                 double zero_r = line ? live[pair * 2 + 1] : 0;
                 if (ended_scratch_fade)
-                    mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, hotcue_segment_frames,
+                    mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, f, hotcue_segment_frames,
                                0, segment_boundary, true, &zero_l, &zero_r);
                 if (transition->press_tail.length)
-                    mix_hotcue(transition, &transition->press_tail, &e->hotcue_tails[i], d, count - f,
+                    mix_hotcue(transition, &transition->press_tail, &e->hotcue_tails[i], d, count - f, f,
                                hotcue_segment_frames, d->asset->rate / e->rate * source_rate(e, d),
                                segment_boundary, true, &zero_l, &zero_r);
                 transition_sample(transition, &zero_l, &zero_r);
@@ -7480,7 +7508,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     bypass_r = ar * (1 - fraction) + br * fraction;
                 }
             } else if ((!render_keylock ||
-                        (cache_gain = sample_saved_loop_cache(e, i, d, wrap_start, wrap_end, &cache_l, &cache_r)) < 1) &&
+                        (cache_gain = sample_saved_loop_cache(e, i, d, wrap_start, wrap_end, f - waveform_begin[i],
+                                                              &cache_l, &cache_r)) < 1) &&
                        !read_pad_preview_scratch(e, d, motion, &source_l, &source_r)) {
                 if (d->vocal_mode)
                     tdj_keylock_sample_stream(e->keylocks[i], d, vocal_read, d->asset->frames, d->asset->rate,
@@ -7585,11 +7614,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             bool pad_filtered_on_entry = d->pad_preview_drag && fade->length;
             if (fade->length) {
                 unsigned first_block = d->pad_preview_drag ? fade->length : hotcue_segment_frames;
-                mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, first_block,
+                mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, f, first_block,
                            step, segment_boundary, incoming_ready, &dl, &dr);
             }
             if (transition->press_tail.length)
-                mix_hotcue(transition, &transition->press_tail, &e->hotcue_tails[i], d, count - f,
+                mix_hotcue(transition, &transition->press_tail, &e->hotcue_tails[i], d, count - f, f,
                            hotcue_segment_frames, step, segment_boundary, true, &dl, &dr);
             if (d->pad_preview_drag) {
                 uint64_t remaining = d->pad_preview_return_frame > e->frame

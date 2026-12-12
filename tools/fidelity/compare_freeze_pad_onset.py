@@ -14,7 +14,7 @@ from arm_grid_tap_write import CLOCK_RATE, ret
 from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, voice
 from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES
 from arm_scrolling_freeze_pad_mix import CLOCK, OUTPUT_FRAME, PREROLL, SAVED_FRAME
-from compare_freeze_pad_drag import MusicMixer, PCM_SCALE, SOURCE_FRAMES, differences, prepare_stretch
+from compare_freeze_pad_drag import MusicMixer, PCM_SCALE, SOURCE_FRAMES, archive_stretch_records, differences, prepare_stretch
 import compare_key_lock
 from compare_key_lock import ArchiveStretch, RATE, float_word, word_float
 
@@ -155,8 +155,6 @@ def verify_envelope(archive_path, lead_in=LEAD_IN):
     fade = PREROLL + 1
     initial_frames = min(lead_in, fade)
     ramp = min(lead_in, PREROLL)
-    initial = [(tag * frame // fade, 0) for frame in range(initial_frames)]
-    expected = [(tag * max(0, ramp - frame) // fade, tag * frame // fade) for frame in range(fade)]
     try:
         for speed, block in product((0.8, 1.25), (64, 128, 256)):
             if lead_in % block:
@@ -167,11 +165,18 @@ def verify_envelope(archive_path, lead_in=LEAD_IN):
             state, audio = mixer.capture_onset(block, requests, waveform, pad, lead_in)
             entry = [(int(l * PCM_SCALE), int(r * PCM_SCALE)) for l, r in audio[:initial_frames]]
             observed = [(int(l * PCM_SCALE), int(r * PCM_SCALE)) for l, r in audio[lead_in:lead_in + fade]]
-            # The original attenuates a cache overlap by one gain step.
-            assert all(abs(l - want_l) <= tag // fade and r == want_r
-                       for (l, r), (want_l, want_r) in zip(entry, initial, strict=True)), (speed, block)
-            assert all(abs(l - want_l) <= tag // fade and r == want_r
-                       for (l, r), (want_l, want_r) in zip(observed, expected, strict=True)), (speed, block)
+            read = round(state["waveform_first_read"] / mixer.playback_rate)
+            segment = min(block, 128)
+
+            def cache_gain(frame):
+                position = read % CHUNK_FRAMES + frame
+                return OVERLAP_FRAMES if position >= CHUNK_FRAMES and position % CHUNK_FRAMES < OVERLAP_FRAMES + frame % segment else fade
+
+            initial = [(tag * frame * cache_gain(frame) // (fade * fade), 0) for frame in range(initial_frames)]
+            expected = [(tag * max(0, ramp - frame) * cache_gain(lead_in + frame) // (fade * fade),
+                         tag * frame // fade) for frame in range(fade)]
+            assert entry == initial, (speed, block)
+            assert observed == expected, (speed, block)
             assert state["last_wave_sample"] == ramp - 1 and state["first_pad_sample"] == 1
             print(json.dumps(dict(lead_in=lead_in, speed=speed, block=block, first=observed[0],
                                   middle=observed[128], last=observed[-1], last_wave=state["last_wave_sample"])))
@@ -183,7 +188,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
     parser.add_argument("captures", type=Path)
-    parser.add_argument("library", type=Path)
+    parser.add_argument("library", type=Path, help="Native cache comparison library, or - to compare the app capture directly.")
     parser.add_argument("excerpts", nargs="+", type=Path)
     parser.add_argument("--verify-pad-read", action="store_true")
     parser.add_argument("--verify-waveform-read", action="store_true")
@@ -209,10 +214,14 @@ def main():
             mixer.samples = list(iter_unpack("<hh", archive.pcm))
             for speed in (0.8, 1.25):
                 mixer.playback_rate = word_float(float_word(speed))
-                prepare_stretch(mixer, args.library, cue_frame=waveform_frame)
-                waveform_records = mixer.stretched
-                prepare_stretch(mixer, args.library)
-                pad_records = mixer.stretched
+                if args.library == Path("-"):
+                    waveform_records = archive_stretch_records(mixer, waveform_frame)
+                    pad_records = archive_stretch_records(mixer, SAVED_FRAME)
+                else:
+                    prepare_stretch(mixer, args.library, cue_frame=waveform_frame)
+                    waveform_records = mixer.stretched
+                    prepare_stretch(mixer, args.library)
+                    pad_records = mixer.stretched
                 for block in (size for size in (64, 128, 256) if args.lead_in % size == 0):
                     archived, reference = mixer.capture_onset(block, requests, waveform_records, pad_records, args.lead_in)
                     result = compare(manifest, args.captures, excerpt.name, speed, block, archived, reference, waveform_frame,

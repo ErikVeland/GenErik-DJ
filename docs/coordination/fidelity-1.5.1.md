@@ -534,6 +534,14 @@ The cold preview starts live Key Lock at the queued beat. Its first read include
 
 Sixteen native cases check four press times at both rates with and without prepared audio. The reference deck stays audible throughout. Eight cases also check Play taking ownership before the finger lifts. Eight focused Swift tests passed, including 48 music captures. The settled cold cursor differs from TDJ1 by less than 0.00002 source frames in those captures. The cold PCM still differs from TDJ1's prepared stretch output. The logs are in `TestBuilds/r994-cold-freeze-clock.QHoL54/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
 
+### R994 Prepared Freeze cache overlap gain
+
+At 44.1 kHz, TDJ1 blends the shared 255 samples of adjacent Key Lock records. The gains sum to 255/256, then hold at that level through the last mixer segment that intersects the overlap. A queued entry starts its first segment at the first active frame. The archive passed 72 tagged waveform cases and 20 tagged pad transitions. [Waveform replay](../../tools/fidelity/arm_queued_freeze_waveform.py) · [Pad replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+GenErik now applies the same gain to prepared unlooped audio and the outgoing tail during pad takeover. Across 48 queued app captures, maximum prepared stereo RMS error fell from 0.389% to 0.000052% during entry and from 0.1175% to 0.000012% after entry. All 24 cold PCM captures matched the preceding run byte for byte. Across 64 early pad captures, the largest fade error was 0.000126%. Eight native pad cases, 16 native queue cases and seven focused Swift tests passed. Evidence is in `TestBuilds/r994-freeze-overlap.axCiFp/`.
+
+The archive also holds the last step of its entry ramp to the end of the mixer segment. That step, the position report and the cold Key Lock PCM difference remain open.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

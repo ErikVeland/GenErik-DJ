@@ -174,9 +174,10 @@ static void check_saved_loop_cache() {
     std::puts("A preview-only span used live Key Lock for the incoming release.");
 }
 
-static void check_early_freeze_pad_fade() {
-    constexpr unsigned rate = 44100, fade = 256, cache_frames = 2048;
-    constexpr double wave_cue = 22050, pad_cue = 132300, speed = 0.8;
+static void check_early_freeze_pad_fade(double speed) {
+    constexpr unsigned rate = 44100, fade = 256, cache_frames = 6855;
+    constexpr double wave_cue = 22050, pad_cue = 132300;
+    const unsigned seam = speed < 1 ? 1356 : 164;
     std::vector<float> source(4 * rate * 2);
     auto *asset = tdj_asset_create(source.data(), 4 * rate, rate);
     assert(asset);
@@ -203,8 +204,8 @@ static void check_early_freeze_pad_fade() {
             pad[2 * i + 1] = 0.5f;
         }
         constexpr unsigned wave_slot = TDJ_FREEZE_PAD_CACHE_COUNT + 1;
-        tdj_saved_loop_cache_request wave_request{1, 1, 26400, speed, wave_cue, 0};
-        tdj_saved_loop_cache_request pad_request{2, 1, 165000, speed, pad_cue, 0};
+        tdj_saved_loop_cache_request wave_request{1, 1, speed < 1 ? 26400u : 15400u, speed, wave_cue, 0};
+        tdj_saved_loop_cache_request pad_request{2, 1, speed < 1 ? 165000u : 105600u, speed, pad_cue, 0};
         tdj_saved_loop_cache_expect_at(engine, 0, wave_slot, wave_request.ticket);
         tdj_saved_loop_cache_expect_at(engine, 0, 1, pad_request.ticket);
         assert(tdj_publish_saved_loop_cache_at(engine, 0, wave_slot, wave_request, wave.data(), cache_frames));
@@ -220,7 +221,8 @@ static void check_early_freeze_pad_fade() {
         checking = true;
         tdj_render(engine, lead, left, right);
         checking = false;
-        assert(left[lead - 1] == 0.5f * (lead - 1) / fade);
+        float entry_gain = lead > seam ? 255.0f / 256 : 1;
+        assert(left[lead - 1] == 0.5f * (lead - 1) / fade * entry_gain);
 
         tdj_command recall{};
         recall.kind = TDJ_CUE_RECALL;
@@ -233,18 +235,18 @@ static void check_early_freeze_pad_fade() {
         checking = false;
         int old_gain = static_cast<int>(std::min(lead, fade - 1));
         for (unsigned i = 0; i < fade; ++i) {
-            assert(left[i] == 0.5f * std::max(0, old_gain - static_cast<int>(i)) / fade);
+            bool overlap = lead + i >= seam && lead + i / 128 * 128 < seam + 255;
+            assert(left[i] == 0.5f * std::max(0, old_gain - static_cast<int>(i)) / fade * (overlap ? 255.0f / 256 : 1));
             assert(right[i] == 0.5f * i / fade);
         }
         assert(allocations == 0);
         tdj_engine_destroy(engine);
     }
     tdj_asset_destroy(asset);
-    std::puts("Four Freeze pad handoffs matched the outgoing and incoming stereo gains.");
 }
 
 static void check_queued_freeze_waveform() {
-    constexpr unsigned rate = 44100, fade = 256, deadline = 5513, cache_frames = 4096;
+    constexpr unsigned rate = 44100, fade = 256, deadline = 5513, cache_frames = 6855;
     std::vector<float> source(4 * rate * 2), peer(source.size()), prepared(cache_frames * 2);
     for (unsigned i = 0; i < peer.size() / 2; ++i) {
         source[2 * i] = 0.25f;
@@ -259,6 +261,7 @@ static void check_queued_freeze_waveform() {
         const double speed = 120 / local_bpm;
         const double cue = 2 * 60 * rate / local_bpm;
         const double read = speed < 1 ? 35025.600522 : 54870.0;
+        const unsigned seam = speed < 1 ? 218 : 104;
         for (unsigned test = 0; test < 8; ++test) {
             const bool cache_ready = test < 4;
             const unsigned waits[] = {64, 128, 255, 512};
@@ -294,7 +297,7 @@ static void check_queued_freeze_waveform() {
 
             if (cache_ready) {
                 constexpr unsigned slot = TDJ_FREEZE_PAD_CACHE_COUNT + 1;
-                tdj_saved_loop_cache_request cache{1, 1, static_cast<uint64_t>(std::round(read / speed)), speed, cue, 0};
+                tdj_saved_loop_cache_request cache{1, 1, 41800, speed, cue, 0};
                 tdj_saved_loop_cache_expect_at(engine, 0, slot, cache.ticket);
                 assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, cache, prepared.data(), cache_frames));
             }
@@ -327,7 +330,12 @@ static void check_queued_freeze_waveform() {
             // The archive rounds the audio deadline down from 5512.5 while the app queues the beat at 5513.
             const unsigned start = wait > fade ? wait - fade : 0;
             for (unsigned i = 0; i < wait; ++i) {
-                const double gain = !cache_ready || i < start ? 0 : double(i - start) / fade;
+                double gain = 0;
+                if (cache_ready && i >= start) {
+                    const unsigned age = i - start;
+                    bool overlap = age >= seam && age / 128 * 128 < seam + 255;
+                    gain = double(age) / fade * (overlap ? 255.0 / 256 : 1);
+                }
                 assert(std::abs(cue_left[i] - 0.5 * 0.85 * 0.5 * gain) < 1e-7);
                 assert(right[i] == 0.125f);
             }
@@ -337,7 +345,9 @@ static void check_queued_freeze_waveform() {
             checking = true;
             tdj_render_buses(engine, played, left.data(), right.data(), cue_left.data(), cue_right.data());
             checking = false;
-            assert(std::abs(cue_left[0] - (cache_ready ? 0.5 * 0.85 * 0.5 * (wait - start) / fade : 0)) < 1e-7);
+            const unsigned age = wait - start;
+            const double overlap_gain = age >= seam && age < seam + 255 ? 255.0 / 256 : 1;
+            assert(std::abs(cue_left[0] - (cache_ready ? 0.5 * 0.85 * 0.5 * age / fade * overlap_gain : 0)) < 1e-7);
             assert(cue_left[played - 1] > 0.01f);
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
             assert(std::abs(snapshot.a.source_frame - (at_deadline + played * speed)) < 1e-6);
@@ -816,7 +826,9 @@ static void check_saved_loop_tempo_edit() {
 
 int main() {
     check_saved_loop_cache();
-    check_early_freeze_pad_fade();
+    check_early_freeze_pad_fade(0.8);
+    check_early_freeze_pad_fade(1.25);
+    std::puts("Eight Freeze pad handoffs matched the outgoing and incoming stereo gains.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
     check_saved_loop_release_at_file_end();

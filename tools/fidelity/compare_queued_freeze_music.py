@@ -52,7 +52,7 @@ def compare(captures, excerpt, mixer, block, speed, deadline, source, target):
         if prepared:
             entry = differences(reference[start:deadline + 1], candidate[start:deadline + 1])
             assert host_first == first
-            assert entry["relative_rms"] < 0.006 and settled["relative_rms"] < 0.006, (entry, settled)
+            assert entry["relative_rms"] < 1e-5 and settled["relative_rms"] < 1e-5, (entry, settled)
         else:
             assert deadline <= host_first <= deadline + 2
         print(json.dumps(dict(excerpt=excerpt, speed=speed, block=block, prepared=prepared,
