@@ -211,6 +211,6 @@ Expected: PASS, including restart recovery and protection of external edits.
 Run: `swift test --package-path Replica -c release --no-parallel --filter 'externalLibraryFileTransaction|coordinatedExternalLibraryFileAccess'`
 Expected: PASS; the single-document transaction remains compatible.
 
-The focused host runner passed all 36 sync checks, including the new batch and existing single-document cases. The two-process probe also passed. The SwiftPM release run was still compiling its test target at the time of recording.
+The focused host runner and SwiftPM release run passed all 36 sync checks, including the nine new batch checks and the single-document cases. The two-process probe also passed. The release log is `TestBuilds/r994-batch-recovery.deTcFZ/green-package.log`.
 
 - [x] **Step 5: Commit**
