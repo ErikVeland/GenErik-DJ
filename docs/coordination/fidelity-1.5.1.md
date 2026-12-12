@@ -423,6 +423,27 @@ passed. Evidence is in `TestBuilds/r994-tempo-music/`.
 Exact source entry and fade PCM remain open. A new rate still uses live Key Lock when
 prepared audio is unavailable. Physical iPad acceptance stays deferred.
 
+### R994 Source position after a held-loop tempo edit
+
+TDJ1 snaps the edit time to a tick on the rebased master clock. It projects the mixer
+report onto the source grid with the previous requested rate. The result determines
+the first sample index at the new rate. GenErik now uses this projection for the held
+loop and reuses the same clock rebase for the later Flux lift.
+
+All 204 tagged comparisons matched their 656 first read indices and exact lift frames.
+The 288 Loop Out comparisons kept continuous audio and matched the Flux lift callback.
+The largest source report difference at Loop Out was 6.25 frames.
+
+All 24 prepared stereo returns matched TDJ1's cache index at the same output frame.
+Median settled stereo RMS error dropped from 28.11% to 0.22% of the TDJ1 signal RMS.
+The largest settled error was 0.27%. The fade still differed by a median of 54.61%
+relative RMS. That window includes audio at the temporary rate.
+
+The new regression failed on the previous source and passed on both deck routes
+after the fix. The native renderer, 26 focused Swift cases and iOS ARM64 syntax
+check passed. The replay and logs are in `TestBuilds/r994-tempo-source-clock/`.
+Fade PCM, other source rates and physical iPad acceptance remain open.
+
 ### R994 Tempo edits during and after a saved-loop release
 
 The TDJ1 ARMv7 replay covered 128 fixed-grid Flux cases with Key Lock at 44.1 kHz. A tempo

@@ -2612,26 +2612,36 @@ static unsigned prepared_hotcue_fade_length(double output_rate) {
 }
 
 static double scratch_flux_elapsed_ticks(double elapsed, float tempo);
+static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e);
+static void rebase_reference_clock(scratch_flux_clock *clock, double frame, double bpm);
 
-static double saved_loop_tempo_seam_report(tdj_engine *e, const deck *d, float previous_speed, float next_speed) {
-    const double time_per_frame = 10000000.0 / 44100;
-    const double time_per_tick = 5000000.0 / 4096;
-    double elapsed = round((e->frame - e->epoch_frame) * 44100.0 / e->rate);
-    float tempo = (float)e->bpm;
-    double ticks = scratch_flux_elapsed_ticks(elapsed, tempo);
-    if (d->synced) {
-        tempo = (float)d->bpm * next_speed;
-        elapsed = trunc(ticks / 4096 * 60 / tempo * 44100);
-        ticks = scratch_flux_elapsed_ticks(elapsed, tempo);
+static void rebase_saved_loop_clock(scratch_flux_clock *clock, scratch_flux_clock master, double frame, double bpm) {
+    if (clock->bpm != (float)master.bpm) {
+        *clock = master;
+        clock->beat = round(clock->beat * 4096) / 4096;
     }
-    double snapped = trunc(ticks / 4096 * 60 / tempo * 44100);
-    double base = trunc(round(d->position) * time_per_frame);
-    double adjustment = trunc(trunc((snapped - elapsed) * time_per_frame) * previous_speed);
-    double source_ticks = trunc((base + adjustment) / time_per_tick + 0.5);
-    return round(trunc(source_ticks * time_per_tick) / time_per_frame);
+    rebase_reference_clock(clock, frame, bpm);
 }
 
-static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int index, double speed,
+static double saved_loop_tempo_source_report(const tdj_engine *e, int index, double report, float previous_speed,
+                                             double master_bpm) {
+    const deck *d = &e->decks[index];
+    scratch_flux_clock master = scratch_flux_master_clock(e);
+    scratch_flux_clock clock = master;
+    double frame = round((double)e->frame * 44100 / e->rate);
+    if (d->synced) {
+        clock = e->transitions[index].loop_exit_clock;
+        rebase_saved_loop_clock(&clock, master, frame, master_bpm);
+    }
+    /**
+     * TDJ1 snaps the edit to a master tick, then projects the report onto the source grid.
+     */
+    double ticks = scratch_flux_elapsed_ticks(frame - clock.frame, (float)clock.bpm);
+    double snapped = scratch_flux_clock_frame(clock, clock.beat * 4096 + ticks);
+    return tdj_promoted_hotcue_unsynced_frame(report, 44100, previous_speed, d->bpm, d->anchor, snapped - frame, 44100);
+}
+
+static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int index, double speed, double master_bpm,
                                                           saved_loop_tempo_queue *next) {
     deck *d = &e->decks[index];
     const dry_transition *t = &e->transitions[index];
@@ -2677,17 +2687,14 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     float next_speed = (float)speed;
     // The archived replacement reports its read head with the remaining fade lead.
     double report_lead = remaining_fade ? round((remaining_fade - 1) * 44100.0 / e->rate) : 0;
+    double report = round(d->position) + report_lead;
+    if (held)
+        report = saved_loop_tempo_source_report(e, index, report, (float)previous_speed, master_bpm);
     // Project on the retiring voice clock, then convert to the new cache index.
-    double projected = trunc(round(d->position) + report_lead + LEAD_FRAMES * (double)(float)previous_speed);
+    double projected = trunc(report + LEAD_FRAMES * (double)(float)previous_speed);
     double cache_frame = trunc(projected / next_speed);
     double cache_lead = truncf(255 / next_speed);
     double fade_frames = fade_length * 44100.0 / e->rate;
-    if (held && (cache_frame - cache_lead + fade_frames) * next_speed >= d->loop_end) {
-        // The rounded TDJ1 report decides whether the first segment can read across Loop Out.
-        double report = saved_loop_tempo_seam_report(e, d, (float)previous_speed, next_speed);
-        projected = trunc(report + report_lead + LEAD_FRAMES * (double)(float)previous_speed);
-        cache_frame = trunc(projected / next_speed);
-    }
     double cue = cache_frame * next_speed;
     saved_loop_tempo_change change = {.deadline = deadline, .outgoing_speed = outgoing_speed,
                                       .incoming_speed = speed, .cue = cue, .keeps_loop = held, .follows_exit = follows_exit};
@@ -5187,7 +5194,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             uint64_t generation = tempo_generation(c, i);
             if (ticket && generation != d->generation)
                 return TDJ_STALE;
-            changes[i] = plan_saved_loop_tempo_change(e, i, deck_source_rate(d, c.value), &next_changes[i]);
+            changes[i] = plan_saved_loop_tempo_change(e, i, deck_source_rate(d, c.value), c.value, &next_changes[i]);
             deck proposed;
             if (changes[i].deadline || d->tempo_change.deadline) {
                 proposed = *d;
@@ -5228,11 +5235,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             else if (d->synced && c.value != e->bpm &&
                      (changes[i].keeps_loop ||
                       (clock->bpm > 0 && (t->saved_loop_audition || d->promoted_exit == PROMOTED_EXIT_QUEUED)))) {
-                if (clock->bpm != (float)e->bpm) {
-                    *clock = old_clock;
-                    clock->beat = round(clock->beat * 4096) / 4096;
-                }
-                rebase_reference_clock(clock, reference_frame, c.value);
+                rebase_saved_loop_clock(clock, old_clock, reference_frame, c.value);
             }
             if (d->synced && !changes[i].deadline)
                 note_live_keylock_rate_change(d, d, e->bpm, c.value);
@@ -6674,7 +6677,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             return TDJ_KEYLOCK_RANGE;
         deck proposed = *d;
         proposed.free_rate = c.value;
-        proposed.tempo_change = plan_saved_loop_tempo_change(e, c.deck, deck_source_rate(&proposed, e->bpm),
+        proposed.tempo_change = plan_saved_loop_tempo_change(e, c.deck, deck_source_rate(&proposed, e->bpm), e->bpm,
                                                            &proposed.queued_tempo_changes);
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
