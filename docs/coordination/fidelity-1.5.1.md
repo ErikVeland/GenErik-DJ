@@ -470,6 +470,29 @@ frames followed TDJ1's 255/256 cache overlap gain. Evidence is in
 A rate that needs new preparation during playback, tempo bursts across release,
 other source rates and physical iPad acceptance remain open.
 
+### R994 Mixer segment timing for prepared tempo fades
+
+When TDJ1 starts a replacement inside a mixer segment, the current prepared
+voice starts retiring at the segment boundary. The replacement starts at its
+scheduled sample. It holds the final gain step until the next segment. Prepared
+loop reads also keep the 255/256 cache overlap gain through the relevant segment.
+
+The stereo replay covered 64-, 96- and 128-frame callbacks at 44.1 kHz. The
+largest 96-frame fade error fell from 31.74% to 0.00011% relative RMS. Across
+64 prepared fades, the largest error was 0.096%. The maximum settled error
+was 0.000024%. All 64 cold captures reproduced their previous PCM.
+
+The archived mixer reached zero in some dense sequences. GenErik retains one
+gain step when every retiring ramp reaches zero. This kept audio in all 204
+tagged comparisons, including ten that reached zero before the gain floor.
+All 204 retained their first reads and exact lift frames. The native renderer,
+31 focused Swift cases and the iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-loop-cache-overlap/`.
+
+The remaining overlap error affects retiring voices. The tested prepared Flux
+release still differs by up to 8.24% relative RMS. Physical iPad acceptance
+stays deferred.
+
 ### R994 Tempo edits during and after a saved-loop release
 
 The TDJ1 ARMv7 replay covered 128 fixed-grid Flux cases with Key Lock at 44.1 kHz. A tempo

@@ -176,6 +176,7 @@ typedef struct {
     double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames, cache_tail_start;
+    unsigned tempo_retire_age, tempo_tail_frames;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool linear_fade, waveform_entry, cache_tail_overlap, held_tempo_fade;
     bool weighted_tempo_tail;
@@ -978,9 +979,16 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
             read_saved_loop_cache_at_offset(slot, offset, left, right))
             return saved_loop_cache_tail_gain(slot, offset);
-    } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end &&
-               read_saved_loop_cache(slot, d->position, e->rate, left, right)) {
-        return 1;
+    } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
+        double offset = saved_loop_cache_offset(slot, d->position, e->rate);
+        if (read_saved_loop_cache_at_offset(slot, offset, left, right)) {
+            if (e->rate == 44100 && slot->has_chunk_overlaps) {
+                float gain = keylock_cache_overlap_gain((unsigned)offset, render_age);
+                *left *= gain;
+                *right *= gain;
+            }
+            return 1;
+        }
     }
     release_saved_loop_cache(e, index);
     return 0;
@@ -1823,6 +1831,10 @@ static double promoted_overlap_gain(hotcue_transition *fade, double left, double
     return gain;
 }
 
+static double held_tempo_retiring_steps(const hotcue_transition *fade) {
+    return fade->tempo_retire_age ? 2.0 * (fade->tempo_retire_age - 1) - fade->age : (double)fade->age - 2;
+}
+
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
                        unsigned callback_frames, unsigned render_age, double reference_block, double step,
                        bool segment_boundary, bool incoming_ready,
@@ -1933,6 +1945,8 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
     }
     bool independent_entry = t->scratch_release || t->promoted_signed_entry;
     double incoming = (double)(independent_entry ? t->incoming_age : t->age) / t->length;
+    if (t->tempo_retire_age)
+        incoming = fmax(0, held_tempo_retiring_steps(t)) / t->length;
     double outgoing = t->age < t->length ? 1 - (double)(t->age + 1) / t->length : 0;
     if (t->outgoing_fade_frames)
         outgoing = t->age < t->outgoing_fade_frames ? (double)(t->outgoing_fade_frames - t->age) / t->length : 0;
@@ -1948,9 +1962,14 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
                 incoming *= gain;
                 outgoing *= gain;
             }
-        } else if (t->weighted_tempo_tail)
+        } else if (t->weighted_tempo_tail) {
             outgoing = 1;
-        else if (t->continuous)
+            /**
+             * Keep one gain step when all the retiring ramps have reached zero.
+             */
+            if (t->tail_read > t->tempo_tail_frames)
+                incoming = fmax(incoming, 1.0 / t->length);
+        } else if (t->continuous)
             outgoing = 1 - incoming;
         else if (!t->scratch_press && !t->scratch_release && !t->linear_fade && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
@@ -3080,15 +3099,19 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
     if (prior.weighted_tempo_tail && tail.tail_count == prior.length) {
         /**
          * Preserve each retiring voice's gain ramp. The current voice starts
-         * fading from its last entry gain, while earlier voices keep fading.
+         * fading at the segment boundary. Earlier voices keep their own ramps.
          */
+        double steps = held_tempo_retiring_steps(&prior);
         for (unsigned i = 0; i < tail.tail_count; ++i) {
             unsigned at = prior.tail_read + i;
-            double gain = fmax(0, (double)prior.age - i - 2) / prior.length;
+            double gain = fmax(0, steps - i) / prior.length;
             samples->left[i] = samples->left[i] * gain + (at < prior.tail_count ? overlap->left[at] : 0);
             samples->right[i] = samples->right[i] * gain + (at < prior.tail_count ? overlap->right[at] : 0);
         }
         tail.weighted_tempo_tail = true;
+        unsigned remaining_gain = prior.tempo_tail_frames > prior.tail_read
+            ? prior.tempo_tail_frames - prior.tail_read : 0;
+        tail.tempo_tail_frames = (unsigned)fmin(tail.tail_count, fmax(remaining_gain, steps));
         return tail;
     }
     // Carry the existing mix through the new fade with complementary gain.
@@ -3168,6 +3191,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
             pcm->right[i] *= gain;
         }
         tail.weighted_tempo_tail = true;
+        tail.tempo_tail_frames = length - 1;
     }
     if (held && e->active_saved_loop_cache[index])
         reset_deck_keylock_voice(e, index);
@@ -7369,7 +7393,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     uint64_t target_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     uint64_t waveform_leads[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     unsigned waveform_begin[TDJ_DECK_COUNT] = {0};
-    unsigned waveform_gain_until[TDJ_DECK_COUNT] = {0};
+    unsigned prepared_gain_until[TDJ_DECK_COUNT] = {0};
     uint64_t exit_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     double prepared_step[TDJ_DECK_COUNT] = {0};
     for (int i = 0; i < e->deck_count; ++i) {
@@ -7792,23 +7816,34 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 cr += zero_r * cue;
                 continue;
             }
-            if (d->tempo_change.keeps_loop && e->frame + preview_fade_length > d->tempo_change.deadline &&
+            bool can_retire_tempo_voice = segment_boundary && fade->weighted_tempo_tail && fade->length;
+            if (d->tempo_change.keeps_loop &&
+                (e->frame + preview_fade_length > d->tempo_change.deadline || can_retire_tempo_voice) &&
                 (d->promoted_exit == PROMOTED_EXIT_IDLE ||
                  exit_frames[i] >= d->tempo_change.deadline + preview_fade_length)) {
                 unsigned segment = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
-                const saved_loop_tempo_queue *queue = &d->queued_tempo_changes;
-                unsigned skip = 0;
-                /**
-                 * TDJ1 starts only the last replacement due in the current mixer segment.
-                 */
-                while (skip < queue->count && e->frame + segment - 1 + preview_fade_length > queue->changes[skip].deadline &&
-                       (d->promoted_exit == PROMOTED_EXIT_IDLE ||
-                        exit_frames[i] >= queue->changes[skip].deadline + preview_fade_length))
-                    ++skip;
-                if (skip)
-                    consume_saved_loop_tempo_changes(d, skip, d->tempo_change.outgoing_speed);
-                if (e->frame + preview_fade_length > d->tempo_change.deadline)
-                    begin_saved_loop_tempo_change(e, i, preview_fade_length, segment);
+                uint64_t segment_deadline = e->frame + segment - 1 + preview_fade_length;
+                if (segment_deadline > d->tempo_change.deadline) {
+                    const saved_loop_tempo_queue *queue = &d->queued_tempo_changes;
+                    unsigned skip = 0;
+                    /**
+                     * TDJ1 starts only the last replacement due in this segment.
+                     * The current voice starts fading at the segment boundary.
+                     */
+                    while (skip < queue->count && segment_deadline > queue->changes[skip].deadline &&
+                           (d->promoted_exit == PROMOTED_EXIT_IDLE ||
+                            exit_frames[i] >= queue->changes[skip].deadline + preview_fade_length))
+                        ++skip;
+                    const saved_loop_tempo_change *selected = skip ? &queue->changes[skip - 1] : &d->tempo_change;
+                    if (can_retire_tempo_voice && selected->overlaps_fade && !selected->starts_past_loop)
+                        fade->tempo_retire_age = fade->age + 1;
+                    if (e->frame + preview_fade_length > d->tempo_change.deadline) {
+                        if (skip)
+                            consume_saved_loop_tempo_changes(d, skip, d->tempo_change.outgoing_speed);
+                        if (e->frame + preview_fade_length > d->tempo_change.deadline)
+                            begin_saved_loop_tempo_change(e, i, preview_fade_length, segment);
+                    }
+                }
             }
             if (d->promoted_exit == PROMOTED_EXIT_QUEUED) {
                 uint64_t until_exit = exit_frames[i] - e->frame;
@@ -8146,6 +8181,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     (void)mix_prepared_grid_reset(e, i, exit_frames[i], preview_fade_length, NULL, &dl, &dr);
             }
             bool pad_filtered_on_entry = d->pad_preview_drag && fade->length;
+            bool prepared_tempo_fade = e->rate == 44100 && fade->weighted_tempo_tail;
+            if (prepared_tempo_fade && fade->age + 1 == fade->length && segment_boundary)
+                fade->length = 0;
             if (fade->length) {
                 unsigned first_block = d->pad_preview_drag ? fade->length : hotcue_segment_frames;
                 mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, f, first_block,
@@ -8153,9 +8191,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (e->rate == 44100 && fade->waveform_entry && !fade->length) {
                     // TDJ1 keeps the last entry gain through the current waveform segment.
                     unsigned segment_age = (f - waveform_begin[i]) % hotcue_segment_frames;
-                    waveform_gain_until[i] = f + hotcue_segment_frames - segment_age;
+                    prepared_gain_until[i] = f + hotcue_segment_frames - segment_age;
+                } else if (prepared_tempo_fade && !fade->length) {
+                    prepared_gain_until[i] = next_hotcue_segment;
                 }
-            } else if (fade->waveform_entry && f < waveform_gain_until[i]) {
+            } else if ((fade->waveform_entry || prepared_tempo_fade) && f < prepared_gain_until[i]) {
                 dl *= 255.0 / 256;
                 dr *= 255.0 / 256;
             }

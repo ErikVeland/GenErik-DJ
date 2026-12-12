@@ -41,9 +41,9 @@ void operator delete[](void *p, size_t) noexcept {
 enum class SavedLoopCase { cold, ready, cancelled, staleGeneration, shortSpan, staleRate, late, staleTicket, wrongBounds };
 
 static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase test, bool promote = false,
-                                             bool preview_only_span = false) {
+                                             bool preview_only_span = false, bool chunked = false) {
     constexpr unsigned block = 128;
-    const uint32_t cache_frames = preview_only_span ? 650 : 20000;
+    const uint32_t cache_frames = chunked ? 11255 : preview_only_span ? 650 : 20000;
     const double loop_end = preview_only_span ? 8980 : 13230;
     auto *engine = tdj_engine_create(44100, 1);
     assert(engine);
@@ -67,7 +67,7 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
     tdj_saved_loop_cache_request request{};
     request.ticket = 7;
     request.generation = test == SavedLoopCase::staleGeneration ? 2 : 1;
-    request.first_frame = test == SavedLoopCase::shortSpan ? 12500 : preview_only_span ? 10600 : 8000;
+    request.first_frame = chunked ? 8800 : test == SavedLoopCase::shortSpan ? 12500 : preview_only_span ? 10600 : 8000;
     request.speed = test == SavedLoopCase::staleRate ? 0.9 : 0.8;
     request.loop_start = 8820;
     request.loop_end = loop_end + (test == SavedLoopCase::wrongBounds ? 2 : 0);
@@ -162,6 +162,10 @@ static void check_saved_loop_cache() {
         assert(saved_loop_preview(asset, fallback) == cold);
     assert(prepared[2048] > cold[2048] + 0.2f);
     assert(prepared.back() > cold.back() + 0.2f);
+    const auto chunked = saved_loop_preview(asset, SavedLoopCase::ready, false, false, true);
+    assert(std::abs(chunked[512] - prepared[512] * (255.0f / 256)) < 1e-6f);
+    assert(std::abs(chunked[550] - prepared[550] * (255.0f / 256)) < 1e-6f);
+    assert(chunked[640] == prepared[640]);
     auto release = saved_loop_preview(asset, SavedLoopCase::ready, true);
     assert(release[2048] > cold[2048] + 0.2f);
     assert(std::abs(release.back()) < 0.1f);
@@ -1029,6 +1033,8 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 64, 1, true, 46263, true, false, 47082, 3709, 1536, 0, 576, 0, nullptr, 46008},
         {1.25, 0.8, 64, 0, true, 0, true, false, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
         {0.8, 1.25, 64, 1, true, 0, true, true, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
+        {1.25, 0.8, 96, 0, true, 0, true, false, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
+        {0.8, 1.25, 128, 1, true, 0, true, true, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1217,14 +1223,23 @@ static void check_saved_loop_tempo_edit() {
             render(test.repeat_after, true);
             tempo.value = (test.synced ? 120 : 1) * test.old_speed;
             assert(tdj_submit(engine, tempo));
-            render(lead - 255 - test.repeat_after, true);
-            for (int frame = 0; frame < 384; ++frame) {
-                render(1, true);
-                double first = std::max(0, 255 - frame) / 256.0;
-                double middle = (frame < 128 ? frame : std::max(0, 254 - frame)) / 256.0;
-                double last = std::max(0, frame - 128) / 256.0;
-                assert(std::abs(last_left - (0.4 * (first + last) + 0.3 * middle)) < 1e-5);
-                assert(std::abs(last_right - (-0.2 * (first + last) - 0.16 * middle + peer_level)) < 1e-5);
+            constexpr int start = lead - 255;
+            const int retire = test.repeat_after + start / static_cast<int>(test.block) * test.block - start;
+            for (unsigned elapsed = test.repeat_after; elapsed < start + test.repeat_after + 384; elapsed += test.block) {
+                checking = true;
+                tdj_render(engine, test.block, left, right);
+                checking = false;
+                const int segment = static_cast<int>(elapsed) - start;
+                for (unsigned i = 0; i < test.block; ++i) {
+                    const int frame = segment + static_cast<int>(i);
+                    const double first = frame < 0 ? 1 : std::max(0, 255 - frame) / 256.0;
+                    const double middle = std::max(0, frame < retire ? frame : 2 * retire - frame) / 256.0;
+                    const int age = frame - static_cast<int>(test.repeat_after);
+                    const double last = segment >= static_cast<int>(test.repeat_after) + 255
+                        ? 1 : std::clamp(age, 0, 255) / 256.0;
+                    assert(std::abs(left[i] - (0.4 * (first + last) + 0.3 * middle)) < 1e-5);
+                    assert(std::abs(right[i] - (-0.2 * (first + last) - 0.16 * middle + peer_level)) < 1e-5);
+                }
             }
             tdj_engine_destroy(engine);
             continue;
