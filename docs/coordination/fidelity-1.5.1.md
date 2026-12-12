@@ -5340,6 +5340,27 @@ Set `GENERIK_FIDELITY_RECOMMENDATIONS_INPUT` to the shared catalogue and
 `bash Replica/Scripts/check.sh --filter offlineFidelityRecommendations`
 to capture GenErik's list.
 
+### R994 Recommendation score terms and row grades
+
+The recovered score matches all 2,100 original scores and the full sorted
+order across 100 synthetic catalogue scenarios. The inputs vary the key,
+tempo, duration, artist, album, rating, recency, saved partner and loaded
+state. The two auxiliary history lists are empty in these fixtures.
+
+The archived recommendation row writes three tempo grades at differences
+below 3 BPM, from 3 to below 5.5 BPM, and from 5.5 BPM upwards. It also
+writes three harmonic grades for the same Open Key group, its neighbours
+and more distant groups. The neighbours include the wrap between 12 and 1.
+All 46 valid-input grade cases passed. The missing-field cases record raw
+flags for a later check of visible behaviour.
+
+R638 gives key, the ±8% tempo tier and energy precedence on iPad. TDJ1
+combines the scoring terms in one total. Erik's choice of ordering remains
+open. Logs are in `TestBuilds/r994-recommendation-policy/`.
+[R638 ranking policy](../../Replica/PerformerSuggestions.md) ·
+[Score replay](../../tools/fidelity/arm_recommendation_score_terms.py) ·
+[Row-grade replay](../../tools/fidelity/arm_recommendation_indicators.py)
+
 ### Tempo Detection Range
 
 R658 traced the original iPad picker and startup preferences. The four ranges are 50–99, 68–135, 90–179 and 110–219 BPM. Startup defaults to 68–135 BPM. The settings handler and the startup path both supply the bounds to the song analyzer. The archived fallback doubles or halves the tempo according to those bounds. The replay checked all four range selections on both paths and passed 52 fallback cases. [ARM replay](../../tools/fidelity/arm_tempo_detection_range.py)

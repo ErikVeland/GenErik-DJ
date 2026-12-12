@@ -23,6 +23,8 @@ New analyses use musical energy features: onset activity contributes 50%, rhythm
 
 The iPad scans the full available catalogue and retains only the best results. It uses the same key, BPM and energy tiers. The latest saved partner, recent master playback and new downloads affect the order within those tiers. The iPad demotes loaded identities as a separate tier, using the recovered 1,000-point penalty. All ranking paths exclude the reference track itself. The CLI excludes loaded tracks.
 
+TDJ1 combines tempo, key, metadata and history in a single score. Erik's decision on the iPad ordering for 2.0 remains open. [Paired recommendation evidence](../docs/coordination/fidelity-1.5.1.md#r994-recommendation-score-terms-and-row-grades)
+
 ## Recording real pair history
 
 The audio renderer counts frames where both decks contribute non-silent audio to the master mix. The model saves one transition event per loaded generation pair after observing this counter. The iPad uses it to require 20 seconds of audible overlap while the crossfader is centred. File loading, queued silence and headphone-only playback do not qualify. The journal survives restart.
