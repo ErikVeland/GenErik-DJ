@@ -358,6 +358,22 @@ Eight Mac trials measured 128-frame callbacks in the middle of the half-speed lo
 
 The Swift regression reproduced the cache fallback before the fix. All four focused Swift tests passed after the fix. They include the eight-beat cases and a 12-beat fallback control at 44.1 and 48 kHz. The native renderer and iOS ARM64 syntax checks passed. Physical acceptance remains deferred. Replays, source digests and validation logs are in `TestBuilds/r994-oversized-loop/`.
 
+### R994 Bounded read-ahead for sixteen-beat loops
+
+The 16-beat loops at 0.5× and 0.625× need 572,255 to 713,055 prepared frames, including pre-roll and post-roll. Packed 12-bit PCM takes 1.72 to 2.14 MB. The best tested compression estimate for independent records still exceeds the 1,128,440-byte slot limit on both I Like It fixtures. The reference uses the original TDJ1 mixer and supplied prepared records. The two host excerpts include a repeated tail beyond Loop Out.
+
+In 96 paired replays, the full float cache reduced the worst wrap error from 153.14% to 0.012% relative stereo RMS. The worst Flux handoff error fell from 210.83% to 0.247%. All 72 lifts matched TDJ1's release deadlines and source positions. The replays used both Sync settings and 44.1, 48 and 96 kHz output. The higher-rate comparisons resampled the 44.1 kHz reference at the same clock positions.
+
+The disk-backed prototype reused the app's streaming tables and 8,192-frame blocks. It kept the opening and Loop Out resident and moved a read-ahead window with the playhead. It used 1,102,448 bytes for PCM and reader state. Its 96 outputs matched the full float cache byte for byte, with resident and streamed track sources. The host fixture writes the prepared file before playback. The worker services reads outside the render callback.
+
+The first prototype covered a simulated 0.74-second worker stall in both tested holds. A 1.49-second stall exhausted the read-ahead and produced about 0.6 seconds of silence. A 512-reference-frame fade to live Key Lock removed those gaps from all 12 repeated stall cases. They used all three output rates and both source paths. The 12 paired cases without the stall kept their previous samples.
+
+An unsynced lift on Dune still read past the ready pages during the worker stall. The prototype now checks the incoming fade range before it admits prepared audio. It also fades the released voice to live Key Lock when the read-ahead runs out. All 48 stalled lifts across the three output rates kept their transport reports and completed without missed reads or silent runs. The guarded prototype also reproduced all 96 replays without stalls.
+
+Eight Mac trials measured the thread CPU time of 128-frame audio callbacks at 44.1 kHz. The median 95th-percentile time rose from 17.06 to 18.56 microseconds with the guarded file reader. The measurement excludes worker service. The iOS ARM64 syntax check and the sanitised replay of the original failing lift passed.
+
+The app still uses live Key Lock after the prepared opening of these loops. Integration needs a bounded writer that prepares the file while idle. It also needs cache-file ownership, cancellation and worker scheduling under concurrent deck load. Physical acceptance remains deferred. Results and failed attempts are in `TestBuilds/r994-sixteen-beat-loop/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
