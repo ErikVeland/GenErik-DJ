@@ -165,13 +165,14 @@ import Testing
         #expect(prepared.frames > 0)
     }
 
-    @Test(arguments: [RecordingExportFormat.m4a, .alac, .mp3])
+    @Test(arguments: [RecordingExportFormat.m4a, .alac, .mp3, .aiff])
     func referenceRateSavedLoopPreparationUsesTheExpectedPCM(format: RecordingExportFormat) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let rate = 44100.0
         let aiff = try fixture(root, rate: rate, amplitude: 0.999)
-        let source = try RecordingExport.run(source: aiff, format: format, metadata: metadata(), directory: root).audio
+        let source = format == .aiff ? aiff : try RecordingExport.run(
+            source: aiff, format: format, metadata: metadata(), directory: root).audio
         let pcmFile = root.appendingPathComponent("playback.pcm")
         let frames = try writePlaybackPCM(source, to: pcmFile)
         let asset = try PCMAsset(mappedFile: pcmFile, frames: frames, sampleRate: rate, savedLoopPCMInput: .audioFile(source))
@@ -184,31 +185,28 @@ import Testing
         let state = try #require(core.snapshot()?.a)
         let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
         let actual = try #require(plan.generate(asset: asset) {})
-        if format == .m4a || format == .mp3 {
+        let referenceFile: URL
+        if format == .alac {
+            referenceFile = pcmFile
+        } else {
             if format == .m4a { #expect(plan.request(ticket: 1).normalised_input) }
             #expect(actual.pcm.contains { abs($0) > 0.1 })
             let workerReads = [44000..<46048] + stride(from: 46048, to: 88200, by: 1024).map { $0..<min(88200, $0 + 1024) }
             let seeks = [0..<1, 1..<2049, 65531..<67579, 59..<1444, 88000..<88200, 88199..<88200]
             let signedPCM = try checkSavedLoopReferenceSeeks(
-                source, rate: rate, tolerance: format == .mp3 ? 0 : 1 / 32768,
+                source, rate: rate, tolerance: format == .m4a ? 1 / 32768 : 0,
                 windows: workerReads + seeks, checkBufferedRetry: format == .m4a)
-            if format == .mp3 {
-                let referenceFile = root.appendingPathComponent("reference.pcm")
-                let referencePCM = signedPCM.map { Float($0) / 32768 }
-                try referencePCM.withUnsafeBytes { try Data($0).write(to: referenceFile) }
-                let reference = try PCMAsset(mappedFile: referenceFile, frames: frames, sampleRate: rate)
-                let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
-                let expected = try #require(expectedPlan.generate(asset: reference) {})
-                #expect(actual.frames == expected.frames)
-                #expect(actual.pcm.elementsEqual(expected.pcm))
-            }
-        } else {
-            let reference = try PCMAsset(mappedFile: pcmFile, frames: frames, sampleRate: rate)
-            let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
-            let expected = try #require(expectedPlan.generate(asset: reference) {})
-            #expect(actual.frames == expected.frames)
-            #expect(actual.pcm.elementsEqual(expected.pcm))
+            if format == .m4a { return }
+            referenceFile = root.appendingPathComponent("reference.pcm")
+            let referencePCM = signedPCM.map { Float($0) / 32768 }
+            try referencePCM.withUnsafeBytes { try Data($0).write(to: referenceFile) }
         }
+        let reference = try PCMAsset(mappedFile: referenceFile, frames: frames, sampleRate: rate)
+        let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
+        let expected = try #require(expectedPlan.generate(asset: reference) {})
+        #expect(actual.frames == expected.frames)
+        let cacheMatches = actual.pcm.elementsEqual(expected.pcm)
+        #expect(cacheMatches, "The \(format) preparation cache differs from the reference PCM.")
     }
 
     @Test func wavSharesTheSavedOriginalTracklistCompanion() async throws {

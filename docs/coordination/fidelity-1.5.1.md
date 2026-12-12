@@ -1428,6 +1428,16 @@ All 48 resident and streamed recall pairs produced identical audio. Both lift or
 
 The app source was `1a59d9c6`. The logs, fixture hashes, captures and archive comparison are in `TestBuilds/r994-mp3-44100-recall/`. Coverage applies to the tested MP3 formats and recall path. Physical iPad acceptance remains deferred.
 
+### R994 AIFF and AIFC input at 44.1 kHz
+
+The baseline 24-bit AIFF cache differed from the cache built with TDJ1's signed 16-bit input. The idle preparation worker now uses the existing reference reader for local linear PCM AIFF and AIFC at 44.1 kHz. The deck keeps its source clock and cue positions.
+
+Two music excerpts with samples between 16-bit steps reproduced the difference in the app. They covered 24-bit AIFF and 32-bit float AIFC. Across 48 resident and streamed pairs, the largest settled return error against the archived cache fell from 0.377% to 0.0000273% relative RMS. All 96 higher-precision captures kept the same cue, lift and settled positions.
+
+All 192 controls made from 16-bit PCM kept the same audio and timelines. All 144 resident and streamed pairs matched sample for sample. All 300 signed reader windows matched sequential Core Audio, including seeks near the file end. The nine focused Swift cases and the offline capture test passed. The iOS ARM64 Swift parse passed.
+
+The checks cover two lift orders, two rates of playback and three callback sizes. Logs, hashes and the reference comparisons are in `TestBuilds/r994-aiff-44100-recall/`. Other recall paths and physical iPad acceptance remain open.
+
 ### R994 ALAC input for prepared recall
 
 Local ALAC in M4A now uses the saved-loop reader's 44.1 kHz signed stereo input. The archived

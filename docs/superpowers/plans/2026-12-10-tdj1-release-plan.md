@@ -195,6 +195,7 @@
 - [x] Verify fixed decoder reads for 44.1 kHz stereo AAC-LC through random seeks, recall and the file end. [Fixed-read evidence](../../coordination/fidelity-1.5.1.md#r994-fixed-decoder-blocks-for-441-khz-aac)
 - [x] Measure repeatability on longer mono 44.1 kHz AAC-LC reads and verify app recall. [Mono AAC evidence](../../coordination/fidelity-1.5.1.md#r994-mono-aac-prepared-recall)
 - [x] Compare 44.1 kHz stereo MP3 preparation and recall with sequential signed PCM and the archived cache. [MP3 evidence](../../coordination/fidelity-1.5.1.md#r994-mp3-input-at-441-khz)
+- [x] Match reference cache input for 44.1 kHz 24-bit AIFF and float AIFC. Preserve the recall timeline and 16-bit PCM controls. [AIFF and AIFC evidence](../../coordination/fidelity-1.5.1.md#r994-aiff-and-aifc-input-at-441-khz)
 - [ ] Qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
