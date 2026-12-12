@@ -302,6 +302,46 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.prepareSavedLoopCache(deck: .a, snapshot: active) == nil)
 }
 
+@Test(arguments: [44_100.0, 48_000.0])
+@MainActor func longSavedLoopReadsBothPreparedRatesMidLoop(outputRate: Double) async throws {
+    let rate = 44_100.0
+    let loop = rate..<(rate * 9)
+    let asset = try tonalAsset(rate: rate, seconds: 10)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+
+    func replay(prepareAlternate: Bool) async throws -> ([Float], [Float], Double) {
+        let core = try SampleTransport(sampleRate: outputRate)
+        let generation = try core.reserveLoad(
+            asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop)
+        try core.submitPreparedLoad(generation: generation)
+        for speed in prepareAlternate ? [0.5, 0.625] : [0.625] {
+            try core.setFreeRate(speed, deck: .a, generation: generation)
+            core.processControlsWhileIdle()
+            let state = try #require(core.snapshot())
+            let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: state))
+            try #require(await work.value)
+        }
+        try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 0, preview: true))
+        for _ in 0..<1024 { _ = core.renderOffline(frames: 128) }
+        func switchRate(_ speed: Double) throws -> [Float] {
+            try core.setFreeRate(speed, deck: .a, generation: generation)
+            for _ in 0..<8 { _ = core.renderOffline(frames: 128) }
+            return core.renderOffline(frames: 256).left
+        }
+        let changed = try switchRate(0.5)
+        let returned = try switchRate(0.625)
+        let state = try #require(core.snapshot()?.a)
+        #expect(state.loopEnabled && state.phase == .playing)
+        return (changed, returned, state.sourceFrame)
+    }
+
+    let warm = try await replay(prepareAlternate: true)
+    let cold = try await replay(prepareAlternate: false)
+    #expect(warm.0 != cold.0)
+    #expect(warm.1 == cold.1)
+    #expect(warm.2 == cold.2)
+}
+
 @Test(arguments: [false, true])
 @MainActor func savedLoopRecallUsesTheMatchingParkedCacheWhileThePeerPlays(synced: Bool) async throws {
     let rate = 44_100.0

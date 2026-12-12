@@ -237,6 +237,7 @@ typedef struct {
     tdj_asset *file;
     uint64_t file_block, file_jump_block;
     uint32_t file_cutoff;
+    _Atomic bool file_read_ahead;
 } saved_loop_cache;
 
 typedef struct {
@@ -603,6 +604,7 @@ static bool write_saved_loop_cache(tdj_engine *e, unsigned index, unsigned slot_
         if (!slot)
             return false;
         atomic_init(&slot->state, SAVED_LOOP_CACHE_IDLE);
+        atomic_init(&slot->file_read_ahead, false);
         slot->expected_ticket = &entry->ticket;
         atomic_store_explicit(&entry->cache, slot, memory_order_release);
     }
@@ -642,6 +644,7 @@ static bool write_saved_loop_cache(tdj_engine *e, unsigned index, unsigned slot_
         slot->file_block = UINT64_MAX;
         slot->file_jump_block = UINT64_MAX;
         slot->file_cutoff = 0;
+        atomic_store_explicit(&slot->file_read_ahead, false, memory_order_relaxed);
         if (slot->file)
             atomic_store_explicit(&e->saved_loop_file_published, true, memory_order_release);
         state = SAVED_LOOP_CACHE_READY;
@@ -739,6 +742,17 @@ void tdj_service_saved_loop_files(tdj_engine *e) {
                 clear_saved_loop_storage(slot);
                 atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_IDLE, memory_order_release);
             }
+        }
+    // Read for the audible caches before warming the other prepared rates.
+    for (unsigned i = 0; i < TDJ_DECK_COUNT; ++i)
+        for (unsigned j = 0; j < sizeof(indices) / sizeof(*indices); ++j) {
+            saved_loop_cache_slot *entry = &e->saved_loop_caches[i][indices[j]];
+            saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
+            if (slot && slot->file && atomic_load_explicit(&slot->state, memory_order_acquire) == SAVED_LOOP_CACHE_READY &&
+                slot->request.ticket == atomic_load_explicit(&entry->ticket, memory_order_acquire) &&
+                atomic_exchange_explicit(&slot->file_read_ahead, false, memory_order_acq_rel) &&
+                tdj_asset_service(slot->file, 1) == TDJ_STREAM_PENDING)
+                atomic_store_explicit(&slot->file_read_ahead, true, memory_order_release);
         }
     pthread_mutex_unlock(&e->saved_loop_worker_lock);
 }
@@ -8201,15 +8215,10 @@ static uint64_t saved_loop_file_block(const saved_loop_cache *slot, double posit
     return (uint64_t)fmax(0, fmin(offset, slot->frames - 1)) / TDJ_STREAM_BLOCK_FRAMES;
 }
 
-static void request_saved_loop_file_pages(tdj_engine *e, unsigned index) {
-    saved_loop_cache *slot = e->active_saved_loop_cache[index];
-    if (!slot || !slot->file)
-        return;
+static void request_saved_loop_file_pages(saved_loop_cache *slot, const deck *d, double cursor, double rate) {
     const uint64_t block = TDJ_STREAM_BLOCK_FRAMES;
-    const deck *d = &e->decks[index];
-    const prepared_loop_end *end = &e->transitions[index].prepared_end;
-    uint64_t position = saved_loop_file_block(slot, end->active ? end->cursor : d->position, e->rate);
-    uint64_t jump = d->jump_pending ? saved_loop_file_block(slot, d->jump_frame, e->rate) : UINT64_MAX;
+    uint64_t position = saved_loop_file_block(slot, cursor, rate);
+    uint64_t jump = d->jump_pending ? saved_loop_file_block(slot, d->jump_frame, rate) : UINT64_MAX;
     if (position == slot->file_block && jump == slot->file_jump_block)
         return;
 
@@ -8223,6 +8232,31 @@ static void request_saved_loop_file_pages(tdj_engine *e, unsigned index) {
     tdj_stream_render_request(slot->file, &request);
     slot->file_block = position;
     slot->file_jump_block = jump;
+    atomic_store_explicit(&slot->file_read_ahead, true, memory_order_release);
+}
+
+static void update_saved_loop_file_pages(tdj_engine *e, unsigned index) {
+    saved_loop_cache *active = e->active_saved_loop_cache[index];
+    deck *d = &e->decks[index];
+    const dry_transition *transition = &e->transitions[index];
+    const prepared_loop_end *end = &transition->prepared_end;
+    if (active && active->file)
+        request_saved_loop_file_pages(active, d, end->active ? end->cursor : d->position, e->rate);
+    if (!d->touch_active || !transition->saved_loop_audition || !d->loop_enabled || !d->keylock ||
+        !atomic_load_explicit(&e->saved_loop_file_published, memory_order_acquire))
+        return;
+    const unsigned indices[] = {0, TDJ_SAVED_LOOP_ALTERNATE_SLOT};
+    for (unsigned j = 0; j < sizeof(indices) / sizeof(*indices); ++j) {
+        saved_loop_cache_slot *entry = &e->saved_loop_caches[index][indices[j]];
+        uint64_t ticket = atomic_load_explicit(&entry->ticket, memory_order_acquire);
+        saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket, e->frame);
+        if (!slot)
+            continue;
+        if (slot->file && slot->request.generation == d->generation &&
+            slot->request.loop_start == d->loop_start && slot->request.loop_end == d->loop_end)
+            request_saved_loop_file_pages(slot, d, d->position, e->rate);
+        return_saved_loop_cache(slot);
+    }
 }
 
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
@@ -9618,7 +9652,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         if (master_audio_frames[i])
             e->decks[i].last_master_audio_frame = master_audio_frames[i];
         groove_update(e, &e->decks[i], false, groove_auxiliary_clock);
-        request_saved_loop_file_pages(e, (unsigned)i);
+        update_saved_loop_file_pages(e, (unsigned)i);
     }
     publish(e);
     // Keep the envelope with the transport when the output graph is rebuilt.

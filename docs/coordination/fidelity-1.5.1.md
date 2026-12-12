@@ -388,6 +388,14 @@ The Swift regression reproduced the change in audio after a wrap on the old sour
 
 Physical acceptance remains deferred. The replays, failed attempts and source digests are in `TestBuilds/r994-production-long-loop/`. [Preparation](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift) · [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
+### R994 Read-ahead at both prepared saved-loop rates
+
+An alternate tempo prepared while parked could fall back to live Key Lock during a held loop. Its file reader kept the opening and wrap pages, so the middle of the loop was cold. Both prepared rates now follow the playhead during the hold. The playback worker serves the active reader first, then reads up to one block for each standby reader per pass.
+
+All 48 host replays matched the full-memory control sample for sample and kept the same transport positions and states. They cover 16-beat loops at 44.1, 48 and 96 kHz output, with Sync on and off. The replays change from 0.625× to 0.5× and back, then lift with Flux. They use two stereo excerpts and both resident and streamed sources. The previous source differed in all 24 mid-loop cases.
+
+The focused Swift and native renderer checks passed. The evidence is in `TestBuilds/r994-long-loop-tempo-read-ahead/`. Physical acceptance remains deferred.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
