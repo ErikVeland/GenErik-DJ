@@ -961,6 +961,8 @@ static void check_saved_loop_tempo_edit() {
     const Burst six{{64, 128, 192, 256, 320}, 2112, 45301.25};
     const Burst twenty{{8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152},
                        1944, 46332};
+    const Burst after_release{{64, 128}, 4031, 46962.5};
+    const Burst after_synced_release{{64, 128}, 18474, 66671.2};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -1038,6 +1040,8 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 128, 1, true, 0, true, true, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
         {0.8, 1.25, 64, 0, true, 0, true, true, 66150, 28096, 1536, 0, 0, 0, nullptr, 0, false, true},
         {0.8, 1.25, 96, 1, true, 0, true, true, 66150, 28096, 1536, 0, 0, 0, nullptr, 0, false, true},
+        {0.8, 1.25, 64, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3773, &after_release},
+        {1.25, 0.8, 96, 1, false, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1183,6 +1187,24 @@ static void check_saved_loop_tempo_edit() {
             render(elapsed - lift_frame, true);
             tempo.value = (test.synced ? 120 : 1) * test.new_speed;
             assert(tdj_submit(engine, tempo));
+            if (test.burst) {
+                const auto initial = snapshot();
+                assert(!initial.jump_pending && !initial.loop_enabled && !initial.touch_active);
+                double next_speed = test.old_speed;
+                for (unsigned offset : test.burst->later_edits) {
+                    render(test.release_edit_frame + offset - elapsed, true);
+                    elapsed = test.release_edit_frame + offset;
+                    tempo.value = (test.synced ? 120 : 1) * next_speed;
+                    assert(tdj_submit(engine, tempo));
+                    next_speed = next_speed == test.old_speed ? test.new_speed : test.old_speed;
+                }
+                render(test.burst->check_frame - elapsed, true);
+                assert(std::abs(snapshot().source_frame - test.burst->source_frame) < 0.002);
+                render(768, true);
+                assert(!snapshot().jump_pending && !snapshot().loop_enabled);
+                tdj_engine_destroy(engine);
+                continue;
+            }
             const unsigned release_deadline = test.archive_deadline;
             if (elapsed < release_deadline) {
                 assert(snapshot().jump_pending);

@@ -559,6 +559,31 @@ syntax check passed. Evidence is in `TestBuilds/r994-queued-release-overlap/`.
 
 Wider sequences of tempo edits, archived musical PCM and other source rates remain open.
 
+### R994 Tempo sequences across Flux release
+
+TDJ1 retains replacements that start in distinct mixer segments. Within one
+segment it starts the last eligible replacement. GenErik now retains the
+same queue before, during and after Flux release. If a replacement displaces
+the original release voice, the selected replacement owns the release. The
+source calculation uses the rebased clock and the previous requested rate.
+
+All 180 tagged comparisons matched TDJ1's 604 replacement and release starts,
+their first cache indices and the frame where the loop clears. The cases cover
+64-, 96- and 128-frame callbacks at 44.1 kHz. The previous source matched all
+starts in 24 of the 120 cases at 64 and 96 frames. All 280 earlier single-edit
+comparisons also matched their starts, first read indices and release frames.
+
+The 24 music captures kept stereo audio and matched between resident and
+streamed playback. In the 12 prepared cases the replacements still used live
+Key Lock. Median error against TDJ1 was 76.97% relative RMS. Matching the
+prepared replacement audio and overlapping gain ramps remains open.
+
+The native regression checked the first replacement on both decks before
+later edits took effect. The native renderer, 35 focused Swift cases and the
+iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-flux-tempo-burst/`.
+Other source rates, sequences beyond the queue limit and physical acceptance
+remain open.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)
