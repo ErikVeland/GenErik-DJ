@@ -22,7 +22,14 @@ class BoundedDragMixer(MovedLiftMixer):
         super().install(speed, key_lock)
         for source in (self.media, self.sound):
             put(source + 0x5C, self.file_frames, 0)
-        write_pair(voice + 0x50, round(self.file_frames * CLOCK_RATE / RATE))
+        put(voice + 0x34, self.file_frames, 0)
+
+    def poll(self, report):
+        engine = get(voice + 0x1C8)[0]
+        source = pair(*get(engine + 0x1C20, 2))
+        self.archive.call(0x17F3FC, deck, CLOCK, report, report + 8)
+        file_end = bool(arm.mem_read(voice + 0x174, 1)[0])
+        return source, file_end
 
     def seed(self, frame, left, right, following_frames=4096, *, stretched=False):
         index = int(stretched)
@@ -40,7 +47,7 @@ class BoundedDragMixer(MovedLiftMixer):
             for address, tag in ((left_address, left), (right_address, right)):
                 arm.mem_write(address, pack("<i", tag) * available + bytes((record_frames - available) * 4))
 
-    def measure(self, commands, cue_tick, block):
+    def measure(self, commands, cue_tick, block, *, poll=False):
         _, renderers, render = self.prepare_preview(block, source_beat=cue_tick)
         first = OUTPUT_FRAME + 128
         command_frames = [first, *[first + i * 128 for i in range(len(commands) - 1)]]
@@ -49,6 +56,9 @@ class BoundedDragMixer(MovedLiftMixer):
             render(frame)
         arm.mem_write(deck + 0xC1, b"\0\1")
         report, packet = self.archive.allocate(0x80), self.archive.allocate(0x30)
+        duration = round(self.file_frames * CLOCK_RATE / RATE)
+        self.archive.call(0x176C00, report, voice, duration, duration >> 32)
+        write_pair(voice + 0x50, pair(*get(report, 2)))
         put(CLOCK + 0x24, first, 0)
         self.archive.call(0x17F468, deck, CLOCK, report)
         anchor = pair(*get(report, 2))
@@ -83,11 +93,26 @@ class BoundedDragMixer(MovedLiftMixer):
         start = pair(*get(renderers[2] + 0x190, 2))
         if self.key_lock:
             self.seed(replacement, TAG * 2, TAG // 2, stretched=True)
-        pcm = scratch + [sample for begin in range(lift, lift + 1024, block) for sample in render(begin)[-1]]
+        pcm = scratch.copy()
+        scratch_output, replacement_output, reports = [], [], []
+        for begin in range(lift, lift + 1024, block):
+            pad, through_scratch, full = render(begin)
+            pcm.extend(full)
+            scratch_output.extend(previous != current for previous, current in zip(pad, through_scratch))
+            replacement_output.extend(previous != current for previous, current in zip(through_scratch, full))
+            if poll:
+                reports.append((begin - lift, *self.poll(report)))
+
+        def audible_bounds(lane):
+            audible = [index for index, present in enumerate(lane) if present]
+            return [audible[0], audible[-1], len(audible)] if audible else None
+
         first_scratch_sample = next((index for index, present in enumerate(scratch_contributes) if present), None)
         return dict(file_frames=self.file_frames, anchor=round(anchor * RATE / CLOCK_RATE), first_read=first_read,
                     first_scratch_sample=first_scratch_sample, at_lift=at_lift,
                     replacement=replacement, start=start, requests=requests,
+                    scratch_output=audible_bounds(scratch_output), replacement_output=audible_bounds(replacement_output),
+                    reports=reports,
                     silent_frames=sum(not any(sample) for sample in pcm),
                     last_audible=next((i for i in range(len(pcm) - 1, -1, -1) if any(pcm[i])), None),
                     digest=sha256(b"".join(pack("<ii", *sample) for sample in pcm)).hexdigest())
@@ -146,18 +171,24 @@ def capture():
     return [capture_moves(moves, pads, cue) for moves in ((50, -200, 200, -100), (-50, 200, -200, 100))]
 
 
-def compare():
+def compare(*, ends=False):
     commands = loads(check_output([sys.executable, __file__, sys.argv[1], "--capture"], text=True))
     archive = ArchiveStretch(b"")
     try:
         mixer = BoundedDragMixer(archive)
         locations = {"head": (30, 300_000), "interior": (6 * beat, 300_000), "end": (6 * beat, 132_650)}
         playback_modes = ((1, False), (0.8, False), (1.25, False), (0.8, True), (1.25, True))
-        for block, location, (speed, key_lock) in product((64, 128), locations, playback_modes):
-            cue_tick, mixer.file_frames = locations[location]
+        if ends:
+            lengths = (132_650, 132_725, 132_775, 132_850, 133_150)
+            cases = ((block, "end", mode, 6 * beat, frames, poll)
+                     for block, mode, frames, poll in product((64, 128), playback_modes, lengths, (False, True)))
+        else:
+            cases = ((block, location, mode, *locations[location], False)
+                     for block, location, mode in product((64, 128), locations, playback_modes))
+        for block, location, (speed, key_lock), cue_tick, mixer.file_frames, poll in cases:
             mixer.playback_rate = word_float(float_word(speed))
             mixer.key_lock = key_lock
-            first, second = [mixer.measure(sequence, cue_tick, block) for sequence in commands]
+            first, second = [mixer.measure(sequence, cue_tick, block, poll=poll) for sequence in commands]
             assert first["digest"] == second["digest"], (block, location, speed, key_lock, first, second)
             for record in (first, second):
                 assert record["first_read"] == record["anchor"] - PREROLL
@@ -168,17 +199,40 @@ def compare():
                     if speed == 0.8:
                         assert record["first_read"] == (-40 if key_lock else -104)
                         assert record["first_scratch_sample"] == (block if key_lock else 128)
-                if location == "end":
+                if location == "end" and not ends:
                     assert any(frame >= record["file_frames"] for _, frame, _, _ in moves)
                 if location != "end":
                     assert record["silent_frames"] == 0
-            print(dumps(dict(block=block, location=location, speed=speed, key_lock=key_lock, **first)), flush=True)
+            if ends and not poll:
+                unpolled = first
+            elif poll:
+                check_end_poll(unpolled, first, speed, key_lock)
+            print(dumps(dict(block=block, location=location, speed=speed, key_lock=key_lock, polled=poll, **first)),
+                  flush=True)
     finally:
         archive.accelerate.close()
+
+
+def check_end_poll(unpolled, polled, speed, key_lock):
+    frames = polled["file_frames"]
+    assert polled["replacement"] == unpolled["replacement"]
+    first_end = next((source for _, source, ended in polled["reports"] if ended), None)
+    if first_end is None:
+        assert polled["digest"] == unpolled["digest"]
+    else:
+        assert first_end > frames
+    if speed == 0.8 and frames == 132_650 and key_lock:
+        assert not polled["replacement_output"] and not unpolled["replacement_output"]
+    if speed == 0.8 and ((not key_lock and frames <= 132_775) or (key_lock and 132_725 <= frames <= 132_850)):
+        assert polled["scratch_output"] == [0, 511, 512]
+        assert polled["replacement_output"] == [252, 260, 9]
+        assert unpolled["replacement_output"][0] == 252 and unpolled["replacement_output"][2] > 9
+    if speed == 1 and frames <= 132_850:
+        assert not polled["replacement_output"] and not unpolled["replacement_output"]
 
 
 if __name__ == "__main__":
     if "--capture" in sys.argv:
         print(dumps(capture()))
     else:
-        compare()
+        compare(ends="--ends" in sys.argv)

@@ -488,6 +488,33 @@ All twelve native cases passed with both decks audible. They check the scratch c
 
 GenErik starts the negative-entry fade when scratch audio is available. TDJ1 can start its fade earlier and leave a gap at half speed. The precise file-start gain curve and the file-end return still need comparison. Physical acceptance stays deferred. Evidence is in `TestBuilds/r994-signed-freeze-start.9QTXS3/`. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Boundary replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
 
+### R994 Freeze drag return at file end
+
+The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the
+outgoing scratch and incoming replacement separately through the mixer at `0x194C40`. For each file length it runs
+with and without a deck position poll at `0x17F3FC` after each callback. Both runs supply tagged PCM only within the
+file. The executable used by the replay has the same armv7 bytes as the supplied TDJ1 1.6.8.67 executable.
+[Scratch return disassembly](../../TestBuilds/ipad/r597-tdj1-superslicer-scratch-return.asm) ·
+[Boundary replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+
+At 0.8× with Key Lock off, a 132,650-frame file gives the replacement 148 audible frames when there is no poll.
+With a poll after each callback, the reported position exceeds the file length when the replacement starts. The
+replacement contributes nine samples per channel at output offsets 252 to 260 after lift. The outgoing scratch
+continues through offset 511. Both 64- and 128-frame callbacks give the same audible limits. Three clipped lengths
+with Key Lock off and three with Key Lock on produce this pattern at both callback sizes. Shorter unity-rate cases
+have no audible replacement, even though TDJ1 schedules one. The longer 0.8× controls can play the replacement past
+the fade before they reach EOF.
+
+GenErik schedules no return in those six clipped lengths. In the 132,650-frame case at 0.8× with Key Lock off, its
+host render has 347 audible frames after lift. The host probe gave identical results for resident and prepared
+streamed sources across the 50 cases. The decoder checked each read against the file bounds and the streamed runs
+reported zero missing output frames. The 30 prior boundary controls reproduced their archived stereo PCM.
+
+The transport needs to admit the readable replacement lead-in, retire it when the reported position exceeds the
+file length, and preserve the outgoing scratch until its fade ends. The replay uses ready caches with tagged stereo
+samples and polls after each callback. Music, the deck polling cadence on the physical device and the corresponding
+GenErik fade remain open. Evidence is in `TestBuilds/r994-freeze-end.xCzJIQ/`.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)
