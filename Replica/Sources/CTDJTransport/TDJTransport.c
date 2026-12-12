@@ -48,7 +48,7 @@ enum { PROMOTED_EXIT_IDLE, PROMOTED_EXIT_QUEUED, PROMOTED_EXIT_MIXING };
 typedef struct {
     uint64_t deadline, resume_at_loop_in, prior_release_deadline;
     double outgoing_speed, incoming_speed, cue;
-    bool keeps_loop, follows_exit, starts_past_loop, overlaps_fade;
+    bool keeps_loop, follows_exit, starts_past_loop, overlaps_fade, needs_postroll;
 } saved_loop_tempo_change;
 
 enum { SAVED_LOOP_TEMPO_QUEUE_CAPACITY = 32 };
@@ -183,6 +183,7 @@ typedef struct {
     bool linear_fade, waveform_entry, cache_tail_overlap, tempo_fade;
     bool weighted_tempo_tail;
     bool outgoing_loop_edge, unlooped_outgoing, promoted_release, promoted_signed_entry, prepared_release;
+    bool retire_eof_tail;
     retired_loop_voice loop_voice;
 } hotcue_transition;
 
@@ -260,7 +261,7 @@ typedef struct {
 typedef struct {
     double cursor;
     uint64_t stop_frame;
-    unsigned stop_gain;
+    unsigned stop_gain, stop_age;
     bool active, freeze_return;
 } prepared_loop_end;
 
@@ -506,6 +507,21 @@ static void return_saved_loop_cache(saved_loop_cache *slot) {
     uint64_t expected = atomic_load_explicit(slot->expected_ticket, memory_order_acquire);
     int state = expected == slot->request.ticket ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE;
     atomic_store_explicit(&slot->state, state, memory_order_release);
+}
+
+static saved_loop_cache *claim_ready_loop_cache(saved_loop_cache_slot *entry, uint64_t ticket) {
+    if (!ticket)
+        return NULL;
+    saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
+    int state = SAVED_LOOP_CACHE_READY;
+    if (!slot || !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_ACTIVE,
+                                                          memory_order_acq_rel, memory_order_acquire))
+        return NULL;
+    uint64_t expected = atomic_load_explicit(&entry->ticket, memory_order_acquire);
+    if (ticket == expected && ticket == slot->request.ticket)
+        return slot;
+    return_saved_loop_cache(slot);
+    return NULL;
 }
 
 static void release_saved_loop_cache(tdj_engine *e, int index) {
@@ -879,12 +895,16 @@ static double source_rate(tdj_engine *e, deck *d) {
     return d->prepared_end_speed > 0 ? d->prepared_end_speed : deck_source_rate(d, e->bpm);
 }
 
-static bool saved_loop_cache_playback_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
-    return !slot->waiting_for_tempo && d->asset && d->asset->rate == slot->request.source_rate && d->keylock && !d->loop_rolling &&
+static bool saved_loop_cache_matches_rate(deck *d, const saved_loop_cache *slot, double speed) {
+    return d->asset && d->asset->rate == slot->request.source_rate && d->keylock && !d->loop_rolling &&
         !d->map.count && !d->groove.mode && !d->braking && !d->vocal_mode && !d->stem_split &&
         (!d->asset->stems[0] || d->stem_mix == TDJ_STEM_DEFAULT) &&
         d->performance_rate == 1 && slot->request.generation == d->generation &&
-        slot->request.speed == source_rate(e, d);
+        slot->request.speed == speed;
+}
+
+static bool saved_loop_cache_playback_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
+    return !slot->waiting_for_tempo && saved_loop_cache_matches_rate(d, slot, source_rate(e, d));
 }
 
 static bool saved_loop_cache_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
@@ -2000,6 +2020,12 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             outgoing = 1 - incoming;
         else if (!t->scratch_press && !t->scratch_release && !t->linear_fade && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
+        const prepared_loop_end *end = &transition->prepared_end;
+        if (t->retire_eof_tail && end->active && end->stop_gain) {
+            // The old loop keeps its last gain step until its scheduled release.
+            unsigned elapsed = t->age - end->stop_age + (d->promoted_exit != PROMOTED_EXIT_MIXING);
+            outgoing *= elapsed < end->stop_gain ? (double)(end->stop_gain - elapsed) / end->stop_gain : 0;
+        }
         if (independent_entry && !t->incoming_silent && t->incoming_age < t->length)
             ++t->incoming_age;
         if (t->age < t->length && ++t->age == t->length) {
@@ -2279,6 +2305,9 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
         const saved_loop_tempo_change *change = i ? &queue->changes[i - 1] : &d->tempo_change;
         if (!change->keeps_loop && !change->follows_exit)
             break;
+        // A terminal replacement reads only from the prepared cache.
+        if (change->needs_postroll)
+            continue;
         tdj_stream_target replacement = t;
         replacement.source_speed = change->incoming_speed;
         replacement.position = saved_loop_tempo_fade_entry(d, change);
@@ -2789,17 +2818,22 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     }
     double entry = saved_loop_tempo_entry(d, &change, next_speed);
     double min_entry = held ? d->loop_start : 0;
-    if (entry < min_entry || (!held && fmax(cue, entry + fade_frames * next_speed * source_scale) >= d->asset->frames)) {
+    if (entry < min_entry)
+        return (saved_loop_tempo_change){0};
+    if (!held && fmax(cue, entry + fade_frames * next_speed * source_scale) >= d->asset->frames) {
+        bool queued_postroll = false;
         if (queued_exit) {
             saved_loop_cache *slot = e->active_saved_loop_cache[index];
             double original_entry = prepared_hotcue_preroll(d->pending_loop_position, d->asset->rate, outgoing_speed, true);
-            if (saved_loop_cache_covers_end(e, d, slot, original_entry)) {
-                // Keep the scheduled release when the replacement has no complete fade before EOF.
-                return (saved_loop_tempo_change){.prior_release_deadline = queued_deadline,
-                                                .outgoing_speed = outgoing_speed};
-            }
+            queued_postroll = saved_loop_cache_covers_end(e, d, slot, original_entry);
         }
-        return (saved_loop_tempo_change){0};
+        if (follows_exit && (queued_postroll || t->prepared_end.active)) {
+            change.needs_postroll = true;
+        } else if (queued_postroll) {
+            return (saved_loop_tempo_change){.prior_release_deadline = queued_deadline, .outgoing_speed = outgoing_speed};
+        } else {
+            return (saved_loop_tempo_change){0};
+        }
     }
     if (held) {
         double cache_end = round(d->loop_end / source_scale / (double)next_speed);
@@ -3117,6 +3151,7 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
     if (round(end->cursor / scale) + lead > d->asset->frames / scale) {
         end->stop_frame = e->frame;
         end->stop_gain = age + (age < fade_length);
+        end->stop_age = age;
     }
 }
 
@@ -3214,14 +3249,38 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
 static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d, saved_loop_cache_slot *entry,
                                        uint64_t ticket, double cue, bool released);
 
+static bool saved_loop_tempo_release_matches_rate(deck *d, const saved_loop_cache *slot, double speed) {
+    return slot->request.loop_end > 0 && slot->request.loop_start == d->loop_start &&
+        slot->request.loop_end == d->loop_end && !d->touch_active && !d->recovery_armed &&
+        saved_loop_cache_matches_rate(d, slot, speed);
+}
+
 static bool saved_loop_tempo_release_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
     double end = d->position + prepared_hotcue_fade_length(e->rate) * 44100 / e->rate *
                  slot->source_frames_per_cache_frame;
-    return slot->request.loop_end > 0 && slot->request.loop_start == d->loop_start &&
-        slot->request.loop_end == d->loop_end && !d->touch_active && !d->recovery_armed &&
-        saved_loop_cache_playback_matches(e, d, slot) &&
+    return !slot->waiting_for_tempo && saved_loop_tempo_release_matches_rate(d, slot, source_rate(e, d)) &&
         ((end < d->asset->frames && saved_loop_cache_covers_tail(slot, d->position, end, e->rate)) ||
          saved_loop_cache_covers_postroll(e, d, slot, d->position));
+}
+
+static saved_loop_cache *claim_saved_loop_postroll(tdj_engine *e, int index, deck *d, double position, double speed) {
+    const unsigned loop_slots[] = {0, TDJ_SAVED_LOOP_ALTERNATE_SLOT};
+    saved_loop_cache *active = e->active_saved_loop_cache[index];
+    if (active && saved_loop_tempo_release_matches_rate(d, active, speed) &&
+        saved_loop_cache_covers_postroll(e, d, active, position))
+        return active;
+    for (unsigned i = 0; i < sizeof(loop_slots) / sizeof(*loop_slots); ++i) {
+        saved_loop_cache_slot *entry = &e->saved_loop_caches[index][loop_slots[i]];
+        uint64_t ticket = atomic_load_explicit(&entry->ticket, memory_order_acquire);
+        saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket);
+        if (!slot)
+            continue;
+        if (saved_loop_tempo_release_matches_rate(d, slot, speed) &&
+            saved_loop_cache_covers_postroll(e, d, slot, position))
+            return slot;
+        return_saved_loop_cache(slot);
+    }
+    return NULL;
 }
 
 static bool select_saved_loop_tempo_cache(tdj_engine *e, int index, deck *d, saved_loop_cache *outgoing,
@@ -3271,21 +3330,42 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
             return;
         length = e->frame < change->deadline ? (unsigned)(change->deadline - e->frame + 1) : 2;
     }
+    double entry = saved_loop_tempo_fade_entry(d, change);
+    saved_loop_cache *postroll = NULL;
+    if (change->needs_postroll) {
+        if (t->prepared_end.active)
+            postroll = claim_saved_loop_postroll(e, index, d, entry, change->incoming_speed);
+        if (!postroll) {
+            clear_saved_loop_tempo_changes(d);
+            return;
+        }
+    }
     hotcue_transition tail = overlapping ? overlapping_saved_loop_tempo_tail(e, index) : playing_voice_tail(e, index);
     tail.length = length;
     tail.continuous = true;
     tail.tempo_fade = true;
     tail.unlooped_outgoing = change->follows_exit;
+    tail.retire_eof_tail = postroll && overlapping && d->promoted_exit == PROMOTED_EXIT_MIXING;
     tail.stop_step = change->outgoing_speed * d->asset->rate / e->rate;
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     bool held = change->keeps_loop;
     bool released = change->follows_exit;
     bool prepared_outgoing = slot && (held ? saved_loop_cache_matches(e, d, slot)
                                           : released && slot->released);
-    d->position = saved_loop_tempo_fade_entry(d, change);
+    d->position = entry;
     d->prepared_end_speed = 0;
     consume_saved_loop_tempo_changes(d, 1, change->incoming_speed);
-    bool prepared_incoming = (held || released) && select_saved_loop_tempo_cache(e, index, d, slot, released);
+    bool prepared_incoming;
+    if (postroll) {
+        postroll->released = true;
+        postroll->waiting_for_tempo = false;
+        e->active_saved_loop_cache[index] = postroll;
+        if (slot && slot != postroll)
+            return_saved_loop_cache(slot);
+        prepared_incoming = true;
+    } else {
+        prepared_incoming = (held || released) && select_saved_loop_tempo_cache(e, index, d, slot, released);
+    }
     if (released && prepared_incoming) {
         saved_loop_cache *incoming = e->active_saved_loop_cache[index];
         t->prepared_end = (prepared_loop_end){0};
@@ -3728,14 +3808,9 @@ static int install_preview(tdj_engine *e, const tdj_command *c, deck *d, deck *p
 
 static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
                                        saved_loop_cache_slot *entry, uint64_t ticket, double cue, bool released) {
-    if (!ticket)
+    saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket);
+    if (!slot)
         return false;
-    saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
-    int state = SAVED_LOOP_CACHE_READY;
-    if (!slot || !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_ACTIVE,
-                                                          memory_order_acq_rel, memory_order_acquire))
-        return false;
-    uint64_t expected = atomic_load_explicit(&entry->ticket, memory_order_acquire);
     double first = floor(fmax(0, d->position) / slot->source_frames_per_cache_frame);
     double last = ceil(d->loop_end / slot->source_frames_per_cache_frame) + 1;
     slot->released = false;
@@ -3751,12 +3826,12 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
     else
         matches = saved_loop_cache_matches(e, d, slot) && first >= slot->request.first_frame &&
             last < slot->request.first_frame + slot->frames;
-    if (ticket == expected && ticket == slot->request.ticket && matches) {
+    if (matches) {
         slot->released = released;
         e->active_saved_loop_cache[index] = slot;
         return true;
     }
-    atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_READY, memory_order_release);
+    return_saved_loop_cache(slot);
     return false;
 }
 
@@ -8014,7 +8089,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (segment_deadline > d->tempo_change.deadline) {
                     const saved_loop_tempo_change *selected = skip ? &d->queued_tempo_changes.changes[skip - 1]
                                                                   : &d->tempo_change;
-                    if (can_retire_released_voice && selected->overlaps_fade)
+                    if (can_retire_released_voice && selected->overlaps_fade && !selected->needs_postroll)
                         fade->tempo_retire_age = fade->age + 1;
                     if (e->frame + preview_fade_length > d->tempo_change.deadline) {
                         if (skip)
@@ -8511,10 +8586,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     transition_request(e, i, 0);
                 }
             }
-            bool prepared_end_finished = prepared_end->active && prepared_end->stop_frame && !fade->length && !d->jump_pending &&
+            bool prepared_end_finished = prepared_end->active && prepared_end->stop_frame && !d->jump_pending &&
+                (!fade->length || fade->retire_eof_tail) &&
                 e->frame - prepared_end->stop_frame + 1 >= prepared_end->stop_gain;
             if (prepared_end_finished || (d->terminal_flux_end && e->frame + 1 >= d->terminal_flux_end) ||
                 (terminal_pad && e->frame + 1 >= d->pad_preview_return_frame)) {
+                if (prepared_end_finished)
+                    fade->length = 0;
                 d->position = d->continuing = d->asset->frames;
                 d->hotcue_loop_tail = false;
                 transition->last_l = transition->last_r = 0;

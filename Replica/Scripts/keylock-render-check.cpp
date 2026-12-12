@@ -799,6 +799,8 @@ static void check_saved_loop_release_at_file_end() {
         bool prepared = true;
         unsigned tempo_edit = 0;
         double next_rate = 0;
+        bool cancel_alternate = false;
+        unsigned callback_frames = 0;
     };
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
@@ -813,7 +815,10 @@ static void check_saved_loop_release_at_file_end() {
         {true, loop_end, 17664, loop_end, 18152, 1.25, 0, false},
         {true, loop_end, 44416, loop_end, 44612, 0.5, 0, false},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28408, true, 27514, 1.25},
-        {true, loop_end, 3200, loop_end, 28074, 0.8, 28456, true, 27690, 1.25},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28456, true, 27690, 1.25, true},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28200, true, 27690, 1.25},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28073, true, 27690, 1.25, false, 64},
+        {true, loop_end + 256, 3200, loop_end, 28074, 0.8, 28649, true, 28138, 1.25},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28520, true, 28138, 1.25},
     };
     std::vector<float> source(2 * rate * 2, 0.25f);
@@ -870,7 +875,7 @@ static void check_saved_loop_release_at_file_end() {
             assert(tdj_submit(engine, speed));
         }
 
-        const unsigned block = test.speed == 1 ? 64 : 128;
+        const unsigned block = test.callback_frames ? test.callback_frames : (test.speed == 1 ? 64 : 128);
         float left[128], right[128];
         auto render = [&](unsigned frames) {
             while (frames) {
@@ -932,6 +937,10 @@ static void check_saved_loop_release_at_file_end() {
                     auto tempo = command(TDJ_TEMPO);
                     tempo.value = 120 * test.next_rate;
                     assert(tdj_submit(engine, tempo));
+                    if (test.cancel_alternate) {
+                        tdj_render(engine, 0, nullptr, nullptr);
+                        tdj_saved_loop_cache_expect_at(engine, 0, TDJ_SAVED_LOOP_ALTERNATE_SLOT, 0);
+                    }
                 }
                 const unsigned count = test.tempo_edit > frame ? std::min(block, test.tempo_edit - frame) : block;
                 render(count);

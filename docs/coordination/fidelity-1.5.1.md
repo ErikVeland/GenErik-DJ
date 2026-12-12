@@ -665,6 +665,37 @@ check passed. Evidence is in `TestBuilds/r994-flux-tempo-eof/`. Exact terminal
 replacement timing, cold EOF audio differences and physical acceptance
 remain open.
 
+### R994 Prepared tempo replacements at EOF
+
+A tempo replacement can now start near EOF when its prepared cache covers
+the remaining fade and retirement. The renderer claims and checks that
+cache before it changes the current voice. If the cache is missing or the
+ticket was cancelled, the original release continues. A replacement that
+requires prepared audio does not ask the file decoder for frames past EOF.
+
+All 104 prepared voice starts, first reads and deadlines match TDJ1 across
+72 tagged cases. All 72 last audible frames also match. GenErik starts 16
+replacements that it previously skipped. This replay runs until the archive
+voices retire and skips redundant rate commands in the control. Under those
+conditions the previous app source matched 56 last audible frames.
+
+All 72 cold cases, 72 cases with only the original cache and 460 earlier
+interior cases reproduced byte for byte. Resident and streamed output match
+in every pair. The largest step across the prepared tagged fades is 0.00487
+on a ±1 sample scale. Every tested deck reached Ended.
+
+With the same prepared stereo PCM supplied to both mixers, the median error
+fell from 30.86% to 0.20% across 24 music comparisons. The largest remaining
+error is 24.86%. Twenty-three cases improved. One exact-EOF overlap on
+I Like It rose from 11.98% to 21.72%. The stereo gain comparison remains
+open for those short overlaps.
+
+The native regression checks both callback sizes, a replacement after
+release and cancellation of the alternate ticket. The native renderer,
+34 focused Swift cases and iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-eof-tempo-admission/`. Physical iPad acceptance stays
+deferred.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)
