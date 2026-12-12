@@ -209,6 +209,21 @@ Changing the unrelated title also fails. All 11 focused MP3 checks passed. Local
 The source track is Perséphone's *Retro Funky (SUNDANCE remix)*, published under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The [tag captures](https://github.com/Holzhaus/serato-tags/tree/26cbdf2608711f9dbd3995f22faf16110f87dbcf) are by Jan Holthuis under CC BY-SA 4.0.
 This is historical tag evidence. The current Serato version still requires a disposable library test and read-back of the same entries after restart.
 
+### Disposable Serato saved-loop edit
+
+The probe prepares two replacement GEOB payloads from the historical Serato DJ Pro 2.1.1 capture. It edits the bounds and lock state in both records. It edits the name in `Serato Markers2`. The probe requires a populated slot with matching bounds and lock state in both records. It preserves unrelated records and rejects missing or duplicate target slots. [Markers2 format](https://github.com/Holzhaus/serato-tags/blob/main/docs/serato_markers2.md) · [Legacy marker format](https://github.com/Holzhaus/serato-tags/blob/main/docs/serato_markers_.md)
+
+```sh
+python3 tools/prepare_serato_loop_probe.py TestBuilds/r994-serato-reference/saved-loops \
+  --slot 3 --start-ms 11234 --end-ms 16321 --locked --name 'Écho repeat'
+```
+
+The slot number starts at zero. The command emits both payloads as Base64 JSON and reads the captured files without writing to them.
+
+The disposable MP3 reconstruction used both payloads. An independent read recovered the new bounds, lock state and name in the same slot. The other marker records and ID3 frames kept their original bytes. All 8,171 MPEG frames and 9,410,557 decoded stereo frames matched the original. Six probe tests and 11 MP3 checker tests passed. The local evidence is in `TestBuilds/r994-serato-loop-edit/`.
+
+This result covers the historical mirrored saved-loop format. The current Serato version still needs same-track read-back after restart, including Cue Loops and both beatgrid modes. Live writes remain subject to the vendor and iPad provider checks.
+
 ## R994 FLAC tag verification
 
 Serato lists FLAC among its supported audio files. This read-only check compares two disposable native FLAC copies.
