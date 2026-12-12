@@ -540,7 +540,13 @@ At 44.1 kHz, TDJ1 blends the shared 255 samples of adjacent Key Lock records. Th
 
 GenErik now applies the same gain to prepared unlooped audio and the outgoing tail during pad takeover. Across 48 queued app captures, maximum prepared stereo RMS error fell from 0.389% to 0.000052% during entry and from 0.1175% to 0.000012% after entry. All 24 cold PCM captures matched the preceding run byte for byte. Across 64 early pad captures, the largest fade error was 0.000126%. Eight native pad cases, 16 native queue cases and seven focused Swift tests passed. Evidence is in `TestBuilds/r994-freeze-overlap.axCiFp/`.
 
-The archive also holds the last step of its entry ramp to the end of the mixer segment. That step, the position report and the cold Key Lock PCM difference remain open.
+### R994 Last prepared Freeze gain step
+
+TDJ1 holds 255/256 gain from the last step of the prepared entry through the end of its current mixer segment. GenErik now holds that gain at 44.1 kHz. The next segment returns to full gain. The source cursor advances throughout.
+
+The new music comparison includes the samples after the ramp. The preceding source failed that check. On the new source, the largest stereo RMS error in that interval was 0.000056% across the 24 prepared captures. The 24 cold queued captures and the 64 early pad captures matched the preceding run byte for byte. The native checks and eight focused Swift tests passed. A concurrent host timing run recorded two wall-clock overruns. An isolated repeat recorded zero. The logs are in `TestBuilds/r994-freeze-entry-hold.qxsGIt/`. [Paired replay](../../tools/fidelity/compare_queued_freeze_music.py)
+
+The ARMv7 mixer gave 2,454 active position reports across 72 prepared cases. It converts the stretched read cursor to source frames and rounds it to a whole frame. During entry, it adds one source frame for each remaining gain step, up to 255. The mixer report and the audible cursor can therefore differ. Applying that report in GenErik's display and checking the cold Key Lock audio remain open. [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
 
 ### R994 session clip lookup
 

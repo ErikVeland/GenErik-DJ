@@ -131,7 +131,8 @@
 - [x] Compare the prepared queued waveform on stereo music. Record TDJ1's cold-cache behaviour and the app's live Key Lock fallback. [Paired music and cold replay](../../coordination/fidelity-1.5.1.md#r994-queued-freeze-with-late-key-lock-audio)
 - [x] Align the cold queued read with the prepared source clock. Preserve the launch beat and the reference deck. [Cold source clock](../../coordination/fidelity-1.5.1.md#r994-cold-queued-freeze-source-clock)
 - [x] Match prepared cache overlap gain during waveform entry and pad takeover at 44.1 kHz. [Cache overlap evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-cache-overlap-gain)
-- [ ] Resolve the cold Key Lock PCM difference. Check the last entry gain step and the position report during waveform entry.
+- [x] Match the final prepared entry gain step through the end of the mixer segment. Trace TDJ1's reported position during that entry. [Entry gain and source report](../../coordination/fidelity-1.5.1.md#r994-last-prepared-freeze-gain-step)
+- [ ] Resolve the cold Key Lock PCM difference. Verify the position report through the live waveform display.
 - [ ] Verify repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 

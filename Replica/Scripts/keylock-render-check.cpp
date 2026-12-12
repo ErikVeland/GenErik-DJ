@@ -341,13 +341,20 @@ static void check_queued_freeze_waveform() {
             }
             const double at_deadline = read + (wait - start) * speed;
             assert(std::abs(snapshot.a.source_frame - (cache_ready ? at_deadline : cue)) < 1e-6);
-            const unsigned played = cache_ready ? 1 : 128;
+            const unsigned played = cache_ready ? fade : 128;
             checking = true;
             tdj_render_buses(engine, played, left.data(), right.data(), cue_left.data(), cue_right.data());
             checking = false;
-            const unsigned age = wait - start;
-            const double overlap_gain = age >= seam && age < seam + 255 ? 255.0 / 256 : 1;
-            assert(std::abs(cue_left[0] - (cache_ready ? 0.5 * 0.85 * 0.5 * age / fade * overlap_gain : 0)) < 1e-7);
+            if (cache_ready) {
+                for (unsigned i = 0; i < played; ++i) {
+                    const unsigned age = wait - start + i;
+                    const unsigned segment_start = wait - start + i / 128 * 128;
+                    const double gain = segment_start < fade ? std::min(age, fade - 1) / double(fade) : 1;
+                    const double overlap_gain = age >= seam && segment_start < seam + 255 ? 255.0 / 256 : 1;
+                    assert(std::abs(cue_left[i] - 0.5 * 0.85 * 0.5 * gain * overlap_gain) < 1e-7);
+                }
+            } else
+                assert(cue_left[0] == 0);
             assert(cue_left[played - 1] > 0.01f);
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
             assert(std::abs(snapshot.a.source_frame - (at_deadline + played * speed)) < 1e-6);

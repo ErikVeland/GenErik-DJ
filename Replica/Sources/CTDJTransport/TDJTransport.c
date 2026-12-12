@@ -6895,6 +6895,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     uint64_t target_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     uint64_t waveform_leads[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     unsigned waveform_begin[TDJ_DECK_COUNT] = {0};
+    unsigned waveform_gain_until[TDJ_DECK_COUNT] = {0};
     uint64_t exit_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     double prepared_step[TDJ_DECK_COUNT] = {0};
     for (int i = 0; i < e->deck_count; ++i) {
@@ -7616,6 +7617,14 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 unsigned first_block = d->pad_preview_drag ? fade->length : hotcue_segment_frames;
                 mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, f, first_block,
                            step, segment_boundary, incoming_ready, &dl, &dr);
+                if (e->rate == 44100 && fade->waveform_entry && !fade->length) {
+                    // TDJ1 keeps the last entry gain through the current waveform segment.
+                    unsigned segment_age = (f - waveform_begin[i]) % hotcue_segment_frames;
+                    waveform_gain_until[i] = f + hotcue_segment_frames - segment_age;
+                }
+            } else if (fade->waveform_entry && f < waveform_gain_until[i]) {
+                dl *= 255.0 / 256;
+                dr *= 255.0 / 256;
             }
             if (transition->press_tail.length)
                 mix_hotcue(transition, &transition->press_tail, &e->hotcue_tails[i], d, count - f, f,

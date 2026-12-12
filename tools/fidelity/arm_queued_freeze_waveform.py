@@ -3,6 +3,7 @@
 from array import array
 from itertools import product
 import json
+from math import floor
 from subprocess import check_output
 import sys
 
@@ -98,10 +99,11 @@ def verify_cache_overlap(archive_path):
             read = int(word_float(float_word(cue / mixer.playback_rate))) - int(PREROLL / mixer.playback_rate)
             first = read // CHUNK_FRAMES
             mixer.stretched = {first + chunk: (value, value if chunk % 2 else silence) for chunk in range(6)}
-            _, renderers, render = mixer.prepare_preview(block, following_frames=8192, source_beat=source, target_beat=target)
+            engine, renderers, render = mixer.prepare_preview(block, following_frames=8192, source_beat=source, target_beat=target)
             start = max(0, pair(*get(renderers[0] + 0x190, 2)) - OUTPUT_FRAME)
             put(CLOCK, OUTPUT_FRAME + (delay or 0), 0, mixer.base_tick, 0, float_word(120))
             overlap_samples = 0
+            reports = 0
             segment_frames = min(block, 128)
             for begin in range(0, start + 4600, block):
                 active = max(begin, start)
@@ -122,9 +124,16 @@ def verify_cache_overlap(archive_path):
                                 tag * right_gain * wave_gain // (fade * fade))
                     assert (left, right) == expected, (delay, speed, block, source, frame, (left, right), expected)
                     overlap_samples += overlaps
+                elapsed = max(0, begin + block - start)
+                cursor = pair(*get(renderers[0] + 0xC, 2))
+                assert cursor == read + elapsed
+                report = pair(*get(engine + 0x1C20, 2))
+                expected_report = floor(cursor * mixer.playback_rate + 0.5) + max(0, PREROLL - elapsed) if elapsed else 0
+                assert report == expected_report, (speed, block, source, elapsed, report, expected_report)
+                reports += elapsed > 0
             assert overlap_samples > 0
             print(json.dumps(dict(speed=speed, block=block, delay=delay, source=source, read=read,
-                                  start=start, overlap_samples=overlap_samples)))
+                                  start=start, overlap_samples=overlap_samples, reports=reports)))
     finally:
         archive.accelerate.close()
 

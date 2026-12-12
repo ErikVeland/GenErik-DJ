@@ -45,19 +45,21 @@ def compare(captures, excerpt, mixer, block, speed, deadline, source, target):
         host_first = first_audible(resident)
         candidate = [(left / CUE_GAIN, right / CUE_GAIN) for left, right in resident]
         entry = None
+        entry_hold = None
         settled = differences(reference[deadline + 64:], candidate[deadline + 64:])
         assert rows[0]["sourceFrame"] == rows[1]["sourceFrame"]
         cursor_delta = rows[0]["sourceFrame"] - cursor
         assert abs(cursor_delta) < 0.001, (excerpt, speed, block, prepared, cursor_delta)
         if prepared:
             entry = differences(reference[start:deadline + 1], candidate[start:deadline + 1])
+            entry_hold = differences(reference[deadline + 1:deadline + 128], candidate[deadline + 1:deadline + 128])
             assert host_first == first
-            assert entry["relative_rms"] < 1e-5 and settled["relative_rms"] < 1e-5, (entry, settled)
+            assert all(window["relative_rms"] < 1e-5 for window in (entry, entry_hold, settled)), (entry, entry_hold, settled)
         else:
             assert deadline <= host_first <= deadline + 2
         print(json.dumps(dict(excerpt=excerpt, speed=speed, block=block, prepared=prepared,
                               deadline=deadline, archive_first=first, host_first=host_first,
-                              cursor_delta=cursor_delta, entry=entry, settled=settled)), flush=True)
+                              cursor_delta=cursor_delta, entry=entry, entry_hold=entry_hold, settled=settled)), flush=True)
 
 
 def main():
