@@ -480,6 +480,14 @@ Twelve host controls compare the fade to a continuing stereo waveform with a sil
 
 All 12 music comparisons retain the exact first pad read and zero sample lag after the fade. The waveform audio before pad press differs from TDJ1 by the same amount as in the prior build. With that waveform in the fade, the mixed RMS error falls from 80.95% to 38.33% for Dune at 0.8×. It rises in the other three excerpt and speed combinations. Matching the initial waveform audio and the complete mixed fade remains open.
 
+### R994 Immediate Freeze waveform lead-in
+
+The first unqueued, fixed-grid Freeze preview with non-unity Key Lock uses the archived lead-in for 44.1 kHz sources. It keeps the selected frame as the touch anchor. Stream preparation covers the lead-in as well as the requested frame because Sync can queue the preview. The queued case keeps its existing launch timing and read position.
+
+The host tests reproduced the first-read difference before the change. All 14 focused tests then passed, including the queued, retarget and lift controls. The native Key Lock check and iOS ARM64 syntax check passed. The syntax check reports the existing recorder warning.
+
+The music replay compares the waveform and pad requests independently at 0.8× and 1.25×. Both first reads match exactly across all 12 cases. The waveform position at pad press differs by less than one source frame, and the settled pad audio has zero sample lag. The mixed fade error falls in three excerpt and speed combinations and rises in one. The live waveform PCM still differs. The native Key Lock cache worker reproduces the reference waveform spans within 0.005% stereo RMS in this fixture. Evidence is in `TestBuilds/r994-freeze-waveform-read.QcU5Dd/`. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

@@ -67,6 +67,7 @@ class OnsetMixer(MusicMixer):
         self.base_tick = waveform_tick
         self.stretched = waveform_records
         engine, renderers, render = self.prepare_preview(block, source_beat=waveform_source)
+        waveform_read = pair(*get(renderers[0] + 0xC, 2)) * self.playback_rate
         put(voice + 0x50, SOURCE_FRAMES * CLOCK_RATE // RATE, 0)
         boundary = OUTPUT_FRAME + LEAD_IN
         audio = [sample for frame in range(OUTPUT_FRAME, boundary, block) for sample in render(frame)[-1]]
@@ -96,7 +97,8 @@ class OnsetMixer(MusicMixer):
                     last_wave = offset
                 if first_pad is None and old != total:
                     first_pad = offset
-        state = dict(waveform_at_pad=waveform_at_pad, pad_first_read=read * self.playback_rate,
+        state = dict(waveform_first_read=waveform_read, waveform_at_pad=waveform_at_pad,
+                     pad_first_read=read * self.playback_rate,
                      first_pad_sample=first_pad, last_wave_sample=last_wave,
                      at_512=pair(*get(engine + 0x1C20, 2)))
         return state, [(l / PCM_SCALE, r / PCM_SCALE) for l, r in audio]
@@ -107,7 +109,6 @@ def compare(manifest, captures, excerpt, speed, block, archived, reference, wave
     assert len(rows) == 8
     capture = rows[0]
     state = {key: capture[key] for key in ("waveformStart", "waveformAtPad", "cueAtPad", "padOutput", "pad")}
-    assert state["waveformStart"] == waveform_frame
     assert state["padOutput"] == LEAD_IN and capture["cue"] == SAVED_FRAME
     size = (LEAD_IN + PAD_CAPTURE) * 8
     body = (captures / capture["pcm"]).read_bytes()[:size]
@@ -127,7 +128,7 @@ def compare(manifest, captures, excerpt, speed, block, archived, reference, wave
     best = min(lags, key=lambda lag: differences(reference[pad_start:pad_end],
                                                  candidate[pad_start + lag:pad_end + lag])["relative_rms"])
     remainder = differences(reference[pad_start:pad_end], candidate[pad_start + best:pad_end + best])
-    return dict(excerpt=excerpt, speed=speed, block=block, archive=archived, app=state,
+    return dict(excerpt=excerpt, speed=speed, block=block, waveform_cue=waveform_frame, archive=archived, app=state,
                 windows=windows, pad_best_lag=best, aligned_pad=remainder)
 
 
@@ -168,6 +169,7 @@ def main():
     parser.add_argument("library", type=Path)
     parser.add_argument("excerpts", nargs="+", type=Path)
     parser.add_argument("--verify-pad-read", action="store_true")
+    parser.add_argument("--verify-waveform-read", action="store_true")
     args = parser.parse_args()
     requests = json.loads(check_output([sys.executable, __file__, args.archive, "--controller"], text=True))
     waveform_frame = round(requests[0][1] * RATE / (2 * beat))
@@ -198,6 +200,9 @@ def main():
                         assert abs(result["app"]["cueAtPad"] - archived["pad_first_read"]) < 1e-6, result
                         assert abs(result["app"]["pad"] - archived["at_512"]) < 1, result
                         assert result["pad_best_lag"] == 0 and result["windows"]["pad"]["relative_rms"] < 1e-5, result
+                    if args.verify_waveform_read:
+                        assert abs(result["app"]["waveformStart"] - archived["waveform_first_read"]) < 1e-6, result
+                        assert abs(result["app"]["waveformAtPad"] - archived["waveform_at_pad"]) < 1, result
     finally:
         archive.accelerate.close()
 

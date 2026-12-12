@@ -124,7 +124,8 @@
 - [x] Compare initial warm Key Lock pad admission during an audible Freeze preview. [Onset evidence](../../coordination/fidelity-1.5.1.md#r994-initial-freeze-pad-admission)
 - [x] Match the prepared pad read when it takes over an audible Freeze preview. [Lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-pad-lead-in)
 - [x] Apply the archived waveform-to-pad fade gains when both voices are ready. [Fade evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-waveform-to-pad-fade)
-- [ ] Match the initial waveform preview read, stereo PCM and complete mixed fade. Verify cold admission keeps audio continuous.
+- [x] Match the initial read of an immediate, fixed-grid Freeze preview at non-unity Key Lock and 44.1 kHz. [Waveform lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-immediate-freeze-waveform-lead-in)
+- [ ] Match the live waveform PCM and complete mixed fade. Check queued reads and cold admission.
 - [ ] Verify repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 

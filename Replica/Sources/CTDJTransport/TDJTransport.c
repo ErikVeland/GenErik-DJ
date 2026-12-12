@@ -3358,6 +3358,14 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     proposed.jump_pending = proposed.jump_loop = proposed.pending_touch_rate_valid = false;
     proposed.stutter.count = proposed.pending_stutter.count = 0;
     proposed.performance_rate = 1;
+    if (!playing && !retargets_audition && !promoted && proposed.state == TDJ_PLAYING && d->keylock &&
+        d->asset->rate == 44100 && d->bpm > 0 && !d->map.count && !d->groove.mode && !d->braking) {
+        double master = !e->running && !e->master_chosen ? d->bpm : e->bpm;
+        double speed = deck_source_rate(d, master);
+        // Keep the selected touch anchor while the live read starts early.
+        if ((float)speed != 1)
+            proposed.position = tdj_prepared_hotcue_preroll(proposed.touch_start, d->asset->rate, speed, true);
+    }
     if (!playing && proposed.state == TDJ_PLAYING)
         proposed.last_start = e->frame;
     return install_preview(e, c, d, &proposed, clock);

@@ -271,7 +271,7 @@ extension SourceControl {
                 let entry = state.loopEnabled && position == state.loopEnd ? position : target.position
                 target.position = tdj_playing_hotcue_preroll(entry, state.sourceSampleRate ?? snapshot.sampleRate)
             }
-        case .ordinaryFreeze(let frame, _, _, let subdivision, _, _):
+        case .ordinaryFreeze(let frame, _, _, let subdivision, _, let retarget):
             if let timing = state.timing {
                 let beat = tdj_ordinary_freeze_beat(timing.beat(atFrame: frame), subdivision)
                 target.position = bounded(timing.frame(atBeat: beat))
@@ -283,6 +283,14 @@ extension SourceControl {
             let playing = state.phase == .playing && (!state.touchActive || state.touchWasPlaying)
             if !state.ordinaryFreezeActive {
                 target.continuingPosition = playing ? state.sourceFrame : target.position
+            }
+            if !playing && !retarget && !state.ordinaryFreezeActive && !state.slicePlayPreparing
+                && !state.ordinaryFreezePlayPending && state.keylock && state.sourceSampleRate == 44100
+                && state.sourceBPM > 0 && state.adaptiveMap == nil && state.grooveSync == nil && !state.braking
+                && Float(state.speed) != 1
+            {
+                // The render thread selects the lead-in only for an immediate start.
+                alternateCuePosition = tdj_prepared_hotcue_preroll(target.position, 44100, state.speed, true)
             }
             target.reserveContinuing = playing && state.fluxEnabled
             preservePending = false
@@ -651,9 +659,9 @@ extension SourceControl {
         if let hotcueOutgoing { targets.append(hotcueOutgoing) }
         if let hotcueLoopOut { targets.append(PCMSourceTarget(position: hotcueLoopOut, speed: target.speed)) }
         if let alternateCuePosition {
-            var quantized = target
-            quantized.position = alternateCuePosition
-            targets.append(quantized)
+            var alternate = target
+            alternate.position = alternateCuePosition
+            targets.append(alternate)
         }
         if case .play = self, [.ready, .paused, .ended].contains(state.phase), state.synced,
             snapshot.deckIDs.contains(where: { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }),

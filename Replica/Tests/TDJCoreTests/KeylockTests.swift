@@ -142,6 +142,11 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
 
     for (player, token) in [(core, generation), (reference, referenceGeneration)] {
         try player.submit(.ordinaryFreeze(rate / 2, .a, token, subdivision: 0, quantum: 0))
+        player.processControlsWhileIdle()
+        let pressed = try #require(player.snapshot()?.a)
+        let archivedRead = speed == 0.8 ? 27_244 * Double(Float(0.8)) : 21_795
+        #expect(pressed.sourceFrame == archivedRead)
+        #expect(pressed.touchStart == rate / 2 && pressed.continuingFrame == rate / 2)
         for first in stride(from: 0, to: timing.lead, by: timing.block) {
             _ = player.renderOffline(frames: min(timing.block, timing.lead - first))
         }
