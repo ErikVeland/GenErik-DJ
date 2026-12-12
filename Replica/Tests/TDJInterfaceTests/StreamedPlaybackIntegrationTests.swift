@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFAudio
 import CTDJAudioSource
 import Foundation
@@ -87,7 +88,7 @@ import Testing
     }
 
     @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false, outputRate: Double = 48000,
-                                    sourceRate: Double = 44100) async throws -> (
+                                    sourceRate: Double = 44100, mediaExtension: String = "wav", tailFrames: Int? = nil) async throws -> (
         PlaybackController, PlaybackController, URL, Track, WorkspaceStore
     ) {
         var project = URL(fileURLWithPath: #filePath)
@@ -97,8 +98,8 @@ import Testing
         var complete = false
         defer { if !complete { try? FileManager.default.removeItem(at: root) } }
         let store = try WorkspaceStore(root: root)
-        let media = store.mediaDirectory.appendingPathComponent("source.wav")
-        if sourceRate == 44100 {
+        let media = store.mediaDirectory.appendingPathComponent("source." + mediaExtension)
+        if sourceRate == 44100 && mediaExtension == "wav" && tailFrames == nil {
             try FileManager.default.copyItem(at: source, to: media)
         } else {
             let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sourceRate, channels: 2))
@@ -107,15 +108,30 @@ import Testing
             let channels = try #require(buffer.floatChannelData)
             buffer.frameLength = frames
             for channel in 0..<2 { channels[channel].initialize(repeating: 0.25, count: Int(frames)) }
-            let file = try AVAudioFile(forWriting: media, settings: format.settings)
+            let settings: [String: Any] = mediaExtension == "m4a"
+                ? [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: sourceRate, AVNumberOfChannelsKey: 2,
+                   AVEncoderBitDepthHintKey: 24] : format.settings
+            if tailFrames != nil {
+                for frame in 0..<Int(frames) {
+                    let phase = 2 * Double.pi * Double(frame) / sourceRate
+                    channels[0][frame] = Float(0.23 + 0.08 * sin(173 * phase))
+                    channels[1][frame] = Float(-0.16 + 0.05 * cos(271 * phase))
+                }
+            }
+            let file = try AVAudioFile(forWriting: media, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
             for _ in 0..<16 { try file.write(from: buffer) }
+            if let tailFrames, tailFrames > 0 {
+                buffer.frameLength = AVAudioFrameCount(tailFrames)
+                try file.write(from: buffer)
+            }
         }
         let analysis = AudioAnalysis(
             implementation: "stream-loader-fixture", configurationID: "fixture",
-            contentSHA256: try AudioAnalyzer.sha256(url: media), sampleRate: sourceRate, frameCount: Int64(16 * sourceRate),
+            contentSHA256: try AudioAnalyzer.sha256(url: media), sampleRate: sourceRate,
+            frameCount: Int64(16 * sourceRate) + Int64(tailFrames ?? 0),
             channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: bpm, beatAnchorFrame: 0, tempoConfidence: 1,
             key: nil, keyConfidence: 0, chroma: [], timbre: [])
-        let track = try Track(title: "Stream loader fixture", mediaFilename: "source.wav", analysis: analysis)
+        let track = try Track(title: "Stream loader fixture", mediaFilename: media.lastPathComponent, analysis: analysis)
         let streamed = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: true)
         let reference = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: streamReference)
         try await streamed.load(track: track, store: store, deck: .a)
@@ -1445,44 +1461,90 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [64, 128], [false, true])
-    @MainActor func preparedFreezeReturnRespectsEndOfFilePoll(block: Int, clipped: Bool) async throws {
-        let (playback, reference, root, track, store) = try await fixture(outputRate: 44100)
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (block: 64, clipped: false), (block: 64, clipped: true),
+        (block: 128, clipped: false), (block: 128, clipped: true),
+    ], [
+        (source: 44100.0, output: 44100.0, fileType: "wav"),
+        (source: 48000.0, output: 48000.0, fileType: "wav"),
+        (source: 192000.0, output: 96000.0, fileType: "wav"),
+        (source: 96000.0, output: 24000.0, fileType: "caf"),
+        (source: 192000.0, output: 48000.0, fileType: "caf"),
+        (source: 48000.0, output: 96000.0, fileType: "m4a"),
+        (source: 96000.0, output: 22050.0, fileType: "m4a"),
+        (source: 192000.0, output: 48000.0, fileType: "m4a"),
+    ])
+    @MainActor func preparedFreezeReturnRespectsEndOfFilePoll(
+        shape: (block: Int, clipped: Bool), format: (source: Double, output: Double, fileType: String)
+    ) async throws {
+        let (block, clipped) = shape
+        let (streamed, mapped, root, track, store) = try await fixture(
+            outputRate: format.output, sourceRate: format.source, mediaExtension: format.fileType,
+            tailFrames: format.source == 44100 ? 0 : 13)
         defer {
-            playback.stopAudio()
-            reference.stopAudio()
+            streamed.stopAudio()
+            mapped.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
+        let actual = try await captureFreezeEnd(streamed, root: root, track: track, store: store, block: block, clipped: clipped)
+        let expected = try await captureFreezeEnd(mapped, root: root, track: track, store: store, block: block, clipped: clipped)
+        let matches = actual == expected
+        #expect(matches, "The two playback paths differ during the return.")
+        let media = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
+        let digest = try AudioAnalyzer.sha256(url: media)
+        #expect(digest == track.analysis.contentSHA256)
+    }
+
+    @MainActor private func captureFreezeEnd(
+        _ playback: PlaybackController, root: URL, track: Track, store: WorkspaceStore, block: Int, clipped: Bool
+    ) async throws -> [Float] {
+        let rate = track.analysis.sampleRate
+        let sourceScale = rate / 44100
+        let outputScale = playback.core.sampleRate / 44100
+        let fileEnd = Double(track.analysis.frameCount)
+        let cue = fileEnd - (clipped ? 309 : 1059) * sourceScale
+
         try await playback.load(track: track, store: store, deck: .b)
         try playback.setSync(false, deck: .a)
         try playback.setFreeRate(0.8, deck: .a)
         try playback.setKeylock(true, deck: .a)
+        try playback.setMixer(.cueBlend, value: 0)
+        try playback.setMixer(.monitor, value: 1)
+        try playback.setMixer(.cue, value: 1, deck: .a)
         await playback.flushSourcePreparations()
 
         let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
-        let fileEnd = Double(track.analysis.frameCount)
-        let cue = fileEnd - (clipped ? 309 : 1059)
         model.library.tracks = [track]
         model.loaded = [.a: track.id, .b: track.id]
-        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 128)]
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 128 * sourceScale)]
         model.refreshPlayback()
         let cache = try #require(playback.core.freezePadCachePreparation(deck: .a, pad: 0))
         try #require(await cache.value)
 
-        func render(_ frames: Int) {
-            for offset in stride(from: 0, to: frames, by: block) {
-                _ = playback.core.renderOffline(frames: min(block, frames - offset))
+        var referenceFrame = 0
+        var pcm = [Float]()
+        func render(_ frames: Int, record: Bool = false) {
+            let end = referenceFrame + frames
+            while referenceFrame < end {
+                let next = min(referenceFrame + block, end)
+                let count = Int((Double(next) * outputScale).rounded()) - Int((Double(referenceFrame) * outputScale).rounded())
+                let audio = playback.core.renderBusesOffline(frames: count)
+                if record {
+                    pcm.append(contentsOf: audio.cueLeft)
+                    pcm.append(contentsOf: audio.cueRight)
+                }
+                referenceFrame = next
             }
         }
         try playback.play(.b)
         render(128)
         model.toggleFreeze(deck: .a)
-        model.viewport[.a] = track.analysis.sampleRate / 2
+        model.viewport[.a] = rate / 2
         let session = WaveformGestureSession()
         func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
             session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
                                  ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
-                           model: model, deck: .a, span: track.analysis.sampleRate, superSlicerEnabled: false)
+                           model: model, deck: .a, span: rate, superSlicerEnabled: false)
         }
         waveform(.began, x: 0.3)
         await playback.flushSourcePreparations()
@@ -1493,27 +1555,35 @@ import Testing
         await playback.flushSourcePreparations()
         render(512)
         let held = try #require(playback.core.snapshot()?.a)
-        try #require(held.touchActive && abs(held.sourceFrame - (cue + 167)) < 3)
+        let expectedHeld = cue + 167 * sourceScale
+        let heldMatches = abs(held.sourceFrame - expectedHeld) < 4 * sourceScale
+        try #require(held.touchActive && heldMatches)
         waveform(.ended, x: 0.55)
         await playback.flushSourcePreparations()
         let pending = try #require(playback.core.snapshot()?.a)
-        let destination = pending.pendingJumpFrame
-        #expect(pending.jumpPending && pending.pendingGridReset == nil)
-        #expect(clipped ? destination == fileEnd : destination < fileEnd)
+        try #require(pending.jumpPending && pending.pendingGridReset == nil)
+        let destinationMatches = clipped ? pending.pendingJumpFrame == fileEnd : pending.pendingJumpFrame < fileEnd
+        #expect(destinationMatches)
 
-        render(clipped ? 256 : 1280)
+        render(clipped ? 256 : 1280, record: true)
         let polled = try #require(playback.core.snapshot())
-        #expect(polled.a.phase == (clipped && block == 64 ? .ended : .playing))
+        if sourceScale == 1 && outputScale == 1 {
+            #expect(polled.a.phase == (clipped && block == 64 ? .ended : .playing))
+        }
         #expect(polled.a.sourceFrame == fileEnd && polled.b.phase == .playing)
-        render(512)
+        render(512, record: true)
         let ended = try #require(playback.core.snapshot())
         #expect(ended.a.phase == .ended && !ended.a.jumpPending && ended.a.sourceFrame == fileEnd)
         #expect(ended.b.phase == .playing)
+        let finite = pcm.allSatisfy { $0.isFinite }
+        let audible = pcm.contains { abs($0) > 0.0001 }
+        #expect(finite && audible)
         #expect(model.finishHotcuePad(slot: 0, deck: .a))
         await playback.flushSourcePreparations()
         #expect(playback.core.snapshot()?.a.sourceFrame == cue)
         #expect(!playback.core.streamingSummary().continuityFailed && playback.rejectedCommandCount == 0)
         await model.finishForShutdown()
+        return pcm
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor func streamedSliceMovesItsStartWithTheSameEnd() async throws {

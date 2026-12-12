@@ -2257,8 +2257,30 @@ frame count, including eight returns that cancel at EOF. The native gain
 regression, 48 Swift gesture cases and iOS ARM64 syntax check passed.
 
 The replays use a prepared 44.1 kHz cache and controlled source PCM.
-Native decoder coverage for these variants and physical acceptance remain
-open. Evidence is in `TestBuilds/r994-freeze-clipped-low-clock/`.
+Evidence is in `TestBuilds/r994-freeze-clipped-low-clock/`.
+
+### R994 File-backed Freeze returns at EOF
+
+The app gesture test now opens generated WAV, PCM CAF and 24-bit ALAC
+files through the normal loader. One deck streams the original file in
+the first run and reads a mapped playback cache in the second. Both runs
+use the normal saved-pad cache worker. Files above 44.1 kHz include a
+13-frame tail to exercise a file end between reference-clock frames.
+
+All 32 pairs play matching stereo samples from the Freeze lift until the
+deck ends. They cover clipped and settled returns, 64- and 128-frame
+reference callbacks, source rates up to 192 kHz and output rates from
+22.05 to 96 kHz. The deck reaches its native file end, the peer deck keeps
+playing and lifting the pad restores the saved cue. The source files keep
+their SHA-256 digests.
+
+The saved-loop reader also matches sequential signed stereo Core Audio
+in all 18 bounded ALAC reads ending at EOF. Those files use 48, 96 and
+192 kHz. All 76 focused app gesture cases passed in the debug test build.
+A standalone probe linked to the Release libraries also passed all 32
+file-backed cases. These checks use generated media and host playback.
+Physical iPad acceptance stays deferred. Evidence is in
+`TestBuilds/r994-file-backed-freeze-eof/`.
 
 ### R994 Initial Freeze pad admission
 
