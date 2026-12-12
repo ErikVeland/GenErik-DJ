@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December saved-loop benchmark
+
+The frozen 40-case benchmark on local `main` at `1148f8bda5d5dff229519571783070e5598e7709` recorded **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. All 37 selected host tests passed and all 12 scored ARM groups completed. Every case kept its earlier classification. The source, logs and per-case results are in `TestBuilds/r994-main-rubric-1148f8bd/`.
+
+The focused seam replay verified the half-speed Flux fix. T05 stays open for other saved-loop paths, including cold Key Lock audio. [Varispeed seam evidence](#r994-varispeed-report-at-loop-out)
+
 ### 13 December recommendation benchmark
 
 The frozen 40-case benchmark on local `main` at `aeb015705364b48bfac2e28cfda0605a45072e2a` confirmed **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. There were 15 matches, five differences and 20 open cases. The score range is **37.00% to 87.60%**.
