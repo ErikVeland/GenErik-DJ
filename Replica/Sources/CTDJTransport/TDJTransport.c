@@ -158,7 +158,7 @@ typedef struct {
     unsigned stop_seam_length, stop_seam_remaining;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool grid_reset_fade;
-    bool outgoing_loop_edge, promoted_release, promoted_signed_entry;
+    bool outgoing_loop_edge, promoted_release, promoted_signed_entry, prepared_release;
     retired_loop_voice loop_voice;
 } hotcue_transition;
 
@@ -179,10 +179,12 @@ typedef struct {
 } grid_reset_voice;
 
 enum { SAVED_LOOP_CACHE_IDLE, SAVED_LOOP_CACHE_WRITING, SAVED_LOOP_CACHE_READY, SAVED_LOOP_CACHE_ACTIVE };
+enum { SAVED_LOOP_CACHE_RETURN_FRAMES = 512 };
 typedef struct {
     _Atomic int state;
     tdj_saved_loop_cache_request request;
     uint32_t frames;
+    bool released;
     float pcm[2 * TDJ_SAVED_LOOP_CACHE_MAX_FRAMES];
 } saved_loop_cache;
 
@@ -378,6 +380,7 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     if (slot) {
         e->active_saved_loop_cache[index] = NULL;
+        e->transitions[index].hotcue.prepared_release = false;
         atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_IDLE, memory_order_release);
     }
 }
@@ -684,21 +687,28 @@ static double source_rate(tdj_engine *e, deck *d) {
     return deck_source_rate(d, e->bpm);
 }
 
-static bool saved_loop_cache_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
-    return d->asset && d->asset->rate == 44100 && d->keylock && d->loop_enabled && !d->loop_rolling &&
+static bool saved_loop_cache_playback_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
+    return d->asset && d->asset->rate == 44100 && d->keylock && !d->loop_rolling &&
         !d->map.count && !d->groove.mode && !d->braking && !d->vocal_mode && !d->stem_split &&
         (!d->asset->stems[0] || d->stem_mix == TDJ_STEM_DEFAULT) &&
         d->performance_rate == 1 && slot->request.generation == d->generation &&
-        slot->request.speed == source_rate(e, d) && slot->request.loop_start == d->loop_start &&
+        slot->request.speed == source_rate(e, d);
+}
+
+static bool saved_loop_cache_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
+    return !slot->released && d->loop_enabled && saved_loop_cache_playback_matches(e, d, slot) &&
+        slot->request.loop_start == d->loop_start &&
         slot->request.loop_end == d->loop_end;
+}
+
+static double saved_loop_cache_offset(const saved_loop_cache *slot, double position, double output_rate) {
+    double frame = position / slot->request.speed;
+    return (output_rate == 44100 ? round(frame) : frame) - slot->request.first_frame;
 }
 
 static bool read_saved_loop_cache(const saved_loop_cache *slot, double position, double output_rate,
                                   float *left, float *right) {
-    double frame = position / slot->request.speed;
-    if (output_rate == 44100)
-        frame = round(frame);
-    double offset = frame - slot->request.first_frame;
+    double offset = saved_loop_cache_offset(slot, position, output_rate);
     if (!(offset >= 0 && offset < slot->frames - 1))
         return false;
     uint32_t first = (uint32_t)offset;
@@ -709,16 +719,26 @@ static bool read_saved_loop_cache(const saved_loop_cache *slot, double position,
     return true;
 }
 
-static bool sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double wrap_start, double wrap_end,
-                                    float *left, float *right) {
+static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double wrap_start, double wrap_end,
+                                      float *left, float *right) {
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     if (!slot)
-        return false;
-    if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end &&
-        read_saved_loop_cache(slot, d->position, e->rate, left, right))
-        return true;
+        return 0;
+    if (slot->released) {
+        if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
+            read_saved_loop_cache(slot, d->position, e->rate, left, right)) {
+            double remaining = slot->frames - 1 - saved_loop_cache_offset(slot, d->position, e->rate);
+            if (remaining >= SAVED_LOOP_CACHE_RETURN_FRAMES)
+                return 1;
+            return transition_curve(SAVED_LOOP_CACHE_RETURN_FRAMES + 1,
+                                    SAVED_LOOP_CACHE_RETURN_FRAMES + 1 - (unsigned)remaining);
+        }
+    } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end &&
+               read_saved_loop_cache(slot, d->position, e->rate, left, right)) {
+        return 1;
+    }
     release_saved_loop_cache(e, index);
-    return false;
+    return 0;
 }
 
 static void note_live_keylock_rate_change(deck *d, deck *proposed, double master, double next_master) {
@@ -1619,7 +1639,7 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
     } else {
         if (t->promoted_release) {
             outgoing = fmax(0, t->promoted_outgoing_gain - (double)t->age / t->length);
-            if (t->tail_count == t->length) {
+            if (t->tail_count == t->length && !t->prepared_release) {
                 double gain = promoted_overlap_gain(t, *left, *right, incoming, outgoing);
                 incoming *= gain;
                 outgoing *= gain;
@@ -2459,6 +2479,17 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, unsigned length, 
         tail.promoted_signed_entry = tail.incoming_silent = true;
         tail.incoming_preroll = entry;
     }
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    if (slot && e->rate == 44100 && tail.tail_count == length && entry >= 0 && !d->recovery_armed &&
+        saved_loop_cache_matches(e, d, slot)) {
+        // Reserve prepared audio for the return fade after the handoff.
+        double first = saved_loop_cache_offset(slot, entry, e->rate);
+        if (first >= 0 && first + length + SAVED_LOOP_CACHE_RETURN_FRAMES + 1 < slot->frames &&
+            entry + length * slot->request.speed < d->asset->frames) {
+            slot->released = true;
+            tail.prepared_release = true;
+        }
+    }
     d->position = fmax(0, entry);
     tail.hold_cue = d->position < tail.cue;
     d->promoted_exit = PROMOTED_EXIT_MIXING;
@@ -2468,7 +2499,8 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, unsigned length, 
     transition->preview_silent_until = 0;
     transition->pending = false;
     transition->remaining = 0;
-    reset_deck_keylock(e, index);
+    if (!tail.prepared_release)
+        reset_deck_keylock(e, index);
 }
 
 static double scratch_grid_ticks(double reference_frame, double anchor_time, double time_per_tick) {
@@ -2817,6 +2849,7 @@ static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, dec
     uint64_t ticket = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire);
     double first = floor(fmax(0, d->position) / slot->request.speed);
     double last = ceil(d->loop_end / slot->request.speed) + 1;
+    slot->released = false;
     if (ticket == command->saved_loop_cache_ticket && ticket == slot->request.ticket &&
         saved_loop_cache_matches(e, d, slot) &&
         first >= slot->request.first_frame && last < slot->request.first_frame + slot->frames) {
@@ -5617,8 +5650,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
         if (status != TDJ_OK)
             return status;
-        if (d->keylock != proposed.keylock)
+        if (d->keylock != proposed.keylock) {
+            release_saved_loop_cache(e, c.deck);
             d->keylock_enable_pending = proposed.keylock && d->state == TDJ_PLAYING;
+        }
         d->keylock = proposed.keylock;
         return TDJ_OK;
     }
@@ -6725,7 +6760,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (d->position != visible)
                     scratch_cursor_begin(motion, d->position, motion->source_step);
             }
-            float source_l, source_r, bypass_l = 0, bypass_r = 0;
+            float source_l = 0, source_r = 0, bypass_l = 0, bypass_r = 0, cache_l, cache_r;
+            double cache_gain = 0;
             if (incoming_silent || d->stream_starved || (held_scratch && (!motion->source_step || motion->silent_frames)))
                 source_l = source_r = 0;
             else if (d->braking)
@@ -6767,7 +6803,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     bypass_r = ar * (1 - fraction) + br * fraction;
                 }
             } else if (!render_keylock ||
-                       !sample_saved_loop_cache(e, i, d, wrap_start, wrap_end, &source_l, &source_r)) {
+                       (cache_gain = sample_saved_loop_cache(e, i, d, wrap_start, wrap_end, &cache_l, &cache_r)) < 1) {
                 if (d->vocal_mode)
                     tdj_keylock_sample_stream(e->keylocks[i], d, vocal_read, d->asset->frames, d->asset->rate,
                                               d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
@@ -6788,6 +6824,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     tdj_keylock_sample_loop(e->keylocks[i], d->asset->samples, d->asset->frames, d->asset->rate,
                                             d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
                                             &source_l, &source_r);
+            }
+            if (cache_gain > 0) {
+                source_l = source_l * (1 - cache_gain) + cache_l * cache_gain;
+                source_r = source_r * (1 - cache_gain) + cache_r * cache_gain;
             }
             bool incoming_ready = true;
             if (d->asset->stream && !incoming_silent) {

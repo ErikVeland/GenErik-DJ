@@ -171,6 +171,18 @@ The native check kept one prepared buffer immutable across a loop wrap. Seven ne
 
 Across 40 paired releases and 40 hold controls, the published preview matched the earlier cache fixture exactly in 31 cases. The largest sample difference in the other nine was `5.96e-8` of full scale over the measured 256-frame preview windows. The largest preview level error against TDJ1 was 0.034 dB. Source frames and deadlines matched in every case. The incoming release still used the current processor and fade. That kept the largest handoff error at 6.38 dB, compared with 0.027 dB when the earlier probe supplied both voices and used the linear fade. Application-side scheduling and the incoming release remain open. Physical acceptance stays deferred. The results are in `TestBuilds/r994-keylock-delivery.gO8fnK/`. [Paired host replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
 
+### R994 Saved-loop Key Lock release
+
+At 44.1 kHz, the saved-loop release can use the same immutable cache for both voices. It uses TDJ1's linear gains when the cache covers the outgoing tail, incoming handoff and return fade. A short span keeps the existing incoming processor and overlap gain. After the prepared audio plays, the renderer blends back to the live processor over 512 frames. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The paired replay checks the production renderer at five fixed rates from 0.5× to 1.5×, with Sync on and off. All 40 releases matched the original source frame and deadline. Resident and streamed PCM matched, and the peer deck's cue audio matched its control. The maximum level error was 0.0273 dB during the handoff and 0.0076 dB in the measured settled window. The previous published-preview path reached 6.38 dB during the handoff. [Paired host replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+The native check exercised a short span that could serve the preview and had too little audio for the incoming handoff. It also checked the end of a full span against a synthetic constant source. The release stayed audible, the cache slot became reusable and no C++ allocations occurred during the tested callbacks. The results are in `TestBuilds/r994-keylock-release.j8qgdB/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+The streaming check and iOS ARM64 syntax check passed. The transport transition suite stopped at the same cue gain assertion on both revisions. A diagnostic run with the current cue gain reached the same first-sample Pause assertion on both revisions. These failures stay open.
+
+The host fixture still supplies the cache ticket and PCM. Automatic preparation in the app, spans beyond the cache limit, other sample rates, rate changes and the remaining recall paths stay open. Physical iPad acceptance stays deferred.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

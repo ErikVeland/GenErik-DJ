@@ -98,7 +98,7 @@ def build_probes(folder):
     linear_source = folder / "TDJTransport-linear-probe.c"
     linear_source.write_text(replace_once(
         (TRANSPORT / "TDJTransport.c").read_text(),
-        "            if (t->tail_count == t->length) {\n                double gain = promoted_overlap_gain",
+        "            if (t->tail_count == t->length && !t->prepared_release) {\n                double gain = promoted_overlap_gain",
         "            if (false) {\n                double gain = promoted_overlap_gain",
     ))
 
@@ -181,6 +181,10 @@ def compare(reference, probes, path, manifests, block, verify_delivery=False):
                     case["published_preview_max_sample_difference"] = preview_difference
             release = {name: compare_window(archive, rendered, *span) for name, span in windows.items()}
             assert all(row["native_silent_frames"] == row["archive_silent_frames"] == 0 for row in release.values())
+            if verify_delivery and label == "published_preview":
+                for phase in ("handoff", "settled"):
+                    error = release[phase]["level_difference_db"]
+                    assert abs(error) <= 0.04, ("published release level", phase, speed, synced, lift, error)
             case[label] = dict(release=release, release_vs_hold=release_level(rendered, held, *windows["handoff"]))
         yield case
 
@@ -193,7 +197,7 @@ def main():
     parser.add_argument("--callback", type=int, choices=(64, 96, 128), default=64)
     parser.add_argument("--slow-rates", action="store_true", help="run the 0.5× and 0.625× replay cases")
     parser.add_argument("--native-cache-library", type=Path, help="use the compiled native cache for the candidate PCM")
-    parser.add_argument("--verify-delivery", action="store_true", help="compare the transport's published preview PCM")
+    parser.add_argument("--verify-delivery", action="store_true", help="check the transport's published preview and release")
     parser.add_argument("--prepare-rate", type=float, choices=RATES + SLOW_RATES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     folder = args.output.resolve()
