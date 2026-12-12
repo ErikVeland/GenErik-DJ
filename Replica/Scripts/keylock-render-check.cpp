@@ -810,6 +810,7 @@ static void check_saved_loop_release_at_file_end() {
         unsigned checked_frame = 0;
         float checked_left = 0;
         unsigned marked_cache_frame = 0;
+        unsigned file_rate = rate;
     };
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
@@ -832,8 +833,10 @@ static void check_saved_loop_release_at_file_end() {
          false, 64, 28139, 0.252f * 255 / 256, 82689},
         {true, loop_end + 256, 3200, loop_end, 28074, 0.8, 28649, true, 28138, 1.25},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28520, true, 28138, 1.25},
+        {true, loop_end, 18176, loop_end, 35792, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 48000},
+        {false, loop_end, 17664, 66565, 18174, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 96000},
     };
-    std::vector<float> source(2 * rate * 2, 0.25f);
+    std::vector<float> source(2 * 96000 * 2, 0.25f);
     std::vector<float> peer_pcm(4 * rate * 2, 0);
     for (size_t frame = 0; frame < peer_pcm.size() / 2; ++frame)
         peer_pcm[2 * frame + 1] = 0.0625f;
@@ -841,7 +844,10 @@ static void check_saved_loop_release_at_file_end() {
     assert(peer);
 
     for (const auto &test : cases) {
-        auto *asset = tdj_asset_create(source.data(), test.file_frames, rate);
+        const double source_scale = static_cast<double>(test.file_rate) / rate;
+        const auto file_frames = static_cast<unsigned>(std::lround(test.file_frames * source_scale));
+        const double native_loop_end = loop_end * source_scale;
+        auto *asset = tdj_asset_create(source.data(), file_frames, test.file_rate);
         auto *engine = tdj_engine_create(rate, 1);
         assert(asset && engine);
         auto command = [](int kind) {
@@ -861,8 +867,8 @@ static void check_saved_loop_release_at_file_end() {
         load.asset = asset;
         load.flag = test.synced;
         load.value2 = 120;
-        load.load_loop_start = rate;
-        load.load_loop_end = loop_end;
+        load.load_loop_start = test.file_rate;
+        load.load_loop_end = native_loop_end;
         assert(tdj_submit(engine, load));
         load.deck = 1;
         load.generation = 2;
@@ -900,7 +906,7 @@ static void check_saved_loop_release_at_file_end() {
         render(press);
         auto preview = command(TDJ_CUE_RECALL);
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
-        preview.value = rate;
+        preview.value = test.file_rate;
         preview.value3 = test.synced;
         if (test.speed != 1 && test.prepared) {
             const unsigned cache_frames = test.speed < 1 ? 40000 : 25000;
@@ -930,19 +936,20 @@ static void check_saved_loop_release_at_file_end() {
         render(test.lift);
         play = command(TDJ_PLAY);
         play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
-        play.value = rate;
+        play.value = test.file_rate;
         play.value3 = test.synced;
         assert(tdj_submit(engine, play));
         auto lift = command(TDJ_LOOP);
         lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
-        lift.value = rate;
-        lift.value2 = loop_end;
+        lift.value = test.file_rate;
+        lift.value2 = native_loop_end;
         assert(tdj_submit(engine, lift));
         tdj_render(engine, 0, nullptr, nullptr);
 
         tdj_snapshot snapshot{};
         assert(tdj_read_snapshot(engine, &snapshot));
-        assert(snapshot.a.jump_pending && snapshot.a.pending_loop_position == test.destination);
+        assert(snapshot.a.jump_pending);
+        assert(std::abs(snapshot.a.pending_loop_position - test.destination * source_scale) < 1e-6);
         if (!test.tempo_edit)
             assert(std::lround(snapshot.a.jump_beat * beat_frames) == press + test.deadline);
         if (test.last_audible) {
@@ -986,7 +993,7 @@ static void check_saved_loop_release_at_file_end() {
         }
         assert(tdj_read_snapshot(engine, &snapshot));
         assert(snapshot.a.state == TDJ_ENDED && !snapshot.a.loop_enabled && !snapshot.a.jump_pending);
-        assert(snapshot.a.source_frame == test.file_frames && snapshot.a.continuing_frame == test.file_frames);
+        assert(snapshot.a.source_frame == file_frames && snapshot.a.continuing_frame == file_frames);
         assert(snapshot.b.state == TDJ_PLAYING);
         render(2 * block);
         assert(std::all_of(left, left + block, [](float sample) { return sample == 0; }));

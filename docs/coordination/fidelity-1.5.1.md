@@ -245,6 +245,31 @@ In 64 cold host comparisons across two stereo excerpts, all destinations and dea
 
 The native check covers a cold release whose pre-roll lasts longer than the outgoing fade. The 48 kHz Mac controller check covers cold and prepared playback. The cold audio difference remains by design to retain continuous playback. Evidence and input digests are in `TestBuilds/r994-keylock-cold-eof.B9exFA/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+### R994 Cold native-rate saved-loop release at EOF
+
+Fixed-grid Flux release now retains its projected file-end position when
+Key Lock has no prepared cache for a native-rate source. The old fallback
+could restart within the loop, up to 0.500 seconds earlier in the replay.
+The live renderer still mixes the readable pre-roll and finishes the fade.
+
+The 32 original cold archive cases retained their release position and
+deadline with an empty cache. All stayed silent. The host replay uses the
+archive positions on the reference clock and converts them to native source
+time. It keeps GenErik's live audio through the handoff.
+
+Across 576 cold stereo comparisons at 44.1, 48 and 96 kHz source and output
+rates, all destinations and deadlines match the reference clock. The fix
+corrects 168 native-rate terminal cases. All 576 reach Ended, including 36
+that were still playing at the end of the old capture. Every terminal case
+parks both source and continuing positions at file end. The 408 control
+renders match their previous PCM. Resident and streamed playback match,
+with no silent frames or missed reads before the handoff.
+
+The native regression covers a synced 48 kHz source and an unsynced 96 kHz
+source. It failed before the fix and passed after it. The native renderer,
+36 focused Swift scenarios and iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-cold-native-eof/`. Physical acceptance remains open.
+
 ### R994 Cold saved-loop release within the file
 
 The TDJ1 replay holds and releases a saved loop with Flux and Key Lock active. It keeps the raw

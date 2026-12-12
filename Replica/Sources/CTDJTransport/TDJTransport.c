@@ -4382,10 +4382,8 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         } else {
             position += delay * d->asset->rate / e->rate * speed;
         }
-        // Keep the projected EOF destination while live Key Lock supplies any readable pre-roll.
-        saved_loop_cache *cache = e->active_saved_loop_cache[c->deck];
-        bool terminal_entry = d->keylock && !d->map.count &&
-            ((float)speed == 1 || d->asset->rate == 44100 || (cache && saved_loop_cache_matches(e, d, cache)));
+        // Keep the projected EOF destination while Key Lock supplies any readable pre-roll.
+        bool terminal_entry = d->keylock && !d->map.count;
         if (!isfinite(position) || position < 0 || (position >= d->asset->frames && !terminal_entry))
             position = d->position;
     }
