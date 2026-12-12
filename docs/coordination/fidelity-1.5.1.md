@@ -528,6 +528,37 @@ The archive metadata check uses prepared tagged cache records. The native non-44
 live fallback. Paired music PCM, prepared cache support for other source rates and device acceptance remain open.
 Evidence is in `TestBuilds/r994-freeze-source-rate.VwP2e2/`.
 
+### R994 Key Lock input for WAV at other rates
+
+The supplied ARMv7 executable matches the ARMv7 slice in the archived app. The WAV reader at `0x19A2C0`
+keeps the rate in the file header. The Key Lock worker reads the original WAV frames through `0x19A946`.
+Thirty-six WAV controls gave identical cache reads and PCM when only the header rate changed.
+Twelve more cases checked reads from WAVs with music resampled to 48 kHz.
+
+The other decoder at `0x1983F0` asks Core Audio for 44.1 kHz planar stereo with signed 16-bit samples. Its
+reported length rounds down after it scales the file length to 44.1 kHz. Twelve archived calls verified that
+format and length calculation using a Core Audio stub.
+
+All 20 saved-pad preview requests use a cache rate of deck speed multiplied by the source rate divided by
+44,100. A 48 kHz WAV at 0.8× requests a cache rate of 0.8707483. At 1× deck speed it requests 1.0884354.
+The cache rate reaches 1 at 0.91875× deck speed.
+
+The first read uses the cue on the 44.1 kHz clock divided by the deck speed. It subtracts the lead of
+255 frames divided by the deck speed. TDJ1 truncates both quotients before subtraction. Using the rounded cache
+rate to project the cue instead moves the first read one frame earlier in the 0.8× cases above 44.1 kHz.
+
+The current native worker matched 12 stereo cache records from two 48 kHz WAV music excerpts at 0.5×, 0.8×
+and 1.25×. It read the same native PCM at the measured cache rate. The largest relative RMS error was
+0.000000200 of the reference level. The control used a 44.1 kHz version of the same music at the deck speed.
+Its relative RMS error ranged from 1.13 to 1.82. Source preparation and the mixer still restrict prepared
+Key Lock to 44.1 kHz files, so the app uses live Key Lock on the tested 48 kHz WAVs.
+
+Pass the measured cache rate from preparation through cache admission and all preview, lift and EOF reads.
+Keep the cache rate separate from the deck speed used to match a prepared ticket. Add a check for a cache
+rate of 1, which uses a raw record in TDJ1. Check the range of rates the worker accepts. Compare the full
+streamed and resident recall on 48 kHz music. The existing native renderer checks passed.
+Evidence is in `TestBuilds/r994-keylock-source-ingress.kHOUpp/`. Physical acceptance stays deferred.
+
 ### R994 Freeze drag return at file end
 
 The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the
