@@ -526,7 +526,13 @@ The 24 cold cases use 64-, 128- and 256-frame callbacks at 0.8× and 1.25×. The
 
 The app capture drives the Freeze waveform gesture with a playing Sync reference. It records the preview on the headphone bus and accounts for the fixed cue gain. Across 48 captures, resident and streamed playback agree for two stereo excerpts, two rates and three callback sizes. The prepared path matches the first audible sample and the settled cursor within 0.00002 source frames. The maximum stereo RMS error is 0.390% during entry and 0.118% after it.
 
-GenErik's cold path uses live Key Lock. It first contributes audio two samples after the scheduled audio deadline. Its settled cursor is 49.8 source frames ahead at 0.8× and 65 frames behind at 1.25×. Cold source timing and PCM fidelity remain open. A late cache must preserve the audible reference and the preview deadline. The focused app tests and replay logs are in `TestBuilds/r994-cold-queued-freeze.6mx5tO/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
+The first comparison measured GenErik's live Key Lock fallback two samples after the audio deadline. Its settled cursor was 49.8 source frames ahead at 0.8× and 65 frames behind at 1.25×. The focused app tests and replay logs are in `TestBuilds/r994-cold-queued-freeze.6mx5tO/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
+
+### R994 Cold queued Freeze source clock
+
+The cold preview starts live Key Lock at the queued beat. Its first read includes the part of TDJ1's lead-in that elapsed after the press. The preview keeps the selected cue while it waits. The renderer uses the selected cue if the projected read falls outside the file or requires unavailable stream pages.
+
+Sixteen native cases check four press times at both rates with and without prepared audio. The reference deck stays audible throughout. Eight cases also check Play taking ownership before the finger lifts. Eight focused Swift tests passed, including 48 music captures. The settled cold cursor differs from TDJ1 by less than 0.00002 source frames in those captures. The cold PCM still differs from TDJ1's prepared stretch output. The logs are in `TestBuilds/r994-cold-freeze-clock.QHoL54/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
 
 ### R994 session clip lookup
 

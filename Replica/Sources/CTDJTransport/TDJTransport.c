@@ -255,8 +255,8 @@ typedef struct {
     double last_l, last_r, from_l, from_r;
     unsigned length, remaining, requested;
     unsigned preview_fade;
-    bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition;
-    uint64_t pad_preview_mixed_through;
+    bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
+    uint64_t pad_preview_mixed_through, queued_waveform_request;
     hotcue_transition hotcue, press_tail;
     prepared_loop_end prepared_end;
     scratch_filter scratch;
@@ -494,6 +494,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     e->decks[index].pad_preview_cached_return = false;
     e->decks[index].pad_preview_return_frame = 0;
     t->pad_preview_mixed_through = 0;
+    t->queued_waveform = false;
     t->hotcue.length = 0;
     t->hotcue.promoted_release = false;
     t->press_tail.length = 0;
@@ -3399,11 +3400,13 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
         proposed.last_start = e->frame;
     int status = install_preview(e, c, d, &proposed, clock);
     if (status == TDJ_OK && uses_waveform_lead) {
+        dry_transition *transition = &e->transitions[c->deck];
+        transition->queued_waveform = d->state == TDJ_QUEUED;
+        transition->queued_waveform_request = e->frame;
         take_unlooped_preview_cache(e, c->deck, d, d->touch_start, FREEZE_WAVEFORM_CACHE_FIRST, SAVED_LOOP_CACHE_SLOTS);
         saved_loop_cache *slot = unlooped_preview_cache(e, c->deck);
         double lead = slot ? tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, slot->request.speed, true) : 0;
         if (slot && saved_loop_cache_covers_tail(slot, lead, d->position, e->rate)) {
-            dry_transition *transition = &e->transitions[c->deck];
             transition->pending = false;
             transition->remaining = 0;
             transition->hotcue = (hotcue_transition){.outgoing_l = transition->last_l, .outgoing_r = transition->last_r,
@@ -3412,6 +3415,26 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
             release_saved_loop_cache(e, c->deck);
     }
     return status;
+}
+
+static void align_cold_freeze_start(tdj_engine *e, deck *d, uint64_t lead) {
+    double speed = source_rate(e, d);
+    if (!d->keylock || (float)speed == 1 || d->vocal_mode || stem_active(d))
+        return;
+    double first = prepared_hotcue_preroll(d->touch_start, d->asset->rate, speed, true);
+    double position = first + (e->frame - lead) * (d->asset->rate / e->rate * speed);
+    if (first < 0 || position >= d->asset->frames)
+        return;
+    if (d->asset->stream) {
+        tdj_stream_target target = stream_target(d, e->bpm);
+        target.position = position;
+        tdj_stream_request request;
+        if (tdj_stream_plan(d->asset, &target, e->frame + 1, d->generation, false, &request) <= 0 ||
+            !tdj_stream_covers(d->asset, &request))
+            return;
+    }
+    // The cold voice starts at the queued beat. Its read includes the elapsed lead-in.
+    d->position = position;
 }
 
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span) {
@@ -4497,6 +4520,7 @@ static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) 
 
 static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     dry_transition *transition = &e->transitions[index];
+    transition->queued_waveform = false;
     bool preview_waits_for_file = prepared_hotcue_waits_for_file(transition, d->position, e->frame);
     if (d->state == TDJ_PLAYING && e->frame > d->last_start && !preview_waits_for_file) {
         d->stopped_report_frame = 0;
@@ -6851,11 +6875,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         deck *d = &e->decks[i];
         if (d->state == TDJ_QUEUED) {
             target_frames[i] = output_frame_for_beat(e, d->target, false);
-            if (e->transitions[i].hotcue.waveform_entry && unlooped_preview_cache(e, i)) {
+            dry_transition *transition = &e->transitions[i];
+            if (transition->queued_waveform && d->ordinary_freeze && (d->touch_active || d->slice_play_promoted)) {
                 // TDJ1 rounds the audio read deadline down. Keep the queued beat clock.
                 uint64_t deadline = output_frame_for_beat(e, d->target, true);
                 unsigned lead = preview_fade_length - 1;
-                waveform_leads[i] = deadline >= lead ? deadline - lead : 0;
+                uint64_t first = deadline >= lead ? deadline - lead : 0;
+                waveform_leads[i] = first < transition->queued_waveform_request ? transition->queued_waveform_request : first;
             }
         }
         bool releasing_loop = d->jump_pending && d->jump_loop && d->pending_loop_end <= 0;
@@ -7066,7 +7092,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->continuing = prepared_preview ? fmax(d->loop_start, d->position) : d->position;
                     if (!prepared_preview && !pad_preview_cache(e, i))
                         reset_deck_keylock(e, i);
-                }
+                } else if (!queued_waveform && !transition->playing && waveform_leads[i] != UINT64_MAX)
+                    align_cold_freeze_start(e, d, waveform_leads[i]);
+                transition->queued_waveform = false;
                 d->state = TDJ_PLAYING;
                 d->last_start = e->frame;
             }

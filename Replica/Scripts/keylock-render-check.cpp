@@ -246,8 +246,10 @@ static void check_early_freeze_pad_fade() {
 static void check_queued_freeze_waveform() {
     constexpr unsigned rate = 44100, fade = 256, deadline = 5513, cache_frames = 4096;
     std::vector<float> source(4 * rate * 2), peer(source.size()), prepared(cache_frames * 2);
-    for (unsigned i = 0; i < peer.size() / 2; ++i)
+    for (unsigned i = 0; i < peer.size() / 2; ++i) {
+        source[2 * i] = 0.25f;
         peer[2 * i + 1] = 0.125f;
+    }
     for (unsigned i = 0; i < cache_frames; ++i)
         prepared[2 * i] = 0.5f;
     auto *asset = tdj_asset_create(source.data(), 4 * rate, rate);
@@ -256,8 +258,11 @@ static void check_queued_freeze_waveform() {
     for (double local_bpm : {150.0, 96.0}) {
         const double speed = 120 / local_bpm;
         const double cue = 2 * 60 * rate / local_bpm;
-        const double read = tdj_prepared_hotcue_preroll(cue, rate, speed, true);
-        for (unsigned wait : {64u, 128u, 255u, 512u}) {
+        const double read = speed < 1 ? 35025.600522 : 54870.0;
+        for (unsigned test = 0; test < 8; ++test) {
+            const bool cache_ready = test < 4;
+            const unsigned waits[] = {64, 128, 255, 512};
+            const unsigned wait = waits[test % 4];
             auto *engine = tdj_engine_create(rate, 1);
             assert(engine);
             tdj_command load{};
@@ -272,19 +277,27 @@ static void check_queued_freeze_waveform() {
             load.flag = 0;
             load.value2 = 120;
             assert(tdj_submit(engine, load));
+            tdj_command mix{};
+            mix.kind = TDJ_MIXER;
+            mix.flag = TDJ_MIX_VOLUME;
+            assert(tdj_submit(engine, mix));
+            mix.flag = TDJ_MIX_CUE;
+            mix.value = 1;
+            assert(tdj_submit(engine, mix));
             tdj_command play{};
             play.kind = TDJ_PLAY;
             play.deck = 1;
             play.generation = 1;
             assert(tdj_submit(engine, play));
-            std::vector<float> left(deadline), right(deadline);
-            tdj_render(engine, deadline - wait, left.data(), right.data());
+            std::vector<float> left(deadline), right(deadline), cue_left(deadline), cue_right(deadline);
+            tdj_render_buses(engine, deadline - wait, left.data(), right.data(), cue_left.data(), cue_right.data());
 
-            // Publish before the touch. The renderer still checks the live Sync rate.
-            constexpr unsigned slot = TDJ_FREEZE_PAD_CACHE_COUNT + 1;
-            tdj_saved_loop_cache_request cache{1, 1, static_cast<uint64_t>(std::floor(read / speed)), speed, cue, 0};
-            tdj_saved_loop_cache_expect_at(engine, 0, slot, cache.ticket);
-            assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, cache, prepared.data(), cache_frames));
+            if (cache_ready) {
+                constexpr unsigned slot = TDJ_FREEZE_PAD_CACHE_COUNT + 1;
+                tdj_saved_loop_cache_request cache{1, 1, static_cast<uint64_t>(std::round(read / speed)), speed, cue, 0};
+                tdj_saved_loop_cache_expect_at(engine, 0, slot, cache.ticket);
+                assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, cache, prepared.data(), cache_frames));
+            }
             tdj_command press{};
             press.kind = TDJ_TOUCH;
             press.flag = TDJ_TOUCH_ORDINARY_FREEZE;
@@ -296,28 +309,46 @@ static void check_queued_freeze_waveform() {
             tdj_snapshot snapshot{};
             assert(tdj_read_snapshot(engine, &snapshot));
             assert(snapshot.a.state == TDJ_QUEUED && snapshot.a.target_beat == 0.25 && snapshot.a.source_frame == cue);
+            if (wait == 128 || wait == 512) {
+                play.deck = 0;
+                assert(tdj_submit(engine, play));
+                press.flag = 0;
+                press.value = 0;
+                assert(tdj_submit(engine, press));
+                tdj_render(engine, 0, nullptr, nullptr);
+                assert(tdj_read_snapshot(engine, &snapshot));
+                assert(snapshot.a.state == TDJ_QUEUED && snapshot.a.target_beat == 0.25 && !snapshot.a.touch_active);
+            }
 
             checking = true;
-            tdj_render(engine, wait, left.data(), right.data());
+            tdj_render_buses(engine, wait, left.data(), right.data(), cue_left.data(), cue_right.data());
             checking = false;
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_QUEUED);
             // The archive rounds the audio deadline down from 5512.5 while the app queues the beat at 5513.
             const unsigned start = wait > fade ? wait - fade : 0;
             for (unsigned i = 0; i < wait; ++i) {
-                assert(left[i] == (i < start ? 0 : 0.5f * (i - start) / fade));
+                const double gain = !cache_ready || i < start ? 0 : double(i - start) / fade;
+                assert(std::abs(cue_left[i] - 0.5 * 0.85 * 0.5 * gain) < 1e-7);
                 assert(right[i] == 0.125f);
             }
-            assert(std::abs(snapshot.a.source_frame - (read + (wait - start) * speed)) < 1e-6);
-            tdj_render(engine, 1, left.data(), right.data());
-            assert(left[0] == 0.5f * (wait - start) / fade);
+            const double at_deadline = read + (wait - start) * speed;
+            assert(std::abs(snapshot.a.source_frame - (cache_ready ? at_deadline : cue)) < 1e-6);
+            const unsigned played = cache_ready ? 1 : 128;
+            checking = true;
+            tdj_render_buses(engine, played, left.data(), right.data(), cue_left.data(), cue_right.data());
+            checking = false;
+            assert(std::abs(cue_left[0] - (cache_ready ? 0.5 * 0.85 * 0.5 * (wait - start) / fade : 0)) < 1e-7);
+            assert(cue_left[played - 1] > 0.01f);
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
+            assert(std::abs(snapshot.a.source_frame - (at_deadline + played * speed)) < 1e-6);
+            assert(std::all_of(right.begin(), right.begin() + played, [](float sample) { return sample == 0.125f; }));
             tdj_engine_destroy(engine);
         }
     }
     assert(allocations == 0);
     tdj_asset_destroy(reference);
     tdj_asset_destroy(asset);
-    std::puts("Eight prepared Freeze waveforms used the queued entry ramp while the reference deck continued.");
+    std::puts("Sixteen queued Freeze waveforms followed the archived source clock while the reference deck continued.");
 }
 
 static void check_saved_loop_release_during_file_preroll() {

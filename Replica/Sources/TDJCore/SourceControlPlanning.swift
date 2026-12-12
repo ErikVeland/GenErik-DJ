@@ -289,7 +289,7 @@ extension SourceControl {
                 && state.sourceBPM > 0 && state.adaptiveMap == nil && state.grooveSync == nil && !state.braking
                 && Float(state.speed) != 1
             {
-                // The render thread selects the lead-in only for an immediate start.
+                // The render thread can start a read from the lead-in.
                 alternateCuePosition = tdj_prepared_hotcue_preroll(target.position, 44100, state.speed, true)
             }
             target.reserveContinuing = playing && state.fluxEnabled

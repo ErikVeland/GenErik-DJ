@@ -48,9 +48,10 @@ def compare(captures, excerpt, mixer, block, speed, deadline, source, target):
         settled = differences(reference[deadline + 64:], candidate[deadline + 64:])
         assert rows[0]["sourceFrame"] == rows[1]["sourceFrame"]
         cursor_delta = rows[0]["sourceFrame"] - cursor
+        assert abs(cursor_delta) < 0.001, (excerpt, speed, block, prepared, cursor_delta)
         if prepared:
             entry = differences(reference[start:deadline + 1], candidate[start:deadline + 1])
-            assert host_first == first and abs(cursor_delta) < 1
+            assert host_first == first
             assert entry["relative_rms"] < 0.006 and settled["relative_rms"] < 0.006, (entry, settled)
         else:
             assert deadline <= host_first <= deadline + 2
