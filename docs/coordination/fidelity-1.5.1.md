@@ -353,7 +353,19 @@ All 15 focused Mac cases passed. Three cases matched the archived constant-signa
 
 The adjacent serial run passed 35 waveform, Freeze and Z1 cases. The 48-case S4 grid-reset check returned one cold-source error on each of two serial runs, in different streamed cases. The native scratch check stopped at the direct-waveform Flux position assertion on both this source and parent `131f69ad`.
 
-Musical PCM, non-unity rates and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-drag-host.1xRJJI/`. [Mixer test](../../Replica/Tests/TDJCoreTests/TransportTests.swift) · [Gesture tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+The paired music replay below covers the unity-rate audio comparison. Non-unity rates and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-drag-host.1xRJJI/`. [Mixer test](../../Replica/Tests/TDJCoreTests/TransportTests.swift) · [Gesture tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Musical Freeze drag at unity speed
+
+The paired replay used the two R837 stereo excerpts at 44.1 kHz and the GenErik transport from `1611f6aa`. All 12 comparisons matched the scratch entry, cursor at lift, continuation and output deadline. They used 64-, 128- and 256-frame callbacks and drag durations of 512 and 3,584 frames. Resident and streamed GenErik PCM matched sample for sample. [Music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+The largest stereo RMS error was 0.44% during drag entry and 0.071% during the lift fade. The largest level difference was 0.019 dB. The continuation matched at zero sample lag in every comparison. The comparison uses one gain correction from the audio before the drag to account for the difference between the two output buses.
+
+### R994 Archived Freeze drag at non-unity speeds
+
+The tagged archive replay passed 48 cases with Key Lock off at 0.8× and 1.25×. The fixture keeps the master clock at 120 BPM. The replacement starts 255 frames before the output deadline at both rates. Its first source read leads the requested position by 318 source frames at 0.8× and 204 at 1.25×. The measured replacement cursor continues at the set playback speed from that earlier read. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+
+GenErik's scratch handoff applies at unity speed. The non-unity return needs to keep the requested position, first source read and output deadline. Both replays and their input digests are in `TestBuilds/r994-freeze-drag-music.oLFXOy/`.
 
 ### R994 session clip lookup
 

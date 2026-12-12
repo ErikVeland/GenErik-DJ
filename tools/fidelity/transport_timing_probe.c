@@ -250,7 +250,84 @@ static int terminal_stripe_flux(unsigned count, bool wraps_during_fade, bool hol
     return 0;
 }
 
+static void capture_freeze_drag(tdj_engine *engine, unsigned count, unsigned callback, bool capture) {
+    while (count) {
+        unsigned length = count < callback ? count : callback;
+        float left[256], right[256];
+        require(tdj_render(engine, length, left, right), "Cannot render the Freeze pad.");
+        if (capture) {
+            for (unsigned frame = 0; frame < length; ++frame) {
+                float stereo[] = {left[frame], right[frame]};
+                require(fwrite(stereo, sizeof(float), 2, stdout) == 2, "Cannot write the Freeze pad PCM.");
+            }
+        }
+        count -= length;
+    }
+}
+
+static int freeze_pad_drag(const char *path, unsigned callback, unsigned duration, bool streamed) {
+    enum { file_frames = 300000, cue = 132300 };
+    require(callback && callback <= 256 && 256 % callback == 0 && duration % (2 * callback) == 0,
+            "Invalid Freeze drag fixture timing.");
+    FILE *file = fopen(path, "rb");
+    int16_t *samples = malloc(2 * file_frames * sizeof(*samples));
+    float *input = malloc(2 * file_frames * sizeof(*input));
+    require(file && samples && input && fread(samples, sizeof(*samples), 2 * file_frames, file) == 2 * file_frames,
+            "Cannot read the Freeze drag input.");
+    fclose(file);
+    for (unsigned i = 0; i < 2 * file_frames; ++i)
+        input[i] = samples[i] / 32768.0f;
+    free(samples);
+
+    uint64_t ticket = 0;
+    tdj_asset *asset;
+    if (streamed) {
+        tdj_stream_config config = {.output_rate = rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                    .max_output_frames = 256, .reserved = TDJ_STREAM_COMPACT_POOL};
+        int32_t status = TDJ_STREAM_INVALID;
+        asset = tdj_asset_open_decoder(file_frames, rate, &config, decode_prepared_pcm, release_decoder, input, &status);
+        require(asset != NULL, "Cannot open the streamed Freeze drag input.");
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 0, .end = file_frames, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        require(ticket && tdj_asset_service(asset, 128) >= 0 &&
+                tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY, "The Freeze drag input stayed cold.");
+    } else {
+        asset = tdj_asset_create(input, file_frames, rate);
+    }
+    tdj_engine *engine = tdj_engine_create(rate, 1);
+    require(asset && engine, "Cannot create the Freeze drag fixture.");
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = cue, .value2 = 120,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = cue});
+    capture_freeze_drag(engine, 256, callback, false);
+    capture_freeze_drag(engine, 256, callback, true);
+    tdj_snapshot pad, scratch, lift, scheduled;
+    require(tdj_read_snapshot(engine, &pad) && pad.a.touch_active, "The saved-loop pad did not start.");
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG});
+    require(tdj_read_snapshot(engine, &scratch), "Cannot read the scratch entry.");
+    capture_freeze_drag(engine, duration, callback, true);
+    require(tdj_read_snapshot(engine, &lift), "Cannot read the lift position.");
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_RESTART_PAD_PREVIEW});
+    require(tdj_read_snapshot(engine, &scheduled) && scheduled.a.jump_pending, "The replacement was not scheduled.");
+    capture_freeze_drag(engine, 1024, callback, true);
+    tdj_stream_telemetry telemetry = {0};
+    if (streamed)
+        tdj_asset_stream_telemetry(asset, &telemetry);
+    require(telemetry.missing_output_frames == 0, "The Freeze drag missed a streamed read.");
+    fprintf(stderr, "%.17g %.17g %.17g %.17g %.17g\n", pad.a.source_frame, scratch.a.source_frame,
+            lift.a.source_frame, scheduled.a.jump_frame, scheduled.a.jump_beat * rate / 2);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+    free(input);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 6 && strcmp(argv[1], "freeze-pad-drag") == 0)
+        return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0);
     const char *requested_callback = getenv("GENERIK_FIDELITY_CALLBACK_FRAMES");
     if (requested_callback) {
         int requested = atoi(requested_callback);
