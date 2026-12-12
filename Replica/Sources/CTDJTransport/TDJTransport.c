@@ -1002,8 +1002,7 @@ static double align_saved_loop_cache_offset(const saved_loop_cache *slot, double
 static double released_saved_loop_cache_offset(const saved_loop_cache *slot, const dry_transition *transition,
                                                 double position, double output_rate) {
     double offset = saved_loop_cache_offset(slot, position, output_rate);
-    double phase = transition->hotcue.promoted_signed_entry ? 0 : transition->saved_loop_report_phase;
-    return align_saved_loop_cache_offset(slot, offset, phase);
+    return align_saved_loop_cache_offset(slot, offset, transition->saved_loop_report_phase);
 }
 
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
@@ -3617,9 +3616,10 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     } else if (e->rate != 44100) {
         double now = (double)e->frame * 44100 / e->rate;
         transition->saved_loop_report_phase = round(now) - now;
-        if (synced_fixed_grid(d) && deadline >= length - 1) {
-            double reference = d->tempo_change.prior_release_deadline
-                ? (double)deadline * 44100 / e->rate : promoted_exit_reference_frame(e, index);
+        bool synced = synced_fixed_grid(d);
+        if ((synced || (tail.prepared_release && d->keylock && !d->map.count)) && deadline >= length - 1) {
+            double reference = synced && !d->tempo_change.prior_release_deadline
+                ? promoted_exit_reference_frame(e, index) : (double)deadline * 44100 / e->rate;
             if (round(reference * e->rate / 44100) == (double)deadline) {
                 uint64_t fade_frame = deadline - (length - 1);
                 double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
@@ -8110,7 +8110,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->has_started = true;
             if (playing && transition->preview_fade) {
                 if (!transition->preview_started && transition->saved_loop_audition && preview_lead &&
-                    e->rate != 44100 && d->keylock && d->position >= 0 && synced_fixed_grid(d) &&
+                    e->rate != 44100 && d->keylock && synced_fixed_grid(d) &&
                     target_frames[i] >= preview_fade_length - 1) {
                     transition->saved_loop_preview_phase = queued_loop_preview_phase(e, d, target_frames[i],
                                                                                     preview_fade_length);

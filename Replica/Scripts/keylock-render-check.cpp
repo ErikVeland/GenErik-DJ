@@ -818,6 +818,100 @@ static void check_saved_loop_release_during_file_preroll() {
     std::puts("Prepared file-start and audible lifts kept their audio, source clock and fade.");
 }
 
+static void check_saved_loop_file_start_phase() {
+    constexpr unsigned reference_rate = 44100, source_frames = 3 * reference_rate;
+    constexpr float peer_level = 0.03125f;
+    std::vector<float> source(source_frames * 2, peer_level);
+    auto *asset = tdj_asset_create(source.data(), source_frames, reference_rate);
+    assert(asset);
+    std::vector<float> cache(60000 * 2);
+    for (unsigned frame = 0; frame < cache.size() / 2; ++frame) {
+        cache[frame * 2] = 0.25f + 0.16f * std::sin(0.38 * frame);
+        cache[frame * 2 + 1] = 0.25f + 0.16f * std::cos(0.38 * frame);
+    }
+
+    for (bool synced : {false, true}) {
+        double speed = synced ? 1.5 : 0.5;
+        double bpm = synced ? 180 : 120;
+        double loop_start = synced ? 86 : 0;
+        double loop_end = loop_start + 22050;
+        unsigned press = synced ? 28888 : 22050;
+        unsigned lift = synced ? 1536 : 64;
+        unsigned release = synced ? 15212 : 570;
+        auto capture = [&](unsigned rate) {
+            auto *engine = tdj_engine_create(rate, 1);
+            assert(engine);
+            auto submit = [&](tdj_command command) {
+                command.generation = 1;
+                assert(tdj_submit(engine, command));
+            };
+            submit({.kind = TDJ_TEMPO, .value = bpm});
+            submit({.kind = TDJ_LOAD, .flag = synced ? 9 : 8, .value2 = 120,
+                    .load_loop_start = loop_start, .load_loop_end = loop_end, .asset = asset});
+            submit({.kind = TDJ_LOAD, .deck = 1, .value2 = bpm, .asset = asset});
+            submit({.kind = TDJ_PLAY, .deck = 1});
+            if (!synced)
+                submit({.kind = TDJ_FREE_RATE, .value = speed});
+            submit({.kind = TDJ_FLUX, .flag = 1});
+            tdj_render(engine, 0, nullptr, nullptr);
+
+            double scale = (double)rate / reference_rate;
+            auto output_frame = [scale](unsigned reference) { return (unsigned)std::lround(reference * scale); };
+            unsigned frame = 0;
+            std::vector<std::array<float, 2>> output;
+            auto render_to = [&](unsigned end, bool retain) {
+                while (frame < end) {
+                    unsigned next = output_frame((unsigned)std::lround(frame / scale) + 64);
+                    unsigned count = std::min(end, next) - frame;
+                    float left[144], right[144];
+                    assert(count && count <= 144);
+                    tdj_render(engine, count, left, right);
+                    if (retain)
+                        for (unsigned i = 0; i < count; ++i)
+                            output.push_back({left[i] - peer_level, right[i] - peer_level});
+                    frame += count;
+                }
+            };
+            render_to(output_frame(press), false);
+            tdj_saved_loop_cache_request request{7, 1, 0, speed, loop_start, loop_end};
+            tdj_saved_loop_cache_expect(engine, 0, request.ticket);
+            assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), (uint32_t)(cache.size() / 2)));
+            double quantum = synced ? 1 : 0;
+            submit({.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = 88200,
+                    .value3 = quantum, .saved_loop_cache_ticket = request.ticket});
+            render_to(output_frame(press + lift), true);
+            submit({.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE, .value = 88200, .value3 = quantum});
+            submit({.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
+                    .value = loop_start, .value2 = loop_end});
+            render_to(output_frame(press + release + 512), true);
+            tdj_engine_destroy(engine);
+            return output;
+        };
+
+        auto reference = capture(reference_rate);
+        auto actual = capture(48000);
+        double scale = 48000.0 / reference_rate;
+        unsigned first = (unsigned)std::lround((press + (synced ? release - 240 : release + 160)) * scale);
+        unsigned last = (unsigned)std::lround((press + (synced ? release - 12 : release + 380)) * scale);
+        unsigned start = (unsigned)std::lround(press * scale);
+        double squared_error = 0, squared_signal = 0;
+        for (unsigned frame = first; frame < last; ++frame) {
+            double time = frame / scale - press;
+            unsigned index = (unsigned)time;
+            double fraction = time - index;
+            for (unsigned channel = 0; channel < 2; ++channel) {
+                double expected = (1 - fraction) * reference[index][channel] + fraction * reference[index + 1][channel];
+                double delta = actual[frame - start][channel] - expected;
+                squared_error += delta * delta;
+                squared_signal += expected * expected;
+            }
+        }
+        assert(squared_signal > 0 && std::sqrt(squared_error / squared_signal) < 0.012);
+    }
+    tdj_asset_destroy(asset);
+    std::puts("Signed file-start previews and releases kept their stereo phase at 48 kHz.");
+}
+
 static void check_saved_loop_release_at_file_end() {
     constexpr unsigned rate = 44100, loop_end = 66150;
     struct ReleaseCase {
@@ -1610,6 +1704,7 @@ int main() {
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
+    check_saved_loop_file_start_phase();
     check_saved_loop_release_at_file_end();
     check_saved_loop_tempo_edit();
     constexpr int rate = 48000, block = 128, calls = 3000;
