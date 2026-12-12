@@ -157,7 +157,8 @@
 - [x] Trace the original deck's clock input and compare raw PCM and return through both lift orders. [Original touch clock comparison](../../coordination/fidelity-1.5.1.md#r994-tdj1-touch-clock-and-scratch-silence)
 - [ ] Record Erik's decision on the scratch hold and return difference after physical comparison. Keep the acceptance check deferred.
 - [x] Qualify local ALAC in M4A through exact reference reads and paired app recall. [ALAC evidence](../../coordination/fidelity-1.5.1.md#r994-alac-input-for-prepared-recall)
-- [ ] Resolve the remaining bounded AAC seek differences and qualify the other Core Audio formats.
+- [x] Qualify bounded AAC-LC reads and prepared recall at 24, 32 and 48 kHz. [AAC evidence](../../coordination/fidelity-1.5.1.md#r994-aac-input-for-prepared-recall)
+- [ ] Align the existing 44.1 kHz AAC preparation input with the reference and qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

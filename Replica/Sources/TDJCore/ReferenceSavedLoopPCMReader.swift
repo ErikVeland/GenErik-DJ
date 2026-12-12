@@ -40,7 +40,7 @@ final class ReferenceSavedLoopPCMReader {
         case kAudioFormatLinearPCM:
             packetPriming = 0
             decoderPacketTable = nil
-        case kAudioFormatAppleLossless, kAudioFormatMPEGLayer3:
+        case kAudioFormatAppleLossless, kAudioFormatMPEGLayer3, kAudioFormatMPEG4AAC:
             var audioFile: AudioFileID?
             try Self.get(probe, kExtAudioFileProperty_AudioFile, into: &audioFile)
             guard let audioFile else { throw PCMStreamingError.readFailed }
@@ -50,8 +50,8 @@ final class ReferenceSavedLoopPCMReader {
             guard packets.mNumberValidFrames == length, packets.mPrimingFrames >= 0, packets.mRemainderFrames >= 0
             else { throw PCMStreamingError.unsupported }
             packetPriming = Int64(packets.mPrimingFrames)
-            if format.mFormatID == kAudioFormatMPEGLayer3 {
-                // Let the resampler read the MP3 padding while keeping the reference length trimmed.
+            if format.mFormatID != kAudioFormatAppleLossless {
+                // Let the resampler read codec padding while keeping the reference length trimmed.
                 packets.mNumberValidFrames += Int64(packets.mRemainderFrames)
                 packets.mRemainderFrames = 0
                 decoderPacketTable = packets
@@ -68,8 +68,12 @@ final class ReferenceSavedLoopPCMReader {
         while remainder != 0 { (divisor, remainder) = (remainder, divisor % remainder) }
         let sourcePeriod = rate / divisor
         let referencePeriod = Int64(Self.rate) / divisor
+        // Core Audio clips AAC to signed 16-bit before resampling it for this client format.
+        let nativePCM: AVAudioCommonFormat =
+            format.mFormatID == kAudioFormatMPEG4AAC ? .pcmFormatInt16 : .pcmFormatFloat32
         guard sourcePeriod <= Int64(Self.capacity),
-            let nativeFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sourceRate, channels: channels, interleaved: false),
+            let nativeFormat = AVAudioFormat(
+                commonFormat: nativePCM, sampleRate: sourceRate, channels: channels, interleaved: false),
             let referenceFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Self.rate, channels: 2, interleaved: false),
             let input = AVAudioPCMBuffer(pcmFormat: nativeFormat, frameCapacity: Self.capacity),
             let output = AVAudioPCMBuffer(pcmFormat: referenceFormat, frameCapacity: Self.capacity)

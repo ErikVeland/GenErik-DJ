@@ -48,7 +48,7 @@ import Testing
             ], tracklist: tracklist, artwork: try! Data(contentsOf: logo))
     }
 
-    @Test(arguments: [RecordingExportFormat.aiff, .alac])
+    @Test(arguments: [RecordingExportFormat.aiff, .alac, .m4a])
     func savedLoopReferenceSeeksMatchSequentialPCM(format: RecordingExportFormat) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -63,18 +63,19 @@ import Testing
         try #require(ExtAudioFileOpenURL(source as CFURL, &file) == noErr)
         let sequential = try #require(file)
         defer { ExtAudioFileDispose(sequential) }
-        let format = try #require(AVAudioFormat(
+        let referenceFormat = try #require(AVAudioFormat(
             commonFormat: .pcmFormatInt16, sampleRate: 44100, channels: 2, interleaved: false))
         try #require(ExtAudioFileSetProperty(
             sequential, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size),
-            format.streamDescription) == noErr)
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200))
+            referenceFormat.streamDescription) == noErr)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: referenceFormat, frameCapacity: 88200))
         buffer.frameLength = 88200
         var frames = buffer.frameLength
         try #require(ExtAudioFileRead(sequential, &frames, buffer.mutableAudioBufferList) == noErr)
         try #require(frames == 88200)
         let planes = try #require(buffer.int16ChannelData)
 
+        let tolerance: Float = format == .m4a ? 1 / 32768 : 0
         for first in [44000, 0, 59, 2201, 42420, 87944] {
             var actual = [Float](repeating: 0, count: 512)
             try actual.withUnsafeMutableBufferPointer {
@@ -83,7 +84,7 @@ import Testing
             let expected = (first..<(first + 256)).flatMap { frame in
                 [Float(planes[0][frame]) / 32768, Float(planes[1][frame]) / 32768]
             }
-            #expect(actual == expected)
+            #expect(zip(actual, expected).allSatisfy { abs($0 - $1) <= tolerance })
         }
         #expect(try AudioAnalyzer.sha256(url: source) == digest)
     }

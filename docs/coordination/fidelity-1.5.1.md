@@ -668,9 +668,32 @@ The host recall check used two stereo excerpts at each rate. All 96 resident and
 matched byte for byte through both lift orders. Pad and settled return samples matched the archived
 cache at the app's read positions within 0.000025% relative RMS error.
 
-AAC in M4A keeps the live Key Lock path. The bounded AAC seek still differed by up to 142 signed
-16-bit sample steps in the tested excerpts, even with four packets of decoder history. Other
-formats and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-m4a-saved-loop.W39NBg/`.
+The first AAC trial differed by up to 142 signed 16-bit sample steps in the tested excerpts,
+even with four packets of decoder history. The next section follows up on that result.
+ALAC evidence is in `TestBuilds/r994-m4a-saved-loop.W39NBg/`.
+
+### R994 AAC input for prepared recall
+
+The native-rate AAC float windows matched before sample-rate conversion. One fixture had decoded
+samples above full scale. Using signed 16-bit AAC input for the separate resampler applies the
+same clipping order as the combined Core Audio path. Keeping the codec padding available to
+the resampler preserves the file end. The reader still exposes only the valid source frames.
+
+Local AAC-LC in M4A now uses this path for preparation at 24, 32 and 48 kHz. All 147 checked
+windows were within one signed 16-bit sample step of the sequential reference. Two repeated
+long reads differed by up to two steps. Given identical PCM, 96 archived and native stretch
+records matched within 0.000021% relative RMS error. All 150 previous AIFF, MP3 and ALAC read
+windows still matched byte for byte. The source digests stayed the same.
+
+All 144 resident and streamed recall pairs matched their positions and produced identical pad
+and settled return PCM. The largest difference through scratch and the return fade was
+0.00000024 of full scale. The largest prepared return error against the sequential TDJ1
+reference was 0.0162% relative RMS. The iOS ARM64 reader type check passed.
+
+The existing 44.1 kHz AAC path still uses the native float asset for preparation. Its largest
+settled return error was 0.0925% relative RMS in 48 control pairs. That input path, the other
+Core Audio formats and physical iPad acceptance remain open. Evidence is in
+`TestBuilds/r994-aac-seek-history.JBkkuu/`.
 
 ### R994 Native WAV scratch entry and advance
 
