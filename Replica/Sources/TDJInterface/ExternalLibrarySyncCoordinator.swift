@@ -18,6 +18,7 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
     case preparing
     case applying
     case conflicted([ExternalLibrarySyncConflict])
+    case recoveryRequired(ExternalLibraryMultiFileReceipt)
     case completed
     case cancelled
     case failed(String)
@@ -91,6 +92,9 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
             }
         } catch is CancellationError {
             state = .cancelled
+        } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
+            recoveryURL = receipt.journalURL
+            state = .recoveryRequired(receipt)
         } catch let error as ExternalLibraryFileTransactionError {
             if case .rollbackFailed(let url) = error { recoveryURL = url }
             state = .failed(error.localizedDescription)

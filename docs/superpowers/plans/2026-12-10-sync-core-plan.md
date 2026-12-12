@@ -214,3 +214,12 @@ Expected: PASS; the single-document transaction remains compatible.
 The focused host runner and SwiftPM release run passed all 36 sync checks, including the nine new batch checks and the single-document cases. The two-process probe also passed. The release log is `TestBuilds/r994-batch-recovery.deTcFZ/green-package.log`.
 
 - [x] **Step 5: Commit**
+
+### Task 6: Verify the batch before reporting completion
+
+- [x] Reproduce an external edit to an earlier target during a later replacement.
+- [x] Verify every target again before marking the journal committed. Check the performance gate between reads.
+- [x] Retain the batch recovery receipt in the coordinator when rollback leaves an unresolved target.
+- [x] Run the transaction and coordinator tests. Verify that rollback preserves the external edit and restores the other file.
+
+The three new tests failed before the fix. All 39 focused sync tests passed after the fix. See the Xcode SwiftPM logs in `TestBuilds/r994-batch-readback.Xcr73Y/`.

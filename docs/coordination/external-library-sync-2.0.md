@@ -51,6 +51,14 @@ The host checks cover validation before the first write, duplicate targets, back
 
 Process restart recovery uses the recorded target URL and depends on access through the connector. Qualify stable track identity and writable provider access before enabling recovery for actual vendor libraries. The transaction does not qualify any vendor format or tag writer.
 
+### Batch verification before completion
+
+The transaction now reads every target again before it records a committed batch. This includes targets whose proposed bytes matched the original bytes. It checks the performance gate before each read and before it checks the revision.
+
+The regression tests change an earlier file while a later replacement runs. The transaction keeps the external edit and restores its other replacement. If recovery leaves a file unresolved, the coordinator exposes the journal, the target, its backup and the reason. This applies to local coordinated file operations. Provider access after restart remains part of each connector's qualification.
+
+All 39 focused sync tests passed in Xcode SwiftPM. The three new tests reproduced the previous failures. Test logs and source digests are in `TestBuilds/r994-batch-readback.Xcr73Y/`.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.

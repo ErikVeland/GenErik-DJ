@@ -163,6 +163,24 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
     #expect(coordinator.recoveryURL == recoveryURL)
 }
 
+@Test @MainActor func externalLibrarySyncKeepsBatchRecoveryVisible() async {
+    let journal = URL(fileURLWithPath: "/workspace/recovery/journal.json")
+    let target = URL(fileURLWithPath: "/library/track.mp3")
+    let backup = journal.deletingLastPathComponent().appendingPathComponent("0.backup")
+    let receipt = ExternalLibraryMultiFileReceipt(
+        journalURL: journal,
+        files: [.init(targetURL: target, recoveryURL: backup)],
+        unresolved: [.init(journalURL: journal, targetURL: target, recoveryURL: backup, reason: .targetChanged)])
+    let coordinator = ExternalLibrarySyncCoordinator(
+        waitUntilIdle: {}, checkWorkAllowed: {}, prepare: { _, _, _ in proposal() },
+        apply: { _, _, _ in throw ExternalLibraryMultiFileTransactionError.recoveryRequired(receipt) })
+
+    await coordinator.sync(adapter: CoordinatorAdapter(), documentURL: target)
+
+    #expect(coordinator.state == .recoveryRequired(receipt))
+    #expect(coordinator.recoveryURL == journal)
+}
+
 @Test @MainActor func externalLibrarySyncRebuildsProposalAfterPerformanceResumes() async throws {
     let gate = CoordinatorGate()
     gate.resume()

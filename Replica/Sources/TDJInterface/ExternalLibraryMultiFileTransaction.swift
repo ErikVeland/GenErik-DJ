@@ -141,12 +141,12 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                     try await save(journal)
                     throw ExternalLibraryFileAccessError.sourceChanged
                 }
-                try Self.check(checkWorkAllowed)
-                let verified = try await access.read(at: entry.target)
-                try Self.check(checkWorkAllowed)
-                guard await revision(of: verified) == entry.proposed else {
-                    throw ExternalLibraryMultiFileTransactionError.readBackMismatch
-                }
+                try await verify(entry, checkWorkAllowed: checkWorkAllowed)
+            }
+
+            // An external edit can arrive after a file passes its first read-back.
+            for entry in journal.entries {
+                try await verify(entry, checkWorkAllowed: checkWorkAllowed)
             }
 
             try Self.check(checkWorkAllowed)
@@ -181,6 +181,15 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             } catch { unresolved.append(journalIssue(directory.appendingPathComponent("journal.json"))) }
         }
         return unresolved
+    }
+
+    private func verify(_ entry: Journal.Entry, checkWorkAllowed: ExternalLibrarySyncCheck) async throws {
+        try Self.check(checkWorkAllowed)
+        let verified = try await access.read(at: entry.target)
+        try Self.check(checkWorkAllowed)
+        guard await revision(of: verified) == entry.proposed else {
+            throw ExternalLibraryMultiFileTransactionError.readBackMismatch
+        }
     }
 
     private func restore(_ original: Journal, checkWorkAllowed: ExternalLibrarySyncCheck) async

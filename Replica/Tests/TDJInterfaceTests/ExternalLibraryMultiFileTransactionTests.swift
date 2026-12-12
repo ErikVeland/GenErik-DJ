@@ -66,6 +66,50 @@ import Testing
     #expect(await fixture.transaction().recoverPending().isEmpty)
 }
 
+@Test func multiFileTransactionRejectsLateEditInEarlierCommittedFile() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let access = BatchFileAccess(afterReplace: { url in
+        if url == fixture.second, try Data(contentsOf: url) == fixture.updated {
+            try fixture.externalEdit.write(to: fixture.first, options: .atomic)
+        }
+    })
+
+    do {
+        _ = try await fixture.transaction(access).apply(fixture.writes)
+        Issue.record("Expected a recovery receipt for the externally edited file.")
+    } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
+        #expect(receipt.unresolved.map(\.targetURL) == [fixture.first])
+        #expect(receipt.unresolved.map(\.reason) == [.targetChanged])
+        #expect(try Data(contentsOf: receipt.files[0].recoveryURL) == fixture.original)
+        #expect(await fixture.transaction().recoverPending() == receipt.unresolved)
+    }
+
+    #expect(try Data(contentsOf: fixture.first) == fixture.externalEdit)
+    #expect(try Data(contentsOf: fixture.second) == fixture.original)
+}
+
+@Test func multiFileTransactionRechecksNoOpTargetBeforeCompletion() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let access = BatchFileAccess(afterReplace: { url in
+        if url == fixture.second, try Data(contentsOf: url) == fixture.updated {
+            try fixture.externalEdit.write(to: fixture.first, options: .atomic)
+        }
+    })
+    let unchanged = ExternalLibraryMultiFileWrite(
+        targetURL: fixture.first, expectedRevision: .init(data: fixture.original), replacement: fixture.original)
+
+    await #expect(throws: ExternalLibraryMultiFileTransactionError.readBackMismatch) {
+        try await fixture.transaction(access).apply([unchanged, fixture.writes[1]])
+    }
+
+    #expect(try Data(contentsOf: fixture.first) == fixture.externalEdit)
+    #expect(try Data(contentsOf: fixture.second) == fixture.original)
+    #expect(!(await access.replacements).contains(fixture.first))
+    #expect(await fixture.transaction().recoverPending().isEmpty)
+}
+
 @Test func multiFileTransactionRecoversAnUnacknowledgedReplacementAfterRestart() async throws {
     let fixture = try BatchFixture()
     defer { fixture.cleanUp() }
