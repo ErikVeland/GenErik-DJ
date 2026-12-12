@@ -1806,6 +1806,16 @@ GenErik's host recall keeps an active loop armed and starts both decks stopped. 
 
 The replay outputs, host test log and input digests are in `TestBuilds/r994-session-recall.FDnduR/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
 
+### R994 First Play after session recall
+
+The archived controller now runs from clip load return to snapshot application, then supplies its restored deck state to the original Play scheduler and mixer. The fixture supplies the resolved media and a parked beat just before Loop Out. All 48 restores retained the saved bounds and parked beat. They cleared the active loop and its indicator, and applied Sync, Key Lock and Flux for the selected deck. The three `contplay` values gave the same first-Play result. [Session and Play replay](../../tools/fidelity/arm_session_play.py)
+
+At 44.1 kHz and unity rate, both callback sizes stayed silent before Play. All 96 ordinary starts scheduled source frame 66,107 and played past Loop Out at 66,150. In the 96 controls with the active-loop flag set, the same first Play installed bounds 44,100 to 66,150 and wrapped once. The tested settings cover both deck slots, both Sync, Key Lock and Flux settings, and 64- and 128-frame callbacks.
+
+On GenErik source `26aebee8`, all five focused recall tests passed, including both missing-deck cases. The streamed session still wraps at the saved Loop Out after first Play. B04 has a confirmed difference at the first wrap. The original media loader's initial position, persisted session files and A10X acceptance remain open. The frozen score stays tied to its earlier run. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
+
+The supplied ARMv7 slice matched byte for byte. The previous 96 snapshot and 72 clip results reproduced byte for byte. The current replay outputs, host log and input hashes are in `TestBuilds/r994-session-after-load/`.
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)

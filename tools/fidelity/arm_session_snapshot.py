@@ -13,6 +13,9 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R4, UC_AR
 from arm_hotcue_launch import archive, arm, deck, get, pair, put, regs, root, sentinel, stack
 
 
+LOADED_DECK_ID = 27
+
+
 @dataclass(frozen=True)
 class ClipFixture:
     mixer_position: int
@@ -21,7 +24,9 @@ class ClipFixture:
     resolves: bool
 
 
-def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None):
+def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
+           follow_load=False, parked_beat=0xC791):
+    assert not follow_load or clip_fixture is not None
     arm.mem_write(root, bytes(0x9000))
     session, entries, child, xml_vtable, node = range(root + 0x2000, root + 0x2500, 0x100)
     snapshot, output, name, clock = range(root + 0x2500, root + 0x2900, 0x100)
@@ -54,6 +59,7 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None):
     fields = []
     load_requests = []
     lookup_requests = []
+    transport = []
 
     def bridge(cpu, address, _size, _data):
         r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
@@ -78,6 +84,31 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None):
         elif address == 0x418F0:
             assert r0 == root
             load_requests.append((r1, r2, r3))
+            if follow_load:
+                # Supply the deck and its parked position as the media loader's result.
+                table = root + 0x3000
+                put(root + 0x7F4, table, table + 4)
+                put(table, table + 4)
+                put(table + 4, deck)
+                put(deck + 8, LOADED_DECK_ID)
+                put(get(cpu.reg_read(UC_ARM_REG_SP))[0], LOADED_DECK_ID)
+                put(deck + 0x3C, parked_beat, 0, 0, 0)
+                put(root + 0xAA8, 0x42F00000)
+                put(root + 0x818, table + 0x30, table + 0x30, table + 0x34)
+            result = 0
+        elif follow_load and address in (0x17E558, 0x181A40, 0x1867AC):
+            if address == 0x17E558:
+                transport.append(["snapshot", r2])
+            elif address == 0x181A40:
+                transport.append(["sync", get(cpu.reg_read(UC_ARM_REG_SP))[0]])
+            else:
+                transport.append(["key_lock", r2])
+            return
+        elif follow_load and address == 0x20BE1C:
+            result = 1
+        elif follow_load and address in (0x43C5C, 0x15C0AA, 0x17F2B4, 0x1994A6, 0x3DB60,
+                                         0x43E1C, 0x3B26B0, 0x3B2974, 0x60890, 0x244E0):
+            # Supply the ordinary mixer mode, empty auxiliary state and notification sinks.
             result = 0
         elif address in (0x3C9074, 0x3C92A6):
             key = archive[r1:archive.index(b"\0", r1)].decode()
@@ -111,8 +142,11 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None):
             assert key in (b"snapshot", b"clip", b"soundcloud")
             result = int(key != b"soundcloud")
         elif address == 0x5D01EC:
-            assert r0 in (0x4C, 0x40, 4), (hex(r0), hex(cpu.reg_read(UC_ARM_REG_LR)))
-            result = {0x4C: snapshot, 0x40: clip, 4: clip_vector}[r0]
+            allocations = {0x4C: snapshot, 0x40: clip, 4: clip_vector}
+            if follow_load:
+                allocations[0x14] = root + 0x3400
+            assert r0 in allocations, (hex(r0), hex(cpu.reg_read(UC_ARM_REG_LR)))
+            result = allocations[r0]
         elif address == 0x3A1FB8:
             result = identifier
         elif address == 0x5D172C:
@@ -180,19 +214,23 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None):
             }
 
         if loaded:
-            # Apply the snapshot and verify the parked transport fields separately.
-            marker = 0xC791
-            put(deck + 0x3C, marker, 0)
-            call(0x17E558, sentinel, deck, snapshot, slot)
-            assert tuple(pair(*get(deck + offset, 2)) for offset in (0x1C, 0x24)) == tuple(retained)
-            assert get(deck + 0x3C, 2) == (marker, 0)
-            assert arm.mem_read(deck + 0x14, 5) == bytes([synced, 0, bool(flux), 0, keylock])
-            assert arm.mem_read(deck + 0xBC, 8) == bytes(8)
-            put(frame + 0x24, deck, snapshot)
-            put(frame + 0x30, root)
             indicator = root + 0xAAC + slot * 0x1B8 + 0x1D
             arm.mem_write(indicator, b"\1")
-            call(0x41478, 0x414A0, 0, frame + 0x34, frame=frame)
+            if follow_load:
+                call(0x4106A, 0x41520, frame=frame)
+                assert transport == [["snapshot", slot], ["sync", synced], ["key_lock", keylock]]
+                clip_details["after_load_calls"] = transport
+            else:
+                # Apply the snapshot separately from clip lookup.
+                put(deck + 0x3C, parked_beat, 0)
+                call(0x17E558, sentinel, deck, snapshot, slot)
+                put(frame + 0x24, deck, snapshot)
+                put(frame + 0x30, root)
+                call(0x41478, 0x414A0, 0, frame + 0x34, frame=frame)
+            assert tuple(pair(*get(deck + offset, 2)) for offset in (0x1C, 0x24)) == tuple(retained)
+            assert get(deck + 0x3C, 2) == (parked_beat, 0)
+            assert arm.mem_read(deck + 0x14, 5) == bytes([synced, 0, bool(flux), 0, keylock])
+            assert arm.mem_read(deck + 0xBC, 8) == bytes(8)
             assert arm.mem_read(indicator, 1) == b"\0"
             if clip_fixture is not None:
                 clip_details["parked_beat_marker_after_apply"] = pair(*get(deck + 0x3C, 2))
