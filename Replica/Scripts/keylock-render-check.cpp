@@ -948,6 +948,7 @@ static void check_saved_loop_release_during_file_preroll() {
 
 static void check_saved_loop_release_phase() {
     constexpr unsigned reference_rate = 44100, source_frames = 3 * reference_rate;
+    constexpr unsigned late_release = 35792;
     constexpr float peer_level = 0.03125f;
     std::vector<float> source(source_frames * 2, peer_level);
     auto *asset = tdj_asset_create(source.data(), source_frames, reference_rate);
@@ -961,12 +962,17 @@ static void check_saved_loop_release_phase() {
         bool chunked = false;
         unsigned output_rate = 48000;
         bool interior = false;
+        bool late = false;
     };
     for (const PhaseCase &test :
          {PhaseCase{false, false, 0.5, 570}, {true, false, 1.5, 15212},
           {false, false, 0.8, 3709, false, false, 22050, true},
           {true, true, 0.8, 28074}, {false, true, 0.625, 764, true},
-          {true, true, 0.5, 44612, false, true}}) {
+          {true, true, 0.5, 44612, false, true},
+          {.synced = true, .check_gain = false, .speed = 0.625, .release = late_release, .output_rate = 22050, .late = true},
+          {.synced = true, .check_gain = false, .speed = 0.625, .release = late_release, .output_rate = 32000, .late = true},
+          {.synced = true, .check_gain = false, .speed = 0.625, .release = late_release, .late = true},
+          {.synced = true, .check_gain = false, .speed = 0.625, .release = late_release, .output_rate = 96000, .late = true}}) {
         bool synced = test.synced, check_gain = test.check_gain;
         double speed = test.speed;
         unsigned release = test.release;
@@ -980,7 +986,12 @@ static void check_saved_loop_release_phase() {
             loop_end = loop_start + 22050;
             lift = 3200;
         }
-        unsigned cache_frames = test.interior ? 100000 : test.chunked ? 27 * 2200 + 255 : 60000;
+        if (test.late) {
+            loop_start = reference_rate;
+            loop_end = loop_start + 22050;
+            lift = release - 96;
+        }
+        unsigned cache_frames = test.late ? 120000 : test.interior ? 100000 : test.chunked ? 27 * 2200 + 255 : 60000;
         std::vector<float> cache(cache_frames * 2);
         if (check_gain) {
             // The incoming and outgoing reads have distinct levels in the measured window.
@@ -1038,10 +1049,11 @@ static void check_saved_loop_release_phase() {
             tdj_saved_loop_cache_expect(engine, 0, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), (uint32_t)(cache.size() / 2)));
             double quantum = synced ? 1 : 0;
-            submit({.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = 88200,
+            const double cue = test.late ? loop_start : 88200;
+            submit({.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = cue,
                     .value3 = quantum, .saved_loop_cache_ticket = request.ticket});
             render_to(output_frame(press + lift), true);
-            submit({.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE, .value = 88200, .value3 = quantum});
+            submit({.kind = TDJ_PLAY, .flag = TDJ_PLAY_PROMOTE_HOTCUE, .value = cue, .value3 = quantum});
             submit({.kind = TDJ_LOOP, .flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE,
                     .value = loop_start, .value2 = loop_end});
             render_to(output_frame(press + release + 512), true);
@@ -1052,8 +1064,9 @@ static void check_saved_loop_release_phase() {
         auto reference = capture(reference_rate);
         auto actual = capture(test.output_rate);
         double scale = (double)test.output_rate / reference_rate;
-        unsigned begin = synced || test.interior ? release - 240 : release + 160;
-        unsigned end = synced || test.interior ? release - 12 : release + 380;
+        const bool during_fade = (synced && !test.late) || test.interior;
+        unsigned begin = during_fade ? release - 240 : release + 160;
+        unsigned end = during_fade ? release - 12 : release + 380;
         if (test.partial_gain) {
             begin = release - 246;
             end = release - 194;

@@ -3900,9 +3900,9 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
                 reference = transition->saved_loop_exit_reference;
             if (round(reference * e->rate / 44100) == (double)deadline) {
                 uint64_t fade_frame = deadline - (length - 1);
-                double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
-                // The scheduled fade starts on the reference clock before output rounding.
-                transition->saved_loop_report_phase = round(reference) - PREPARED_HOTCUE_FADE_LEAD + late - now;
+                // Anchor a late start to its absolute reference frame.
+                double start = e->frame > fade_frame ? round(now) : round(reference) - PREPARED_HOTCUE_FADE_LEAD;
+                transition->saved_loop_report_phase = start - now;
                 if (tail.prepared_release && !tail.promoted_signed_entry && !has_tempo_change)
                     tail.reference_fade_step = 44100 / e->rate;
             }

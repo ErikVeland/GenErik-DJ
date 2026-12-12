@@ -334,7 +334,15 @@ At fractional output positions just before Loop Out, the held voice read its sec
 
 The host replay compared 432 cases at 44.1, 48 and 96 kHz output. It used two 44.1 kHz excerpts and four- and six-beat loops at 0.5× and 0.625×. The higher-rate comparisons linearly resampled TDJ1's 44.1 kHz mix from matched absolute clock times. The largest held seam error fell from 14.13% to 0.044% relative stereo RMS at 48 kHz and from 11.85% to 0.037% at 96 kHz. The 144 cases at 44.1 kHz reproduced their previous PCM byte for byte. All 336 Flux lifts kept the reference deadline and source destination. Resident and streamed playback matched with zero missed source reads.
 
-One synced six-beat lift at 48 kHz still showed 9.34% handoff error. Both renderers reproduced it. An isolated trial measured the late start from absolute reference frames and reduced that case to 0.025%. This clock change still needs broader verification. The seam fix passed the native regression at 32, 48 and 96 kHz, five focused Swift tests and the iOS ARM64 syntax check. Physical acceptance remains deferred. Inputs, regressions and replay data are in `TestBuilds/r994-packed-output-rates/`.
+One synced six-beat lift at 48 kHz still showed 9.34% handoff error. Both renderers reproduced it. The [late-lift clock check](#r994-clock-phase-for-late-flux-lifts) revisits that case. The seam fix passed the native regression at 32, 48 and 96 kHz, five focused Swift tests and the iOS ARM64 syntax check. Physical acceptance remains deferred. Inputs, regressions and replay data are in `TestBuilds/r994-packed-output-rates/`.
+
+### R994 Clock phase for late Flux lifts
+
+When a lift arrived after the scheduled fade start, the mixer converted the difference between two rounded output frames back to the reference rate. In two synced six-beat lifts at 48 kHz, it read one prepared cache frame too early. The mixer now measures the late start directly on the absolute 44.1 kHz reference clock. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+Across 432 paired host replays at 44.1, 48 and 96 kHz, all 336 Flux lifts matched TDJ1's deadline and source destination. Handoff error on the two affected 48 kHz lifts fell from 9.34% to 0.025% on Dune and from 3.44% to 0.013% on I Like It, measured as relative stereo RMS. Error stayed the same in the other cases. Resident and streamed audio matched sample for sample, with no missed reads or silent frames in the measured windows. Eighteen replays with the production renderer reproduced the diagnostic results across the three output rates.
+
+The native regression failed before the fix and passed after it. It checks late starts at 22.05, 32, 48 and 96 kHz against 44.1 kHz. Four focused Swift tests and the iOS ARM64 syntax check passed. Physical acceptance remains deferred. Replays, logs and digests are in `TestBuilds/r994-late-flux-clock/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
 
 ### R994 Saved-loop recall at the file boundaries
 
