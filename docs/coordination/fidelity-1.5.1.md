@@ -400,6 +400,28 @@ Evidence is in `TestBuilds/r994-held-tempo-burst/`.
 Tempo bursts across release and other source rates remain open. Physical iPad acceptance
 stays deferred.
 
+### R994 Dense tempo sequences at the queue limit
+
+The pending queue now holds 74 entries behind the active handoff. It stores
+each deadline relative to the active clock and keeps the rate and cue at
+full precision. Queue storage fell from 1,800 to 1,784 bytes per deck.
+When it fills, the queue retains the two newest edits. They can start in
+different mixer segments, so keeping only the final edit can lose a fade.
+
+The held-loop replay covers 36, 64, 74 and 96 edits. The Flux replay covers 64
+and 96 edits before and after loop clearance. With Sync on and off, all
+96 resident and streamed comparisons match TDJ1's 372 voice starts and
+first reads. All release frames match, and no measured handoff contains a
+silent frame. The previous source matched every start in four of the held
+pairs and none of the release pairs.
+
+All 460 earlier tagged comparisons reproduced byte for byte. A separate
+host check passed across the 32-bit clock rollover. The native fixture
+checks an intermediate source position and the release after 96 edits.
+The native renderer, 35 focused Swift cases and iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-tempo-queue-capacity/`. Longer or
+different sequences and physical iPad acceptance remain open.
+
 ### R994 Prepared audio after returning to the saved-loop tempo
 
 The stereo comparison renders two music excerpts through the original TDJ1 cache worker

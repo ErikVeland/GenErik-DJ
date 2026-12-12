@@ -8,7 +8,6 @@ extern "C" {
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <initializer_list>
 #include <new>
 #include <time.h>
 #include <vector>
@@ -996,7 +995,7 @@ static void check_saved_loop_tempo_edit() {
     constexpr unsigned rate = 44100, lift_frame = 3200, lead = 512;
     constexpr float source_left = 0.25f, source_right = -0.125f, peer_level = 0.0625f;
     struct Burst {
-        std::initializer_list<unsigned> later_edits;
+        std::vector<unsigned> later_edits;
         unsigned check_frame;
         double source_frame;
     };
@@ -1006,6 +1005,9 @@ static void check_saved_loop_tempo_edit() {
     const Burst six{{64, 128, 192, 256, 320}, 2112, 45301.25};
     const Burst twenty{{8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152},
                        1944, 46332};
+    Burst saturated{{}, 1982, 46380.8};
+    for (unsigned offset = 2; offset < 192; offset += 2)
+        saturated.later_edits.push_back(offset);
     const Burst after_release{{64, 128}, 4031, 46962.5};
     const Burst after_synced_release{{64, 128}, 18474, 66671.2};
     struct TempoCase {
@@ -1078,6 +1080,7 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 64, 1, true, 47675, true, false, 48310, 3709, 1536, 0, 0, 0, &same_frame},
         {0.8, 1.25, 64, 0, false, 46534, true, true, 66150, 27992, 1536, 0, 0, 0, &six},
         {1.25, 0.8, 64, 0, false, 47674, true, false, 48310, 3709, 1536, 0, 0, 0, &twenty},
+        {1.25, 0.8, 64, 0, false, 47675, true, false, 48310, 3709, 1536, 0, 0, 0, &saturated},
         {1.25, 0.8, 64, 0, true, 46623, true, true, 66150, 18366, 1536, 0, 576, 0, nullptr, 46223.75},
         {0.8, 1.25, 64, 1, true, 46263, true, false, 47082, 3709, 1536, 0, 576, 0, nullptr, 46008},
         {1.25, 0.8, 64, 0, true, 0, true, false, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
