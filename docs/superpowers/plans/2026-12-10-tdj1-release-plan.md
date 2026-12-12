@@ -95,7 +95,8 @@
 - [x] Keep prepared audio through signed file-start pre-roll and check the audible outgoing fade at the mixer segment boundary. Verify EOF decoder padding and host playback through an exact EOF loop. [File-boundary evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-recall-at-the-file-boundaries)
 - [x] Match unity-rate terminal saved-loop lifts with Key Lock on. Check the projection, fade and streaming path when the scheduled destination reaches or passes EOF. [Terminal release evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-release-at-end-of-file)
 - [x] Trace TDJ1 voice retirement through the original dispatcher and EOF report. Prepare the bounded stretched PCM tail with the idle cache worker. [Voice retirement evidence](../../coordination/fidelity-1.5.1.md#r994-tdj1-stretched-voice-retirement-at-eof)
-- [ ] Verify rate changes, non-44.1 kHz files, playback of the stretched cache past EOF, ordinary EOF smoothing and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
+- [x] Play and retire the prepared stretched tail past EOF. Compare the destination, deadline and stereo audio at fixed speeds. [Prepared EOF release evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-stretched-release-through-eof)
+- [ ] Verify rate changes, non-44.1 kHz files, cold terminal releases, ordinary EOF smoothing and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
 

@@ -271,19 +271,24 @@ static void check_saved_loop_release_during_file_preroll() {
 }
 
 static void check_saved_loop_release_at_file_end() {
-    constexpr unsigned rate = 44100, block = 64, loop_end = 66150;
+    constexpr unsigned rate = 44100, loop_end = 66150;
     struct ReleaseCase {
         bool synced;
         unsigned file_frames;
         unsigned lift;
         unsigned destination;
         unsigned deadline;
+        double speed = 1;
+        unsigned last_audible = 0;
     };
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
         {false, loop_end + 256, 22144, 66495, 22652},
         {false, loop_end + 256, 22080, 66435, 22588},
         {true, loop_end, 22208, loop_end, 22562},
+        {false, loop_end, 17664, 66565, 18174, 1.25, 18173},
+        {false, loop_end, 17152, 65924, 17662, 1.25, 18174},
+        {true, loop_end, 15104, loop_end, 15212, 1.5, 15359},
     };
     std::vector<float> source(2 * rate * 2, 0.25f);
     std::vector<float> peer_pcm(2 * rate * 2, 0);
@@ -302,6 +307,13 @@ static void check_saved_loop_release_at_file_end() {
             value.generation = 1;
             return value;
         };
+        const double clock_bpm = test.synced ? 120 * test.speed : 120;
+        const double beat_frames = 60 * rate / clock_bpm;
+        if (clock_bpm != 120) {
+            auto tempo = command(TDJ_TEMPO);
+            tempo.value = clock_bpm;
+            assert(tdj_submit(engine, tempo));
+        }
         auto load = command(TDJ_LOAD);
         load.asset = asset;
         load.flag = test.synced;
@@ -313,6 +325,7 @@ static void check_saved_loop_release_at_file_end() {
         load.generation = 2;
         load.flag = 0;
         load.asset = peer;
+        load.value2 = clock_bpm;
         load.load_loop_start = load.load_loop_end = 0;
         assert(tdj_submit(engine, load));
         auto play = command(TDJ_PLAY);
@@ -325,8 +338,14 @@ static void check_saved_loop_release_at_file_end() {
         auto flux = command(TDJ_FLUX);
         flux.flag = 1;
         assert(tdj_submit(engine, flux));
+        if (test.speed != 1) {
+            auto speed = command(TDJ_FREE_RATE);
+            speed.value = test.speed;
+            assert(tdj_submit(engine, speed));
+        }
 
-        float left[block], right[block];
+        const unsigned block = test.speed == 1 ? 64 : 128;
+        float left[128], right[128];
         auto render = [&](unsigned frames) {
             while (frames) {
                 const auto count = std::min(frames, block);
@@ -334,12 +353,22 @@ static void check_saved_loop_release_at_file_end() {
                 frames -= count;
             }
         };
-        const unsigned press = test.synced ? rate - 512 : rate / 2;
+        const unsigned press = std::lround((test.synced ? 2 : 1) * beat_frames) - (test.synced ? 512 : 0);
         render(press);
         auto preview = command(TDJ_CUE_RECALL);
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
         preview.value = rate;
         preview.value3 = test.synced;
+        if (test.speed != 1) {
+            constexpr unsigned cache_frames = 25000;
+            std::vector<float> cache(2 * cache_frames, 0.25f);
+            const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.speed, true) /
+                                                     test.speed / 2200) * 2200;
+            tdj_saved_loop_cache_request request{7, 1, first, test.speed, rate, loop_end};
+            tdj_saved_loop_cache_expect(engine, 0, request.ticket);
+            assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
+            preview.saved_loop_cache_ticket = request.ticket;
+        }
         assert(tdj_submit(engine, preview));
         render(test.lift);
         play = command(TDJ_PLAY);
@@ -357,10 +386,22 @@ static void check_saved_loop_release_at_file_end() {
         tdj_snapshot snapshot{};
         assert(tdj_read_snapshot(engine, &snapshot));
         assert(snapshot.a.jump_pending && snapshot.a.pending_loop_position == test.destination);
-        assert(std::lround(snapshot.a.jump_beat * rate / 2) == press + test.deadline);
-        render(test.deadline - test.lift - 256);
-        assert(left[0] > 0.2f);
-        render(256 + 2 * block);
+        assert(std::lround(snapshot.a.jump_beat * beat_frames) == press + test.deadline);
+        if (test.last_audible) {
+            unsigned last_audible = 0;
+            for (unsigned frame = test.lift; frame < test.last_audible + 2 * block; frame += block) {
+                render(block);
+                for (unsigned i = 0; i < block; ++i) {
+                    if (std::abs(left[i]) > 1e-7f)
+                        last_audible = frame + i;
+                }
+            }
+            assert(last_audible == test.last_audible);
+        } else {
+            render(test.deadline - test.lift - 256);
+            assert(left[0] > 0.2f);
+            render(256 + 2 * block);
+        }
         assert(tdj_read_snapshot(engine, &snapshot));
         assert(snapshot.a.state == TDJ_ENDED && !snapshot.a.loop_enabled && !snapshot.a.jump_pending);
         assert(snapshot.a.source_frame == test.file_frames && snapshot.a.continuing_frame == test.file_frames);
@@ -372,7 +413,7 @@ static void check_saved_loop_release_at_file_end() {
     }
 
     tdj_asset_destroy(peer);
-    std::puts("Four unity-rate saved-loop releases reached file end at the scheduled handoff.");
+    std::puts("Seven saved-loop releases kept the scheduled handoff and ended at EOF.");
 }
 
 int main() {

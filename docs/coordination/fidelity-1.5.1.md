@@ -223,7 +223,17 @@ In all 80 polled cases, the first report beyond EOF stopped the deck and request
 
 For a parked loop near EOF, the idle 44.1 kHz Key Lock worker now prepares the stretched PCM past EOF. It uses the same 4,096-frame post-roll window and keeps the existing cache capacity. The worker feeds zeros to the stretch processor after the last source frame. Fifteen paired fills compared 88 records, including 25 that start beyond EOF. The largest relative RMS error was 0.0038%. The reads all stayed within the source. Seven Mac cases passed across the preparation and playback-controller tests. [Cache worker](../../Replica/Sources/CTDJTransport/TDJKeylockCache.cpp) · [Preparation test](../../Replica/Tests/TDJCoreTests/KeylockTests.swift)
 
-The renderer still needs to use the prepared tail and reproduce voice retirement. The 88-frame smoothing difference for releases inside the file remains open. The replay, test results and input digests are in `TestBuilds/r994-keylock-retirement.GmXsHF/`. Physical iPad acceptance stays deferred.
+The replay, test results and input digests are in `TestBuilds/r994-keylock-retirement.GmXsHF/`. The [renderer follow-up](#r994-prepared-stretched-release-through-eof) checks playback and retirement of the prepared tail.
+
+### R994 Prepared stretched release through EOF
+
+The renderer keeps the projected release destination when a valid prepared cache covers the pre-roll and retirement fade. The cached voice can read past EOF while the transport and decoder stay within the file. At the next mixer segment after a read-head report passes EOF, the incoming voice fades from its current level. The outgoing voice completes its handoff fade. GenErik keeps the deck active until both voices finish, then publishes Ended at the file length. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+Two finite stereo excerpts gave 64 stretched comparisons at 0.5×, 0.8×, 1.25× and 1.5×, with Sync off and on. The original TDJ1 dispatcher ran at 44.1 kHz with one status check per 128-frame mixer segment. All 64 destinations, deadlines and last audible frames matched. Maximum stereo RMS error across the captured handoff and tail was 0.386%. Resident and streamed host PCM matched exactly, the peer deck stayed audible, and the streamed source reported zero misses.
+
+Seven native cases covered the file-end release, including a stop during the incoming fade. Thirteen Mac cases passed, including streamed and resident controller playback at 48 kHz. All 40 earlier stereo release and hold comparisons reproduced. Evidence and input digests are in `TestBuilds/r994-keylock-eof-render.vW000M/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+The 88-frame smoothing difference for unity-rate releases inside the file remains open. The prepared-tail comparison leaves the cold release path, TDJ1’s status polling cadence on device and physical acceptance open.
 
 ### R994 session clip lookup
 

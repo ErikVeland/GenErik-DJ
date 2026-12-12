@@ -338,7 +338,7 @@ extension SourceControl {
                         position += delay * rate / snapshot.sampleRate * state.speed
                     }
                 }
-                let terminalEntry = state.keylock && state.adaptiveMap == nil && Float(state.speed) == 1
+                let terminalEntry = state.keylock && state.adaptiveMap == nil && (Float(state.speed) == 1 || rate == 44100)
                 if position.isFinite, position >= 0, position < Double(frames) || terminalEntry {
                     release.position = position
                 }

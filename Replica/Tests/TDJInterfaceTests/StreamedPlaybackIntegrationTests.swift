@@ -672,8 +672,8 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func unityRateFluxLiftUsesTheEndOfFile() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [1.0, 1.25]) @MainActor
+    func fluxLiftUsesTheEndOfFile(speed: Double) async throws {
         let (streamed, resident, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -685,14 +685,20 @@ import Testing
         for controller in [streamed, resident] {
             try controller.setSync(false, deck: .a)
             try controller.setKeylock(true, deck: .a)
+            try controller.setFreeRate(speed, deck: .a)
             try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
             try controller.perform(.flux, deck: .a)
             await controller.flushSourcePreparations()
+            if speed != 1 {
+                let parked = try #require(controller.core.snapshot())
+                let preparation = try #require(controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+                #expect(await preparation.value)
+            }
             try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
             await controller.flushSourcePreparations()
         }
         let snapshot = try #require(streamed.core.snapshot())
-        let previewFrames = Int((22272 * snapshot.sampleRate / track.analysis.sampleRate).rounded())
+        let previewFrames = Int((22272 * snapshot.sampleRate / (track.analysis.sampleRate * speed)).rounded())
         for offset in stride(from: 0, to: previewFrames, by: 128) {
             let count = min(128, previewFrames - offset)
             let actual = streamed.core.renderOffline(frames: count)
