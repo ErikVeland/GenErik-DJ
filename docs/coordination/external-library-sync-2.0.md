@@ -105,6 +105,14 @@ A second restart run preserved a newer edit and kept the original backup in the 
 All 31 focused sync tests passed.
 The logs and restart probe are in `TestBuilds/r994-single-library-journal/`. Vendor-provider access after restart remains open.
 
+### Playback gate at the provider boundary
+
+The shared file access now checks playback protection and cancellation after it gets provider access. It checks again inside the coordinated read or write and immediately before it replaces the file. A gate denial drops the journal attempt for a replacement that never started. If an earlier replacement already changed a file, the journal keeps its backup and defers recovery until the gate opens.
+
+The host tests delay provider access on disposable files. They check the first read, the first replacement, a later replacement, rollback and task cancellation. A deferred rollback retains its recovery receipt. A later idle pass restores the earlier file. The tests use macOS file coordination and leave iPad provider access and vendor read-back open.
+
+All five cases reproduced before the change and passed after it. All 48 focused Swift tests passed. Logs and source hashes are in `TestBuilds/r994-coordinated-library-gate/`.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.

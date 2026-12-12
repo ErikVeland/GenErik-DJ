@@ -77,7 +77,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
     }
 
     func apply(
-        _ writes: [ExternalLibraryMultiFileWrite], checkWorkAllowed: ExternalLibrarySyncCheck = {}
+        _ writes: [ExternalLibraryMultiFileWrite], checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}
     ) async throws -> ExternalLibraryMultiFileReceipt {
         try Self.check(checkWorkAllowed)
         guard validTargets(writes.map(\.targetURL)) else {
@@ -111,7 +111,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             for index in writes.indices {
                 let entry = journal.entries[index]
                 try Self.check(checkWorkAllowed)
-                let original = try await access.read(at: entry.target)
+                let original = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
                 try Self.check(checkWorkAllowed)
                 guard await revision(of: original) == entry.original else {
                     throw ExternalLibraryFileAccessError.sourceChanged
@@ -133,13 +133,15 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                 try Self.check(checkWorkAllowed)
                 journal.entries[index].attempted = true
                 try await save(journal)
-                try Self.check(checkWorkAllowed)
                 do {
-                    try await access.replace(replacement, at: entry.target, expectedRevision: entry.original)
-                } catch ExternalLibraryFileAccessError.sourceChanged {
-                    journal.entries[index].attempted = false
-                    try await save(journal)
-                    throw ExternalLibraryFileAccessError.sourceChanged
+                    try await access.replace(
+                        replacement, at: entry.target, expectedRevision: entry.original, checkWorkAllowed: checkWorkAllowed)
+                } catch {
+                    if error is ExternalLibraryFileWorkDeferred || (error as? ExternalLibraryFileAccessError) == .sourceChanged {
+                        journal.entries[index].attempted = false
+                        try await save(journal)
+                    }
+                    throw error
                 }
                 try await verify(entry, checkWorkAllowed: checkWorkAllowed)
             }
@@ -160,11 +162,12 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             guard unresolved.isEmpty else {
                 throw ExternalLibraryMultiFileTransactionError.recoveryRequired(receipt(journal, unresolved))
             }
+            if let deferred = error as? ExternalLibraryFileWorkDeferred { throw deferred.cause }
             throw error
         }
     }
 
-    func recoverPending(checkWorkAllowed: ExternalLibrarySyncCheck = {}) async -> [ExternalLibraryRecoveryItem] {
+    func recoverPending(checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}) async -> [ExternalLibraryRecoveryItem] {
         guard reserve() else { return [.init(journalURL: root, targetURL: nil, recoveryURL: nil, reason: .deferred)] }
         defer { release() }
         let directories: [URL]
@@ -183,16 +186,16 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
         return unresolved
     }
 
-    private func verify(_ entry: Journal.Entry, checkWorkAllowed: ExternalLibrarySyncCheck) async throws {
+    private func verify(_ entry: Journal.Entry, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws {
         try Self.check(checkWorkAllowed)
-        let verified = try await access.read(at: entry.target)
+        let verified = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
         try Self.check(checkWorkAllowed)
         guard await revision(of: verified) == entry.proposed else {
             throw ExternalLibraryMultiFileTransactionError.readBackMismatch
         }
     }
 
-    private func restore(_ original: Journal, checkWorkAllowed: ExternalLibrarySyncCheck) async
+    private func restore(_ original: Journal, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async
         -> [ExternalLibraryRecoveryItem]
     {
         var journal = original
@@ -209,7 +212,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             }
 
             do {
-                let current = try await access.read(at: entry.target)
+                let current = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
                 let currentRevision = await revision(of: current)
                 if currentRevision == entry.proposed {
                     let data = try await data(at: backup)
@@ -221,7 +224,8 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                         unresolved.append(item(journal, index, .deferred))
                         continue
                     }
-                    try await access.replace(data, at: entry.target, expectedRevision: entry.proposed)
+                    try await access.replace(
+                        data, at: entry.target, expectedRevision: entry.proposed, checkWorkAllowed: checkWorkAllowed)
                 } else if currentRevision != entry.original {
                     unresolved.append(item(journal, index, .targetChanged))
                     continue
@@ -231,6 +235,8 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                     unresolved.append(journalIssue(journalURL(journal.id)))
                 }
                 continue
+            } catch is ExternalLibraryFileWorkDeferred {
+                reason = .deferred
             } catch ExternalLibraryFileAccessError.sourceChanged {
                 reason = .targetChanged
             } catch {

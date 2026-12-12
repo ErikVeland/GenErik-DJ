@@ -28,8 +28,9 @@ private final class FakeExternalLibraryFiles: ExternalLibraryFileAccess, @unchec
 
     func resumeWork() { lock.withLock { paused = false } }
 
-    func read(at url: URL) async throws -> Data {
-        try lock.withLock {
+    func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data {
+        try ExternalLibraryFileWorkDeferred.check(checkWorkAllowed)
+        return try lock.withLock {
             if failReadBack && replaces > 0 {
                 failReadBack = false
                 throw TransactionTestFailure.readBack
@@ -38,7 +39,11 @@ private final class FakeExternalLibraryFiles: ExternalLibraryFileAccess, @unchec
         }
     }
 
-    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws {
+    func replace(
+        _ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws {
+        try ExternalLibraryFileWorkDeferred.check(checkWorkAllowed)
         try lock.withLock {
             let isFirstWrite = replaces == 0
             if isFirstWrite {

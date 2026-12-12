@@ -1,6 +1,7 @@
 import Foundation
 import TDJCore
 import Testing
+import os
 
 @testable import TDJInterface
 
@@ -203,6 +204,88 @@ import Testing
     #expect(try Data(contentsOf: fixture.second) == fixture.original)
 }
 
+@Test func multiFileTransactionRechecksGateAfterProviderReadWait() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let gate = BatchWorkGate()
+    let access = fixture.access(at: fixture.first, onRequest: 1, perform: gate.stop)
+    try FileManager.default.removeItem(at: fixture.first)
+
+    await #expect(throws: CancellationError.self) {
+        try await fixture.transaction(access).apply(fixture.writes, checkWorkAllowed: gate.check)
+    }
+    #expect(try Data(contentsOf: fixture.second) == fixture.original)
+    #expect(await fixture.transaction().recoverPending().isEmpty)
+}
+
+@Test(arguments: [false, true])
+func multiFileTransactionRechecksGateAfterProviderWriteWait(pauseAfterFirstWrite: Bool) async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let gate = BatchWorkGate()
+    let target = pauseAfterFirstWrite ? fixture.second : fixture.first
+    let access = fixture.access(at: target, onRequest: 2, perform: gate.stop)
+
+    do {
+        _ = try await fixture.transaction(access).apply(fixture.writes, checkWorkAllowed: gate.check)
+        Issue.record("Expected the provider wait to defer the replacement.")
+    } catch is CancellationError {
+        #expect(!pauseAfterFirstWrite)
+    } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
+        #expect(pauseAfterFirstWrite)
+        #expect(receipt.unresolved.map(\.targetURL) == [fixture.first])
+        #expect(receipt.unresolved.map(\.reason) == [.deferred])
+    }
+
+    #expect(try Data(contentsOf: target) == fixture.original)
+    #expect(await fixture.transaction().recoverPending(checkWorkAllowed: gate.check).count == (pauseAfterFirstWrite ? 1 : 0))
+    #expect(await fixture.transaction().recoverPending().isEmpty)
+    #expect(try Data(contentsOf: fixture.first) == fixture.original)
+    #expect(try Data(contentsOf: fixture.second) == fixture.original)
+}
+
+@Test func multiFileTransactionRechecksGateAfterProviderRollbackWait() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let initialGate = BatchWorkGate()
+    let interrupted = BatchFileAccess(afterReplace: { _ in
+        initialGate.stop()
+        throw BatchFixtureError.writeRejected
+    })
+    _ = try await interruptedBatch(fixture, interrupted, initialGate)
+    let recoveryGate = BatchWorkGate()
+    let access = fixture.access(at: fixture.first, onRequest: 2, perform: recoveryGate.stop)
+
+    let unresolved = await fixture.transaction(access).recoverPending(checkWorkAllowed: recoveryGate.check)
+
+    #expect(unresolved.map(\.reason) == [.deferred])
+    #expect(try Data(contentsOf: fixture.first) == fixture.updated)
+    #expect(await fixture.transaction().recoverPending().isEmpty)
+    #expect(try Data(contentsOf: fixture.first) == fixture.original)
+}
+
+@Test(.timeLimit(.minutes(1))) func multiFileTransactionRechecksGateAfterProviderCancellation() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let entering = AsyncStream<Void>.makeStream()
+    let finish = DispatchSemaphore(value: 0)
+    let access = fixture.access(at: fixture.first, onRequest: 2) {
+        entering.continuation.yield(())
+        _ = finish.wait(timeout: .now() + 10)
+    }
+    let task = Task {
+        defer { entering.continuation.finish() }
+        return try await fixture.transaction(access).apply(fixture.writes)
+    }
+    for await _ in entering.stream { break }
+    task.cancel()
+    finish.signal()
+
+    await #expect(throws: CancellationError.self) { try await task.value }
+    #expect(try Data(contentsOf: fixture.first) == fixture.original)
+    #expect(await fixture.transaction().recoverPending().isEmpty)
+}
+
 private func interruptedBatch(_ fixture: BatchFixture, _ access: BatchFileAccess, _ gate: BatchWorkGate) async throws
     -> ExternalLibraryMultiFileReceipt
 {
@@ -242,6 +325,22 @@ private struct BatchFixture: Sendable {
         .init(access: access, recoveryDirectory: recovery)
     }
 
+    func access(at target: URL, onRequest request: Int, perform action: @escaping @Sendable () -> Void)
+        -> CoordinatedExternalLibraryFileAccess
+    {
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        return CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { url in
+            if url == target {
+                let pause = requests.withLock { count in
+                    count += 1
+                    return count == request
+                }
+                if pause { action() }
+            }
+            return false
+        }))
+    }
+
     func cleanUp() { try? FileManager.default.removeItem(at: root) }
 }
 
@@ -268,10 +367,15 @@ private actor BatchFileAccess: ExternalLibraryFileAccess {
         self.afterReplace = afterReplace
     }
 
-    func read(at url: URL) async throws -> Data { try await access.read(at: url) }
-    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws {
+    func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data {
+        try await access.read(at: url, checkWorkAllowed: checkWorkAllowed)
+    }
+    func replace(
+        _ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws {
         try beforeReplace(url)
-        try await access.replace(data, at: url, expectedRevision: expectedRevision)
+        try await access.replace(data, at: url, expectedRevision: expectedRevision, checkWorkAllowed: checkWorkAllowed)
         replacements.append(url)
         try afterReplace(url)
     }

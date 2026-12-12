@@ -236,3 +236,11 @@ The three new tests failed before the fix. All 39 focused sync tests passed afte
 - [x] Use the shared journal for the verified single-document replacement. Keep the adapter and revision checks.
 - [x] Verify that recovery defers, retains the backup and restores the original after a process restart and return to idle.
 - [ ] Verify renewed file-provider access for each qualified connector. [Recovery evidence](../../coordination/external-library-sync-2.0.md#journalled-single-document-recovery)
+
+### Task 9: Recheck the gate after file-provider waits
+
+- [x] Reproduce the first read, replacement, rollback and cancellation crossing the provider wait.
+- [x] Check the gate after provider access and inside the coordinated operations.
+- [x] Clear a denied replacement from the journal and retain any earlier write for recovery.
+- [x] Run the focused sync and security-scope checks. All 48 Swift tests passed.
+- [ ] Verify the result with the provider used by each qualified connector. [Host evidence](../../coordination/external-library-sync-2.0.md#playback-gate-at-the-provider-boundary)

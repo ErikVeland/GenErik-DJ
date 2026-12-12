@@ -1,9 +1,13 @@
 import Foundation
 import TDJCore
+import os
 
 protocol ExternalLibraryFileAccess: Sendable {
-    func read(at url: URL) async throws -> Data
-    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws
+    func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data
+    func replace(
+        _ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws
 }
 
 struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
@@ -15,6 +19,15 @@ enum ExternalLibraryFileAccessError: Error, Equatable, Sendable {
     case sourceChanged
 }
 
+/// The operation stopped at a gate check before it could change the provider file.
+struct ExternalLibraryFileWorkDeferred: Error {
+    let cause: any Error
+
+    static func check(_ checkWorkAllowed: ExternalLibrarySyncCheck) throws {
+        do { try checkWorkAllowed() } catch { throw Self(cause: error) }
+    }
+}
+
 /// Coordinates reads and revision-checked replacements through the file provider.
 final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sendable {
     private let securityScope: SecurityScopedFileAccess
@@ -24,37 +37,65 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         self.securityScope = securityScope
     }
 
-    func read(at url: URL) async throws -> Data {
-        try await securityScope.withAccess(to: url) {
-            let result = await self.files.run { Result { try Self.coordinatedRead(url) } }
-            return try result.get()
+    func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data {
+        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check in
+            try Self.coordinatedRead(url, check: check)
         }
     }
 
-    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws {
-        try await securityScope.withAccess(to: url) {
-            let result = await self.files.run {
-                Result {
-                    try Self.coordinatedWrite(url) { coordinatedURL in
-                        let current = try Data(contentsOf: coordinatedURL)
-                        guard ExternalLibraryRevision(data: current) == expectedRevision else {
-                            throw ExternalLibraryFileAccessError.sourceChanged
-                        }
-                        try data.write(to: coordinatedURL, options: .atomic)
-                    }
+    func replace(
+        _ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws {
+        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check in
+            try Self.coordinatedWrite(url) { coordinatedURL in
+                try check()
+                let current = try Data(contentsOf: coordinatedURL)
+                guard ExternalLibraryRevision(data: current) == expectedRevision else {
+                    throw ExternalLibraryFileAccessError.sourceChanged
                 }
+                try check()
+                try data.write(to: coordinatedURL, options: .atomic)
             }
-            try result.get()
         }
     }
 
-    private static func coordinatedRead(_ url: URL) throws -> Data {
+    private func withProviderAccess<Value: Sendable>(
+        to url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck,
+        operation: @escaping @Sendable (ExternalLibrarySyncCheck) throws -> Value
+    ) async throws -> Value {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let check: ExternalLibrarySyncCheck = {
+            try ExternalLibraryFileWorkDeferred.check {
+                if cancelled.withLock({ $0 }) { throw CancellationError() }
+                try checkWorkAllowed()
+            }
+        }
+        return try await withTaskCancellationHandler {
+            try check()
+            return try await securityScope.withAccess(to: url) {
+                try await self.files.run {
+                    Result {
+                        try check()
+                        return try operation(check)
+                    }
+                }.get()
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    private static func coordinatedRead(_ url: URL, check: ExternalLibrarySyncCheck) throws -> Data {
         var coordinationError: NSError?
         var readResult: Result<Data, any Error>?
         NSFileCoordinator(filePresenter: nil).coordinate(
             readingItemAt: url, options: [], error: &coordinationError
         ) { coordinatedURL in
-            readResult = Result { try Data(contentsOf: coordinatedURL) }
+            readResult = Result {
+                try check()
+                return try Data(contentsOf: coordinatedURL)
+            }
         }
         if let coordinationError { throw coordinationError }
         guard let readResult else { throw CocoaError(.fileReadUnknown) }
@@ -115,7 +156,12 @@ final class ExternalLibraryFileTransaction: Sendable {
 
         try Task.checkCancellation()
         try checkWorkAllowed()
-        let original = try await access.read(at: url)
+        let original: Data
+        do {
+            original = try await access.read(at: url, checkWorkAllowed: checkWorkAllowed)
+        } catch let deferred as ExternalLibraryFileWorkDeferred {
+            throw deferred.cause
+        }
         guard ExternalLibraryRevision(data: original) == expectedRevision else {
             throw ExternalLibraryFileAccessError.sourceChanged
         }
