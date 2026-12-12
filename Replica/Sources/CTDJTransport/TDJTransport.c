@@ -501,6 +501,7 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slo
     if (!e || index >= TDJ_DECK_COUNT || !valid_deck_command(e, index) || !request.ticket || !request.generation ||
         slot_index >= SAVED_LOOP_CACHE_SLOTS || (!loop_slot && request.loop_end != 0) ||
         (slot_index == TDJ_SAVED_LOOP_ALTERNATE_SLOT && request.loop_end == 0) ||
+        (request.loop_prefix && request.loop_end == 0) ||
         !pcm || frames < 2 || frames > capacity || request.first_frame >= (UINT64_C(1) << 53) ||
         !(request.speed >= 0.125 && request.speed <= 8) || !(cache_rate >= 0.125f && cache_rate <= 8) ||
         (request.source_rate == 44100 && cache_rate == 1) ||
@@ -1125,7 +1126,7 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         offset = align_saved_loop_cache_offset(slot, offset, transition->saved_loop_preview_phase);
         if (read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
-            return 1;
+            return slot->request.loop_prefix ? saved_loop_cache_tail_gain(slot, offset) : 1;
         }
     }
     release_saved_loop_cache(e, index);
@@ -2231,6 +2232,9 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                 cursor = align_saved_loop_cache_offset(slot, cursor, preview_phase);
                 cache_cursor = cursor;
             }
+            bool blending_prefix = slot->request.loop_prefix && !prepared_exit &&
+                cursor + (count - 1) * cache_step > (double)slot->frames - 1 - SAVED_LOOP_CACHE_RETURN_FRAMES;
+            unsigned live_tail = blending_prefix ? tdj_keylock_copy_tail(keylock, count, tail->left, tail->right) : 0;
             for (unsigned i = 0; i < count; ++i) {
                 double offset;
                 if (cache_loop_end) {
@@ -2252,6 +2256,15 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                     float fraction = (float)(offset - (cache_loop_end - 1));
                     tail->left[i] = slot->pcm[last] + (slot->pcm[first] - slot->pcm[last]) * fraction;
                     tail->right[i] = slot->pcm[last + 1] + (slot->pcm[first + 1] - slot->pcm[last + 1]) * fraction;
+                } else if (blending_prefix) {
+                    // Retire the blend already playing as the cache runs out.
+                    float cached_l, cached_r;
+                    bool cached = read_saved_loop_cache_at_offset(slot, offset, &cached_l, &cached_r);
+                    double gain = cached ? saved_loop_cache_tail_gain(slot, offset) : 0;
+                    float live_l = i < live_tail ? tail->left[i] : transition->last_l;
+                    float live_r = i < live_tail ? tail->right[i] : transition->last_r;
+                    tail->left[i] = cached ? cached_l * gain + live_l * (1 - gain) : live_l;
+                    tail->right[i] = cached ? cached_r * gain + live_r * (1 - gain) : live_r;
                 } else if (!read_saved_loop_cache_at_offset(slot, offset, tail->left + i, tail->right + i))
                     break;
                 ++tail_count;
@@ -4174,9 +4187,14 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
         matches = (d->ordinary_freeze ? cue_error < 1e-6 : cue_error == 0) &&
             unlooped_preview_cache_matches(e, d, slot) &&
             saved_loop_cache_covers_tail(slot, d->position, d->position, e->rate);
-    else
-        matches = saved_loop_cache_matches(e, d, slot) && first >= slot->request.first_frame &&
-            last < slot->request.first_frame + slot->frames;
+    else {
+        double end = slot->request.first_frame + slot->frames;
+        double opening = fmax(first, ceil(d->loop_start / slot->source_frames_per_cache_frame));
+        bool covered = slot->request.loop_prefix
+            ? opening + TDJ_KEYLOCK_CACHE_POSTROLL + 1 <= end && end + SAVED_LOOP_CACHE_RETURN_FRAMES <= last
+            : last < end;
+        matches = saved_loop_cache_matches(e, d, slot) && first >= slot->request.first_frame && covered;
+    }
     if (matches) {
         slot->released = released;
         e->active_saved_loop_cache[index] = slot;

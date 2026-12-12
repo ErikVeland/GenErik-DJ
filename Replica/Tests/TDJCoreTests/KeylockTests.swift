@@ -1,3 +1,4 @@
+import CTDJTransport
 import Foundation
 import Testing
 
@@ -364,6 +365,52 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
         #expect(usesPreparedAudio)
         #expect(warmed.launch == matching.launch && warmed.settled == matching.settled)
     }
+}
+
+@Test(arguments: [0.5, 0.625], [44_100.0, 48_000.0])
+@MainActor func longSavedLoopStartsPreparedAndContinuesAfterTheCache(speed: Double, outputRate: Double) async throws {
+    let rate = 44_100.0
+    let asset = try tonalAsset(rate: rate, seconds: 5)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+
+    func preview(beats: Double, prepare: Bool) async throws -> (SampleTransport, [Float], [Float]) {
+        let core = try SampleTransport(sampleRate: outputRate)
+        let loop = rate..<(rate + beats * rate / 2)
+        let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop)
+        try core.submitPreparedLoad(generation: generation)
+        try core.setFreeRate(speed, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        if prepare {
+            let parked = try #require(core.snapshot())
+            let plan = try #require(SavedLoopKeylockPlan(state: parked.a, asset: asset))
+            #expect(plan.frames <= UInt64(TDJ_SAVED_LOOP_CACHE_MAX_FRAMES))
+            let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+            try #require(await work.value)
+        }
+        try core.submit(.cueRecall(.a, generation, frame: rate, loopEnd: nil, quantum: 0, preview: true))
+        let output = core.renderOffline(frames: 2048)
+        return (core, output.left, output.right)
+    }
+
+    let (prepared, preparedLeft, preparedRight) = try await preview(beats: 4, prepare: true)
+    let (_, expectedLeft, expectedRight) = try await preview(beats: 1, prepare: true)
+    let (cold, coldLeft, _) = try await preview(beats: 4, prepare: false)
+    let matchesShortLoop = preparedLeft == expectedLeft && preparedRight == expectedRight
+    #expect(matchesShortLoop)
+    let differsFromCold = preparedLeft != coldLeft
+    #expect(differsFromCold)
+    var continuous = true
+    for start in stride(from: 2048, to: Int(3.18 * outputRate), by: 128) {
+        let count = min(128, Int(3.18 * outputRate) - start)
+        let samples = prepared.renderOffline(frames: count)
+        _ = cold.renderOffline(frames: count)
+        continuous = continuous && samples.left.allSatisfy(\.isFinite) && samples.right.allSatisfy(\.isFinite)
+            && zip(samples.left, samples.right).allSatisfy { $0.0 != 0 || $0.1 != 0 }
+    }
+    #expect(continuous)
+    let position = try #require(prepared.snapshot()?.a)
+    #expect(position.phase == .playing && position.loopEnabled)
+    #expect(position.sourceFrame == cold.snapshot()?.a.sourceFrame)
 }
 
 @Test(arguments: [0.8, 1.25], [44100.0, 48000.0])

@@ -287,6 +287,8 @@ typedef struct {
     double source_rate;
     // Core Audio supplied the worker input at 44.1 kHz.
     bool normalised_input;
+    // The prepared span ends before Loop Out on an oversized loop.
+    bool loop_prefix;
 } tdj_saved_loop_cache_request;
 float tdj_saved_loop_cache_rate(double speed, double source_rate);
 /**

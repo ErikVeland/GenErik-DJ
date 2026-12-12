@@ -272,6 +272,16 @@ Recall now sends the two saved-loop tickets for the track generation. The render
 
 The regression queued the tempo change and recall together. It reproduced the miss with both Sync settings and in either cache slot. The corrected preview and Flux release matched the prepared control sample for sample. All nine selected Swift tests passed. The native check covered early delivery, cancellation, replacement and late delivery at 44.1, 48 and 96 kHz output. The iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-saved-loop-rate-readmission/`. Missing or insufficient prepared audio still uses live Key Lock. Physical acceptance remains deferred.
 
+### R994 Prepared audio at the start of a long saved loop
+
+At 0.5× and 0.625×, the four- and six-beat test loops require 143,482 to 267,002 prepared frames. The slot holds up to 141,055 frames. GenErik now prepares the opening while idle when the whole loop cannot fit. It leaves one cache record between the prepared span and Loop Out, and blends into live Key Lock as the prepared samples run out.
+
+The original TDJ1 renderer played the opening with the same bounded source PCM. All 64 early lifts on long loops matched the destination and deadline. The largest handoff level difference fell from 7.80 dB with live Key Lock to 0.0024 dB with the prepared opening. The largest relative stereo RMS error during the handoff was 0.052%. The 32 one-beat controls reproduced their prepared output. [Preparation](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift)
+
+The 128 host replays near the cache end included 64 Flux lifts. Simply admitting the opening caused a jump when the cache ran out. Blending into live audio reduced that jump, but six lifts still showed a larger step at the start of the release fade. The release now captures both parts of the outgoing blend. All 128 replays kept their source and output timing. The largest handoff step fell from 35.65% to 32.30% of full scale against the live-only control. Resident and streamed PCM matched with no silent frames or additional samples above full scale in the measured windows. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The replays used two 44.1 kHz stereo excerpts and host decoders with prepared source reads. The Swift regression failed before the change and then passed at both speeds with 44.1 and 48 kHz output. All nine focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. The cache budget and idle preparation gate apply. Sustained A10X playback, other source rates and the long-loop wrap still need evidence. Logs, fixture scripts and source digests are in `TestBuilds/r994-long-saved-loop/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)

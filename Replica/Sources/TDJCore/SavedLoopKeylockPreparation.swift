@@ -39,6 +39,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     let firstChunk: UInt64
     let frames: UInt64
     private let minimumFrames: UInt64
+    private let loopPrefix: Bool
 
     init?(state: DeckPlaybackSnapshot, asset: PCMAsset, padCue: Double? = nil) {
         guard state.keylock, !state.loopRolling, state.adaptiveMap == nil, state.grooveSync == nil,
@@ -77,14 +78,18 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         let requiredUntil = UInt64((max(start, end) / cacheSpeed).rounded(.up)) + 2
         let firstFrame = first * Self.hop
         guard requiredUntil > firstFrame else { return nil }
-        let minimum = requiredUntil - firstFrame
+        let prefix = padCue == nil && requiredUntil - firstFrame > Self.capacity
+        let openingUntil = UInt64((start / cacheSpeed + Self.postroll).rounded(.up)) + 2
+        let minimum = (prefix ? openingUntil : requiredUntil) - firstFrame
         guard minimum <= Self.capacity else { return nil }
 
         let playableUntil = (Double(asset.frames) / (state.speed * (rate / 44100))).rounded(.up)
         let desiredUntil = min(playableUntil, Double(requiredUntil)) + Self.postroll
         let desired = max(minimum, UInt64(desiredUntil) - first * Self.hop)
+        // Keep a full record between the cache fade and Loop Out.
+        let maxChunks = (Self.capacity - Self.overlap) / Self.hop - (prefix ? 1 : 0)
         let chunks = padCue == nil
-            ? min((Self.capacity - Self.overlap) / Self.hop, (desired + Self.hop - 1) / Self.hop)
+            ? min(maxChunks, (desired + Self.hop - 1) / Self.hop)
             : UInt64(TDJ_FREEZE_PAD_CACHE_CHUNKS)
         generation = state.generation
         speed = state.speed
@@ -98,11 +103,12 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         firstChunk = first
         frames = chunks * Self.hop + Self.overlap
         minimumFrames = minimum
+        loopPrefix = prefix
     }
 
     func request(ticket: UInt64) -> tdj_saved_loop_cache_request {
         .init(ticket: ticket, generation: generation, first_frame: firstChunk * Self.hop, speed: speed, loop_start: start,
-              loop_end: end, source_rate: sourceRate, normalised_input: normalisedFile != nil)
+              loop_end: end, source_rate: sourceRate, normalised_input: normalisedFile != nil, loop_prefix: loopPrefix)
     }
 
     func generate(asset: PCMAsset, check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
