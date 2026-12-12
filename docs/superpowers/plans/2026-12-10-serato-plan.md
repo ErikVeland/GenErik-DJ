@@ -129,6 +129,8 @@ Expected: PASS.
 - [x] Check that changing a sample byte, a gapless header byte or a trailing tag fails.
 - [x] Run the check on generated constant and variable bitrate MP3 files.
 - [x] Record the supported layouts and retain the disposable-library gate for Serato.
+- [x] Compare both named cue and loop frames from the Serato DJ Pro 2.1.1 capture. Protect the other ID3 frames and encoded audio.
+- [ ] Recheck marker ownership and same-track read-back on the current Serato version.
 
 See [R994 MP3 tag verification](../../coordination/external-library-sync-2.0.md#r994-mp3-tag-verification).
 

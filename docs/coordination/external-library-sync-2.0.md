@@ -127,6 +127,30 @@ All seven focused tests passed. They include a changed audio byte, a changed gap
 
 Serato qualification still needs a disposable library with the exact app version, the fields it writes, the same track after restart and iPad provider access.
 
+### Serato MP3 marker ownership
+
+Use the GEOB descriptions to approve the binary fields that may change. Repeat the option for each field.
+
+```sh
+python3 tools/check_mp3_tag_update.py \
+  --allow-geob 'Serato Markers2' --allow-geob 'Serato Markers_' original.mp3 edited.mp3
+```
+
+The check compares the protected ID3 frames in order and rejects duplicate GEOB descriptions.
+It preserves the ID3 version when both copies have tags. It permits zero-filled padding changes.
+Use this option for unflagged GEOB frames. An allowed frame must have an empty filename and the `application/octet-stream` media type.
+
+The Serato DJ Pro 2.1.1 capture changed both named marker fields when it saved four loops.
+The other five captured GEOB fields matched byte for byte. Both marker records had the same bounds and lock state for all four slots.
+Only `Serato Markers2` held the loop name. [Published experiment](https://github.com/Holzhaus/serato-tags/blob/26cbdf2608711f9dbd3995f22faf16110f87dbcf/docs/writeup.md) · [Captured fields](https://github.com/Holzhaus/serato-tags/tree/26cbdf2608711f9dbd3995f22faf16110f87dbcf/data/id3)
+
+Reconstructed ID3v2.3 copies used the captured blobs and their original MP3. The checker accepted the two-marker edit and preserved all 8,171 MPEG frames.
+Apple's decoder produced 9,410,557 identical stereo PCM frames in each copy. Removing either required field from the allowlist rejects the edit.
+Changing the unrelated title also fails. All 11 focused MP3 checks passed. Local receipts are in `TestBuilds/r994-serato-reference/`.
+
+The source track is Perséphone's *Retro Funky (SUNDANCE remix)*, published under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The [tag captures](https://github.com/Holzhaus/serato-tags/tree/26cbdf2608711f9dbd3995f22faf16110f87dbcf) are by Jan Holthuis under CC BY-SA 4.0.
+This is historical tag evidence. The current Serato version still requires a disposable library test and read-back of the same entries after restart.
+
 ## R994 FLAC tag verification
 
 Serato lists FLAC among its supported audio files. This read-only check compares two disposable native FLAC copies.

@@ -12,9 +12,27 @@ def syncsafe(value):
 
 def tag(text, version=3):
     payload = b"\x00" + text
+    return id3(id3_frame(b"TIT2", payload, version=version), padding=9, version=version)
+
+
+def id3_frame(kind, payload, *, version=4, flags=b"\0\0"):
     length = len(payload).to_bytes(4, "big") if version == 3 else syncsafe(len(payload))
-    body = b"TIT2" + length + b"\0\0" + payload + bytes(9)
+    return kind + length + flags + payload
+
+
+def id3(*frames, padding=0, version=4):
+    body = b"".join(frames) + bytes(padding)
     return b"ID3" + bytes((version, 0, 0)) + syncsafe(len(body)) + body
+
+
+def geob(name, payload, *, encoding=0, version=4, flags=b"\0\0", mime=b"application/octet-stream"):
+    if encoding in (1, 2):
+        codec = "utf-16" if encoding == 1 else "utf-16-be"
+        fields = b"\0\0" + name.encode(codec) + b"\0\0"
+    else:
+        fields = b"\0" + name.encode("latin-1" if encoding == 0 else "utf-8") + b"\0"
+    return id3_frame(b"GEOB", bytes([encoding]) + mime + b"\0" + fields + payload,
+                     version=version, flags=flags)
 
 
 FIRST_FRAME = bytes.fromhex("ff fb 90 64") + bytes(32) + b"Info" + bytes(377)
@@ -24,17 +42,18 @@ TRAILER = b"TAG" + bytes(125)
 
 
 class MP3TagUpdateTests(unittest.TestCase):
-    def verify(self, original, edited):
+    def verify(self, original, edited, allowed_geob=None):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             original_path = root / "original.mp3"
             edited_path = root / "edited.mp3"
             original_path.write_bytes(original)
             edited_path.write_bytes(edited)
-            result = verify_tag_update(original_path, edited_path)
-            self.assertEqual(original_path.read_bytes(), original)
-            self.assertEqual(edited_path.read_bytes(), edited)
-            return result
+            try:
+                return verify_tag_update(original_path, edited_path, allowed_geob=allowed_geob)
+            finally:
+                self.assertEqual(original_path.read_bytes(), original)
+                self.assertEqual(edited_path.read_bytes(), edited)
 
     def test_accepts_a_resized_leading_tag_with_identical_frames_and_trailer(self):
         original_tag = tag(b"Short title")
@@ -87,6 +106,52 @@ class MP3TagUpdateTests(unittest.TestCase):
         result = self.verify(data, tag(b"Title") + data)
         self.assertEqual(result.encoded_bytes, len(AUDIO))
         self.assertEqual(result.encoded_sha256, sha256(data).hexdigest())
+
+    def test_named_geob_comparison_checks_both_serato_marker_records(self):
+        fields = ("Serato Markers2", "Serato Markers_")
+        title = id3_frame(b"TIT2", b"\x00Title")
+        gain = geob("Serato Autotags", b"stable")
+        before = id3(title, geob(fields[0], b"old"), gain, geob(fields[1], b"old")) + AUDIO
+        after = id3(title, geob(fields[0], b"longer cue"), gain, geob(fields[1], b"loop"), padding=27) + AUDIO
+        result = self.verify(before, after, fields)
+        self.assertEqual(result.changed_geob, fields)
+        self.assertNotEqual(result.original_tag_bytes, result.edited_tag_bytes)
+        self.assertEqual(result.encoded_sha256, sha256(AUDIO).hexdigest())
+        with self.assertRaisesRegex(MP3TagCheckError, "Protected ID3 frames changed"):
+            self.verify(before, after, (fields[0],))
+
+    def test_named_geob_comparison_rejects_other_tags_and_version_changes(self):
+        name = "Serato Markers2"
+        original = id3(id3_frame(b"TIT2", b"\x00Title"), geob(name, b"old")) + AUDIO
+        for edited in (
+            id3(id3_frame(b"TIT2", b"\x00New title"), geob(name, b"new")),
+            id3(geob(name, b"new")),
+            id3(id3_frame(b"TIT2", b"\x00Title", version=3), geob(name, b"new", version=3), version=3),
+        ):
+            with self.subTest(edited=edited):
+                with self.assertRaises(MP3TagCheckError):
+                    self.verify(original, edited + AUDIO, (name,))
+
+    def test_named_geob_comparison_handles_utf16_identity_and_add_remove(self):
+        name = "Serato BeatGrid"
+        before = id3(geob("Unrelated object", b"keep", encoding=2), version=4) + AUDIO
+        after = id3(geob("Unrelated object", b"keep", encoding=2), geob(name, b"grid", encoding=1)) + AUDIO
+        for original, edited in ((before, after), (after, before)):
+            with self.subTest(original=original):
+                self.assertEqual(self.verify(original, edited, (name,)).changed_geob, (name,))
+
+    def test_named_geob_comparison_rejects_ambiguous_or_unsupported_identities(self):
+        name = "Serato Markers2"
+        item = geob(name, b"marker")
+        for data in (
+            id3(item, geob(name, b"duplicate", encoding=3)),
+            id3(geob(name, b"changed", flags=b"\0\x02")),
+            id3(geob(name, b"changed", mime=b"text/plain")),
+            id3(id3_frame(b"GEOB", b"\0missing separators")),
+        ):
+            with self.subTest(data=data):
+                with self.assertRaises(MP3TagCheckError):
+                    self.verify(data + AUDIO, data + AUDIO, (name,))
 
 
 if __name__ == "__main__":

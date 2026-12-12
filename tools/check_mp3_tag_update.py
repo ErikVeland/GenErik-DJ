@@ -1,13 +1,14 @@
 """Verify a leading ID3v2 tag edit on disposable MP3 copies."""
 
 import argparse
-from dataclasses import asdict, dataclass
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
 from os import fstat
 from pathlib import Path
 from stat import S_ISREG
-from typing import BinaryIO
+from typing import BinaryIO, Optional
 
 
 MPEG1_BITRATES = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
@@ -15,6 +16,7 @@ MPEG2_BITRATES = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
 SAMPLE_RATES = (44_100, 48_000, 32_000)
 SAMPLE_RATE_DIVISORS = (4, 0, 2, 1)
 READ_SIZE = 256 * 1024
+GEOB_HEADER_LIMIT = 4096
 
 
 class MP3TagCheckError(ValueError):
@@ -28,6 +30,15 @@ class MP3TagCheck:
     encoded_bytes: int
     frames: int
     encoded_sha256: str
+    changed_geob: Optional[tuple[str, ...]] = None
+
+
+@dataclass
+class ID3Tag:
+    end: int = 0
+    version: int = 0
+    protected_frames: list[bytes] = field(default_factory=list)
+    named_objects: dict[str, bytes] = field(default_factory=dict)
 
 
 def read_exact(file: BinaryIO, count: int) -> bytes:
@@ -53,15 +64,54 @@ def syncsafe_integer(data: bytes) -> int:
     return value
 
 
-def leading_tag_end(file: BinaryIO, size: int) -> int:
+def geob_description(file: BinaryIO, length: int, flags: bytes, version: int) -> tuple[str, bytes, str]:
+    if flags != bytes(2):
+        raise MP3TagCheckError("A GEOB frame uses unsupported flags.")
+    start = file.tell()
+    data = read_exact(file, min(length, GEOB_HEADER_LIMIT))
+    file.seek(start)
+    codecs = ("latin-1", "utf-16", "utf-16-be", "utf-8")
+    encoding = data[0]
+    if encoding >= len(codecs) or (version == 3 and encoding > 1):
+        raise MP3TagCheckError("A GEOB description uses an unsupported encoding.")
+    mime, separator, text = data[1:].partition(b"\0")
+    if not separator or not mime:
+        raise MP3TagCheckError("A GEOB frame has an invalid media type.")
+    width = 2 if encoding in (1, 2) else 1
+    terminator = bytes(width)
+    try:
+        strings = []
+        for _ in range(2):
+            end = next((index for index in range(0, len(text), width)
+                        if text[index:index + width] == terminator), None)
+            if end is None:
+                raise MP3TagCheckError("A GEOB filename or description has no terminator.")
+            strings.append(text[:end].decode(codecs[encoding]))
+            text = text[end + width:]
+    except UnicodeDecodeError as error:
+        raise MP3TagCheckError("A GEOB filename or description has invalid text.") from error
+    filename, description = strings
+    return description, mime, filename
+
+
+def read_frame_digest(file: BinaryIO, header: bytes, length: int) -> bytes:
+    digest = sha256(header)
+    for offset in range(0, length, READ_SIZE):
+        digest.update(read_exact(file, min(READ_SIZE, length - offset)))
+    return digest.digest()
+
+
+def read_id3_tag(file: BinaryIO, size: int, allowed_geob: Optional[set[str]]) -> ID3Tag:
     header = file.read(10)
     if not header.startswith(b"ID3"):
-        return 0
+        return ID3Tag()
     if len(header) != 10 or header[3] not in (3, 4) or header[4:6] != b"\x00\x00":
         raise MP3TagCheckError("The ID3 tag version or flags are unsupported.")
     end = 10 + syncsafe_integer(header[6:])
     if end > size - 4:
         raise MP3TagCheckError("The leading ID3 tag extends beyond the audio boundary.")
+    tag = ID3Tag(end, header[3])
+    seen_objects = set()
     while file.tell() < end:
         remaining = end - file.tell()
         frame = read_exact(file, min(10, remaining))
@@ -71,14 +121,27 @@ def leading_tag_end(file: BinaryIO, size: int) -> int:
             while file.tell() < end:
                 if any(read_exact(file, min(READ_SIZE, end - file.tell()))):
                     raise MP3TagCheckError("The ID3 tag contains invalid padding.")
-            return end
+            return tag
         if len(frame) < 10 or not all(byte in b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" for byte in frame[:4]):
             raise MP3TagCheckError("The ID3 tag contains an invalid frame header.")
-        length = int.from_bytes(frame[4:8], "big") if header[3] == 3 else syncsafe_integer(frame[4:8])
+        length = int.from_bytes(frame[4:8], "big") if tag.version == 3 else syncsafe_integer(frame[4:8])
         if not 0 < length <= end - file.tell():
             raise MP3TagCheckError("The ID3 frame extends beyond the tag.")
-        file.seek(length, 1)
-    return end
+        if allowed_geob is None:
+            file.seek(length, 1)
+            continue
+        if frame[:4] == b"GEOB":
+            name, mime, filename = geob_description(file, length, frame[8:10], tag.version)
+            if name in seen_objects:
+                raise MP3TagCheckError("The ID3 tag contains duplicate GEOB descriptions.")
+            seen_objects.add(name)
+            if name in allowed_geob:
+                if mime != b"application/octet-stream" or filename:
+                    raise MP3TagCheckError("An allowed GEOB frame must use application/octet-stream and an empty filename.")
+                tag.named_objects[name] = read_frame_digest(file, frame, length)
+                continue
+        tag.protected_frames.append(read_frame_digest(file, frame, length))
+    return tag
 
 
 def frame_length(header: bytes) -> int:
@@ -114,14 +177,26 @@ def audio_layout(file: BinaryIO, start: int, size: int) -> tuple[int, int]:
     return offset - start, frames
 
 
-def verify_tag_update(original: Path, edited: Path) -> MP3TagCheck:
+def verify_tag_update(original: Path, edited: Path, *, allowed_geob: Optional[Iterable[str]] = None) -> MP3TagCheck:
     """Compare all bytes after the leading ID3v2 tag without modifying either file."""
     if not original.is_file() or not edited.is_file():
         raise MP3TagCheckError("Use two regular MP3 files.")
+    allowed = set(allowed_geob) if allowed_geob is not None else None
+    if allowed is not None and any(not name or "\0" in name for name in allowed):
+        raise MP3TagCheckError("Use complete GEOB descriptions without null characters.")
     with original.open("rb") as before, edited.open("rb") as after:
         before_state, after_state = file_state(before), file_state(after)
-        original_tag = leading_tag_end(before, before_state[0])
-        edited_tag = leading_tag_end(after, after_state[0])
+        before_tag = read_id3_tag(before, before_state[0], allowed)
+        after_tag = read_id3_tag(after, after_state[0], allowed)
+        changed = None
+        if allowed is not None:
+            if before_tag.version and after_tag.version and before_tag.version != after_tag.version:
+                raise MP3TagCheckError("The ID3 tag version changed.")
+            if before_tag.protected_frames != after_tag.protected_frames:
+                raise MP3TagCheckError("Protected ID3 frames changed.")
+            changed = tuple(sorted(name for name in allowed
+                                   if before_tag.named_objects.get(name) != after_tag.named_objects.get(name)))
+        original_tag, edited_tag = before_tag.end, after_tag.end
         encoded_bytes, frames = audio_layout(before, original_tag, before_state[0])
         protected_bytes = before_state[0] - original_tag
         if protected_bytes != after_state[0] - edited_tag:
@@ -137,19 +212,23 @@ def verify_tag_update(original: Path, edited: Path) -> MP3TagCheck:
             digest.update(source[:max(0, encoded_bytes - offset)])
         if file_state(before) != before_state or file_state(after) != after_state:
             raise MP3TagCheckError("A file changed during verification.")
-    return MP3TagCheck(original_tag, edited_tag, encoded_bytes, frames, digest.hexdigest())
+    return MP3TagCheck(original_tag, edited_tag, encoded_bytes, frames, digest.hexdigest(), changed)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("original", type=Path)
     parser.add_argument("edited", type=Path)
+    parser.add_argument("--allow-geob", action="append", help="GEOB description that may change. Repeat for each frame.")
     arguments = parser.parse_args()
     try:
-        result = verify_tag_update(arguments.original, arguments.edited)
+        result = verify_tag_update(arguments.original, arguments.edited, allowed_geob=arguments.allow_geob)
     except (MP3TagCheckError, OSError) as error:
         parser.exit(1, f"{error}\n")
-    print(json.dumps(asdict(result), indent=2))
+    receipt = asdict(result)
+    if result.changed_geob is None:
+        del receipt["changed_geob"]
+    print(json.dumps(receipt, indent=2))
 
 
 if __name__ == "__main__":
