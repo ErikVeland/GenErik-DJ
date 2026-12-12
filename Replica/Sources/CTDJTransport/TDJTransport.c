@@ -5536,6 +5536,13 @@ static int begin_pad_preview_drag(tdj_engine *e, const tdj_command *c, deck *d) 
     double first = (round(report * 44100 / rate) - 255) * rate / 44100;
     if (first >= d->asset->frames)
         return TDJ_OK;
+    if (first >= 0 && e->rate > 44100 && !d->map.count && !d->groove.mode) {
+        // Keep the scratch read on the reference contact clock at the first output sample.
+        double contact = (double)e->frame * 44100 / e->rate;
+        double aligned = first + (contact - round(contact)) * (rate / 44100) * speed;
+        if (aligned >= 0 && aligned < d->asset->frames)
+            first = aligned;
+    }
     deck proposed = *d;
     proposed.position = fmax(0, first);
     int status = stream_validate(e, c->deck, &proposed, e->bpm, c->preparation_ticket, c->generation);

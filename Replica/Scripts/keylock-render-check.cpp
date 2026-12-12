@@ -535,7 +535,8 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
             tdj_render(engine, output_frame(press + frame + block) - output_frame(press + frame), left.data(), right.data());
         tdj_snapshot at_lift{};
         assert(tdj_read_snapshot(engine, &at_lift));
-        const double lift_position = report - 255 + (output_frame(lift) - output_frame(press)) * speed / scale;
+        const double contact = output_rate > rate ? press : output_frame(press) / scale;
+        const double lift_position = report - 255 + (output_frame(lift) / scale - contact) * speed;
         assert(std::abs(at_lift.a.source_frame - lift_position) < 0.001 && at_lift.a.touch_active);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
                                                .value = TDJ_TOUCH_RESTART_PAD_PREVIEW}));

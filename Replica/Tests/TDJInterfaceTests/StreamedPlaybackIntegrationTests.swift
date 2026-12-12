@@ -1304,12 +1304,14 @@ import Testing
         model.pressHotcuePad(slot: 0, deck: .a)
         await streamed.flushSourcePreparations()
         _ = streamed.core.renderOffline(frames: 512)
-        let pad = try #require(streamed.core.snapshot()?.a)
+        let pad = try #require(streamed.core.snapshot())
         waveform(.moved, x: 0.55)
         await streamed.flushSourcePreparations()
         let scratch = try #require(streamed.core.snapshot()?.a)
-        let report = floor(pad.sourceFrame / referenceScale) + 1
-        let firstRead = (round(round(report * 4096 / 22050) * 22050 / 4096) - 255) * referenceScale
+        let report = floor(pad.a.sourceFrame / referenceScale) + 1
+        let referenceContact = Double(pad.outputFrame) * 44100 / outputRate
+        let phase = outputRate > 44100 ? referenceContact - round(referenceContact) : 0
+        let firstRead = (round(round(report * 4096 / 22050) * 22050 / 4096) - 255 + phase) * referenceScale
         #expect(abs(scratch.sourceFrame - firstRead) < 0.000001)
         #expect(scratch.touchActive && !scratch.loopEnabled)
         let onset = streamed.core.renderOffline(frames: 256)

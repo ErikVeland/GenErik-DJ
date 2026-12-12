@@ -2282,6 +2282,32 @@ file-backed cases. These checks use generated media and host playback.
 Physical iPad acceptance stays deferred. Evidence is in
 `TestBuilds/r994-file-backed-freeze-eof/`.
 
+### R994 Freeze scratch contact phase
+
+On higher-rate output, the contact can fall between two 44.1 kHz samples.
+For an immediate scratch on a fixed grid, the renderer now accounts for that
+fraction when it selects the first source read. It checks the adjusted read
+against the file bounds before it validates the stream request.
+
+The replay measures the outgoing scratch voice with the prepared return held
+constant. Across the 36 higher-rate comparisons with a 44.1 kHz source, all
+improved. The largest relative stereo RMS error at 48 kHz fell from 4.08%
+to 2.24%. At 96 kHz it fell from 3.89% to 2.50%. All 12 controls at
+44.1 kHz retain their PCM. The return deadlines and retirement callbacks
+match. The last audible scratch sample can still differ.
+
+All 480 resident and streamed pairs match across four source rates and five
+output rates. The return deadlines, retirement callbacks and final positions
+match the baseline. The 192 controls at 44.1 and 88.2 kHz output retain their
+PCM. The first probe supplied too little source history and the 192 kHz
+stream rejected Key Lock. The corrected probe prepares a quarter second of
+history and verifies the result of each command and the Key Lock state.
+
+The native position test reproduced the previous read error and passed with
+the fix. All 76 app gesture cases and the iOS ARM64 syntax check passed.
+Replay inputs, logs and comparison receipts are in
+`TestBuilds/r994-freeze-scratch-tail/`. Physical acceptance stays deferred.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)
