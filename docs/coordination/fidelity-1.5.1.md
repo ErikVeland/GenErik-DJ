@@ -125,7 +125,15 @@ The host probe selects precomputed cache samples on GenErik's source clock. It s
 
 The 64-frame replay covered 24 lifts and 24 hold controls across both excerpts, three rates, Sync off and on, and two lift times. One excerpt added 24 lifts and 24 hold controls at 96 and 128 frames. Across all 48 lift cases, the worst handoff level error fell from 8.44 to 1.47 dB with precomputed cache PCM and the existing fade. The linear fade reduced it to 0.031 dB. Its deepest release-to-hold dip matched TDJ1 at 10.55 dB. The two cache sources produced the same handoff measures to the reported precision. All source requests and deadlines matched. The measured windows contained no silent stereo frames.
 
-The probe uses the existing transport and reads prepared audio from a host fixture. Live cache generation, bounded delivery to the renderer and the device acceptance gates remain open. The four fresh runs, failed build logs and input digests are in `TestBuilds/r994-keylock-mixer.DEgEYE/`.
+The probe uses the existing transport and reads prepared audio from a host fixture. Native cache generation, bounded delivery to the renderer and the device acceptance gates remain open. The original runs, failed build logs and input digests are in `TestBuilds/r994-keylock-mixer.DEgEYE/`. The [source-only replay](#r994-saved-loop-key-lock-source-only-cache) verifies the same handoff with cache audio generated from track PCM.
+
+### R994 Saved-loop Key Lock source-only cache
+
+The host model generates consecutive cache records from signed 16-bit stereo PCM, the first cache chunk and the speed. The first source frame is the cache chunk times 2,200 times the speed, rounded down. TDJ1 processes two silent warm-up blocks at 0.8× and three at 1.25× and 1.5×. The first audio window has 2,048 leading zero frames. Each later window advances by 1,024 frames. The model uses the warm-up blocks to initialise the synthesis state, then discards the initial resampled frames before it stores the first cache record. [Source-only generator](../../tools/fidelity/key_lock_source.py)
+
+Nine ARMv7 replays covered fresh fills at cache chunks 0, 6 and 18 at the three rates. The weighted input and packed forward FFT matched exactly for all 144 stereo analysis blocks. The 36 stored noise records had a maximum relative RMS error of 0.00232% against TDJ1. The 134 music cache records had a maximum error of 0.00222%. All six music cache sequences were byte-for-byte identical to the model that used captured FFTs. All four host mixer reports were also identical, covering 48 releases and 48 hold controls. The largest handoff level error with the linear fade remained 0.031 dB. The results and input digests are in `TestBuilds/r994-keylock-analysis.lr37aH/`. [Trace comparison](../../tools/fidelity/arm_key_lock_synthesis.py)
+
+The tested geometry covers fixed-rate spans at 0.8×, 1.25× and 1.5×. Native preparation and delivery, file-end behaviour, rate changes and the remaining recall paths need verification. Physical iPad acceptance stays deferred.
 
 ### R994 session clip lookup
 

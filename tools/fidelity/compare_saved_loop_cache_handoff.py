@@ -13,11 +13,11 @@ import wave
 import numpy as np
 
 from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES, CacheReplay
-from arm_key_lock_synthesis import SynthesisTrace, cache_record, check_cache, check_overlap, check_resampling
-import compare_key_lock
+from arm_key_lock_synthesis import cache_record
 from compare_saved_loop_stereo import (
     ArchiveStretch, POSTROLL, PROBE_FRAMES, RATE, RATES, StereoSavedLoop, compare_window, host_music, release_level,
 )
+from key_lock_source import cache_records
 
 
 HERE = Path(__file__).resolve().parent
@@ -37,32 +37,33 @@ def cache_path(folder, track, speed, variant):
 
 
 def prepare(folder, track, pcm, speed):
-    compare_key_lock.Accelerate = SynthesisTrace
     archive = ArchiveStretch(pcm)
-    trace = archive.accelerate
     worker = CacheReplay(archive)
     first = int(30_000 / speed) // CHUNK_FRAMES
     end = int(75_000 / speed) // CHUNK_FRAMES + 4
     records = []
     try:
         for chunk in range(first, end):
-            trace.chunk = chunk
             events = [("stretch", 0, chunk)]
             if chunk == first:
                 events.insert(0, ("pre-roll", 0, chunk))
             worker.read(chunk, speed, events)
-            records.append((chunk, *cache_record(worker, chunk, speed)))
-        reference, independent = check_overlap(trace)
-        predicted, _ = check_resampling(trace, reference, independent, speed)
-        rebuilt = list(check_cache(trace, records, predicted))
+            records.append(cache_record(worker, chunk, speed)[1])
     finally:
         worker.close()
-        trace.close()
-    assert len(rebuilt) == len(records)
-    for label, frames in (("archive", [pcm for _, _, pcm in records]), ("model", [pcm for pcm, _ in rebuilt])):
+        archive.accelerate.close()
+    source = np.frombuffer(pcm, "<i2").reshape(-1, 2)
+    rebuilt = list(cache_records(source, first, len(records), speed))
+    errors = []
+    for reference, candidate in zip(records, rebuilt, strict=True):
+        samples = reference.astype(np.float64)
+        error = float(np.linalg.norm(candidate - samples) / np.linalg.norm(samples))
+        assert error < 5e-5, ("PCM-only cache", speed, error)
+        errors.append(error)
+    for label, frames in (("archive", records), ("model", rebuilt)):
         timeline = np.concatenate([record[:, :CHUNK_FRAMES] for record in frames[:-1]] + [frames[-1]], axis=1)
         cache_path(folder, track, speed, label).write_bytes(timeline.T.astype("<i4").tobytes())
-    return dict(first_frame=first * CHUNK_FRAMES, records=len(records), largest_relative_error=max(e for _, e in rebuilt))
+    return dict(first_frame=first * CHUNK_FRAMES, records=len(records), largest_relative_error=max(errors))
 
 
 def replace_once(source, original, replacement):
