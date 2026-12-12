@@ -57,6 +57,18 @@ The comparison kept the same source position and tested GenErik with its normal 
 
 T05 remains open. Keep the current preview processor and gain while investigating how the two stretch engines place attacks and preserve phase around recall. The scripts, failed alignment attempts and verified results are in `TestBuilds/r994-keylock-history.UqO9rI/`. Physical acceptance remains deferred.
 
+### R994 TDJ1 stretch configuration at saved-loop recall
+
+The original cache renderer uses a 4,096-frame FFT and a 1,024-source-frame analysis hop at 44.1 kHz. Its internal synthesis hop is 1,280 frames at 0.8×, 818 at 1.25× and 682 at 1.5×. At 1× the original cache reads 2,200-frame blocks and calls no FFT. GenErik's Signalsmith preset uses a 5,292-frame analysis window and a 1,323-frame output interval at 44.1 kHz.
+
+Before the FFT, TDJ1 builds two signals from the stereo source. They are `0.6L + 0.4R` and `0.6L - 0.4R`. It weights each with a squared Hamming window with coefficients 0.53836 and 0.46164, then rotates each weighted block by half its length for the FFT. The formula reproduced 130 captured inputs from the fully populated windows. Maximum relative RMS error was 0.000000125. The traced and untraced cache requests returned identical PCM digests. The source and output hops describe the internal stretch stages. The earlier saved-loop replay measured the launch deadlines and parked cues.
+
+An offline control applied only the TDJ1 stereo matrix before GenErik's current stretch and inverted it on output. Across 24 preview windows from the two stereo excerpts, the mean absolute level error moved from 1.41 to 1.36 dB. The maximum stayed near 4.03 dB. Median waveform correlation at the same clock position fell from 0.32 to 0.17. This change did not qualify for the app.
+
+The same TDJ1 cache request returned different preview PCM when the worker began filling the cache at different earlier chunks. The replay covered 30 cache histories across both excerpts and the same three rates. Once filled, every repeated request returned the same PCM digest without reading the source again. For a fixed entry and preview window, the range of TDJ1 levels reached 4.20 dB. GenErik's level was outside the tested TDJ1 range in 15 of 24 windows. Future paired replays need to record the first cache chunk as well as the saved-loop entry. T05 remains open for Key Lock.
+
+The trace, controls and input digests are in `TestBuilds/r994-keylock-fft.K2n0i2/`.
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
