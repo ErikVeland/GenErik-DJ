@@ -224,6 +224,43 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
 }
 
+@Test @MainActor func heldSavedLoopUsesBothRatesPreparedWhileParked() async throws {
+    let rate = 44100.0
+    let loop = rate..<(rate * 1.5)
+    let asset = try tonalAsset(rate: rate, seconds: 3)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+
+    func preview(prepareAlternate: Bool) async throws -> (SampleTransport, UInt64, [Float]) {
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.reserveLoad(
+            asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop, fluxEnabled: true)
+        try core.submitPreparedLoad(generation: generation)
+        for speed in prepareAlternate ? [1.25, 0.8] : [0.8] {
+            try core.setFreeRate(speed, deck: .a, generation: generation)
+            core.processControlsWhileIdle()
+            let state = try #require(core.snapshot())
+            let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: state))
+            try #require(await work.value)
+        }
+        try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 0, preview: true))
+        return (core, generation, core.renderOffline(frames: 1536).left)
+    }
+
+    let (warm, warmGeneration, warmBefore) = try await preview(prepareAlternate: true)
+    let (cold, coldGeneration, coldBefore) = try await preview(prepareAlternate: false)
+    #expect(warmBefore == coldBefore)
+    for (core, generation) in [(warm, warmGeneration), (cold, coldGeneration)] {
+        try core.setFreeRate(1.25, deck: .a, generation: generation)
+        _ = core.renderOffline(frames: 640)
+    }
+    let prepared = warm.renderOffline(frames: 128).left
+    let fallback = cold.renderOffline(frames: 128).left
+    #expect(prepared != fallback)
+    #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
+    let active = try #require(warm.snapshot())
+    #expect(warm.prepareSavedLoopCache(deck: .a, snapshot: active) == nil)
+}
+
 @Test(arguments: [0.8, 1.25], [44100.0, 48000.0])
 func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) throws {
     let asset = try tonalAsset(rate: rate, seconds: 1.5)

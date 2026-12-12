@@ -278,6 +278,7 @@ bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *
 #define TDJ_FREEZE_PAD_CACHE_COUNT 8
 #define TDJ_FREEZE_PAD_CACHE_CHUNKS 12
 #define TDJ_FREEZE_WAVEFORM_CACHE_COUNT 8
+enum { TDJ_SAVED_LOOP_ALTERNATE_SLOT = 1 + TDJ_FREEZE_PAD_CACHE_COUNT + TDJ_FREEZE_WAVEFORM_CACHE_COUNT };
 typedef struct {
     uint64_t ticket, generation, first_frame;
     // A zero loop_end prepares an unlooped preview at loop_start.

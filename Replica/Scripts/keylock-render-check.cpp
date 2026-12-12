@@ -972,6 +972,7 @@ static void check_saved_loop_tempo_edit() {
         unsigned release_edit_frame = 0;
         const Burst *burst = nullptr;
         double prepared_return_frame = 0;
+        bool compare_prepared_fade = false;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -1026,6 +1027,8 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 64, 0, false, 47674, true, false, 48310, 3709, 1536, 0, 0, 0, &twenty},
         {1.25, 0.8, 64, 0, true, 46623, true, true, 66150, 18366, 1536, 0, 576, 0, nullptr, 46223.75},
         {0.8, 1.25, 64, 1, true, 46263, true, false, 47082, 3709, 1536, 0, 576, 0, nullptr, 46008},
+        {1.25, 0.8, 64, 0, true, 0, true, false, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
+        {0.8, 1.25, 64, 1, true, 0, true, true, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1109,7 +1112,8 @@ static void check_saved_loop_tempo_edit() {
             assert(other.state == TDJ_PLAYING);
             return test.deck == 0 ? state.a : state.b;
         };
-        const bool align_archive_clock = test.release_edit_frame || test.burst || test.prepared_return_frame;
+        const bool align_archive_clock = test.release_edit_frame || test.burst ||
+            test.prepared_return_frame || test.compare_prepared_fade;
         const auto press = test.synced ? std::lround(2 * 22050 / test.old_speed) - lead
                                        : 2 * 22050 + (align_archive_clock ? 0 : 11130);
         render(press);
@@ -1129,6 +1133,19 @@ static void check_saved_loop_tempo_edit() {
             tdj_saved_loop_cache_request request{7, 1, first, test.old_speed, rate, loop_end};
             tdj_saved_loop_cache_expect(engine, test.deck, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, test.deck, request, cache.data(), cache_frames));
+            if (test.compare_prepared_fade) {
+                constexpr unsigned alternate = TDJ_SAVED_LOOP_ALTERNATE_SLOT;
+                for (size_t frame = 0; frame < cache.size(); frame += 2) {
+                    cache[frame] = 0.3f;
+                    cache[frame + 1] = -0.16f;
+                }
+                const auto alternate_first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(
+                    rate, rate, test.new_speed, true) / test.new_speed / 2200) * 2200;
+                tdj_saved_loop_cache_request alternate_request{8, 1, alternate_first, test.new_speed, rate, loop_end};
+                tdj_saved_loop_cache_expect_at(engine, test.deck, alternate, alternate_request.ticket);
+                assert(tdj_publish_saved_loop_cache_at(engine, test.deck, alternate, alternate_request,
+                                                       cache.data(), cache_frames));
+            }
             preview.saved_loop_cache_ticket = request.ticket;
         }
         assert(tdj_submit(engine, preview));
@@ -1196,6 +1213,22 @@ static void check_saved_loop_tempo_edit() {
             assert(before.pending_loop_position == loop_end);
         tempo.value = (test.synced ? 120 : 1) * test.new_speed;
         assert(tdj_submit(engine, tempo));
+        if (test.compare_prepared_fade) {
+            render(test.repeat_after, true);
+            tempo.value = (test.synced ? 120 : 1) * test.old_speed;
+            assert(tdj_submit(engine, tempo));
+            render(lead - 255 - test.repeat_after, true);
+            for (int frame = 0; frame < 384; ++frame) {
+                render(1, true);
+                double first = std::max(0, 255 - frame) / 256.0;
+                double middle = (frame < 128 ? frame : std::max(0, 254 - frame)) / 256.0;
+                double last = std::max(0, frame - 128) / 256.0;
+                assert(std::abs(last_left - (0.4 * (first + last) + 0.3 * middle)) < 1e-5);
+                assert(std::abs(last_right - (-0.2 * (first + last) - 0.16 * middle + peer_level)) < 1e-5);
+            }
+            tdj_engine_destroy(engine);
+            continue;
+        }
         if (test.burst) {
             unsigned elapsed = edit_frame;
             double next_speed = test.old_speed;

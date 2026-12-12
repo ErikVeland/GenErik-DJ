@@ -531,9 +531,11 @@ public final class SampleTransport: @unchecked Sendable {
         let plan: SavedLoopKeylockPlan
         let ticket: UInt64
         let work: Task<Bool, Never>
+        var ready = false
     }
     private static let savedLoopWorker = AnalysisWorker(label: "org.generikdj.saved-loop-keylock", qos: .background)
     private var savedLoopPreparations: [SavedLoopPreparationKey: SavedLoopPreparation] = [:]
+    private var selectedSavedLoopSlots: [DeckID: UInt32] = [:]
     private var nextSavedLoopTicket: UInt64 = 0
     private var retiredStreaming = PCMStreamingSummary()
     public let sampleRate: Double
@@ -674,11 +676,33 @@ public final class SampleTransport: @unchecked Sendable {
     }
     @MainActor @discardableResult
     package func prepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Task<Bool, Never>? {
+        guard canPrepareSavedLoopCache(deck: deck, snapshot: snapshot) else { return nil }
         let state = snapshot[deck]
-        let asset = assets[state.generation]
-        let plan = asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0) }
-        return prepareSavedLoopCache(key: .init(deck: deck, slot: 0), plan: plan, asset: asset,
-                                     allowed: canPrepareSavedLoopCache(deck: deck, snapshot: snapshot))
+        let alternateSlot = UInt32(TDJ_SAVED_LOOP_ALTERNATE_SLOT)
+        let current = SavedLoopPreparationKey(deck: deck, slot: selectedSavedLoopSlots[deck, default: 0])
+        let alternate = SavedLoopPreparationKey(deck: deck, slot: current.slot == 0 ? alternateSlot : 0)
+        guard let asset = assets[state.generation], let plan = SavedLoopKeylockPlan(state: state, asset: asset) else {
+            cancelSavedLoopPreparation(current)
+            cancelSavedLoopPreparation(alternate)
+            return nil
+        }
+        if let old = savedLoopPreparations[current], old.plan == plan { return old.work }
+        for key in [current, alternate] {
+            if let old = savedLoopPreparations[key],
+                old.plan.generation != plan.generation || old.plan.start != plan.start || old.plan.end != plan.end
+            {
+                cancelSavedLoopPreparation(key)
+            }
+        }
+        let key: SavedLoopPreparationKey
+        if savedLoopPreparations[current]?.ready == true || savedLoopPreparations[alternate]?.plan == plan {
+            if savedLoopPreparations[current]?.ready == false { cancelSavedLoopPreparation(current) }
+            key = alternate
+        } else {
+            key = current
+        }
+        selectedSavedLoopSlots[deck] = key.slot
+        return prepareSavedLoopCache(key: key, plan: plan, asset: asset)
     }
 
     @MainActor package func prepareFreezePadCaches(deck: DeckID, cues: [Int: Double], snapshot: PlaybackSnapshot) {
@@ -689,8 +713,7 @@ public final class SampleTransport: @unchecked Sendable {
             let plan = cues[pad].flatMap { cue in
                 asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0, padCue: cue) }
             }
-            _ = prepareSavedLoopCache(key: .init(deck: deck, slot: UInt32(pad + 1)), plan: plan, asset: asset,
-                                      allowed: true)
+            _ = prepareSavedLoopCache(key: .init(deck: deck, slot: UInt32(pad + 1)), plan: plan, asset: asset)
         }
     }
 
@@ -727,7 +750,7 @@ public final class SampleTransport: @unchecked Sendable {
             let entry = tdj_ordinary_freeze_beat(grid.beat(atFrame: region), subdivision)
             let cue = max(0, grid.frame(atBeat: entry))
             let plan = SavedLoopKeylockPlan(state: state, asset: asset, padCue: cue)
-            _ = prepareSavedLoopCache(key: key, plan: plan, asset: asset, allowed: true)
+            _ = prepareSavedLoopCache(key: key, plan: plan, asset: asset)
         }
     }
 
@@ -741,13 +764,13 @@ public final class SampleTransport: @unchecked Sendable {
     }
 
     @MainActor private func prepareSavedLoopCache(
-        key: SavedLoopPreparationKey, plan: SavedLoopKeylockPlan?, asset: PCMAsset?, allowed: Bool
+        key: SavedLoopPreparationKey, plan: SavedLoopKeylockPlan?, asset: PCMAsset?
     ) -> Task<Bool, Never>? {
         if let old = savedLoopPreparations[key] {
             if old.plan == plan { return old.work }
             cancelSavedLoopPreparation(key)
         }
-        guard allowed, let plan, let asset else { return nil }
+        guard let plan, let asset else { return nil }
         let index = UInt32(key.deck.transportIndex)
         let slot = key.slot
         nextSavedLoopTicket += 1
@@ -755,7 +778,7 @@ public final class SampleTransport: @unchecked Sendable {
         tdj_saved_loop_cache_expect_at(pointer, index, slot, ticket)
         let work = Task { [self, asset] in
             do {
-                return try await Self.savedLoopWorker.run { check in
+                let ready = try await Self.savedLoopWorker.run { check in
                     func checkWork() throws {
                         try check()
                         guard !self.performanceWorkGate.isProtected,
@@ -769,6 +792,10 @@ public final class SampleTransport: @unchecked Sendable {
                                                         $0.baseAddress, prepared.frames)
                     }
                 }
+                if ready, savedLoopPreparations[key]?.ticket == ticket {
+                    savedLoopPreparations[key]?.ready = true
+                }
+                return ready
             } catch is CancellationError {
                 if savedLoopPreparations[key]?.ticket == ticket {
                     savedLoopPreparations[key] = nil
@@ -805,7 +832,8 @@ public final class SampleTransport: @unchecked Sendable {
     ) throws -> UInt64 {
         var command = control.command
         if case .cueRecall(let deck, let generation, _, nil, _, true) = control,
-            let prepared = savedLoopPreparations[.init(deck: deck, slot: 0)], prepared.plan.generation == generation
+            let prepared = savedLoopPreparations[.init(deck: deck, slot: selectedSavedLoopSlots[deck, default: 0])],
+            prepared.plan.generation == generation
         {
             command.saved_loop_cache_ticket = prepared.ticket
         }
@@ -1406,6 +1434,7 @@ public final class SampleTransport: @unchecked Sendable {
             DeckID.allCases.indices.contains(Int(command.deck))
         {
             let deck = DeckID.allCases[Int(command.deck)]
+            selectedSavedLoopSlots[deck] = nil
             for key in savedLoopPreparations.keys.filter({ $0.deck == deck }) {
                 cancelSavedLoopPreparation(key)
             }

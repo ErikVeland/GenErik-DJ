@@ -444,6 +444,32 @@ after the fix. The native renderer, 26 focused Swift cases and iOS ARM64 syntax
 check passed. The replay and logs are in `TestBuilds/r994-tempo-source-clock/`.
 Fade PCM, other source rates and physical iPad acceptance remain open.
 
+### R994 Prepared audio through overlapping saved-loop tempo fades
+
+With both rates prepared, TDJ1 lets the first retiring voice finish its own gain
+ramp. When another edit starts, the current voice fades from its last entry gain.
+GenErik now preserves those ramps in the existing bounded stereo tail.
+
+The app retains the current and previous completed preparation for the same
+saved loop. It starts preparation only while idle and switches to a matching
+cache at the scheduled handoff. The second slot allocates on demand and holds
+up to 141,055 stereo frames per deck. A rate without a prepared cache still
+uses live Key Lock.
+
+The 44.1 kHz archive replay covered two stereo tracks at 0.8× and 1.25× with
+Sync off and on. Across 32 prepared fades, median relative RMS error fell from
+62.99% to 0.04%. The maximum was 0.29%. All 32 cold captures reproduced the
+previous PCM. The 24 comparisons where only the original rate was prepared kept
+the same live fallback PCM. All 204 tagged long sequences retained their first
+reads and lift frames. The native renderer checked both outgoing ramps against
+separate stereo tags on both decks. All 31 focused Swift cases and the iOS ARM64
+syntax checks passed. In the two largest fade differences, the last 61 differing
+frames followed TDJ1's 255/256 cache overlap gain. Evidence is in
+`TestBuilds/r994-tempo-fade/`.
+
+A rate that needs new preparation during playback, tempo bursts across release,
+other source rates and physical iPad acceptance remain open.
+
 ### R994 Tempo edits during and after a saved-loop release
 
 The TDJ1 ARMv7 replay covered 128 fixed-grid Flux cases with Key Lock at 44.1 kHz. A tempo
