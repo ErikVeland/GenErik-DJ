@@ -105,7 +105,9 @@
 - [ ] Match the exact synced lift clock after a tempo rebase, tempo edits during overlapping releases and edits after release. Compare musical PCM, source and continuing positions, repeated edits and both deck routes.
 - [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)
 - [x] Replay the original scrolling waveform press and lift packets around a saved-loop pad press. Check the replacement preview and compare with a direct region press. [Waveform route evidence](../../coordination/fidelity-1.5.1.md#r994-scrolling-waveform-lift-after-a-saved-loop-pad-press)
-- [ ] Match the stopped scrolling waveform handoff to a saved-loop pad. Check the target region, preview bounds, loop state, older finger lifts and audio through park. Compare a moving finger and preserve the direct region and Loop Slicer paths.
+- [x] Check which view receives touches in all eight Freeze and Loop Slicer columns. Replay a waveform move and lift across the saved-loop pad handoff. [Hit targets and movement](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
+- [x] Match the stopped Freeze handoff when the old waveform finger lifts without moving. Check the loop flag, stereo audio past the saved Loop Out and the exact park position. [Host check](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
+- [ ] Match the new preview request after a moved waveform finger lifts first. Compare both lift orders, paired PCM and the audible Sync reference.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

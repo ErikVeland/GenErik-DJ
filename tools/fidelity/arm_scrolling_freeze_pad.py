@@ -17,7 +17,40 @@ def initialize_plot_runtime():
     arm.mem_write(0x8135F0, b"\1")
 
 
-def read_plot_packets(lift_mode, source_time, contact_id):
+def check_waveform_hit_targets():
+    wave, grid = root, root + 0x500
+    regions = [root + 0x800 + index * 0x140 for index in range(8)]
+    children, result, point = root + 0x1400, root + 0x1480, root + 0x1500
+    arm.mem_write(root, bytes(0x2000))
+    put(wave, 0x79D218)
+    put(grid, 0x79D370)
+    put(children, *regions, grid)
+    put(wave + 0x1C, children, children + 4 * (len(regions) + 1))
+    put(wave + 0x280, grid)
+    for view in (wave, grid):
+        put(view + 0x28, float_word(400), float_word(200), float_word(800), float_word(400))
+        arm.mem_write(view + 0x61, b"\1")
+        put(view + 0x64, float_word(1))
+    for index, region in enumerate(regions):
+        put(region, 0x79C6F4)
+        put(region + 0x28, float_word(50 + 100 * index), float_word(200), float_word(100), float_word(400))
+        put(region + 0x64, float_word(1))
+        # The original region constructor at 0xE06BA disables its hit-test flag.
+        assert arm.mem_read(region + 0x61, 1) == b"\0"
+
+    for show_grid in (False, True):
+        # The deck mode handler calls this setter to hide or show the slicer grid.
+        call_ui(0xE5894, wave, show_grid)
+        for x in range(25, 800, 100):
+            put(point, float_word(x), float_word(200))
+            put(result, 0)
+            call_ui(0x3AD040, wave, point, result)
+            assert arm.reg_read(regs[0]) == 1
+            assert get(result)[0] == (grid if show_grid else wave)
+    print("16 archived Freeze and Loop Slicer waveform hit targets passed")
+
+
+def read_plot_packets(lift_mode, source_time, contact_id, moved):
     ui, wave, packet_copy, point, table, delegate = (root + index * 0x800 for index in range(6))
     deck_id, capture, position, width, activate = (root + i for i in range(0x3000, 0x3050, 0x10))
     arm.mem_write(root, bytes(0x4000))
@@ -84,22 +117,24 @@ def read_plot_packets(lift_mode, source_time, contact_id):
     arm.ctl_flush_tb()
     call_ui(0xE4920, wave, point, contact_id, 1, patches=hooks)
     put(ui + 0x4C0, lift_mode)
+    if moved:
+        put(point, float_word(600), float_word(200))
+        call_ui(0xE49D8, wave, point, contact_id, patches=hooks)
     call_ui(0xE4A84, wave, point, contact_id, patches=hooks)
 
-    assert len(packets) == 3
-    for expected, packet in zip((0x8A, 0x92, 0x94), packets):
+    codes = (0x8A, 0x8E, 0x8B, 0x8F, 0x92, 0x93) if moved else (0x8A, 0x92, 0x94)
+    assert len(packets) == len(codes)
+    for expected, packet in zip(codes, packets):
         arm.mem_write(packet_copy, packet)
         assert get(packet_copy)[0] == expected
-        fields = (
-            (0x32D736, 0x01, 1),
-            (0x32DC90, 0x19, source_time),
-            (0x32D736, 0x35, contact_id),
-        )
+        fields = [(0x32D736, 0x01, 1), (0x32D736, 0x35, contact_id)]
+        if expected == 0x8A or not moved:
+            fields.append((0x32DC90, 0x19, source_time))
         for getter, tag, value in fields:
             put(point, 0, 0)
             call_ui(getter, packet_copy, tag, point)
             assert arm.reg_read(regs[0]) == 1 and pair(*get(point, 2)) == value
-    return dict(zip((0x8A, 0x92, 0x94), packets))
+    return dict(zip(codes, packets))
 
 
 def make_pad_packet(code):
@@ -161,7 +196,8 @@ class PlotPad(FreezePadContacts):
             expected_sources.append((clock, 6 * beat))
             assert self.render_requests[1][11:15] == (0, 0, 0, 0)
 
-        lift_order = (0xA6, 0x92, 0x94) if self.pad_lifts_first else (0x92, 0x94, 0xA6)
+        waveform_lift = tuple(code for code in self.packets if code not in (0x8A, 0xA4, 0xA6))
+        lift_order = (0xA6, *waveform_lift) if self.pad_lifts_first else (*waveform_lift, 0xA6)
         released = False
         for code in lift_order:
             self.touch_event(code)
@@ -171,6 +207,9 @@ class PlotPad(FreezePadContacts):
                 assert self.events == [("park cue",)]
             else:
                 assert not self.events
+            if code == 0x93 and not self.region_first and not released:
+                # This route reads the voice position supplied by the stopped-deck fixture.
+                expected_sources.append((clock + 287, 4 * beat + beat // 2))
             assert self.voice_actions == expected_actions and self.preview_requests == expected_sources
             assert self.snapshot()[1] == (0, int(not released))
             assert get(controller + 0xD8)[0] == (0xFFFFFFFF if released else 0)
@@ -184,10 +223,11 @@ class PlotPad(FreezePadContacts):
 if __name__ == "__main__":
     initialize_plot_runtime()
     initialize_modes()
+    check_waveform_hit_targets()
     cue, start, length = create_restored_cue(0, 6 * beat, 7 * beat)
-    cases = list(product(product((False, True), repeat=4), ((12_500_000, 41), (13_125_000, 42))))
-    for (region_first, sync, flux, pad_lifts_first), (source_time, contact) in cases:
-        packets = read_plot_packets(9 if region_first else 2, source_time, contact)
+    cases = list(product(product((False, True), repeat=5), ((12_500_000, 41), (13_125_000, 42))))
+    for (region_first, sync, flux, pad_lifts_first, moved), (source_time, contact) in cases:
+        packets = read_plot_packets(9 if region_first else 2, source_time, contact, moved)
         for code in (0xA4, 0xA6):
             packets[code] = make_pad_packet(code)
         # The controller harness installs a different Unicorn code hook from the UI fixture.
@@ -198,7 +238,7 @@ if __name__ == "__main__":
             restored_cue=cue, clock_probe=probe, press=0xA9 if region_first else 0x8A)
         print(dumps(dict(
             initial_press="region" if region_first else "waveform", sync=sync, flux=flux,
-            pad_lifts_first=pad_lifts_first, contact=contact, source_time=source_time,
+            pad_lifts_first=pad_lifts_first, moved=moved, contact=contact, source_time=source_time,
             modes=(first_mode, pad_mode), loop_enabled=region_first, bounds=bounds, previews=previews,
             park_time=park_time,
         )))

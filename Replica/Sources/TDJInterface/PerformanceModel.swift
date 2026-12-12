@@ -341,8 +341,8 @@ extension ReplicaModel {
         return phase != .queued || hotcuePreviewContacts[deck] != nil
     }
 
-    func takeSlicerWaveformContact(_ owner: ObjectIdentifier, deck: DeckID) {
-        slicerWaveformContacts[deck] = owner
+    func takeSlicerWaveformContact(_ owner: ObjectIdentifier, deck: DeckID, ordinaryFreeze: Bool = false) {
+        slicerWaveformContacts[deck] = .init(owner: owner, ordinaryFreeze: ordinaryFreeze)
         if let contact = hotcuePreviewContacts[deck], contact.slicingLoopEnd != nil {
             hotcuePreviewContacts[deck] = nil
             if contact.generation == playback.generations[deck] { playback.cancelHotcuePreparation(deck: deck) }
@@ -357,6 +357,7 @@ extension ReplicaModel {
         let heldSlicer = cue.loopEnd != nil && frozen.contains(deck) && slicerWaveformContacts[deck] != nil
         let waveformWasPlaying = state.touchActive ? state.touchWasPlaying : state.phase == .playing
         let replacesSlice = heldSlicer && !waveformWasPlaying
+        let exitsFreeze = replacesSlice && !state.loopEnabled && slicerWaveformContacts[deck]?.ordinaryFreeze == true
         let otherTouch = state.touchActive && hotcuePreviewContacts[deck] == nil
         if cue.loopEnd != nil,
             (otherTouch && !heldSlicer) || state.loopRolling
@@ -379,12 +380,16 @@ extension ReplicaModel {
             } else {
                 cancelCloudSyncForPlayback()
                 let quantum = performance.quantize
-                let slicingLoopEnd = frozen.contains(deck) ? cue.loopEnd : nil
+                let slicingLoopEnd = frozen.contains(deck) && !exitsFreeze ? cue.loopEnd : nil
                 try playback.recallCue(
                     .init(frame: cueFrame, loopEnd: slicingLoopEnd), deck: deck, quantum: quantum, preview: true)
                 if replacesSlice {
                     slicerWaveformContacts[deck] = nil
                     superSlicerRows[deck] = nil
+                }
+                if exitsFreeze {
+                    frozenOnLoad.remove(deck)
+                    frozen.remove(deck)
                 }
                 let loop = state.loopEnabled && slicingLoopEnd == nil ? state.loopStart..<state.loopEnd : nil
                 hotcuePreviewContacts[deck] = .init(

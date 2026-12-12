@@ -4883,7 +4883,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
     bool slicing_park = c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_SLICING;
     if (c.kind == TDJ_CUE_RECALL && !slicing_park) {
         bool waiting = waiting_for_slice(d);
-        bool replaces_slice = c.flag == TDJ_CUE_RECALL_PREVIEW && c.value2 > 0 &&
+        bool replaces_slice = c.flag == TDJ_CUE_RECALL_PREVIEW &&
+                              (c.value2 > 0 || (d->ordinary_freeze && !d->loop_enabled)) &&
                               (d->state == TDJ_PLAYING || waiting) && d->touch_active && !d->touch_was_playing;
         if (((d->state == TDJ_PLAYING || waiting) && !replaces_slice) || d->state == TDJ_QUEUED)
             return TDJ_UNRESOLVED;

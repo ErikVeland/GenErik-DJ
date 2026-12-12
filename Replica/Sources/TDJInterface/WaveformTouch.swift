@@ -283,7 +283,7 @@ enum GridWaveformTap {
 
     private func releaseAudition(model: ReplicaModel, deck: DeckID) {
         if frozenAtStart {
-            guard model.slicerWaveformContacts[deck] == ObjectIdentifier(self) else { return }
+            guard model.slicerWaveformContacts[deck]?.owner == ObjectIdentifier(self) else { return }
             model.slicerWaveformContacts[deck] = nil
         }
         model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart)
@@ -308,7 +308,7 @@ enum GridWaveformTap {
                 }
             }
         }
-        if model.slicerWaveformContacts[deck] == ObjectIdentifier(self) { model.slicerWaveformContacts[deck] = nil }
+        if model.slicerWaveformContacts[deck]?.owner == ObjectIdentifier(self) { model.slicerWaveformContacts[deck] = nil }
         audition = false
         initial = []
         ordinaryFreezeRegions.removeAll(keepingCapacity: true)
@@ -354,7 +354,7 @@ enum GridWaveformTap {
         }
 
         if let entry {
-            if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
+            if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck, ordinaryFreeze: true) }
             let subdivision = initialTiming.map {
                 max(0, $0.beat(atFrame: center + span / 2) - $0.beat(atFrame: center - span / 2)) / 8
             } ?? 0
@@ -518,7 +518,7 @@ enum GridWaveformTap {
             if event.remaining.isEmpty { ignoringContacts = false }
             return
         }
-        if audition && frozenAtStart && model.slicerWaveformContacts[deck] != ObjectIdentifier(self) {
+        if audition && frozenAtStart && model.slicerWaveformContacts[deck]?.owner != ObjectIdentifier(self) {
             cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
             return
         }

@@ -1063,14 +1063,28 @@ import Testing
         try #require(streamed.preparingSourceDecks.contains(.a))
 
         if waveformFirst {
-            waveform(.moved, at: 0.55)
-            waveform(.ended, at: 0.55)
+            if loopSlicer { waveform(.moved, at: 0.55) }
+            waveform(.ended, at: loopSlicer ? 0.55 : 0.3)
             #expect(streamed.core.snapshot()?.a.touchStart == 11025)
             #expect(streamed.core.snapshot()?.a.touchEnd == waveformEnd)
             await streamed.flushSourcePreparations()
-            let pad = try #require(streamed.core.snapshot()?.a)
-            #expect(pad.phase == .playing && pad.touchActive && pad.sourceFrame == 12 * 44100)
-            #expect(pad.loopEnabled && pad.touchEnd == 0)
+            let preview = try #require(streamed.core.snapshot())
+            let pad = preview.a
+            #expect(pad.phase == .playing && pad.touchActive && pad.touchEnd == 0)
+            #expect(pad.sourceFrame == (loopSlicer ? 12 * 44100 : frame))
+            #expect(pad.loopEnabled == loopSlicer)
+            #expect(model.frozen.contains(.a) == loopSlicer)
+            if !loopSlicer {
+                let framesToLoopOut = Int(ceil(22050 * preview.sampleRate / 44100))
+                for _ in 0..<(framesToLoopOut / 512) {
+                    _ = streamed.core.renderOffline(frames: 512)
+                }
+                _ = streamed.core.renderOffline(frames: 32 + framesToLoopOut % 512)
+                #expect((streamed.core.snapshot()?.a.sourceFrame ?? 0) > frame + 22050)
+                let audioPastLoopOut = streamed.core.renderOffline(frames: 512)
+                #expect(audioPastLoopOut.left.contains { abs($0) > 0.0001 })
+                #expect(audioPastLoopOut.right.contains { abs($0) > 0.0001 })
+            }
             #expect(model.finishHotcuePad(slot: 0, deck: .a))
             #expect(streamed.core.snapshot()?.a.sourceFrame == frame)
         } else {
