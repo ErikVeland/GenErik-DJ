@@ -1614,7 +1614,30 @@ the iOS ARM64 syntax check passed.
 
 Evidence is in `TestBuilds/r994-wav-precision/`. The native reader accepted
 the 32-bit headers in this probe and left their sample buffers untouched.
-The separate 32-bit decoding path remains open.
+The loader trace below resolves how TDJ1 handles those headers.
+
+### R994 32-bit WAV decoder dispatch
+
+The supplied TDJ1 1.6.8.67 executable sends `.wav` files to its native
+decoder. That reader handles two or three bytes per channel. The file
+loader zero-fills its read buffer before reading and passes those zeros
+to analysis when the native reader leaves a 32-bit buffer untouched.
+
+The replay tested 32-bit signed PCM and IEEE float with standard and
+extensible WAV headers at 44.1, 48 and 96 kHz. All 12 files contained
+nonzero samples. The archived loader reported success and passed 8,192
+silent frames to analysis for each one. The 12 packed 16- and 24-bit
+controls passed their signed samples through the same loader.
+
+GenErik preserves audible, full-precision playback and preparation for
+these formats under the audio continuity requirement. All 144 resident
+and streamed recall pairs matched sample for sample. Every measured
+block contained audio, and both lift orders parked at the saved cue.
+Six music file hashes stayed the same. The 12 focused Swift cases also
+pass across packed 16-bit, packed 24-bit, signed 32-bit and float WAV input.
+
+Evidence is in `TestBuilds/r994-wav-decoder-dispatch/`. Physical iPad
+acceptance stays deferred.
 
 ### R994 PCM CAF input for prepared recall
 

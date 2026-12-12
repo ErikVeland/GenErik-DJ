@@ -204,6 +204,7 @@
 - [x] Match reference cache input for 44.1 kHz 24-bit AIFF and float AIFC. Preserve the recall timeline and 16-bit PCM controls. [AIFF and AIFC evidence](../../coordination/fidelity-1.5.1.md#r994-aiff-and-aifc-input-at-441-khz)
 - [x] Match prepared recall for 24-bit integer and 32-bit float CAF at 44.1, 48 and 96 kHz. [CAF evidence](../../coordination/fidelity-1.5.1.md#r994-pcm-caf-input-for-prepared-recall)
 - [x] Match the native signed input for packed 24-bit WAV at 44.1, 48 and 96 kHz. [Packed WAV evidence](../../coordination/fidelity-1.5.1.md#r994-packed-24-bit-wav-input-for-prepared-recall)
+- [x] Trace TDJ1's 32-bit WAV decoder dispatch and verify audible GenErik recall for signed PCM and float WAV. [32-bit WAV evidence](../../coordination/fidelity-1.5.1.md#r994-32-bit-wav-decoder-dispatch)
 - [ ] Qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
