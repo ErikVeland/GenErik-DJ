@@ -1,0 +1,16 @@
+{
+  "notes": "R994 development release. Improve saved-loop tempo changes and synced lift timing. Prepare local FLAC and 44.1 kHz AAC for Key Lock recall. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "1f19b46f0ea299c341fb8fb55f0ee766291baadd",
+  "sourceSHA256": "63f80ed1bdf736e4999642150f0b89aa8dce9d909a0317e4546acef4914b338d",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 135.98,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-318.log",
+  "build": 318,
+  "app": "TestBuilds/ipad/318/GenErikDJ.app",
+  "appSHA256": "9a56c0a60d12d165a74a5448cb69327ec751ed93aedcad54ed58669f698faa10",
+  "state": "ready",
+  "createdUTC": "2026-12-12T11:48:02.289814+00:00"
+}
