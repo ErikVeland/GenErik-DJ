@@ -105,7 +105,7 @@ def compare(manifest, captures, excerpt, speed, block, archived, reference, wave
     capture = rows[0]
     state = {key: capture[key] for key in ("waveformStart", "waveformAtPad", "cueAtPad", "padOutput", "pad")}
     assert state["waveformStart"] == waveform_frame
-    assert state["padOutput"] == LEAD_IN and state["cueAtPad"] == SAVED_FRAME
+    assert state["padOutput"] == LEAD_IN and capture["cue"] == SAVED_FRAME
     size = (LEAD_IN + PAD_CAPTURE) * 8
     body = (captures / capture["pcm"]).read_bytes()[:size]
     assert len(body) == size
@@ -119,9 +119,10 @@ def compare(manifest, captures, excerpt, speed, block, archived, reference, wave
     pad_end = LEAD_IN + PAD_CAPTURE
     pad_start = pad_end - 96
     # Check the read offset independently of the outgoing preview and transition.
-    expected_lag = round((archived["pad_first_read"] - SAVED_FRAME) / speed)
-    best = min(range(expected_lag - 4, expected_lag + 5), key=lambda lag: differences(
-        reference[pad_start:pad_end], candidate[pad_start + lag:pad_end + lag])["relative_rms"])
+    expected_lag = round((archived["pad_first_read"] - state["cueAtPad"]) / speed)
+    lags = range(expected_lag - 4, min(0, expected_lag + 4) + 1)
+    best = min(lags, key=lambda lag: differences(reference[pad_start:pad_end],
+                                                 candidate[pad_start + lag:pad_end + lag])["relative_rms"])
     remainder = differences(reference[pad_start:pad_end], candidate[pad_start + best:pad_end + best])
     return dict(excerpt=excerpt, speed=speed, block=block, archive=archived, app=state,
                 windows=windows, pad_best_lag=best, aligned_pad=remainder)
@@ -133,6 +134,7 @@ def main():
     parser.add_argument("captures", type=Path)
     parser.add_argument("library", type=Path)
     parser.add_argument("excerpts", nargs="+", type=Path)
+    parser.add_argument("--verify-pad-read", action="store_true")
     args = parser.parse_args()
     requests = json.loads(check_output([sys.executable, __file__, args.archive, "--controller"], text=True))
     waveform_frame = round(requests[0][1] * RATE / (2 * beat))
@@ -159,6 +161,10 @@ def main():
                     archived, reference = mixer.capture_onset(block, requests, waveform_records, pad_records)
                     result = compare(manifest, args.captures, excerpt.name, speed, block, archived, reference, waveform_frame)
                     print(json.dumps(result), flush=True)
+                    if args.verify_pad_read:
+                        assert abs(result["app"]["cueAtPad"] - archived["pad_first_read"]) < 1e-6, result
+                        assert abs(result["app"]["pad"] - archived["at_512"]) < 1, result
+                        assert result["pad_best_lag"] == 0 and result["windows"]["pad"]["relative_rms"] < 1e-5, result
     finally:
         archive.accelerate.close()
 

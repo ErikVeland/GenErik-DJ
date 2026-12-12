@@ -3244,6 +3244,8 @@ static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, dec
 
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
     double clock = beat_now(e);
+    bool replaces_freeze_voice = d->ordinary_freeze && d->touch_active && !d->touch_was_playing &&
+        d->state == TDJ_PLAYING && e->frame > d->last_start && e->transitions[c->deck].playing;
     deck proposed = *d;
     if (c->value2 > 0)
         install_slicing_hotcue_loop(&proposed, c->value, c->value2);
@@ -3293,8 +3295,16 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         transition->prepared_varispeed = !d->keylock && !d->map.count && !d->groove.mode;
         transition->saved_loop_audition = preview;
     }
-    if (status == TDJ_OK && preview && (prepared_loop || !d->loop_enabled))
+    if (status == TDJ_OK && preview && (prepared_loop || !d->loop_enabled)) {
         take_saved_loop_cache(e, c, d);
+        saved_loop_cache *pad = replaces_freeze_voice ? pad_preview_cache(e, c->deck) : NULL;
+        if (pad && d->state == TDJ_PLAYING && d->position == c->value) {
+            // The archived pad starts its prepared read before the cue. Keep the cue for touch release.
+            double lead = prepared_hotcue_preroll(c->value, d->asset->rate, pad->request.speed, true);
+            if (lead >= 0 && saved_loop_cache_covers_tail(pad, lead, d->position, e->rate))
+                d->position = lead;
+        }
+    }
     return status;
 }
 

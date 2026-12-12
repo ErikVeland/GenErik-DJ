@@ -462,6 +462,14 @@ The settled pad audio matches within 0.000023% stereo RMS after an offset of 318
 
 The app source is `f2eddb8f`. The 96 app captures and the 12 paired comparisons are in `TestBuilds/r994-freeze-onset.M9d45k/`. All 96 prior app captures and 96 transport controls reproduce their previous results. The onset test covers a warm pad takeover on a stopped deck. Initial waveform lead-in, the pad start and its outgoing fade, cold admission and physical acceptance remain open.
 
+### R994 Prepared Freeze pad lead-in
+
+When a saved-loop pad takes over a rendered Freeze waveform preview, GenErik uses the TDJ1 lead-in if the matching Key Lock cache covers it. The lead-in starts in the pad's next render callback. Release still parks at the exact saved cue. A pad that takes over before the waveform renders keeps its existing start.
+
+The host test failed on both saved pads before the change. It also caught a stale playback flag on an immediate second gesture. The final transport uses the start frame of the current waveform preview before it selects the lead-in. All eight focused host tests and the native Key Lock check passed. The iOS ARM64 syntax check passed with the existing recorder warning.
+
+All 12 paired music cases matched the first pad read. The settled pad audio matched at zero sample lag and within 0.000022% stereo RMS. The final build reproduced the 96 warm captures and the 96 controls that press the pad before the waveform renders. Evidence is in `TestBuilds/r994-freeze-pad-lead.Fi1pde/`. The initial waveform read, outgoing waveform fade, cold cache match and physical acceptance remain open. [Lead-in and audio check](../../tools/fidelity/compare_freeze_pad_onset.py)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
