@@ -564,6 +564,16 @@ GenErik checks again for prepared audio at the start of the render block that co
 
 The 48 native queue cases cover ready audio, arrival after the press, cancelled tickets, arrival after the lead-in and a new press after a cancelled preview. They keep the reference deck audible. The 48 app music captures preserve the PCM, source cursor and deadline from the preceding source. The logs and source hashes are in `TestBuilds/r994-freeze-ready-arrival.QUKC5H/`.
 
+### R994 Prepared audio that arrives during the Freeze lead-in
+
+The 36-case ARMv7 replay reproduced the earlier result byte for byte. In 12 cases the cache arrived 20 to 148 frames into the lead-in. TDJ1 read from the position the source clock had already reached and started the fade at zero gain. The first audible sample followed one frame later. [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+GenErik now accepts matching prepared audio through the first render of the queued beat. It uses the elapsed lead-in to select the first sample. If live Key Lock already started, it continues to supply the preview. The render callback checks the existing cache slots and starts no preparation work.
+
+All 64 native queue cases passed. The stereo markers verify the sample index and fade independently. The cases that publish after live playback starts match the cold control in both channels. All 48 app music captures match the preceding source byte for byte with the same cursors and deadlines. The focused host tests also cover retargeting, zoom and cancellation.
+
+A separate Mac probe measured the existing worker on two resident stereo excerpts at 0.8× and 1.25×. Across 124 runs, the first two records took 8 or 12 worker steps, with median times from 0.64 to 0.96 ms. The twelve records used for each existing Freeze slot took 25 or 39 steps, with medians from 1.70 to 2.88 ms. The probe includes worker creation and resident reads. It does not measure stream I/O, publication, scheduling or contention on the A10X. The preparation gate still stops this worker during active playback. The logs and source hashes are in `TestBuilds/r994-freeze-mid-lead.Rb9EbE/`. [Preparation gate](../../Replica/Sources/TDJCore/SampleTransport.swift)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

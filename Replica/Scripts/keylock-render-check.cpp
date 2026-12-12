@@ -2,6 +2,7 @@ extern "C" {
 #include "TDJTransport.h"
 }
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -252,8 +253,10 @@ static void check_queued_freeze_waveform() {
         source[2 * i] = 0.25f;
         peer[2 * i + 1] = 0.125f;
     }
-    for (unsigned i = 0; i < cache_frames; ++i)
+    for (unsigned i = 0; i < cache_frames; ++i) {
         prepared[2 * i] = 0.5f;
+        prepared[2 * i + 1] = 0.25f + i * 0x1p-16f;
+    }
     auto *asset = tdj_asset_create(source.data(), 4 * rate, rate);
     auto *reference = tdj_asset_create(peer.data(), 4 * rate, rate);
     assert(asset && reference);
@@ -262,11 +265,13 @@ static void check_queued_freeze_waveform() {
         const double cue = 2 * 60 * rate / local_bpm;
         const double read = speed < 1 ? 35025.600522 : 54870.0;
         const unsigned seam = speed < 1 ? 218 : 104;
-        enum CacheTiming { Warm, Cold, BeforeLead, Stale, AfterLead, AfterCancel };
-        for (unsigned test = 0; test < 24; ++test) {
+        const unsigned first_cache_frame = std::lround(read / speed) - 41800;
+        std::array<std::vector<float>, 4> cold_left, cold_right;
+        enum CacheTiming { Warm, Cold, BeforeLead, Stale, AfterLead, AfterCancel, OnBeat, AfterBeat };
+        for (unsigned test = 0; test < 32; ++test) {
             const auto timing = static_cast<CacheTiming>(test / 4);
             // A short wait starts the archived lead on the press itself.
-            const bool cache_ready = timing == Warm || timing == BeforeLead || timing == AfterCancel;
+            const bool cache_ready = timing != Cold && timing != Stale && timing != AfterBeat;
             const unsigned waits[] = {64, 128, 255, 512};
             const unsigned wait = waits[test % 4];
             auto *engine = tdj_engine_create(rate, 1);
@@ -339,14 +344,17 @@ static void check_queued_freeze_waveform() {
 
             // The archive rounds the audio deadline down from 5512.5 while the app queues the beat at 5513.
             const unsigned start = wait > fade ? wait - fade : 0;
+            const unsigned delays[] = {20, 84, 148, 148};
             unsigned rendered = 0;
-            if (timing == AfterLead) {
-                rendered = start + 1;
+            if (timing == AfterLead || timing == OnBeat) {
+                rendered = timing == OnBeat ? wait : start + delays[test % 4];
                 checking = true;
                 tdj_render_buses(engine, rendered, left.data(), right.data(), cue_left.data(), cue_right.data());
                 checking = false;
+                assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_QUEUED);
+                assert(snapshot.a.source_frame == cue);
             }
-            if (timing == BeforeLead || timing == Stale || timing == AfterLead || timing == AfterCancel)
+            if (timing != Warm && timing != Cold && timing != AfterBeat)
                 assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, cache, prepared.data(), cache_frames));
             if (timing == Stale)
                 tdj_saved_loop_cache_expect_at(engine, 0, slot, cache.ticket + 1);
@@ -355,35 +363,63 @@ static void check_queued_freeze_waveform() {
                              cue_left.data() + rendered, cue_right.data() + rendered);
             checking = false;
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_QUEUED);
+            const unsigned fade_start = std::max(start, rendered);
             for (unsigned i = 0; i < wait; ++i) {
                 double gain = 0;
-                if (cache_ready && i >= start) {
-                    const unsigned age = i - start;
-                    bool overlap = age >= seam && age / 128 * 128 < seam + 255;
+                if (cache_ready && i >= fade_start) {
+                    const unsigned age = i - fade_start;
+                    const unsigned segment_start = fade_start - start + age / 128 * 128;
+                    bool overlap = i - start >= seam && segment_start < seam + 255;
                     gain = double(age) / fade * (overlap ? 255.0 / 256 : 1);
                 }
                 assert(std::abs(cue_left[i] - 0.5 * 0.85 * 0.5 * gain) < 1e-7);
+                if (cache_ready && i >= fade_start)
+                    assert(std::abs(cue_right[i] - prepared[2 * (first_cache_frame + i - start) + 1] * 0.85 * 0.5 * gain)
+                           < 1e-7);
                 assert(right[i] == 0.125f);
             }
             const double at_deadline = read + (wait - start) * speed;
-            assert(std::abs(snapshot.a.source_frame - (cache_ready ? at_deadline : cue)) < 1e-6);
-            const bool check_report = cache_ready && wait == 128;
+            assert(std::abs(snapshot.a.source_frame - (cache_ready && timing != OnBeat ? at_deadline : cue)) < 1e-6);
+            const bool check_report = cache_ready && timing != AfterLead && timing != OnBeat && wait == 128;
             const unsigned played = check_report ? 32 : cache_ready ? fade : 128;
+            unsigned first_played = 0;
+            if (timing == Cold || timing == AfterBeat) {
+                first_played = 16;
+                checking = true;
+                tdj_render_buses(engine, first_played, left.data(), right.data(), cue_left.data(), cue_right.data());
+                checking = false;
+                assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
+                if (timing == AfterBeat)
+                    assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, cache, prepared.data(), cache_frames));
+            }
             checking = true;
-            tdj_render_buses(engine, played, left.data(), right.data(), cue_left.data(), cue_right.data());
+            tdj_render_buses(engine, played - first_played, left.data() + first_played, right.data() + first_played,
+                             cue_left.data() + first_played, cue_right.data() + first_played);
             checking = false;
             if (cache_ready) {
                 for (unsigned i = 0; i < played; ++i) {
-                    const unsigned age = wait - start + i;
-                    const unsigned segment_start = wait - start + i / 128 * 128;
-                    const double gain = segment_start < fade ? std::min(age, fade - 1) / double(fade) : 1;
-                    const double overlap_gain = age >= seam && segment_start < seam + 255 ? 255.0 / 256 : 1;
+                    const unsigned age = wait - fade_start + i;
+                    const unsigned segment_start = i / 128 * 128;
+                    const double gain = wait - fade_start + segment_start < fade ? std::min(age, fade - 1) / double(fade) : 1;
+                    const double overlap_gain = wait - start + i >= seam && wait - start + segment_start < seam + 255
+                        ? 255.0 / 256 : 1;
                     assert(std::abs(cue_left[i] - 0.5 * 0.85 * 0.5 * gain * overlap_gain) < 1e-7);
+                    assert(std::abs(cue_right[i] - prepared[2 * (first_cache_frame + wait - start + i) + 1] *
+                                   0.85 * 0.5 * gain * overlap_gain) < 1e-7);
                 }
             } else
                 assert(cue_left[0] == 0);
+            if (timing == Cold) {
+                cold_left[test % 4].assign(cue_left.begin(), cue_left.begin() + played);
+                cold_right[test % 4].assign(cue_right.begin(), cue_right.begin() + played);
+            }
+            if (timing == AfterBeat) {
+                assert(std::equal(cue_left.begin(), cue_left.begin() + played, cold_left[test % 4].begin()));
+                assert(std::equal(cue_right.begin(), cue_right.begin() + played, cold_right[test % 4].begin()));
+            }
             assert(cue_left[played - 1] > 0.01f);
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
+            assert(snapshot.a.last_start_frame == deadline);
             assert(std::abs(snapshot.a.source_frame - (at_deadline + played * speed)) < 1e-6);
             if (check_report) {
                 double frame, rate_per_second;
@@ -398,7 +434,7 @@ static void check_queued_freeze_waveform() {
     assert(allocations == 0);
     tdj_asset_destroy(reference);
     tdj_asset_destroy(asset);
-    std::puts("Forty-eight queued Freeze cases checked cache arrival, the source clock and continuous reference audio.");
+    std::puts("Sixty-four queued Freeze cases checked cache arrival, the source clock and continuous reference audio.");
 }
 
 static void check_saved_loop_release_during_file_preroll() {

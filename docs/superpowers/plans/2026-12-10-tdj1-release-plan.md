@@ -134,6 +134,7 @@
 - [x] Match the final prepared entry gain step through the end of the mixer segment. Trace TDJ1's reported position during that entry. [Entry gain and source report](../../coordination/fidelity-1.5.1.md#r994-last-prepared-freeze-gain-step)
 - [x] Use the prepared 44.1 kHz entry report in the overview and waveform playhead paths. Keep gesture and audio positions on the transport cursor. [Playhead evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-playhead-report)
 - [x] Use prepared audio that arrives between the Freeze press and the render block that starts the lead-in. Verify cancellation and keep the queued beat. [Cache arrival evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-after-a-freeze-press)
+- [x] Admit prepared audio during the queued lead-in at the current read position. Keep the live fallback continuous if it already started. [Lead-in evidence and worker timing](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-during-the-freeze-lead-in)
 - [ ] Resolve the cold Key Lock PCM difference.
 - [ ] Verify repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.

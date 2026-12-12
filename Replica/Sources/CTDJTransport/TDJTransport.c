@@ -3372,13 +3372,18 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
     return status;
 }
 
-static void take_freeze_waveform_entry(tdj_engine *e, int index, deck *d) {
+static double freeze_waveform_read(const tdj_engine *e, const deck *d, double speed, uint64_t elapsed) {
+    double first = tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, speed, true);
+    return first + elapsed * (d->asset->rate / e->rate * speed);
+}
+
+static void take_freeze_waveform_entry(tdj_engine *e, int index, deck *d, uint64_t elapsed) {
     take_unlooped_preview_cache(e, index, d, d->touch_start, FREEZE_WAVEFORM_CACHE_FIRST, SAVED_LOOP_CACHE_SLOTS);
     saved_loop_cache *slot = unlooped_preview_cache(e, index);
     if (!slot)
         return;
-    double lead = tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, slot->request.speed, true);
-    if (!saved_loop_cache_covers_tail(slot, lead, d->position, e->rate)) {
+    double first = freeze_waveform_read(e, d, slot->request.speed, elapsed);
+    if (first >= d->asset->frames || !saved_loop_cache_covers_tail(slot, first, fmax(first, d->position), e->rate)) {
         release_saved_loop_cache(e, index);
         return;
     }
@@ -3445,7 +3450,7 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
         dry_transition *transition = &e->transitions[c->deck];
         transition->queued_waveform = d->state == TDJ_QUEUED;
         transition->queued_waveform_request = e->frame;
-        take_freeze_waveform_entry(e, c->deck, d);
+        take_freeze_waveform_entry(e, c->deck, d, 0);
     }
     return status;
 }
@@ -6928,10 +6933,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 unsigned lead = preview_fade_length - 1;
                 uint64_t first = deadline >= lead ? deadline - lead : 0;
                 waveform_leads[i] = first < transition->queued_waveform_request ? transition->queued_waveform_request : first;
-                // Check for a finished cache once more in the block that starts the lead-in.
-                if (!e->active_saved_loop_cache[i] && !transition->playing && e->frame <= waveform_leads[i] &&
-                    waveform_leads[i] - e->frame < count)
-                    take_freeze_waveform_entry(e, i, d);
+                // Use audio published by this block while the queued voice is still silent.
+                uint64_t first_read = e->frame > waveform_leads[i] ? e->frame : waveform_leads[i];
+                if (!e->active_saved_loop_cache[i] && !transition->playing && first_read <= target_frames[i] &&
+                    first_read - e->frame < count)
+                    take_freeze_waveform_entry(e, i, d, first_read - waveform_leads[i]);
             }
         }
         bool releasing_loop = d->jump_pending && d->jump_loop && d->pending_loop_end <= 0;
@@ -7134,7 +7140,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 e->frame >= waveform_leads[i]
                 ? unlooped_preview_cache(e, i) : NULL;
             if (queued_waveform && !transition->hotcue.age) {
-                d->position = tdj_prepared_hotcue_preroll(d->touch_start, d->asset->rate, queued_waveform->request.speed, true);
+                d->position = freeze_waveform_read(e, d, queued_waveform->request.speed, e->frame - waveform_leads[i]);
                 waveform_begin[i] = f;
             }
             if (d->state == TDJ_QUEUED && e->frame >= target_frames[i]) {
