@@ -820,9 +820,9 @@ started 28 of the 84 voices and could move a synced loop clearance frame when
 a tempo edit arrived before release.
 
 The archived native WAV mixer can read a different musical position. The
-largest differences are 0.202 seconds at 48 kHz and 4.081 seconds at 96 kHz.
-GenErik keeps its existing mapping between the file clock and musical time.
-Exact native WAV read positions remain open for a product decision.
+largest measured differences are 0.202 seconds at 48 kHz and 4.081 seconds
+at 96 kHz. The [native WAV clock trace](#r994-native-wav-loop-out-and-position-clock)
+locates the conversion that causes these jumps.
 
 Two 48 kHz stereo WAV excerpts passed 28 resident and streamed comparisons.
 After the fade, the first measured span matched the prepared PCM within
@@ -834,6 +834,30 @@ The two native regressions check the retiring rate, entry position and prepared
 return audio. The native renderer, 36 focused Swift cases and iOS ARM64 syntax
 check passed. Evidence is in `TestBuilds/r994-flux-native-rate/`. Other output
 clocks, broader EOF and physical acceptance remain open.
+
+### R994 Native WAV Loop Out and position clock
+
+The retiring prepared loop now uses its native source-to-cache ratio to wrap
+both read taps at Loop Out. Before the change, an excluded marker changed six
+of 18 fades by up to 0.00811. With the change, all 18 marker pairs match before
+and through lift. The archived fade also excludes the marker in all six checks.
+
+TDJ1 reads a native WAV position and divides it by 44,100 in both the synced
+lift and tempo-edit projection. In 24 paired ARM replays, a diagnostic converted
+the report to 44.1 kHz frames before those two calls. All lift destinations then
+matched the 44.1 kHz control. All handoff deadlines stayed the same. The largest
+prepared entry difference fell from 224,975 to 169 cache frames, with residuals
+in closely spaced edits. GenErik retains the selected musical position.
+
+In 72 stereo WAV comparisons, resident and streamed output match. Source reads
+and deadlines match the pre-fix renderer. The 48 kHz WAV comparisons differ by
+up to 0.42% relative RMS from the same file at 44.1 kHz output. The 96 kHz WAV
+comparisons still differ by up to 10.24% at 48 kHz output and 3.09% at 96 kHz.
+Those figures use a resampled GenErik control.
+
+The native regression failed before the fix and passed after it. The native
+renderer, 36 focused Swift scenarios and iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-native-flux-clock/`.
 
 ### R994 Tempo edits during prepared file-end release
 

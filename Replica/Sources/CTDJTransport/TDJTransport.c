@@ -2163,8 +2163,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
             double cache_step = 44100 / e->rate;
             double step = cache_step * slot->source_frames_per_cache_frame;
             double cursor = saved_loop_cache_offset(slot, tail_start, e->rate);
-            if (d->promoted_exit == PROMOTED_EXIT_QUEUED && !prepared_preview && !prepared_exit &&
-                slot->request.source_rate == 44100 && cursor >= 0) {
+            if (d->promoted_exit == PROMOTED_EXIT_QUEUED && !prepared_preview && !prepared_exit && cursor >= 0) {
                 /**
                  * The retiring loop wraps before the exclusive cache index at Loop Out.
                  */

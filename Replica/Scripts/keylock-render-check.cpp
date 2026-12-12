@@ -1121,6 +1121,7 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 96, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3449, &across_fade_end},
         {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 19770, 1536, 0, 0, 19147, &wrap_release_48, 0, false, true, rate, 48000},
         {1.25, 0.8, 128, 1, true, 0, false, true, 66150, 39481, 1536, 0, 0, 38296, &wrap_release_96, 0, false, true, rate, 96000},
+        {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 19770, 1536, 0, 0, 19147, &wrap_release_48, 0, false, true, 48000, 48000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1237,8 +1238,8 @@ static void check_saved_loop_tempo_edit() {
                 cache[frame + 1] = -0.2f + (check_preview_phase ? cache_right_step * (frame / 2) : 0);
             }
             if (test.compare_prepared_release) {
-                const auto excluded = static_cast<uint64_t>(static_cast<float>(loop_end) /
-                                                            static_cast<float>(test.old_speed)) - first;
+                const float cache_rate = static_cast<float>(static_cast<float>(test.old_speed) * source_scale);
+                const auto excluded = static_cast<uint64_t>(static_cast<float>(loop_end) / cache_rate) - first;
                 assert(excluded < cache_frames);
                 cache[2 * excluded] = 0.9f;
             }
