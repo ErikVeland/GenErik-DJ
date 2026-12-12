@@ -1,0 +1,170 @@
+"""Compare the first 512 frames of saved-loop pad recall with TDJ1."""
+
+import argparse
+import json
+from pathlib import Path
+from struct import iter_unpack
+from subprocess import check_output
+import sys
+import wave
+
+from arm_grid_tap_write import CLOCK_RATE, ret
+from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, voice
+from arm_scrolling_freeze_pad_mix import CLOCK, OUTPUT_FRAME, PREROLL, SAVED_FRAME
+from compare_freeze_pad_drag import MusicMixer, PCM_SCALE, SOURCE_FRAMES, differences, prepare_stretch
+import compare_key_lock
+from compare_key_lock import ArchiveStretch, RATE, float_word, word_float
+
+
+LEAD_IN = 1024
+PAD_CAPTURE = 512
+
+
+def capture_controller():
+    from arm_native_stored_loop import create_restored_cue
+    from arm_scrolling_freeze_pad import PlotPad, initialize_plot_runtime, make_pad_packet, read_plot_packets
+    from arm_stored_loop_recall import clock, controller, replay, time_per_beat, write_pair
+    from arm_superslicer_row_ownership import initialize_modes
+
+    class PadTakeover(PlotPad):
+        def intercept(self, cpu, address):
+            if address == 0x4CDD0:
+                write_pair(cpu.reg_read(regs[1]), self.tick)
+                ret(cpu)
+                return True
+            return super().intercept(cpu, address)
+
+        def check(self, mode, _events):
+            assert mode == 7 and self.preview_requests == [(clock, beat)]
+            self.tick += round(LEAD_IN * 2 * beat / RATE) - 32
+            self.touch_event(0xA4)
+            assert self.preview_requests == [(clock, beat), (self.tick, 6 * beat)]
+            assert get(controller + 8)[0] == 2 and not arm.mem_read(deck + 0x15, 1)[0]
+            assert not self.voice_actions
+            return self.preview_requests
+
+    initialize_plot_runtime()
+    initialize_modes()
+    cue, start, length = create_restored_cue(0, 6 * beat, 7 * beat)
+    packets = read_plot_packets(2, time_per_beat, 41, 0)
+    packets[0xA4] = make_pad_packet(0xA4)
+    arm.ctl_flush_tb()
+    probe = PadTakeover(False, False, False, time_per_beat, packets, False)
+    return replay(6, False, False, False, False, probe.quantum, 0, start, length, 0xA6,
+                  restored_cue=cue, clock_probe=probe, press=0x8A)
+
+
+class OnsetMixer(MusicMixer):
+    def install(self, speed, key_lock):
+        super().install(speed, key_lock)
+        arm.mem_write(voice + 0x4C, b"\0")
+
+    def capture_onset(self, block, requests, waveform_records, pad_records):
+        (waveform_tick, waveform_source), (pad_tick, pad_source) = requests
+        self.base_tick = waveform_tick
+        self.stretched = waveform_records
+        engine, renderers, render = self.prepare_preview(block, source_beat=waveform_source)
+        put(voice + 0x50, SOURCE_FRAMES * CLOCK_RATE // RATE, 0)
+        boundary = OUTPUT_FRAME + LEAD_IN
+        audio = [sample for frame in range(OUTPUT_FRAME, boundary, block) for sample in render(frame)[-1]]
+        assert pair(*get(engine + 0x3C20, 2)) == boundary
+        waveform_at_pad = pair(*get(engine + 0x1C20, 2))
+
+        self.stretched = pad_records
+        cue = int(word_float(float_word(SAVED_FRAME / self.playback_rate)))
+        self.seed(cue, 0, 0, stretched=True)
+        # Place the controller's sampled beat tick at the callback that receives the pad request.
+        put(CLOCK, boundary, 0, pad_tick, 0, float_word(120))
+        put(CLOCK + 0x24, boundary, 0)
+        self.requests.clear()
+        self.archive.call(0x1791E0, voice, CLOCK, pad_tick, 0, stack_args=(pad_source, 0, 0))
+        read = pair(*get(renderers[1] + 0xC, 2))
+        assert pair(*get(renderers[1] + 0x190, 2)) == boundary - PREROLL
+        assert pair(*get(renderers[0] + 0x198, 2)) == boundary - PREROLL
+        assert self.requests == [(7, read, float_word(self.playback_rate), 3)]
+        assert read == cue - int(PREROLL / self.playback_rate)
+        last_wave, first_pad = None, None
+        for frame in range(boundary, boundary + PAD_CAPTURE, block):
+            outgoing, mixed, _ = render(frame)
+            audio.extend(mixed)
+            for index, (old, total) in enumerate(zip(outgoing, mixed, strict=True)):
+                offset = frame - boundary + index
+                if any(old):
+                    last_wave = offset
+                if first_pad is None and old != total:
+                    first_pad = offset
+        state = dict(waveform_at_pad=waveform_at_pad, pad_first_read=read * self.playback_rate,
+                     first_pad_sample=first_pad, last_wave_sample=last_wave,
+                     at_512=pair(*get(engine + 0x1C20, 2)))
+        return state, [(l / PCM_SCALE, r / PCM_SCALE) for l, r in audio]
+
+
+def compare(manifest, captures, excerpt, speed, block, archived, reference, waveform_frame):
+    rows = [row for row in manifest if (row["excerpt"], row["speed"], row["block"]) == (excerpt, speed, block)]
+    assert len(rows) == 8
+    capture = rows[0]
+    state = {key: capture[key] for key in ("waveformStart", "waveformAtPad", "cueAtPad", "padOutput", "pad")}
+    assert state["waveformStart"] == waveform_frame
+    assert state["padOutput"] == LEAD_IN and state["cueAtPad"] == SAVED_FRAME
+    size = (LEAD_IN + PAD_CAPTURE) * 8
+    body = (captures / capture["pcm"]).read_bytes()[:size]
+    assert len(body) == size
+    for row in rows[1:]:
+        assert all(row[key] == value for key, value in state.items())
+        assert (captures / row["pcm"]).read_bytes()[:size] == body
+    candidate = [(2 * l, 2 * r) for l, r in iter_unpack("<2f", body)]
+    spans = dict(waveform=(LEAD_IN - 256, LEAD_IN), fade=(LEAD_IN, LEAD_IN + 256),
+                 pad=(LEAD_IN + 256, LEAD_IN + PAD_CAPTURE))
+    windows = {name: differences(reference[start:end], candidate[start:end]) for name, (start, end) in spans.items()}
+    pad_end = LEAD_IN + PAD_CAPTURE
+    pad_start = pad_end - 96
+    # Check the read offset independently of the outgoing preview and transition.
+    expected_lag = round((archived["pad_first_read"] - SAVED_FRAME) / speed)
+    best = min(range(expected_lag - 4, expected_lag + 5), key=lambda lag: differences(
+        reference[pad_start:pad_end], candidate[pad_start + lag:pad_end + lag])["relative_rms"])
+    remainder = differences(reference[pad_start:pad_end], candidate[pad_start + best:pad_end + best])
+    return dict(excerpt=excerpt, speed=speed, block=block, archive=archived, app=state,
+                windows=windows, pad_best_lag=best, aligned_pad=remainder)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive")
+    parser.add_argument("captures", type=Path)
+    parser.add_argument("library", type=Path)
+    parser.add_argument("excerpts", nargs="+", type=Path)
+    args = parser.parse_args()
+    requests = json.loads(check_output([sys.executable, __file__, args.archive, "--controller"], text=True))
+    waveform_frame = round(requests[0][1] * RATE / (2 * beat))
+    assert round(requests[1][1] * RATE / (2 * beat)) == SAVED_FRAME
+    manifest = json.loads((args.captures / "captures.json").read_text())
+    compare_key_lock.SOURCE_FRAMES = SOURCE_FRAMES
+    archive = ArchiveStretch(b"")
+    mixer = OnsetMixer(archive)
+    mixer.key_lock = True
+    try:
+        for excerpt in args.excerpts:
+            with wave.open(str(excerpt), "rb") as reader:
+                assert (reader.getnchannels(), reader.getsampwidth(), reader.getframerate()) == (2, 2, RATE)
+                archive.pcm = reader.readframes(SOURCE_FRAMES)
+            assert len(archive.pcm) == SOURCE_FRAMES * 4
+            mixer.samples = list(iter_unpack("<hh", archive.pcm))
+            for speed in (0.8, 1.25):
+                mixer.playback_rate = word_float(float_word(speed))
+                prepare_stretch(mixer, args.library, cue_frame=waveform_frame)
+                waveform_records = mixer.stretched
+                prepare_stretch(mixer, args.library)
+                pad_records = mixer.stretched
+                for block in (64, 128, 256):
+                    archived, reference = mixer.capture_onset(block, requests, waveform_records, pad_records)
+                    result = compare(manifest, args.captures, excerpt.name, speed, block, archived, reference, waveform_frame)
+                    print(json.dumps(result), flush=True)
+    finally:
+        archive.accelerate.close()
+
+
+if __name__ == "__main__":
+    if "--controller" in sys.argv:
+        print(json.dumps(capture_controller()))
+    else:
+        main()

@@ -24,6 +24,9 @@ private struct FreezePadMusicCapture: Encodable {
     let padOutput: UInt64
     let liftOutput: UInt64
     let masterBeatAtPad: Double
+    let waveformStart: Double?
+    let waveformAtPad: Double?
+    let cueAtPad: Double?
 }
 
 @Test(.timeLimit(.minutes(3))) @MainActor func offlineFreezePadMusicCaptures() async throws {
@@ -33,6 +36,7 @@ private struct FreezePadMusicCapture: Encodable {
     else { return }
     let excerpts = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: input)))
     let directory = URL(fileURLWithPath: output, isDirectory: true)
+    let includesOnset = environment["GENERIK_FIDELITY_FREEZE_MUSIC_ONSET"] == "1"
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var captures: [FreezePadMusicCapture] = []
     for path in excerpts {
@@ -44,7 +48,8 @@ private struct FreezePadMusicCapture: Encodable {
                         for padFirst in [false, true] {
                             let name = "capture-\(captures.count).f32le"
                             let config = FreezePadMusicGesture(speed: speed, block: block, duration: duration,
-                                                               streamed: streamed, padFirst: padFirst)
+                                                               streamed: streamed, padFirst: padFirst,
+                                                               includesOnset: includesOnset)
                             captures.append(try await config.capture(source, at: directory.appendingPathComponent(name)))
                         }
                     }
@@ -61,6 +66,7 @@ private struct FreezePadMusicGesture {
     let duration: Int
     let streamed: Bool
     let padFirst: Bool
+    let includesOnset: Bool
 
     @MainActor func capture(_ source: URL, at destination: URL) async throws -> FreezePadMusicCapture {
         let rate = 44100.0
@@ -118,13 +124,20 @@ private struct FreezePadMusicGesture {
             }
         }
 
-        waveform(.began, x: 0.3)
+        waveform(.began, x: includesOnset ? 0.5 : 0.3)
         await playback.flushSourcePreparations()
+        var waveformStart: Double?
+        var waveformAtPad: Double?
+        if includesOnset {
+            waveformStart = try #require(playback.core.snapshot()?.a.sourceFrame)
+            render(1024)
+            waveformAtPad = try #require(playback.core.snapshot()?.a.sourceFrame)
+        }
         model.pressHotcuePad(slot: 7, deck: .a)
         await playback.flushSourcePreparations()
         let admitted = try #require(playback.core.snapshot())
         try #require(admitted.a.phase == .playing && admitted.a.keylock && admitted.a.speed == speed)
-        render(256, capture: false)
+        render(256, capture: includesOnset)
         render(256)
         let pad = try #require(playback.core.snapshot()?.a.sourceFrame)
         waveform(.moved, x: 0.55)
@@ -159,6 +172,7 @@ private struct FreezePadMusicGesture {
                      scratch: scratch, atLift: held.a.sourceFrame, jump: padFirst ? nil : released.pendingJumpFrame,
                      deadline: padFirst ? nil : released.pendingJumpBeat, settled: settled.sourceFrame,
                      parked: parked.sourceFrame, padOutput: admitted.outputFrame, liftOutput: held.outputFrame,
-                     masterBeatAtPad: admitted.masterBeat)
+                     masterBeatAtPad: admitted.masterBeat, waveformStart: waveformStart,
+                     waveformAtPad: waveformAtPad, cueAtPad: includesOnset ? admitted.a.sourceFrame : nil)
     }
 }

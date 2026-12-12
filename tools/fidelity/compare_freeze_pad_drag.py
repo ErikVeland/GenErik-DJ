@@ -51,13 +51,13 @@ class MusicMixer(MovedLiftMixer):
                 arm.mem_write(pointer, pcm)
 
 
-def prepare_stretch(mixer, library, fixture_path=None):
+def prepare_stretch(mixer, library, fixture_path=None, *, cue_frame=SAVED_FRAME):
     import numpy as np
     from arm_key_lock_synthesis import cache_record
     from compare_native_key_lock_cache import native_records
 
     speed = mixer.playback_rate
-    cue = int(word_float(float_word(SAVED_FRAME / speed)))
+    cue = int(word_float(float_word(cue_frame / speed)))
     first = (cue - int(PREROLL / speed)) // CHUNK_FRAMES
     last = (cue + 3584 + 512 + 1024 + 4096) // CHUNK_FRAMES
     worker = CacheReplay(mixer.archive)

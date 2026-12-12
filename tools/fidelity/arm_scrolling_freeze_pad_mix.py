@@ -120,7 +120,7 @@ class MovedLiftMixer(ScratchMix):
             channel = get(cache + 0x25000 + slot * 0x30 + 0xC)[0]
             arm.mem_write(channel, pack("<i", right) * length)
 
-    def prepare_preview(self, block, following_frames=4096):
+    def prepare_preview(self, block, following_frames=4096, *, source_beat=6 * beat):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.install(self.playback_rate, int(self.key_lock))
@@ -139,10 +139,11 @@ class MovedLiftMixer(ScratchMix):
             put(renderer + 0x134, 1 << 24)
             put(renderer + 0x160, 1 << 24)
 
-        self.seed(SAVED_FRAME, TAG, TAG // 4, following_frames)
-        cache_cue = SAVED_FRAME
+        source = round(source_beat * RATE / (2 * beat))
+        self.seed(source, TAG, TAG // 4, following_frames)
+        cache_cue = source
         if self.key_lock:
-            cache_cue = int(word_float(float_word(SAVED_FRAME / self.playback_rate)))
+            cache_cue = int(word_float(float_word(source / self.playback_rate)))
             self.seed(cache_cue, TAG * 2, TAG // 2, following_frames, stretched=True)
         context = allocate(0x200)
         left, right, *work = (allocate(4096 * 4) for _ in range(6))
@@ -165,7 +166,7 @@ class MovedLiftMixer(ScratchMix):
                 stereo.append(tuple(zip(*channels)))
             return stereo
 
-        self.archive.call(0x1791E0, voice, CLOCK, self.base_tick, 0, stack_args=(6 * beat, 0, 0))
+        self.archive.call(0x1791E0, voice, CLOCK, self.base_tick, 0, stack_args=(source_beat, 0, 0))
         assert pair(*get(renderers[0] + 0x190, 2)) == preview_output - PREROLL
         preview_source = cache_cue - int(PREROLL / self.playback_rate)
         assert pair(*get(renderers[0] + 0xC, 2)) == preview_source

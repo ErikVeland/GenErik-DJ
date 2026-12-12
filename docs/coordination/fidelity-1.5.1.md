@@ -452,6 +452,16 @@ The 12-case controller trace puts the change at drag start (`0x8B`). TDJ1 ignore
 
 The app source is `33ab4465`. The 96 tagged archive controls and 96 direct-transport music controls reproduce their previous results byte for byte. The captured audio, state and replay results are in `TestBuilds/r994-app-freeze-music.KcP3xq/`. Initial pad admission, repeated drags, other recall paths and physical acceptance remain open.
 
+### R994 Initial Freeze pad admission
+
+The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+TDJ1 reads the pad from about 255 source frames before the cue. The incoming pad first contributes at output offset 1. The waveform remains audible through offset 254. GenErik starts the pad read at the cue and applies the two-millisecond transport fade from the last waveform sample. The app also starts the first waveform preview at the requested frame, ahead of TDJ1's read.
+
+The settled pad audio matches within 0.000023% stereo RMS after an offset of 318 output frames at 0.8× or 204 frames at 1.25×. The replay maps TDJ1's sampled pad tick to the app's render boundary. The audio comparison uses a separate offset to measure the difference in the read.
+
+The app source is `f2eddb8f`. The 96 app captures and the 12 paired comparisons are in `TestBuilds/r994-freeze-onset.M9d45k/`. All 96 prior app captures and 96 transport controls reproduce their previous results. The onset test covers a warm pad takeover on a stopped deck. Initial waveform lead-in, the pad start and its outgoing fade, cold admission and physical acceptance remain open.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
