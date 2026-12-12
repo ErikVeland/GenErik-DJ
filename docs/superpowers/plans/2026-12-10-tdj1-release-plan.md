@@ -135,6 +135,7 @@
 - [x] Match early fixed-grid Key Lock lift positions and deadlines across 44.1, 48 and 96 kHz output. [Early lift evidence](../../coordination/fidelity-1.5.1.md#r994-early-saved-loop-lift-on-the-reference-clock)
 - [x] Align the prepared outgoing preview and incoming release through signed file-start lifts. [Stereo phase evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-stereo-phase-through-signed-file-start-lift)
 - [x] Apply the reference-clock gain to the tested prepared Flux release. [Fade gain evidence](../../coordination/fidelity-1.5.1.md#r994-reference-clock-gains-for-prepared-flux-release)
+- [x] Match the reference gain when a lift retires a prepared preview before its fade-in finishes. [Partial fade evidence](../../coordination/fidelity-1.5.1.md#r994-reference-gain-for-a-partly-faded-saved-loop-preview)
 - [x] Carry the reference-clock gain through the prepared file-end handoff and settled voice. [File-end gain evidence](../../coordination/fidelity-1.5.1.md#r994-reference-clock-gains-at-file-end)
 - [x] Apply the reference phase to the settled stop ramp at higher output rates. Preserve the last audible frame. [Stop fade evidence](../../coordination/fidelity-1.5.1.md#r994-reference-phase-of-the-prepared-stop-fade)
 - [x] Keep the queued Sync reference through the tested 32 kHz prepared release and first tempo replacement. [Lower-rate evidence](../../coordination/fidelity-1.5.1.md#r994-sync-reference-below-441-khz)

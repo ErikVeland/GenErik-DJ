@@ -916,21 +916,23 @@ static void check_saved_loop_file_start_phase() {
         bool check_gain;
         double speed;
         unsigned release;
+        bool partial_gain = false;
     };
     for (const PhaseCase &test :
-         {PhaseCase{false, false, 0.5, 570}, {true, false, 1.5, 15212}, {true, true, 0.8, 28074}}) {
+         {PhaseCase{false, false, 0.5, 570}, {true, false, 1.5, 15212},
+          {true, true, 0.8, 28074}, {false, true, 0.625, 764, true}}) {
         bool synced = test.synced, check_gain = test.check_gain;
         double speed = test.speed;
         unsigned release = test.release;
         double bpm = synced ? 120 * speed : 120;
-        double loop_start = synced ? 86 : 0;
+        double loop_start = synced || test.partial_gain ? 86 : 0;
         double loop_end = loop_start + 22050;
         unsigned press = synced ? (unsigned)std::lround(reference_rate / speed) - 512 : 22050;
-        unsigned lift = synced ? 1536 : 64;
+        unsigned lift = synced ? 1536 : test.partial_gain ? 256 : 64;
         if (check_gain) {
             // The incoming and outgoing reads have distinct levels in the measured window.
             for (unsigned frame = 0; frame < cache.size() / 2; ++frame) {
-                bool incoming = frame >= 27244 && frame < 27344;
+                bool incoming = test.partial_gain ? frame < 200 : frame >= 27244 && frame < 27344;
                 cache[frame * 2] = incoming ? 0.5f : 0.1f;
                 cache[frame * 2 + 1] = incoming ? 0.1f : 0.5f;
             }
@@ -988,10 +990,15 @@ static void check_saved_loop_file_start_phase() {
         auto reference = capture(reference_rate);
         auto actual = capture(48000);
         double scale = 48000.0 / reference_rate;
-        unsigned first = (unsigned)std::lround((press + (synced ? release - 240 : release + 160)) * scale);
+        unsigned begin = synced ? release - 240 : release + 160;
         unsigned end = synced ? release - 12 : release + 380;
-        if (check_gain)
+        if (test.partial_gain) {
+            begin = release - 246;
+            end = release - 194;
+        } else if (check_gain) {
             end = release - 183;
+        }
+        unsigned first = (unsigned)std::lround((press + begin) * scale);
         unsigned last = (unsigned)std::lround((press + end) * scale);
         unsigned start = (unsigned)std::lround(press * scale);
         double squared_error = 0, squared_signal = 0;

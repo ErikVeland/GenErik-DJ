@@ -199,7 +199,7 @@ typedef struct {
     bool linear_fade, waveform_entry, cache_tail_overlap, tempo_fade;
     bool weighted_tempo_tail;
     bool outgoing_loop_edge, unlooped_outgoing, promoted_release, promoted_signed_entry, prepared_release;
-    bool retire_eof_tail;
+    bool retire_eof_tail, reference_outgoing_gain;
     retired_loop_voice loop_voice;
 } hotcue_transition;
 
@@ -297,7 +297,7 @@ typedef struct {
     scratch_flux_clock loop_exit_clock;
     loop_resampler loop_playback;
     uint64_t loop_playback_frame, preview_silent_until, queued_loop_cache_ticket;
-    double saved_loop_report_phase, saved_loop_preview_phase, saved_loop_exit_reference;
+    double saved_loop_report_phase, saved_loop_preview_phase, saved_loop_exit_reference, preview_retire_end_reference;
 } dry_transition;
 
 enum { SYNC_LEGACY = 0, SYNC_TEMPO_ONLY, SYNC_BAR };
@@ -646,6 +646,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->queued_loop_cache_ticket = 0;
     t->saved_loop_preview_phase = 0;
     t->preview_retiring = false;
+    t->preview_retire_end_reference = 0;
     t->preview_silent_until = 0;
     t->prepared_varispeed = false;
     t->saved_loop_audition = false;
@@ -1952,10 +1953,11 @@ static double held_tempo_retiring_steps(const hotcue_transition *fade) {
 }
 
 static double promoted_release_outgoing_gain(const hotcue_transition *fade, unsigned age, double phase) {
-    // A preview still fading in keeps its gain at the takeover.
-    if (fade->reference_fade_step && fade->tail_count && fade->promoted_outgoing_gain == (fade->length - 1.0) / fade->length) {
-        double remaining = PREPARED_HOTCUE_FADE_LEAD - (age * fade->reference_fade_step - phase);
+    if (fade->reference_fade_step && fade->tail_count &&
+        (fade->reference_outgoing_gain || fade->promoted_outgoing_gain == (fade->length - 1.0) / fade->length)) {
         double length = PREPARED_HOTCUE_FADE_LEAD + 1;
+        double start = fade->reference_outgoing_gain ? fade->promoted_outgoing_gain * length : PREPARED_HOTCUE_FADE_LEAD;
+        double remaining = start - (age * fade->reference_fade_step - phase);
         return fmax(0, fmin(length, remaining)) / length;
     }
     return fmax(0, fade->promoted_outgoing_gain - (double)age / fade->length);
@@ -3373,15 +3375,23 @@ static void retire_prepared_preview(tdj_engine *e, int index, uint64_t until_fad
     deck *d = &e->decks[index];
     dry_transition *transition = &e->transitions[index];
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
-    if (!slot || !transition->preview_fade || until_fade >= segment ||
+    if (!slot || transition->preview_retiring || !transition->preview_fade || until_fade >= segment ||
         until_fade >= length - transition->preview_fade ||
         prepared_hotcue_waits_for_file(transition, d->position, e->frame))
         return;
     double entry = prepared_hotcue_preroll(d->pending_loop_position, d->asset->rate, slot->request.speed, true);
     // Use the archive's segment start while both voices can meet at the handoff.
     if (entry >= 0 && (saved_loop_cache_covers_release(e, d, slot, entry, length) ||
-                       saved_loop_cache_covers_end(e, d, slot, entry)))
+                       saved_loop_cache_covers_end(e, d, slot, entry))) {
+        if (e->rate > 44100) {
+            double scale = 44100 / e->rate;
+            double first = ((double)e->frame - (length - transition->preview_fade)) * scale;
+            double retire = (double)e->frame * scale;
+            // Count the preview's gain steps on the reference clock from its first readable sample.
+            transition->preview_retire_end_reference = 2 * round(retire) - round(first);
+        }
         transition->preview_retiring = true;
+    }
 }
 
 static bool prepared_loop_release_has_tail(const dry_transition *transition) {
@@ -3709,10 +3719,17 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
             }
         }
     }
+    if (tail.reference_fade_step && tail.tail_count && transition->preview_retire_end_reference) {
+        double reference_start = (double)e->frame * tail.reference_fade_step + transition->saved_loop_report_phase;
+        double steps = transition->preview_retire_end_reference - reference_start;
+        tail.promoted_outgoing_gain = fmax(0, fmin(PREPARED_HOTCUE_FADE_LEAD, steps)) / (PREPARED_HOTCUE_FADE_LEAD + 1);
+        tail.reference_outgoing_gain = true;
+    }
     transition->preview_fade = 0;
     transition->preview_started = false;
     transition->saved_loop_preview_phase = 0;
     transition->preview_retiring = false;
+    transition->preview_retire_end_reference = 0;
     transition->preview_silent_until = 0;
     transition->pending = false;
     transition->remaining = 0;
@@ -8701,6 +8718,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             double dl = source_l + bypass_l, dr = source_r + bypass_r;
             if (transition->preview_fade && incoming_ready && !preview_silent) {
                 double gain = 1 - (double)transition->preview_fade / preview_fade_length;
+                if (transition->preview_retire_end_reference) {
+                    double steps = transition->preview_retire_end_reference - (double)e->frame * 44100 / e->rate;
+                    gain = fmax(0, fmin(PREPARED_HOTCUE_FADE_LEAD, steps)) / (PREPARED_HOTCUE_FADE_LEAD + 1);
+                }
                 dl *= gain;
                 dr *= gain;
                 bypass_l *= gain;
