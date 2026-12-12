@@ -35,6 +35,8 @@ bool tdj_keylock_limits(double rate, int *input, int *output, int *seek);
 tdj_keylock *tdj_keylock_create(double output_rate);
 void tdj_keylock_destroy(tdj_keylock *processor);
 void tdj_keylock_reset(tdj_keylock *processor);
+// After a reset, start with the raw input and ramp in the stretched output.
+void tdj_keylock_fade_in(tdj_keylock *processor);
 // Render-consumer queries.
 bool tdj_keylock_spectral(const tdj_keylock *processor);
 bool tdj_keylock_fully_spectral(const tdj_keylock *processor);

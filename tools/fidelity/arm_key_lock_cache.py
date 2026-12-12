@@ -57,27 +57,32 @@ class CacheReplay:
         rate = float_word(speed)
         put(REQUEST, 0, chunk, 0, 0, rate, 0, 1, 0, 0)
         self.archive.call(0x18B0CE, self.cache, REQUEST, 0)
-        assert self.events == expected, (chunk, speed, self.events)
-        assert bool(self.events) == bool(self.archive.reads), (chunk, speed, self.archive.reads)
+        if expected is not None:
+            assert self.events == expected, (chunk, speed, self.events)
+            assert bool(self.events) == bool(self.archive.reads), (chunk, speed, self.archive.reads)
+        channels = self.pcm(chunk, speed)
+        assert all(any(channel) for channel in channels)
+        prefix = b"".join(channel[:OVERLAP_FRAMES * 4] for channel in channels)
+        tail = b"".join(channel[CHUNK_FRAMES * 4:] for channel in channels)
+        return {
+            "chunk": chunk,
+            "speed": speed,
+            "events": self.events.copy(),
+            "pcm_reads": self.archive.reads.copy(),
+            "pcm_sha256": sha256(b"".join(channels)).hexdigest(),
+            "prefix_sha256": sha256(prefix).hexdigest(),
+            "tail_sha256": sha256(tail).hexdigest() if tail else None,
+        }
+
+    def pcm(self, chunk, speed):
+        rate = float_word(speed)
         for slot in range(SLOTS):
             record = self.records + slot * 0x30
             if not arm.mem_read(record, 1)[0] or get(record + 0x10)[0] != chunk or get(record + 0x28)[0] != rate:
                 continue
             length = CHUNK_FRAMES if speed == 1 else CHUNK_FRAMES + OVERLAP_FRAMES
             assert get(record + 0x1C, 2) == (length, 0)
-            channels = [bytes(arm.mem_read(pointer, length * 4)) for pointer in get(record + 8, 2)]
-            assert all(any(channel) for channel in channels)
-            prefix = b"".join(channel[:OVERLAP_FRAMES * 4] for channel in channels)
-            tail = b"".join(channel[CHUNK_FRAMES * 4:] for channel in channels)
-            return {
-                "chunk": chunk,
-                "speed": speed,
-                "events": self.events.copy(),
-                "pcm_reads": self.archive.reads.copy(),
-                "pcm_sha256": sha256(b"".join(channels)).hexdigest(),
-                "prefix_sha256": sha256(prefix).hexdigest(),
-                "tail_sha256": sha256(tail).hexdigest() if tail else None,
-            }
+            return tuple(bytes(arm.mem_read(pointer, length * 4)) for pointer in get(record + 8, 2))
         raise AssertionError(f"Missing cache record for chunk {chunk} at {speed}x")
 
 

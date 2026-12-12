@@ -86,7 +86,8 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false) async throws -> (
+    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false, outputRate: Double = 48000,
+                                    sourceRate: Double = 44100) async throws -> (
         PlaybackController, PlaybackController, URL, Track, WorkspaceStore
     ) {
         var project = URL(fileURLWithPath: #filePath)
@@ -96,15 +97,27 @@ import Testing
         var complete = false
         defer { if !complete { try? FileManager.default.removeItem(at: root) } }
         let store = try WorkspaceStore(root: root)
-        try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("source.wav"))
+        let media = store.mediaDirectory.appendingPathComponent("source.wav")
+        if sourceRate == 44100 {
+            try FileManager.default.copyItem(at: source, to: media)
+        } else {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sourceRate, channels: 2))
+            let frames = AVAudioFrameCount(sourceRate)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            let channels = try #require(buffer.floatChannelData)
+            buffer.frameLength = frames
+            for channel in 0..<2 { channels[channel].initialize(repeating: 0.25, count: Int(frames)) }
+            let file = try AVAudioFile(forWriting: media, settings: format.settings)
+            for _ in 0..<16 { try file.write(from: buffer) }
+        }
         let analysis = AudioAnalysis(
             implementation: "stream-loader-fixture", configurationID: "fixture",
-            contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: 44100, frameCount: 705600,
+            contentSHA256: try AudioAnalyzer.sha256(url: media), sampleRate: sourceRate, frameCount: Int64(16 * sourceRate),
             channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: bpm, beatAnchorFrame: 0, tempoConfidence: 1,
             key: nil, keyConfidence: 0, chroma: [], timbre: [])
         let track = try Track(title: "Stream loader fixture", mediaFilename: "source.wav", analysis: analysis)
-        let streamed = try PlaybackController(offline: true, streamingPlayback: true)
-        let reference = try PlaybackController(offline: true, streamingPlayback: streamReference)
+        let streamed = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: true)
+        let reference = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: streamReference)
         try await streamed.load(track: track, store: store, deck: .a)
         try await reference.load(track: track, store: store, deck: .a)
         complete = true
@@ -611,6 +624,231 @@ import Testing
         #expect(streamed.sourcePreparationFailures == 0)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+    func parkedLoopWarmsThroughPlaybackController(atFileEnd: Bool) async throws {
+        let (streamed, resident, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let fileEnd = Double(track.analysis.frameCount)
+        let loop = atFileEnd ? (fileEnd - 22050)..<fileEnd : 44100.0..<66150
+        for controller in [streamed, resident] {
+            try controller.setKeylock(true, deck: .a)
+            try controller.setSync(false, deck: .a)
+            try controller.setFreeRate(0.8, deck: .a)
+            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+            let parked = try #require(controller.snapshotAndMessages().0)
+            #expect(parked.a.loopEnabled && !parked.anyDeckActive)
+            // The gate lets this call retrieve existing work only.
+            controller.core.performanceWorkGate.setProtected(true)
+            let warming = controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked)
+            controller.core.performanceWorkGate.setProtected(false)
+            let ready = await (try #require(warming)).value
+            #expect(ready)
+        }
+        for controller in [streamed, resident] {
+            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
+            await controller.flushSourcePreparations()
+        }
+        let previewBlocks = atFileEnd ? 246 : 16
+        for _ in 0..<previewBlocks {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        if atFileEnd {
+            let wrapped = try #require(streamed.core.snapshot()?.a)
+            #expect(wrapped.phase == .playing && wrapped.loopEnabled)
+            #expect(wrapped.sourceFrame < loop.lowerBound + 1100)
+        }
+        for controller in [streamed, resident] {
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: loop.lowerBound, quantum: 0)
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
+            await controller.flushSourcePreparations()
+        }
+        let releaseBlocks = atFileEnd ? 252 : 24
+        for _ in 0..<releaseBlocks {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        #expect(streamed.core.snapshot()?.a.loopEnabled == false)
+        if atFileEnd {
+            #expect(streamed.core.snapshot()?.a.phase == .ended)
+            #expect(streamed.core.snapshot()?.a.sourceFrame == fileEnd)
+        }
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (1.0, false, false), (1.25, true, false), (1.25, false, false), (1.0, false, true),
+    ]) @MainActor
+    func fluxLiftUsesTheEndOfFile(scenario: (speed: Double, prepared: Bool, releaseInsideFile: Bool)) async throws {
+        let (streamed, resident, root, track, _) = try await fixture()
+        defer {
+            streamed.core.performanceWorkGate.setProtected(false)
+            resident.core.performanceWorkGate.setProtected(false)
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let (speed, prepared, releaseInsideFile) = scenario
+        let fileEnd = Double(track.analysis.frameCount)
+        let loop = (fileEnd - 22050)..<fileEnd
+        for controller in [streamed, resident] {
+            controller.core.performanceWorkGate.setProtected(!prepared)
+            try controller.setSync(false, deck: .a)
+            try controller.setKeylock(true, deck: .a)
+            try controller.setFreeRate(speed, deck: .a)
+            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+            if speed != 1 {
+                let parked = try #require(controller.core.snapshot())
+                let preparation = controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked)
+                if prepared {
+                    let work = try #require(preparation)
+                    #expect(await work.value)
+                } else {
+                    #expect(preparation == nil)
+                }
+            }
+            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
+            await controller.flushSourcePreparations()
+        }
+        let snapshot = try #require(streamed.core.snapshot())
+        let previewSourceFrames = releaseInsideFile ? 21696.0 : 22272.0
+        let previewFrames = Int((previewSourceFrames * snapshot.sampleRate / (track.analysis.sampleRate * speed)).rounded())
+        for offset in stride(from: 0, to: previewFrames, by: 128) {
+            let count = min(128, previewFrames - offset)
+            let actual = streamed.core.renderOffline(frames: count)
+            let expected = resident.core.renderOffline(frames: count)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        for controller in [streamed, resident] {
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: loop.lowerBound, quantum: 0)
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
+            await controller.flushSourcePreparations()
+            let pending = try #require(controller.core.snapshot()?.a.pendingLoopPosition)
+            if releaseInsideFile {
+                #expect(pending < fileEnd && fileEnd - pending < 256)
+            } else {
+                #expect(pending > fileEnd)
+            }
+        }
+        for _ in 0..<8 {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        let end = try #require(streamed.core.snapshot()?.a)
+        #expect(end.phase == .ended && end.sourceFrame == fileEnd && end.continuingFrame == fileEnd)
+        #expect(!end.loopEnabled && !end.jumpPending)
+        #expect(streamed.sourcePreparationFailures == 0 && !streamed.core.streamingSummary().continuityFailed)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (0.8, 1.25, false, true, false), (1.25, 0.8, false, true, false),
+        (0.8, 1.25, true, true, false), (1.25, 0.8, true, false, false),
+        (0.8, 1.25, true, true, true), (1.25, 0.8, true, false, true),
+    ]) @MainActor
+    func savedLoopTempoEdit(scenario: (oldSpeed: Double, newSpeed: Double, held: Bool, synced: Bool, nearLoopOut: Bool)) async throws {
+        let (streamed, resident, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let (oldSpeed, newSpeed, held, synced, nearLoopOut) = scenario
+        let loop = 44100.0..<66150.0
+        func setRate(_ speed: Double, on controller: PlaybackController) throws {
+            if synced {
+                try controller.setMasterBPM(120 * speed)
+            } else {
+                try controller.setFreeRate(speed, deck: .a)
+            }
+        }
+        func lift(on controller: PlaybackController) async throws {
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: loop.lowerBound, quantum: 0)
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
+            await controller.flushSourcePreparations()
+        }
+        for controller in [streamed, resident] {
+            try controller.setSync(synced, deck: .a)
+            try controller.setKeylock(true, deck: .a)
+            try setRate(oldSpeed, on: controller)
+            try controller.perform(.loop, deck: .a, value: loop.lowerBound, end: loop.upperBound)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+            if held && synced {
+                let parked = try #require(controller.core.snapshot())
+                let work = try #require(controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+                #expect(await work.value)
+            }
+            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
+            await controller.flushSourcePreparations()
+            for _ in 0..<(held ? 12 : 25) { _ = controller.core.renderOffline(frames: 128) }
+            if nearLoopOut {
+                let preview = try #require(controller.core.snapshot())
+                let sourceFrames = loop.upperBound - 64 - preview.a.sourceFrame
+                let outputFrames = Int((sourceFrames * preview.sampleRate / (track.analysis.sampleRate * oldSpeed)).rounded())
+                for offset in stride(from: 0, to: outputFrames, by: 128) {
+                    _ = controller.core.renderOffline(frames: min(128, outputFrames - offset))
+                }
+            } else if !held {
+                try await lift(on: controller)
+                _ = controller.core.renderOffline(frames: 128)
+                let pending = try #require(controller.core.snapshot()?.a)
+                try #require(pending.jumpPending && pending.pendingLoopPosition == loop.upperBound)
+            }
+        }
+        let before = try #require(streamed.core.snapshot())
+        for controller in [streamed, resident] {
+            try setRate(newSpeed, on: controller)
+            await controller.flushSourcePreparations()
+        }
+        let lead = Int((512 * before.sampleRate / track.analysis.sampleRate).rounded())
+        let queued = try #require(streamed.core.snapshot())
+        let pendingFrames = (queued.a.pendingJumpBeat - queued.masterBeat) * queued.sampleRate * 60 / queued.masterBPM
+        if !held { #expect(abs(pendingFrames - Double(lead)) < 0.001) }
+        for offset in stride(from: 0, to: lead, by: 128) {
+            let count = min(128, lead - offset)
+            let actual = streamed.core.renderOffline(frames: count)
+            let expected = resident.core.renderOffline(frames: count)
+            #expect(actual.left == expected.left && actual.right == expected.right)
+        }
+        #expect(streamed.core.snapshot()?.a.jumpPending == !held)
+        let actual = streamed.core.renderOffline(frames: 1)
+        let expected = resident.core.renderOffline(frames: 1)
+        #expect(actual.left == expected.left && actual.right == expected.right)
+        let released = try #require(streamed.core.snapshot()?.a)
+        #expect(released.phase == .playing && released.loopEnabled == held && !released.jumpPending)
+        if nearLoopOut {
+            #expect(before.a.sourceFrame > loop.upperBound - 128)
+            #expect(released.sourceFrame >= loop.lowerBound && released.sourceFrame < loop.lowerBound + 1024)
+        } else {
+            #expect(released.sourceFrame > before.a.sourceFrame && released.sourceFrame - before.a.sourceFrame < 1024)
+        }
+        if held {
+            #expect(released.touchActive && released.loopStart == loop.lowerBound && released.loopEnd == loop.upperBound)
+            #expect(released.continuingFrame == before.a.continuingFrame)
+            for controller in [streamed, resident] { try await lift(on: controller) }
+            let planned = try #require(streamed.core.snapshot()?.a)
+            #expect(!planned.touchActive && planned.jumpPending)
+            #expect(planned.pendingLoopPosition == resident.core.snapshot()?.a.pendingLoopPosition)
+        } else {
+            #expect(abs(released.sourceFrame - released.continuingFrame) < 2)
+        }
+        #expect(streamed.sourcePreparationFailures == 0 && !streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [0.8, 1.0, 1.5])
     @MainActor func coldHotcuePreviewsParksAndExitsThePreparedLoop(speed: Double) async throws {
         let (streamed, reference, root, _, _) = try await fixture()
@@ -795,8 +1033,10 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    @MainActor func coldSavedLoopPadAndWaveformTransferWithoutStalePlayback(waveformFirst: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    @MainActor func coldSavedLoopPadAndWaveformTransferWithoutStalePlayback(
+        waveformFirst: Bool, loopSlicer: Bool
+    ) async throws {
         let (streamed, reference, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -809,9 +1049,14 @@ import Testing
         model.loaded[.a] = track.id
         model.performance.slicerQuantize = false
         model.performance.cues[track.id] = [0: .init(frame: frame, loopEnd: frame + 22050)]
+        if loopSlicer {
+            try streamed.perform(.loop, deck: .a, value: 0, end: 44100)
+            await streamed.flushSourcePreparations()
+        }
         model.refreshPlayback()
         model.toggleFreeze(deck: .a)
         model.viewport[.a] = 22050
+        let waveformEnd = loopSlicer ? 16537.5 : 0.0
         let session = WaveformGestureSession()
         func waveform(_ phase: SurfaceEvent.Phase, at x: Double) {
             session.handle(
@@ -822,20 +1067,37 @@ import Testing
         if waveformFirst {
             waveform(.began, at: 0.3)
             await streamed.flushSourcePreparations()
-            try #require(streamed.core.snapshot()?.a.touchEnd == 16537.5)
+            let slice = try #require(streamed.core.snapshot()?.a)
+            try #require(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == waveformEnd)
+            #expect(slice.ordinaryFreezeActive == !loopSlicer && slice.loopEnabled == loopSlicer)
         }
         model.pressHotcuePad(slot: 0, deck: .a)
         _ = streamed.snapshotAndMessages()
         try #require(streamed.preparingSourceDecks.contains(.a))
 
         if waveformFirst {
-            waveform(.moved, at: 0.55)
-            waveform(.ended, at: 0.55)
-            #expect(streamed.core.snapshot()?.a.touchEnd == 16537.5)
+            if loopSlicer { waveform(.moved, at: 0.55) }
+            waveform(.ended, at: loopSlicer ? 0.55 : 0.3)
+            #expect(streamed.core.snapshot()?.a.touchStart == 11025)
+            #expect(streamed.core.snapshot()?.a.touchEnd == waveformEnd)
             await streamed.flushSourcePreparations()
-            let pad = try #require(streamed.core.snapshot()?.a)
-            #expect(pad.phase == .playing && pad.touchActive && pad.sourceFrame == 12 * 44100)
-            #expect(pad.loopEnabled && pad.touchEnd == 0)
+            let preview = try #require(streamed.core.snapshot())
+            let pad = preview.a
+            #expect(pad.phase == .playing && pad.touchActive && pad.touchEnd == 0)
+            #expect(pad.sourceFrame == (loopSlicer ? 12 * 44100 : frame))
+            #expect(pad.loopEnabled == loopSlicer)
+            #expect(model.frozen.contains(.a) == loopSlicer)
+            if !loopSlicer {
+                let framesToLoopOut = Int(ceil(22050 * preview.sampleRate / 44100))
+                for _ in 0..<(framesToLoopOut / 512) {
+                    _ = streamed.core.renderOffline(frames: 512)
+                }
+                _ = streamed.core.renderOffline(frames: 32 + framesToLoopOut % 512)
+                #expect((streamed.core.snapshot()?.a.sourceFrame ?? 0) > frame + 22050)
+                let audioPastLoopOut = streamed.core.renderOffline(frames: 512)
+                #expect(audioPastLoopOut.left.contains { abs($0) > 0.0001 })
+                #expect(audioPastLoopOut.right.contains { abs($0) > 0.0001 })
+            }
             #expect(model.finishHotcuePad(slot: 0, deck: .a))
             #expect(streamed.core.snapshot()?.a.sourceFrame == frame)
         } else {
@@ -843,13 +1105,417 @@ import Testing
             #expect(!model.finishHotcuePad(slot: 0, deck: .a))
             await streamed.flushSourcePreparations()
             let slice = try #require(streamed.core.snapshot()?.a)
-            #expect(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == 16537.5 && !slice.loopEnabled)
+            #expect(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == waveformEnd)
+            #expect(slice.ordinaryFreezeActive == !loopSlicer && slice.loopEnabled == loopSlicer)
             waveform(.ended, at: 0.3)
         }
         await streamed.flushSourcePreparations()
         #expect(streamed.core.snapshot()?.a.phase == .paused)
         #expect(streamed.sourcePreparationFailures == 0 && streamed.rejectedCommandCount == 0)
         #expect(!streamed.core.streamingSummary().continuityFailed)
+        await model.finishForShutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    @MainActor func savedLoopPadReplacesSyncedFreezePreviewWithoutWaitingForQuantize(
+        waveformAlreadyAudible: Bool, moved: Bool
+    ) async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let generation = try #require(reference.generations[.a])
+        let peer = try #require(reference.core.asset(generation: generation))
+        for controller in [streamed, reference] {
+            try await controller.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true)
+            try controller.setSync(true, deck: .a)
+            try controller.play(.b)
+            _ = controller.core.renderOffline(frames: 512)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.quantize = 1
+        let cue = 12 * track.analysis.sampleRate + 123
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 22050)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = 6 * track.analysis.sampleRate
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double = 0.06) {
+            let finger = SurfacePoint(id: 1, x: x, y: 0.5)
+            session.handle(.init(phase: phase, points: [finger], ending: phase == .ended ? [finger.id] : []),
+                           model: model, deck: .a, span: 12 * track.analysis.sampleRate, superSlicerEnabled: false)
+        }
+
+        waveform(.began)
+        let queued = try #require(streamed.core.snapshot()?.a)
+        try #require(queued.phase == .queued && queued.ordinaryFreezeActive)
+        if waveformAlreadyAudible {
+            for _ in 0..<50 { _ = streamed.core.renderOffline(frames: 512) }
+            try #require(streamed.core.snapshot()?.a.phase == .playing)
+        }
+        model.pressHotcuePad(slot: 0, deck: .a)
+        if moved { waveform(.moved, x: 0.31) }
+        waveform(.ended, x: moved ? 0.31 : 0.06)
+        _ = streamed.snapshotAndMessages()
+        try #require(streamed.preparingSourceDecks.contains(.a))
+        if !waveformAlreadyAudible {
+            for _ in 0..<50 {
+                let actual = streamed.core.renderOffline(frames: 512)
+                let control = reference.core.renderOffline(frames: 512)
+                #expect(actual.left == control.left && actual.right == control.right)
+            }
+        }
+        await streamed.flushSourcePreparations()
+        let held = try #require(streamed.core.snapshot()?.a)
+        #expect(held.phase == .playing && held.synced && held.touchActive && !held.loopEnabled)
+        #expect(held.sourceFrame == cue)
+        #expect(!model.frozen.contains(.a))
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        #expect(streamed.core.snapshot()?.a.sourceFrame == cue)
+        #expect(streamed.rejectedCommandCount == 0 && streamed.sourcePreparationFailures == 0)
+        await model.finishForShutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["lift", "ready-pad", "cold-pad"])
+    @MainActor func preparedSyncedFreezeHandlesLiftAndPadDuringQueue(action: String) async throws {
+        let rate = 44100.0
+        let waveCue = 35280.0
+        let padCue = action == "ready-pad" ? waveCue + 20 : 132300
+        let (streamed, reference, root, track, store) = try await fixture(bpm: 150, outputRate: rate)
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let generation = try #require(reference.generations[.a])
+        let peer = try #require(reference.core.asset(generation: generation))
+        try await streamed.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true)
+        try streamed.setMasterBPM(120)
+        try streamed.setSync(true, deck: .a)
+        try streamed.setKeylock(true, deck: .a)
+        await streamed.flushSourcePreparations()
+
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        model.performance.quantize = 0.25
+        model.performance.cues[track.id] = [0: .init(frame: padCue, loopEnd: padCue + rate / 2)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = waveCue
+        let session = WaveformGestureSession()
+        model.setFreezeWaveformPreparationSpan(waveCue * 2, deck: .a, owner: ObjectIdentifier(session))
+        let pad = try #require(streamed.core.freezePadCachePreparation(deck: .a, pad: 0))
+        let wave = try #require(streamed.core.freezeWaveformCachePreparation(deck: .a, column: 4))
+        try #require(await pad.value)
+        try #require(await wave.value)
+
+        try streamed.play(.b)
+        _ = streamed.core.renderOffline(frames: 512)
+        let finger = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+        func waveform(_ phase: SurfaceEvent.Phase) {
+            session.handle(.init(phase: phase, points: [finger], ending: phase == .ended ? [1] : []),
+                           model: model, deck: .a, span: waveCue * 2, superSlicerEnabled: false)
+        }
+        waveform(.began)
+        await streamed.flushSourcePreparations()
+        let queued = try #require(streamed.core.snapshot())
+        try #require(queued.a.phase == .queued && queued.a.synced && queued.a.speed == 0.8)
+        #expect(queued.a.sourceFrame == waveCue)
+        let target = try #require(queued.a.targetBeat)
+        let framesPerBeat = rate * 60 / queued.masterBPM
+        let wait = Int(ceil((target - queued.masterBeat) * framesPerBeat - 1e-6))
+        try #require(wait > 255)
+        func render(_ frames: Int) {
+            for first in stride(from: 0, to: frames, by: 128) {
+                _ = streamed.core.renderOffline(frames: min(128, frames - first))
+            }
+        }
+        if action != "lift" {
+            render(wait - 255 + 32)
+            let leading = try #require(streamed.core.snapshot()?.a)
+            #expect(leading.phase == .queued && leading.sourceFrame < waveCue)
+            model.pressHotcuePad(slot: 0, deck: .a)
+            await streamed.flushSourcePreparations()
+            waveform(.ended)
+            let held = try #require(streamed.core.snapshot()?.a)
+            #expect(held.phase == .playing && held.synced && held.touchActive && !held.loopEnabled)
+            let padRead = (Double(Int(Float(padCue) / Float(0.8))) - 318) * Double(Float(0.8))
+            #expect(abs(held.sourceFrame - (action == "ready-pad" ? padRead : padCue)) < 1e-6)
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        } else {
+            waveform(.ended)
+        }
+        render(wait + 256)
+        let settled = try #require(streamed.core.snapshot())
+        #expect(settled.a.phase == .paused && settled.a.sourceFrame == (action == "lift" ? waveCue : padCue))
+        #expect(settled.b.phase == .playing)
+        #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
+        await model.finishForShutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "pad-first-then-play",
+                                              "park-before-deadline", "cancel-drag", "pad-first-then-cancel", "cancel-pad"],
+          [(44100.0, 44100.0), (44100.0, 48000.0), (48000.0, 44100.0), (48000.0, 48000.0)])
+    @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String, rates: (source: Double, output: Double)) async throws {
+        let outputRate = rates.output
+        let (streamed, reference, root, track, _) = try await fixture(outputRate: outputRate, sourceRate: rates.source)
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let sourceRate = track.analysis.sampleRate
+        let referenceScale = sourceRate / 44100
+        let cue = 12 * sourceRate + 123
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + sourceRate / 2)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = sourceRate / 2
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+            session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                 ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                           model: model, deck: .a, span: sourceRate, superSlicerEnabled: false)
+        }
+
+        waveform(.began, x: 0.3)
+        await streamed.flushSourcePreparations()
+        model.pressHotcuePad(slot: 0, deck: .a)
+        await streamed.flushSourcePreparations()
+        _ = streamed.core.renderOffline(frames: 512)
+        let pad = try #require(streamed.core.snapshot()?.a)
+        waveform(.moved, x: 0.55)
+        await streamed.flushSourcePreparations()
+        let scratch = try #require(streamed.core.snapshot()?.a)
+        let report = floor(pad.sourceFrame / referenceScale) + 1
+        let firstRead = (round(round(report * 4096 / 22050) * 22050 / 4096) - 255) * referenceScale
+        #expect(abs(scratch.sourceFrame - firstRead) < 0.000001)
+        #expect(scratch.touchActive && !scratch.loopEnabled)
+        let onset = streamed.core.renderOffline(frames: 256)
+        #expect(onset.left.contains { abs($0) > 0.0001 } && onset.right.contains { abs($0) > 0.0001 })
+        waveform(.moved, x: 0.67)
+        let before = try #require(streamed.core.snapshot())
+        try #require(before.a.phase == .playing && before.a.touchActive && !before.a.loopEnabled)
+        #expect(abs(before.a.sourceFrame - firstRead - 256 * sourceRate / outputRate) < 0.000001)
+        #expect(!before.a.jumpPending)
+        let padFirst = order.hasPrefix("pad-first")
+        if padFirst {
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+            let stillDragging = try #require(streamed.core.snapshot()?.a)
+            try #require(stillDragging.phase == .playing && stillDragging.touchActive)
+            #expect(stillDragging.sourceFrame == before.a.sourceFrame)
+        }
+        if order == "cancel-pad" { #expect(model.finishHotcuePad(slot: 0, deck: .a, cancelled: true)) }
+        waveform(order == "cancel-drag" || order == "pad-first-then-cancel" ? .cancelled : .ended, x: 0.67)
+        await streamed.flushSourcePreparations()
+
+        if order != "pad-first-then-cancel" && order != "cancel-pad" {
+            let queued = try #require(streamed.core.snapshot()?.a)
+            try #require(queued.jumpPending && queued.touchActive && !queued.loopEnabled)
+            let lookahead = floor(Float(before.masterBPM) * Float(512.0 * 4096 / 44100) / 60)
+            let deadline = (floor(before.masterBeat * 4096) + Double(lookahead)) / 4096
+            let frames = Int(floor((deadline - before.masterBeat) * 60 * before.sampleRate / before.masterBPM + 0.000001))
+            let projected = before.a.sourceFrame / referenceScale + Double(frames) * 44100 / before.sampleRate * before.a.speed
+            let entry = round(round(projected * 4096 / 22050) * 22050 / 4096) * referenceScale
+            #expect(queued.pendingJumpFrame == entry)
+            #expect(!queued.pendingJumpIsLoop && queued.pendingTouchEnd == 0)
+            if order != "park-before-deadline" {
+                _ = streamed.core.renderOffline(frames: frames)
+                #expect(streamed.core.snapshot()?.a.jumpPending == true)
+                _ = streamed.core.renderOffline(frames: 1)
+                let restarted = try #require(streamed.core.snapshot()?.a)
+                #expect(!restarted.jumpPending && restarted.touchActive)
+                #expect(restarted.touchStart == entry)
+                #expect(abs(restarted.sourceFrame - entry - sourceRate / before.sampleRate) < 0.000001)
+            }
+            if order == "pad-first-then-play" {
+                model.pressPlay(deck: .a)
+                await streamed.flushSourcePreparations()
+                _ = streamed.core.renderOffline(frames: 1024)
+                let playing = try #require(streamed.core.snapshot()?.a)
+                #expect(playing.phase == .playing && !playing.touchActive)
+                #expect(playing.sourceFrame > entry)
+                #expect(!model.finishHotcuePad(slot: 0, deck: .a))
+                #expect(streamed.rejectedCommandCount == 0 && !streamed.core.streamingSummary().continuityFailed)
+                await model.finishForShutdown()
+                return
+            }
+            if padFirst {
+                model.pressHotcuePad(slot: 0, deck: .a)
+                await streamed.flushSourcePreparations()
+            }
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        }
+        _ = streamed.core.renderOffline(frames: 1024)
+        let parked = try #require(streamed.core.snapshot()?.a)
+        #expect(parked.phase == .paused && parked.sourceFrame == cue && !parked.jumpPending)
+        #expect(streamed.rejectedCommandCount == 0 && !streamed.core.streamingSummary().continuityFailed)
+        await model.finishForShutdown()
+    }
+
+    @Test(
+        .timeLimit(.minutes(1)), arguments: [44100.0, 48000.0, 96000.0, 192000.0],
+        [(false, false), (false, true), (true, false), (true, true)])
+    @MainActor func savedFreezePadsUseTheirOwnPreparedKeyLockReturns(
+        rate: Double, gestures: (padFirst: Bool, waveformAudible: Bool)
+    ) async throws {
+        let (padFirst, waveformAudible) = gestures
+        let (streamed, reference, root, track, _) = try await fixture(outputRate: 44100, sourceRate: rate)
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try streamed.setSync(false, deck: .a)
+        try streamed.setFreeRate(0.8, deck: .a)
+        try streamed.setKeylock(true, deck: .a)
+        await streamed.flushSourcePreparations()
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let cues = [0: 6 * rate + 123, 7: 12 * rate + 123]
+        model.performance.cues[track.id] = cues.mapValues { .init(frame: $0, loopEnd: $0 + rate / 2) }
+        model.refreshPlayback()
+        for slot in cues.keys {
+            let preparation = try #require(streamed.core.freezePadCachePreparation(deck: .a, pad: slot))
+            try #require(await preparation.value)
+        }
+
+        for slot in [7, 0] {
+            let cue = try #require(cues[slot])
+            model.toggleFreeze(deck: .a)
+            model.viewport[.a] = rate / 2
+            let session = WaveformGestureSession()
+            func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+                session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                     ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                               model: model, deck: .a, span: rate, superSlicerEnabled: false)
+            }
+            waveform(.began, x: 0.3)
+            await streamed.flushSourcePreparations()
+            if waveformAudible {
+                for _ in 0..<8 { _ = streamed.core.renderOffline(frames: 128) }
+            }
+            model.pressHotcuePad(slot: slot, deck: .a)
+            await streamed.flushSourcePreparations()
+            let admitted = try #require(streamed.core.snapshot()?.a)
+            let clockCue = cue * 44100 / rate
+            let archiveRead = (Double(Int(Float(clockCue) / Float(0.8))) - 318) * Double(Float(0.8)) * rate / 44100
+            #expect(admitted.touchStart == cue)
+            #expect(admitted.sourceFrame == (waveformAudible ? archiveRead : cue))
+            for _ in 0..<4 { _ = streamed.core.renderOffline(frames: 128) }
+            waveform(.moved, x: 0.55)
+            await streamed.flushSourcePreparations()
+            for _ in 0..<4 { _ = streamed.core.renderOffline(frames: 128) }
+            let scratchFrame = try #require(streamed.core.snapshot()?.a.sourceFrame)
+            if padFirst { #expect(model.finishHotcuePad(slot: slot, deck: .a)) }
+            waveform(.ended, x: 0.55)
+            await streamed.flushSourcePreparations()
+            let release = try #require(streamed.core.snapshot())
+            let released = release.a
+            #expect(released.speed == 0.8)
+            #expect(released.keylock)
+            try #require(released.jumpPending && released.touchActive)
+            #expect(released.pendingGridReset == nil)
+            let secondsUntilReturn = (released.pendingJumpBeat - release.masterBeat) * 60 / release.masterBPM
+            let cacheLead = Double(Int(255 / Float(released.speed)))
+            let fadeLead = (cacheLead - 255) * released.speed * rate / 44100
+            let projectedFrame = scratchFrame + secondsUntilReturn * rate * released.speed - fadeLead
+            let roundingAllowance = rate * 60 / (2 * 4096 * release.masterBPM) + 3 * rate / 44100
+            #expect(abs(released.pendingJumpFrame - projectedFrame) <= roundingAllowance)
+            for _ in 0..<8 {
+                let audio = streamed.core.renderOffline(frames: 128)
+                #expect(audio.left.allSatisfy(\.isFinite) && audio.right.allSatisfy(\.isFinite))
+                if rate != 44100 {
+                    // The fixtures at the other rates contain continuous audio.
+                    #expect(audio.left.contains { abs($0) > 1e-5 })
+                }
+            }
+            #expect(streamed.core.snapshot()?.a.jumpPending == false)
+            #expect(model.finishHotcuePad(slot: slot, deck: .a))
+            await streamed.flushSourcePreparations()
+            #expect(streamed.core.snapshot()?.a.sourceFrame == cues[slot])
+        }
+        #expect(!streamed.core.streamingSummary().continuityFailed && streamed.rejectedCommandCount == 0)
+        await model.finishForShutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [64, 128], [false, true])
+    @MainActor func preparedFreezeReturnRespectsEndOfFilePoll(block: Int, clipped: Bool) async throws {
+        let (playback, reference, root, track, store) = try await fixture(outputRate: 44100)
+        defer {
+            playback.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try await playback.load(track: track, store: store, deck: .b)
+        try playback.setSync(false, deck: .a)
+        try playback.setFreeRate(0.8, deck: .a)
+        try playback.setKeylock(true, deck: .a)
+        await playback.flushSourcePreparations()
+
+        let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+        let fileEnd = Double(track.analysis.frameCount)
+        let cue = fileEnd - (clipped ? 309 : 1059)
+        model.library.tracks = [track]
+        model.loaded = [.a: track.id, .b: track.id]
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 128)]
+        model.refreshPlayback()
+        let cache = try #require(playback.core.freezePadCachePreparation(deck: .a, pad: 0))
+        try #require(await cache.value)
+
+        func render(_ frames: Int) {
+            for offset in stride(from: 0, to: frames, by: block) {
+                _ = playback.core.renderOffline(frames: min(block, frames - offset))
+            }
+        }
+        try playback.play(.b)
+        render(128)
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = track.analysis.sampleRate / 2
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+            session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                 ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                           model: model, deck: .a, span: track.analysis.sampleRate, superSlicerEnabled: false)
+        }
+        waveform(.began, x: 0.3)
+        await playback.flushSourcePreparations()
+        model.pressHotcuePad(slot: 0, deck: .a)
+        await playback.flushSourcePreparations()
+        render(16)
+        waveform(.moved, x: 0.55)
+        await playback.flushSourcePreparations()
+        render(512)
+        let held = try #require(playback.core.snapshot()?.a)
+        try #require(held.touchActive && abs(held.sourceFrame - (cue + 167)) < 3)
+        waveform(.ended, x: 0.55)
+        await playback.flushSourcePreparations()
+        let pending = try #require(playback.core.snapshot()?.a)
+        let destination = pending.pendingJumpFrame
+        #expect(pending.jumpPending && pending.pendingGridReset == nil)
+        #expect(clipped ? destination == fileEnd : destination < fileEnd)
+
+        render(clipped ? 256 : 1280)
+        let polled = try #require(playback.core.snapshot())
+        #expect(polled.a.phase == (clipped && block == 64 ? .ended : .playing))
+        #expect(polled.a.sourceFrame == fileEnd && polled.b.phase == .playing)
+        render(512)
+        let ended = try #require(playback.core.snapshot())
+        #expect(ended.a.phase == .ended && !ended.a.jumpPending && ended.a.sourceFrame == fileEnd)
+        #expect(ended.b.phase == .playing)
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        await playback.flushSourcePreparations()
+        #expect(playback.core.snapshot()?.a.sourceFrame == cue)
+        #expect(!playback.core.streamingSummary().continuityFailed && playback.rejectedCommandCount == 0)
         await model.finishForShutdown()
     }
 

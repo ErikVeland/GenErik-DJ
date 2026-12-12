@@ -93,7 +93,7 @@ struct HotcuePadRow: View {
                 if let cue, !deleting, cue.loopEnd == nil || heldStoredLoop {
                     HeldHotcuePad(
                         label: title, begin: { model.pressHotcuePad(slot: slot, deck: deck) },
-                        end: { model.finishHotcuePad(slot: slot, deck: deck) }
+                        end: { cancelled in model.finishHotcuePad(slot: slot, deck: deck, cancelled: cancelled) }
                     ) {
                         padLabel(cue, slot: slot)
                     }
@@ -144,7 +144,7 @@ struct HotcuePadRow: View {
 private struct HeldHotcuePad<Content: View>: View {
     let label: String
     let begin: () -> Void
-    let end: () -> Void
+    let end: (Bool) -> Void
     @ViewBuilder let content: () -> Content
     @State private var owner: Int?
 
@@ -157,7 +157,7 @@ private struct HeldHotcuePad<Content: View>: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 begin()
-                end()
+                end(false)
             }
     }
 
@@ -165,7 +165,7 @@ private struct HeldHotcuePad<Content: View>: View {
         if let owner {
             guard event.ending.contains(owner) || event.phase == .cancelled else { return }
             self.owner = nil
-            end()
+            end(event.phase == .cancelled)
         } else if event.phase == .began, let point = event.remaining.first {
             owner = point.id
             begin()

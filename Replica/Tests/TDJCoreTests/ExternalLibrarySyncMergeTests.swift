@@ -1,0 +1,153 @@
+import Foundation
+import Testing
+
+@testable import TDJCore
+
+private let syncTrackIdentity = ExternalTrackIdentity(libraryID: "rekordbox:main", nativeID: "track-42")
+private let syncPlaylistIdentity = ExternalPlaylistIdentity(libraryID: "rekordbox:main", nativeID: "playlist-7")
+private let syncBaseKey = MusicalKey(tonic: 0, mode: .major)
+private let syncLocalKey = MusicalKey(tonic: 2, mode: .minor)
+private let syncExternalKey = MusicalKey(tonic: 4, mode: .minor)
+private let syncBaseGrid = try! BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+private let syncExternalGrid = try! BeatGrid(bpm: 123, anchorFrame: 20, sampleRate: 48_000)
+
+private func syncTrack(
+    mediaIdentity: ExternalFieldState<String> = .value("sha256:media-42"),
+    key: ExternalFieldState<MusicalKey> = .unknown,
+    beatGrid: ExternalFieldState<BeatGrid> = .unknown,
+    cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
+) -> ExternalLibraryTrackSnapshot {
+    .init(identity: syncTrackIdentity, mediaIdentity: mediaIdentity, key: key, beatGrid: beatGrid, cues: cues)
+}
+
+private func syncSnapshot(
+    revision: String,
+    tracks: [ExternalLibraryTrackSnapshot],
+    playlists: [ExternalLibraryPlaylistSnapshot] = []
+) -> ExternalLibrarySnapshot {
+    .init(kind: .rekordbox, libraryID: "rekordbox:main", sourceRevision: revision, tracks: tracks, playlists: playlists)
+}
+
+@Test func externalSyncMergesIndependentTrackEditsToBothTargets() throws {
+    let base = syncSnapshot(
+        revision: "base", tracks: [syncTrack(key: .value(syncBaseKey), beatGrid: .value(syncBaseGrid))])
+    let local = syncSnapshot(
+        revision: "local-2", tracks: [syncTrack(key: .value(syncLocalKey), beatGrid: .value(syncBaseGrid))])
+    let external = syncSnapshot(
+        revision: "external-2", tracks: [syncTrack(key: .value(syncBaseKey), beatGrid: .value(syncExternalGrid))])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    let localWrite = try #require(proposal.writes.first { $0.target == .local })
+    let externalWrite = try #require(proposal.writes.first { $0.target == .external })
+
+    #expect(localWrite.itemIdentity == .track(syncTrackIdentity))
+    #expect(localWrite.fields.beatGrid == .value(syncExternalGrid))
+    #expect(externalWrite.itemIdentity == .track(syncTrackIdentity))
+    #expect(externalWrite.fields.key == .value(syncLocalKey))
+    #expect(proposal.conflicts.isEmpty)
+}
+
+@Test func externalSyncReportsConcurrentEditsWithoutWritingTheConflictingField() throws {
+    let base = syncSnapshot(revision: "base", tracks: [syncTrack(key: .value(syncBaseKey))])
+    let local = syncSnapshot(revision: "local-2", tracks: [syncTrack(key: .value(syncLocalKey))])
+    let external = syncSnapshot(revision: "external-2", tracks: [syncTrack(key: .value(syncExternalKey))])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+
+    #expect(proposal.conflicts.count == 1)
+    #expect(proposal.conflicts[0].itemIdentity == .track(syncTrackIdentity))
+    #expect(proposal.conflicts[0].field == .key)
+    #expect(proposal.writes.isEmpty)
+}
+
+@Test func externalSyncTransfersExplicitClearAndLeavesUnknownFieldUnchanged() throws {
+    let savedCue = PerformanceCue(frame: 12_000, kind: .cue)
+    let savedCues: [Int: PerformanceCue] = [1: savedCue]
+    let base = syncSnapshot(
+        revision: "base", tracks: [syncTrack(key: .value(syncBaseKey), cues: .value(savedCues))])
+    let local = syncSnapshot(
+        revision: "local-2", tracks: [syncTrack(key: .unknown, cues: .cleared)])
+    let external = syncSnapshot(
+        revision: "external-2", tracks: [syncTrack(key: .value(syncBaseKey), cues: .value(savedCues))])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    let externalWrite = try #require(proposal.writes.first { $0.target == .external })
+
+    #expect(externalWrite.fields.cues == .cleared)
+    #expect(externalWrite.fields.key == .unknown)
+    #expect(proposal.writes.count == 1)
+}
+
+@Test func externalSyncReportsChangedFieldWhenTheOtherSideIsUnknown() throws {
+    let base = syncSnapshot(revision: "base", tracks: [syncTrack(key: .value(syncBaseKey))])
+    let local = syncSnapshot(revision: "local-2", tracks: [syncTrack(key: .value(syncLocalKey))])
+    let external = syncSnapshot(revision: "external-2", tracks: [syncTrack(key: .unknown)])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+
+    #expect(proposal.writes.isEmpty)
+    #expect(proposal.conflicts.count == 1)
+    #expect(proposal.conflicts[0].field == .key)
+    #expect(proposal.conflicts[0].external == .key(.unknown))
+}
+
+@Test func externalSyncRejectsDuplicateTrackIdentities() {
+    let duplicate = syncTrack(key: .value(syncBaseKey))
+    let base = syncSnapshot(revision: "base", tracks: [duplicate])
+    let local = syncSnapshot(revision: "local-2", tracks: [duplicate, duplicate])
+    let external = syncSnapshot(revision: "external-2", tracks: [duplicate])
+
+    #expect(throws: ExternalLibrarySyncError.self) {
+        try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    }
+}
+
+@Test func externalSyncBlocksWritesUntilMediaIdentityHasACommonBaseline() throws {
+    let base = syncSnapshot(
+        revision: "base", tracks: [syncTrack(mediaIdentity: .unknown, key: .value(syncBaseKey))])
+    let local = syncSnapshot(
+        revision: "local-2", tracks: [syncTrack(mediaIdentity: .value("sha256:media-42"), key: .value(syncLocalKey))])
+    let external = syncSnapshot(
+        revision: "external-2",
+        tracks: [syncTrack(mediaIdentity: .value("sha256:media-42"), key: .value(syncBaseKey))])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+
+    #expect(proposal.writes.isEmpty)
+    #expect(proposal.conflicts.count == 1)
+    #expect(proposal.conflicts[0].field == .mediaIdentity)
+}
+
+@Test func externalSyncDoesNotWriteAnUnchangedReplay() throws {
+    let snapshot = syncSnapshot(
+        revision: "revision-1", tracks: [syncTrack(key: .value(syncBaseKey), beatGrid: .value(syncBaseGrid))])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: snapshot, local: snapshot, external: snapshot)
+
+    #expect(proposal.writes.isEmpty)
+    #expect(proposal.conflicts.isEmpty)
+}
+
+@Test func externalSyncMergesPlaylistOrderAndFolderEditsIndependently() throws {
+    let basePlaylist = ExternalLibraryPlaylistSnapshot(
+        identity: syncPlaylistIdentity, name: "Warm up", parentFolderID: .value("folder-a"),
+        orderedTrackIDs: .value(["track-42", "track-43"]))
+    let localPlaylist = ExternalLibraryPlaylistSnapshot(
+        identity: syncPlaylistIdentity, name: "Warm up", parentFolderID: .value("folder-a"),
+        orderedTrackIDs: .value(["track-43", "track-42"]))
+    let externalPlaylist = ExternalLibraryPlaylistSnapshot(
+        identity: syncPlaylistIdentity, name: "Warm up", parentFolderID: .value("folder-b"),
+        orderedTrackIDs: .value(["track-42", "track-43"]))
+    let base = syncSnapshot(revision: "base", tracks: [], playlists: [basePlaylist])
+    let local = syncSnapshot(revision: "local-2", tracks: [], playlists: [localPlaylist])
+    let external = syncSnapshot(revision: "external-2", tracks: [], playlists: [externalPlaylist])
+
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    let localWrite = try #require(proposal.writes.first { $0.target == .local })
+    let externalWrite = try #require(proposal.writes.first { $0.target == .external })
+
+    #expect(localWrite.itemIdentity == .playlist(syncPlaylistIdentity))
+    #expect(localWrite.fields.parentFolderID == .value("folder-b"))
+    #expect(externalWrite.itemIdentity == .playlist(syncPlaylistIdentity))
+    #expect(externalWrite.fields.orderedTrackIDs == .value(["track-43", "track-42"]))
+}

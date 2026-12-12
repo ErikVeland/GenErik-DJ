@@ -24,3 +24,51 @@ The [rekordbox developer format](https://rekordbox.com/en/support/developer/) de
 ## First check
 
 Use the [synthetic rekordbox XML fixture](fixtures/rekordbox-roundtrip.xml) to test mapping of track IDs, escaped paths, playlist order, beatgrid positions and two types of cue. Point its references at disposable audio. Begin with both tracks already in a test collection. Modify one cue and one grid in each direction. Capture the resulting export and check whether rekordbox updates the existing entries. Inspect Hot Cues and memory cues separately. The fixture is prepared for this check. Interoperability and live collection writes remain open.
+
+## 10 December 2026 qualification check
+
+The local environment has no app matching rekordbox in `/Applications`, no mounted vendor-media volume, and no vendor-generated collection file in the project. The only available XML is the synthetic fixture above. The local `NSFileCoordinator` transaction test proves a recoverable write to a normal file; it does not prove that rekordbox imports that file into the same existing collection entry.
+
+Official documentation adds a path risk. The developer guide says to select a generated XML file as the Bridge `Imported Library`. The rekordbox 7.3.0 manual describes XML tracks as addable to Collection and XML playlists as importable into Playlists. It does not describe applying edited XML fields to the same existing native Collection record. This evidence does not prove that such a round trip is impossible, but it does not support a two-way writer claim. [Developer guide](https://rekordbox.com/en/support/developer/?lang=en) · [rekordbox 7.3.0 manual, XML library](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=19) · [rekordbox 7.3.0 manual, playlist import](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=46)
+
+OneLibrary does not close this gate. AlphaTheta documents USB export of playlists and track data for compatible hardware. It warns that full compatibility between DJ applications is not guaranteed. Its current software list shows rekordbox, marks Traktor Pro 4 as available in the coming months, and does not list Serato. This does not establish iPad access or write-back to any existing vendor collection. Do not count OneLibrary as support for the three requested connectors without separate same-entry round-trip evidence. [AlphaTheta OneLibrary compatibility and FAQ](https://alphatheta.com/en/onelibrary/)
+
+The current Serato iOS app adds a native Serato-to-Serato path. Serato says crates created or changed on iOS sync through a Serato account and appear in desktop Serato. Its documented computer transfer sends desktop crates to the iOS app. This does not establish a third-party GenErik interface or prove that beatgrid and cue edits update the same desktop track. Serato's current storage guide lists `Subcrates` as the primary crate store and `DatabaseV2` as legacy. Keep the disposable-library test for GenErik's own connector. [Serato iOS crates](https://support.serato.com/hc/en-us/articles/17923584393871-Crates-in-Serato-DJ-for-iOS) · [Serato iOS transfer](https://support.serato.com/hc/en-us/articles/18042171009167-Adding-files-to-the-Serato-DJ-for-iOS-Library) · [Current Serato folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder)
+
+Serato says Hot Cues are saved to the track file. Its current iOS metadata editor writes fields such as BPM and key directly to the audio file. Erik has approved tag-only metadata writes, with the encoded sample payload kept byte-for-byte identical and no re-encoding. A disposable-library qualification must verify the exact tag fields and read-back behaviour. [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points) · [Serato iOS track metadata](https://support.serato.com/hc/en-us/articles/17923590139535-Editing-Track-Metadata)
+
+The shared batch transaction now retains original bytes and replacement data before the first write. It records each attempt before applying it. If a batch fails or the app exits, recovery restores only files whose current revision matches the attempted replacement. It keeps recovery copies and reports files it cannot restore. These checks use disposable local files. The Serato connector still needs qualified track identity, provider access after restart, and proof that its tag writes preserve the encoded sample payload. [Batch recovery evidence](#r994-batch-recovery)
+
+Task 1 remains open. Do not implement or claim the rekordbox writer until a disposable collection from a named rekordbox version can be imported, restarted and checked for the same existing record in both directions. Required evidence: the vendor-generated XML and the exact app version, plus access to verify the round trip or a recorded post-restart result from that disposable collection.
+
+A disposable database snapshot can help identify the native records and compare their values after import. Inspect a read-only copy. A snapshot alone does not show that the app accepts updates to an existing record.
+
+## R994 batch recovery
+
+The shared transaction uses coordinated revision checks for each replacement and restore. An app-private journal records the target URL and the original and proposed revisions. Recovery reverses attempted replacements in order from the last to the first. If a file has a newer revision or its backup fails the digest check, recovery leaves the target unchanged and keeps the backup path visible.
+
+The host checks cover validation before the first write, duplicate targets, backups, late failure, loss of an acknowledgement, a newer edit, a corrupt backup and deferral during performance. All 36 focused sync checks passed in the host runner and the SwiftPM release run, including nine batch transaction checks. A separate process exited immediately after the first replacement. The next process restored the first file from disk and left the untouched second file in place. The host logs are in `TestBuilds/r994-batch-recovery.deTcFZ/`.
+
+Process restart recovery uses the recorded target URL and depends on access through the connector. Qualify stable track identity and writable provider access before enabling recovery for actual vendor libraries. The transaction does not qualify any vendor format or tag writer.
+
+### Batch verification before completion
+
+The transaction now reads every target again before it records a committed batch. This includes targets whose proposed bytes matched the original bytes. It checks the performance gate before each read and before it checks the revision.
+
+The regression tests change an earlier file while a later replacement runs. The transaction keeps the external edit and restores its other replacement. If recovery leaves a file unresolved, the coordinator exposes the journal, the target, its backup and the reason. This applies to local coordinated file operations. Provider access after restart remains part of each connector's qualification.
+
+All 39 focused sync tests passed in Xcode SwiftPM. The three new tests reproduced the previous failures. Test logs and source digests are in `TestBuilds/r994-batch-readback.Xcr73Y/`.
+
+## R994 MP3 tag verification
+
+Run this command on two disposable copies of the same MP3.
+
+```sh
+python3 tools/check_mp3_tag_update.py original.mp3 edited.mp3
+```
+
+The command compares every byte after the leading ID3v2 tag. It reports the encoded MPEG frame count, byte count and SHA-256 digest. The comparison includes the Xing or LAME frame and any trailing ID3v1 tag. The digest covers the encoded MPEG frames. The checker accepts standard leading ID3v2.3 or ID3v2.4 tags with zero header flags, as well as untagged MPEG Layer III files. Use the qualification record to track cases with other tag layouts. [ID3v2.4 structure](https://id3.org/id3v2.4.0-structure)
+
+All seven focused tests passed. They include a changed audio byte, a changed gapless header byte, a changed trailing tag and a malformed input. Four generated MP3 pairs passed the byte comparison and produced identical decoded WAVs. A padding edit to a GenErik MP3 export also passed. On the variable-bitrate fixture, `afinfo` reported byte 547 as the audio offset. The first MPEG frame starts at byte 130 and contains the Xing header. The checker covered that frame and rejected a change inside it. Evidence is in `TestBuilds/r994-tag-proof.MpPq7o/`. [AudioFile data offset](https://developer.apple.com/documentation/audiotoolbox/kaudiofilepropertydataoffset)
+
+Serato qualification still needs a disposable library with the exact app version, the fields it writes, the same track after restart and iPad provider access.

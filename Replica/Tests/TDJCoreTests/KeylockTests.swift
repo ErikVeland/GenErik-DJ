@@ -4,12 +4,18 @@ import Testing
 @testable import TDJCore
 
 private func tonalAsset(
-    rate: Double = 48000, seconds: Double = 4, left: Double = 440, right: Double = 660, polarity: Double = 1
+    rate: Double = 48000, seconds: Double = 4, left: Double = 440, right: Double = 660, polarity: Double = 1,
+    streamURL: URL? = nil
 ) throws -> PCMAsset {
     var data = [Float](repeating: 0, count: Int(rate * seconds) * 2)
     for i in 0..<(data.count / 2) {
         data[i * 2] = Float(0.2 * sin(2 * .pi * left * Double(i) / rate))
         data[i * 2 + 1] = Float(polarity * 0.2 * sin(2 * .pi * right * Double(i) / rate))
+    }
+    if let streamURL {
+        try data.withUnsafeBytes { try Data($0).write(to: streamURL) }
+        return try PCMAsset(streamedFile: streamURL, frames: UInt64(data.count / 2), sampleRate: rate,
+                            outputSampleRate: rate)
     }
     return try PCMAsset(interleavedStereo: data, sampleRate: rate)
 }
@@ -59,6 +65,206 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
         #expect(abs(1200 * log2(frequency / 440)) < 3)
         #expect(abs(try #require(core.snapshot()?.a.sourceFrame) - source * 1.8) < 0.001)
     }
+}
+
+@Test(arguments: [0.8, 1.25], [(false, false), (true, false), (false, true), (true, true)])
+@MainActor func freezePadKeyLockUsesThePreparedLiftVoice(speed: Double, settings: (streamed: Bool, late: Bool)) async throws {
+    let rate = 44100.0
+    let cue = 132_300.0
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { if settings.streamed { try? FileManager.default.removeItem(at: file) } }
+    let asset = try tonalAsset(rate: rate, seconds: 5, streamURL: settings.streamed ? file : nil)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let metrics = try AudioCallbackMetrics(sampleRate: rate, traceThreadCPU: true)
+    let core = try SampleTransport(sampleRate: rate, keylockDiagnostics: metrics)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: cue, synced: false, keylock: true)
+    let ticket = try await asset.prepareSource(.init(position: cue, speed: max(1, speed), keylock: true),
+                                               generation: generation)
+    try core.submitPreparedLoad(generation: generation, preparationTicket: ticket)
+    core.processControlsWhileIdle()
+    try core.setFreeRate(speed, deck: .a, generation: generation)
+    try core.submit(.cueRecall(.a, generation, frame: cue, loopEnd: nil, quantum: 0, preview: true))
+    let preview = core.renderOffline(frames: 4096)
+    #expect(abs(measuredFrequency(preview.left[512...], rate: rate) - 440) < 1)
+    #expect(abs(measuredFrequency(preview.right[512...], rate: rate) - 660) < 1)
+
+    try core.submit(.performance(.touch, .a, generation, value: SourceControl.beginPadPreviewDragValue,
+                                 end: 0, enabled: false, quantum: 0))
+    let drag = core.renderOffline(frames: 3584)
+    #expect(abs(measuredFrequency(drag.left[512...], rate: rate) - 440 * speed) < 1)
+    #expect(abs(measuredFrequency(drag.right[512...], rate: rate) - 660 * speed) < 1)
+    let lift = try core.submit(.performance(.touch, .a, generation, value: SourceControl.restartPadPreviewValue,
+                                            end: 0, enabled: false, quantum: 0))
+    core.processControlsWhileIdle()
+    let primes = try #require(metrics.summary().keylockPrimeProbe).events.count
+    let early = settings.late ? core.renderOffline(frames: 320) : (left: [Float](), right: [Float]())
+    let prepared = try #require(core.prepareScheduledGridReset(.a, commandID: lift))
+    #expect(await prepared.value)
+    let remaining = core.renderOffline(frames: 4096 - early.left.count)
+    for (samples, frequency) in [(early.left + remaining.left, 440.0), (early.right + remaining.right, 660.0)] {
+        #expect(abs(measuredFrequency(samples[1024...], rate: rate) - frequency) < 1)
+        for start in stride(from: 0, to: samples.count, by: 64) {
+            #expect(samples[start..<start + 64].contains { abs($0) > 0.005 })
+        }
+    }
+    let finalPrimes = try #require(metrics.summary().keylockPrimeProbe).events.count
+    #expect(finalPrimes == primes + (settings.late ? 1 : 0))
+    #expect(core.snapshot()?.a.keylock == true)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+    #expect(!core.streamingSummary().continuityFailed)
+}
+
+@Test(arguments: [0.8, 1.25], [(64, 1024), (128, 1024), (256, 1024), (64, 1041), (128, 1041), (256, 1041)])
+@MainActor func preparedFreezePadFadesTheLiveWaveform(speed: Double, timing: (block: Int, lead: Int)) async throws {
+    let rate = 44100.0
+    let cue = 132300.0
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    var samples = [Float](repeating: 0, count: 5 * Int(rate) * 2)
+    for frame in 0..<Int(rate * 2) {
+        samples[2 * frame] = Float(0.2 * sin(2 * .pi * 440 * Double(frame) / rate))
+        samples[2 * frame + 1] = Float(0.1 * sin(2 * .pi * 660 * Double(frame) / rate))
+    }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+
+    func transport() throws -> (SampleTransport, UInt64) {
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.load(asset, deck: .a, grid: grid, synced: false, keylock: true)
+        try core.setFreeRate(speed, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        return (core, generation)
+    }
+
+    let (core, generation) = try transport()
+    let (reference, referenceGeneration) = try transport()
+    core.prepareFreezePadCaches(deck: .a, cues: [0: cue], snapshot: try #require(core.snapshot()))
+    let cache = try #require(core.freezePadCachePreparation(deck: .a, pad: 0))
+    try #require(await cache.value)
+
+    for (player, token) in [(core, generation), (reference, referenceGeneration)] {
+        try player.submit(.ordinaryFreeze(rate / 2, .a, token, subdivision: 0, quantum: 0))
+        player.processControlsWhileIdle()
+        let pressed = try #require(player.snapshot()?.a)
+        let archivedRead = speed == 0.8 ? 27_244 * Double(Float(0.8)) : 21_795
+        #expect(pressed.sourceFrame == archivedRead)
+        #expect(pressed.touchStart == rate / 2 && pressed.continuingFrame == rate / 2)
+        for first in stride(from: 0, to: timing.lead, by: timing.block) {
+            _ = player.renderOffline(frames: min(timing.block, timing.lead - first))
+        }
+    }
+    try core.submit(.cueRecall(.a, generation, frame: cue, loopEnd: nil, quantum: 0, preview: true))
+    var error: Float = 0
+    var level: Float = 0
+    for first in stride(from: 0, to: 512, by: timing.block) {
+        let result = core.renderOffline(frames: timing.block)
+        let old = reference.renderOffline(frames: timing.block)
+        for index in result.left.indices {
+            let gain = Float(max(0, 255 - first - index)) / 256
+            let left = old.left[index] * gain
+            let right = old.right[index] * gain
+            error = max(error, abs(result.left[index] - left), abs(result.right[index] - right))
+            level = max(level, abs(left), abs(right))
+        }
+    }
+    #expect(level > 0.04)
+    #expect(error < 0.001)
+}
+
+@Test(arguments: [44100.0, 48000.0], [44100.0, 48000.0])
+@MainActor func parkedSavedLoopPreparationKeepsItsLaunchClock(outputRate: Double, sourceRate: Double) async throws {
+    let asset = try tonalAsset(rate: sourceRate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: sourceRate)
+    let loop = sourceRate..<(sourceRate * 1.5)
+
+    func parkedTransport() throws -> (SampleTransport, UInt64) {
+        let core = try SampleTransport(sampleRate: outputRate)
+        let generation = try core.reserveLoad(
+            asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop, fluxEnabled: true)
+        try core.submitPreparedLoad(generation: generation)
+        try core.setFreeRate(0.8, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        return (core, generation)
+    }
+
+    let (warm, warmGeneration) = try parkedTransport()
+    let (cold, coldGeneration) = try parkedTransport()
+    let original = try #require(warm.snapshot())
+    let superseded = try #require(warm.prepareSavedLoopCache(deck: .a, snapshot: original))
+    for (core, generation) in [(warm, warmGeneration), (cold, coldGeneration)] {
+        try core.setFreeRate(0.625, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+    }
+    let changed = try #require(warm.snapshot())
+    #expect(SavedLoopKeylockPlan(state: changed.a, asset: asset)?.firstChunk == 31)
+    let preparation = try #require(warm.prepareSavedLoopCache(deck: .a, snapshot: changed))
+    let supersededResult = await superseded.value
+    let preparedResult = await preparation.value
+    #expect(!supersededResult)
+    #expect(preparedResult)
+
+    func preview(_ core: SampleTransport, _ generation: UInt64) throws -> [Float] {
+        try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 0, preview: true))
+        return core.renderOffline(frames: 2048).left
+    }
+
+    let prepared = try preview(warm, warmGeneration)
+    let fallback = try preview(cold, coldGeneration)
+    #expect(prepared != fallback)
+    #expect(warm.snapshot()?.a.lastStartOutputFrame == cold.snapshot()?.a.lastStartOutputFrame)
+    #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
+
+    for (core, generation) in [(warm, warmGeneration), (cold, coldGeneration)] {
+        try core.submit(.promoteHotcue(.a, generation, frame: loop.lowerBound, quantum: 0))
+        try core.submit(.releasePromotedHotcue(.a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
+    }
+    let preparedRelease = warm.renderOffline(frames: 3072).left
+    let fallbackRelease = cold.renderOffline(frames: 3072).left
+    #expect(Array(preparedRelease.suffix(256)) != Array(fallbackRelease.suffix(256)))
+    #expect(preparedRelease.allSatisfy { $0.isFinite })
+    #expect(warm.snapshot()?.a.loopEnabled == false)
+    #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
+}
+
+@Test(arguments: [0.8, 1.25], [44100.0, 48000.0])
+func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) throws {
+    let asset = try tonalAsset(rate: rate, seconds: 1.5)
+    let end = Double(asset.frames)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.reserveLoad(
+        asset, deck: .a, grid: grid, synced: false, keylock: true, loop: rate..<end, fluxEnabled: true)
+    try core.submitPreparedLoad(generation: generation)
+    try core.setFreeRate(speed, deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let state = try #require(core.snapshot()?.a)
+    let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset))
+    let cache = try #require(plan.generate(asset: asset) {})
+    let firstFrame = Int(plan.request(ticket: 1).first_frame)
+    let fileEnd = Int((end * 44100 / rate / state.speed).rounded(.up)) - firstFrame
+    #expect(Int(cache.frames) >= fileEnd + 4096)
+    #expect(Int(cache.frames) < fileEnd + 4096 + 2455)
+    let tail = (fileEnd + 255)..<(fileEnd + 512)
+    try #require(tail.upperBound <= cache.frames)
+    #expect(cache.pcm[(tail.lowerBound * 2)..<(tail.upperBound * 2)].contains { abs($0) > 1e-5 })
+}
+
+@Test func nativeWAVCacheAtEffectiveUnityUsesRawStereo() throws {
+    let rate = 48000.0
+    let asset = try tonalAsset(rate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: 44100)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true)
+    try core.submitPreparedLoad(generation: generation)
+    try core.setFreeRate(44100 / rate, deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let state = try #require(core.snapshot()?.a)
+    let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
+    let cache = try #require(plan.generate(asset: asset) {})
+    let first = plan.request(ticket: 1).first_frame
+    #expect(first == 46200)
+    let reader = try asset.liveVocalReader()
+    var source = [Float](repeating: 0, count: Int(cache.frames) * 2)
+    try source.withUnsafeMutableBufferPointer { try reader(first, Int(cache.frames), $0.baseAddress!) }
+    #expect(cache.pcm == source)
 }
 
 @Test func unityKeylockBypassIsSampleIdentical() throws {

@@ -26,6 +26,8 @@ struct WaveformTouch: View {
     @Environment(\.touchSurfaceInputGate) private var inputGate
     var body: some View {
         let _ = session.inputGate = inputGate
+        let preparationSpan = model.frozen.contains(deck) && !model.usesSuperSlicer(deck: deck, enabled: superSlicerEnabled)
+            && scenePhase == .active ? span : nil
         TouchSurface(geometryPolicy: .retainContactSpace, systemCancellation: Self.systemCancellation) {
             session.handle(
                 $0, model: model, deck: deck, span: span, superSlicerEnabled: superSlicerEnabled,
@@ -40,6 +42,9 @@ struct WaveformTouch: View {
         }.accessibilityLabel("Deck \(deck.rawValue) waveform").onDisappear {
             session.cancel(model: model, deck: deck, onZoom: onZoom)
             contactChanged?(deck, false)
+            model.setFreezeWaveformPreparationSpan(nil, deck: deck, owner: ObjectIdentifier(session))
+        }.onChange(of: preparationSpan, initial: true) { _, span in
+            model.setFreezeWaveformPreparationSpan(span, deck: deck, owner: ObjectIdentifier(session))
         }.onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 session.cancel(model: model, deck: deck, onZoom: onZoom)
@@ -261,6 +266,8 @@ enum GridWaveformTap {
     private var fittedLoopSliceFrames: Double?
     private var initialTiming: BeatTiming?
     private var ordinaryFreezeRegions: [Int: Int] = [:]
+    private var movedFreezeContacts: Set<Int> = []
+    private var padPreviewDragStarted = false
     private var ordinaryFreezeRegion: Int?
     private var lastSlice: Range<Double>?
     private var lastAction: SuperSlicerAction?
@@ -283,7 +290,7 @@ enum GridWaveformTap {
 
     private func releaseAudition(model: ReplicaModel, deck: DeckID) {
         if frozenAtStart {
-            guard model.slicerWaveformContacts[deck] == ObjectIdentifier(self) else { return }
+            guard model.slicerWaveformContacts[deck]?.owner == ObjectIdentifier(self) else { return }
             model.slicerWaveformContacts[deck] = nil
         }
         model.releaseWaveformTouch(deck: deck, frozen: frozenAtStart)
@@ -295,6 +302,9 @@ enum GridWaveformTap {
         let ownsGrid = model.gridWaveformContacts[deck] == ObjectIdentifier(self)
         stopMotion(model: model, deck: deck)
         if !initial.isEmpty, activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
+            if padPreviewDragStarted {
+                model.updatePadPreviewDrag(ObjectIdentifier(self), deck: deck, lifted: true, cancelled: true)
+            }
             if audition { releaseAudition(model: model, deck: deck) }
             if ownsGrid, model.editing.contains(deck) {
                 if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
@@ -308,10 +318,12 @@ enum GridWaveformTap {
                 }
             }
         }
-        if model.slicerWaveformContacts[deck] == ObjectIdentifier(self) { model.slicerWaveformContacts[deck] = nil }
+        if model.slicerWaveformContacts[deck]?.owner == ObjectIdentifier(self) { model.slicerWaveformContacts[deck] = nil }
         audition = false
         initial = []
         ordinaryFreezeRegions.removeAll(keepingCapacity: true)
+        movedFreezeContacts.removeAll(keepingCapacity: true)
+        padPreviewDragStarted = false
         ordinaryFreezeRegion = nil
         gridPinch = nil
         gridPinchContinuation = nil
@@ -319,6 +331,16 @@ enum GridWaveformTap {
         loopDrag = nil
         ignoringContacts = untilRelease
         if ownsGrid { model.refitReleasedGridInspection(deck: deck) }
+    }
+
+    @discardableResult private func recordFreezeMovement(_ event: SurfaceEvent) -> Bool {
+        var changed = false
+        for point in event.points where event.changed?.contains(point.id) != false && ordinaryFreezeRegions[point.id] != nil {
+            guard point.x.isFinite, point.x != initial.first(where: { $0.id == point.id })?.x else { continue }
+            movedFreezeContacts.insert(point.id)
+            changed = true
+        }
+        return changed
     }
 
     private func handleOrdinaryFreeze(
@@ -329,11 +351,13 @@ enum GridWaveformTap {
         var releasesRegion = false
         switch event.phase {
         case .began, .moved:
+            if event.phase == .moved { recordFreezeMovement(event) }
             for point in event.points where event.changed?.contains(point.id) != false {
                 let column = point.x.isFinite ? Int(min(0.999, max(0, point.x)) * 8) : nil
                 if let column, ordinaryFreezeRegions[point.id] == column { continue }
                 guard let column, let region = regionAtColumn(column) else {
                     if let previous = ordinaryFreezeRegions.removeValue(forKey: point.id) {
+                        movedFreezeContacts.remove(point.id)
                         releasesRegion = releasesRegion || previous == ordinaryFreezeRegion
                     }
                     continue
@@ -344,6 +368,7 @@ enum GridWaveformTap {
             }
         case .ended:
             for id in event.ending {
+                movedFreezeContacts.remove(id)
                 if let column = ordinaryFreezeRegions.removeValue(forKey: id) {
                     releasesRegion = releasesRegion || column == ordinaryFreezeRegion
                 }
@@ -354,7 +379,7 @@ enum GridWaveformTap {
         }
 
         if let entry {
-            if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck) }
+            if !audition { model.takeSlicerWaveformContact(ObjectIdentifier(self), deck: deck, ordinaryFreeze: true) }
             let subdivision = initialTiming.map {
                 max(0, $0.beat(atFrame: center + span / 2) - $0.beat(atFrame: center - span / 2)) / 8
             } ?? 0
@@ -518,7 +543,21 @@ enum GridWaveformTap {
             if event.remaining.isEmpty { ignoringContacts = false }
             return
         }
-        if audition && frozenAtStart && model.slicerWaveformContacts[deck] != ObjectIdentifier(self) {
+        if audition && frozenAtStart && model.slicerWaveformContacts[deck]?.owner != ObjectIdentifier(self) {
+            let owner = ObjectIdentifier(self)
+            if model.hotcuePreviewContacts[deck]?.freezeWaveform == owner,
+               activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
+                if event.phase == .moved {
+                    if recordFreezeMovement(event) && !padPreviewDragStarted {
+                        padPreviewDragStarted = true
+                        model.updatePadPreviewDrag(owner, deck: deck, lifted: false)
+                    }
+                    return
+                }
+                if event.phase == .ended && !movedFreezeContacts.isDisjoint(with: event.ending) {
+                    model.updatePadPreviewDrag(owner, deck: deck, lifted: true)
+                }
+            }
             cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
             return
         }

@@ -1,0 +1,113 @@
+# Traktor Pro Connector Implementation Plan
+
+> **For agentic workers:** Use `superpowers:executing-plans` to implement this plan task by task. Use checkbox steps for tracking.
+
+**Goal:** Add two-way sync with existing Traktor Pro collection entries for the qualified version range.
+
+**Architecture:** Use a separate Traktor Pro adapter over the shared sync core. Keep the original Traktor DJ version 17 importer unchanged. Preserve the full NML document and defer writes while Traktor Pro may replace its collection on close.
+
+**Tech Stack:** Swift 6, FoundationXML, shared `TDJCore` sync types and the iPad document picker.
+
+**Spec:** [Full fidelity 2.0 design](../specs/2026-12-10-full-fidelity-2-0-design.md)
+
+## Global Constraints
+
+- Support only the exact Traktor Pro version range recorded by the disposable-library qualification.
+- Keep the iPad as the product target.
+- Preserve unknown NML entries, tags, playlists and settings.
+- Do not write while Traktor Pro can replace the collection file on close.
+- Do not claim support unless the same existing entries update in both directions after restart.
+
+## Review Focus
+
+- The current catalog accepts only NML version 17 with `PROGRAM="Traktor DJ"`. Test that Pro collections use the new adapter.
+- NML entries can have duplicate or missing identities. Block ambiguous writes.
+- A Pro app close can replace the NML file after staging. Detect the revision change and abort.
+- Restoring Collection tags can overwrite newer file tags. Preserve unrelated tags and make recovery data before a write.
+- Missing cue fields do not prove a deliberate clear. Keep unknown cues unchanged.
+
+---
+
+### Task 1: Capture and qualify a Traktor Pro collection
+
+**Files:**
+- Use: `Replica/Sources/TDJCore/TraktorNMLReferenceReader.swift`
+- Record: `docs/coordination/external-library-sync-2.0.md`
+- Fixture: `Replica/Tests/TDJCoreTests/Fixtures/traktor-pro-current.nml`
+
+**Interfaces:**
+- Consumes: a disposable collection produced by the exact Traktor Pro version under review.
+- Produces: a sanitised fixture, version record, field mapping and confirmation that a tested update returns to the same entry after restart.
+
+- [ ] **Step 1: Export or back up a disposable Traktor Pro collection**
+  - Include existing tracks with grids, keys, Hot Cues, loops and an ordered playlist.
+- [ ] **Step 2: Record the NML header and source fields**
+  - Confirm `VERSION`, `PROGRAM`, stable track IDs and the storage of each required field.
+  - Do not treat the current Traktor DJ version 17 fixture as a Pro fixture.
+- [ ] **Step 3: Test the supported collection write path**
+  - Update a grid and cue, close and reopen Traktor Pro, then inspect the same record.
+  - Repeat one edit from Traktor Pro and import it into GenErik DJ.
+- [ ] **Step 4: Record the result and version**
+  - Expected: both directions update the same records and preserve unrelated tags and playlist order.
+  - If Traktor replaces the file or the record is detached, stop before the writer and return to the design gate.
+- [ ] **Step 5: Commit the sanitised fixture and qualification receipt**
+
+### Task 2: Parse Traktor Pro without changing the Traktor DJ importer
+
+**Files:**
+- Create: `Replica/Sources/TDJCore/TraktorProNMLAdapter.swift`
+- Test: `Replica/Tests/TDJCoreTests/TraktorProNMLAdapterTests.swift`
+- Fixture: `Replica/Tests/TDJCoreTests/Fixtures/traktor-pro-current.nml`
+
+**Interfaces:**
+- Consumes: shared sync types and the qualified Pro fixture.
+- Produces: `TraktorProNMLAdapter.read(_:)` with the fields from Task 1.
+
+- [ ] **Step 1: Write failing reader tests**
+  - Test `traktorProReaderMapsExistingIdentityGridKeyCuesAndPlaylists`.
+  - Test `traktorProReaderRejectsUnsupportedVersionAndAmbiguousIdentity`.
+  - Test unknown NML nodes remain available to the writer.
+- [ ] **Step 2: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter TraktorProNMLAdapterTests`
+Expected: FAIL because the Pro adapter does not exist.
+
+- [ ] **Step 3: Implement the Pro reader**
+  - Reuse the bounded `TraktorNMLReferenceReader` parser where its accepted structure matches the fixture.
+  - Keep Pro version checks in the new adapter.
+- [ ] **Step 4: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter TraktorProNMLAdapterTests`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+### Task 3: Write and verify Traktor Pro changes
+
+**Files:**
+- Modify: `Replica/Sources/TDJCore/TraktorProNMLAdapter.swift`
+- Test: `Replica/Tests/TDJCoreTests/TraktorProNMLAdapterTests.swift`
+
+**Interfaces:**
+- Consumes: `ExternalLibraryWriteProposal` and the original NML bytes.
+- Produces: an NML document that updates existing entries and preserves unowned fields.
+
+- [ ] **Step 1: Write failing writer tests**
+  - Test `traktorProWriterUpdatesExistingEntryWithoutDroppingUnknownNML`.
+  - Test stale source revision, duplicate track IDs and unsupported field states reject or preserve safely.
+- [ ] **Step 2: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter TraktorProNMLAdapterTests`
+Expected: FAIL because the writer does not exist.
+
+- [ ] **Step 3: Implement the writer**
+  - Change only fields named by the proposal.
+  - Preserve collection order, settings and unrelated tags.
+- [ ] **Step 4: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter TraktorProNMLAdapterTests`
+Expected: PASS.
+
+- [ ] **Step 5: Repeat Task 1 on the app build**
+  - Expected: the same Traktor Pro records update after restart in both directions.
+- [ ] **Step 6: Commit**

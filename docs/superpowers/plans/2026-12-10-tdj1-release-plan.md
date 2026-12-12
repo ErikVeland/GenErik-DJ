@@ -1,0 +1,198 @@
+# TDJ1 Fidelity and 2.0 Release Plan
+
+> **For agentic workers:** Use `superpowers:executing-plans` to implement this plan task by task. Use checkbox steps for tracking.
+
+**Goal:** Bind TDJ1 fidelity and A10X performance acceptance to the exact source and release build for 2.0.
+
+**Architecture:** Re-score the frozen rubric against current `main`, close every unsupported high-priority comparison, and keep device acceptance separate from host results. Release only after all three library plans pass.
+
+**Tech Stack:** Existing `tools/fidelity/benchmark.py`, archived TDJ1 1.6.8.67 evidence, SwiftPM checks, `tools/ipad_test.py` and the A10X iPad.
+
+**Spec:** [Full fidelity 2.0 design](../specs/2026-12-10-full-fidelity-2-0-design.md)
+
+## Global Constraints
+
+- Preserve clean, continuous audio and responsive touch as the first release gates.
+- Do not claim TDJ1 fidelity or gig readiness from host tests or build success alone.
+- Bind each result to the exact source commit, signed app and test conditions.
+- Keep the A10X as the only active acceptance device.
+- Do not install or launch a test build until Erik hands over for that test.
+- Do not submit or publish the release without Erik's final approval.
+
+## Review Focus
+
+- Re-score with the archived executable when the app source changes. Bind the result to that source.
+- A host PCM match does not prove physical output continuity. Require A10X listening and callback evidence.
+- A source-level gesture match does not prove touch response. Require physical touches and frame presentation.
+- A device installation failure is incomplete evidence, not acceptance.
+- A known product difference does not close a fidelity case until Erik accepts it in the release record.
+
+---
+
+### Task 1: Refresh the source-bound fidelity baseline
+
+**Files:**
+- Use: `tools/fidelity/benchmark.py`
+- Use: `tools/fidelity/rubric.json`
+- Modify: `docs/coordination/fidelity-1.5.1.md`
+- Modify: `docs/coordination/requests.md`
+
+**Interfaces:**
+- Consumes: the archived TDJ1 executable, transport probe, `tdj-tool`, reference collection and current `main` commit.
+- Produces: a 40-case result with per-case statuses, source commit, reference hash and retained run logs.
+
+- [ ] **Step 1: Check that the archived reference inputs are available**
+  - Use the R843 reference receipt and evidence volume.
+  - Expected: the TDJ1 executable hash matches the frozen rubric and the reference collection hash matches its retained receipt.
+  - 12 December 2026: the executable hash matches. The original NML collection remains unavailable, so P05 stays open.
+- [x] **Step 2: Run the frozen benchmark against current `main`**
+  - Use `tools/fidelity/run.sh` for the host build and replay. Include the original NML collection when available.
+  - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
+- [ ] **Step 3: Review every non-match and unverified case**
+  - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
+  - Do not classify an unverified case as a match.
+- [x] **Step 4: Record the score and remaining comparisons**
+  - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.
+  - [R994 baseline](../../coordination/fidelity-1.5.1.md#r994-weighted-baseline-for-20).
+- [x] **Step 5: Commit the updated fidelity record**
+
+### Task 2: Close audio and touch fidelity gaps
+
+**Files:**
+- Modify: the owning `Replica/Sources/TDJCore`, `TDJInterface` or `CTDJTransport` files identified by Task 1.
+- Test: the owning existing test suite and a focused paired TDJ1 replay.
+- Modify: `docs/coordination/fidelity-1.5.1.md`
+
+**Interfaces:**
+- Consumes: the current-source gap list from Task 1 and the matching archived TDJ1 workflow.
+- Produces: a source change, failing-then-passing focused test and paired evidence for each closed gap.
+
+- [ ] **Step 1: Select the highest-priority open audio or touch case**
+  - Choose a case from audio continuity, physical touch/frame pacing, transport, loops or mixer interaction.
+  - Keep one case per focused request and branch.
+- [ ] **Step 2: Write and run the failing focused test**
+  - Compare the same track, clock, gesture and output condition against the archived routine.
+  - Expected: the test exposes the documented difference before the fix.
+- [ ] **Step 3: Implement the smallest source change that matches TDJ1**
+  - Preserve any explicit project contract that prevents a harmful archived behaviour.
+  - If such a conflict exists, stop and ask Erik to decide the product behaviour.
+- [ ] **Step 4: Run the focused suite and paired replay**
+  - Expected: the test passes and its result records both source revisions and measured output.
+- [ ] **Step 5: Record the comparison and commit**
+
+#### Native fixed-rate Key Lock cache
+
+- [x] Add a host comparison that reads bounded stereo spans and checks consecutive native cache records against the archive.
+- [x] Port the verified 44.1 kHz cache to `CTDJTransport`. Use the existing stereo span copy contract. Give each worker step at most one stereo FFT block and one source read. A cancelled or failed read must leave the worker ready to retry the same span.
+- [x] Check fresh starts, the 255-frame overlap, slow-rate phase and the resampler lead at 0.97×. Compare cache PCM at fixed speeds and measure the worker's storage bound. [Native cache evidence](../../coordination/fidelity-1.5.1.md#r994-native-fixed-rate-key-lock-cache)
+- [x] Bind prepared records to the live asset generation, speed and recall ticket. Test delivery, cancellation and the current fallback when coverage is missing before changing the live fade. [Delivery evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-key-lock-cache-delivery)
+  - Add one worker-owned staging slot per deck in `TDJTransport.c`. Transfer ownership only at the saved-loop preview command.
+  - Match the ticket, generation, speed and loop bounds. Require PCM coverage from the preview lead-in through Loop Out.
+  - Read complete prepared spans on the existing source clock. Use the prepared preview for the outgoing release tail. Keep the existing incoming processor and fade through this step.
+  - In `check-keylock-render.sh`, check ready, cold, cancelled, stale, short and late publications. Keep the peer deck audible and retain the original launch clock.
+- [x] Schedule a bounded cache for a parked, armed loop through `SampleTransport` and the saved-loop command path. Cancel old work on asset replacement or a new rate or loop. [App preparation evidence](../../coordination/fidelity-1.5.1.md#r994-automatic-saved-loop-key-lock-preparation)
+- [x] Use the prepared incoming release voice when the 44.1 kHz cache covers both voices, the handoff and the return fade. Verify the linear fade, deadline and source frames with paired host replays. [Release evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-key-lock-release)
+- [x] Keep prepared audio through signed file-start pre-roll and check the audible outgoing fade at the mixer segment boundary. Verify EOF decoder padding and host playback through an exact EOF loop. [File-boundary evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-recall-at-the-file-boundaries)
+- [x] Match unity-rate terminal saved-loop lifts with Key Lock on. Check the projection, fade and streaming path when the scheduled destination reaches or passes EOF. [Terminal release evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-release-at-end-of-file)
+- [x] Trace TDJ1 voice retirement through the original dispatcher and EOF report. Prepare the bounded stretched PCM tail with the idle cache worker. [Voice retirement evidence](../../coordination/fidelity-1.5.1.md#r994-tdj1-stretched-voice-retirement-at-eof)
+- [x] Play and retire the prepared stretched tail past EOF. Compare the destination, deadline and stereo audio at fixed speeds. [Prepared EOF release evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-stretched-release-through-eof)
+- [x] Match cold fixed-grid Key Lock release timing at EOF for 44.1 kHz sources. Keep live audio through the handoff while the prepared cache is unavailable. [Cold EOF release evidence](../../coordination/fidelity-1.5.1.md#r994-cold-saved-loop-release-at-eof)
+- [x] Finish fixed-grid unity-rate Key Lock releases on the TDJ1 frame by tapering the incoming audio inside EOF. Check the last audible frame and final stereo step. [Unity-rate EOF evidence](../../coordination/fidelity-1.5.1.md#r994-unity-rate-saved-loop-eof-taper)
+- [x] Trace the TDJ1 Key Lock tempo replacement during a held loop, a queued release and an active handoff. Compare the source projection and pending-release state. [Tempo edit evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-tempo-edits)
+- [x] Replace a queued synced Flux exit when the tempo change wins before the exit fade. Check the outgoing rate, the 512-frame handoff, the nearby source position and continuous stereo audio on either deck. [Queued replacement evidence](../../coordination/fidelity-1.5.1.md#r994-tempo-edit-during-a-queued-synced-release)
+- [x] Keep the saved loop armed when a local or master tempo edit can finish within its bounds. Compare the old playback rate, replacement position, loop bounds and later Flux lift. [Held tempo evidence](../../coordination/fidelity-1.5.1.md#r994-tempo-edit-during-a-held-saved-loop)
+- [x] Handle held tempo edits across Loop Out. Verify the first incoming read against the archived mixer and keep the old voice audible if that read waits for the next segment. [Loop Out evidence](../../coordination/fidelity-1.5.1.md#r994-held-tempo-edit-across-loop-out)
+- [ ] Match the exact synced lift clock after a tempo rebase, tempo edits during overlapping releases and edits after release. Compare musical PCM, source and continuing positions, repeated edits and both deck routes.
+- [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)
+- [x] Replay the original scrolling waveform press and lift packets around a saved-loop pad press. Check the replacement preview and compare with a direct region press. [Waveform route evidence](../../coordination/fidelity-1.5.1.md#r994-scrolling-waveform-lift-after-a-saved-loop-pad-press)
+- [x] Check which view receives touches in all eight Freeze and Loop Slicer columns. Replay a waveform move and lift across the saved-loop pad handoff. [Hit targets and movement](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
+- [x] Match the stopped Freeze handoff when the old waveform finger lifts without moving. Check the loop flag, stereo audio past the saved Loop Out and the exact park position. [Host check](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
+- [x] Match the immediate saved-cue takeover with an audible Sync reference. Check that a cold pad cancels the old queued read before its deadline. Trace the moved-lift source and clock through the original position calculator. [Clock and host results](../../coordination/fidelity-1.5.1.md#r994-synced-freeze-takeover-and-moved-lift-clock)
+- [x] Check scheduling from the pad voice when the moved waveform finger lifts. Check both lift orders and cancellation before the deadline. [Host and isolated archive results](../../coordination/fidelity-1.5.1.md#r994-moved-freeze-lift-during-a-held-pad-preview)
+- [x] Replay the drag start, later movement and lift through the archive mixer. Check the scratch cursor, replacement preroll and stereo output with and without prepared seek audio. [Archived stereo replay](../../coordination/fidelity-1.5.1.md#r994-archived-stereo-audio-on-a-moved-freeze-lift)
+- [x] Match the unity-rate scratch entry, projected lift and constant-signal stereo envelope. Check both lift orders, cancellation and a moved lift while the pad audio is cold. [Host results](../../coordination/fidelity-1.5.1.md#r994-scratch-handoff-during-a-saved-loop-pad-preview)
+- [x] Compare the unity-rate scratch handoff on stereo music over two drag durations. [Paired music replay](../../coordination/fidelity-1.5.1.md#r994-musical-freeze-drag-at-unity-speed)
+- [x] Trace the first source read and output deadline in the archive at 0.8× and 1.25× with Key Lock off. [Archived rate replay](../../coordination/fidelity-1.5.1.md#r994-archived-freeze-drag-at-non-unity-speeds)
+- [x] Match the varispeed source and output clocks at 0.8× and 1.25×. Compare the held scratch and lift fade on stereo music with Key Lock off. [Varispeed results](../../coordination/fidelity-1.5.1.md#r994-varispeed-freeze-handoff-on-music)
+- [x] Trace the TDJ1 switch from the pitch-preserved pad to raw scratch audio and back. Measure the source position, the lift deadline and delayed cache reads. [Key Lock replay](../../coordination/fidelity-1.5.1.md#r994-archived-freeze-drag-with-key-lock)
+- [x] Match the Key Lock scratch and lift clocks. Check prepared and late returns with resident and streamed stereo tones. Keep the raw replacement audible while the return cache is cold. [Host handoff](../../coordination/fidelity-1.5.1.md#r994-freeze-key-lock-handoff-in-generik)
+- [x] Compare current Key Lock playback with TDJ1 on stereo music. Use the native cache in a diagnostic to check the pad, scratch and lift mix. [Music results](../../coordination/fidelity-1.5.1.md#r994-freeze-key-lock-comparison-on-music)
+- [x] Deliver a published stretch cache to the pad and lift voices in the transport. Retain ownership through raw scratch and compare resident and streamed music against TDJ1. [Published cache results](../../coordination/fidelity-1.5.1.md#r994-published-freeze-pad-cache)
+- [x] Prepare the saved-pad caches automatically and select the matching slot on recall. [Automatic cache preparation](../../coordination/fidelity-1.5.1.md#r994-automatic-freeze-pad-cache-preparation)
+- [x] Compare both lift orders on stereo music through the app entry point. [Paired app replay](../../coordination/fidelity-1.5.1.md#r994-freeze-lift-orders-through-the-app)
+- [x] Trace pad-first release with packets from the original UI. Check the retained preview, a repeat pad tap and Play. [UI and stereo replay](../../coordination/fidelity-1.5.1.md#r994-pad-first-release-through-the-original-touch-handlers)
+- [x] Match the pad-first drag ownership and return on waveform lift. Verify the pad and Play exits and cancellation on the host. [Pad-first implementation](../../coordination/fidelity-1.5.1.md#r994-pad-first-freeze-release-in-generik)
+- [ ] Verify physical event delivery and feel for both lift orders at A10X acceptance.
+- [x] Compare initial warm Key Lock pad admission during an audible Freeze preview. [Onset evidence](../../coordination/fidelity-1.5.1.md#r994-initial-freeze-pad-admission)
+- [x] Match the prepared pad read when it takes over an audible Freeze preview. [Lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-pad-lead-in)
+- [x] Apply the archived waveform-to-pad fade gains when both voices are ready. [Fade evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-waveform-to-pad-fade)
+- [x] Match the initial read of an immediate, fixed-grid Freeze preview at non-unity Key Lock and 44.1 kHz. [Waveform lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-immediate-freeze-waveform-lead-in)
+- [x] Use prepared waveform PCM for the immediate preview and the pad fade. [Waveform cache evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-waveform-audio)
+- [x] Match a prepared pad handoff during the waveform entry fade. [Early fade evidence](../../coordination/fidelity-1.5.1.md#r994-early-prepared-freeze-pad-handoff)
+- [x] Match the prepared queued waveform lead-in and its source clock. [Queued waveform evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-queued-freeze-waveform)
+- [x] Compare the prepared queued waveform on stereo music. Record TDJ1's cold-cache behaviour and the app's live Key Lock fallback. [Paired music and cold replay](../../coordination/fidelity-1.5.1.md#r994-queued-freeze-with-late-key-lock-audio)
+- [x] Align the cold queued read with the prepared source clock. Preserve the launch beat and the reference deck. [Cold source clock](../../coordination/fidelity-1.5.1.md#r994-cold-queued-freeze-source-clock)
+- [x] Match prepared cache overlap gain during waveform entry and pad takeover at 44.1 kHz. [Cache overlap evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-cache-overlap-gain)
+- [x] Match the final prepared entry gain step through the end of the mixer segment. Trace TDJ1's reported position during that entry. [Entry gain and source report](../../coordination/fidelity-1.5.1.md#r994-last-prepared-freeze-gain-step)
+- [x] Use the prepared 44.1 kHz entry report in the overview and waveform playhead paths. Keep gesture and audio positions on the transport cursor. [Playhead evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-playhead-report)
+- [x] Use prepared audio that arrives between the Freeze press and the render block that starts the lead-in. Verify cancellation and keep the queued beat. [Cache arrival evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-after-a-freeze-press)
+- [x] Admit prepared audio during the queued lead-in at the current read position. Keep the live fallback continuous if it already started. [Lead-in evidence and worker timing](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-during-the-freeze-lead-in)
+- [ ] Resolve the cold Key Lock PCM difference.
+- [x] Verify repeated moves across both file boundaries in the archived mixer. Measure the current host entry and return for both edges. [Boundary replay](../../coordination/fidelity-1.5.1.md#r994-repeated-freeze-drags-across-file-boundaries)
+- [x] Match the signed file-start scratch clock and maintain continuous pad and peer audio while the scratch input is outside the file. Check early lift. [Signed lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-signed-file-start-freeze-scratch-in-generik)
+- [x] Measure how TDJ1's file-end poll retires the incoming Freeze return and how long the outgoing scratch remains audible. [File-end replay](../../coordination/fidelity-1.5.1.md#r994-freeze-drag-return-at-file-end)
+- [x] Match the clipped return gain and retire both voices at EOF in the tagged 44.1 kHz fixture. Keep the peer playing. [GenErik file-end return](../../coordination/fidelity-1.5.1.md#r994-generik-freeze-return-at-file-end)
+- [x] Compare clipped EOF scratch and return on music. Use zero beyond the file and preserve the scratch filter decay. [EOF music comparison](../../coordination/fidelity-1.5.1.md#r994-freeze-scratch-at-eof-on-music)
+- [x] Match the prepared return when the file ends during its first mixer block. [Prepared EOF poll comparison](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-return-across-the-eof-poll)
+- [x] Match ordinary return retirement and prepared post-roll on music at 0.8×. [Settled EOF comparison](../../coordination/fidelity-1.5.1.md#r994-settled-freeze-return-at-eof)
+- [x] Compare the file-start fade on music and complete the handoff within the remaining fade time while preserving audible pad playback. [File-start fade](../../coordination/fidelity-1.5.1.md#r994-freeze-scratch-fade-at-file-start-on-music)
+- [x] Verify the signed lead-in and return clock across 44.1, 48, 96 and 192 kHz sources. [Source-rate comparison](../../coordination/fidelity-1.5.1.md#r994-freeze-file-start-clock-across-source-rates)
+- [x] Trace the WAV and Core Audio source formats. Compare the native worker with archived 48 kHz WAV cache PCM. [Source format and PCM evidence](../../coordination/fidelity-1.5.1.md#r994-key-lock-input-for-wav-at-other-rates)
+- [x] Use the archived cache rate for native-rate WAV preparation and playback. Compare 48 kHz pad and settled PCM with archived cache records and verify resident and streamed recall. [Native-rate WAV evidence](../../coordination/fidelity-1.5.1.md#r994-native-rate-wav-saved-loop-preparation)
+- [x] Trace the different TDJ1 and GenErik lift positions. Verify prepared recall clocks at 44.1, 48, 96 and 192 kHz in GenErik. [Scratch lift source clock](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-lift-source-clock)
+- [x] Qualify bounded Core Audio PCM seeks with encoder priming on local AIFF and MP3 fixtures. [Core Audio seek evidence](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-lift-source-clock)
+- [x] Deliver the qualified AIFF and MP3 cache input through GenErik preparation and recall. [Prepared recall evidence](../../coordination/fidelity-1.5.1.md#r994-core-audio-input-for-prepared-recall)
+- [ ] Compare the remaining scratch entry and cursor advance in the native-rate WAV mix. Qualify the other Core Audio formats.
+- [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
+
+### Task 3: Complete A10X performance acceptance
+
+Erik deferred physical acceptance until the remaining fidelity and connector work is done.
+
+**Files:**
+- Use: `docs/coordination/release-gates.md`
+- Record: `docs/testing/builds/<2.0-build-number>.json`
+- Record: `docs/coordination/fidelity-1.5.1.md`
+
+**Interfaces:**
+- Consumes: a signed 2.0 candidate built from committed `main` after the connector plans pass.
+- Produces: Erik's acceptance of audio continuity, touch, UI pacing, routes and sustained operation against the exact build.
+
+- [ ] **Step 1: Prepare the signed test build from `main`**
+  - Use `python3 tools/ipad_test.py build --notes "GenErik DJ 2.0 fidelity candidate"` after all source changes are merged.
+- [ ] **Step 2: Install only after Erik hands over the iPad**
+  - Use the saved numbered build. Record the source identity and install result.
+- [ ] **Step 3: Run the release-gate workload**
+  - Check two decks, Sync, scratch, loops, slices, Flux, six FX slots, recording, background work, route changes and sustained use.
+  - Expected: no audio gaps, missed control deadlines, missed touches, visible stutter or UI stalls.
+- [ ] **Step 4: Record failures and acceptance against the build**
+  - Any failure stays open and returns to a focused implementation plan.
+
+### Task 4: Prepare the 2.0 distribution candidate
+
+**Files:**
+- Create or modify: `docs/app-store/release-2.0.md`
+- Create or modify: `docs/coordination/handover-2.0.md`
+- Record: `docs/testing/builds/<2.0-distribution-build-number>.json`
+
+**Interfaces:**
+- Consumes: all three connector receipts, the current-source TDJ1 evidence and the accepted A10X build.
+- Produces: a verified distribution archive with release notes that match the shipped app.
+
+- [ ] **Step 1: Verify connector and fidelity gates**
+  - Expected: every connector has a passing two-way receipt and no unverified release blocker remains.
+- [ ] **Step 2: Build and inspect the distribution archive**
+  - Use `python3 tools/ipad_test.py testflight --notes "GenErik DJ 2.0"` from committed `main`.
+  - Verify the signed IPA, source commit, version, supported device family, privacy answers and release notes. This command exports the IPA without installing or uploading it.
+- [ ] **Step 3: Present the exact archive and evidence for Erik's release decision**
+  - Do not upload or submit until Erik approves the final distribution action.

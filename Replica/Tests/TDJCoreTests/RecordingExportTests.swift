@@ -48,6 +48,41 @@ import Testing
             ], tracklist: tracklist, artwork: try! Data(contentsOf: logo))
     }
 
+    @Test func savedLoopReferenceSeeksMatchSequentialAIFF() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try fixture(root)
+        let reference = try ReferenceSavedLoopPCMReader(url: source, sourceRate: 48000, sourceFrames: 96000, check: {})
+        #expect(reference.frames == 88200)
+
+        var file: ExtAudioFileRef?
+        try #require(ExtAudioFileOpenURL(source as CFURL, &file) == noErr)
+        let sequential = try #require(file)
+        defer { ExtAudioFileDispose(sequential) }
+        let format = try #require(AVAudioFormat(
+            commonFormat: .pcmFormatInt16, sampleRate: 44100, channels: 2, interleaved: false))
+        try #require(ExtAudioFileSetProperty(
+            sequential, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size),
+            format.streamDescription) == noErr)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200))
+        buffer.frameLength = 88200
+        var frames = buffer.frameLength
+        try #require(ExtAudioFileRead(sequential, &frames, buffer.mutableAudioBufferList) == noErr)
+        try #require(frames == 88200)
+        let planes = try #require(buffer.int16ChannelData)
+
+        for first in [44000, 0, 59, 2201, 42420, 87392] {
+            var actual = [Float](repeating: 0, count: 512)
+            try actual.withUnsafeMutableBufferPointer {
+                try reference.read(first: UInt64(first), count: 256, into: $0.baseAddress!)
+            }
+            let expected = (first..<(first + 256)).flatMap { frame in
+                [Float(planes[0][frame]) / 32768, Float(planes[1][frame]) / 32768]
+            }
+            #expect(actual == expected)
+        }
+    }
+
     @Test func wavSharesTheSavedOriginalTracklistCompanion() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

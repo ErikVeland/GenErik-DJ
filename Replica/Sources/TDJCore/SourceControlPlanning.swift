@@ -271,7 +271,7 @@ extension SourceControl {
                 let entry = state.loopEnabled && position == state.loopEnd ? position : target.position
                 target.position = tdj_playing_hotcue_preroll(entry, state.sourceSampleRate ?? snapshot.sampleRate)
             }
-        case .ordinaryFreeze(let frame, _, _, let subdivision, _, _):
+        case .ordinaryFreeze(let frame, _, _, let subdivision, _, let retarget):
             if let timing = state.timing {
                 let beat = tdj_ordinary_freeze_beat(timing.beat(atFrame: frame), subdivision)
                 target.position = bounded(timing.frame(atBeat: beat))
@@ -283,6 +283,14 @@ extension SourceControl {
             let playing = state.phase == .playing && (!state.touchActive || state.touchWasPlaying)
             if !state.ordinaryFreezeActive {
                 target.continuingPosition = playing ? state.sourceFrame : target.position
+            }
+            if !playing && !retarget && !state.ordinaryFreezeActive && !state.slicePlayPreparing
+                && !state.ordinaryFreezePlayPending && state.keylock && state.sourceSampleRate == 44100
+                && state.sourceBPM > 0 && state.adaptiveMap == nil && state.grooveSync == nil && !state.braking
+                && Float(state.speed) != 1
+            {
+                // The render thread can start a read from the lead-in.
+                alternateCuePosition = tdj_prepared_hotcue_preroll(target.position, 44100, state.speed, true)
             }
             target.reserveContinuing = playing && state.fluxEnabled
             preservePending = false
@@ -338,7 +346,8 @@ extension SourceControl {
                         position += delay * rate / snapshot.sampleRate * state.speed
                     }
                 }
-                if position.isFinite, position >= 0, position < Double(frames) {
+                let terminalEntry = state.keylock && state.adaptiveMap == nil && (Float(state.speed) == 1 || rate == 44100)
+                if position.isFinite, position >= 0, position < Double(frames) || terminalEntry {
                     release.position = position
                 }
             }
@@ -350,7 +359,10 @@ extension SourceControl {
                 target.position = tdj_prepared_hotcue_preroll(loopStart, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
             }
             var lead = release
-            lead.position = tdj_prepared_hotcue_preroll(release.position, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
+            let entry = tdj_prepared_hotcue_preroll(
+                release.position, state.sourceSampleRate ?? snapshot.sampleRate, previewSpeed, state.keylock)
+            lead.position = min(Double(frames), entry)
+            if release.position >= Double(frames) { return [target, lead] }
             return state.phase == .queued ? [target, release, lead] : [target, lead]
         case .cueRecall(_, _, let position, let loopEnd, let quantum, let preview):
             if preview {
@@ -536,7 +548,21 @@ extension SourceControl {
                             target.position = bounded(state.continuingFrame)
                         }
                     }
-                    if value == Double(TDJ_TOUCH_WAVEFORM_DROP) {
+                    if value == Self.beginPadPreviewDragValue {
+                        let sourceRate = state.sourceSampleRate ?? snapshot.sampleRate
+                        target.position = bounded(state.sourceFrame - 255 * sourceRate / 44100)
+                    } else if value == Self.restartPadPreviewValue {
+                        let sourceRate = state.sourceSampleRate ?? snapshot.sampleRate
+                        let requested = state.sourceFrame + 512 * sourceRate / 44100 * state.speed
+                        if state.adaptiveMap == nil && state.speed != 1 {
+                            let firstRead = tdj_prepared_hotcue_preroll(requested, sourceRate, state.speed, state.keylock)
+                            let fadeFrames = round(255 * snapshot.sampleRate / 44100)
+                            target.position = bounded(firstRead + fadeFrames * sourceRate / snapshot.sampleRate * state.speed)
+                        } else {
+                            target.position = bounded(requested)
+                        }
+                        target.gridResetPreroll = true
+                    } else if value == Double(TDJ_TOUCH_WAVEFORM_DROP) {
                         target.position = bounded(end)
                         alignmentBeat = nil
                         if quantum == 1, state.phase == .playing, !state.braking,
@@ -633,9 +659,9 @@ extension SourceControl {
         if let hotcueOutgoing { targets.append(hotcueOutgoing) }
         if let hotcueLoopOut { targets.append(PCMSourceTarget(position: hotcueLoopOut, speed: target.speed)) }
         if let alternateCuePosition {
-            var quantized = target
-            quantized.position = alternateCuePosition
-            targets.append(quantized)
+            var alternate = target
+            alternate.position = alternateCuePosition
+            targets.append(alternate)
         }
         if case .play = self, [.ready, .paused, .ended].contains(state.phase), state.synced,
             snapshot.deckIDs.contains(where: { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }),

@@ -694,6 +694,12 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func cancelHotcuePreparation(deck: DeckID) {
         invalidateSource(.recall(deck))
     }
+    func updateHeldPadPreviewDrag(deck: DeckID, generation: UInt64, lifted: Bool) throws {
+        guard generations[deck] == generation else { return }
+        let value = lifted ? SourceControl.restartPadPreviewValue : SourceControl.beginPadPreviewDragValue
+        try submitSource(.performance(.touch, deck, generation, value: value, end: 0, enabled: false, quantum: 0))
+        if !outputActive { core.processControlsWhileIdle() }
+    }
     func finishCueContact(
         deck: DeckID, generation: UInt64, cue: Double, continuePlaying: Bool, previewOnly: Bool = false
     ) throws {
@@ -1094,8 +1100,24 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         maintainControlState()
         let result = messages
         messages.removeAll(keepingCapacity: true)
-        return (core.snapshot(), result)
+        let snapshot = core.snapshot()
+        if let snapshot, canPrepareSavedCueAudio {
+            for deck in snapshot.deckIDs { core.prepareSavedLoopCache(deck: deck, snapshot: snapshot) }
+        }
+        return (snapshot, result)
     }
+
+    private var canPrepareSavedCueAudio: Bool {
+        preparationTasks.isEmpty && recorder == nil && recordingStartTask == nil &&
+            !interrupted && !mediaServicesUnavailable
+    }
+
+    func prepareFreezeCaches(deck: DeckID, cues: [Int: Double], center: Double, span: Double?, snapshot: PlaybackSnapshot) {
+        guard canPrepareSavedCueAudio, generations[deck] == snapshot[deck].generation else { return }
+        core.prepareFreezePadCaches(deck: deck, cues: cues, snapshot: snapshot)
+        core.prepareFreezeWaveformCaches(deck: deck, center: center, span: span, snapshot: snapshot)
+    }
+
     /// Ownership acknowledgements and recorder failures must progress without visual polling.
     func maintainControlState() {
         if recorder?.hasFailed == true, !recordingFinishing {
@@ -1836,8 +1858,11 @@ extension PlaybackController {
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .parkSlicingHotcue(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _):
                 self = .touchRelease(deck)
-            case .performance(let action, let deck, _, _, _, let enabled, _, _, _, _, _):
+            case .performance(let action, let deck, _, let value, _, let enabled, _, _, _, _, _):
                 switch (action, enabled) {
+                case (.touch, false) where value == SourceControl.restartPadPreviewValue
+                    || value == SourceControl.beginPadPreviewDragValue:
+                    self = .performance(deck, PerformanceAction.jump.rawValue)
                 case (.touch, false): self = .touchRelease(deck)
                 case (.loopRoll, false): self = .rollRelease(deck)
                 default: self = .performance(deck, action.rawValue)
@@ -2133,8 +2158,16 @@ extension PlaybackController {
             startSourcePreparation(tracked)
             return true
         }
-        if message.error == nil, case .grid(_, let deck, _, .reset, _) = tracked.control {
-            core.prepareScheduledGridReset(deck, commandID: message.commandID)
+        if message.error == nil {
+            switch tracked.control {
+            case .grid(_, let deck, _, .reset, _):
+                core.prepareScheduledGridReset(deck, commandID: message.commandID)
+            case .performance(.touch, let deck, _, let value, _, false, _, _, _, _, _)
+                where value == SourceControl.restartPadPreviewValue:
+                core.prepareScheduledGridReset(deck, commandID: message.commandID)
+            default:
+                break
+            }
         }
         if message.error != nil { cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations) }
         latestSources[tracked.lane] = nil

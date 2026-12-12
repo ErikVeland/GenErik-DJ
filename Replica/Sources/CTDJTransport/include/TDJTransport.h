@@ -88,6 +88,8 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE -6
 #define TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME -7
 #define TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME -8
+#define TDJ_TOUCH_RESTART_PAD_PREVIEW -9
+#define TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG -10
 #define TDJ_TOUCH_WITH_RATE 3
 #define TDJ_TOUCH_FOLLOWS_POSITION 4
 #define TDJ_TOUCH_ORDINARY_FREEZE 5
@@ -211,6 +213,7 @@ typedef struct {
     uint64_t preparation_ticket, preparation_ticket_b, preparation_generation_b;
     uint64_t preparation_ticket_c, preparation_generation_c, preparation_ticket_d, preparation_generation_d;
     uint64_t grid_peer_generations[TDJ_DECK_COUNT];
+    uint64_t saved_loop_cache_ticket;
 } tdj_command;
 
 typedef struct {
@@ -223,7 +226,7 @@ typedef struct {
     uint64_t generation, last_start_frame, last_master_audio_frame;
     int32_t state, synced, keylock, groove_sync;
     double source_frame, scratch_report_frame, scratch_reserve_rate, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
-    double prepared_preview_frame, early_preview_exit_frame;
+    double prepared_preview_frame, early_preview_exit_frame, freeze_entry_report_frame;
     double source_sample_rate, grid_anchor;
     double scratch_flux_entry;
     uint64_t scratch_flux_deadline;
@@ -270,6 +273,43 @@ typedef bool (*tdj_grid_reset_read_frames)(void *, uint64_t first, uint32_t coun
 // Prepare on a worker with the engine, asset and reader alive for the duration of the call.
 bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *, tdj_grid_reset_voice_request,
                                  tdj_grid_reset_read_frames, void *reader);
+
+#define TDJ_SAVED_LOOP_CACHE_MAX_FRAMES 141055
+#define TDJ_FREEZE_PAD_CACHE_COUNT 8
+#define TDJ_FREEZE_PAD_CACHE_CHUNKS 12
+#define TDJ_FREEZE_WAVEFORM_CACHE_COUNT 8
+typedef struct {
+    uint64_t ticket, generation, first_frame;
+    // A zero loop_end prepares an unlooped preview at loop_start.
+    double speed, loop_start, loop_end;
+    // Native source rate. Zero denotes a 44.1 kHz source.
+    double source_rate;
+    // Core Audio supplied the worker input at 44.1 kHz.
+    bool normalised_input;
+} tdj_saved_loop_cache_request;
+float tdj_saved_loop_cache_rate(double speed, double source_rate);
+/**
+ * Sets the ticket a future preview can adopt. Zero invalidates pending preparation.
+ */
+void tdj_saved_loop_cache_expect(tdj_engine *, unsigned deck, uint64_t ticket);
+/**
+ * Checks whether optional preparation can continue between worker steps.
+ */
+bool tdj_saved_loop_cache_can_prepare(const tdj_engine *, unsigned deck, uint64_t ticket);
+/**
+ * Copies prepared, interleaved 44.1 kHz PCM on the preparation worker.
+ * A matching preview can take ownership at command application.
+ * The caller retains the engine and PCM until this call returns.
+ */
+bool tdj_publish_saved_loop_cache(tdj_engine *, unsigned deck, tdj_saved_loop_cache_request, const float *pcm,
+                                  uint32_t frames);
+/**
+ * Slot zero holds the armed loop. The remaining slots hold saved pads and then Freeze waveform columns.
+ */
+void tdj_saved_loop_cache_expect_at(tdj_engine *, unsigned deck, unsigned slot, uint64_t ticket);
+bool tdj_saved_loop_cache_can_prepare_at(const tdj_engine *, unsigned deck, unsigned slot, uint64_t ticket);
+bool tdj_publish_saved_loop_cache_at(tdj_engine *, unsigned deck, unsigned slot, tdj_saved_loop_cache_request,
+                                     const float *pcm, uint32_t frames);
 
 tdj_asset *tdj_asset_create(const float *interleaved_stereo, uint64_t frames, double sample_rate);
 // Map and prepare the first read of its pages on the loader, never the audio callback.

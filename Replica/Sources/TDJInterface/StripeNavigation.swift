@@ -248,7 +248,7 @@ extension ReplicaModel {
                 ? state.continuingFrame : nil
         }
         return StripeMarkerFrames(
-            viewport: viewport[deck] ?? 0, playhead: displayedStripePlayhead(deck) ?? playback?.waveformFrame,
+            viewport: viewport[deck] ?? 0, playhead: displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame,
             jumpBack: jumpBack, localJumpBack: moving?.heldSliceLoopReturnFrame)
     }
 }

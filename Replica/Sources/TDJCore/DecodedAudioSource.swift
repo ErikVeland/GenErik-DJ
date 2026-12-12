@@ -46,6 +46,9 @@ final class DecodedAudioSource: @unchecked Sendable {
     var rate: Double { input.rate }
     var frames: Int64 { input.frames }
     var channels: Int { input.channels }
+    var savedLoopPCMInput: SavedLoopPCMInput {
+        input.asset == nil ? .audioFile(input.url) : .referenceRateOnly
+    }
 
     private init(input: DecoderInput) throws {
         self.input = input
@@ -377,7 +380,8 @@ extension PCMAsset {
             try PCMStreamingError.check(status)
             throw TransportError.allocation
         }
-        self.init(streamPointer: pointer, frames: UInt64(decoder.frames), sampleRate: decoder.rate) { rate, maximum, compact in
+        self.init(streamPointer: pointer, frames: UInt64(decoder.frames), sampleRate: decoder.rate,
+                  savedLoopPCMInput: decoder.savedLoopPCMInput) { rate, maximum, compact in
             try PCMAsset(
                 decoder: decoder.duplicate(), outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact)
         }

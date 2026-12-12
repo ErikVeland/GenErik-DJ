@@ -2,6 +2,866 @@
 
 The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, its source and its acceptance evidence together.
 
+## R994 weighted baseline for 2.0
+
+On 12 December 2026, the frozen 40-case host benchmark confirmed **37.00 match points**, **11.00 difference points** and **52.00 unverified points**. It records 15 matches, four differences and 21 open cases. The range under this rubric is **37.00% to 89.00%**.
+
+The run used local `main` at `c44048648eb23fe4bca67375320dc53563751a81`. Tracked `origin/main` at `d26fba1eebb95d1c6eb28890f08e523d6131708b` had identical `Replica` and `tools/fidelity` trees. The TDJ1 executable container matched SHA-256 `9d4f0e78c58bc2bff472c2fcf0e7433d9c0d72c950b4b6ff55dec98ae69d2fa7`. Its ARMv7 payload matched the supplied slice byte-for-byte. The rubric hash was `569eab4af7c917cdd47054ff171f9a676ecc36505566244620daca8a776a79df`.
+
+The 31 selected host tests passed and all 11 scored ARM probe groups completed. The first host run missed the tracked audio fixtures in the temporary checkout. The rerun restored them from the same commit and passed. Both runs and the initial sandbox replay failure are retained in `TestBuilds/r994-fidelity-2026-12-12.TPuVNp/`. The final per-case result is `verified/result.json` in that folder.
+
+- **Audio timing (A02).** All 18 Hotcue onsets stayed within the 20 ms limit. The largest difference was 5.828 ms after removal of the scheduled wait. The continuity, queue pressure, sustained performance and interruption cases still need paired or physical evidence. See [continuous audio and physical touch](#continuous-audio-and-physical-touch) and [audio session recovery](#audio-session-recovery-after-an-interruption).
+- **Saved-loop recall (T05).** The maximum first-audible-position difference in 16 stopped auditions fell from 257.9 to 0.883 source frames. All 12 promoted Flux lifts with playable reference PCM settled within 0.045 source frames. The overall case remains open for other rates and loop seams. See the [paired release replay](../../tools/fidelity/compare_saved_loop_release.py).
+- **Confirmed differences.** GenErik keeps exact-frame Stop (T04), band-shaped waveforms (W03), direct A/B edge taps (B02) and elapsed audible overlap learning (R04). See [R842's comparison](#weighted-benchmark-after-the-hotcue-and-scratch-changes). These cases still count as differences in the frozen score.
+- **Collection import (P05).** The original NML fixture was unavailable. This accounts for the 1.60-point reduction in confirmed matches since R843. R843's import evidence remains tied to that run.
+- **Other open evidence.** The case record lists open touch and display (W04–W05), library and session (B03–B05), DSP and contact overlap (M04–M05), music analysis (P01–P04), recommendation order (R05), routing (S01), long recording (S04), and backup and help (S05) comparisons.
+
+The release still requires the signed candidate and physical A10X acceptance, plus two-way verification for each external library. [A10X gates](release-gates.md) · [External library plan](external-library-sync-2.0.md)
+
+### R994 saved-loop recall investigation
+
+The 12 December host follow-up used the same `c4404864` transport probe and verified TDJ1 binary as the weighted baseline. The two routines in `TestBuilds/ipad/r599-tdj1-loop-release.asm` match all 187 decoded instructions and operands from that binary. The replay follows the restored cue record through the preview, Play handoff and pad lift. The new decompilation was unavailable in both copies of `TestBuilds/ipad`. [Cue round trip](../../tools/fidelity/arm_native_stored_loop.py) · [Audio and release replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+| Replay | Host comparison |
+| --- | --- |
+| 180 varispeed lifts near Loop Out | At 0.8×, 1.25× and 1.5× and 64-, 96- and 128-frame callbacks, all requested source frames and deadlines agree. The largest blended source-tag difference was 0.574 frame-equivalent. The largest settled difference was 0.061 source frame. All three result files reproduce R852 byte-for-byte. |
+| 24 lifts around the Sync release threshold | The archive rounds the release position down to a beat through a loop span of 2,456 ticks. It rounds up from 2,457 ticks. Both engines chose the same source frame and deadline on both sides of Loop Out. The largest settled difference was 0.052 source frame. |
+| 192 file-start auditions | All first audible output frames, parked cues and loop bounds agree. All 96 Flux exits match the requested source and deadline. The matrix covers Key Lock on and off at 0.8× and 1.25×. |
+| Six tagged varispeed previews | All audible onsets match after alignment. The largest source position difference was 0.049 source frame before lift. |
+| 24 stereo varispeed lifts and 24 hold controls | With the same music excerpt in both engines, all release requests agree. The largest level difference across the preview, handoff and settled windows was 0.00029 dB. |
+| 24 stereo Key Lock lifts and 24 hold controls | All release requests agree. The largest level difference was 4.59 dB before lift, 8.44 dB during the handoff and 1.20 dB after it. The largest handoff difference occurred at 1.5× with Sync off and 64-frame callbacks. |
+
+The file-start and stereo probes initially expected unity gain on the isolated cue channel. The R871 mixer applies TDJ1's 85% deck cue gain. The calibrated probes still check every peer sample. [Cue gain evidence](#deck-headphone-cue-switch)
+
+The earlier stereo fixture muted the host reference deck. GenErik needs an audible reference deck to quantise the preview. The tagged source trace confirmed that the muted fixture started 257 output frames early in all three synced varispeed cases. This also affects the synced comparisons in R853 and R854. The corrected fixture keeps the peer deck audible and subtracts its known constant from the captured right channel. It checks the scheduled preview frame and release request. Both stereo runs preserve resident and streamed agreement and contain no silent stereo frames in the measured windows. The first attempts, calibration diff, probe source and replay outputs are in `TestBuilds/r994-saved-loop.G0QLVp/`.
+
+T05 stays open for Key Lock and the remaining recall paths. The difference starts during the Key Lock preview and persists after the fade. See the [common PCM comparison](#r994-key-lock-fade-with-identical-voice-audio). Physical acceptance stays deferred until the remaining work is done.
+
+### R994 Key Lock fade with identical voice audio
+
+The host probe uses the current `mix_hotcue` routine from `c4404864`. Both mixers receive the two TDJ1 voice buffers captured immediately before the archive applies gain. The reconstructed TDJ1 mix matches the captured output sample for sample across six 256-frame fades. The cases use 0.8×, 1.25× and 1.5× with Sync on and off at 44.1 kHz and 64-frame callbacks.
+
+TDJ1 uses complementary linear ramps. GenErik's linear control matches to within two of the archive's fixed-point sample units. GenErik's level recovery increases the fade level by up to 1.47 dB with the same input. The largest sample difference is 0.046 of full scale. This isolates the mixer difference. The full playback path still has different Key Lock PCM before, during and after the fade.
+
+The aligned full-render comparison covered 48 lifts and 48 held-loop controls across the two R854 stereo excerpts. Both native variants used the current stretch processor. The diagnostic linear variant reduced the worst handoff level error against TDJ1 from 8.44 to 6.99 dB. It increased the mean error against TDJ1's release-to-hold level from 2.46 to 2.78 dB. It also deepened the worst release-to-hold dip from 10.87 to 11.27 dB. Both variants had zero silent frames in the handoff windows. Keep the existing recovery gain while the underlying stretch difference is open.
+
+The tracked stereo probe now checks the scheduled preview frame. It keeps the peer audible for Sync and subtracts the known signal only from the capture. The saved-loop probes check the R871 cue gain at the appropriate output. The original probe waited zero frames in the 512-frame check. The corrected probe passed. It reproduced 24 aligned stereo lifts and 24 hold controls, 192 file-start cases, 48 early releases and 16 auditions. No app audio code changed.
+
+The voice trace, controlled comparison and diagnostic source are in `TestBuilds/r994-shared-keylock.A2o4wW/`. [Host fade](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stereo replay](../../tools/fidelity/compare_saved_loop_stereo.py)
+
+### R994 Key Lock preview history
+
+The replay used the same TDJ1 binary, GenErik transport at `c4404864` and two 44.1 kHz stereo excerpts. It compared the isolated stretch output with each engine's saved-loop preview at 0.8×, 1.25× and 1.5×. All 12 checks aligned at frame zero for immediate recall or frame 257 for a 512-frame Sync wait. After the opening fade, the TDJ1 cache differed from the mixed output by up to 0.0041 of full scale. The GenErik standalone output differed by less than 0.00000006 of full scale.
+
+The comparison kept the same source position and tested GenErik with its normal history and with an extra 512, 2,200, 4,400 or 8,800 rendered frames before that position. Across 24 preview windows, the mean absolute stereo level difference fell from 1.41 dB to 1.26 dB at best. Even the extra 8,800 frames left a 3.91 dB difference in one window. The waveform shift that gave the best correlation varied across windows. More history alone did not resolve the stretch difference.
+
+T05 remains open. Keep the current preview processor and gain while investigating how the two stretch engines place attacks and preserve phase around recall. The scripts, failed alignment attempts and verified results are in `TestBuilds/r994-keylock-history.UqO9rI/`. Physical acceptance remains deferred.
+
+### R994 TDJ1 stretch configuration at saved-loop recall
+
+The original cache renderer uses a 4,096-frame FFT and a 1,024-source-frame analysis hop at 44.1 kHz. Its internal synthesis hop is 1,280 frames at 0.8×, 818 at 1.25× and 682 at 1.5×. At 1× the original cache reads 2,200-frame blocks and calls no FFT. GenErik's Signalsmith preset uses a 5,292-frame analysis window and a 1,323-frame output interval at 44.1 kHz.
+
+Before the FFT, TDJ1 builds two signals from the stereo source. They are `0.6L + 0.4R` and `0.6L - 0.4R`. It weights each with a squared Hamming window with coefficients 0.53836 and 0.46164, then rotates each weighted block by half its length for the FFT. The formula reproduced 130 captured inputs from the fully populated windows. Maximum relative RMS error was 0.000000125. The traced and untraced cache requests returned identical PCM digests. The source and output hops describe the internal stretch stages. The earlier saved-loop replay measured the launch deadlines and parked cues.
+
+An offline control applied only the TDJ1 stereo matrix before GenErik's current stretch and inverted it on output. Across 24 preview windows from the two stereo excerpts, the mean absolute level error moved from 1.41 to 1.36 dB. The maximum stayed near 4.03 dB. Median waveform correlation at the same clock position fell from 0.32 to 0.17. This change did not qualify for the app.
+
+The same TDJ1 cache request returned different preview PCM when the worker began filling the cache at different earlier chunks. The replay covered 30 cache histories across both excerpts and the same three rates. Once filled, every repeated request returned the same PCM digest without reading the source again. For a fixed entry and preview window, the range of TDJ1 levels reached 4.20 dB. GenErik's level was outside the tested TDJ1 range in 15 of 24 windows. Future paired replays need to record the first cache chunk as well as the saved-loop entry. T05 remains open for Key Lock.
+
+The trace, controls and input digests are in `TestBuilds/r994-keylock-fft.K2n0i2/`.
+
+### R994 Saved-loop Key Lock window and hop comparison
+
+The host test compared GenErik's current processor with three 4,096-frame candidates. One used the 1,024-frame output interval from the R836 experiment. One used TDJ1's measured output interval at each of the three test speeds. The third also used TDJ1's squared Hamming analysis window and a normalised synthesis window for Signalsmith. The candidates each used the existing saved-loop pre-roll calculation and exact playback rate.
+
+The squared Hamming candidate had the smallest mean absolute level error across 120 music windows and 30 TDJ1 cache histories. The mean moved from 1.22 to 1.17 dB. The largest error moved from 7.93 to 7.65 dB. Median waveform correlation at the same clock position fell from 0.16 to 0.10.
+
+All three candidates preserved both test pitches within 0.002% and reproduced the Key Lock off control sample for sample. Across 14 synthetic attacks, the squared Hamming candidate reduced the median attack energy centre error from 21.98 to 17.28 frames. Its largest error rose from 61.20 to 65.83 frames. The median width containing 90% of attack energy was 89 frames for the candidate and 274 for TDJ1.
+
+The full host mixer replay compared the squared Hamming candidate with current playback in 24 lifts and 24 hold controls. Both matched TDJ1's source requests and deadlines. Resident and streamed output agreed in every case. The measured windows contained no silent stereo frames.
+
+The candidate reduced the largest handoff level error from 8.44 to 6.99 dB. The mean error increased from 2.55 to 3.10 dB. The deepest dip relative to holding the loop increased from 10.87 to 12.74 dB. The candidate did not qualify for the app. T05 remains open for the Key Lock handoff and physical acceptance stays deferred.
+
+The candidate source, both control sets and the live mixer replay are in `TestBuilds/r994-keylock-candidate.iVKWbK/`.
+
+### R994 Saved-loop Key Lock phase and resets
+
+The TDJ1 cache groups FFT bins around selected spectral peaks. It uses the estimated frequency of each bin to assign it to a peak and applies that peak's phase rotation across the group. The primary stereo lane advances the peak's prior synthesis phase by its measured analysis phase advance, scaled by the ratio of the synthesis hop to the analysis hop.
+
+The primary lane resets a peak when the sum of squared magnitude changes exceeds the prior energy in that peak's region. The calculation includes bins whose magnitude changed by more than `1e-7` and adds a small floor to the prior energy. The side lane calculates its rotation from the primary lane's stored analysis and synthesis phase at the same peak.
+
+GenErik's current Signalsmith processor predicts phase from each bin's earlier state and neighbouring frequencies. It then aligns the other stereo lane to the dominant lane per bin. This accounts for a difference beyond the original window and hop. [Current phase processing](../../Replica/Sources/CTDJTransport/Vendor/signalsmith-stretch/signalsmith-stretch.h#L734)
+
+The archive used 2,048 active bins at 0.8×, 1.25× and 1.30×. It used 1,024 active bins at each tested rate from 1.35× to 1.51×. At 1.5× the forward FFT still contained input energy above that limit. The inverse FFT input cleared the interior bins from 11.025 kHz upwards in both stereo lanes. The separately packed Nyquist value retained its magnitude. The last peak's reset calculation can still use magnitudes above the synthesis limit. The tested transition lies between 1.30× and 1.35×.
+
+Six replays covered stereo noise and tones with an attack at 0.8×, 1.25× and 1.5×. The 32-bit calculation reproduced the recorded reset scores exactly. The 80 non-silent stereo FFT blocks contained 9,061 continuing anchors and 2,404 resets. Rebuilt inverse FFT inputs had a maximum relative RMS error of `5.72e-8`. Across bins within 80 dB of the peak in both lanes, 81,814 of 82,126 rotations agreed within `2e-6` radians. All 24 traced cache requests returned the same PCM as their untraced controls.
+
+This replay took the selected peaks and prior state from TDJ1. The [spectral reconstruction](#r994-saved-loop-key-lock-spectral-reconstruction) extends the comparison to independent peak selection and phase history. The earlier traces, controls, failed checks and digests are in `TestBuilds/r994-keylock-phase.oEYzYc/`. [Phase replay](../../tools/fidelity/arm_key_lock_phase.py)
+
+### R994 Saved-loop Key Lock spectral reconstruction
+
+The offline model starts with the archive's forward FFT and measured hop sizes. It estimates each bin's frequency from the current and previous analysis phases. TDJ1 forms peak candidates where the rounded frequency moves from above the bin to at or below it. It keeps the lowest candidates, checks mid-range candidates against their region edges, and checks high candidates against adjacent candidates. The model maintains the candidate buffer, prior magnitudes and synthesis phase across blocks. [Independent spectrum model](../../tools/fidelity/key_lock_spectrum.py)
+
+Operation order matters near a half-bin boundary. Adding the nominal advance to the previous phase before subtracting reproduces the archive's 32-bit rounding. The first calculation chose the next bin in one block of each music excerpt and shifted one selected peak. The corrected calculation matches both cases. The 1.25× synthesis hop must be 818 frames in these replays. Rounding `1,024 / 1.25` down to 819 caused phase error to accumulate in the independent output.
+
+TDJ1 packs DC and Nyquist into one complex value. It uses their absolute magnitudes and applies a `1e-8` floor to DC. The independent inverse FFT reconstructs both time-domain lanes before synthesis weighting.
+
+The 12 replays covered two synthetic fixtures and two music excerpts at 0.8×, 1.25× and 1.5×. All 36,871 selected peaks, their bin groups and the packed DC and Nyquist values matched across 192 stereo blocks. The 160 non-silent blocks had a maximum relative RMS error of `1.95e-5` in the independent inverse FFT samples. All 48 traced cache requests returned the same PCM as the untraced controls. The captures, earlier attempts and input digests are in `TestBuilds/r994-keylock-peaks.TQgfmm/`.
+
+The [cache synthesis replay](#r994-saved-loop-key-lock-cache-synthesis) extends this work from the inverse FFT to the stored PCM. Physical iPad acceptance stays deferred.
+
+### R994 Saved-loop Key Lock cache synthesis
+
+TDJ1 halves the inverse FFT samples, rotates them by half a block, and applies the same symmetric squared Hamming window used during analysis. It adds each block to the pending overlap and emits one synthesis hop. The gain at each position in that hop is the reciprocal of the sum of squared window weights at that position across the overlapping blocks. TDJ1 includes the endpoint, where the index wraps to the first weight.
+
+The stereo decode uses `(primary + side) / 1.2` for left and `(primary - side) / 0.8` for right. A four-point Hermite resampler keeps three previous samples and its fractional position across output requests. The input step is 1 at 0.8×, 0.99853515625 at 1.25× and 0.9990234375 at 1.5×. TDJ1 converts the result to integer PCM at 512 units per input sample unit. Consecutive cache records share 255 frames.
+
+Across 12 replays, the weighting and overlap-add matched all 192 stereo blocks. The stereo decode and resampler matched all 160 output blocks. Using the archive's inverse FFT samples, the replay rebuilt all 48 integer cache records exactly, including the 36 shared boundaries. All 48 records also matched their untraced controls.
+
+Starting from the captured forward FFTs, the independent model rebuilt the cache with maximum relative RMS error of `1.48e-5`. The maximum on the two music excerpts was `2.47e-6`. The replay supplies the archive's pre-roll and cache fill schedule. The [host mixer replay](#r994-saved-loop-key-lock-cache-backed-handoff) uses this PCM for the saved-loop handoff. Physical iPad acceptance stays deferred. The traces and input digests are in `TestBuilds/r994-keylock-ola.IL3aZs/`. [Cache synthesis replay](../../tools/fidelity/arm_key_lock_synthesis.py)
+
+### R994 Saved-loop Key Lock cache-backed handoff
+
+The host probe selects precomputed cache samples on GenErik's source clock. It supplies them to the active Key Lock voice and to the outgoing tail at release. The four controls use current playback, TDJ1's cache with GenErik's existing fade, the reconstructed cache with the existing fade, and the reconstructed cache with complementary linear gains. Each GenErik render checks resident and streamed playback, the peer deck and the requested source and deadline. [Host mixer replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+The 64-frame replay covered 24 lifts and 24 hold controls across both excerpts, three rates, Sync off and on, and two lift times. One excerpt added 24 lifts and 24 hold controls at 96 and 128 frames. Across all 48 lift cases, the worst handoff level error fell from 8.44 to 1.47 dB with precomputed cache PCM and the existing fade. The linear fade reduced it to 0.031 dB. Its deepest release-to-hold dip matched TDJ1 at 10.55 dB. The two cache sources produced the same handoff measures to the reported precision. All source requests and deadlines matched. The measured windows contained no silent stereo frames.
+
+The probe uses the existing transport and reads prepared audio from a host fixture. Native cache generation, bounded delivery to the renderer and the device acceptance gates remain open. The original runs, failed build logs and input digests are in `TestBuilds/r994-keylock-mixer.DEgEYE/`. The [source-only replay](#r994-saved-loop-key-lock-source-only-cache) verifies the same handoff with cache audio generated from track PCM.
+
+### R994 Saved-loop Key Lock source-only cache
+
+The host model generates consecutive cache records from signed 16-bit stereo PCM, the first cache chunk and the speed. The first source frame is the cache chunk times 2,200 times the speed, rounded down. TDJ1 processes two silent warm-up blocks at 0.8× and three at 1.25× and 1.5×. The first audio window has 2,048 leading zero frames. Each later window advances by 1,024 frames. The model uses the warm-up blocks to initialise the synthesis state, then discards the initial resampled frames before it stores the first cache record. [Source-only generator](../../tools/fidelity/key_lock_source.py)
+
+Nine ARMv7 replays covered fresh fills at cache chunks 0, 6 and 18 at the three rates. The weighted input and packed forward FFT matched exactly for all 144 stereo analysis blocks. The 36 stored noise records had a maximum relative RMS error of 0.00232% against TDJ1. The 134 music cache records had a maximum error of 0.00222%. All six music cache sequences were byte-for-byte identical to the model that used captured FFTs. All four host mixer reports were also identical, covering 48 releases and 48 hold controls. The largest handoff level error with the linear fade remained 0.031 dB. The results and input digests are in `TestBuilds/r994-keylock-analysis.lr37aH/`. [Trace comparison](../../tools/fidelity/arm_key_lock_synthesis.py)
+
+The music mixer evidence covers fixed-rate spans at 0.8×, 1.25× and 1.5×. The [rate sweep](#r994-saved-loop-key-lock-rate-sweep) extends the source-only comparison. Native preparation and delivery, file-end behaviour, rate changes and the remaining recall paths need verification. Physical iPad acceptance stays deferred.
+
+### R994 Saved-loop Key Lock rate sweep
+
+The ARMv7 replay matched the fixed-rate geometry at 43 sampled speeds from 0.125× to 8×. At unity TDJ1 reads 2,200 source frames directly and calls no FFT. The other cases use a 4,096-frame FFT and an analysis hop of 64, 128, 256, 512 or 1,024 frames. TDJ1 multiplies that hop by the inverse rate in Float32 and rounds down to an even synthesis hop. It uses 2,048 active bins when the Float32 rate lies strictly between 0.7 and 1.3. It uses 1,024 active bins elsewhere. [Geometry replay](../../tools/fidelity/arm_key_lock_rate_geometry.py)
+
+The source model now uses a cubed Hamming window and the older magnitude buffer at the slower analysis hops. It derives the warm-up from the worker's output deficit. At 0.97× TDJ1 feeds 60 silent synthesis frames to the resampler before the first source read. The model keeps that fractional resampler position and discards the early output. All six earlier music sequences, covering 134 cache records, remained byte-for-byte identical. [Source model](../../tools/fidelity/key_lock_source.py)
+
+In the initial sweep, 22 of 29 source replays passed the PCM comparison. Seven slow-rate fills exceeded the PCM tolerance after their weighted inputs and forward FFTs passed. Their first failing records differed by up to 9.46%. At 0.25×, 0.5× and 0.625×, the first divergent blocks had matching peak selections. Overlap-add also matched when supplied with the captured inverse FFT samples. The initial results and input digests are in `TestBuilds/r994-keylock-rates.HhcTR3/`.
+
+### R994 Saved-loop Key Lock DC phase
+
+TDJ1 clears the analysis phase advance for the DC bin before it assigns frequency bins to peaks. The model kept that advance. At slow rates it could place the initial peak cursor several anchors ahead. Each later bin can move that cursor back by one position, so the error changed several low-frequency groups. The captured integer frequencies reproduced the affected groups exactly. The correction clears the DC advance and preserves the phase derived from the packed DC sample. [Spectrum model](../../tools/fidelity/key_lock_spectrum.py)
+
+All 29 noise replays passed after the correction, including the seven previous failures. Ten music replays and four tone replays also passed. Across the 171 cache records, the largest relative RMS error was 0.00289%. Consecutive archive records retained their 255-frame overlap. The six earlier music sequences supplied to the host mixer, covering 134 records, remained byte-for-byte identical. The source comparison covers fresh cache fills at chunks 0 and 2. Native cache preparation, bounded delivery and physical acceptance remain open. The replay results and input digests are in `TestBuilds/r994-keylock-slow-phase.aw32gk/`.
+
+### R994 Saved-loop Key Lock slow-rate mixer replay
+
+The `--slow-rates` host replay covers 0.5× and 0.625× at 64 frames per callback. Two music excerpts, two lift times and Sync off and on give 16 releases and 16 hold controls. The source PCM model supplies 164 cache records across the two excerpts. The largest relative RMS error against archive cache PCM was 0.000733%. [Host mixer replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+The largest handoff level error fell from 5.46 dB with current playback to 1.94 dB with reconstructed cache audio and the existing fade. It fell to 0.017 dB with the linear fade. The renderer matched source requests and deadlines in every case. Resident and streamed output agreed, and the measured windows contained no silent stereo frames. The default 0.8×, 1.25× and 1.5× report for the first music excerpt was byte-for-byte identical to the earlier report. The probe uses prepared PCM on the Mac. The app still needs native cache delivery and physical acceptance. [DC phase results](#r994-saved-loop-key-lock-dc-phase)
+
+### R994 Native fixed-rate Key Lock cache
+
+`CTDJTransport` now contains a preparation worker for normalised 44.1 kHz stereo PCM. Each step processes at most one stereo analysis and synthesis block and reads at most 2,048 source frames. A failed read leaves the span available for retry. Each record contains 2,200 frames and a 255-frame overlap. The worker uses 363,968 bytes of state on the Mac before Accelerate allocates its FFT setup. AddressSanitizer and UndefinedBehaviorSanitizer passed the later-read retry and end-of-input checks at four speeds. These checks cover the worker contract. TDJ1 parity at the file end remains open. [Native worker](../../Replica/Sources/CTDJTransport/TDJKeylockCache.cpp)
+
+All 43 fixed-rate fills matched the archive within 0.0000344% relative RMS across 171 cache records. The first native build changed a low-frequency peak selection at 0.125× and 0.2×. Aligning the FFT buffers resolved both differences. The macOS Swift package built the native object. [Cache comparison](../../tools/fidelity/compare_native_key_lock_cache.py)
+
+The host mixer replay used 298 native cache records across two excerpts at five rates. Across 40 releases and 40 hold controls, the native cache with the linear fade reduced the largest handoff level error from 8.44 to 0.027 dB. Source frames and deadlines matched TDJ1. Resident and streamed playback matched in the measured cases. The app still needs a live worker and delivery to the renderer. Rate changes, other source sample rates and physical iPad acceptance remain open. The results and input digests are in `TestBuilds/r994-native-keylock.C1eszd/`. [Native mixer comparison](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+### R994 Saved-loop Key Lock cache delivery
+
+The transport can adopt a prepared cache for a saved-loop preview and use it for the outgoing release tail. One lazily allocated slot per deck holds at most 141,055 interleaved stereo frames. The worker copies the PCM and publishes it before the renderer takes ownership. The renderer checks the ticket, track generation, playback rate, loop bounds and coverage before it accepts the cache. It follows the existing source clock and keeps the PCM across loop wraps. A cold or late request keeps the current playback path for that preview. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The native check kept one prepared buffer immutable across a loop wrap. Seven negative cases reproduced cold playback sample for sample at the same start frame. They covered cancellation, a changed ticket, a different generation, rate or loop bounds, insufficient coverage and late publication. The focused streaming checks passed.
+
+Across 40 paired releases and 40 hold controls, the published preview matched the earlier cache fixture exactly in 31 cases. The largest sample difference in the other nine was `5.96e-8` of full scale over the measured 256-frame preview windows. The largest preview level error against TDJ1 was 0.034 dB. Source frames and deadlines matched in every case. The incoming release still used the current processor and fade. That kept the largest handoff error at 6.38 dB, compared with 0.027 dB when the earlier probe supplied both voices and used the linear fade. Application-side scheduling and the incoming release remain open. Physical acceptance stays deferred. The results are in `TestBuilds/r994-keylock-delivery.gO8fnK/`. [Paired host replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+### R994 Saved-loop Key Lock release
+
+At 44.1 kHz, the saved-loop release can use the same immutable cache for both voices. It uses TDJ1's linear gains when the cache covers the outgoing tail, incoming handoff and return fade. A short span keeps the existing incoming processor and overlap gain. After the prepared audio plays, the renderer blends back to the live processor over 512 frames. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The paired replay checks the production renderer at five fixed rates from 0.5× to 1.5×, with Sync on and off. All 40 releases matched the original source frame and deadline. Resident and streamed PCM matched, and the peer deck's cue audio matched its control. The maximum level error was 0.0273 dB during the handoff and 0.0076 dB in the measured settled window. The previous published-preview path reached 6.38 dB during the handoff. [Paired host replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+The native check exercised a short span that could serve the preview and had too little audio for the incoming handoff. It also checked the end of a full span against a synthetic constant source. The release stayed audible, the cache slot became reusable and no C++ allocations occurred during the tested callbacks. The results are in `TestBuilds/r994-keylock-release.j8qgdB/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+The streaming check and iOS ARM64 syntax check passed. The transport transition suite stopped at the same cue gain assertion on both revisions. A diagnostic run with the current cue gain reached the same first-sample Pause assertion on both revisions. These failures stay open.
+
+The host fixture still supplies the cache ticket and PCM. Automatic preparation in the app, spans beyond the cache limit, other sample rates, rate changes and the remaining recall paths stay open. Physical iPad acceptance stays deferred.
+
+### R994 Automatic saved-loop Key Lock preparation
+
+The playback controller starts preparation for a parked, armed loop while both decks are idle. A serial background worker reads the loaded asset and produces 44.1 kHz PCM. It checks for cancellation and an active clock between native worker steps. The producer cancels preparation for a replaced source, rate or loop. The renderer can reuse a completed cache for the same track, rate and loop.
+
+Pad press submits through the existing recall path with the optional ticket. A cold or invalid cache uses live Key Lock at the existing launch time. The release uses the output rate to read both prepared voices and measures the return fade on the cache clock. [Preparation source](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift) · [Transport integration](../../Replica/Sources/TDJCore/SampleTransport.swift)
+
+The first app plan started earlier than the archived preview request. In a replay against a cache with different history, the worst handoff level difference was 6.83 dB. The cold replay traced the original first request at five speeds with Sync on and off. The app now starts at the chunk for that request. With both workers starting there, all 40 paired releases kept the source frame and deadline. The largest level differences were 0.034 dB in preview and 0.025 dB at the handoff. [Cold-start comparison](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+Six focused Mac cases checked the launch, rate-change cancellation and release at 44.1 and 48 kHz output. The playback-controller case warmed both a streamed and a resident asset. Their preview and release samples matched. The earlier 40 paired releases with identical prepared history also reproduced exactly. The logs and input digests are in `TestBuilds/r994-keylock-app.XurxIU/`. [Host launch check](../../Replica/Tests/TDJCoreTests/KeylockTests.swift) · [Controller integration check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+Longer loops, other source rates, changes during playback, other recall paths and matching the archive's full cache history remain open. Physical iPad acceptance stays deferred.
+
+### R994 Saved-loop recall at the file boundaries
+
+An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The 90 file-start replays matched all release deadlines. All 60 playable TDJ1 requests matched their source frame. The other 30 used GenErik's existing Loop In fallback for requests before the file. All 60 playable cases stayed within 0.23% relative RMS error after the handoff. Fifty-five of 59 audible handoff windows stayed within 0.3%. The other four handoff differences remain open. The earlier 40 paired releases away from the file boundary also reproduced exactly.
+
+The file-end PCM test runs TDJ1's original PCM16 decoder against a finite audio fixture. The decoder zero-fills the part of a request past the end of the file. All 58 native cache records from 20 short-read replays matched within `4.53e-7` relative RMS error. The archive can also synthesise later tail records. The native worker stops requests whose chunk starts beyond the source. This comparison covers cache output, and it leaves TDJ1's terminal playback mix open.
+
+Eleven focused Mac cases passed. The playback controller test kept a loop that ends at EOF active through a wrap. After lift, the deck reached Ended at the file length. Resident and streamed audio matched sample for sample, with no streaming continuity errors. Physical iPad acceptance stays deferred. The evidence, failed attempts and input digests are in `TestBuilds/r994-keylock-boundary.HIlPA8/`. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Saved-loop release at end of file
+
+The archived TDJ1 release can schedule a destination at or beyond EOF. At unity rate with Key Lock on, the incoming voice plays any readable pre-roll and the outgoing voice completes its fade. GenErik had replaced the destination with the loop cursor, which replayed part of the loop. It now keeps the live release destination, bounds stream preparation to the source, and ends at the file length after the fade. The unity-rate projection uses the mixer read head. An extra source frame in the report had moved some requests one grid tick. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stream preparation](../../Replica/Sources/TDJCore/SourceControlPlanning.swift)
+
+The ARMv7 replay used finite PCM and 64-frame callbacks at 44.1 kHz. All 31 unity-rate comparisons matched the requested source frame and deadline. In the 17 cases with a destination at or beyond EOF, the left-channel handoff and last audible frame matched exactly. Resident and streamed host audio matched in both channels. In the other 14 unity-rate cases, GenErik played its existing 88-frame smoothing tail after reaching EOF. The archive poll confirmed Ended when an active voice reported a position strictly beyond the file before the report was clamped.
+
+In the 48 non-unity replay cases, the archived mixer still had synthesised incoming audio near the end of the 2,048-frame capture after the handoff. These replays invoke the original mixer voices directly with records from the original PCM16 decoder and Key Lock worker. The original player's retirement of those voices needs a follow-up comparison. That cache tail and the remaining unity-rate smoothing difference stay open.
+
+Four native cases check the destination, deadline and final deck state, with the peer deck still playing. The 48 kHz playback-controller check passed with identical streamed and resident audio and no streaming continuity errors. Evidence and input digests are in `TestBuilds/r994-keylock-terminal.rC0R3g/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 TDJ1 stretched voice retirement at EOF
+
+The replay runs the original mixer dispatcher and deck status routine on finite stereo PCM. It covers 120 cases at five speeds with Sync on and off. The deck status routine requests a stop when it first reads a source report beyond EOF. The replay checks status after each 128-frame callback, after every fourth callback, or leaves it unpolled as a control.
+
+In all 80 polled cases, the first report beyond EOF stopped the deck and requested the mixer to retire its voice. In 14 stretched cases where the stop preceded the handoff deadline, the outgoing voice finished its fade at the deadline. In 49 of the other 50 stretched cases, the last audible sample was 254 frames after the stop. The remaining stop arrived during the handoff fade. The unpolled controls show why a cache sample after EOF cannot establish how long the player plays it.
+
+For a parked loop near EOF, the idle 44.1 kHz Key Lock worker now prepares the stretched PCM past EOF. It uses the same 4,096-frame post-roll window and keeps the existing cache capacity. The worker feeds zeros to the stretch processor after the last source frame. Fifteen paired fills compared 88 records, including 25 that start beyond EOF. The largest relative RMS error was 0.0038%. The reads all stayed within the source. Seven Mac cases passed across the preparation and playback-controller tests. [Cache worker](../../Replica/Sources/CTDJTransport/TDJKeylockCache.cpp) · [Preparation test](../../Replica/Tests/TDJCoreTests/KeylockTests.swift)
+
+The replay, test results and input digests are in `TestBuilds/r994-keylock-retirement.GmXsHF/`. The [renderer follow-up](#r994-prepared-stretched-release-through-eof) checks playback and retirement of the prepared tail.
+
+### R994 Prepared stretched release through EOF
+
+The renderer keeps the projected release destination when a valid prepared cache covers the pre-roll and retirement fade. The cached voice can read past EOF while the transport and decoder stay within the file. At the next mixer segment after a read-head report passes EOF, the incoming voice fades from its current level. The outgoing voice completes its handoff fade. GenErik keeps the deck active until both voices finish, then publishes Ended at the file length. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+Two finite stereo excerpts gave 64 stretched comparisons at 0.5×, 0.8×, 1.25× and 1.5×, with Sync off and on. The original TDJ1 dispatcher ran at 44.1 kHz with one status check per 128-frame mixer segment. All 64 destinations, deadlines and last audible frames matched. Maximum stereo RMS error across the captured handoff and tail was 0.386%. Resident and streamed host PCM matched exactly, the peer deck stayed audible, and the streamed source reported zero misses.
+
+Seven native cases covered the file-end release, including a stop during the incoming fade. Thirteen Mac cases passed, including streamed and resident controller playback at 48 kHz. All 40 earlier stereo release and hold comparisons reproduced. Evidence and input digests are in `TestBuilds/r994-keylock-eof-render.vW000M/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+The cold-cache and unity-rate follow-ups cover releases without prepared audio and the 88-frame smoothing difference. TDJ1’s status polling cadence on device and physical acceptance remain open. [Cold-cache release](#r994-cold-saved-loop-release-at-eof) · [Unity-rate taper](#r994-unity-rate-saved-loop-eof-taper)
+
+### R994 Cold saved-loop release at EOF
+
+The TDJ1 dispatcher replay tested 32 release scenes with the exact-rate cache ready, empty, ready late after press, or ready near the handoff. All 128 replays gave the same destination and deadline for a given scene. The 32 with an empty exact-rate cache stayed silent, even with the unity cache ready. Nine near-handoff deliveries also stayed silent.
+
+GenErik keeps live Key Lock available when the prepared cache is cold. The transport now keeps the projected destination and deadline for a fixed-grid Key Lock release at or past EOF on a 44.1 kHz source. It keeps the outgoing fade and mixes readable incoming pre-roll. If pre-roll outlasts the fade, the continuing position still parks at the file length. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+In 64 cold host comparisons across two stereo excerpts, all destinations and deadlines matched the archive. All decks reached Ended. In the baseline, three of the first excerpt’s cold cases were still playing at the end of capture. In the 28 terminal cases, both the source and continuing positions stopped at the file length. Resident and streamed PCM matched, and no silent frames occurred in the measured window before the handoff. All 64 prepared comparisons retained their previous destinations, deadlines and last audible frames.
+
+The native check covers a cold release whose pre-roll lasts longer than the outgoing fade. The 48 kHz Mac controller check covers cold and prepared playback. The cold audio difference remains by design to retain continuous playback. Evidence and input digests are in `TestBuilds/r994-keylock-cold-eof.B9exFA/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Unity-rate saved-loop EOF taper
+
+TDJ1 goes directly from the last readable sample to silence. For a fixed-grid saved-loop release at unity rate with Key Lock on, GenErik now applies its existing two-millisecond taper within the file. The taper also applies to readable incoming pre-roll for destinations at or beyond EOF. The outgoing handoff fade keeps its own gain. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+All 32 paired dry stereo replays matched the TDJ1 deadline and last audible frame. The previous renderer added 88 frames in 16 cases. Across the two excerpts and the abrupt stereo test signal, the largest final step to silence fell from 38.12% to 0.164% of full scale. The taper intentionally changes the final samples to smooth the stop. Resident and streamed renders matched, and both deck positions parked at the file length. All 64 prepared and 64 cold stretched comparisons reproduced their previous results.
+
+The native renderer check and 15 focused Mac controller cases passed. Evidence and input digests are in `TestBuilds/r994-unity-eof.8CknEv/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Saved-loop tempo edits
+
+The original TDJ1 deck rate handler and mixer dispatcher ran 88 fixed-grid Flux recall cases with Key Lock on. The fixture supplies tagged cache PCM at 44.1 kHz, local or master tempo edits, and 64- or 128-frame callbacks. It includes 16 fixed-rate controls, 64 edits with the new rate ready and eight queued-release edits with the new rate cold. [Archive replay](../../tools/fidelity/arm_saved_loop_tempo_edit.py)
+
+All 72 edits scheduled a replacement voice with a deadline 512 output frames after the edit. The start position projects TDJ1’s internal source report by 512 frames at the old rate. TDJ1 truncates that projected source frame before dividing by the new rate and truncating the cache index. This reproduced all 72 incoming positions. The internal report differed from the last published mixer report by up to nine source frames.
+
+In all 12 synced queued-release edits, the pending Flux voice retired before it advanced its cache cursor. The imminent unsynced release voice started in all 12 corresponding cases. The tempo replacement retired it by the scheduled handoff. All eight cold replacements were silent by the replacement deadline, including the four that cancelled a pending synced release.
+
+The GenErik host replay ran 160 comparisons from `3381ff7b`, including cold and prepared initial playback. Resident and streamed output matched. The stereo constant signal stayed audible after launch, and the peer cue held its level. In all 16 synced queued-release comparisons the old jump stayed pending at the TDJ1 replacement deadline. It cleared between output frames 18,752 and 26,560 after the preview press.
+
+The implementation needs to preserve the outgoing clock during the replacement and retire the pending jump at the correct handoff. It must keep audio running if the new rate is cold. Musical PCM, repeated edits, other sample rates and physical iPad acceptance remain open. Source and tool digests, dispatcher traces and paired host output are in `TestBuilds/r994-saved-loop-live-rate.D2M2eu/`.
+
+### R994 Tempo edit during a queued synced release
+
+For a fixed-grid saved loop with Key Lock on, a master tempo change can replace a queued Flux exit. The renderer keeps the old audio at its old speed until the replacement fade. It reuses the saved-loop tail buffer and starts the incoming voice with live Key Lock. The replacement deadline is fixed to the output clock 512 reference frames after the edit. The continuing position follows the incoming voice when playback leaves the loop. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+All 16 paired host cases retired the pending jump in the callback that contains the TDJ1 deadline. At 256 output frames after that deadline, the source report differed by at most nine frames. Resident and streamed PCM matched, and the constant stereo signal stayed audible with a cold replacement. The other 144 cases reproduced their earlier results. Six native cases checked the exact release frame and continuity on both decks. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+Two 48 kHz Mac playback-controller cases produced identical resident and streamed PCM through both directions of the tempo change. All 17 focused controller cases passed. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+This path applies to 44.1 kHz sources when the replacement window precedes the original exit fade. Edits while holding the loop or during an overlapping handoff, exact musical PCM, other source rates and repeated edits remain open. Evidence and input digests are in `TestBuilds/r994-queued-tempo-replacement.nsCYuG/`. Physical iPad acceptance stays deferred.
+
+### R994 Tempo edit during a held saved loop
+
+A local or master tempo edit keeps the saved loop and its continuing position armed. When the handoff fits inside the loop, the renderer keeps the outgoing rate and schedules the replacement 512 reference frames after the edit. The existing stereo tail buffer carries the mix into live Key Lock. The later Flux lift projects from the new position. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+In 32 paired 44.1 kHz host comparisons, the source report 256 output frames after the handoff was within nine source frames of TDJ1. The later Flux lift reached its deadline in the same callback in every comparison. Lift destinations matched with Sync on and differed by five source frames with Sync off. Resident and streamed PCM matched, and the constant stereo signal stayed audible. The other 128 paired results reproduced. Six held-loop native cases checked the outgoing rate, the loop bounds and the later lift on both decks. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+The 48 kHz playback-controller cases matched resident and streamed PCM for both the master and local edit. All 19 focused Mac cases passed. [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+Eight archive cases with a cold replacement went silent by the handoff. Four of eight additional Loop Out cases installed the replacement past the loop boundary and wrapped it on a mixer segment. That seam timing, overlapping releases, repeated edits and exact musical PCM remain open. Evidence and input digests are in `TestBuilds/r994-held-loop-tempo.CQbLCp/`. Physical iPad acceptance stays deferred.
+
+### R994 Held tempo edit across Loop Out
+
+The archive replay traced 144 held Key Lock edits near Loop Out with 64-, 96- and 128-frame callbacks. In 46 cases the incoming cursor started past Loop Out. The mixer reset it to Loop In and skipped its read until the next segment. In eight cases the first read contained both sides of the loop. The source report uses a whole clock tick and a fixed 4,096-tick source grid. Rounding can change which segment reads Loop In.
+
+GenErik now applies that clock conversion near Loop Out. If the incoming voice starts beyond the loop, it waits for the next segment and crossfades from Loop In within the remaining time. The outgoing voice stays audible during the wait. The loop bounds and the later Flux lift remain active. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+Across 288 paired host comparisons, resident and streamed output matched and the constant signal stayed audible. The source report 256 frames after replacement differed by about 11 source frames at most. The later Flux lift used the same callback in 286 comparisons. In the remaining 96-frame scenario, GenErik scheduled the synced lift three output frames early with both prepared and cold preview audio. The 160 earlier tempo-edit comparisons reproduced. Six native Loop Out cases and 21 focused Mac playback-controller cases passed. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+A wider Mac run also found two failures when transferring contact between the cold saved-loop pad and waveform. Both reproduced on parent `553e5b86`. The exact synced lift clock after a tempo rebase, overlapping releases, repeated edits and musical PCM remain open. Evidence and input digests are in `TestBuilds/r994-tempo-loop-out.2f8BWV/`. Physical iPad acceptance stays deferred.
+
+### R994 Saved-loop pad and ordinary Freeze overlap
+
+The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)
+
+The two Mac failures expected a bounded slice before any loop was active. The updated test covers ordinary Freeze and a deck with an active loop. All four variants passed, including cancellation of the cold pad and a cold pad replacing the held waveform. All 66 focused Mac cases passed. The 64 earlier Loop Slicer overlap cases and 104 ordinary Freeze checks also replayed. [Mac test](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+If the archive replay sends a region lift directly to the controller after the pad takes over, TDJ1 stops the voice. Evidence is in `TestBuilds/r994-pad-waveform.zLeei3/`. The scrolling waveform has its own input route.
+
+### R994 Scrolling waveform lift after a saved-loop pad press
+
+The archived scrolling waveform sends `0x8A` on press and `0x92` on lift. The motionless lift fixture also emits `0x94`. The replay passes those packets through the original controller. It uses a fixed layout and clock, a stopped deck, a restored one-beat cue and no audible Sync reference. All 32 cases passed across both lift orders, Sync and Flux, and two waveform positions and contact IDs. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad.py)
+
+In the 16 cases that started with a scrolling waveform press, TDJ1 entered mode 7. The saved-loop pad then moved it to ordinary preview mode 2 and requested unbounded audio from the saved cue. Both waveform lift packets left the pad preview alone. The pad lift stopped it and requested a park at the cue. In the 16 control cases, a direct region press kept mode 6 and the pad entered Loop Slicer in mode 9 with the saved bounds armed. The waveform lift packets also left that preview alone.
+
+At the time of the replay, GenErik armed the saved loop when the pad replaced a waveform finger in ordinary Freeze. The [hit-target follow-up](#r994-freeze-waveform-hit-targets-and-movement) covers the equivalent screen gesture. Initial evidence and input digests are in `TestBuilds/r994-freeze-lift-route.tBt4x9/`. Physical iPad acceptance stays deferred.
+
+### R994 Freeze waveform hit targets and movement
+
+With the Loop Slicer grid hidden, the native hit test selected the scrolling waveform in all eight ordinary Freeze columns. The column highlights have their touch flag clear. With the grid visible, the same points selected the grid. The archive replay uses a fixed view layout and the original child hit test. The mode 2 view handler also hides the ordinary Freeze columns and the Loop Slicer grid. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad.py)
+
+A 200-point horizontal move in the 800-point fixture added packets `0x8E`, `0x8B` and `0x8F`. The lift sent `0x92` and `0x93`. When the scrolling waveform finger lifted first, `0x93` replaced the pad preview with an unbounded read from the reported voice position. If the pad lifted first, it parked at the cue and the later waveform lift left it parked. The direct-region control stayed in Loop Slicer and the scrolling packets left its preview alone. The 32 moved cases and 32 motionless cases passed. The archived comparisons end at renderer requests. Mixed PCM and the GenErik moved-lift response remain open.
+
+GenErik now exits ordinary Freeze when a saved-loop pad takes over a stopped waveform preview. The pad previews from the saved cue with the loop off. A motionless waveform finger lift during file preparation leaves the pad preview running. The Mac test checks both audio channels past the saved Loop Out and the exact cue position after the pad lifts. The test uses a 44.1 kHz file and a 48 kHz output clock. All 45 cases across seven focused Mac tests passed. Evidence is in `TestBuilds/r994-freeze-hit.VcV4QD/`. [Pad handler](../../Replica/Sources/TDJInterface/PerformanceModel.swift) · [Mac audio check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Synced Freeze takeover and moved-lift clock
+
+The TDJ1 replay uses a fixed grid at 120 BPM and a 44.1 kHz output clock. An audible Sync reference can delay the first Freeze preview. The saved-loop pad requests audio immediately from the exact cue, including a cue between grid beats. The deck enters mode 2 and keeps its loop off.
+
+When a moved waveform finger lifts before the pad, TDJ1 schedules the replacement at the current clock plus a 512-frame lookahead. This gives 95 whole beat ticks in the fixture. The original position calculator projects the reported voice position to that deadline and rounds it to the beat-tick grid. Moving left or right changes the seek command. The replacement voice still uses the projected report. The ARM replay supplies the report and verifies the renderer request before mixing. All 128 cases passed, including both lift orders, three non-zero movements and an audible Sync reference control. [Clock replay](../../tools/fidelity/arm_scrolling_freeze_pad_clock.py)
+
+GenErik now takes over a queued or audible ordinary Freeze preview at the exact saved cue with Sync still on. If the new file region is cold, the renderer cancels the old queued read before its deadline. The host regression checks the live peer mix while the pad waits and checks park at the saved cue. All 29 cases across six focused Mac tests passed. The moved-lift response and the paired handoff PCM remain open. Evidence is in `TestBuilds/r994-moved-lift-clock.4U9RFc/`. [Host tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Moved Freeze lift during a held pad preview
+
+GenErik keeps the superseded waveform contact linked to the pad that took over. When that finger moves and lifts before the pad, the transport schedules a new unbounded read from the projected pad voice position. The transport rounds the projection to the source beat-tick grid. Pad lift parks at the saved cue and clears any scheduled read.
+
+GenErik uses its existing transport transition at the scheduled deadline. The archive uses an earlier audio handoff, as the mixed stereo replay below shows. [Archive clock replay](../../tools/fidelity/arm_scrolling_freeze_pad_clock.py) · [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+All 28 focused Mac cases passed. The moved-finger test checks both lift orders, cancellation before the deadline and the exact first source frame after restart. Its file runs at 44.1 kHz with 48 kHz output. The separate mixer-load check passed all 40 cases serially. Its parallel run returned 19 capacity errors in streamed cases. Evidence is in `TestBuilds/r994-moved-freeze-runtime.oOvqlU/`. [Host tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Archived stereo audio on a moved Freeze lift
+
+The first drag packet latches TDJ1's live deck report and starts a scratch voice 255 source frames before it. A later move and lift add the signed displacement to that latched position and request a read of the displaced region. In the full sequence, the scratch voice keeps advancing from its first read. The lift projects that voice to the replacement deadline and starts the replacement 255 frames early. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+
+All 24 full-sequence cases kept stereo output continuous at unity rate and 44.1 kHz. They covered both movement directions, two drag durations, and 64-, 128- and 256-frame callbacks. The prepared and cold displaced regions gave identical stereo PCM in each pair. For the 512-frame drag, the first move reported source frame 132,811. The scratch voice reached frame 133,068 at lift. The replacement started at source frame 133,321 and reached frame 133,576 at its deadline.
+
+The 24 isolated lift controls use a pad voice without a preceding drag. In that state, the lift can start a separate seek voice that plays the displaced region. The 12 cold controls produced a 12-frame gap. The full sequence kept the scratch voice audible. Evidence and input digests are in `TestBuilds/r994-live-freeze-report.1J3FSx/`.
+
+Before the scratch handoff change, GenErik kept the original pad voice during the drag. Its lift therefore projected from that pad voice. Five focused Mac controls passed on that source.
+
+### R994 Scratch handoff during a saved-loop pad preview
+
+At unity speed, GenErik starts an unbounded scratch read 255 reference frames before the deck report on the first horizontal move. The pad keeps ownership of the preview. Waveform lift projects from the scratch cursor and starts the replacement fade before its deadline. Pad lift cancels the pending replacement and parks at the saved cue.
+
+All 15 focused Mac cases passed. Three cases matched the archived constant-signal stereo envelope at 44.1 kHz with 64-, 128- and 256-frame callbacks. Eight cases checked the scratch position, projected deadline, both lift orders and cancellation at 44.1 and 48 kHz output. Four cases checked takeover while the pad audio was cold, including a moved lift and uninterrupted peer audio during preparation.
+
+The adjacent serial run passed 35 waveform, Freeze and Z1 cases. The 48-case S4 grid-reset check returned one cold-source error on each of two serial runs, in different streamed cases. The native scratch check stopped at the direct-waveform Flux position assertion on both this source and parent `131f69ad`.
+
+The paired music replay below covers the unity-rate audio comparison. Non-unity rates and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-drag-host.1xRJJI/`. [Mixer test](../../Replica/Tests/TDJCoreTests/TransportTests.swift) · [Gesture tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Musical Freeze drag at unity speed
+
+The paired replay used the two R837 stereo excerpts at 44.1 kHz and the GenErik transport from `1611f6aa`. All 12 comparisons matched the scratch entry, cursor at lift, continuation and output deadline. They used 64-, 128- and 256-frame callbacks and drag durations of 512 and 3,584 frames. Resident and streamed GenErik PCM matched sample for sample. [Music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+The largest stereo RMS error was 0.44% during drag entry and 0.071% during the lift fade. The largest level difference was 0.019 dB. The continuation matched at zero sample lag in every comparison. The comparison uses one gain correction from the audio before the drag to account for the difference between the two output buses.
+
+### R994 Archived Freeze drag at non-unity speeds
+
+The tagged archive replay passed 48 cases with Key Lock off at 0.8× and 1.25×. The fixture keeps the master clock at 120 BPM. The replacement starts 255 frames before the output deadline at both rates. Its first source read leads the requested position by 318 source frames at 0.8× and 204 at 1.25×. The measured replacement cursor continues at the set playback speed from that earlier read. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+
+The archive replays and their input digests are in `TestBuilds/r994-freeze-drag-music.oLFXOy/`.
+
+### R994 Varispeed Freeze handoff on music
+
+GenErik preserves the requested return position and derives the actual source cursor at the output deadline from the earlier source read. The scratch voice uses the archived four-point interpolation. It applies the fade gain before the low-pass filter on entry and exit.
+
+All 24 paired music cases at 0.8× and 1.25× matched the scratch entry, requested return position and output deadline with Key Lock off. The settled cursors agreed within one source frame and the settled audio matched at zero sample lag. Resident and streamed GenErik output matched sample for sample. The replay aligns the audible pad voice before the first movement. [Paired music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+The largest stereo RMS error was 0.251% during drag entry and 0.024% during the lift fade. All 12 unity-rate music cases and 19 focused Mac cases also passed. The Mac cases include both lift orders, cancellation, cold pad preparation and 48 kHz unity output. Non-unity Key Lock, initial pad admission, repeated moves and file boundaries remain open. Evidence is in `TestBuilds/r994-freeze-varispeed.mJgduq/`.
+
+### R994 Archived Freeze drag with Key Lock
+
+The TDJ1 1.6.8.67 ARMv7 replay used the saved-loop pad and scrolling waveform handlers from the iPad disassembly. The ARMv7 slice matched the supplied executable byte for byte. The archived mixer ran the captured press, move and lift commands. The raw and pitch-preserved caches held distinct stereo samples. The replay covered 0.8× and 1.25×, two move directions and two drag durations. It ran 64-, 128- and 256-frame callbacks at 44.1 kHz. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+
+The pad starts in the pitch-preserved cache. The first movement reads raw audio from 255 source frames before the reported playhead. The scratch voice then advances at the deck's playback rate. The displaced waveform position requests a separate raw read. Its availability leaves the audible handoff and continuation unchanged in the 24 paired cases.
+
+Lift schedules a pitch-preserved replacement 255 output frames before the deadline. Its first read leads the requested cache position by 318 frames at 0.8× and 204 at 1.25×. The replacement advances one cache frame per output frame. In source time, the requested continuation was within 3.4 frames of the projected scratch position in all 96 cases.
+
+The 48 warm returns had continuous audio. When the replacement cache arrived 65 to 261 frames after its scheduled start, the longest silence was one frame. A delay of 321 to 517 frames left 65 to 257 frames of silence, up to 5.83 ms. The incoming cursor advanced during the wait. It recovered at the same position it would have reached with a warm cache.
+
+The replay checks routing and timing with tagged samples. Evidence is in `TestBuilds/r994-freeze-keylock.HRI7fe/`.
+
+### R994 Freeze Key Lock handoff in GenErik
+
+The first movement fades from the pitch-preserved pad into the raw scratch voice. Lift uses the archived source projection and output deadline. GenErik blends into the prepared stretch when it is ready at the start of the fade. If it is late, GenErik keeps the raw replacement audible and fades Key Lock in at the same source position.
+
+Four host timing cases matched the archived scratch entry, lift deadline and settled source position at 0.8× and 1.25×. Eight stereo tone cases covered resident and streamed audio with preparation before and during the fade. They verified raw pitch during scratch and restored pitch after lift. The prepared return required no additional stretch prime in the callback.
+
+The final host run passed all 76 cases, including the prior Freeze and S4 grid-reset checks. An earlier run reported one cold-source error in an S4 streamed case. All 48 S4 cases passed on the parent and on the final retry.
+
+The host cases control preparation timing for the existing scheduled stretch worker. Initial pad admission, repeated movement, file boundaries and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-host.EiYlmc/`.
+
+### R994 Freeze Key Lock comparison on music
+
+The paired replay used two R837 stereo excerpts at 44.1 kHz and the GenErik transport from `0e71fae5`. It compared 0.8× and 1.25×, two drag durations and 64-, 128- and 256-frame callbacks. It used the already admitted pad as its starting point. Each of the three variants ran 24 cases. Resident and streamed captures agreed sample for sample. [Music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+| Maximum relative stereo RMS error | Current prepared return | Native cache diagnostic |
+| --- | ---: | ---: |
+| Pad before movement | 210.887% | 0.005% |
+| Drag entry fade | 159.305% | 0.276% |
+| Settled raw scratch | 0.038% | 0.038% |
+| Lift fade | 158.533% | 0.346% |
+| Settled return | 179.475% | 0.126% |
+
+The current renderer matched the scratch entry, output deadline and settled source position from the archive. Its pitch-preserved output still differed on music. All 24 diagnostic returns matched at zero sample lag. The diagnostic substituted native cache samples for the pad, the outgoing pad tail and the return. It used the same mixer and transport clocks.
+
+The native worker and TDJ1 cache differed by at most 0.000019% RMS across the four excerpt and rate combinations. Both started at the chunk containing the first archived pad read. Five consecutive records covered each replay. Each native source read stayed within 2,048 frames.
+
+The diagnostic supplies the worker output before the gesture. The app must keep the cache available through both transitions. Live delivery, both lift orders on music and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-music.xeubFA/`.
+
+### R994 Published Freeze pad cache
+
+The production transport can adopt a published stretch cache for an unlooped pad preview. It checks the deck generation, rate, cue and start position. It uses that PCM for the pad and its outgoing tail. It keeps the cache through the raw scratch and uses it for the lift when the return span fits.
+
+All 24 published-cache music cases matched the archived scratch entry and lift deadline at 0.8× and 1.25×. The largest stereo RMS error was 0.346% during lift and 0.126% after it. All settled returns matched at zero sample lag. Resident and streamed PCM matched sample for sample. [Music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+In 24 short-cache cases, the cached pad and outgoing tail still matched the archive. The return used the existing prepared stretch because the cache did not cover the lift. Audio stayed present through the fade and continuation. The unity and varispeed controls reproduced their earlier results byte for byte.
+
+All 30 focused host cases and the native Key Lock check passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning.
+
+The probe publishes PCM from the native worker through the transport API. The app still needs to prepare these caches for its saved-loop pads and attach the matching ticket on recall. Initial pad admission, both lift orders on music and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-cache-delivery.uzfl02/`.
+
+### R994 Automatic Freeze pad cache preparation
+
+The app prepares the saved-loop pads on loaded tracks while the decks and clock are idle. Each pad has its own slot, with up to 12 consecutive cache records. Preparation uses the existing background worker and yields when performance starts. A load or eject cancels the old work for that deck.
+
+Recall checks the track generation, cue, rate and current ticket before adopting a cache. The transport leaves the cache immutable through the pad, scratch and lift. If the matching slot is unavailable or too short, the existing live audio path carries the gesture.
+
+The 96-case TDJ1 music replay reproduced the previous output byte for byte with automatic slot lookup. It covers full and short caches and resident and streamed audio. The replay checked 0.8× and 1.25× with 64-, 128- and 256-frame callbacks.
+
+All 31 focused host cases passed. The streamed app test checked two distinct saved pads at 0.8× in both lift orders. The waveform-first lift used its pad cache, and the pad-first lift cancelled the return and parked at the saved cue. The native Key Lock check and iOS ARM64 syntax check passed. Paired music through the app and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-cache-prep.v5BAEj/`.
+
+### R994 Freeze lift orders through the app
+
+The offline app test sends waveform touches and pad actions through the model with Key Lock on. It captures two stereo excerpts at 0.8× and 1.25× with 64-, 128- and 256-frame callbacks. Each condition uses a 512- or 3,584-frame drag and one of the two lift orders. All 48 conditions produce identical resident and streamed audio and state. [App capture](../../Replica/Tests/TDJInterfaceTests/FreezePadMusicFidelityTests.swift)
+
+The paired replay uses the TDJ1 ARMv7 controller dispatcher and scratch return from `TestBuilds/ipad/r597-tdj1-superslicer-ui.asm` and `r597-tdj1-superslicer-scratch-return.asm`. It aligns the already audible pad read and accounts for the app's 0.5 master gain. The alignment leaves initial pad admission open. [Paired replay](../../tools/fidelity/compare_freeze_pad_app.py)
+
+| Lift order | Compared behaviour |
+| --- | --- |
+| Waveform first | All 24 cases agree on the scheduled return frame and source position. Audio after the fade has zero sample lag. The maximum relative stereo RMS error is 0.330% in the lift fade and 0.154% after it. |
+| Pad first after movement | GenErik parks at the saved cue and tapers the audio to silence after 88 frames. The archived controller ignores that pad release and schedules a return on waveform lift. TDJ1 produces audio through the end of the 1,024-frame capture. A second pad release after waveform lift parks at the same cue. |
+
+The 12-case controller trace puts the change at drag start (`0x8B`). TDJ1 ignores pad release from that packet until waveform lift (`0x93`), including with an extra half-beat delay. The replay uses generated waveform packets and a typed pad release. The [later UI replay](#r994-pad-first-release-through-the-original-touch-handlers) supplies the pad release from the original touch handler.
+
+The app source is `33ab4465`. The 96 tagged archive controls and 96 direct-transport music controls reproduce their previous results byte for byte. The captured audio, state and replay results are in `TestBuilds/r994-app-freeze-music.KcP3xq/`. Initial pad admission, repeated drags, other recall paths and physical acceptance remain open.
+
+### R994 Pad-first release through the original touch handlers
+
+The original iPad pad handler at `0xF2E20` emits one `0xA6` packet on lift. It supplies the deck, the pad slot and the pad panel flag. The original waveform handler supplies the move and lift packets. The harness provides separate contact IDs and runs the real controller on both sets of packets. It controls the event order and clock. [Pad release disassembly](../../TestBuilds/ipad/r597-tdj1-superslicer-ui.asm#L834) · [ARM replay](../../tools/fidelity/arm_freeze_pad_ui_release.py)
+
+All 60 lift-order cases passed across slots 1 and 8, both drag directions, no movement and Sync off or on. A pad lift before drag start or after waveform lift parks the preview. A pad lift between drag start and waveform lift leaves the preview active. Waveform lift schedules a return in that case. Each of the 24 retained preview cases parks on another tap of the same pad or transfers to transport playback on Play. A repeated pad-up packet also parks it.
+
+The app baseline at `30503f66` provides 96 recordings. The 48 paired conditions match between resident and streamed playback. With waveform first, the source and deadline match with zero settled sample lag. The maximum stereo RMS error is 0.3301% during the lift fade. With pad first, GenErik fades to silence after 88 frames. TDJ1 stays audible through the 1,024-frame window. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
+
+The software replay confirms that the pad-first difference also occurs with the real UI packet fields. Evidence is in `TestBuilds/r994-freeze-pad-input.Xqu62e/`.
+
+### R994 Pad-first Freeze release in GenErik
+
+On the first waveform drag movement, GenErik keeps the saved-loop preview under the waveform contact. If the pad lifts during that drag, the waveform continues. Lifting the waveform schedules the return. Tapping the same pad again parks at the saved cue. Play transfers the preview to normal playback. A cancelled pad touch parks, as does cancellation of the waveform gesture after the pad already lifted.
+
+The host cases check both lift orders, explicit exits and cancellation at 44.1 and 48 kHz. Across 48 paired music conditions, both lift orders match the TDJ1 return position and deadline with zero settled sample lag. The largest stereo RMS error is 0.3301% during the lift fade and 0.000022% after it. All 24 pad-first conditions stay audible through the 1,024-frame window. Waveform-first PCM matches the preceding app source byte for byte.
+
+Physical event delivery and how the gesture feels remain part of deferred A10X acceptance. Evidence is in `TestBuilds/r994-pad-first-ownership.gfqjOB/`. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
+
+### R994 Repeated Freeze drags across file boundaries
+
+The original waveform handler emits a move notification and a displacement packet for each of four successive moves. The controller adds each displacement to the position it latched at drag start. The archive requests raw PCM at each displaced position, including negative requests near the start and requests beyond the end. Opposite movement sequences produced identical stereo PCM in all 30 pairs. The test varies cue location, rate, Key Lock and callbacks of 64 or 128 frames. It supplies tagged PCM within the fixture's file boundaries. [Scratch return disassembly](../../TestBuilds/ipad/r597-tdj1-superslicer-scratch-return.asm) · [ARM replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+
+At 0.8× near file start, the first scratch read is 104 frames before zero with Key Lock off and 40 frames before zero with it on. TDJ1 waits for a render segment with readable scratch audio. The outgoing pad keeps the mix audible in the tested cases. GenErik clamps both starts to zero. Its scratch cursor at lift is 37 to 101 source frames ahead in those four cases.
+
+An additional half-speed control shows why the outgoing pad matters. With Key Lock on, the first scratch contribution arrives 320 or 384 output frames after drag start. The tagged TDJ1 mix has 128 or 256 silent frames in those captures. The GenErik handoff must keep available audio audible during that wait.
+
+At the file end, all ten GenErik cases end without scheduling a replacement. The archived scratch handler still requests a replacement, and the last audible sample differs between the two renderers. The host probe aligns the reported pad position before the drag and compares 30 resident and streamed pairs. Both host source modes gave the same positions and silence counts, with zero missed stream reads. The probe runs the transport on the Mac with tagged PCM and ready source pages. The exact file-start and EOF handoffs remain open. Evidence is in `TestBuilds/r994-freeze-drag-boundaries.pEWRb2/`.
+
+### R994 Signed file-start Freeze scratch in GenErik
+
+GenErik keeps the signed scratch cursor when a drag starts before frame zero. It advances the cursor by the same segment rule that TDJ1 uses. The pad keeps playing until the renderer can read the scratch voice, then hands over to it. A lift during that wait projects the return from the signed scratch cursor. The pad supplies audio until that return starts.
+
+All twelve native cases passed with both decks audible. They check the scratch cursor and early lift at 0.8× with Key Lock off and on, and at 0.5× with Key Lock on. A separate transport probe matched the archived cursor within one source frame in all six signed cases. Resident and streamed results agreed, with zero missed stream reads. All 26 other conditions in the boundary matrix matched the preceding source. The 96 app music captures matched the preceding source byte for byte.
+
+GenErik starts the negative-entry fade when scratch audio is available. TDJ1 can start its fade earlier and leave a gap at half speed. The [music comparison](#r994-freeze-scratch-fade-at-file-start-on-music) follows that difference. Physical acceptance stays deferred. Evidence is in `TestBuilds/r994-signed-freeze-start.9QTXS3/`. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Boundary replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+
+### R994 Freeze scratch fade at file start on music
+
+The replay compares two stereo excerpts at 44.1 kHz with 64- and 128-frame callbacks. It aligns the playing pad
+read before the drag and captures the pad and scratch contributions separately. At 0.8×, TDJ1 reduces the pad gain
+while the scratch read is still before zero. At 0.5× with Key Lock on, the pad ends 128 or 256 frames before the
+scratch voice reads its first samples. Both excerpts reproduce those silent intervals.
+
+GenErik keeps the pad audible until the scratch voice has readable audio. It then uses the time left in the original
+fade, with the existing two-millisecond transition time as a minimum. With a prepared outgoing tail, the 0.8×
+handoff completes at frame 256. At half speed it completes within 88 frames of the first readable scratch block.
+This gain policy preserves audio through the wait and gives a different envelope from TDJ1 around the first
+readable sample.
+
+All 12 music cases kept the deck audible through the drag and lift. The largest stereo RMS difference in the later
+part of the drag fell from 116.43% to 32.12%. The signed cursor at lift stays within one archived source frame and
+the resident and streamed renders agree. The native test checks that the other deck stays audible, including early
+lifts. All 96 middle-of-track app audio controls reproduce byte for byte. Other source rates and physical acceptance
+remain open. Evidence is in `TestBuilds/r994-freeze-head-music.njo54O/`.
+
+### R994 Freeze file-start clock across source rates
+
+The signed scratch lead-in now rounds each skipped segment on TDJ1's 44.1 kHz clock, then converts the result
+to the file's source frames. The return rounds its grid position on the same reference clock. Previously, the
+192 kHz raw fixture waited an extra 128-frame callback. The previous 48 kHz timing also shifted the read position
+in several cases.
+
+The archive compares tagged cache PCM with 44.1 and 48 kHz source metadata and several drag anchors. All 24
+matched host traces agree on the first readable callback and the return target. The scratch position at lift differs
+by less than one 44.1 kHz frame. A separate native fixture uses real source rates of 44.1, 48, 96 and 192 kHz at
+a 44.1 kHz output rate. All 24 resident and streamed pairs agree on the normalised clock and keep stereo audio
+audible through the drag and lift. All decoder reads stay within the file.
+
+The app gesture test passed 28 cases with 44.1 and 48 kHz source files at either output rate. It checks the
+scratch entry, scheduled return, lift order and cue parking. All 96 prior 44.1 kHz music captures reproduced
+byte for byte.
+
+The archive metadata check uses prepared tagged cache records. The native non-44.1 kHz Key Lock path uses its
+live fallback. Paired music PCM, prepared cache support for other source rates and device acceptance remain open.
+Evidence is in `TestBuilds/r994-freeze-source-rate.VwP2e2/`.
+
+### R994 Key Lock input for WAV at other rates
+
+The supplied ARMv7 executable matches the ARMv7 slice in the archived app. The WAV reader at `0x19A2C0`
+keeps the rate in the file header. The Key Lock worker reads the original WAV frames through `0x19A946`.
+Thirty-six WAV controls gave identical cache reads and PCM when only the header rate changed.
+Twelve more cases checked reads from WAVs with music resampled to 48 kHz.
+
+The other decoder at `0x1983F0` asks Core Audio for 44.1 kHz planar stereo with signed 16-bit samples. Its
+reported length rounds down after it scales the file length to 44.1 kHz. Twelve archived calls verified that
+format and length calculation using a Core Audio stub.
+
+All 20 saved-pad preview requests use a cache rate of deck speed multiplied by the source rate divided by
+44,100. A 48 kHz WAV at 0.8× requests a cache rate of 0.8707483. At 1× deck speed it requests 1.0884354.
+The cache rate reaches 1 at 0.91875× deck speed.
+
+The first read uses the cue on the 44.1 kHz clock divided by the deck speed. It subtracts the lead of
+255 frames divided by the deck speed. TDJ1 truncates both quotients before subtraction. Using the rounded cache
+rate to project the cue instead moves the first read one frame earlier in the 0.8× cases above 44.1 kHz.
+
+The current native worker matched 12 stereo cache records from two 48 kHz WAV music excerpts at 0.5×, 0.8×
+and 1.25×. It read the same native PCM at the measured cache rate. The largest relative RMS error was
+0.000000200 of the reference level. The control used a 44.1 kHz version of the same music at the deck speed.
+Its relative RMS error ranged from 1.13 to 1.82. Source preparation and the mixer still restrict prepared
+Key Lock to 44.1 kHz files, so the app uses live Key Lock on the tested 48 kHz WAVs.
+
+Pass the measured cache rate from preparation through cache admission and all preview, lift and EOF reads.
+Keep the cache rate separate from the deck speed used to match a prepared ticket. Add a check for a cache
+rate of 1, which uses a raw record in TDJ1. Check the range of rates the worker accepts. Compare the full
+streamed and resident recall on 48 kHz music. The existing native renderer checks passed.
+Evidence is in `TestBuilds/r994-keylock-source-ingress.kHOUpp/`. Physical acceptance stays deferred.
+
+### R994 Native-rate WAV saved-loop preparation
+
+GenErik prepares WAVs at their native sample rate. The worker takes the archived cache rate. The mixer
+uses the source-to-cache frame ratio and keeps the deck speed for ticket matching. At a cache rate of 1,
+preparation copies raw frames in bounded reads. The cache keeps the existing preparation and cancellation gates.
+
+The 48 kHz validation used two WAV excerpts at 0.8× and 1.25×. All 48 pairs had identical stereo output
+for resident and streamed playback through pad recall, scratch, both lift orders and return. The prepared
+pad and settled return samples matched the corresponding archived cache records at the app read positions.
+The largest relative RMS difference was 0.000000302 of the reference level.
+
+All 49 targeted transport and app cases passed, including the 48 kHz EOF preparation and raw cache check.
+The 96 earlier 44.1 kHz music captures kept their recorded positions and stereo samples byte for byte.
+The native renderer and iOS ARM64 syntax checks passed. The syntax check retained the loop recorder warning.
+Evidence is in `TestBuilds/r994-native-rate-saved-loop.DOwlwZ/`.
+
+A separate 48-case archive mixer replay used the WAV rate in its voice metadata and supplied PCM at the
+requested return positions. All lift deadlines matched. The archive requested source audio 265–267 ms
+farther into the track at the return. The pad PCM matched before scratch started. Trace the source frame
+conversion through the archived scratch voice and lift message before changing the app's return position.
+
+### R994 Native WAV scratch lift source clock
+
+The archived projection at `0x176610` divides the raw scratch source frame by 44,100 to get its timestamp.
+The resulting beat passes through `0x1785F0` to the replacement cache. The cache reads the native WAV at
+the file rate relative to 44.1 kHz. The replay reconstructed this calculation in 24 pairs across four file
+rates and two deck speeds. Changing the sound metadata rate alone left the results the same.
+
+The 48 kHz music replay compared both voices at the scheduled handoff. TDJ1 read 266.1–266.6 ms farther into
+the file than GenErik. Using the declared WAV rate as the only changed divisor cut the remaining difference
+to 0.25–7.69 ms. The lift deadlines stayed the same in all 48 cases. The remaining difference includes the
+raw scratch entry and cursor advance.
+
+GenErik projects the return from the held source frame on its native clock. All 16 host cases verified the
+projected handoff, cached return and parking on the cue. They covered both lift orders and two pad slots
+at 44.1, 48, 96 and 192 kHz. The continuous fixtures at 48, 96 and 192 kHz stayed audible in every tested
+return block. At 44.1 kHz the sparse fixture includes silent passages.
+
+The non-WAV decoder needs a separate cache input. The Mac Core Audio probe decoded first at the native rate
+and then converted to TDJ1's 44.1 kHz signed stereo format. For a late seek it aligned the converter phase
+to the file's encoder priming. It rounded that priming to the nearest 44.1 kHz frame for the output offset.
+A read near the beginning used the sequential decoder.
+
+With at least one conversion phase of lead, all 320 window checks matched sequential PCM byte for byte.
+The inputs were 32 and 48 kHz MP3s and 48 and 96 kHz AIFFs from two stereo excerpts. At 48 kHz one phase
+spans 160 file frames. Truncating the output priming caused a one-frame error at 32 kHz. A single
+converter that sought directly in 48 kHz MP3s also differed from its sequential PCM after seeks with
+packet-aligned lead. The next section covers app delivery. iPad codec qualification remains open.
+
+Evidence is in `TestBuilds/r994-wav-lift-coordinates.zugTYd/`. Physical acceptance stays deferred.
+
+### R994 Core Audio input for prepared recall
+
+Saved-loop preparation can now read local AIFF and MP3 files at TDJ1's 44.1 kHz signed stereo format when
+the file has a different rate. The deck keeps its native source frames and beat grid. The idle worker
+checks cancellation at each read, then publishes the prepared audio through the existing cache ticket.
+
+The reader aligns a seek to the conversion phase after it accounts for MP3 encoder priming. It opens the
+decoder for reading and uses the MP3 packet padding to finish the resampler. The reader exposes the
+original valid length. All 100 signed PCM windows matched the sequential reference byte for byte,
+including the final samples. The checks used ten mono and stereo files. The source file digests stayed
+the same. Cancelling at four checkpoints and retrying gave the same PCM.
+
+The native and prepared return paths use the deck's source positions. All 192 resident and streamed
+pairs produced identical audio across two excerpts at each of 32 and 48 kHz MP3 and 48 and 96 kHz AIFF.
+Every tested music block stayed audible. The pad and settled return matched the archived cache at the
+app's read positions within 0.00003% relative RMS error. The 96 WAV controls reproduced their prior PCM
+byte for byte. The reader passed the iOS ARM64 type check. Evidence is in
+`TestBuilds/r994-core-audio-recall.UimKuB/`.
+
+Remaining work includes the raw scratch mix, other Core Audio file formats and physical A10X qualification.
+
+### R994 Freeze drag return at file end
+
+The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the
+outgoing scratch and incoming replacement separately through the mixer at `0x194C40`. For each file length it runs
+with and without a deck position poll at `0x17F3FC` after each callback. Both runs supply tagged PCM only within the
+file. The executable used by the replay has the same armv7 bytes as the supplied TDJ1 1.6.8.67 executable.
+[Scratch return disassembly](../../TestBuilds/ipad/r597-tdj1-superslicer-scratch-return.asm) ·
+[Boundary replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+
+At 0.8× with Key Lock off, a 132,650-frame file gives the replacement 148 audible frames when there is no poll.
+With a poll after each callback, the reported position exceeds the file length when the replacement starts. The
+replacement contributes nine samples per channel at output offsets 252 to 260 after lift. The outgoing scratch
+continues through offset 511. Both 64- and 128-frame callbacks give the same audible limits. Three clipped lengths
+with Key Lock off and three with Key Lock on produce this pattern at both callback sizes. Shorter unity-rate cases
+have no audible replacement, even though TDJ1 schedules one. The longer 0.8× controls can play the replacement past
+the fade before they reach EOF.
+
+GenErik schedules no return in those six clipped lengths. In the 132,650-frame case at 0.8× with Key Lock off, its
+host render has 347 audible frames after lift. The host probe gave identical results for resident and prepared
+streamed sources across the 50 cases. The decoder checked each read against the file bounds and the streamed runs
+reported zero missing output frames. The 30 prior boundary controls reproduced their archived stereo PCM.
+
+The replay uses ready caches with tagged stereo samples and polls after each callback. The outgoing scratch loses
+most of its energy shortly after the last readable frame. A one-bit filter residual accounts for the final frames
+in the 132,650-frame case. Evidence is in `TestBuilds/r994-freeze-end.xCzJIQ/`.
+
+### R994 GenErik Freeze return at file end
+
+When the projected return is past EOF and the lead-in has readable audio, GenErik starts the return fade. At the
+first mixer segment with a source report beyond EOF, the incoming voice fades down from its current gain. The
+outgoing scratch completes its fade and the scratch filter continues to run after its input reaches zero. GenErik
+ends the deck at the file length. Stream preparation and decoder reads stay within the source.
+
+The 44.1 kHz native test reproduces the nine incoming samples and their gain at 0.8× with 64- and 128-frame callbacks.
+The peer deck stays audible in both cases. Across 50 end-of-file cases, resident and streamed audio gave the same
+positions and silence counts. GenErik scheduled and retired all 14 clipped returns with audible lead-in, with Key
+Lock off and on. The 36 other host records matched the previous source. All 96 middle-of-track app music captures
+matched byte for byte.
+
+The file-end comparison uses tagged PCM. It leaves the EOF fade on music, prepared Key Lock PCM at EOF, other source
+rates and device polling cadence open. Physical acceptance stays deferred. Evidence is in
+`TestBuilds/r994-freeze-eof-transport.Rsr6fC/`. [Native render test](../../Replica/Scripts/keylock-render-check.cpp)
+
+### R994 Freeze scratch at EOF on music
+
+The comparison uses two stereo excerpts at 0.8× and five file lengths. It runs the archived deck position poll
+after each 64- or 128-frame callback. It compares 1,024 output frames after lift in each case. The prepared Key Lock
+records come from each app's cache worker. The host publishes the native records before it starts the gesture.
+All 40 resident and streamed host pairs matched byte for byte and the decoder stayed within the file.
+
+GenErik now uses zero for Freeze scratch interpolation taps past EOF. When the scratch reaches EOF before its return,
+the filter decays from zero input. The deck reports Ended at the file length. Before this change, the short prepared
+Key Lock case on the first excerpt repeated its final scratch level as it faded. At 64 frames per callback, the full
+capture's stereo RMS error fell from 92.10% to 0.0034%. The shortest varispeed case improved from 7.82% to 0.0042%.
+Across 26 clipped cases whose return behaviour agrees, the largest error is 0.0125%. Four native regression cases
+check both callback sizes with and without a readable return. The peer stays audible in all four.
+
+The initial comparison left two shorter prepared cases and two longer return behaviours open. The PCM, comparison
+scripts and case reports are in `TestBuilds/r994-freeze-eof-music.sasZdc/`.
+
+### R994 Prepared Freeze return across the EOF poll
+
+For the shortest prepared file, TDJ1 sees the scratch cursor past EOF before the return starts at 64 frames per
+callback. It cancels the return. At 128 frames per callback, the prepared return starts within the block that reaches
+EOF. The position poll then retires the incoming voice from its current gain. Omitting the early EOF poll at 64
+frames gives the same nine-frame contribution as the 128-frame replay on both excerpts.
+
+GenErik now admits the prepared return when the cache covers the lead-in, even if the decoded file has already
+ended within the current segment. A segment boundary before the fade can still cancel the return. The renderer reads
+the existing stretch cache and the decoder stays within the file. Both short 128-frame music cases now end on TDJ1's
+last audible sample. Their stereo RMS error fell from 0.184% and 0.101% to 0.0061% and 0.0059%, respectively.
+
+Across 28 clipped cases, the last audible sample matches and the stereo RMS error is below 0.013%. Resident and
+streamed renders agree. All 40 cold and raw controls reproduce their prior PCM, and 96 middle-of-track app captures
+match byte for byte. The app gesture check uses the normal cache worker and verifies both callback sizes, the
+peer deck and the final park at the saved cue. [App gesture check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+The longer returns needed a separate comparison after the handoff. Evidence is in
+`TestBuilds/r994-freeze-prepared-eof.xrtrnp/`.
+
+### R994 Settled Freeze return at EOF
+
+The two stereo excerpts run for 2,048 output frames after lift. The 24 cases cover three file lengths at 0.8×,
+Key Lock off and on, and 64- and 128-frame callbacks at 44.1 kHz. In the settled varispeed cases, TDJ1 interpolates
+the last source sample towards zero. The old GenErik path held the last sample for a short transport fade.
+GenErik now uses the same file boundary for the settled Freeze return.
+
+With prepared Key Lock, both apps play the stretch cache beyond the raw file length. GenErik keeps the public
+cursor at EOF and uses the existing cache retirement fade once the next mixer segment reports a position past EOF.
+The last audible sample changes with the callback size if the file crosses EOF in different segments.
+
+All 24 pairs end on the same audible sample at a −90 dBFS threshold. The largest stereo RMS error over the full
+capture is 0.11%. The 12 cold Key Lock controls reproduce their previous PCM and positions. Resident and streamed
+outputs agree, and source decoder reads stay within the file. Four app gesture cases verify the clipped and settled
+paths at both callback sizes, and 96 middle-of-track app captures reproduce byte for byte.
+
+The file-start comparison on music, additional source rates and physical device behaviour remain open.
+Evidence is in `TestBuilds/r994-freeze-settled-eof.8vdanI/`.
+
+### R994 Initial Freeze pad admission
+
+The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+TDJ1 reads the pad from about 255 source frames before the cue. The incoming pad first contributes at output offset 1. The waveform remains audible through offset 254. GenErik starts the pad read at the cue and applies the two-millisecond transport fade from the last waveform sample. The app also starts the first waveform preview at the requested frame, ahead of TDJ1's read.
+
+The settled pad audio matches within 0.000023% stereo RMS after an offset of 318 output frames at 0.8× or 204 frames at 1.25×. The replay maps TDJ1's sampled pad tick to the app's render boundary. The audio comparison uses a separate offset to measure the difference in the read.
+
+The app source is `f2eddb8f`. The 96 app captures and the 12 paired comparisons are in `TestBuilds/r994-freeze-onset.M9d45k/`. All 96 prior app captures and 96 transport controls reproduce their previous results. The onset test covers a warm pad takeover on a stopped deck. Initial waveform lead-in, the pad start and its outgoing fade, cold admission and physical acceptance remain open.
+
+### R994 Prepared Freeze pad lead-in
+
+When a saved-loop pad takes over a rendered Freeze waveform preview, GenErik uses the TDJ1 lead-in if the matching Key Lock cache covers it. The lead-in starts in the pad's next render callback. Release still parks at the exact saved cue. A pad that takes over before the waveform renders keeps its existing start.
+
+The host test failed on both saved pads before the change. It also caught a stale playback flag on an immediate second gesture. The final transport uses the start frame of the current waveform preview before it selects the lead-in. All eight focused host tests and the native Key Lock check passed. The iOS ARM64 syntax check passed with the existing recorder warning.
+
+All 12 paired music cases matched the first pad read. The settled pad audio matched at zero sample lag and within 0.000022% stereo RMS. The final build reproduced the 96 warm captures and the 96 controls that press the pad before the waveform renders. Evidence is in `TestBuilds/r994-freeze-pad-lead.Fi1pde/`. The initial waveform read, outgoing waveform fade, cold cache match and physical acceptance remain open. [Lead-in and audio check](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+### R994 Prepared Freeze waveform-to-pad fade
+
+Six archived replays separate the old and new voices with stereo markers. At each of the first 256 output frames, the gain is `(255 - frame) / 256` for the waveform and `frame / 256` for the pad. The gains agree at both speeds and all three callback sizes. [Archived envelope](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+When the pad cache and the full outgoing Key Lock tail are ready, GenErik copies the bounded tail before it resets the voice. It applies the archived gains at the existing pad lead-in. Cold or incomplete tails use the transport edge fade.
+
+Twelve host controls compare the fade to a continuing stereo waveform with a silent pad region. They cover a pad press at the end of a Key Lock block and partway through the next block. The largest error in each case stays below 0.001 of full scale. All 11 focused host tests and the native Key Lock check passed. The iOS ARM64 syntax check passed with the existing recorder warning. Evidence is in `TestBuilds/r994-freeze-pad-fade.WPOW9W/`.
+
+All 12 music comparisons retain the exact first pad read and zero sample lag after the fade. The waveform audio before pad press differs from TDJ1 by the same amount as in the prior build. With that waveform in the fade, the mixed RMS error falls from 80.95% to 38.33% for Dune at 0.8×. It rises in the other three excerpt and speed combinations. Matching the initial waveform audio and the complete mixed fade remains open.
+
+### R994 Immediate Freeze waveform lead-in
+
+The first unqueued, fixed-grid Freeze preview with non-unity Key Lock uses the archived lead-in for 44.1 kHz sources. It keeps the selected frame as the touch anchor. Stream preparation covers the lead-in as well as the requested frame because Sync can queue the preview. The queued case keeps its existing launch timing and read position.
+
+The host tests reproduced the first-read difference before the change. All 14 focused tests then passed, including the queued, retarget and lift controls. The native Key Lock check and iOS ARM64 syntax check passed. The syntax check reports the existing recorder warning.
+
+The music replay compares the waveform and pad requests independently at 0.8× and 1.25×. Both first reads match exactly across all 12 cases. The waveform position at pad press differs by less than one source frame, and the settled pad audio has zero sample lag. The mixed fade error falls in three excerpt and speed combinations and rises in one. The live waveform PCM still differs. The native Key Lock cache worker reproduces the reference waveform spans within 0.005% stereo RMS in this fixture. Evidence is in `TestBuilds/r994-freeze-waveform-read.QcU5Dd/`. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+### R994 Prepared Freeze waveform audio
+
+The app prepares Key Lock audio for the eight visible columns of ordinary Freeze while the decks are idle. The waveform slots are separate from the saved pads and armed loop. The worker cancels obsolete preparation. Each deck can retain up to 1.63 MiB of waveform PCM.
+
+The renderer takes a matching waveform cache at an immediate preview start. It plays the archived 256-frame entry ramp and uses the same PCM for the outgoing tail when a saved pad takes over. If the waveform cache is cold, the current live Key Lock path carries the preview. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+All 12 warm music comparisons match the first waveform and pad reads. The largest stereo RMS error is 0.000013% in the settled waveform, 0.000093% in the waveform-to-pad fade and 0.000022% in the settled pad. The entry error reaches 0.370% where TDJ1 attenuates an overlapping cache record by one gain step. Resident and streamed captures agree.
+
+The cold waveform control reproduces all 96 baseline captures byte for byte. All 14 focused host tests, the native Key Lock check and the iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-freeze-waveform-pcm.ohXYTx/`. Queued and cold fidelity, the remaining cache overlap and physical A10X acceptance remain open.
+
+### R994 Early prepared Freeze pad handoff
+
+If the pad takes over during the waveform entry fade, TDJ1 turns down the waveform from its current gain. A pad press after 64 frames gives the outgoing waveform 64 frames to fade out. The pad still fades in over 256 frames.
+
+GenErik now copies only the remaining audible waveform tail when both prepared caches cover the handoff. The waveform gain falls by one step per output frame. The first pad read and the saved cue used on release follow the existing clock.
+
+All 16 paired music cases match the first reads and settle at zero sample lag. The largest fade error is 0.390% stereo RMS where the archive attenuates overlapping cache samples. The native tests check both stereo gains after 64, 128, 192 and 256 frames. All eight focused host tests and the iOS ARM64 syntax check passed. The settled-waveform replay reproduces all 96 previous app captures byte for byte. [Paired replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+The archive's mixer position report leads the read cursor by 191, 127 and 63 source frames at the three early boundaries. The replay compares the actual read cursor for audio timing. The display position during entry and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-early-pad.Ys44Ej/`.
+
+### R994 Prepared queued Freeze waveform
+
+The archived Sync controller requests a future waveform deadline. The original clock conversion puts the captured deadline 2,411 frames after the press. With ready audio, the mixer starts the fade 255 output frames before the deadline and first contributes audio 254 frames before it.
+
+When the press arrives inside that lead-in, the next render starts from the first prepared sample and gain step. The archive replay covers 36 marker cases at 0.8× and 1.25× with 64-, 128- and 256-frame callbacks. The ramp stays within one gain step across cache and callback boundaries. [Queued waveform replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+GenErik uses the matching waveform cache through the queued lead-in. It rounds the audio deadline down and keeps the existing logical beat transition. A saved pad can take over the audible lead-in while the reference deck continues. The native stereo controls cover both rates and four waits, including presses inside the lead-in.
+
+Eight native marker cases and eight focused Swift tests passed. The app tests cover lifting before the fade and pressing a pad during the fade with either ready or cold source pages. The ready pad starts from its prepared read. The cold pad starts at its saved cue when its source is ready. The final runs and source hashes are in `TestBuilds/r994-queued-freeze.LBm1Rz/`. An earlier run saw one intermittent late grid-reset failure. The case passed on the final run.
+
+### R994 Queued Freeze with late Key Lock audio
+
+TDJ1 advances the queued read after the lead-in starts, even when the stretch cache is empty and the raw PCM is available. The preview stays silent until the stretch cache has audio at the current read position. The first audible sample follows the first callback with ready audio by one sample. TDJ1 starts the 256-frame fade at that callback.
+
+The 24 cold cases use 64-, 128- and 256-frame callbacks at 0.8× and 1.25×. The 18 late publications add 84 to 660 frames of silence compared with the ready entry. The latest onset is 406 frames after the beat. The six cases without a publication stay silent for the full capture. The ARMv7 slice in the replay's universal binary matches the supplied executable byte for byte. [Cold replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+The app capture drives the Freeze waveform gesture with a playing Sync reference. It records the preview on the headphone bus and accounts for the fixed cue gain. Across 48 captures, resident and streamed playback agree for two stereo excerpts, two rates and three callback sizes. The prepared path matches the first audible sample and the settled cursor within 0.00002 source frames. The maximum stereo RMS error is 0.390% during entry and 0.118% after it.
+
+The first comparison measured GenErik's live Key Lock fallback two samples after the audio deadline. Its settled cursor was 49.8 source frames ahead at 0.8× and 65 frames behind at 1.25×. The focused app tests and replay logs are in `TestBuilds/r994-cold-queued-freeze.6mx5tO/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
+
+### R994 Cold queued Freeze source clock
+
+The cold preview starts live Key Lock at the queued beat. Its first read includes the part of TDJ1's lead-in that elapsed after the press. The preview keeps the selected cue while it waits. The renderer uses the selected cue if the projected read falls outside the file or requires unavailable stream pages.
+
+Sixteen native cases check four press times at both rates with and without prepared audio. The reference deck stays audible throughout. Eight cases also check Play taking ownership before the finger lifts. Eight focused Swift tests passed, including 48 music captures. The settled cold cursor differs from TDJ1 by less than 0.00002 source frames in those captures. The cold PCM still differs from TDJ1's prepared stretch output. The logs are in `TestBuilds/r994-cold-freeze-clock.QHoL54/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
+
+### R994 Prepared Freeze cache overlap gain
+
+At 44.1 kHz, TDJ1 blends the shared 255 samples of adjacent Key Lock records. The gains sum to 255/256, then hold at that level through the last mixer segment that intersects the overlap. A queued entry starts its first segment at the first active frame. The archive passed 72 tagged waveform cases and 20 tagged pad transitions. [Waveform replay](../../tools/fidelity/arm_queued_freeze_waveform.py) · [Pad replay](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+GenErik now applies the same gain to prepared unlooped audio and the outgoing tail during pad takeover. Across 48 queued app captures, maximum prepared stereo RMS error fell from 0.389% to 0.000052% during entry and from 0.1175% to 0.000012% after entry. All 24 cold PCM captures matched the preceding run byte for byte. Across 64 early pad captures, the largest fade error was 0.000126%. Eight native pad cases, 16 native queue cases and seven focused Swift tests passed. Evidence is in `TestBuilds/r994-freeze-overlap.axCiFp/`.
+
+### R994 Last prepared Freeze gain step
+
+TDJ1 holds 255/256 gain from the last step of the prepared entry through the end of its current mixer segment. GenErik now holds that gain at 44.1 kHz. The next segment returns to full gain. The source cursor advances throughout.
+
+The new music comparison includes the samples after the ramp. The preceding source failed that check. On the new source, the largest stereo RMS error in that interval was 0.000056% across the 24 prepared captures. The 24 cold queued captures and the 64 early pad captures matched the preceding run byte for byte. The native checks and eight focused Swift tests passed. A concurrent host timing run recorded two wall-clock overruns. An isolated repeat recorded zero. The logs are in `TestBuilds/r994-freeze-entry-hold.qxsGIt/`. [Paired replay](../../tools/fidelity/compare_queued_freeze_music.py)
+
+The ARMv7 mixer gave 2,454 active position reports across 72 prepared cases. It converts the stretched read cursor to source frames and rounds it to a whole frame. During entry, it adds one source frame for each remaining gain step, up to 255. The mixer report and the audible cursor can therefore differ. [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+### R994 Prepared Freeze playhead report
+
+An additional archive probe matched 856 reports across four rates and six callback sizes, including 183 half-frame ties. TDJ1 rounds those positive ties up. GenErik now uses the report for its overview and waveform playheads while the 44.1 kHz prepared entry has gain steps remaining. The renderer, gesture positions and viewport retain the transport cursor.
+
+Four app cases check the marker through the normal track load, with resident or streamed audio and with either a held preview or Play taking ownership. The slow-rate marker moves from source frame 352,788 to 352,775 while the actual cursor advances. With Play owning the entry, the scrolling waveform reader observes the same report. On lift or completion, the marker follows the transport cursor again. Two native cases check the scrolling report and its rate at 0.8× and 1.25×.
+
+All 48 queued music captures match the preceding source byte for byte, with the same cursors and deadlines. Five focused Swift tests passed on repeat. The streamed stripe-cancellation test returned `.stale` on the first run and passed on repeat. The evidence is in `TestBuilds/r994-freeze-playhead.GmkcJp/`. Physical display acceptance and cold Key Lock audio remain open.
+
+### R994 Prepared audio that arrives after a Freeze press
+
+The loop-release disassembly calls the TDJ1 preview scheduler at `0x1791e0`. A replay of that scheduler and its mixer checks 36 cases with the supplied ARMv7 executable. In six cases the prepared audio arrives before the lead-in. Each starts the normal fade and becomes audible 254 frames before the queued beat. Audio that arrives after the lead-in starts can delay the fade to a later render block. [Loop-release disassembly](../../TestBuilds/ipad/r599-tdj1-loop-release.asm#L106) · [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+GenErik checks again for prepared audio at the start of the render block that contains the queued lead-in. It uses a matching cache if the worker has already published it. The check keeps the prepared source clock and scheduled beat. It starts no worker and allocates no memory in the renderer. If the cache remains unavailable, live Key Lock continues to start on the scheduled beat. Matching the cold audio and qualifying the available preparation time remain open.
+
+The 48 native queue cases cover ready audio, arrival after the press, cancelled tickets, arrival after the lead-in and a new press after a cancelled preview. They keep the reference deck audible. The 48 app music captures preserve the PCM, source cursor and deadline from the preceding source. The logs and source hashes are in `TestBuilds/r994-freeze-ready-arrival.QUKC5H/`.
+
+### R994 Prepared audio that arrives during the Freeze lead-in
+
+The 36-case ARMv7 replay reproduced the earlier result byte for byte. In 12 cases the cache arrived 20 to 148 frames into the lead-in. TDJ1 read from the position the source clock had already reached and started the fade at zero gain. The first audible sample followed one frame later. [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+GenErik now accepts matching prepared audio through the first render of the queued beat. It uses the elapsed lead-in to select the first sample. If live Key Lock already started, it continues to supply the preview. The render callback checks the existing cache slots and starts no preparation work.
+
+All 64 native queue cases passed. The stereo markers verify the sample index and fade independently. The cases that publish after live playback starts match the cold control in both channels. All 48 app music captures match the preceding source byte for byte with the same cursors and deadlines. The focused host tests also cover retargeting, zoom and cancellation.
+
+A separate Mac probe measured the existing worker on two resident stereo excerpts at 0.8× and 1.25×. Across 124 runs, the first two records took 8 or 12 worker steps, with median times from 0.64 to 0.96 ms. The twelve records used for each existing Freeze slot took 25 or 39 steps, with medians from 1.70 to 2.88 ms. The probe includes worker creation and resident reads. It does not measure stream I/O, publication, scheduling or contention on the A10X. The preparation gate still stops this worker during active playback. The logs and source hashes are in `TestBuilds/r994-freeze-mid-lead.Rb9EbE/`. [Preparation gate](../../Replica/Sources/TDJCore/SampleTransport.swift)
+
+### R994 session clip lookup
+
+The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
+
+The decoder defaults `contplay` to on and honours explicit on and off values. The three tested `mixerpos` values produced identical decoded clip records. The snapshot application kept the parked beat marker and saved loop bounds, cleared the active loop and loop indicator, and left Play clear. The replay stops at the clip load request and tests snapshot application separately. Later playback and playhead changes remain open.
+
+GenErik's host recall keeps an active loop armed and starts both decks stopped. The two-deck test checks silence before Play and wrapping after Play. This confirms an active-loop state difference within B04. The new missing-track test passed with either deck missing. The available deck loaded at file start and stayed silent. All seven focused Xcode SwiftPM tests passed on the `a910af69` app source. The frozen benchmark still records the result from the original run. Physical acceptance stays deferred.
+
+The replay outputs, host test log and input digests are in `TestBuilds/r994-session-recall.FDnduR/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)

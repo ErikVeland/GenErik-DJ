@@ -62,6 +62,7 @@ public final class PCMAsset: @unchecked Sendable {
         pointer = asset
         frames = master.frames
         sampleRate = master.sampleRate
+        savedLoopPCMInput = master.savedLoopPCMInput
         streamCopy = nil
         stemParts = [master] + stems
     }
@@ -69,6 +70,7 @@ public final class PCMAsset: @unchecked Sendable {
     var accountedStreamingTelemetry = tdj_stream_telemetry()
     public let frames: UInt64
     public let sampleRate: Double
+    let savedLoopPCMInput: SavedLoopPCMInput
     public init(interleavedStereo: [Float], sampleRate: Double) throws {
         guard !interleavedStereo.isEmpty, interleavedStereo.count.isMultiple(of: 2),
             interleavedStereo.allSatisfy(\.isFinite),
@@ -80,19 +82,35 @@ public final class PCMAsset: @unchecked Sendable {
         streamCopy = nil
         frames = UInt64(interleavedStereo.count / 2)
         self.sampleRate = sampleRate
+        savedLoopPCMInput = .native
     }
-    public init(mappedFile: URL, frames: UInt64, sampleRate: Double) throws {
+    public convenience init(
+        mappedFile: URL, frames: UInt64, sampleRate: Double, usesNativeRateForSavedLoopCache: Bool = true
+    ) throws {
+        try self.init(mappedFile: mappedFile, frames: frames, sampleRate: sampleRate,
+                      savedLoopPCMInput: usesNativeRateForSavedLoopCache ? .native : .referenceRateOnly)
+    }
+    init(mappedFile: URL, frames: UInt64, sampleRate: Double, savedLoopPCMInput: SavedLoopPCMInput) throws {
         guard let pointer = mappedFile.path.withCString({ tdj_asset_map($0, frames, sampleRate) }) else {
             throw TransportError.cache("Invalid or incomplete PCM cache.")
         }
         self.pointer = pointer
         self.frames = frames
         self.sampleRate = sampleRate
+        self.savedLoopPCMInput = savedLoopPCMInput
         streamCopy = nil
     }
-    public init(
+    public convenience init(
         streamedFile: URL, frames: UInt64, sampleRate: Double, outputSampleRate: Double = 48000,
-        maximumOutputFrames: UInt32 = 4096, compactPool: Bool = false
+        maximumOutputFrames: UInt32 = 4096, compactPool: Bool = false, usesNativeRateForSavedLoopCache: Bool = true
+    ) throws {
+        try self.init(streamedFile: streamedFile, frames: frames, sampleRate: sampleRate, outputSampleRate: outputSampleRate,
+                      maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
+                      savedLoopPCMInput: usesNativeRateForSavedLoopCache ? .native : .referenceRateOnly)
+    }
+    init(
+        streamedFile: URL, frames: UInt64, sampleRate: Double, outputSampleRate: Double,
+        maximumOutputFrames: UInt32, compactPool: Bool, savedLoopPCMInput: SavedLoopPCMInput
     ) throws {
         var configuration = tdj_stream_config()
         configuration.output_rate = outputSampleRate
@@ -112,19 +130,23 @@ public final class PCMAsset: @unchecked Sendable {
         self.pointer = pointer
         self.frames = frames
         self.sampleRate = sampleRate
+        self.savedLoopPCMInput = savedLoopPCMInput
         streamingWorker = PCMStreamWorker(pointer: pointer)
         liveVocalFile = streamedFile
         streamCopy = { rate, maximum, compact in
             try PCMAsset(
                 streamedFile: streamedFile, frames: frames, sampleRate: sampleRate,
-                outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact)
+                outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact,
+                savedLoopPCMInput: savedLoopPCMInput)
         }
     }
-    init(streamPointer: OpaquePointer, frames: UInt64, sampleRate: Double, streamCopy: @escaping StreamCopy) {
+    init(streamPointer: OpaquePointer, frames: UInt64, sampleRate: Double, savedLoopPCMInput: SavedLoopPCMInput,
+         streamCopy: @escaping StreamCopy) {
         pointer = streamPointer
         self.streamCopy = streamCopy
         self.frames = frames
         self.sampleRate = sampleRate
+        self.savedLoopPCMInput = savedLoopPCMInput
         streamingWorker = PCMStreamWorker(pointer: streamPointer)
     }
     package func copyForDeck(outputSampleRate: Double, maximumOutputFrames: UInt32, compactPool: Bool) throws -> PCMAsset {
@@ -165,10 +187,21 @@ private final class PCMAssetDisposal: @unchecked Sendable {
     }
 }
 
-private final class GridResetPCMReader {
+final class TransportPCMReader {
     let read: (UInt64, Int, UnsafeMutablePointer<Float>) throws -> Void
     init(_ asset: PCMAsset) throws {
         read = try asset.liveVocalReader()
+    }
+    init(read: @escaping (UInt64, Int, UnsafeMutablePointer<Float>) throws -> Void) {
+        self.read = read
+    }
+    static let copy: tdj_grid_reset_read_frames = { context, first, count, stereo in
+        guard let context, let stereo else { return false }
+        let reader = Unmanaged<TransportPCMReader>.fromOpaque(context).takeUnretainedValue()
+        do {
+            try reader.read(first, Int(count), stereo)
+            return true
+        } catch { return false }
     }
 }
 
@@ -306,6 +339,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     let scratchReportFrame: Double?
     let preparedPreviewFrame: Double?
     let earlyPreviewExitFrame: Double?
+    private let freezeEntryReportFrame: Double?
     private let scratchReserve: Double?
     var scratchReserveRate: Double { scratchReserve ?? 0 }
     let scratchFluxEntry: Double?
@@ -314,6 +348,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         guard phase == .playing, loopEnabled, !touchActive, !braking, performanceRate == 1 else { return sourceFrame }
         return tdj_loop_display_position(sourceFrame, loopStart, loopEnd)
     }
+    package var waveformPlayheadFrame: Double { freezeEntryReportFrame ?? waveformFrame }
     public let sourceBPM: Double
     let sourceSampleRate: Double?
     public let grid: BeatGrid?
@@ -377,6 +412,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         scratchReportFrame = touchActive && value.scratch_report_frame.isFinite ? value.scratch_report_frame : nil
         preparedPreviewFrame = value.prepared_preview_frame.isFinite ? value.prepared_preview_frame : nil
         earlyPreviewExitFrame = value.early_preview_exit_frame.isFinite ? value.early_preview_exit_frame : nil
+        freezeEntryReportFrame = phase.active && value.freeze_entry_report_frame.isFinite ? value.freeze_entry_report_frame : nil
         scratchFluxEntry = touchActive && value.scratch_flux_entry.isFinite ? value.scratch_flux_entry : nil
         scratchFluxDeadline = scratchFluxEntry.map { _ in value.scratch_flux_deadline }
         sourceBPM = value.local_bpm
@@ -487,6 +523,18 @@ public final class SampleTransport: @unchecked Sendable {
     private var reservedLoads: [UInt64: tdj_command] = [:]
     private var pendingPreparations: [UInt64: [SourcePreparation]] = [:]
     private var optionalWarmings: [UInt64: SourcePreparation] = [:]
+    private struct SavedLoopPreparationKey: Hashable {
+        let deck: DeckID
+        let slot: UInt32
+    }
+    private struct SavedLoopPreparation {
+        let plan: SavedLoopKeylockPlan
+        let ticket: UInt64
+        let work: Task<Bool, Never>
+    }
+    private static let savedLoopWorker = AnalysisWorker(label: "org.generikdj.saved-loop-keylock", qos: .background)
+    private var savedLoopPreparations: [SavedLoopPreparationKey: SavedLoopPreparation] = [:]
+    private var nextSavedLoopTicket: UInt64 = 0
     private var retiredStreaming = PCMStreamingSummary()
     public let sampleRate: Double
     public private(set) var configuredMaximumOutputFrames: UInt32 = 0
@@ -615,23 +663,128 @@ public final class SampleTransport: @unchecked Sendable {
             loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
         return Task.detached(priority: .utility) { [self, asset] in
             await GridResetPreparationWorker.shared.prepare { [self, asset] in
-                guard let reader = try? GridResetPCMReader(asset) else { return false }
+                guard let reader = try? TransportPCMReader(asset) else { return false }
                 return withExtendedLifetime(reader) {
                     tdj_prepare_grid_reset_voice(
-                        pointer, UInt32(deck.transportIndex), asset.pointer, request,
-                        { context, first, count, stereo in
-                            guard let context, let stereo else { return false }
-                            let reader = Unmanaged<GridResetPCMReader>.fromOpaque(context).takeUnretainedValue()
-                            do {
-                                try reader.read(first, Int(count), stereo)
-                                return true
-                            } catch {
-                                return false
-                            }
-                        }, Unmanaged.passUnretained(reader).toOpaque())
+                        pointer, UInt32(deck.transportIndex), asset.pointer, request, TransportPCMReader.copy,
+                        Unmanaged.passUnretained(reader).toOpaque())
                 }
             }
         }
+    }
+    @MainActor @discardableResult
+    package func prepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Task<Bool, Never>? {
+        let state = snapshot[deck]
+        let asset = assets[state.generation]
+        let plan = asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0) }
+        return prepareSavedLoopCache(key: .init(deck: deck, slot: 0), plan: plan, asset: asset,
+                                     allowed: canPrepareSavedLoopCache(deck: deck, snapshot: snapshot))
+    }
+
+    @MainActor package func prepareFreezePadCaches(deck: DeckID, cues: [Int: Double], snapshot: PlaybackSnapshot) {
+        guard canPrepareSavedLoopCache(deck: deck, snapshot: snapshot) else { return }
+        let state = snapshot[deck]
+        let asset = assets[state.generation]
+        for pad in 0..<Int(TDJ_FREEZE_PAD_CACHE_COUNT) {
+            let plan = cues[pad].flatMap { cue in
+                asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0, padCue: cue) }
+            }
+            _ = prepareSavedLoopCache(key: .init(deck: deck, slot: UInt32(pad + 1)), plan: plan, asset: asset,
+                                      allowed: true)
+        }
+    }
+
+    @MainActor func freezePadCachePreparation(deck: DeckID, pad: Int) -> Task<Bool, Never>? {
+        guard (0..<Int(TDJ_FREEZE_PAD_CACHE_COUNT)).contains(pad) else { return nil }
+        return savedLoopPreparations[.init(deck: deck, slot: UInt32(pad + 1))]?.work
+    }
+
+    private static let freezeWaveformFirstSlot = UInt32(1 + TDJ_FREEZE_PAD_CACHE_COUNT)
+
+    @MainActor package func prepareFreezeWaveformCaches(
+        deck: DeckID, center: Double, span: Double?, snapshot: PlaybackSnapshot
+    ) {
+        guard canPrepareSavedLoopCache(deck: deck, snapshot: snapshot) else { return }
+        let state = snapshot[deck]
+        let asset = assets[state.generation]
+        for column in 0..<Int(TDJ_FREEZE_WAVEFORM_CACHE_COUNT) {
+            let key = SavedLoopPreparationKey(deck: deck, slot: Self.freezeWaveformFirstSlot + UInt32(column))
+            guard let span, span.isFinite, span > 0, center.isFinite, let asset, let grid = state.grid,
+                state.adaptiveMap == nil, !state.loopEnabled
+            else {
+                cancelSavedLoopPreparation(key)
+                continue
+            }
+            let left = center - span / 2
+            let width = span / 8
+            let start = left + Double(column) * width
+            let region = max(0, start)
+            guard min(Double(asset.frames), start + width) - region >= 1 else {
+                cancelSavedLoopPreparation(key)
+                continue
+            }
+            let subdivision = (grid.beat(atFrame: center + span / 2) - grid.beat(atFrame: left)) / 8
+            let entry = tdj_ordinary_freeze_beat(grid.beat(atFrame: region), subdivision)
+            let cue = max(0, grid.frame(atBeat: entry))
+            let plan = SavedLoopKeylockPlan(state: state, asset: asset, padCue: cue)
+            _ = prepareSavedLoopCache(key: key, plan: plan, asset: asset, allowed: true)
+        }
+    }
+
+    @MainActor func freezeWaveformCachePreparation(deck: DeckID, column: Int) -> Task<Bool, Never>? {
+        guard (0..<Int(TDJ_FREEZE_WAVEFORM_CACHE_COUNT)).contains(column) else { return nil }
+        return savedLoopPreparations[.init(deck: deck, slot: Self.freezeWaveformFirstSlot + UInt32(column))]?.work
+    }
+
+    private func canPrepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Bool {
+        !snapshot.anyDeckActive && !snapshot.clockRunning && !snapshot[deck].touchActive && !performanceWorkGate.isProtected
+    }
+
+    @MainActor private func prepareSavedLoopCache(
+        key: SavedLoopPreparationKey, plan: SavedLoopKeylockPlan?, asset: PCMAsset?, allowed: Bool
+    ) -> Task<Bool, Never>? {
+        if let old = savedLoopPreparations[key] {
+            if old.plan == plan { return old.work }
+            cancelSavedLoopPreparation(key)
+        }
+        guard allowed, let plan, let asset else { return nil }
+        let index = UInt32(key.deck.transportIndex)
+        let slot = key.slot
+        nextSavedLoopTicket += 1
+        let ticket = nextSavedLoopTicket
+        tdj_saved_loop_cache_expect_at(pointer, index, slot, ticket)
+        let work = Task { [self, asset] in
+            do {
+                return try await Self.savedLoopWorker.run { check in
+                    func checkWork() throws {
+                        try check()
+                        guard !self.performanceWorkGate.isProtected,
+                            tdj_saved_loop_cache_can_prepare_at(self.pointer, index, slot, ticket)
+                        else { throw CancellationError() }
+                    }
+                    guard let prepared = try plan.generate(asset: asset, check: checkWork) else { return false }
+                    try checkWork()
+                    return prepared.pcm.withUnsafeBufferPointer {
+                        tdj_publish_saved_loop_cache_at(self.pointer, index, slot, plan.request(ticket: ticket),
+                                                        $0.baseAddress, prepared.frames)
+                    }
+                }
+            } catch is CancellationError {
+                if savedLoopPreparations[key]?.ticket == ticket {
+                    savedLoopPreparations[key] = nil
+                    tdj_saved_loop_cache_expect_at(pointer, index, slot, 0)
+                }
+                return false
+            } catch { return false }
+        }
+        savedLoopPreparations[key] = .init(plan: plan, ticket: ticket, work: work)
+        return work
+    }
+
+    private func cancelSavedLoopPreparation(_ key: SavedLoopPreparationKey) {
+        guard let old = savedLoopPreparations.removeValue(forKey: key) else { return }
+        tdj_saved_loop_cache_expect_at(pointer, UInt32(key.deck.transportIndex), key.slot, 0)
+        old.work.cancel()
     }
     public func streamingSummary() -> PCMStreamingSummary {
         var result = retiredStreaming
@@ -651,6 +804,11 @@ public final class SampleTransport: @unchecked Sendable {
         _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?
     ) throws -> UInt64 {
         var command = control.command
+        if case .cueRecall(let deck, let generation, _, nil, _, true) = control,
+            let prepared = savedLoopPreparations[.init(deck: deck, slot: 0)], prepared.plan.generation == generation
+        {
+            command.saved_loop_cache_ticket = prepared.ticket
+        }
         if let sliceDeadline {
             command.slice_deadline = sliceDeadline
             command.has_slice_deadline = true
@@ -1243,6 +1401,14 @@ public final class SampleTransport: @unchecked Sendable {
         guard tdj_submit(pointer, command) else {
             Self.release(preparations)
             throw TransportError.queueFull
+        }
+        if command.kind == TDJ_LOAD || command.kind == TDJ_EJECT,
+            DeckID.allCases.indices.contains(Int(command.deck))
+        {
+            let deck = DeckID.allCases[Int(command.deck)]
+            for key in savedLoopPreparations.keys.filter({ $0.deck == deck }) {
+                cancelSavedLoopPreparation(key)
+            }
         }
         if let began {
             firstSubmission = NativeControlSubmissionTiming(

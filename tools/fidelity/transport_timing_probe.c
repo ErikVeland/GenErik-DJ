@@ -12,6 +12,7 @@ static bool constant_source;
 static bool capture_peer_cue;
 static int16_t *music_samples;
 static unsigned callback_frames = block;
+static const float peer_level = 0.0625f;
 
 static float tag(uint64_t frame) {
     return 0.125f + (float)frame / 1048576;
@@ -48,6 +49,43 @@ static void require(bool condition, const char *operation) {
     }
 }
 
+static uint64_t publish_saved_loop_pcm(tdj_engine *engine, double speed, double start, double end) {
+    const char *path = getenv("GENERIK_FIDELITY_PUBLISHED_LOOP_PCM32");
+    if (!path || !*path)
+        return 0;
+    FILE *file = fopen(path, "rb");
+    require(file && !fseek(file, 0, SEEK_END), "Cannot open the prepared loop cache.");
+    long bytes = ftell(file);
+    require(bytes > 0 && bytes % (2 * sizeof(int32_t)) == 0 && !fseek(file, 0, SEEK_SET),
+            "Invalid prepared loop cache size.");
+    size_t samples = (size_t)bytes / sizeof(int32_t);
+    require(samples / 2 <= TDJ_SAVED_LOOP_CACHE_MAX_FRAMES, "Prepared loop cache is too large.");
+    const char *limit = end == 0 ? getenv("GENERIK_FIDELITY_SHORT_FREEZE_CACHE") : NULL;
+    if (limit) {
+        unsigned long frames = strtoul(limit, NULL, 10);
+        require(frames >= 2 && frames <= samples / 2, "Invalid short Freeze cache size.");
+        samples = 2 * frames;
+    }
+    float *pcm = malloc(samples * sizeof(*pcm));
+    require(pcm != NULL, "Cannot allocate prepared loop PCM.");
+    for (size_t i = 0; i < samples; ++i) {
+        int32_t value;
+        require(fread(&value, sizeof(value), 1, file) == 1, "Cannot read prepared loop PCM.");
+        pcm[i] = value / 16777216.0f;
+    }
+    fclose(file);
+    const char *origin = getenv("GENERIK_FIDELITY_CACHE_FIRST");
+    require(origin != NULL, "The prepared loop cache has no origin.");
+    tdj_saved_loop_cache_request request = {.ticket = 1, .generation = 1, .first_frame = strtoull(origin, NULL, 10),
+                                           .speed = speed, .loop_start = start, .loop_end = end};
+    unsigned slot = end == 0 ? TDJ_FREEZE_PAD_CACHE_COUNT : 0;
+    tdj_saved_loop_cache_expect_at(engine, 0, slot, request.ticket);
+    bool published = tdj_publish_saved_loop_cache_at(engine, 0, slot, request, pcm, (uint32_t)(samples / 2));
+    free(pcm);
+    require(published, "The renderer did not accept prepared loop PCM.");
+    return request.ticket;
+}
+
 static void submit(tdj_engine *engine, tdj_command command) {
     static uint64_t next_id = 1;
     command.id = next_id++;
@@ -81,7 +119,8 @@ static void render(tdj_engine *engine, unsigned count, bool capture) {
                 float channels[] = {left[frame], capture_peer_cue ? cue_right[frame] : right[frame], 0};
                 size_t width = 2;
                 if (music_samples) {
-                    channels[1] = right[frame];
+                    // Keep the peer audible for Sync and remove its known signal from the capture.
+                    channels[1] = right[frame] - peer_level;
                     channels[2] = cue_right[frame];
                     width = 3;
                 }
@@ -218,7 +257,114 @@ static int terminal_stripe_flux(unsigned count, bool wraps_during_fade, bool hol
     return 0;
 }
 
+static void capture_freeze_drag(tdj_engine *engine, unsigned count, unsigned callback, bool capture) {
+    while (count) {
+        unsigned length = count < callback ? count : callback;
+        float left[256], right[256];
+        require(tdj_render(engine, length, left, right), "Cannot render the Freeze pad.");
+        if (capture) {
+            for (unsigned frame = 0; frame < length; ++frame) {
+                float stereo[] = {left[frame], right[frame]};
+                require(fwrite(stereo, sizeof(float), 2, stdout) == 2, "Cannot write the Freeze pad PCM.");
+            }
+        }
+        count -= length;
+    }
+}
+
+static bool read_freeze_pcm(void *context, uint64_t first, uint32_t count, float *stereo) {
+    return decode_prepared_pcm(context, first, count, stereo) == TDJ_STREAM_READY;
+}
+
+static int freeze_pad_drag(const char *path, unsigned callback, unsigned duration, bool streamed, double speed,
+                           bool key_lock, bool prepare_lift) {
+    enum { file_frames = 300000, cue = 132300 };
+    require(callback && callback <= 256 && 256 % callback == 0 && duration % (2 * callback) == 0,
+            "Invalid Freeze drag fixture timing.");
+    require(speed >= 0.5 && speed <= 1.5, "Invalid Freeze drag fixture rate.");
+    FILE *file = fopen(path, "rb");
+    int16_t *samples = malloc(2 * file_frames * sizeof(*samples));
+    float *input = malloc(2 * file_frames * sizeof(*input));
+    require(file && samples && input && fread(samples, sizeof(*samples), 2 * file_frames, file) == 2 * file_frames,
+            "Cannot read the Freeze drag input.");
+    fclose(file);
+    for (unsigned i = 0; i < 2 * file_frames; ++i)
+        input[i] = samples[i] / 32768.0f;
+    free(samples);
+
+    uint64_t ticket = 0;
+    tdj_asset *asset;
+    if (streamed) {
+        tdj_stream_config config = {.output_rate = rate, .forward_seconds = 1, .backward_seconds = 0.25,
+                                    .max_output_frames = 256, .reserved = TDJ_STREAM_COMPACT_POOL};
+        int32_t status = TDJ_STREAM_INVALID;
+        asset = tdj_asset_open_decoder(file_frames, rate, &config, decode_prepared_pcm, release_decoder, input, &status);
+        require(asset != NULL, "Cannot open the streamed Freeze drag input.");
+        tdj_stream_request request = {.request_id = 1, .deck_generation = 1, .count = 1,
+                                      .ranges = {{.first = 0, .end = file_frames, .priority = 1}}};
+        ticket = tdj_asset_request_prepare(asset, &request);
+        require(ticket && tdj_asset_service(asset, 128) >= 0 &&
+                tdj_asset_prepare_status(asset, ticket) == TDJ_STREAM_READY, "The Freeze drag input stayed cold.");
+    } else {
+        asset = tdj_asset_create(input, file_frames, rate);
+    }
+    tdj_engine *engine = tdj_engine_create(rate, 1);
+    require(asset && engine, "Cannot create the Freeze drag fixture.");
+    submit(engine, (tdj_command){.kind = TDJ_LOAD, .asset = asset, .value = cue, .value2 = 120,
+                                 .preparation_ticket = ticket});
+    if (ticket)
+        tdj_asset_release_preparation(asset, ticket);
+    // Align the already admitted pad to the archive at the comparison origin.
+    double aligned_pad = tdj_prepared_hotcue_preroll(cue, rate, speed, key_lock)
+        + 255 * (key_lock ? (float)speed : speed);
+    submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = speed});
+    if (key_lock)
+        submit(engine, (tdj_command){.kind = TDJ_KEYLOCK, .flag = 1});
+    uint64_t cache_ticket = key_lock ? publish_saved_loop_pcm(engine, speed, aligned_pad, 0) : 0;
+    submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = aligned_pad});
+    capture_freeze_drag(engine, 256, callback, false);
+    capture_freeze_drag(engine, 256, callback, true);
+    tdj_snapshot pad, scratch, lift, scheduled;
+    require(tdj_read_snapshot(engine, &pad) && pad.a.touch_active, "The saved-loop pad did not start.");
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG});
+    require(tdj_read_snapshot(engine, &scratch), "Cannot read the scratch entry.");
+    capture_freeze_drag(engine, duration, callback, true);
+    require(tdj_read_snapshot(engine, &lift), "Cannot read the lift position.");
+    submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_RESTART_PAD_PREVIEW});
+    require(tdj_read_snapshot(engine, &scheduled) && scheduled.a.jump_pending, "The replacement was not scheduled.");
+    if (cache_ticket && !getenv("GENERIK_FIDELITY_SHORT_FREEZE_CACHE")) {
+        require(!scheduled.a.grid_reset_command, "The published cache did not cover the Freeze lift.");
+    } else if (prepare_lift) {
+        tdj_grid_reset_voice_request request = {
+            .command = scheduled.a.grid_reset_command, .generation = scheduled.a.generation,
+            .preparation_deadline = (uint64_t)llround(scheduled.a.jump_beat * rate / 2),
+            .position = scheduled.a.jump_frame, .speed = speed,
+        };
+        require(tdj_prepare_grid_reset_voice(engine, 0, asset, request, read_freeze_pcm, input),
+                "Cannot prepare the Key Lock replacement.");
+    }
+    capture_freeze_drag(engine, 1024, callback, true);
+    tdj_snapshot after;
+    require(tdj_read_snapshot(engine, &after) && !after.a.jump_pending, "The replacement did not start.");
+    tdj_stream_telemetry telemetry = {0};
+    if (streamed)
+        tdj_asset_stream_telemetry(asset, &telemetry);
+    require(telemetry.missing_output_frames == 0, "The Freeze drag missed a streamed read.");
+    fprintf(stderr, "%.17g %.17g %.17g %.17g %.17g %.17g\n", pad.a.source_frame, scratch.a.source_frame,
+            lift.a.source_frame, scheduled.a.jump_frame, scheduled.a.jump_beat * rate / 2, after.a.source_frame);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+    free(input);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if ((argc == 6 || argc == 7) && strcmp(argv[1], "freeze-pad-drag") == 0)
+        return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0,
+                               argc == 7 ? atof(argv[6]) : 1, false, false);
+    if (argc == 8 && strcmp(argv[1], "freeze-pad-drag-keylock") == 0)
+        return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0,
+                               atof(argv[6]), true, atoi(argv[7]) != 0);
     const char *requested_callback = getenv("GENERIK_FIDELITY_CALLBACK_FRAMES");
     if (requested_callback) {
         int requested = atoi(requested_callback);
@@ -306,7 +452,7 @@ int main(int argc, char **argv) {
     }
     for (unsigned frame = 0; frame < frames; ++frame) {
         input[2 * frame] = 0;
-        input[2 * frame + 1] = 0.0625f;
+        input[2 * frame + 1] = peer_level;
     }
     tdj_asset *peer = tdj_asset_create(input, frames, rate);
     free(input);
@@ -340,8 +486,6 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});
     }
-    if (music_samples)
-        submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_VOLUME, .value = 0});
     if (flux)
         submit(engine, (tdj_command){.kind = TDJ_FLUX, .flag = 1});
     if (playing)
@@ -363,7 +507,8 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_HOTCUE, .value = cue});
     else
         submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
-                                     .value = cue, .value3 = quantum});
+                                     .value = cue, .value3 = quantum,
+                                     .saved_loop_cache_ticket = publish_saved_loop_pcm(engine, free_rate, loop_start, loop_end)});
 
     tdj_snapshot release = {0};
     if (promoted_preview) {

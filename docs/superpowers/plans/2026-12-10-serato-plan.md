@@ -1,0 +1,133 @@
+# Serato Connector Implementation Plan
+
+> **For agentic workers:** Use `superpowers:executing-plans` to implement this plan task by task. Use checkbox steps for tracking.
+
+**Goal:** Sync supported fields with existing Serato DJ Pro records and crates through a verified iPad-accessible path.
+
+**Architecture:** Use a separate adapter over the shared sync core. Target the current Subcrates format for the qualified version. Treat field locations as unknown until a disposable library proves them. Do not write the legacy DatabaseV2 file.
+
+**Tech Stack:** Swift 6, Foundation, shared `TDJCore` sync types and the iPad document picker.
+
+**Spec:** [Full fidelity 2.0 design](../specs/2026-12-10-full-fidelity-2-0-design.md)
+
+## Global Constraints
+
+- Support only the exact Serato DJ Pro version range recorded by the disposable-library qualification.
+- Keep the iPad as the product target.
+- Preserve fields and files that the adapter does not own.
+- Do not alter or re-encode audio sample payloads.
+- Change Serato tag bytes only for approved fields that pass a same-entry round trip.
+- Do not write the legacy DatabaseV2 file.
+- Do not claim support unless the same existing Serato tracks and crates update in both directions after restart.
+
+## Review Focus
+
+- Current Serato uses Subcrates. Test the current format and do not infer its schema from legacy `Crates` or DatabaseV2.
+- DatabaseV2 is encrypted and documented as legacy. Test that the writer never targets it.
+- Track metadata and performance cues may be stored in different places. Map each field from a real disposable record.
+- Duplicate paths or missing external IDs can cause a wrong-track update. Reject ambiguous matches.
+- Serato DJ for iOS documents account-based crate sync to desktop. This is a Serato-to-Serato path. It does not establish access for GenErik DJ or write-back of grids and cues to the same desktop track.
+- Serato saves Hot Cues in the track file. Its iOS app writes BPM and key edits to audio files.
+- Test only formats that can preserve and verify the encoded audio sample payload byte-for-byte. Do not re-encode audio.
+- The shared transaction replaces one library document. Do not use it for per-track tag writes. Complete and qualify the durable multi-file journal, per-file revision checks, recovery and partial-failure handling before the adapter writer.
+
+---
+
+### Task 1: Qualify the current Serato formats and sync path
+
+**Files:**
+- Use: `docs/coordination/external-library-sync-2.0.md`
+- Fixture: `Replica/Tests/TDJCoreTests/Fixtures/serato-current-library/`
+
+**Interfaces:**
+- Consumes: a disposable Serato DJ Pro library and the shared sync-core data model.
+- Produces: exact app version, sanitised fixture, field map and two-way update receipt.
+
+- [ ] **Step 1: Capture a disposable current library**
+  - Include existing tracks, one nested crate, keys, grids, Hot Cues and saved loops.
+  - Record which files change after editing one field at a time in Serato.
+- [ ] **Step 2: Test both update directions**
+  - Change a grid and cue from GenErik DJ, restart Serato and check the same entries.
+  - Change a key and playlist position in Serato, then refresh GenErik DJ.
+- [ ] **Step 3: Record version and field ownership**
+  - Expected: each required field maps to an identified current file and both directions update the same entries.
+  - If a field requires an undocumented or unsafe write, stop before implementation and return to the design gate.
+- [ ] **Step 4: Commit the sanitised fixture and qualification receipt**
+
+### Task 2: Read current Serato records
+
+**Files:**
+- Create: `Replica/Sources/TDJCore/SeratoLibraryAdapter.swift`
+- Test: `Replica/Tests/TDJCoreTests/SeratoLibraryAdapterTests.swift`
+- Fixture: `Replica/Tests/TDJCoreTests/Fixtures/serato-current-library/`
+
+**Interfaces:**
+- Consumes: shared adapter types and the exact fixture from Task 1.
+- Produces: `SeratoLibraryAdapter.read(_:)` for qualified track, cue and crate records.
+
+- [ ] **Step 1: Write failing reader tests**
+  - Test `seratoReaderMapsExistingTrackIdentityAndCrateOrder`.
+  - Test `seratoReaderMapsOnlyFieldsVerifiedByFixture`.
+  - Test `seratoReaderRejectsAmbiguousTrackAndUnsupportedVersion`.
+- [ ] **Step 2: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter SeratoLibraryAdapterTests`
+Expected: FAIL because the adapter does not exist.
+
+- [ ] **Step 3: Implement the bounded reader**
+  - Read only current formats proven by Task 1.
+  - Keep unrecognised files and fields unchanged.
+- [ ] **Step 4: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter SeratoLibraryAdapterTests`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+### Task 3: Write verified Serato updates
+
+**Files:**
+- Modify: `Replica/Sources/TDJCore/SeratoLibraryAdapter.swift`
+- Test: `Replica/Tests/TDJCoreTests/SeratoLibraryAdapterTests.swift`
+
+**Interfaces:**
+- Consumes: the shared write proposal and original files from Task 1.
+- Produces: changes to only the identified existing records and fields.
+
+- [ ] **Step 1: Write failing writer tests**
+  - Test `seratoWriterUpdatesExistingTrackAndPreservesUnownedFiles`.
+  - Test `seratoWriterNeverChangesDatabaseV2`.
+  - Test stale revision and ambiguous identity reject the write.
+- [ ] **Step 2: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter SeratoLibraryAdapterTests`
+Expected: FAIL because the writer does not exist.
+
+- [ ] **Step 3: Implement the writer**
+  - Change only files and fields that Task 1 proves writable.
+  - For metadata tags, prove byte-for-byte sample-payload preservation. Do not re-encode audio.
+  - Never infer a cue or grid clear from an absent value.
+- [ ] **Step 4: Run the focused tests**
+
+Run: `swift test --package-path Replica -c release --no-parallel --filter SeratoLibraryAdapterTests`
+Expected: PASS.
+
+- [ ] **Step 5: Repeat Task 1 on the app build**
+  - Expected: the same Serato entries update after restart in both directions.
+- [ ] **Step 6: Commit**
+
+### Qualification helper for MP3 tag edits
+
+**Files**
+
+- `tools/check_mp3_tag_update.py` compares a disposable original and edited copy.
+- `tools/test_mp3_tag_update.py` checks the comparison and rejects malformed input.
+
+**Verification**
+
+- [x] Check that inserting or resizing a leading ID3 tag preserves all later bytes.
+- [x] Check that changing a sample byte, a gapless header byte or a trailing tag fails.
+- [x] Run the check on generated constant and variable bitrate MP3 files.
+- [x] Record the supported layouts and retain the disposable-library gate for Serato.
+
+See [R994 MP3 tag verification](../../coordination/external-library-sync-2.0.md#r994-mp3-tag-verification).

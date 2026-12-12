@@ -7,7 +7,8 @@ from struct import iter_unpack
 from subprocess import run
 from sys import argv
 
-from compare_saved_loop_release import host_release, sample_rate
+from compare_saved_loop_release import sample_rate
+from saved_loop_host import expected_peer_sample, host_release
 
 
 def compare_preview(probe, archive):
@@ -15,6 +16,7 @@ def compare_preview(probe, archive):
     wait, block, lift = archive["wait"], archive["block"], archive["lift"]
     clock_period = sample_rate / (2 * (speed if synced else 1))
     press = round(clock_period * (2 if synced else 1)) - wait
+    expected_peer = expected_peer_sample(archive["key_lock"])
     renders = []
     for streamed in (False, True):
         args = (4 if archive["flux"] else 3, 1, int(synced), press, 2 * sample_rate, int(streamed), lift)
@@ -25,7 +27,7 @@ def compare_preview(probe, archive):
             env["GENERIK_FIDELITY_PROMOTED_KEYLOCK"] = "1"
         capture = run([probe, *map(str, args), "constant"], env=env, capture_output=True, check=True)
         audio, peer = zip(*iter_unpack("<ff", capture.stdout))
-        assert all(sample == 0.0625 for sample in peer)
+        assert all(sample == expected_peer for sample in peer)
         assert len(audio) == lift
         parked, low, high, deadline, misses = map(float, capture.stderr.split())
         assert parked == 2 * sample_rate and misses == 0

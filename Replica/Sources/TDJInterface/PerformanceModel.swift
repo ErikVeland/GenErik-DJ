@@ -341,8 +341,8 @@ extension ReplicaModel {
         return phase != .queued || hotcuePreviewContacts[deck] != nil
     }
 
-    func takeSlicerWaveformContact(_ owner: ObjectIdentifier, deck: DeckID) {
-        slicerWaveformContacts[deck] = owner
+    func takeSlicerWaveformContact(_ owner: ObjectIdentifier, deck: DeckID, ordinaryFreeze: Bool = false) {
+        slicerWaveformContacts[deck] = .init(owner: owner, ordinaryFreeze: ordinaryFreeze)
         if let contact = hotcuePreviewContacts[deck], contact.slicingLoopEnd != nil {
             hotcuePreviewContacts[deck] = nil
             if contact.generation == playback.generations[deck] { playback.cancelHotcuePreparation(deck: deck) }
@@ -357,16 +357,19 @@ extension ReplicaModel {
         let heldSlicer = cue.loopEnd != nil && frozen.contains(deck) && slicerWaveformContacts[deck] != nil
         let waveformWasPlaying = state.touchActive ? state.touchWasPlaying : state.phase == .playing
         let replacesSlice = heldSlicer && !waveformWasPlaying
+        let exitsFreeze = replacesSlice && !state.loopEnabled && slicerWaveformContacts[deck]?.ordinaryFreeze == true
+        let takesQueuedFreeze = exitsFreeze && state.ordinaryFreezeActive
         let otherTouch = state.touchActive && hotcuePreviewContacts[deck] == nil
         if cue.loopEnd != nil,
             (otherTouch && !heldSlicer) || state.loopRolling
-                || !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking)
+                || (!takesQueuedFreeze && !usesHeldStoredLoopPad(deck: deck, phase: state.phase, braking: state.braking))
         {
             self.cue(slot: slot, deck: deck)
             return
         }
         let replaced = finishHotcuePad(deck: deck)
-        if !replaced && (state.phase == .queued || (state.phase == .playing && state.touchActive && !heldSlicer)) {
+        if !replaced && ((state.phase == .queued && !takesQueuedFreeze)
+            || (state.phase == .playing && state.touchActive && !heldSlicer)) {
             self.cue(slot: slot, deck: deck)
             return
         }
@@ -378,28 +381,57 @@ extension ReplicaModel {
                 controllerPausedJogs[deck] = nil
             } else {
                 cancelCloudSyncForPlayback()
-                let quantum = performance.quantize
-                let slicingLoopEnd = frozen.contains(deck) ? cue.loopEnd : nil
+                let quantum = exitsFreeze ? 0 : performance.quantize
+                let slicingLoopEnd = frozen.contains(deck) && !exitsFreeze ? cue.loopEnd : nil
+                let freezeWaveform = exitsFreeze ? slicerWaveformContacts[deck]?.owner : nil
                 try playback.recallCue(
                     .init(frame: cueFrame, loopEnd: slicingLoopEnd), deck: deck, quantum: quantum, preview: true)
                 if replacesSlice {
                     slicerWaveformContacts[deck] = nil
                     superSlicerRows[deck] = nil
                 }
+                if exitsFreeze {
+                    frozenOnLoad.remove(deck)
+                    frozen.remove(deck)
+                }
                 let loop = state.loopEnabled && slicingLoopEnd == nil ? state.loopStart..<state.loopEnd : nil
                 hotcuePreviewContacts[deck] = .init(
                     slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop,
-                    slicingLoopEnd: slicingLoopEnd)
+                    slicingLoopEnd: slicingLoopEnd, freezeWaveform: freezeWaveform)
             }
             if !frozen.contains(deck) { previewing.remove(deck) }
             refreshPlayback()
         } catch { status = error.localizedDescription }
     }
 
+    func updatePadPreviewDrag(_ owner: ObjectIdentifier, deck: DeckID, lifted: Bool, cancelled: Bool = false) {
+        guard var contact = hotcuePreviewContacts[deck], contact.freezeWaveform == owner,
+            contact.generation == playback.generations[deck] else { return }
+        if lifted {
+            if cancelled && contact.freezeDrag == .releasedPad {
+                finishHotcuePad(deck: deck)
+                return
+            }
+            contact.freezeWaveform = nil
+            contact.freezeDrag = nil
+            hotcuePreviewContacts[deck] = contact
+        }
+        do {
+            try playback.updateHeldPadPreviewDrag(deck: deck, generation: contact.generation, lifted: lifted)
+            if !lifted { hotcuePreviewContacts[deck]?.freezeDrag = .holdingPad }
+        } catch { status = error.localizedDescription }
+    }
+
     @discardableResult func finishHotcuePad(
-        slot: Int? = nil, deck: DeckID, continuePlaying: Bool = false
+        slot: Int? = nil, deck: DeckID, continuePlaying: Bool = false, cancelled: Bool = false
     ) -> Bool {
         guard var contact = hotcuePreviewContacts[deck], slot == nil || contact.slot == slot else { return false }
+        if slot != nil && !continuePlaying && !cancelled && contact.freezeDrag != nil,
+            playback.generations[deck] == contact.generation {
+            // TDJ1 keeps the preview under the waveform finger once the drag starts.
+            hotcuePreviewContacts[deck]?.freezeDrag = .releasedPad
+            return true
+        }
         hotcuePreviewContacts[deck] = nil
         guard playback.generations[deck] == contact.generation else { return false }
         func park() throws {

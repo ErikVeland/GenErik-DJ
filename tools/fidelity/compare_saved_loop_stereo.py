@@ -20,6 +20,7 @@ from arm_saved_loop_keylock import LIFT, ORIGIN, PLAY, PREVIEW, SavedLoopKeyLock
 from arm_scratch_release_cache import CLOCK, CONTROLLER, words
 from compare_key_lock import ArchiveStretch, RATE
 from compare_key_lock_stereo import stereo_metrics
+from saved_loop_host import expected_peer_sample
 
 
 PROBE_FRAMES = 220500
@@ -30,10 +31,10 @@ POSTROLL = 4096
 class StereoSavedLoop(SavedLoopKeyLock):
     stereo_pcm = True
 
-    def __init__(self, archive, pcm):
+    def __init__(self, archive, pcm, stretched=None):
         samples = unpack(f"<{PROBE_FRAMES * 2}h", pcm)
         self.channels = samples[::2], samples[1::2]
-        self.stretched = {speed: stretched_chunks(archive, speed) for speed in RATES}
+        self.stretched = {speed: stretched_chunks(archive, speed) for speed in RATES} if stretched is None else stretched
         super().__init__(archive)
 
     def cache_block(self, index, chunk, speed, tag):
@@ -84,6 +85,7 @@ class StereoSavedLoop(SavedLoopKeyLock):
 def host_music(probe, source_path, speed, sync, flux, block, lift):
     clock = RATE / (2 * (speed if sync else 1))
     press = round(clock * (2 if sync else 1)) - 512 * sync
+    expected_peer = expected_peer_sample(True)
     env = {**environ, "GENERIK_FIDELITY_CALLBACK_FRAMES": str(block),
            "GENERIK_FIDELITY_PROMOTED_RATE": str(speed), "GENERIK_FIDELITY_PROMOTED_KEYLOCK": "1",
            "GENERIK_FIDELITY_MUSIC_PCM16": str(source_path)}
@@ -92,10 +94,11 @@ def host_music(probe, source_path, speed, sync, flux, block, lift):
         args = (6 if flux else 5, 1, int(sync), press, 2 * RATE, streamed, lift)
         process = run([probe, *map(str, args)], env=env, capture_output=True, check=True)
         left, right, peer = zip(*iter_unpack("<3f", process.stdout))
-        assert all(sample == 0.0625 for sample in peer)
+        assert all(sample == expected_peer for sample in peer)
         position, low, high, launch, misses, pending, source, jump, queued, parked, loop = map(
             float, process.stderr.split())
         assert misses == 0 and bool(loop) != flux
+        assert launch - press == 512 * sync, (speed, sync, launch, press)
         assert (low, high) == (RATE, 3 * RATE // 2)
         aligned = round((jump if pending else queued) * clock - press) if flux else None
         destination = int(source if pending else parked) if flux else None

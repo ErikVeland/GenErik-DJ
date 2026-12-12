@@ -35,16 +35,27 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var controllerJogTouchCommandDeck: DeckID?
     @ObservationIgnored var controllerCueContacts: [DeckID: ControllerCueContact] = [:]
     struct HotcuePreviewContact {
+        enum FreezeDrag {
+            case holdingPad, releasedPad
+        }
+
         let slot: Int
         let generation: UInt64
         let frame: Double
         let quantum: Double
         let loop: Range<Double>?
         let slicingLoopEnd: Double?
+        var freezeWaveform: ObjectIdentifier? = nil
+        var freezeDrag: FreezeDrag? = nil
         var promoted = false
     }
     var hotcuePreviewContacts: [DeckID: HotcuePreviewContact] = [:]
-    @ObservationIgnored var slicerWaveformContacts: [DeckID: ObjectIdentifier] = [:]
+    struct SlicerWaveformContact {
+        let owner: ObjectIdentifier
+        let ordinaryFreeze: Bool
+    }
+    @ObservationIgnored var slicerWaveformContacts: [DeckID: SlicerWaveformContact] = [:]
+    @ObservationIgnored private var freezeWaveformWindows: [DeckID: (owner: ObjectIdentifier, span: Double)] = [:]
     @ObservationIgnored var controllerPausedJogs: [DeckID: (generation: UInt64, resolution: Double, frame: Double)] = [:]
     @ObservationIgnored var controllerCountJogs: [DeckID: ControllerCountJogMotion] = [:]
     @ObservationIgnored var controllerCountJogTasks: [DeckID: Task<Void, Never>] = [:]
@@ -2556,6 +2567,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         if let snapshot {
             captureDeckRecall(snapshot)
             playbackSnapshot = snapshot
+            prepareFreezeAudio(snapshot)
             retainPerformanceRecommendations(snapshot)
             retainPerformedPair(snapshot)
             if usesIPadRecommendationHistory { retainIPadRecommendations(snapshot) }
@@ -2581,6 +2593,30 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             }
         }
         if let error = messages.compactMap(\.error).last { status = error.localizedDescription }
+    }
+
+    func setFreezeWaveformPreparationSpan(_ span: Double?, deck: DeckID, owner: ObjectIdentifier) {
+        if let span {
+            freezeWaveformWindows[deck] = (owner, span)
+        } else if freezeWaveformWindows[deck]?.owner == owner {
+            freezeWaveformWindows[deck] = nil
+        } else { return }
+        if let snapshot = playback.core.snapshot() { prepareFreezeAudio(snapshot) }
+    }
+
+    private func prepareFreezeAudio(_ snapshot: PlaybackSnapshot) {
+        guard !snapshot.anyDeckActive, !snapshot.clockRunning, !isRecording, !recordingFinishing,
+            !playback.core.performanceWorkGate.isProtected
+        else { return }
+        for deck in snapshot.deckIDs where !preparingTrack.contains(deck) && !preparingPlayback.contains(deck) {
+            let cues = loaded[deck].flatMap { performance.cues[$0] } ?? [:]
+            let frames = cues.compactMapValues { cue in
+                cue.loopEnd != nil && cue.frame.isFinite ? boundedFrame(cue.frame, deck: deck) : nil
+            }
+            let span = frozen.contains(deck) && !editing.contains(deck) ? freezeWaveformWindows[deck]?.span : nil
+            playback.prepareFreezeCaches(deck: deck, cues: frames, center: viewport[deck] ?? 0, span: span,
+                                         snapshot: snapshot)
+        }
     }
 
     private func captureDeckRecall(_ snapshot: PlaybackSnapshot, includingPlaying: Bool = false) {
