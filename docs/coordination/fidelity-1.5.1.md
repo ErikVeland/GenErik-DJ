@@ -641,7 +641,7 @@ All 32 callback replays at 44.1 and 48 kHz matched the renderer's entry and lift
 the same continuous scratch clock. TDJ1 splits the callback into segments of at most 128 frames.
 With a zero reference clock, the longer drag tests slowed from the 22nd segment. The lift cursor
 was 287 frames earlier at 0.8× and 448 frames earlier at 1.25×. The tested callback uses a fixture
-clock provider. The original deck's clock input for this gesture still needs a trace.
+clock provider. The next section traces the original clock provider.
 
 GenErik converts the 255-frame lead to the file rate and advances at deck speed multiplied by the
 ratio of file rate to output rate. The 192 host captures used two excerpts at 44.1 and 48 kHz. All
@@ -650,9 +650,30 @@ archive and the largest lift cursor difference was 0.6 file frames. At 48 kHz Ge
 22.38–22.86 frames earlier and advanced 36.82–396.19 frames farther. At lift it was 14.44–373.33
 frames ahead. The archive's separate lift projection still uses the 44.1 kHz divisor.
 
-The transport is unchanged in this comparison. Trace the original deck clock input before using
-the fixture's advance to change playback. Then compare the PCM and return through both lift orders.
-Evidence is in `TestBuilds/r994-wav-scratch-clock.6gn3hw/`.
+The transport is unchanged in this comparison. Evidence is in
+`TestBuilds/r994-wav-scratch-clock.6gn3hw/`.
+
+### R994 TDJ1 touch clock and scratch silence
+
+The archived start-up path registers the ControlBridge provider at `0x39710`. The hardware
+callback reads the provider through `0x148548`. The replay uses that provider with the
+archived saved-pad and waveform commands. In all 96 touch-only cases the provider reported
+zero jog rate and no override. A separate jog control enabled the override and advanced the
+scratch cursor in the first segment.
+
+During the first half of both tested hold lengths, the TDJ1 scratch cursor stayed at the
+255-frame entry until the next move. This held at 44.1, 48, 96 and 192 kHz with callbacks of
+64, 128 and 256 frames. The continuous-clock fixture above measures the override path.
+
+The 96 stereo music comparisons used two excerpts at 44.1 and 48 kHz, with the raw and
+Key Lock caches already prepared. All lift deadlines matched. The pad matched within
+0.000025% relative RMS error. In every longer hold the TDJ1 scratch had about 35 ms of silence.
+GenErik stayed audible in the same windows. The two apps read different source positions on
+return even though they reached the lift beat together.
+
+Keep GenErik's continuous scratch path for these holds. The fidelity difference stays open for
+Erik's acceptance. The replay uses scripted touch timing and does not establish how often the
+gap occurs during physical use. Evidence is in `TestBuilds/r994-wav-original-clock.D0WZt8/`.
 
 ### R994 Freeze drag return at file end
 

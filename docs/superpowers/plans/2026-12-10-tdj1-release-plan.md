@@ -153,7 +153,8 @@
 - [x] Qualify bounded Core Audio PCM seeks with encoder priming on local AIFF and MP3 fixtures. [Core Audio seek evidence](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-lift-source-clock)
 - [x] Deliver the qualified AIFF and MP3 cache input through GenErik preparation and recall. [Prepared recall evidence](../../coordination/fidelity-1.5.1.md#r994-core-audio-input-for-prepared-recall)
 - [x] Measure scratch entry and cursor advance with the same supplied clock through the archived renderer and callback. Compare GenErik across both lift orders. [Scratch clock evidence](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-entry-and-advance)
-- [ ] Trace the original deck's clock input during native-rate WAV scratch, then verify the raw PCM and return through both lift orders.
+- [x] Trace the original deck's clock input and compare raw PCM and return through both lift orders. [Original touch clock comparison](../../coordination/fidelity-1.5.1.md#r994-tdj1-touch-clock-and-scratch-silence)
+- [ ] Record Erik's decision on the scratch hold and return difference after physical comparison. Keep the acceptance check deferred.
 - [ ] Qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
