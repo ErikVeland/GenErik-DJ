@@ -248,7 +248,7 @@ typedef struct {
     double cursor;
     uint64_t stop_frame;
     unsigned stop_gain;
-    bool active;
+    bool active, freeze_return;
 } prepared_loop_end;
 
 // Output history survives source changes. Musical position remains in deck.
@@ -257,7 +257,7 @@ typedef struct {
     unsigned length, remaining, requested;
     unsigned preview_fade, pad_scratch_tail;
     bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
-    bool pad_scratch_waiting;
+    bool pad_scratch_waiting, pad_preview_returned;
     uint64_t pad_preview_mixed_through, queued_waveform_request;
     hotcue_transition hotcue, press_tail;
     prepared_loop_end prepared_end;
@@ -501,6 +501,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     e->decks[index].pad_preview_return_frame = 0;
     t->pad_preview_mixed_through = 0;
     t->pad_scratch_waiting = false;
+    t->pad_preview_returned = false;
     t->pad_scratch_tail = 0;
     t->queued_waveform = false;
     t->hotcue.length = 0;
@@ -846,9 +847,17 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         return 0;
     prepared_loop_end *end = &e->transitions[index].prepared_end;
     if (end->active) {
-        if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
-            read_saved_loop_cache(slot, end->cursor, e->rate, left, right))
+        bool matches = end->freeze_return ? unlooped_preview_cache_matches(e, d, slot)
+                                         : !d->touch_active && saved_loop_cache_playback_matches(e, d, slot);
+        double offset = saved_loop_cache_offset(slot, end->cursor, e->rate);
+        if (!wrap_end && matches && read_saved_loop_cache_at_offset(slot, offset, left, right)) {
+            if (end->freeze_return && e->rate == 44100 && slot->has_chunk_overlaps) {
+                float gain = keylock_cache_overlap_gain((unsigned)offset, render_age);
+                *left *= gain;
+                *right *= gain;
+            }
             return 1;
+        }
         release_saved_loop_cache(e, index);
         if (d->position >= d->asset->frames) {
             *left = *right = 0;
@@ -2822,7 +2831,8 @@ static bool saved_loop_cache_covers_release(tdj_engine *e, deck *d, const saved_
 }
 
 static bool saved_loop_cache_covers_end(tdj_engine *e, deck *d, const saved_loop_cache *slot, double entry) {
-    if (!slot || d->recovery_armed || !saved_loop_cache_matches(e, d, slot) || entry < 0)
+    if (!slot || d->recovery_armed || entry < 0 ||
+        !(saved_loop_cache_matches(e, d, slot) || unlooped_preview_cache_matches(e, d, slot)))
         return false;
     double first = saved_loop_cache_offset(slot, entry, e->rate);
     double last = saved_loop_cache_offset(slot, fmax(entry, d->asset->frames), e->rate);
@@ -2848,7 +2858,7 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
 static double prepared_loop_end_gain(const dry_transition *t, uint64_t frame, unsigned fade_length) {
     const prepared_loop_end *end = &t->prepared_end;
     if (!end->stop_frame)
-        return t->hotcue.length ? 1 : (double)(fade_length - 1) / fade_length;
+        return end->freeze_return || t->hotcue.length ? 1 : (double)(fade_length - 1) / fade_length;
     uint64_t elapsed = frame - end->stop_frame + 1;
     unsigned age = t->hotcue.length ? t->hotcue.age : fade_length;
     return age && elapsed < end->stop_gain ? (double)(end->stop_gain - elapsed) / age : 0;
@@ -7531,6 +7541,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     d->pending_touch_rate_valid = false;
                 }
                 reposition_pad_preview(e, i, rate, pad_cache);
+                transition->pad_preview_returned = finished_pad_preroll;
                 if (use_prepared_reset) {
                     tdj_keylock *old = e->keylocks[i];
                     tdj_keylock_inherit_trace(reset_voice->processor, old);
@@ -7700,6 +7711,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (cache_gain > 0) {
                 source_l = source_l * (1 - cache_gain) + cache_l * cache_gain;
                 source_r = source_r * (1 - cache_gain) + cache_r * cache_gain;
+            }
+            bool raw_freeze_return = transition->pad_preview_returned && !d->keylock && d->touch_active && !wrap_end;
+            if (raw_freeze_return && d->position > d->asset->frames - 1) {
+                // At EOF the last sample interpolates towards zero.
+                double gain = fmax(0, d->asset->frames - d->position);
+                source_l *= gain;
+                source_r *= gain;
             }
             if (prepared_end->active) {
                 double gain = prepared_loop_end_gain(transition, e->frame, preview_fade_length);
@@ -7950,13 +7968,16 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             } else if (!scratch_loop && !prepared_end->active && d->position >= d->asset->frames) {
                 bool ties_jump = direct_jump_at_file_end(d) &&
                                 ticks_at(e, e->frame + 1) / (60 * e->rate) >= d->jump_beat;
+                saved_loop_cache *returned_pad = transition->pad_preview_returned ? pad_preview_cache(e, i) : NULL;
+                if (returned_pad && saved_loop_cache_covers_end(e, d, returned_pad, d->position))
+                    *prepared_end = (prepared_loop_end){.cursor = d->position, .active = true, .freeze_return = true};
                 d->position = d->asset->frames;
-                if (!ties_jump && !terminal_pad && !((terminal_release || eof_taper) && fade->length)) {
+                if (!prepared_end->active && !ties_jump && !terminal_pad && !((terminal_release || eof_taper) && fade->length)) {
                     if (d->pad_preview_drag && !fade->length)
                         transition->pad_scratch_tail = preview_fade_length;
-                    if (scratch_fade || terminal_release || eof_taper || transition->pad_scratch_tail)
+                    if (scratch_fade || terminal_release || eof_taper || raw_freeze_return || transition->pad_scratch_tail)
                         d->continuing = d->position;
-                    if (eof_taper)
+                    if (eof_taper || raw_freeze_return)
                         transition->last_l = transition->last_r = 0;
                     end_deck_source(d);
                     brake_clear(e, i);

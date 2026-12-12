@@ -1416,8 +1416,8 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [64, 128])
-    @MainActor func preparedFreezeReturnRespectsEndOfFilePoll(block: Int) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [64, 128], [false, true])
+    @MainActor func preparedFreezeReturnRespectsEndOfFilePoll(block: Int, clipped: Bool) async throws {
         let (playback, reference, root, track, store) = try await fixture(outputRate: 44100)
         defer {
             playback.stopAudio()
@@ -1432,7 +1432,7 @@ import Testing
 
         let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
         let fileEnd = Double(track.analysis.frameCount)
-        let cue = fileEnd - 309
+        let cue = fileEnd - (clipped ? 309 : 1059)
         model.library.tracks = [track]
         model.loaded = [.a: track.id, .b: track.id]
         model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 128)]
@@ -1464,15 +1464,17 @@ import Testing
         await playback.flushSourcePreparations()
         render(512)
         let held = try #require(playback.core.snapshot()?.a)
-        try #require(held.touchActive && abs(held.sourceFrame - (fileEnd - 142)) < 3)
+        try #require(held.touchActive && abs(held.sourceFrame - (cue + 167)) < 3)
         waveform(.ended, x: 0.55)
         await playback.flushSourcePreparations()
         let pending = try #require(playback.core.snapshot()?.a)
-        #expect(pending.jumpPending && pending.pendingJumpFrame == fileEnd && pending.pendingGridReset == nil)
+        let destination = pending.pendingJumpFrame
+        #expect(pending.jumpPending && pending.pendingGridReset == nil)
+        #expect(clipped ? destination == fileEnd : destination < fileEnd)
 
-        render(256)
+        render(clipped ? 256 : 1280)
         let polled = try #require(playback.core.snapshot())
-        #expect(polled.a.phase == (block == 128 ? .playing : .ended))
+        #expect(polled.a.phase == (clipped && block == 64 ? .ended : .playing))
         #expect(polled.a.sourceFrame == fileEnd && polled.b.phase == .playing)
         render(512)
         let ended = try #require(playback.core.snapshot())

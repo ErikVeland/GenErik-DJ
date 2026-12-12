@@ -47,7 +47,7 @@ class BoundedDragMixer(MovedLiftMixer):
             for address, tag in ((left_address, left), (right_address, right)):
                 arm.mem_write(address, pack("<i", tag) * available + bytes((record_frames - available) * 4))
 
-    def measure(self, commands, cue_tick, block, *, poll=False):
+    def measure(self, commands, cue_tick, block, *, poll=False, tail_frames=1024):
         _, renderers, render = self.prepare_preview(block, source_beat=cue_tick)
         first = OUTPUT_FRAME + 128
         command_frames = [first, *[first + i * 128 for i in range(len(commands) - 1)]]
@@ -95,7 +95,7 @@ class BoundedDragMixer(MovedLiftMixer):
             self.seed(replacement, TAG * 2, TAG // 2, stretched=True)
         pcm = scratch.copy()
         scratch_output, replacement_output, reports = [], [], []
-        for begin in range(lift, lift + 1024, block):
+        for begin in range(lift, lift + tail_frames, block):
             pad, through_scratch, full = render(begin)
             pcm.extend(full)
             scratch_output.extend(previous != current for previous, current in zip(pad, through_scratch))

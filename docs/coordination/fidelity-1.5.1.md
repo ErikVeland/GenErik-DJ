@@ -565,9 +565,27 @@ streamed renders agree. All 40 cold and raw controls reproduce their prior PCM, 
 match byte for byte. The app gesture check uses the normal cache worker and verifies both callback sizes, the
 peer deck and the final park at the saved cue. [App gesture check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
-The longer returns still need the archived varispeed stop and prepared post-roll at EOF. The file-start comparison
-on music, additional source rates and device polling cadence remain open. Physical acceptance stays deferred.
-Evidence is in `TestBuilds/r994-freeze-prepared-eof.xrtrnp/`.
+The longer returns needed a separate comparison after the handoff. Evidence is in
+`TestBuilds/r994-freeze-prepared-eof.xrtrnp/`.
+
+### R994 Settled Freeze return at EOF
+
+The two stereo excerpts run for 2,048 output frames after lift. The 24 cases cover three file lengths at 0.8×,
+Key Lock off and on, and 64- and 128-frame callbacks at 44.1 kHz. In the settled varispeed cases, TDJ1 interpolates
+the last source sample towards zero. The old GenErik path held the last sample for a short transport fade.
+GenErik now uses the same file boundary for the settled Freeze return.
+
+With prepared Key Lock, both apps play the stretch cache beyond the raw file length. GenErik keeps the public
+cursor at EOF and uses the existing cache retirement fade once the next mixer segment reports a position past EOF.
+The last audible sample changes with the callback size if the file crosses EOF in different segments.
+
+All 24 pairs end on the same audible sample at a −90 dBFS threshold. The largest stereo RMS error over the full
+capture is 0.11%. The 12 cold Key Lock controls reproduce their previous PCM and positions. Resident and streamed
+outputs agree, and source decoder reads stay within the file. Four app gesture cases verify the clipped and settled
+paths at both callback sizes, and 96 middle-of-track app captures reproduce byte for byte.
+
+The file-start comparison on music, additional source rates and physical device behaviour remain open.
+Evidence is in `TestBuilds/r994-freeze-settled-eof.8vdanI/`.
 
 ### R994 Initial Freeze pad admission
 
