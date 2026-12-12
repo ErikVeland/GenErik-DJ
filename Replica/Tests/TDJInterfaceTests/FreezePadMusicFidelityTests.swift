@@ -192,8 +192,9 @@ private struct FreezePadMusicGesture {
     @MainActor func capture(_ source: URL, at destination: URL) async throws -> FreezePadMusicCapture {
         let file = try AVAudioFile(forReading: source)
         let rate = file.fileFormat.sampleRate
+        let channels = Int(file.fileFormat.channelCount)
         let cue = 3 * rate
-        try #require(file.fileFormat.channelCount == 2)
+        try #require((1...2).contains(channels))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = try WorkspaceStore(root: root)
         let playback = try PlaybackController(offline: true, sampleRate: 44100, streamingPlayback: streamed)
@@ -206,7 +207,7 @@ private struct FreezePadMusicGesture {
         let analysis = AudioAnalysis(
             implementation: "freeze-music-fidelity", configurationID: "fixture",
             contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: rate, frameCount: file.length,
-            channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
+            channelCount: channels, waveformFramesPerBin: 441, waveform: [], bpm: 120, beatAnchorFrame: 0,
             tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
         let track = try Track(title: source.deletingPathExtension().lastPathComponent, mediaFilename: mediaFilename,
                               analysis: analysis)

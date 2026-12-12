@@ -751,6 +751,22 @@ relative RMS. All 144 FLAC control pairs still matched sample for sample. The iO
 type check and both stereo retry probes passed. The source digests stayed the same. Evidence is
 in `TestBuilds/r994-aac-fixed-read.ziLx7R/`.
 
+### R994 Mono AAC prepared recall
+
+The recall harness now uses the source channel count. The host run loads two 44.1 kHz mono AAC-LC
+excerpts, prepares the saved pad, and checks both lift orders with resident and streamed playback.
+All 48 recall pairs matched sample for sample. The largest settled return error against the
+archived TDJ1 cache was 0.00401% relative RMS.
+
+A second run alternated the mono clips with two stereo controls. All 96 mono captures reproduced
+byte for byte. All 48 stereo pairs also matched between resident and streamed playback. The app
+checks confirmed continuous output, the scheduled return, and parking at the cue.
+
+Twelve mixed-file decoder runs per excerpt checked the 45,056-frame worker input. The two stereo
+controls matched sequential Core Audio every time. The mono clips differed by one signed 16-bit
+step in up to 168 of 90,112 channel samples per read. The source digests stayed the same.
+Evidence is in `TestBuilds/r994-mono-aac-recall.ZQyZKw/`.
+
 ### R994 Native WAV scratch entry and advance
 
 The archive starts the raw scratch read 255 file frames before the pad report. With a continuous

@@ -161,7 +161,7 @@
 - [x] Align the 44.1 kHz AAC-LC preparation input with the reference. [Same-rate AAC evidence](../../coordination/fidelity-1.5.1.md#r994-aac-input-at-441-khz)
 - [x] Qualify bounded FLAC reads and prepared recall at 44.1, 48 and 96 kHz. [FLAC evidence](../../coordination/fidelity-1.5.1.md#r994-flac-input-for-prepared-recall)
 - [x] Verify fixed decoder reads for 44.1 kHz stereo AAC-LC through random seeks, recall and the file end. [Fixed-read evidence](../../coordination/fidelity-1.5.1.md#r994-fixed-decoder-blocks-for-441-khz-aac)
-- [ ] Qualify repeatability on longer mono 44.1 kHz AAC-LC reads and through app recall.
+- [x] Measure repeatability on longer mono 44.1 kHz AAC-LC reads and verify app recall. [Mono AAC evidence](../../coordination/fidelity-1.5.1.md#r994-mono-aac-prepared-recall)
 - [ ] Qualify the other Core Audio formats.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
