@@ -984,6 +984,12 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 64, 0, false, 45951, true, true, 66150, 27831, 1536, 0, 448},
         {1.25, 0.8, 64, 0, false, 46940, true, false, 48536, 3709, 1536, 0, 320},
         {0.8, 1.25, 64, 1, true, 46167, true, false, 47088, 3709, 1536, 0, 448},
+        {1.25, 0.8, 64, 0, true, 46154, true, true, 66150, 18206, 1536, 0, 128},
+        {1.25, 0.8, 64, 1, false, 46154, true, true, 66150, 18206, 1536, 0, 128},
+        {0.8, 1.25, 64, 1, true, 45602, true, true, 66150, 28009, 1536, 0, 128},
+        {0.8, 1.25, 64, 0, false, 45602, true, true, 66150, 28009, 1536, 0, 128},
+        {1.25, 0.8, 64, 0, false, 46478, true, false, 48315, 3709, 1536, 0, 128},
+        {0.8, 1.25, 64, 1, true, 45818, true, false, 46991, 3709, 1536, 0, 128},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1122,9 +1128,21 @@ static void check_saved_loop_tempo_edit() {
             tempo.value = (test.synced ? 120 : 1) * test.old_speed;
             assert(tdj_submit(engine, tempo));
             constexpr unsigned until_fade = lead - 255;
-            render(until_fade, true);
+            auto middle = before_repeat;
+            unsigned middle_frames = until_fade;
+            if (test.repeat_after < until_fade) {
+                const unsigned until_first = until_fade - test.repeat_after;
+                render(until_first, true);
+                const auto before_first = snapshot();
+                assert(std::abs(before_first.source_frame - before_repeat.source_frame - until_first * test.old_speed) < 1e-5);
+                render(1, true);
+                middle = snapshot();
+                assert(std::abs(middle.source_frame - before_first.source_frame - test.old_speed) > 1);
+                middle_frames = test.repeat_after - 1;
+            }
+            render(middle_frames, true);
             const auto before_fade = snapshot();
-            assert(std::abs(before_fade.source_frame - before_repeat.source_frame - until_fade * test.new_speed) < 1e-5);
+            assert(std::abs(before_fade.source_frame - middle.source_frame - middle_frames * test.new_speed) < 1e-5);
             render(1, true);
             assert(std::abs(snapshot().source_frame - before_fade.source_frame - test.new_speed) > 1);
             render(lead + test.block - until_fade - 1, true);

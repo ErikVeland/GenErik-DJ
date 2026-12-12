@@ -352,8 +352,29 @@ covered both decks. All 32 music comparisons produced identical resident and str
 and kept audio through both fades. The 26 focused Swift cases and the iOS ARM64 syntax check
 passed. Evidence is in `TestBuilds/r994-repeated-tempo-edit.lZWA2D/`.
 
-An edit 128 frames after the first can overlap three archive voices. That case, tempo changes
-during and after the loop release, and archived musical PCM comparison remain open.
+### R994 Early repeated tempo edits with overlapping fades
+
+The original ARMv7 replay scheduled replacements at output frames 2,048 and 2,176 after edits
+128 frames apart. Both fades start 255 frames before their respective deadlines. Three voices
+overlap until TDJ1 retires the first two around the first deadline. The tagged output falls by
+about 6.1 dB at that point.
+
+GenErik now keeps the first edit pending, reserves stream coverage for both replacement voices,
+and starts both fades on the archived frames. It combines the first two voices into a bounded
+tail for the second fade. Complementary gains keep the transition audible. The native check
+covers both decks, prepared and cold recall, stereo continuity and the unchanged continuing
+position. [Renderer check](../../Replica/Scripts/keylock-render-check.cpp)
+
+All eight early tagged cases matched both fade starts at 44.1 kHz. The first reads stayed
+within 9.6 source frames of TDJ1. All four synced lift pairs matched the exact frame. All four
+unsynced lifts landed two frames later, with a destination difference of up to five source
+frames. The 24 tagged pairs with later edits retained their previous results. The 16 music
+pairs had identical resident and streamed output. Each 32-frame stereo window through the
+fades contained audible samples. The 26 focused Swift cases and the iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-early-held-tempo/`.
+
+More than two rapid edits, tempo changes during and after release, archived musical PCM and
+A10X acceptance remain open.
 
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
