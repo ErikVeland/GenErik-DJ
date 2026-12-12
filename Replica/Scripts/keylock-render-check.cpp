@@ -335,14 +335,15 @@ static void check_freeze_drag_at_file_start() {
     std::puts("Twelve file-start Freeze drags checked the signed scratch clock and early lift with both decks audible.");
 }
 
-static void check_freeze_drag_at_file_end(unsigned file_frames, bool has_return) {
+static void check_freeze_drag_at_file_end(unsigned file_frames, bool raw_return, bool prepared = false) {
     constexpr unsigned rate = 44100, drag_frames = 512, capture_frames = 768;
-    constexpr double report = 132289, speed = 0.8;
+    constexpr double speed = 0.8;
+    double report = prepared ? 132354 : 132289;
     std::vector<float> source(file_frames * 2), reference(rate * 2);
     for (unsigned frame = 0; frame < file_frames; ++frame) {
         source[2 * frame] = 0.25f;
         // Tag the returning read. The outgoing scratch passes this range before the lift fade.
-        if (frame >= 132515 && frame < 132560)
+        if (!prepared && frame >= 132515 && frame < 132560)
             source[2 * frame + 1] = 0.125f;
     }
     for (unsigned frame = 0; frame < rate; ++frame)
@@ -352,6 +353,7 @@ static void check_freeze_drag_at_file_end(unsigned file_frames, bool has_return)
     assert(asset && peer);
 
     for (unsigned block : {64u, 128u}) {
+        bool has_return = prepared ? block == 128 : raw_return;
         auto *engine = tdj_engine_create(rate, 1);
         assert(engine);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 1,
@@ -363,7 +365,16 @@ static void check_freeze_drag_at_file_end(unsigned file_frames, bool has_return)
                                                .value2 = 120, .asset = asset}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
         constexpr unsigned held = 16;
-        constexpr double cue = report - held * speed + speed - 1;
+        double cue = report - held * speed + (prepared ? 0 : speed - 1);
+        if (prepared) {
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_KEYLOCK, .flag = 1, .generation = 1}));
+            std::vector<float> cache(2 * 6855);
+            for (size_t frame = 0; frame < cache.size() / 2; ++frame)
+                cache[2 * frame + 1] = 0.125f;
+            tdj_saved_loop_cache_expect_at(engine, 0, 1, 1);
+            assert(tdj_publish_saved_loop_cache_at(engine, 0, 1, {1, 1, 165000, speed, cue, 0},
+                                                  cache.data(), static_cast<uint32_t>(cache.size() / 2)));
+        }
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
                                                .generation = 1, .value = cue}));
         tdj_render(engine, held, left.data(), right.data());
@@ -373,7 +384,7 @@ static void check_freeze_drag_at_file_end(unsigned file_frames, bool has_return)
             tdj_render(engine, block, left.data(), right.data());
         tdj_snapshot at_lift{};
         assert(tdj_read_snapshot(engine, &at_lift));
-        assert(std::abs(at_lift.a.source_frame - 132443.6) < 0.001 && at_lift.a.touch_active);
+        assert(std::abs(at_lift.a.source_frame - (prepared ? 132508.6 : 132443.6)) < 0.001 && at_lift.a.touch_active);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
                                                .value = TDJ_TOUCH_RESTART_PAD_PREVIEW}));
         for (unsigned frame = 0; frame < capture_frames; frame += block) {
@@ -392,7 +403,9 @@ static void check_freeze_drag_at_file_end(unsigned file_frames, bool has_return)
             float expected = 0.125f + 0.125f * gain / 256;
             assert(std::abs(right[frame] - expected) < 0.00001f);
         }
-        if (has_return) {
+        if (prepared) {
+            assert(left[170] > 0.24f && std::abs(left[220]) < 0.00001f);
+        } else if (has_return) {
             assert(left[245] > 0.24f);
             // At EOF the scratch interpolation taps run into zero before the filter settles.
             assert(std::abs(left[260] - 0.1034f) < 0.006f);
@@ -1073,6 +1086,7 @@ int main() {
     check_freeze_drag_at_file_start();
     check_freeze_drag_at_file_end(132650, true);
     check_freeze_drag_at_file_end(132610, false);
+    check_freeze_drag_at_file_end(132650, false, true);
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();

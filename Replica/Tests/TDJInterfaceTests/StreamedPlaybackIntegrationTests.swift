@@ -1416,6 +1416,75 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [64, 128])
+    @MainActor func preparedFreezeReturnRespectsEndOfFilePoll(block: Int) async throws {
+        let (playback, reference, root, track, store) = try await fixture(outputRate: 44100)
+        defer {
+            playback.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try await playback.load(track: track, store: store, deck: .b)
+        try playback.setSync(false, deck: .a)
+        try playback.setFreeRate(0.8, deck: .a)
+        try playback.setKeylock(true, deck: .a)
+        await playback.flushSourcePreparations()
+
+        let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+        let fileEnd = Double(track.analysis.frameCount)
+        let cue = fileEnd - 309
+        model.library.tracks = [track]
+        model.loaded = [.a: track.id, .b: track.id]
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 128)]
+        model.refreshPlayback()
+        let cache = try #require(playback.core.freezePadCachePreparation(deck: .a, pad: 0))
+        try #require(await cache.value)
+
+        func render(_ frames: Int) {
+            for offset in stride(from: 0, to: frames, by: block) {
+                _ = playback.core.renderOffline(frames: min(block, frames - offset))
+            }
+        }
+        try playback.play(.b)
+        render(128)
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = track.analysis.sampleRate / 2
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+            session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                 ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                           model: model, deck: .a, span: track.analysis.sampleRate, superSlicerEnabled: false)
+        }
+        waveform(.began, x: 0.3)
+        await playback.flushSourcePreparations()
+        model.pressHotcuePad(slot: 0, deck: .a)
+        await playback.flushSourcePreparations()
+        render(16)
+        waveform(.moved, x: 0.55)
+        await playback.flushSourcePreparations()
+        render(512)
+        let held = try #require(playback.core.snapshot()?.a)
+        try #require(held.touchActive && abs(held.sourceFrame - (fileEnd - 142)) < 3)
+        waveform(.ended, x: 0.55)
+        await playback.flushSourcePreparations()
+        let pending = try #require(playback.core.snapshot()?.a)
+        #expect(pending.jumpPending && pending.pendingJumpFrame == fileEnd && pending.pendingGridReset == nil)
+
+        render(256)
+        let polled = try #require(playback.core.snapshot())
+        #expect(polled.a.phase == (block == 128 ? .playing : .ended))
+        #expect(polled.a.sourceFrame == fileEnd && polled.b.phase == .playing)
+        render(512)
+        let ended = try #require(playback.core.snapshot())
+        #expect(ended.a.phase == .ended && !ended.a.jumpPending && ended.a.sourceFrame == fileEnd)
+        #expect(ended.b.phase == .playing)
+        #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        await playback.flushSourcePreparations()
+        #expect(playback.core.snapshot()?.a.sourceFrame == cue)
+        #expect(!playback.core.streamingSummary().continuityFailed && playback.rejectedCommandCount == 0)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func streamedSliceMovesItsStartWithTheSameEnd() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

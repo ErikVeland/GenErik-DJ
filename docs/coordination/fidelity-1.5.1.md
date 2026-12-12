@@ -545,11 +545,29 @@ capture's stereo RMS error fell from 92.10% to 0.0034%. The shortest varispeed c
 Across 26 clipped cases whose return behaviour agrees, the largest error is 0.0125%. Four native regression cases
 check both callback sizes with and without a readable return. The peer stays audible in all four.
 
-Two shorter prepared cases at 128 frames still miss the nine-frame incoming contribution from the stretch cache.
-The longer cases show two separate gaps. Varispeed playback after the return can fade 88 frames past the archived
-stop. A prepared return can lose the stretched post-roll at EOF. The file-start comparison on music and additional
-source rates remain open. Physical acceptance stays deferred. The PCM, comparison scripts and case reports are in
-`TestBuilds/r994-freeze-eof-music.sasZdc/`.
+The initial comparison left two shorter prepared cases and two longer return behaviours open. The PCM, comparison
+scripts and case reports are in `TestBuilds/r994-freeze-eof-music.sasZdc/`.
+
+### R994 Prepared Freeze return across the EOF poll
+
+For the shortest prepared file, TDJ1 sees the scratch cursor past EOF before the return starts at 64 frames per
+callback. It cancels the return. At 128 frames per callback, the prepared return starts within the block that reaches
+EOF. The position poll then retires the incoming voice from its current gain. Omitting the early EOF poll at 64
+frames gives the same nine-frame contribution as the 128-frame replay on both excerpts.
+
+GenErik now admits the prepared return when the cache covers the lead-in, even if the decoded file has already
+ended within the current segment. A segment boundary before the fade can still cancel the return. The renderer reads
+the existing stretch cache and the decoder stays within the file. Both short 128-frame music cases now end on TDJ1's
+last audible sample. Their stereo RMS error fell from 0.184% and 0.101% to 0.0061% and 0.0059%, respectively.
+
+Across 28 clipped cases, the last audible sample matches and the stereo RMS error is below 0.013%. Resident and
+streamed renders agree. All 40 cold and raw controls reproduce their prior PCM, and 96 middle-of-track app captures
+match byte for byte. The app gesture check uses the normal cache worker and verifies both callback sizes, the
+peer deck and the final park at the saved cue. [App gesture check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+The longer returns still need the archived varispeed stop and prepared post-roll at EOF. The file-start comparison
+on music, additional source rates and device polling cadence remain open. Physical acceptance stays deferred.
+Evidence is in `TestBuilds/r994-freeze-prepared-eof.xrtrnp/`.
 
 ### R994 Initial Freeze pad admission
 

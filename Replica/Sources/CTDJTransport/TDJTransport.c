@@ -5500,9 +5500,12 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             double lead = !at_unity
                 ? prepared_hotcue_preroll(entry, d->asset->rate, speed, d->keylock) : entry - lead_frames * step;
             double position = at_unity ? entry : lead + lead_frames * step;
+            saved_loop_cache *slot = stretched ? pad_preview_cache(e, c.deck) : NULL;
+            bool cached = slot && saved_loop_cache_covers_tail(slot, lead, position, e->rate);
             if (terminal) {
                 double outgoing = source + fmax(0, elapsed - lead_frames) * step;
-                if (lead < 0 || lead >= d->asset->frames || outgoing >= d->asset->frames ||
+                bool raw_return = lead < d->asset->frames && outgoing < d->asset->frames;
+                if (lead < 0 || (!raw_return && !cached) ||
                     lead + lead_frames * d->asset->rate / e->rate <= d->asset->frames)
                     return TDJ_OK;
                 proposed.jump_frame = d->asset->frames;
@@ -5513,12 +5516,11 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
                 proposed.pad_preview_return_step = step;
                 proposed.pad_preview_terminal_return = terminal;
                 proposed.pad_preview_retire_age = 0;
+                proposed.pad_preview_cached_return = cached;
                 if (stretched) {
-                    saved_loop_cache *slot = pad_preview_cache(e, c.deck);
-                    proposed.pad_preview_cached_return = slot && saved_loop_cache_covers_tail(slot, lead, position, e->rate);
                     if (!terminal)
                         proposed.jump_frame = position;
-                    if (!terminal && !proposed.pad_preview_cached_return) {
+                    if (!terminal && !cached) {
                         proposed.jump_grid_reset = true;
                         proposed.grid_reset_command = c.id;
                         proposed.grid_reset_request_frame = e->frame;
@@ -7271,6 +7273,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             bool terminal_pad = d->pad_preview_terminal_return && d->pad_preview_drag && d->jump_pending &&
                 d->pad_preview_return_frame;
+            if (terminal_pad && segment_boundary && d->position >= d->asset->frames &&
+                d->pad_preview_return_frame >= e->frame + preview_fade_length - 1) {
+                // The file-end report cancels a return that has not started in this segment.
+                d->continuing = d->position = d->asset->frames;
+                transition->pad_scratch_tail = preview_fade_length;
+                end_deck_source(d);
+                reset_deck_keylock(e, i);
+                terminal_pad = false;
+            }
             bool jump_due = d->jump_pending && (d->pad_preview_return_frame ? e->frame >= d->pad_preview_return_frame
                 : d->promoted_exit != PROMOTED_EXIT_IDLE || d->jump_grid_reset ? e->frame >= exit_frames[i]
                 : beat_now(e) >= d->jump_beat);
