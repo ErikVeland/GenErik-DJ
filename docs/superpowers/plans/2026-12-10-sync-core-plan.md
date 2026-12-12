@@ -250,3 +250,9 @@ The three new tests failed before the fix. All 39 focused sync tests passed afte
 - [x] Require a common track link before the merge adds an ID to an existing destination playlist.
 - [x] Reject a staged addition if the provider document has no matching track with a reported media identity.
 - [x] Preserve the order and repeated occurrences of existing members. [Playlist link verification](../../coordination/external-library-sync-2.0.md#verify-new-playlist-members)
+
+### Task 11: Merge independent cue and loop edits
+
+- [x] Compare each slot with the last common state when both apps report complete cue maps.
+- [x] Preserve known empty slots and record a conflict when edits disagree on the same slot.
+- [x] Keep the existing conflict behaviour for unsupported values and whole-map clears. [Cue merge evidence](../../coordination/external-library-sync-2.0.md#merge-independent-cue-and-loop-edits)

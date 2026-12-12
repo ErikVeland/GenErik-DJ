@@ -31,6 +31,8 @@ public struct ExternalLibraryTrackSnapshot: Codable, Equatable, Sendable {
     public var mediaIdentity: ExternalFieldState<String>
     public var key: ExternalFieldState<MusicalKey>
     public var beatGrid: ExternalFieldState<BeatGrid>
+
+    /// A value covers every sync-owned slot. Use unknown when the reader cannot verify empty slots.
     public var cues: ExternalFieldState<[Int: PerformanceCue]>
 
     public init(

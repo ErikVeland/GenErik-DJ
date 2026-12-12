@@ -180,9 +180,8 @@ public enum ExternalLibrarySyncMerger {
                 field: .beatGrid, identity: .track(identity), wrap: ExternalLibraryFieldValue.beatGrid,
                 setLocal: { localFields.beatGrid = $0 }, setExternal: { externalFields.beatGrid = $0 },
                 conflicts: &conflicts)
-            mergeField(
-                base: baseTrack.cues, local: localTrack.cues, external: externalTrack.cues, field: .cues,
-                identity: .track(identity), wrap: ExternalLibraryFieldValue.cues,
+            mergeCues(
+                base: baseTrack.cues, local: localTrack.cues, external: externalTrack.cues, identity: .track(identity),
                 setLocal: { localFields.cues = $0 }, setExternal: { externalFields.cues = $0 },
                 conflicts: &conflicts)
             appendWrites(
@@ -250,6 +249,44 @@ public enum ExternalLibrarySyncMerger {
         case writeLocal(ExternalFieldState<Value>)
         case writeExternal(ExternalFieldState<Value>)
         case conflict
+    }
+
+    private typealias CueMap = [Int: PerformanceCue]
+
+    private static func mergeCues(
+        base: ExternalFieldState<CueMap>,
+        local: ExternalFieldState<CueMap>,
+        external: ExternalFieldState<CueMap>,
+        identity: ExternalLibrarySyncItemIdentity,
+        setLocal: (ExternalFieldState<CueMap>) -> Void,
+        setExternal: (ExternalFieldState<CueMap>) -> Void,
+        conflicts: inout [ExternalLibrarySyncConflict]
+    ) {
+        if local == external { return }
+        let baseSlots: CueMap?
+        switch base {
+        case .value(let slots): baseSlots = slots
+        case .cleared: baseSlots = [:]
+        case .unknown: baseSlots = nil
+        }
+        guard let baseSlots, case .value(let localSlots) = local, case .value(let externalSlots) = external else {
+            mergeField(
+                base: base, local: local, external: external, field: .cues, identity: identity,
+                wrap: ExternalLibraryFieldValue.cues, setLocal: setLocal, setExternal: setExternal, conflicts: &conflicts)
+            return
+        }
+
+        var merged = localSlots
+        for slot in Set(baseSlots.keys).union(externalSlots.keys) where externalSlots[slot] != baseSlots[slot] {
+            guard localSlots[slot] == baseSlots[slot] || localSlots[slot] == externalSlots[slot] else {
+                conflicts.append(
+                    .init(itemIdentity: identity, field: .cues, base: .cues(base), local: .cues(local), external: .cues(external)))
+                return
+            }
+            merged[slot] = externalSlots[slot]
+        }
+        if merged != localSlots { setLocal(.value(merged)) }
+        if merged != externalSlots { setExternal(.value(merged)) }
     }
 
     private static func mergeField<Value: Equatable & Sendable>(

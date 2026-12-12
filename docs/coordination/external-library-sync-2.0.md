@@ -196,6 +196,14 @@ Before a single-document replacement, staged validation checks that each new mem
 
 Three invalid cases reproduced before the fix. The final checks cover both merge directions, a valid addition, repeated membership, rejection before replacement and provider recovery. All 52 focused Swift tests and the iOS ARM64 Swift parse passed. See `TestBuilds/r994-playlist-member-links/`.
 
+### Merge independent cue and loop edits
+
+When both apps report complete cue maps, the shared merge compares each slot with the last common state. A Hot Cue edit and a saved-loop edit in separate slots produce the same merged map for both apps. The merge also combines individual slot removals and independent additions from a confirmed empty state.
+
+An absent slot in a complete map means the connector verified that the slot is empty. A partial read must report the cue map as unknown. A deliberate whole-map clear keeps its existing conflict behaviour. An edit and removal in the same slot produce a conflict and no cue write.
+
+Three false conflicts reproduced on the previous source. All 57 focused Swift tests passed after the fix, including replay, rollback and provider access. The iOS ARM64 Swift parse passed. See `TestBuilds/r994-cue-slot-merges/`.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.

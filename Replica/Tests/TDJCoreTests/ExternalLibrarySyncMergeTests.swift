@@ -79,6 +79,87 @@ private func syncSnapshot(
     #expect(proposal.writes.count == 1)
 }
 
+private func cueProposal(
+    base: ExternalFieldState<[Int: PerformanceCue]>,
+    local: ExternalFieldState<[Int: PerformanceCue]>,
+    external: ExternalFieldState<[Int: PerformanceCue]>
+) throws -> ExternalLibrarySyncProposal {
+    try ExternalLibrarySyncMerger.propose(
+        base: syncSnapshot(revision: "base", tracks: [syncTrack(cues: base)]),
+        local: syncSnapshot(revision: "local-2", tracks: [syncTrack(cues: local)]),
+        external: syncSnapshot(revision: "external-2", tracks: [syncTrack(cues: external)]))
+}
+
+@Test func externalSyncMergesIndependentHotCueAndSavedLoopChanges() throws {
+    let cue = PerformanceCue(frame: 12_000, kind: .cue)
+    let loop = PerformanceCue(frame: 24_000, loopEnd: 48_000, kind: .loop)
+    let grid = PerformanceCue(frame: 0, kind: .grid)
+    let movedCue = PerformanceCue(frame: 13_000, kind: .cue, sectionName: "First break", sectionColour: 0x445566)
+    let resizedLoop = PerformanceCue(frame: 24_000, loopEnd: 60_000, kind: .loop, sectionName: "Saved loop")
+    let expected: ExternalFieldState<[Int: PerformanceCue]> = .value([1: movedCue, 2: resizedLoop, 3: grid])
+
+    let proposal = try cueProposal(
+        base: .value([1: cue, 2: loop, 3: grid]),
+        local: .value([1: movedCue, 2: loop, 3: grid]),
+        external: .value([1: cue, 2: resizedLoop, 3: grid]))
+
+    #expect(proposal.conflicts.isEmpty)
+    #expect(proposal.writes.map(\.target) == [.local, .external])
+    #expect(proposal.writes.map(\.expectedRevision) == ["local-2", "external-2"])
+    #expect(proposal.writes.map { $0.fields.cues } == [expected, expected])
+    let replay = try cueProposal(base: expected, local: expected, external: expected)
+    #expect(replay.writes.isEmpty)
+    #expect(replay.conflicts.isEmpty)
+}
+
+@Test func externalSyncMergesDeliberateRemovalsFromDifferentCueSlots() throws {
+    let cue = PerformanceCue(frame: 12_000, kind: .cue)
+    let loop = PerformanceCue(frame: 24_000, loopEnd: 48_000, kind: .loop)
+
+    let proposal = try cueProposal(base: .value([1: cue, 2: loop]), local: .value([2: loop]),
+                                   external: .value([1: cue]))
+
+    #expect(proposal.conflicts.isEmpty)
+    #expect(proposal.writes.map { $0.fields.cues } == [.value([:]), .value([:])])
+}
+
+@Test func externalSyncMergesIndependentCueAdditionsAfterAConfirmedClear() throws {
+    let cue = PerformanceCue(frame: 12_000, kind: .cue)
+    let loop = PerformanceCue(frame: 24_000, loopEnd: 48_000, kind: .loop)
+
+    let proposal = try cueProposal(base: .cleared, local: .value([1: cue]), external: .value([2: loop]))
+
+    #expect(proposal.conflicts.isEmpty)
+    #expect(proposal.writes.map { $0.fields.cues } == [.value([1: cue, 2: loop]), .value([1: cue, 2: loop])])
+}
+
+@Test func externalSyncReportsRemovalAndEditOnTheSameCueSlotAsAConflict() throws {
+    let cue = PerformanceCue(frame: 12_000, kind: .cue)
+    let editedCue = PerformanceCue(frame: 13_000, kind: .cue)
+    let loop = PerformanceCue(frame: 24_000, loopEnd: 48_000, kind: .loop)
+
+    let proposal = try cueProposal(base: .value([1: cue]), local: .value([1: editedCue]), external: .value([2: loop]))
+
+    #expect(proposal.writes.isEmpty)
+    let conflict = try #require(proposal.conflicts.first)
+    #expect(conflict.field == .cues)
+    #expect(conflict.local == .cues(.value([1: editedCue])))
+    #expect(conflict.external == .cues(.value([2: loop])))
+}
+
+@Test(arguments: [false, true])
+func externalSyncPreservesUnknownAndWholeCollectionClearsDuringACueEdit(wholeClear: Bool) throws {
+    let cue = PerformanceCue(frame: 12_000, kind: .cue)
+    let loop = PerformanceCue(frame: 24_000, loopEnd: 48_000, kind: .loop)
+    let external: ExternalFieldState<[Int: PerformanceCue]> = wholeClear ? .cleared : .unknown
+    let proposal = try cueProposal(base: .value([1: cue]), local: .value([1: cue, 2: loop]), external: external)
+
+    #expect(proposal.writes.isEmpty)
+    let conflict = try #require(proposal.conflicts.first)
+    #expect(conflict.field == .cues)
+    #expect(conflict.external == .cues(external))
+}
+
 @Test func externalSyncReportsChangedFieldWhenTheOtherSideIsUnknown() throws {
     let base = syncSnapshot(revision: "base", tracks: [syncTrack(key: .value(syncBaseKey))])
     let local = syncSnapshot(revision: "local-2", tracks: [syncTrack(key: .value(syncLocalKey))])
