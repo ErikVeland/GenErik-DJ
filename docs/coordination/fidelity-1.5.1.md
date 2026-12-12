@@ -395,7 +395,25 @@ Four host timing cases matched the archived scratch entry, lift deadline and set
 
 The final host run passed all 76 cases, including the prior Freeze and S4 grid-reset checks. An earlier run reported one cold-source error in an S4 streamed case. All 48 S4 cases passed on the parent and on the final retry.
 
-The host uses the existing scheduled stretch worker. The exact TDJ1 cache audio and the full musical comparison remain open. The checks control preparation timing. Initial pad admission, repeated movement, file boundaries and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-host.EiYlmc/`.
+The host cases control preparation timing for the existing scheduled stretch worker. Initial pad admission, repeated movement, file boundaries and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-host.EiYlmc/`.
+
+### R994 Freeze Key Lock comparison on music
+
+The paired replay used two R837 stereo excerpts at 44.1 kHz and the GenErik transport from `0e71fae5`. It compared 0.8× and 1.25×, two drag durations and 64-, 128- and 256-frame callbacks. It used the already admitted pad as its starting point. Each of the three variants ran 24 cases. Resident and streamed captures agreed sample for sample. [Music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+| Maximum relative stereo RMS error | Current prepared return | Native cache diagnostic |
+| --- | ---: | ---: |
+| Pad before movement | 210.887% | 0.005% |
+| Drag entry fade | 159.305% | 0.276% |
+| Settled raw scratch | 0.038% | 0.038% |
+| Lift fade | 158.533% | 0.346% |
+| Settled return | 179.475% | 0.126% |
+
+The current renderer matched the scratch entry, output deadline and settled source position from the archive. Its pitch-preserved output still differed on music. All 24 diagnostic returns matched at zero sample lag. The diagnostic substituted native cache samples for the pad, the outgoing pad tail and the return. It used the same mixer and transport clocks.
+
+The native worker and TDJ1 cache differed by at most 0.000019% RMS across the four excerpt and rate combinations. Both started at the chunk containing the first archived pad read. Five consecutive records covered each replay. Each native source read stayed within 2,048 frames.
+
+The diagnostic supplies the worker output before the gesture. The app must keep the cache available through both transitions. Live delivery, both lift orders on music and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-music.xeubFA/`.
 
 ### R994 session clip lookup
 

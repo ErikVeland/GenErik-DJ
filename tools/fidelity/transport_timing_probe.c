@@ -265,7 +265,12 @@ static void capture_freeze_drag(tdj_engine *engine, unsigned count, unsigned cal
     }
 }
 
-static int freeze_pad_drag(const char *path, unsigned callback, unsigned duration, bool streamed, double speed) {
+static bool read_freeze_pcm(void *context, uint64_t first, uint32_t count, float *stereo) {
+    return decode_prepared_pcm(context, first, count, stereo) == TDJ_STREAM_READY;
+}
+
+static int freeze_pad_drag(const char *path, unsigned callback, unsigned duration, bool streamed, double speed,
+                           bool key_lock, bool prepare_lift) {
     enum { file_frames = 300000, cue = 132300 };
     require(callback && callback <= 256 && 256 % callback == 0 && duration % (2 * callback) == 0,
             "Invalid Freeze drag fixture timing.");
@@ -303,8 +308,11 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
     if (ticket)
         tdj_asset_release_preparation(asset, ticket);
     // Align the already admitted pad to the archive at the comparison origin.
-    double aligned_pad = tdj_prepared_hotcue_preroll(cue, rate, speed, false) + 255 * speed;
+    double aligned_pad = tdj_prepared_hotcue_preroll(cue, rate, speed, key_lock)
+        + 255 * (key_lock ? (float)speed : speed);
     submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = speed});
+    if (key_lock)
+        submit(engine, (tdj_command){.kind = TDJ_KEYLOCK, .flag = 1});
     submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = aligned_pad});
     capture_freeze_drag(engine, 256, callback, false);
     capture_freeze_drag(engine, 256, callback, true);
@@ -316,6 +324,15 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
     require(tdj_read_snapshot(engine, &lift), "Cannot read the lift position.");
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_RESTART_PAD_PREVIEW});
     require(tdj_read_snapshot(engine, &scheduled) && scheduled.a.jump_pending, "The replacement was not scheduled.");
+    if (prepare_lift) {
+        tdj_grid_reset_voice_request request = {
+            .command = scheduled.a.grid_reset_command, .generation = scheduled.a.generation,
+            .preparation_deadline = (uint64_t)llround(scheduled.a.jump_beat * rate / 2),
+            .position = scheduled.a.jump_frame, .speed = speed,
+        };
+        require(tdj_prepare_grid_reset_voice(engine, 0, asset, request, read_freeze_pcm, input),
+                "Cannot prepare the Key Lock replacement.");
+    }
     capture_freeze_drag(engine, 1024, callback, true);
     tdj_snapshot after;
     require(tdj_read_snapshot(engine, &after) && !after.a.jump_pending, "The replacement did not start.");
@@ -334,7 +351,10 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
 int main(int argc, char **argv) {
     if ((argc == 6 || argc == 7) && strcmp(argv[1], "freeze-pad-drag") == 0)
         return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0,
-                               argc == 7 ? atof(argv[6]) : 1);
+                               argc == 7 ? atof(argv[6]) : 1, false, false);
+    if (argc == 8 && strcmp(argv[1], "freeze-pad-drag-keylock") == 0)
+        return freeze_pad_drag(argv[2], (unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]), atoi(argv[5]) != 0,
+                               atof(argv[6]), true, atoi(argv[7]) != 0);
     const char *requested_callback = getenv("GENERIK_FIDELITY_CALLBACK_FRAMES");
     if (requested_callback) {
         int requested = atoi(requested_callback);

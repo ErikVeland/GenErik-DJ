@@ -88,6 +88,7 @@ class MovedLiftMixer(ScratchMix):
     base_tick = clock
     playback_rate = 1
     key_lock = False
+    tagged_pcm = True
 
     def __init__(self, archive):
         super().__init__(archive)
@@ -242,7 +243,8 @@ class MovedLiftMixer(ScratchMix):
         if self.key_lock:
             preview_cursor = pair(*get(renderers[0] + 0xC, 2))
             assert abs(anchor_frame - preview_cursor * self.playback_rate) <= 3
-            assert all(stereo == (2 * TAG, TAG // 2) for stereo in pad)
+            if self.tagged_pcm:
+                assert all(stereo == (2 * TAG, TAG // 2) for stereo in pad)
 
         # Rebase the captured position and clock fields to the live mixer.
         offset = pair(*case["command"][:2]) - case["report"]
@@ -300,7 +302,8 @@ class MovedLiftMixer(ScratchMix):
         projected = outgoing_cursor + (deadline - lift) * self.playback_rate
         assert abs(continuation * cache_speed - projected) <= 4
         if self.key_lock:
-            assert max(abs(l - TAG) for l, _ in held_scratch) <= TAG * 0.03
+            if self.tagged_pcm:
+                assert max(abs(l - TAG) for l, _ in held_scratch) <= TAG * 0.03
             assert descriptor[3] == unity and descriptor[32] == 1
         end = lift + (1280 if return_delay else 1024)
         ready = start
@@ -324,7 +327,7 @@ class MovedLiftMixer(ScratchMix):
         elapsed = end - start
         cursor_step = 1 if self.key_lock else self.playback_rate
         assert abs(settled - (replacement + elapsed * cursor_step)) <= 2
-        if self.key_lock:
+        if self.key_lock and self.tagged_pcm:
             expected_left, expected_right = 2 * TAG, TAG // 2
             tolerance = 0.005 if return_delay else 0
             assert all(abs(l - expected_left) <= tolerance * expected_left and

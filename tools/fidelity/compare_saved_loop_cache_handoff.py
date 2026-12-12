@@ -92,7 +92,7 @@ def replace_once(source, original, replacement):
     return source.replace(original, replacement, 1)
 
 
-def build_probes(folder):
+def cache_probe_source():
     source = (TRANSPORT / "TDJKeylock.cpp").read_text()
     for original, replacement in (
         ('#include "TDJKeylock.h"', '#include "TDJKeylock.h"\n#include "saved_loop_cache_fixture.h"'),
@@ -108,8 +108,12 @@ def build_probes(folder):
          "    p->savedLoopCache.replaceTail(static_cast<unsigned>(total), left, right);\n    return static_cast<unsigned>(total);"),
     ):
         source = replace_once(source, original, replacement)
+    return source
+
+
+def build_probes(folder):
     cached_source = folder / "TDJKeylock-cache-probe.cpp"
-    cached_source.write_text(source)
+    cached_source.write_text(cache_probe_source())
     linear_source = folder / "TDJTransport-linear-probe.c"
     linear_source.write_text(replace_once(
         (TRANSPORT / "TDJTransport.c").read_text(),
