@@ -261,6 +261,7 @@ enum GridWaveformTap {
     private var fittedLoopSliceFrames: Double?
     private var initialTiming: BeatTiming?
     private var ordinaryFreezeRegions: [Int: Int] = [:]
+    private var movedFreezeContacts: Set<Int> = []
     private var ordinaryFreezeRegion: Int?
     private var lastSlice: Range<Double>?
     private var lastAction: SuperSlicerAction?
@@ -312,6 +313,7 @@ enum GridWaveformTap {
         audition = false
         initial = []
         ordinaryFreezeRegions.removeAll(keepingCapacity: true)
+        movedFreezeContacts.removeAll(keepingCapacity: true)
         ordinaryFreezeRegion = nil
         gridPinch = nil
         gridPinchContinuation = nil
@@ -319,6 +321,12 @@ enum GridWaveformTap {
         loopDrag = nil
         ignoringContacts = untilRelease
         if ownsGrid { model.refitReleasedGridInspection(deck: deck) }
+    }
+
+    private func recordFreezeMovement(_ event: SurfaceEvent) {
+        for point in event.points where event.changed?.contains(point.id) != false && ordinaryFreezeRegions[point.id] != nil {
+            movedFreezeContacts.insert(point.id)
+        }
     }
 
     private func handleOrdinaryFreeze(
@@ -329,11 +337,13 @@ enum GridWaveformTap {
         var releasesRegion = false
         switch event.phase {
         case .began, .moved:
+            if event.phase == .moved { recordFreezeMovement(event) }
             for point in event.points where event.changed?.contains(point.id) != false {
                 let column = point.x.isFinite ? Int(min(0.999, max(0, point.x)) * 8) : nil
                 if let column, ordinaryFreezeRegions[point.id] == column { continue }
                 guard let column, let region = regionAtColumn(column) else {
                     if let previous = ordinaryFreezeRegions.removeValue(forKey: point.id) {
+                        movedFreezeContacts.remove(point.id)
                         releasesRegion = releasesRegion || previous == ordinaryFreezeRegion
                     }
                     continue
@@ -344,6 +354,7 @@ enum GridWaveformTap {
             }
         case .ended:
             for id in event.ending {
+                movedFreezeContacts.remove(id)
                 if let column = ordinaryFreezeRegions.removeValue(forKey: id) {
                     releasesRegion = releasesRegion || column == ordinaryFreezeRegion
                 }
@@ -519,6 +530,17 @@ enum GridWaveformTap {
             return
         }
         if audition && frozenAtStart && model.slicerWaveformContacts[deck]?.owner != ObjectIdentifier(self) {
+            let owner = ObjectIdentifier(self)
+            if model.hotcuePreviewContacts[deck]?.freezeWaveform == owner,
+               activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
+                if event.phase == .moved {
+                    recordFreezeMovement(event)
+                    return
+                }
+                if event.phase == .ended && !movedFreezeContacts.isDisjoint(with: event.ending) {
+                    model.restartPadPreviewAfterFreezeLift(owner, deck: deck)
+                }
+            }
             cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)
             return
         }

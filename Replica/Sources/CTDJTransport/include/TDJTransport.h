@@ -88,6 +88,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE -6
 #define TDJ_TOUCH_CONTROLLER_SCRATCH_RESUME -7
 #define TDJ_TOUCH_CONTROLLER_SYNCED_SCRATCH_RESUME -8
+#define TDJ_TOUCH_RESTART_PAD_PREVIEW -9
 #define TDJ_TOUCH_WITH_RATE 3
 #define TDJ_TOUCH_FOLLOWS_POSITION 4
 #define TDJ_TOUCH_ORDINARY_FREEZE 5

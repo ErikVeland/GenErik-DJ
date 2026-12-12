@@ -383,6 +383,7 @@ extension ReplicaModel {
                 cancelCloudSyncForPlayback()
                 let quantum = exitsFreeze ? 0 : performance.quantize
                 let slicingLoopEnd = frozen.contains(deck) && !exitsFreeze ? cue.loopEnd : nil
+                let freezeWaveform = exitsFreeze ? slicerWaveformContacts[deck]?.owner : nil
                 try playback.recallCue(
                     .init(frame: cueFrame, loopEnd: slicingLoopEnd), deck: deck, quantum: quantum, preview: true)
                 if replacesSlice {
@@ -396,10 +397,18 @@ extension ReplicaModel {
                 let loop = state.loopEnabled && slicingLoopEnd == nil ? state.loopStart..<state.loopEnd : nil
                 hotcuePreviewContacts[deck] = .init(
                     slot: slot, generation: state.generation, frame: cueFrame, quantum: quantum, loop: loop,
-                    slicingLoopEnd: slicingLoopEnd)
+                    slicingLoopEnd: slicingLoopEnd, freezeWaveform: freezeWaveform)
             }
             if !frozen.contains(deck) { previewing.remove(deck) }
             refreshPlayback()
+        } catch { status = error.localizedDescription }
+    }
+
+    func restartPadPreviewAfterFreezeLift(_ owner: ObjectIdentifier, deck: DeckID) {
+        guard let contact = hotcuePreviewContacts[deck], contact.freezeWaveform == owner else { return }
+        hotcuePreviewContacts[deck]?.freezeWaveform = nil
+        do {
+            try playback.restartHeldPadPreview(deck: deck, generation: contact.generation)
         } catch { status = error.localizedDescription }
     }
 

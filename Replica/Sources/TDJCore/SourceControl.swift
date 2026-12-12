@@ -88,6 +88,7 @@ public enum SourceControl: Sendable {
 
     package static let superSlicerReleaseValue = Double(TDJ_TOUCH_SUPERSLICER_RELEASE)
     package static let controllerScratchReleaseValue = Double(TDJ_TOUCH_CONTROLLER_SCRATCH_RELEASE)
+    package static let restartPadPreviewValue = Double(TDJ_TOUCH_RESTART_PAD_PREVIEW)
 
     package static func releaseControllerScratch(
         deck: DeckID, generation: UInt64, outgoingRate: Double, snapshot: PlaybackSnapshot?, encoderPosition: Int64? = nil

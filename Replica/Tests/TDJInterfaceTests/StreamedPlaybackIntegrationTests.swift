@@ -1164,6 +1164,71 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "park-before-deadline"])
+    @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String) async throws {
+        let (streamed, reference, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let sourceRate = track.analysis.sampleRate
+        let cue = 12 * sourceRate + 123
+        model.performance.cues[track.id] = [0: .init(frame: cue, loopEnd: cue + 22050)]
+        model.refreshPlayback()
+        model.toggleFreeze(deck: .a)
+        model.viewport[.a] = sourceRate / 2
+        let session = WaveformGestureSession()
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double) {
+            session.handle(.init(phase: phase, points: [.init(id: 1, x: x, y: 0.5)],
+                                 ending: phase == .ended ? [1] : [], changed: [1], referenceWidth: 800),
+                           model: model, deck: .a, span: sourceRate, superSlicerEnabled: false)
+        }
+
+        waveform(.began, x: 0.3)
+        await streamed.flushSourcePreparations()
+        model.pressHotcuePad(slot: 0, deck: .a)
+        await streamed.flushSourcePreparations()
+        _ = streamed.core.renderOffline(frames: 256)
+        waveform(.moved, x: 0.55)
+        let before = try #require(streamed.core.snapshot())
+        try #require(before.a.phase == .playing && before.a.touchActive && !before.a.loopEnabled)
+        #expect(!before.a.jumpPending)
+        if order == "pad-first" { #expect(model.finishHotcuePad(slot: 0, deck: .a)) }
+        waveform(.ended, x: 0.55)
+        await streamed.flushSourcePreparations()
+
+        if order != "pad-first" {
+            let queued = try #require(streamed.core.snapshot()?.a)
+            try #require(queued.jumpPending && queued.touchActive && !queued.loopEnabled)
+            let lookahead = floor(Float(before.masterBPM) * Float(512.0 * 4096 / 44100) / 60)
+            let deadline = (floor(before.masterBeat * 4096) + Double(lookahead)) / 4096
+            let frames = Int(floor((deadline - before.masterBeat) * 60 * before.sampleRate / before.masterBPM + 0.000001))
+            let projected = before.a.sourceFrame + Double(frames) * sourceRate / before.sampleRate * before.a.speed
+            let entry = round(round(projected * 4096 / 22050) * 22050 / 4096)
+            #expect(queued.pendingJumpFrame == entry)
+            #expect(!queued.pendingJumpIsLoop && queued.pendingTouchEnd == 0)
+            if order == "waveform-first" {
+                _ = streamed.core.renderOffline(frames: frames)
+                #expect(streamed.core.snapshot()?.a.jumpPending == true)
+                _ = streamed.core.renderOffline(frames: 1)
+                let restarted = try #require(streamed.core.snapshot()?.a)
+                #expect(!restarted.jumpPending && restarted.touchActive)
+                #expect(restarted.touchStart == entry)
+                #expect(abs(restarted.sourceFrame - entry - sourceRate / before.sampleRate) < 0.000001)
+            }
+            #expect(model.finishHotcuePad(slot: 0, deck: .a))
+        }
+        _ = streamed.core.renderOffline(frames: 1024)
+        let parked = try #require(streamed.core.snapshot()?.a)
+        #expect(parked.phase == .paused && parked.sourceFrame == cue && !parked.jumpPending)
+        #expect(streamed.rejectedCommandCount == 0 && !streamed.core.streamingSummary().continuityFailed)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor func streamedSliceMovesItsStartWithTheSameEnd() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

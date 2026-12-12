@@ -5038,6 +5038,33 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         }
         return start_deck(e, d, c.deck, c.preparation_ticket, c.generation, true);
     }
+    if (c.kind == TDJ_TOUCH && c.flag == 0 && c.value == TDJ_TOUCH_RESTART_PAD_PREVIEW) {
+        if (d->state != TDJ_PLAYING || !d->touch_active || d->touch_was_playing || d->ordinary_freeze ||
+            d->loop_enabled || d->touch_end > 0 || d->jump_pending || d->braking)
+            return TDJ_OK;
+        // TDJ1 projects the current voice to a 512-frame lookahead on its 44.1 kHz clock.
+        double step_ticks = trunc((float)e->bpm * (float)(512.0 * 4096 / 44100) / 60.0);
+        double deadline = (floor(beat_now(e) * 4096) + step_ticks) / 4096;
+        uint64_t output = output_frame_for_beat(e, deadline, true);
+        double elapsed = output > e->frame ? (double)(output - e->frame) : 0;
+        double entry = d->position + elapsed * d->asset->rate / e->rate * source_rate(e, d);
+        if (d->bpm > 0)
+            entry = round(deck_frame(d, round(deck_beat(d, entry) * 4096) / 4096));
+        if (!isfinite(entry) || entry < 0 || entry >= d->asset->frames)
+            return TDJ_OK;
+        deck proposed = *d;
+        proposed.jump_frame = entry;
+        proposed.jump_beat = ticks_at(e, output) / (60 * e->rate);
+        proposed.jump_pending = true;
+        proposed.jump_loop = proposed.jump_grid_reset = false;
+        proposed.pending_touch_end = 0;
+        proposed.pending_touch_rate_valid = false;
+        proposed.pending_stutter.count = 0;
+        int status = stream_validate(e, c.deck, &proposed, e->bpm, c.preparation_ticket, c.generation);
+        if (status == TDJ_OK)
+            *d = proposed;
+        return status;
+    }
     if (slicing_park || waveform_drop || (c.kind == TDJ_TOUCH && c.flag == 0 &&
                           (c.value == TDJ_TOUCH_CUE_PARK || c.value == TDJ_TOUCH_CUE_CONTINUE))) {
         double cue = slicing_park ? c.value : c.value2;
@@ -6064,7 +6091,9 @@ static void controls(tdj_engine *e) {
         if ((mr + MESSAGE_CAPACITY - mw - 1) % MESSAGE_CAPACITY < 2)
             break;
         tdj_command c = e->commands[read];
-        bool same_touch = false, touch_noop = false;
+        // A pad restart shares the current preview's source while its new read waits.
+        bool same_touch = c.kind == TDJ_TOUCH && c.flag == 0 && c.value == TDJ_TOUCH_RESTART_PAD_PREVIEW;
+        bool touch_noop = false;
         if (c.kind == TDJ_TOUCH && c.flag == 0 && c.value > TDJ_TOUCH_CUE_PARK && valid_deck_command(e, c.deck))
             touch_noop = !e->decks[c.deck].touch_active && !e->decks[c.deck].slice_play_preparing;
         bool s2mk2_scratch = c.flag == TDJ_TOUCH_S2MK2_RATE || c.flag == TDJ_TOUCH_S2MK2_CONTACT ||

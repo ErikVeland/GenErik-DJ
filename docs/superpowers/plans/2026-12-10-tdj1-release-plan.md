@@ -108,7 +108,8 @@
 - [x] Check which view receives touches in all eight Freeze and Loop Slicer columns. Replay a waveform move and lift across the saved-loop pad handoff. [Hit targets and movement](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
 - [x] Match the stopped Freeze handoff when the old waveform finger lifts without moving. Check the loop flag, stereo audio past the saved Loop Out and the exact park position. [Host check](../../coordination/fidelity-1.5.1.md#r994-freeze-waveform-hit-targets-and-movement)
 - [x] Match the immediate saved-cue takeover with an audible Sync reference. Check that a cold pad cancels the old queued read before its deadline. Trace the moved-lift source and clock through the original position calculator. [Clock and host results](../../coordination/fidelity-1.5.1.md#r994-synced-freeze-takeover-and-moved-lift-clock)
-- [ ] Match the renderer request after a moved waveform finger lifts first. Compare the projected source, deadline and paired PCM through both lift orders.
+- [x] Schedule the projected source and deadline when the moved waveform finger lifts during an admitted pad preview. Check both lift orders and cancellation before the deadline. [Host and archive results](../../coordination/fidelity-1.5.1.md#r994-moved-freeze-lift-during-a-held-pad-preview)
+- [ ] Compare the archived 255-frame preroll and mixed PCM through the moved-finger handoff. Verify lifts before the pad source is ready.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

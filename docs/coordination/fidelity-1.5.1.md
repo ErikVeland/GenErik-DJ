@@ -327,6 +327,14 @@ When a moved waveform finger lifts before the pad, TDJ1 schedules the replacemen
 
 GenErik now takes over a queued or audible ordinary Freeze preview at the exact saved cue with Sync still on. If the new file region is cold, the renderer cancels the old queued read before its deadline. The host regression checks the live peer mix while the pad waits and checks park at the saved cue. All 29 cases across six focused Mac tests passed. The moved-lift response and the paired handoff PCM remain open. Evidence is in `TestBuilds/r994-moved-lift-clock.4U9RFc/`. [Host tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+### R994 Moved Freeze lift during a held pad preview
+
+GenErik keeps the superseded waveform contact linked to the pad that took over. When that finger moves and lifts before the pad, the transport schedules a new unbounded read from the projected pad voice position. The transport rounds the projection to the source beat-tick grid. Pad lift parks at the saved cue and clears any scheduled read.
+
+The archived renderer separately places its start and source cursor 255 frames before the values in the replacement descriptor. GenErik uses its existing transport transition at the scheduled deadline. The archived mixer fixture reached voice installation with those positions. Paired mixed PCM, the preroll and a moved lift before the pad source is ready remain open. [Archive clock replay](../../tools/fidelity/arm_scrolling_freeze_pad_clock.py) · [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+All 28 focused Mac cases passed. The moved-finger test checks both lift orders, cancellation before the deadline and the exact first source frame after restart. Its file runs at 44.1 kHz with 48 kHz output. The separate mixer-load check passed all 40 cases serially. Its parallel run returned 19 capacity errors in streamed cases. Evidence is in `TestBuilds/r994-moved-freeze-runtime.oOvqlU/`. [Host tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
