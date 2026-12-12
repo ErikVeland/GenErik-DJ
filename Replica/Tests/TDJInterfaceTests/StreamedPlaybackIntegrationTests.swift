@@ -1020,8 +1020,10 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    @MainActor func coldSavedLoopPadAndWaveformTransferWithoutStalePlayback(waveformFirst: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    @MainActor func coldSavedLoopPadAndWaveformTransferWithoutStalePlayback(
+        waveformFirst: Bool, loopSlicer: Bool
+    ) async throws {
         let (streamed, reference, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -1034,9 +1036,14 @@ import Testing
         model.loaded[.a] = track.id
         model.performance.slicerQuantize = false
         model.performance.cues[track.id] = [0: .init(frame: frame, loopEnd: frame + 22050)]
+        if loopSlicer {
+            try streamed.perform(.loop, deck: .a, value: 0, end: 44100)
+            await streamed.flushSourcePreparations()
+        }
         model.refreshPlayback()
         model.toggleFreeze(deck: .a)
         model.viewport[.a] = 22050
+        let waveformEnd = loopSlicer ? 16537.5 : 0.0
         let session = WaveformGestureSession()
         func waveform(_ phase: SurfaceEvent.Phase, at x: Double) {
             session.handle(
@@ -1047,7 +1054,9 @@ import Testing
         if waveformFirst {
             waveform(.began, at: 0.3)
             await streamed.flushSourcePreparations()
-            try #require(streamed.core.snapshot()?.a.touchEnd == 16537.5)
+            let slice = try #require(streamed.core.snapshot()?.a)
+            try #require(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == waveformEnd)
+            #expect(slice.ordinaryFreezeActive == !loopSlicer && slice.loopEnabled == loopSlicer)
         }
         model.pressHotcuePad(slot: 0, deck: .a)
         _ = streamed.snapshotAndMessages()
@@ -1056,7 +1065,8 @@ import Testing
         if waveformFirst {
             waveform(.moved, at: 0.55)
             waveform(.ended, at: 0.55)
-            #expect(streamed.core.snapshot()?.a.touchEnd == 16537.5)
+            #expect(streamed.core.snapshot()?.a.touchStart == 11025)
+            #expect(streamed.core.snapshot()?.a.touchEnd == waveformEnd)
             await streamed.flushSourcePreparations()
             let pad = try #require(streamed.core.snapshot()?.a)
             #expect(pad.phase == .playing && pad.touchActive && pad.sourceFrame == 12 * 44100)
@@ -1068,7 +1078,8 @@ import Testing
             #expect(!model.finishHotcuePad(slot: 0, deck: .a))
             await streamed.flushSourcePreparations()
             let slice = try #require(streamed.core.snapshot()?.a)
-            #expect(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == 16537.5 && !slice.loopEnabled)
+            #expect(slice.touchActive && slice.touchStart == 11025 && slice.touchEnd == waveformEnd)
+            #expect(slice.ordinaryFreezeActive == !loopSlicer && slice.loopEnabled == loopSlicer)
             waveform(.ended, at: 0.3)
         }
         await streamed.flushSourcePreparations()

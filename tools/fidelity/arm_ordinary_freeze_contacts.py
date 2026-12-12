@@ -4,7 +4,7 @@ from itertools import product
 
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
 
-from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, root
+from arm_hotcue_launch import arm, beat, deck, get, message, pair, put, regs, root, voice
 from arm_native_stored_loop import create_restored_cue
 from arm_ordinary_freeze import OrdinaryFreeze, PlayingFreeze
 from arm_stored_loop_recall import call, clock, controller, replay, time_per_beat, write_pair
@@ -125,6 +125,59 @@ class RegionAfterPlay(StoppedContacts):
         assert self.preview_requests == expected and not self.held_regions()
 
 
+class FreezePadContacts(OrdinaryFreeze):
+    def __init__(self, wave_first, pad_lifts_first, synced, flux):
+        super().__init__(synced, False, flux, False, beat // 4, beat // 8, 2)
+        self.wave_first = wave_first
+        self.pad_lifts_first = pad_lifts_first
+
+    def intercept(self, cpu, address):
+        if address == 0x32D996:
+            r0, r1 = (cpu.reg_read(reg) for reg in regs[:2])
+            if r0 == message and r1 == 0x27 and get(message)[0] in (0xA4, 0xA6):
+                # Pad messages carry the slot. Region messages carry the column.
+                return False
+        return super().intercept(cpu, address)
+
+    def waveform_held(self):
+        return any(arm.mem_read(get(controller + 0x78)[0], 8))
+
+    def check(self, mode, _events):
+        assert mode == (6 if self.wave_first else 9)
+        assert self.waveform_held() == self.wave_first
+        if self.wave_first:
+            descriptor, = self.render_requests
+            assert descriptor[11:15] == (0, 0, 0, 0)
+            assert not arm.mem_read(deck + 0x15, 1)[0]
+            self.touch_event(0xA4)
+        else:
+            assert not self.preview_requests
+            self.touch_event(0xA9)
+            start = (6 * beat + self.touch_index * self.interval) * time_per_beat // beat
+            end = start + self.interval * time_per_beat // beat
+            assert ("slice request", start, end, 1) in self.events
+        assert get(controller + 8)[0] == 9
+        assert get(deck + 0x1C, 4) == (6 * beat, 0, 7 * beat, 0)
+        assert self.waveform_held() == (not self.wave_first)
+
+        order = (0xA6, 0xAA) if self.pad_lifts_first else (0xAA, 0xA6)
+        previous_actions = len(self.voice_actions)
+        self.touch_event(order[0])
+        if self.pad_lifts_first and not self.wave_first:
+            assert self.waveform_held() and arm.mem_read(voice + 0x144, 1)[0]
+        elif self.pad_lifts_first:
+            assert ("park cue",) in self.events
+        else:
+            # The controller stops the voice on a raw region lift after the mode change.
+            assert self.voice_actions[previous_actions:] == [0x17A906]
+        self.touch_event(order[1])
+        assert not self.waveform_held() and not arm.mem_read(voice + 0x144, 1)[0]
+        assert self.snapshot()[1] == (0, 0)
+        assert get(controller + 0xD8)[0] == 0xFFFFFFFF
+        assert arm.mem_read(deck + 0x15, 1)[0]
+        assert get(deck + 0x1C, 4) == (6 * beat, 0, 7 * beat, 0)
+
+
 if __name__ == "__main__":
     initialize_modes()
     record, seek, length = create_restored_cue(0, 6 * beat, 7 * beat)
@@ -141,3 +194,9 @@ if __name__ == "__main__":
         replay(6, False, True, flux, False, probe.quantum, 0, seek, length, 0xAA,
                restored_cue=record, clock_probe=probe, press=0xA9)
     print(f"{len(after_play)} archived ordinary Freeze region changes after Play passed")
+    pad_overlaps = list(product((False, True), repeat=4))
+    for wave_first, pad_lifts_first, synced, flux in pad_overlaps:
+        probe = FreezePadContacts(wave_first, pad_lifts_first, synced, flux)
+        replay(6, False, synced, flux, False, probe.quantum, 0, seek, length, 0xAA,
+               restored_cue=record, clock_probe=probe, press=0xA9 if wave_first else 0xA4)
+    print(f"{len(pad_overlaps)} archived ordinary Freeze and saved-loop pad overlaps passed")
