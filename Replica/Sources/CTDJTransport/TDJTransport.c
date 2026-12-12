@@ -296,7 +296,7 @@ typedef struct {
     scratch_motion motion;
     scratch_flux_clock loop_exit_clock;
     loop_resampler loop_playback;
-    uint64_t loop_playback_frame, preview_silent_until;
+    uint64_t loop_playback_frame, preview_silent_until, queued_loop_cache_ticket;
     double saved_loop_report_phase, saved_loop_preview_phase, saved_loop_exit_reference;
 } dry_transition;
 
@@ -643,6 +643,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->hotcue.hold_cue = false;
     t->preview_fade = 0;
     t->preview_started = false;
+    t->queued_loop_cache_ticket = 0;
     t->saved_loop_preview_phase = 0;
     t->preview_retiring = false;
     t->preview_silent_until = 0;
@@ -4111,15 +4112,14 @@ static void take_unlooped_preview_cache(tdj_engine *e, int index, deck *d, doubl
     }
 }
 
-static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, deck *d) {
-    saved_loop_cache_slot *slots = e->saved_loop_caches[command->deck];
-    uint64_t ticket = command->saved_loop_cache_ticket;
-    if (take_saved_loop_cache_slot(e, command->deck, d, &slots[0], ticket, command->value, false))
+static void take_saved_loop_cache(tdj_engine *e, int index, deck *d, uint64_t ticket, double cue) {
+    saved_loop_cache_slot *slots = e->saved_loop_caches[index];
+    if (take_saved_loop_cache_slot(e, index, d, &slots[0], ticket, cue, false))
         return;
     if (d->loop_enabled)
-        take_saved_loop_cache_slot(e, command->deck, d, &slots[TDJ_SAVED_LOOP_ALTERNATE_SLOT], ticket, command->value, false);
+        take_saved_loop_cache_slot(e, index, d, &slots[TDJ_SAVED_LOOP_ALTERNATE_SLOT], ticket, cue, false);
     else
-        take_unlooped_preview_cache(e, command->deck, d, command->value, 1, FREEZE_WAVEFORM_CACHE_FIRST);
+        take_unlooped_preview_cache(e, index, d, cue, 1, FREEZE_WAVEFORM_CACHE_FIRST);
 }
 
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
@@ -4185,7 +4185,9 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         transition->saved_loop_audition = preview;
     }
     if (status == TDJ_OK && preview && (prepared_loop || !d->loop_enabled)) {
-        take_saved_loop_cache(e, c, d);
+        take_saved_loop_cache(e, c->deck, d, c->saved_loop_cache_ticket, c->value);
+        if (prepared_loop && d->keylock && d->state == TDJ_QUEUED && !e->active_saved_loop_cache[c->deck])
+            e->transitions[c->deck].queued_loop_cache_ticket = c->saved_loop_cache_ticket;
         saved_loop_cache *pad = replaces_freeze_voice ? pad_preview_cache(e, c->deck) : NULL;
         if (pad && d->state == TDJ_PLAYING && d->position == c->value) {
             // The archived pad starts its prepared read before the cue. Keep the cue for touch release.
@@ -8193,8 +8195,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             bool ended_pad_scratch = d->state == TDJ_ENDED && transition->pad_scratch_tail;
             if (playing)
                 d->has_started = true;
-            if (playing && transition->preview_fade) {
-                if (!transition->preview_started && transition->saved_loop_audition && preview_lead &&
+            if (playing && transition->preview_fade && !transition->preview_started) {
+                if (transition->queued_loop_cache_ticket) {
+                    if (transition->saved_loop_audition && d->loop_enabled && !e->active_saved_loop_cache[i])
+                        take_saved_loop_cache(e, i, d, transition->queued_loop_cache_ticket, d->loop_start);
+                    transition->queued_loop_cache_ticket = 0;
+                }
+                if (transition->saved_loop_audition && preview_lead &&
                     e->rate != 44100 && d->keylock && synced_fixed_grid(d) &&
                     target_frames[i] >= preview_fade_length - 1) {
                     transition->saved_loop_preview_phase = queued_loop_preview_phase(e, d, target_frames[i],

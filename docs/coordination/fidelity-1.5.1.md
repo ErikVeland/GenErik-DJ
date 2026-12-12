@@ -416,6 +416,35 @@ Keep live Key Lock for continuity. The different cold PCM still needs Erik's acc
 live prime needs the deferred A10X callback check. The app source is unchanged. Evidence is in
 `TestBuilds/r994-cold-interior-release.E2CtFH/`.
 
+### R994 Prepared audio before a queued saved-loop preview starts
+
+The TDJ1 mixer used prepared audio when the cache arrived after the pad
+press but before the queued lead-in. The 32 early-publication cases
+matched the ready controls sample for sample. They cover two stereo
+excerpts at 0.5×, 0.625×, 0.8× and 1.25× with 64- and 128-frame callbacks.
+
+GenErik previously kept using live Key Lock in all 32 cases. It now
+checks the original cache ticket once at the first preview render. The
+same ticket, generation, rate, loop bounds and span checks apply. Cache
+preparation still obeys the playback gate. A cache that arrives after
+the preview starts leaves the live voice in place.
+
+All 32 early-publication GenErik captures now reproduce the ready PCM.
+The first audible sample stays at frame 258. All 80 resident and streamed
+pairs kept their source request and deadline, with no missed source
+frames. The other 48 captures kept their PCM, including 16 cases that
+publish after the preview starts. In those 16 cases TDJ1 stayed silent
+until frame 769. GenErik kept audible audio from frame 258.
+
+The native stereo check failed before the change. It passed after the
+change at 44.1, 48 and 96 kHz output, including both cache slots and the
+cancelled-ticket checks. Five serial Swift tests and the iOS ARM64
+syntax check passed. The first Swift run reached the shared streaming
+capacity limit when its tests ran in parallel. The paired replay uses
+44.1 kHz output and controls publication in the host. Physical A10X
+acceptance stays deferred. Evidence is in
+`TestBuilds/r994-saved-loop-pre-start-cache/`.
+
 ### R994 Unity-rate saved-loop EOF taper
 
 TDJ1 goes directly from the last readable sample to silence. For a fixed-grid saved-loop release at unity rate with Key Lock on, GenErik now applies its existing two-millisecond taper within the file. The taper also applies to readable incoming pre-roll for destinations at or beyond EOF. The outgoing handoff fade keeps its own gain. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
