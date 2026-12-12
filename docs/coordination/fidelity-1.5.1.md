@@ -258,6 +258,14 @@ Six focused Mac cases checked the launch, rate-change cancellation and release a
 
 Longer loops, other source rates, changes during playback, other recall paths and matching the archive's full cache history remain open. Physical iPad acceptance stays deferred.
 
+### R994 Recall at an earlier prepared rate
+
+A deck can retain prepared Key Lock audio for two rates. Recall carried only the ticket for the last selected rate. If the tempo returned to the earlier rate while the peer deck played, GenErik used live Key Lock even when the matching cache was ready.
+
+Recall now sends the two saved-loop tickets for the track generation. The renderer checks the current rate, loop bounds and PCM coverage. A queued preview can recheck both tickets when its first audio is due. The renderer rejects cancelled and replaced tickets. Preparation still requires an idle transport. [Recall command](../../Replica/Sources/TDJCore/SampleTransport.swift) · [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The regression queued the tempo change and recall together. It reproduced the miss with both Sync settings and in either cache slot. The corrected preview and Flux release matched the prepared control sample for sample. All nine selected Swift tests passed. The native check covered early delivery, cancellation, replacement and late delivery at 44.1, 48 and 96 kHz output. The iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-saved-loop-rate-readmission/`. Missing or insufficient prepared audio still uses live Key Lock. Physical acceptance remains deferred.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)

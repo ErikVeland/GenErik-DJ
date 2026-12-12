@@ -194,8 +194,8 @@ static void check_queued_saved_loop_cache() {
     auto *reference = tdj_asset_create(peer.data(), 4 * rate, rate);
     assert(asset && reference);
 
-    enum class Arrival { ready, cold, before_lead, cancelled, after_lead };
-    auto render_preview = [&](Arrival arrival, unsigned slot, double output_rate) {
+    enum class Arrival { ready, cold, before_lead, cancelled, replaced, after_lead };
+    auto render_preview = [&](Arrival arrival, unsigned slot, double output_rate, bool alternate = false) {
         const unsigned beat = std::lround(55125 * output_rate / rate);
         const unsigned wait = std::lround(512 * output_rate / rate);
         auto *engine = tdj_engine_create(output_rate, 1);
@@ -223,7 +223,9 @@ static void check_queued_saved_loop_cache() {
         if (arrival == Arrival::ready)
             publish();
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
-            .generation = 1, .value = loop_in, .value3 = 1, .saved_loop_cache_ticket = request.ticket}));
+            .generation = 1, .value = loop_in, .value3 = 1,
+            .saved_loop_cache_ticket = alternate ? request.ticket + 2 : request.ticket,
+            .saved_loop_alternate_ticket = alternate ? request.ticket : 0}));
 
         for (unsigned at = 0; at < capture; at += block) {
             if ((at == block && (arrival == Arrival::before_lead || arrival == Arrival::cancelled)) ||
@@ -231,6 +233,10 @@ static void check_queued_saved_loop_cache() {
                 publish();
             if (at == block && arrival == Arrival::cancelled)
                 tdj_saved_loop_cache_expect_at(engine, 0, slot, 0);
+            if (at == block && arrival == Arrival::replaced) {
+                tdj_saved_loop_cache_expect_at(engine, 0, slot, ++request.ticket);
+                publish();
+            }
             checking = true;
             tdj_render_buses(engine, block, left.data() + at, right.data() + at, cue_left.data() + at, cue_right.data() + at);
             checking = false;
@@ -252,6 +258,10 @@ static void check_queued_saved_loop_cache() {
             assert(render_preview(Arrival::before_lead, slot, output_rate) == ready);
             assert(render_preview(Arrival::cancelled, slot, output_rate) == cold);
             assert(render_preview(Arrival::after_lead, slot, output_rate) == cold);
+            assert(render_preview(Arrival::before_lead, slot, output_rate, true) == ready);
+            assert(render_preview(Arrival::cancelled, slot, output_rate, true) == cold);
+            assert(render_preview(Arrival::replaced, slot, output_rate, true) == cold);
+            assert(render_preview(Arrival::after_lead, slot, output_rate, true) == cold);
         }
     }
     assert(allocations == 0);

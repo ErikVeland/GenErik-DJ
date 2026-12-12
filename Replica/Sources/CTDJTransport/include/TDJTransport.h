@@ -213,7 +213,7 @@ typedef struct {
     uint64_t preparation_ticket, preparation_ticket_b, preparation_generation_b;
     uint64_t preparation_ticket_c, preparation_generation_c, preparation_ticket_d, preparation_generation_d;
     uint64_t grid_peer_generations[TDJ_DECK_COUNT];
-    uint64_t saved_loop_cache_ticket;
+    uint64_t saved_loop_cache_ticket, saved_loop_alternate_ticket;
 } tdj_command;
 
 typedef struct {

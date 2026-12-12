@@ -846,11 +846,19 @@ public final class SampleTransport: @unchecked Sendable {
         _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?
     ) throws -> UInt64 {
         var command = control.command
-        if case .cueRecall(let deck, let generation, _, nil, _, true) = control,
-            let prepared = savedLoopPreparations[.init(deck: deck, slot: selectedSavedLoopSlots[deck, default: 0])],
-            prepared.plan.generation == generation
-        {
-            command.saved_loop_cache_ticket = prepared.ticket
+        if case .cueRecall(let deck, let generation, _, nil, _, true) = control {
+            let selected = selectedSavedLoopSlots[deck, default: 0]
+            let alternate = selected == 0 ? UInt32(TDJ_SAVED_LOOP_ALTERNATE_SLOT) : 0
+            if let prepared = savedLoopPreparations[.init(deck: deck, slot: selected)],
+                prepared.plan.generation == generation
+            {
+                command.saved_loop_cache_ticket = prepared.ticket
+            }
+            if let prepared = savedLoopPreparations[.init(deck: deck, slot: alternate)],
+                prepared.plan.generation == generation
+            {
+                command.saved_loop_alternate_ticket = prepared.ticket
+            }
         }
         if let sliceDeadline {
             command.slice_deadline = sliceDeadline

@@ -301,6 +301,71 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.prepareSavedLoopCache(deck: .a, snapshot: active) == nil)
 }
 
+@Test(arguments: [false, true])
+@MainActor func savedLoopRecallUsesTheMatchingParkedCacheWhileThePeerPlays(synced: Bool) async throws {
+    let rate = 44_100.0
+    let loop = rate..<(rate * 1.5)
+    let asset = try tonalAsset(rate: rate, seconds: 4)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+
+    func recall(preparedRates: [Double]) async throws -> (audio: [[Float]], launch: UInt64, settled: Double) {
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.reserveLoad(
+            asset, deck: .a, grid: grid, synced: synced, keylock: true, loop: loop, fluxEnabled: true)
+        try core.submitPreparedLoad(generation: generation)
+        let reference = try core.load(asset, deck: .b, grid: grid, synced: false)
+
+        func setRate(_ speed: Double) throws {
+            if synced {
+                try core.setMasterBPM(120 * speed)
+            } else {
+                try core.setFreeRate(speed, deck: .a, generation: generation)
+            }
+        }
+
+        for speed in preparedRates {
+            try setRate(speed)
+            core.processControlsWhileIdle()
+            let parked = try #require(core.snapshot())
+            try #require(parked.a.speed == speed)
+            let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+            try #require(await work.value)
+        }
+
+        try setRate(1.25)
+        try core.play(deck: .b, generation: reference)
+        _ = core.renderOffline(frames: 1024)
+        let active = try #require(core.snapshot())
+        try #require(active.b.phase == .playing && active.a.speed == 1.25)
+        #expect(core.prepareSavedLoopCache(deck: .a, snapshot: active) == nil)
+
+        try setRate(0.8)
+        let quantum = synced ? 1.0 : 0
+        try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: quantum, preview: true))
+        let preview = core.renderOffline(frames: 30_720)
+        let playing = try #require(core.snapshot()?.a)
+        try #require(playing.phase == .playing && playing.speed == 0.8)
+
+        try core.submit(.promoteHotcue(.a, generation, frame: loop.lowerBound, quantum: quantum))
+        try core.submit(.releasePromotedHotcue(.a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
+        let release = core.renderOffline(frames: 30_720)
+        let settled = try #require(core.snapshot()?.a)
+        try #require(!settled.loopEnabled && !settled.jumpPending)
+        return ([preview.left, preview.right, release.left, release.right],
+                playing.lastStartOutputFrame, settled.sourceFrame)
+    }
+
+    let matching = try await recall(preparedRates: [0.8])
+    let cold = try await recall(preparedRates: [])
+    try #require(matching.audio != cold.audio)
+    for rates in [[0.8, 1.25], [1.25, 0.8, 1.25]] {
+        let warmed = try await recall(preparedRates: rates)
+        let usesPreparedAudio = warmed.audio == matching.audio
+        #expect(usesPreparedAudio)
+        #expect(warmed.launch == matching.launch && warmed.settled == matching.settled)
+    }
+}
+
 @Test(arguments: [0.8, 1.25], [44100.0, 48000.0])
 func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) throws {
     let asset = try tonalAsset(rate: rate, seconds: 1.5)
