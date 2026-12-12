@@ -1,16 +1,18 @@
+import AudioToolbox
 import CTDJTransport
 import Foundation
 
 enum SavedLoopPCMInput: Sendable {
     case native
     case referenceRateOnly
-    case normalisedFile(URL, atReferenceRate: Bool = false)
+    case normalisedFile(URL, referenceRateCodec: AudioFormatID? = nil)
 
     static func audioFile(_ url: URL) -> Self {
         switch url.pathExtension.lowercased() {
         case "wav": .native
         case "aif", "aiff", "aifc", "mp3": .normalisedFile(url)
-        case "m4a": .normalisedFile(url, atReferenceRate: true)
+        case "m4a": .normalisedFile(url, referenceRateCodec: kAudioFormatMPEG4AAC)
+        case "flac": .normalisedFile(url, referenceRateCodec: kAudioFormatFLAC)
         default: .referenceRateOnly
         }
     }
@@ -28,6 +30,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     private let sourceRate: Double
     private let cacheRate: Double
     private let normalisedFile: URL?
+    private let requiredCodec: AudioFormatID?
     let start: Double
     let end: Double
     let firstChunk: UInt64
@@ -42,14 +45,16 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         else { return nil }
         let rate = asset.sampleRate
         let normalisedFile: URL?
+        var requiredCodec: AudioFormatID?
         switch asset.savedLoopPCMInput {
         case .native:
             normalisedFile = nil
         case .referenceRateOnly:
             guard rate == 44100 else { return nil }
             normalisedFile = nil
-        case .normalisedFile(let url, let atReferenceRate):
-            normalisedFile = rate != 44100 || atReferenceRate ? url : nil
+        case .normalisedFile(let url, let referenceRateCodec):
+            if rate == 44100 { requiredCodec = referenceRateCodec }
+            normalisedFile = rate != 44100 || requiredCodec != nil ? url : nil
         }
         let stretch = Double(tdj_saved_loop_cache_rate(state.speed, normalisedFile == nil ? rate : 44100))
         guard (0.125...8).contains(stretch), rate != 44100 || stretch != 1 else { return nil }
@@ -79,6 +84,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         sourceRate = rate
         cacheRate = stretch
         self.normalisedFile = normalisedFile
+        self.requiredCodec = requiredCodec
         self.start = start
         self.end = end
         firstChunk = first
@@ -103,7 +109,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
             let atReferenceRate = sourceRate == ReferenceSavedLoopPCMReader.rate
             do {
                 let source = try ReferenceSavedLoopPCMReader(url: normalisedFile, sourceRate: sourceRate,
-                                                              sourceFrames: asset.frames, aacOnly: atReferenceRate,
+                                                              sourceFrames: asset.frames, requiredCodec: requiredCodec,
                                                               check: check)
                 let cache = try generateCache(sourceFrames: source.frames, reader: TransportPCMReader(read: source.read),
                                               check: check)

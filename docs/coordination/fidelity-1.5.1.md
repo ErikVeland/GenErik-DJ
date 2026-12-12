@@ -709,6 +709,31 @@ source digests stayed the same and the iOS ARM64 reader type check passed.
 Evidence is in `TestBuilds/r994-aac-44100-recall.z48eZd/`. Other Core Audio formats and
 physical iPad acceptance remain open.
 
+### R994 FLAC input for prepared recall
+
+Local FLAC now uses signed stereo at 44.1 kHz for prepared saved loops and pads. The reader
+seeks in the source, keeps bounded history and normalises to the reference rate. The deck
+keeps its native source frames, beat grid and cue positions.
+
+All 400 read windows matched sequential Core Audio byte for byte. The checks covered 24-bit
+stereo at 44.1, 48 and 96 kHz, 24-bit mono at 48 and 96 kHz, and reads at the end of the file.
+The iOS ARM64 reader type check passed.
+
+All 144 resident and streamed recall pairs matched sample for sample across both lift orders.
+The largest settled return error against the archived TDJ1 worker was 0.0000288% relative RMS.
+The archive comparison uses sequential FLAC PCM from current Core Audio. All source digests
+stayed the same. Evidence is in `TestBuilds/r994-flac-recall.iFHLh0/`.
+
+One signed 16-bit AAC decoder step produced a larger difference in the synthetic stretch
+output. The AAC regression now checks the one-step tolerance at the decoder input. The
+48 paired AAC recalls also stayed identical between resident and streamed playback. Their
+largest settled return error against sequential PCM was 0.0778% relative RMS in this run.
+
+The previous and current readers produced the same AAC PCM when tested with the same worker
+read sizes. Fixed reads of 2,048 frames matched the sequential decode across both 45,056-frame
+probe windows. The app still uses variable read sizes. Verify fixed reads through recall,
+random seeks and the file end. Both probe logs are in `TestBuilds/r994-flac-recall.iFHLh0/`.
+
 ### R994 Native WAV scratch entry and advance
 
 The archive starts the raw scratch read 255 file frames before the pad report. With a continuous

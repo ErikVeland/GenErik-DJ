@@ -21,13 +21,13 @@ final class ReferenceSavedLoopPCMReader {
     private var nextFrame: UInt64?
     private var inputFailure: (any Error)?
 
-    init(url: URL, sourceRate: Double, sourceFrames: UInt64, aacOnly: Bool = false,
+    init(url: URL, sourceRate: Double, sourceFrames: UInt64, requiredCodec: AudioFormatID? = nil,
          check: @escaping () throws -> Void) throws {
         let probe = try Self.open(url)
         defer { ExtAudioFileDispose(probe) }
         var format = AudioStreamBasicDescription()
         try Self.get(probe, kExtAudioFileProperty_FileDataFormat, into: &format)
-        guard !aacOnly || format.mFormatID == kAudioFormatMPEG4AAC else { throw PCMStreamingError.unsupported }
+        if let requiredCodec, format.mFormatID != requiredCodec { throw PCMStreamingError.unsupported }
         var length: Int64 = 0
         try Self.get(probe, kExtAudioFileProperty_FileLengthFrames, into: &length)
         let channels = format.mChannelsPerFrame
@@ -39,7 +39,7 @@ final class ReferenceSavedLoopPCMReader {
         let packetPriming: Int64
         let decoderPacketTable: AudioFilePacketTableInfo?
         switch format.mFormatID {
-        case kAudioFormatLinearPCM:
+        case kAudioFormatLinearPCM, kAudioFormatFLAC:
             packetPriming = 0
             decoderPacketTable = nil
         case kAudioFormatAppleLossless, kAudioFormatMPEGLayer3, kAudioFormatMPEG4AAC:

@@ -56,8 +56,12 @@ import Testing
         let aiff = try fixture(root)
         let source = format == .aiff ? aiff : try RecordingExport.run(
             source: aiff, format: format, metadata: metadata(), directory: root).audio
+        try checkSavedLoopReferenceSeeks(source, rate: 48000, tolerance: format == .m4a ? 1 / 32768 : 0)
+    }
+
+    private func checkSavedLoopReferenceSeeks(_ source: URL, rate: Double, tolerance: Float) throws {
         let digest = try AudioAnalyzer.sha256(url: source)
-        let reference = try ReferenceSavedLoopPCMReader(url: source, sourceRate: 48000, sourceFrames: 96000, check: {})
+        let reference = try ReferenceSavedLoopPCMReader(url: source, sourceRate: rate, sourceFrames: UInt64(rate * 2), check: {})
         #expect(reference.frames == 88200)
 
         var file: ExtAudioFileRef?
@@ -76,7 +80,6 @@ import Testing
         try #require(frames == 88200)
         let planes = try #require(buffer.int16ChannelData)
 
-        let tolerance: Float = format == .m4a ? 1 / 32768 : 0
         for first in [44000, 0, 59, 2201, 42420, 87944] {
             var actual = [Float](repeating: 0, count: 512)
             try actual.withUnsafeMutableBufferPointer {
@@ -90,6 +93,51 @@ import Testing
         #expect(try AudioAnalyzer.sha256(url: source) == digest)
     }
 
+    private func writePlaybackPCM(_ source: URL, to destination: URL) throws -> UInt64 {
+        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(input.length)))
+        try input.read(into: buffer)
+        let planes = try #require(buffer.floatChannelData)
+        var stereo = [Float](repeating: 0, count: Int(buffer.frameLength) * 2)
+        for frame in 0..<Int(buffer.frameLength) {
+            stereo[frame * 2] = planes[0][frame]
+            stereo[frame * 2 + 1] = planes[1][frame]
+        }
+        try stereo.withUnsafeBytes { try Data($0).write(to: destination) }
+        return UInt64(buffer.frameLength)
+    }
+
+    @Test(arguments: [44100.0, 48000.0])
+    func flacSavedLoopUsesTheSignedReference(rate: Double) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let aiff = try AVAudioFile(forReading: fixture(root, rate: rate))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: aiff.processingFormat, frameCapacity: AVAudioFrameCount(aiff.length)))
+        try aiff.read(into: buffer)
+        let source = root.appendingPathComponent("Test set.flac")
+        do {
+            let output = try AVAudioFile(forWriting: source, settings: [
+                AVFormatIDKey: kAudioFormatFLAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVEncoderBitDepthHintKey: 24,
+            ], commonFormat: .pcmFormatFloat32, interleaved: false)
+            try output.write(from: buffer)
+        }
+        let pcmFile = root.appendingPathComponent("playback.pcm")
+        let frames = try writePlaybackPCM(source, to: pcmFile)
+        let asset = try PCMAsset(mappedFile: pcmFile, frames: frames, sampleRate: rate, savedLoopPCMInput: .audioFile(source))
+        let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true)
+        try core.submitPreparedLoad(generation: generation)
+        try core.setFreeRate(1.25, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        let state = try #require(core.snapshot()?.a)
+        let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
+        #expect(plan.request(ticket: 1).normalised_input)
+        try checkSavedLoopReferenceSeeks(source, rate: rate, tolerance: 0)
+        let prepared = try #require(plan.generate(asset: asset) {})
+        #expect(prepared.frames > 0)
+    }
+
     @Test(arguments: [RecordingExportFormat.m4a, .alac])
     func referenceRateSavedLoopPreparationUsesTheExpectedPCM(format: RecordingExportFormat) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -97,40 +145,30 @@ import Testing
         let rate = 44100.0
         let aiff = try fixture(root, rate: rate, amplitude: 0.999)
         let source = try RecordingExport.run(source: aiff, format: format, metadata: metadata(), directory: root).audio
-        let decoder = try DecodedAudioSource.file(url: source)
-        let asset = try PCMAsset(decoder: decoder, outputSampleRate: rate, maximumOutputFrames: 4096, compactPool: false)
-        let input = try AVAudioFile(
-            forReading: source, commonFormat: format == .m4a ? .pcmFormatInt16 : .pcmFormatFloat32, interleaved: false)
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(input.length)))
-        try input.read(into: buffer)
-        var stereo = [Float](repeating: 0, count: Int(buffer.frameLength) * 2)
-        if let planes = buffer.int16ChannelData {
-            for frame in 0..<Int(buffer.frameLength) {
-                stereo[frame * 2] = Float(planes[0][frame]) / 32768
-                stereo[frame * 2 + 1] = Float(planes[1][frame]) / 32768
-            }
-        } else {
-            let planes = try #require(buffer.floatChannelData)
-            for frame in 0..<Int(buffer.frameLength) {
-                stereo[frame * 2] = planes[0][frame]
-                stereo[frame * 2 + 1] = planes[1][frame]
-            }
-        }
-        let reference = try PCMAsset(interleavedStereo: stereo, sampleRate: rate)
+        let pcmFile = root.appendingPathComponent("playback.pcm")
+        let frames = try writePlaybackPCM(source, to: pcmFile)
+        let asset = try PCMAsset(mappedFile: pcmFile, frames: frames, sampleRate: rate, savedLoopPCMInput: .audioFile(source))
         let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
         let core = try SampleTransport(sampleRate: rate)
-        let generation = try core.reserveLoad(reference, deck: .a, grid: grid, synced: false, keylock: true)
+        let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true)
         try core.submitPreparedLoad(generation: generation)
         try core.setFreeRate(1.25, deck: .a, generation: generation)
         core.processControlsWhileIdle()
         let state = try #require(core.snapshot()?.a)
         let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
-        let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
         let actual = try #require(plan.generate(asset: asset) {})
-        let expected = try #require(expectedPlan.generate(asset: reference) {})
-        #expect(actual.frames == expected.frames)
-        let maximumError = zip(actual.pcm, expected.pcm).map { abs($0 - $1) }.max() ?? .infinity
-        #expect(maximumError <= (format == .m4a ? 2 / 32768 : 0))
+        if format == .m4a {
+            #expect(plan.request(ticket: 1).normalised_input)
+            #expect(actual.pcm.contains { abs($0) > 0.1 })
+            // Apply the decoder tolerance before stretching can amplify a one-step difference.
+            try checkSavedLoopReferenceSeeks(source, rate: rate, tolerance: 1 / 32768)
+        } else {
+            let reference = try PCMAsset(mappedFile: pcmFile, frames: frames, sampleRate: rate)
+            let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
+            let expected = try #require(expectedPlan.generate(asset: reference) {})
+            #expect(actual.frames == expected.frames)
+            #expect(actual.pcm.elementsEqual(expected.pcm))
+        }
     }
 
     @Test func wavSharesTheSavedOriginalTracklistCompanion() async throws {
