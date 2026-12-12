@@ -223,6 +223,19 @@ tests and the iOS ARM64 Swift parse passed. Vendor app read-back and provider
 access still need qualification. Evidence is in
 `TestBuilds/r994-external-write-preflight/`.
 
+### Verify the restored bytes
+
+The transaction reads the target after a rollback write and confirms its
+original digest before it clears the pending entry. If the file still contains
+the replacement bytes, a later idle pass can retry the restore. If it contains
+a newer edit, recovery preserves that edit and reports the backup location.
+Playback defers the read-back and leaves the journal pending.
+
+Both read-back mismatches reproduced before the fix. All 62 focused Swift
+tests passed on disposable local files, including recovery during playback.
+The iOS ARM64 Swift parse passed. Vendor app read-back and iPad provider
+access remain open. Logs are in `TestBuilds/r994-verify-library-rollback/`.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.

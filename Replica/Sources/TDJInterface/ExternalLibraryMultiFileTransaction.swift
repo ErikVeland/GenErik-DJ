@@ -21,7 +21,7 @@ struct ExternalLibraryMultiFileReceipt: Equatable, Sendable {
 
 struct ExternalLibraryRecoveryItem: Equatable, Sendable {
     enum Reason: Equatable, Sendable {
-        case deferred, targetChanged, fileUnavailable, backupChanged, journalUnavailable
+        case deferred, targetChanged, fileUnavailable, backupChanged, journalUnavailable, readBackMismatch
     }
 
     let journalURL: URL
@@ -198,6 +198,9 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
     private func restore(_ original: Journal, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async
         -> [ExternalLibraryRecoveryItem]
     {
+        let check: ExternalLibrarySyncCheck = {
+            try ExternalLibraryFileWorkDeferred.check { try Self.check(checkWorkAllowed) }
+        }
         var journal = original
         var unresolved = [ExternalLibraryRecoveryItem]()
         for index in journal.entries.indices.reversed() where journal.entries[index].attempted {
@@ -205,14 +208,9 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             let backup = backupURL(journal.id, index)
             let reason: ExternalLibraryRecoveryItem.Reason
             do {
-                try Self.check(checkWorkAllowed)
-            } catch {
-                unresolved.append(item(journal, index, .deferred))
-                continue
-            }
-
-            do {
+                try check()
                 let current = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
+                try check()
                 let currentRevision = await revision(of: current)
                 if currentRevision == entry.proposed {
                     let data = try await data(at: backup)
@@ -220,12 +218,19 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                         unresolved.append(item(journal, index, .backupChanged))
                         continue
                     }
-                    do { try Self.check(checkWorkAllowed) } catch {
-                        unresolved.append(item(journal, index, .deferred))
-                        continue
-                    }
+                    try check()
                     try await access.replace(
                         data, at: entry.target, expectedRevision: entry.proposed, checkWorkAllowed: checkWorkAllowed)
+                    try check()
+                    let readBack = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
+                    try check()
+                    let restoredRevision = await revision(of: readBack)
+                    guard restoredRevision == entry.original else {
+                        let mismatch: ExternalLibraryRecoveryItem.Reason =
+                            restoredRevision == entry.proposed ? .readBackMismatch : .targetChanged
+                        unresolved.append(item(journal, index, mismatch))
+                        continue
+                    }
                 } else if currentRevision != entry.original {
                     unresolved.append(item(journal, index, .targetChanged))
                     continue

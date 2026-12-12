@@ -154,6 +154,58 @@ import os
     #expect(FileManager.default.fileExists(atPath: receipt.journalURL.path))
 }
 
+@Test(arguments: [false, true])
+func multiFileTransactionVerifiesRollbackReadBack(hasNewerEdit: Bool) async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let stopped = BatchWorkGate()
+    let interrupted = BatchFileAccess(afterReplace: { _ in
+        stopped.stop()
+        throw BatchFixtureError.writeRejected
+    })
+    let receipt = try await interruptedBatch(fixture, interrupted, stopped)
+    let providerBytes = hasNewerEdit ? fixture.externalEdit : fixture.updated
+    let access = BatchFileAccess(afterReplace: { url in
+        try providerBytes.write(to: url, options: .atomic)
+    })
+
+    let remaining = await fixture.transaction(access).recoverPending()
+
+    #expect(remaining.map(\.targetURL) == [fixture.first])
+    let reason: ExternalLibraryRecoveryItem.Reason = hasNewerEdit ? .targetChanged : .readBackMismatch
+    #expect(remaining.map(\.reason) == [reason])
+    #expect(try Data(contentsOf: receipt.files[0].recoveryURL) == fixture.original)
+    #expect(try Data(contentsOf: fixture.first) == providerBytes)
+    let retried = await fixture.transaction().recoverPending()
+    if hasNewerEdit {
+        #expect(retried.map(\.reason) == [.targetChanged])
+        #expect(try Data(contentsOf: fixture.first) == fixture.externalEdit)
+    } else {
+        #expect(retried.isEmpty)
+        #expect(try Data(contentsOf: fixture.first) == fixture.original)
+    }
+    #expect(try Data(contentsOf: fixture.second) == fixture.original)
+}
+
+@Test func multiFileTransactionDefersRollbackReadBackWhenPlaybackStarts() async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let stopped = BatchWorkGate()
+    let interrupted = BatchFileAccess(afterReplace: { _ in
+        stopped.stop()
+        throw BatchFixtureError.writeRejected
+    })
+    _ = try await interruptedBatch(fixture, interrupted, stopped)
+    let gate = BatchWorkGate()
+    let access = BatchFileAccess(afterReplace: { _ in gate.stop() })
+
+    let remaining = await fixture.transaction(access).recoverPending(checkWorkAllowed: gate.check)
+
+    #expect(remaining.map(\.reason) == [.deferred])
+    #expect(try Data(contentsOf: fixture.first) == fixture.original)
+    #expect(await fixture.transaction().recoverPending().isEmpty)
+}
+
 @Test func multiFileTransactionPreservesAnExternalWriteThatMatchesItsProposal() async throws {
     let fixture = try BatchFixture()
     defer { fixture.cleanUp() }
