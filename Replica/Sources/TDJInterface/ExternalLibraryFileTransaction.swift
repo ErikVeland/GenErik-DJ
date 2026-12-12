@@ -163,10 +163,9 @@ final class ExternalLibraryFileTransaction: Sendable {
         expectedRevision: ExternalLibraryRevision,
         checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) async throws -> ExternalLibraryFileCommitReceipt {
-        let externalWrites = proposal.writes.filter { $0.target == .external }
-        guard !externalWrites.isEmpty, externalWrites.count == proposal.writes.count,
+        guard proposal.conflicts.isEmpty, !proposal.writes.isEmpty,
             proposal.externalRevision == expectedRevision.digest,
-            externalWrites.allSatisfy({ $0.expectedRevision == proposal.externalRevision })
+            proposal.writes.allSatisfy({ $0.target == .external && $0.expectedRevision == proposal.externalRevision })
         else { throw ExternalLibraryFileTransactionError.invalidProposal }
 
         try Task.checkCancellation()
@@ -177,16 +176,21 @@ final class ExternalLibraryFileTransaction: Sendable {
         }
         try Task.checkCancellation()
         try checkWorkAllowed()
-        let externalProposal = ExternalLibrarySyncProposal(
-            localRevision: proposal.localRevision, externalRevision: proposal.externalRevision,
-            writes: externalWrites, conflicts: proposal.conflicts)
-        let updated = try await files.run {
-            Result { try self.adapter.write(externalProposal, to: original) }
+        let prepared = try await files.run {
+            Result {
+                let before = try self.adapter.read(original)
+                try checkWorkAllowed()
+                let updated = try self.adapter.write(proposal, to: original)
+                try checkWorkAllowed()
+                let after = try self.adapter.read(updated)
+                try Self.verifyStaged(proposal.writes, before: before, after: after)
+                return (data: updated, snapshot: after)
+            }
         }.get()
 
         try Task.checkCancellation()
         try checkWorkAllowed()
-        let staged = try await access.stage(updated)
+        let staged = try await access.stage(prepared.data)
         let recoveryURL = recoveryDirectory.appendingPathComponent(
             "\(expectedRevision.digest)-\(UUID().uuidString).backup", isDirectory: false)
         var committedRevision: ExternalLibraryRevision?
@@ -207,10 +211,11 @@ final class ExternalLibraryFileTransaction: Sendable {
             guard ExternalLibraryRevision(data: readBack) == revision else {
                 throw ExternalLibraryFileAccessError.sourceChanged
             }
+            guard readBack == prepared.data else { throw ExternalLibraryFileTransactionError.readBackMismatch }
             try Task.checkCancellation()
             try checkWorkAllowed()
             let snapshot = try await files.run { Result { try self.adapter.read(readBack) } }.get()
-            guard Self.contains(externalWrites, in: snapshot) else {
+            guard snapshot == prepared.snapshot else {
                 throw ExternalLibraryFileTransactionError.readBackMismatch
             }
             await access.discard(staged)
@@ -229,27 +234,34 @@ final class ExternalLibraryFileTransaction: Sendable {
         }
     }
 
-    private static func contains(
-        _ writes: [ExternalLibraryWriteProposal], in snapshot: ExternalLibrarySnapshot
-    ) -> Bool {
+    private static func verifyStaged(
+        _ writes: [ExternalLibraryWriteProposal], before: ExternalLibrarySnapshot, after: ExternalLibrarySnapshot
+    ) throws {
+        var tracks = try ExternalLibrarySyncMerger.trackMap(before)
+        var playlists = try ExternalLibrarySyncMerger.playlistMap(before)
         for write in writes {
+            let fields = write.fields
             switch write.itemIdentity {
             case .track(let identity):
-                guard let track = snapshot.tracks.first(where: { $0.identity == identity }) else { return false }
-                if write.fields.key != .unknown, track.key != write.fields.key { return false }
-                if write.fields.beatGrid != .unknown, track.beatGrid != write.fields.beatGrid { return false }
-                if write.fields.cues != .unknown, track.cues != write.fields.cues { return false }
+                guard var track = tracks[identity] else { throw ExternalLibraryFileTransactionError.invalidProposal }
+                if fields.key != .unknown { track.key = fields.key }
+                if fields.beatGrid != .unknown { track.beatGrid = fields.beatGrid }
+                if fields.cues != .unknown { track.cues = fields.cues }
+                tracks[identity] = track
             case .playlist(let identity):
-                guard let playlist = snapshot.playlists.first(where: { $0.identity == identity }) else { return false }
-                if write.fields.parentFolderID != .unknown, playlist.parentFolderID != write.fields.parentFolderID {
-                    return false
+                guard var playlist = playlists[identity] else {
+                    throw ExternalLibraryFileTransactionError.invalidProposal
                 }
-                if write.fields.orderedTrackIDs != .unknown, playlist.orderedTrackIDs != write.fields.orderedTrackIDs {
-                    return false
-                }
+                if fields.parentFolderID != .unknown { playlist.parentFolderID = fields.parentFolderID }
+                if fields.orderedTrackIDs != .unknown { playlist.orderedTrackIDs = fields.orderedTrackIDs }
+                playlists[identity] = playlist
             }
         }
-        return true
+
+        guard before.kind == after.kind, before.libraryID == after.libraryID,
+            (try? ExternalLibrarySyncMerger.trackMap(after)) == tracks,
+            (try? ExternalLibrarySyncMerger.playlistMap(after)) == playlists
+        else { throw ExternalLibraryFileTransactionError.readBackMismatch }
     }
 }
 

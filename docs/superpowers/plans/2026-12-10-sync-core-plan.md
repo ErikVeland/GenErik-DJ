@@ -223,3 +223,9 @@ The focused host runner and SwiftPM release run passed all 36 sync checks, inclu
 - [x] Run the transaction and coordinator tests. Verify that rollback preserves the external edit and restores the other file.
 
 The three new tests failed before the fix. All 39 focused sync tests passed after the fix. See the Xcode SwiftPM logs in `TestBuilds/r994-batch-readback.Xcr73Y/`.
+
+### Task 7: Validate staged single-document updates
+
+- [x] Reproduce a transaction accepting a duplicate track, a new media link or an unrelated cue clear.
+- [x] Reject conflicted proposals and verify that the staged document contains only the agreed changes before replacing the provider file.
+- [x] Keep the existing coordinated rollback path and verify the saved bytes and adapter result. [Staged validation evidence](../../coordination/external-library-sync-2.0.md#r994-staged-single-document-validation)

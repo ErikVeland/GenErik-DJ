@@ -55,6 +55,25 @@ The **CUE / GRID / INFO** action and **Update Collection** return cues, beat pos
 
 The XML probe remains the first qualification step. If it fails to update the existing entry, capture that result before testing the device route. Use a disposable device export from the same test collection and compare the Collection IDs before and after **Update Collection**. Confirm access to the same files through the iPad document picker before choosing this path for a connector.
 
+## R994 Staged single-document validation
+
+The transaction checks the adapter's proposed document before it stages or
+replaces a provider file. It compares the parsed document with the original
+plus the approved field changes. The comparison requires the same library,
+track and playlist IDs, media links and all other fields in the shared model.
+An unresolved conflict stops the transaction before it reads the provider.
+
+After replacement, the transaction checks the bytes against the verified update
+and reads them through the adapter. A failed check uses the existing revision
+guard before it rolls back. The regression tests cover duplicate tracks, a
+changed media link, an unrelated cue clear and an unresolved conflict. Vendor
+qualification must still check fields outside the shared model and confirm the
+same entry after restart.
+
+All four regression cases reproduced the previous failure and passed with
+the fix. The 41 focused Swift sync tests and 52 rekordbox harness tests passed.
+Evidence is in `TestBuilds/r994-staged-sync-identity/`.
+
 ## R994 batch recovery
 
 The shared transaction uses coordinated revision checks for each replacement and restore. An app-private journal records the target URL and the original and proposed revisions. Recovery reverses attempted replacements in order from the last to the first. If a file has a newer revision or its backup fails the digest check, recovery leaves the target unchanged and keeps the backup path visible.

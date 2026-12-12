@@ -301,7 +301,7 @@ public enum ExternalLibrarySyncMerger {
         }
     }
 
-    private static func trackMap(_ snapshot: ExternalLibrarySnapshot) throws -> [ExternalTrackIdentity:
+    package static func trackMap(_ snapshot: ExternalLibrarySnapshot) throws -> [ExternalTrackIdentity:
         ExternalLibraryTrackSnapshot]
     {
         var result: [ExternalTrackIdentity: ExternalLibraryTrackSnapshot] = [:]
@@ -316,7 +316,7 @@ public enum ExternalLibrarySyncMerger {
         return result
     }
 
-    private static func playlistMap(
+    package static func playlistMap(
         _ snapshot: ExternalLibrarySnapshot
     ) throws -> [ExternalPlaylistIdentity: ExternalLibraryPlaylistSnapshot] {
         var result: [ExternalPlaylistIdentity: ExternalLibraryPlaylistSnapshot] = [:]

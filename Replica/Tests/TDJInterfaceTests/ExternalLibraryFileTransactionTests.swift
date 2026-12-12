@@ -78,6 +78,8 @@ private final class FakeExternalLibraryFiles: ExternalLibraryFileAccess, @unchec
 }
 
 private struct JSONLibraryAdapter: ExternalLibraryAdapter {
+    var rewriteTracks: @Sendable ([ExternalLibraryTrackSnapshot]) -> [ExternalLibraryTrackSnapshot] = { $0 }
+
     func read(_ data: Data) throws -> ExternalLibrarySnapshot {
         try JSONDecoder().decode(ExternalLibrarySnapshot.self, from: data)
     }
@@ -96,7 +98,7 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
         return try JSONEncoder.sorted.encode(
             ExternalLibrarySnapshot(
                 kind: snapshot.kind, libraryID: snapshot.libraryID, sourceRevision: snapshot.sourceRevision,
-                tracks: tracks, playlists: snapshot.playlists))
+                tracks: rewriteTracks(tracks), playlists: snapshot.playlists))
     }
 }
 
@@ -240,6 +242,58 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     #expect(files.recoveryBytes.isEmpty)
 }
 
+enum InvalidLibraryEdit: CaseIterable, Sendable {
+    case duplicateTrack, differentMedia, unrelatedCueClear
+
+    func apply(to tracks: [ExternalLibraryTrackSnapshot]) -> [ExternalLibraryTrackSnapshot] {
+        var updated = tracks
+        switch self {
+        case .duplicateTrack: updated.append(tracks[0])
+        case .differentMedia: updated[0].mediaIdentity = .value("another file")
+        case .unrelatedCueClear: updated[0].cues = .cleared
+        }
+        return updated
+    }
+}
+
+@Test(arguments: InvalidLibraryEdit.allCases)
+func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: InvalidLibraryEdit) async throws {
+    let original = try libraryData(key: .unknown)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let revision = ExternalLibraryRevision(data: original)
+    let adapter = JSONLibraryAdapter(rewriteTracks: { edit.apply(to: $0) })
+
+    await #expect(throws: ExternalLibraryFileTransactionError.readBackMismatch) {
+        try await makeTransaction(files, adapter: adapter).commit(
+            libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
+            to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
+    }
+
+    #expect(files.currentBytes == original)
+    #expect(files.recoveryBytes.isEmpty)
+}
+
+@Test func externalLibraryFileTransactionRejectsUnresolvedConflicts() async throws {
+    let original = try libraryData(key: .unknown)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let revision = ExternalLibraryRevision(data: original)
+    let clean = libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor)))
+    let proposal = ExternalLibrarySyncProposal(
+        localRevision: clean.localRevision, externalRevision: clean.externalRevision, writes: clean.writes,
+        conflicts: [.init(
+            itemIdentity: clean.writes[0].itemIdentity, field: .cues,
+            base: .cues(.unknown), local: .cues(.cleared), external: .cues(.value([:]))
+        )])
+
+    await #expect(throws: ExternalLibraryFileTransactionError.invalidProposal) {
+        try await makeTransaction(files).commit(proposal, to: URL(fileURLWithPath: "/library.xml"),
+                                                expectedRevision: revision)
+    }
+
+    #expect(files.currentBytes == original)
+    #expect(files.recoveryBytes.isEmpty)
+}
+
 @Test func coordinatedExternalLibraryFileAccessCommitsARecoverableLocalDocument() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -273,9 +327,11 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     #expect(try Data(contentsOf: recoveryFiles[0]) == original)
 }
 
-private func makeTransaction(_ files: FakeExternalLibraryFiles) -> ExternalLibraryFileTransaction {
+private func makeTransaction(
+    _ files: FakeExternalLibraryFiles, adapter: JSONLibraryAdapter = JSONLibraryAdapter()
+) -> ExternalLibraryFileTransaction {
     ExternalLibraryFileTransaction(
-        access: files, adapter: JSONLibraryAdapter(),
+        access: files, adapter: adapter,
         recoveryDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
 }
 
