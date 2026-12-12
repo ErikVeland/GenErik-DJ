@@ -1,0 +1,16 @@
+{
+  "notes": "R994 iPad test release. Keep long saved loops in the prepared Key Lock cache through wraps and Flux lifts. Read ahead at both prepared tempos during a held loop. Physical iPad acceptance and vendor round trips remain open.",
+  "sourceCommit": "bf533bba29ae6d8d5dd75b643e794917253b8464",
+  "sourceSHA256": "d9083b8eb391de665d6186e91c4d4e85808bcd1eeea97e5207bd040f9ea81a55",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 144.3,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-326.log",
+  "build": 326,
+  "app": "TestBuilds/ipad/326/GenErikDJ.app",
+  "appSHA256": "63e7da97b228b65afedb78489f3d6854c95052ef1b5dc7ff624066b901347bd6",
+  "state": "ready",
+  "createdUTC": "2026-12-12T23:21:28.494348+00:00"
+}
