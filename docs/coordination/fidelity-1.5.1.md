@@ -362,6 +362,16 @@ source. It failed before the fix and passed after it. The native renderer,
 36 focused Swift scenarios and iOS ARM64 syntax check passed. Evidence is in
 `TestBuilds/r994-cold-native-eof/`. Physical acceptance remains open.
 
+### R994 Cold file-end release at additional WAV rates
+
+The supplied TDJ1 executable reproduced all 32 cold release destinations and deadlines at 44.1 kHz. The host replay applies those reference positions and deadlines to 32, 88.2, 176.4 and 192 kHz WAV sources. It uses 44.1, 48 and 88.2 kHz output, two music excerpts and both Sync settings.
+
+All 768 resident and streamed pairs produced identical samples. Every destination and deadline matched the reference clock. The releasing deck always reached Ended at the source file length.
+
+The handoff windows had zero silent stereo frames and zero missed source reads. For all 336 releases scheduled at or past EOF, both reported positions parked at file end. For releases scheduled inside the file, the continuing position could remain up to 34.02 microseconds behind.
+
+The native renderer check now includes one case at each added source rate. The checks verify the release clock and audible continuity with the cache withheld. The archived deck stayed silent with an empty cache. Cold-cache audio comparison and physical iPad acceptance remain open. The capture scripts, logs and digests are in `TestBuilds/r994-cold-eof-rate-extensions/`.
+
 ### R994 Cold saved-loop release within the file
 
 The TDJ1 replay holds and releases a saved loop with Flux and Key Lock active. It keeps the raw

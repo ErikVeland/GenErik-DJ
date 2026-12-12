@@ -975,8 +975,11 @@ static void check_saved_loop_release_at_file_end() {
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28520, true, 28138, 1.25},
         {true, loop_end, 18176, loop_end, 35792, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 48000},
         {false, loop_end, 17664, 66565, 18174, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 96000},
+        {true, loop_end, 18176, loop_end, 35792, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 32000},
+        {false, loop_end, 17664, 66565, 18174, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 88200},
+        {true, loop_end, 18176, loop_end, 35792, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 176400},
+        {false, loop_end, 17664, 66565, 18174, 1.25, 0, false, 0, 0, false, 0, 0, 0, 0, 192000},
     };
-    std::vector<float> source(2 * 96000 * 2, 0.25f);
     std::vector<float> peer_pcm(4 * rate * 2, 0);
     for (size_t frame = 0; frame < peer_pcm.size() / 2; ++frame)
         peer_pcm[2 * frame + 1] = 0.0625f;
@@ -987,6 +990,7 @@ static void check_saved_loop_release_at_file_end() {
         const double source_scale = static_cast<double>(test.file_rate) / rate;
         const auto file_frames = static_cast<unsigned>(std::lround(test.file_frames * source_scale));
         const double native_loop_end = loop_end * source_scale;
+        const std::vector<float> source(2 * file_frames, 0.25f);
         auto *asset = tdj_asset_create(source.data(), file_frames, test.file_rate);
         auto *engine = tdj_engine_create(rate, 1);
         assert(asset && engine);
