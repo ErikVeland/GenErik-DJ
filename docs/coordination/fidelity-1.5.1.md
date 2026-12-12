@@ -1816,6 +1816,14 @@ On GenErik source `26aebee8`, all five focused recall tests passed, including bo
 
 The supplied ARMv7 slice matched byte for byte. The previous 96 snapshot and 72 clip results reproduced byte for byte. The current replay outputs, host log and input hashes are in `TestBuilds/r994-session-after-load/`.
 
+### R994 Parked position through the session media loader
+
+The TDJ1 1.6.8.67 replay passes each decoded session request into the original media loader. Across 12 fresh loads, the deck constructor set the parked beat and time to zero. The loader returned with both fields still at zero. Across 24 same-track reloads, it reused the existing deck and kept both parked fields exactly. The replay checks both deck slots and three saved `mixerpos` values. [Media loader replay](../../tools/fidelity/arm_session_media_loader.py)
+
+The fixture supplies the media voice at file attachment, an offset 120 BPM grid and one prepared cue. The original cue routine installs the cue without moving the parked marker. A separate run of the original snapshot application takes the measured marker for each case and keeps it. The original file decoder, any later position change when audio becomes ready and scene relaunch from a saved file remain open. The zero result applies to the parked fields at loader return.
+
+GenErik still restores the saved fractional frame for a matching track on a fresh session launch. All five focused host tests passed on `6dd084ed`. The B04 comparison still requires the later media-ready path and physical acceptance. Logs and source hashes are in `TestBuilds/r994-session-load-position/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
