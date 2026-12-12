@@ -1042,6 +1042,7 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 96, 1, true, 0, true, true, 66150, 28096, 1536, 0, 0, 0, nullptr, 0, false, true},
         {0.8, 1.25, 64, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3773, &after_release},
         {1.25, 0.8, 96, 1, false, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release},
+        {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1098,6 +1099,7 @@ static void check_saved_loop_tempo_edit() {
         flux.flag = 1;
         assert(tdj_submit(engine, flux));
 
+        const bool prepared_release_burst = test.prepared && test.release_edit_frame && test.burst;
         float left[128], right[128];
         float last_left = 0, last_right = 0;
         auto render = [&](unsigned frames, bool verify_audio = false) {
@@ -1108,7 +1110,12 @@ static void check_saved_loop_tempo_edit() {
                 checking = false;
                 if (verify_audio)
                     for (unsigned i = 0; i < count; ++i) {
-                        assert(left[i] > 0.15f && right[i] < -0.015f);
+                        if (prepared_release_burst) {
+                            // Independent ramps can fall to one gain step before the next voice fades in.
+                            assert(left[i] >= 0.3f / 256 && right[i] <= peer_level - 0.16f / 256);
+                        } else {
+                            assert(left[i] > 0.15f && right[i] < -0.015f);
+                        }
                         assert(std::abs(left[i] - last_left) < 0.015f && std::abs(right[i] - last_right) < 0.015f);
                         last_left = left[i];
                         last_right = right[i];
@@ -1152,7 +1159,7 @@ static void check_saved_loop_tempo_edit() {
             tdj_saved_loop_cache_request request{7, 1, first, test.old_speed, rate, loop_end};
             tdj_saved_loop_cache_expect(engine, test.deck, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, test.deck, request, cache.data(), cache_frames));
-            if (test.compare_prepared_fade) {
+            if (test.compare_prepared_fade || prepared_release_burst) {
                 constexpr unsigned alternate = TDJ_SAVED_LOOP_ALTERNATE_SLOT;
                 for (size_t frame = 0; frame < cache.size(); frame += 2) {
                     cache[frame] = 0.3f;
@@ -1201,6 +1208,10 @@ static void check_saved_loop_tempo_edit() {
                 render(test.burst->check_frame - elapsed, true);
                 assert(std::abs(snapshot().source_frame - test.burst->source_frame) < 0.002);
                 render(768, true);
+                if (prepared_release_burst) {
+                    assert(std::abs(last_left - 0.3f) < 1e-6f);
+                    assert(std::abs(last_right - (-0.16f + peer_level)) < 1e-6f);
+                }
                 assert(!snapshot().jump_pending && !snapshot().loop_enabled);
                 tdj_engine_destroy(engine);
                 continue;

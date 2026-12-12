@@ -584,6 +584,31 @@ iOS ARM64 syntax check passed. Evidence is in `TestBuilds/r994-flux-tempo-burst/
 Other source rates, sequences beyond the queue limit and physical acceptance
 remain open.
 
+### R994 Prepared audio across Flux release
+
+When a tempo edit has a matching saved-loop cache, GenErik uses its prepared
+stereo audio through the Flux handoff. The renderer keeps the retiring gains
+independent. If several edits are due in one mixer segment, the old loop starts
+to fade when the first edit is due. The last selected edit supplies the new voice.
+
+All 26 prepared stereo comparisons on Dune and I Like It stay within 0.085%
+relative RMS error of TDJ1. The median is 0.01247%. The earlier Dune replay had
+a median of 76.97% and a maximum of 137.96%. The new captures cover edits before,
+during and after release, including two that replace the scheduled release voice.
+
+All 52 music comparisons and 460 tagged comparisons match between resident and
+streamed playback. The first source reads and loop clearance frames match TDJ1.
+No replay has a silent frame in the measured handoff. The earlier cold render
+fixtures also retained their PCM.
+
+The native regression passed with prepared alternate rates on both deck routes.
+The native renderer check, 35 focused Swift cases and iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-flux-prepared-burst/`. It records the
+source SHA-256, the paired PCM and the replay summary.
+
+The remaining PCM differences, wider EOF cases, other source rates and sequence
+queue limits remain open. Physical iPad acceptance stays deferred.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)
