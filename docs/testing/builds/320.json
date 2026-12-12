@@ -1,0 +1,16 @@
+{
+  "notes": "R994 development release. Align saved-loop timing and prepared Key Lock audio across Flux release. Closely spaced tempo edits, vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "bc147fef17089aea66a626a4700b46ddbc1bacf1",
+  "sourceSHA256": "418e95fbaaa5d6b826b3fd19ac458039e17d33d8496457d50eb047c95fa7c2bd",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 137.31,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-320.log",
+  "build": 320,
+  "app": "TestBuilds/ipad/320/GenErikDJ.app",
+  "appSHA256": "7cbf7f138740aba13a6a73f1eb30859fe61c7eb669e5be202c63930a98e5db83",
+  "state": "ready",
+  "createdUTC": "2026-12-12T14:27:15.550517+00:00"
+}
