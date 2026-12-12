@@ -501,7 +501,8 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
     auto *peer = tdj_asset_create(reference.data(), rate, rate);
     assert(asset && peer);
 
-    for (unsigned block : {64u, 128u}) {
+    const unsigned first_block = clipped_reference && output_rate < rate ? 32 : 64;
+    for (unsigned block = first_block; block <= 128; block *= 2) {
         bool clipped_return = kind == FreezeEof::clippedRaw || (kind == FreezeEof::clippedPrepared && block == 128);
         auto *engine = tdj_engine_create(output_rate, 1);
         assert(engine);
@@ -1902,7 +1903,7 @@ int main() {
         check_freeze_drag_at_file_end(kind);
     for (unsigned output_rate : {48000u, 96000u})
         check_freeze_drag_at_file_end(FreezeEof::settledPrepared, output_rate);
-    for (unsigned output_rate : {48000u, 96000u, 192000u})
+    for (unsigned output_rate : {16000u, 22050u, 24000u, 32000u, 48000u, 96000u, 192000u})
         check_freeze_drag_at_file_end(FreezeEof::clippedPrepared, output_rate);
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();

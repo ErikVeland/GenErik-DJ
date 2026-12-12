@@ -85,7 +85,8 @@ typedef struct {
     uint64_t scratch_resume_at, stopped_report_frame, grid_reset_request_frame, grid_reset_command;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     uint64_t pad_preview_return_frame;
-    double pad_preview_return_position, pad_preview_return_step, pad_preview_reference_start;
+    double pad_preview_return_position, pad_preview_return_step;
+    double pad_preview_reference_start, pad_preview_reference_lift;
     unsigned pad_preview_retire_age;
     prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
@@ -3285,9 +3286,22 @@ static bool mix_cached_pad_preroll(tdj_engine *e, int index, uint64_t remaining,
     return true;
 }
 
+static double clipped_pad_reference_callback(const deck *d, uint64_t frame, uint32_t count, double step) {
+    const double reference_frame = (double)frame * step;
+    // A callback can end after a quarter of a reference mixer segment.
+    const double segment = HOTCUE_SEGMENT_FRAMES / 4;
+    const double length = round(count * step / segment) * segment;
+    const double lift = d->pad_preview_reference_lift;
+    const double start = lift + round((reference_frame - lift) / segment) * segment;
+    // Both boundaries must map back to the actual output callback.
+    if (length > 0 && round(start / step) == (double)frame && round((start + length) / step) == (double)frame + count)
+        return start;
+    return round(reference_frame);
+}
+
 static void mix_terminal_pad_preroll(tdj_engine *e, int index, unsigned length, bool segment_boundary,
-                                      double reference_age, bool incoming_ready, dry_transition *scratch,
-                                      double *left, double *right) {
+                                      double reference_age, double poll_age, bool incoming_ready,
+                                      dry_transition *scratch, double *left, double *right) {
     deck *d = &e->decks[index];
     uint64_t remaining = d->pad_preview_return_frame - e->frame;
     double age = (double)(length - 1) - remaining;
@@ -3299,7 +3313,6 @@ static void mix_terminal_pad_preroll(tdj_engine *e, int index, unsigned length, 
         age = reference_age;
         gain_length = PREPARED_HOTCUE_FADE_LEAD + 1;
         if (segment_boundary && !d->pad_preview_retire_age) {
-            const double poll_age = round(age);
             const double scale = d->asset->rate / 44100;
             const double poll_position = position + (poll_age - age) * step;
             const double report = round(poll_position / scale) + PREPARED_HOTCUE_FADE_LEAD - poll_age;
@@ -6456,8 +6469,9 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
                 proposed.pad_preview_terminal_return = terminal;
                 proposed.pad_preview_retire_age = 0;
                 proposed.pad_preview_cached_return = cached;
-                proposed.pad_preview_reference_start = terminal && cached && e->rate > 44100 && !d->map.count && !d->groove.mode
+                proposed.pad_preview_reference_start = terminal && cached && e->rate != 44100 && !d->map.count && !d->groove.mode
                     ? scratch_flux_clock_frame(scratch_flux_master_clock(e), deadline * 4096) - PREPARED_HOTCUE_FADE_LEAD : 0;
+                proposed.pad_preview_reference_lift = round((double)e->frame * 44100 / e->rate);
                 if (stretched) {
                     if (!terminal)
                         proposed.jump_frame = position;
@@ -8224,17 +8238,24 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 d->pad_preview_return_frame;
             bool terminal_poll = segment_boundary;
             bool terminal_before_fade = d->pad_preview_return_frame >= e->frame + preview_fade_length - 1;
-            double terminal_reference_age = 0;
+            double terminal_reference_age = 0, terminal_reference_poll_age = 0;
             if (terminal_pad && d->pad_preview_reference_start) {
                 const double reference_frame = (double)e->frame * cache_reference_step;
                 terminal_reference_age = reference_frame - d->pad_preview_reference_start;
                 terminal_before_fade = terminal_reference_age <= 0;
-                if (f && !d->pad_preview_retire_age) {
+                terminal_reference_poll_age = round(terminal_reference_age);
+                if (!d->pad_preview_retire_age && (f || cache_reference_step > 1)) {
                     // An extra output sample at the end of a callback is part of its last reference segment.
-                    const double callback = round((double)(e->frame - f) * cache_reference_step);
-                    const double segment = round((reference_frame - callback) / HOTCUE_SEGMENT_FRAMES);
+                    const double callback = cache_reference_step > 1
+                        ? clipped_pad_reference_callback(d, e->frame - f, count, cache_reference_step)
+                        : round((double)(e->frame - f) * cache_reference_step);
+                    const double segment = f ? round((reference_frame - callback) / HOTCUE_SEGMENT_FRAMES) : 0;
                     const double boundary = callback + segment * HOTCUE_SEGMENT_FRAMES;
-                    terminal_poll = segment > 0 && round(boundary / cache_reference_step) == (double)e->frame;
+                    terminal_poll = !f || (segment > 0 && round(boundary / cache_reference_step) == (double)e->frame);
+                    if (terminal_poll && cache_reference_step > 1) {
+                        terminal_reference_poll_age = round(boundary - d->pad_preview_reference_start);
+                        terminal_before_fade = terminal_reference_poll_age <= 0;
+                    }
                 }
             }
             if (terminal_pad && terminal_poll && terminal_before_fade && d->position >= d->asset->frames) {
@@ -8877,7 +8898,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     // Select one incoming voice for the fade.
                     if (terminal_pad) {
                         mix_terminal_pad_preroll(e, i, preview_fade_length, terminal_poll, terminal_reference_age,
-                                                  incoming_ready, scratch, &dl, &dr);
+                                                  terminal_reference_poll_age, incoming_ready, scratch, &dl, &dr);
                         mixed = true;
                     } else if (d->pad_preview_cached_return)
                         mixed = mix_cached_pad_preroll(e, i, remaining, age, preview_fade_length, scratch, &dl, &dr);

@@ -2232,8 +2232,33 @@ every case. The native regression covers the full gain ramp, including the
 ARM64 syntax check passed.
 
 The outgoing scratch tail still differs by up to four output samples in
-the combined mix at 192 kHz. Clipped gain below 44.1 kHz and physical
-acceptance remain open. Evidence is in `TestBuilds/r994-freeze-clipped-clock/`.
+the combined mix at 192 kHz. Physical acceptance remains open. Evidence
+is in `TestBuilds/r994-freeze-clipped-clock/`.
+
+### R994 Clipped Freeze return below 44.1 kHz
+
+Two reference frames can round to the same output sample at lower rates.
+The EOF poll uses the reference segment grid from the lift when both ends
+of the callback map to the actual output boundaries. Otherwise, it uses
+the nearest reference frame. The incoming fade still reads the source at
+the exact output phase.
+
+All 80 isolated clipped returns improved at 16, 22.05, 24 and 32 kHz.
+The worst relative stereo RMS error at 22.05 kHz fell from 101.57% to
+0.21%. At 24 kHz it fell from 41.92% to 2.09%. Across nine output rates,
+all 1,080 resident and streamed pairs match byte for byte. The other
+1,000 renders retain their PCM. The scheduled deadlines, retirement
+callbacks and final positions agree in all cases.
+
+Additional TDJ1 replays use 32- and 256-frame callbacks. The 256-frame
+replay splits earlier callbacks at touch commands to preserve elapsed
+time before lift. All 32 lower-rate comparisons agree on the audible
+frame count, including eight returns that cancel at EOF. The native gain
+regression, 48 Swift gesture cases and iOS ARM64 syntax check passed.
+
+The replays use a prepared 44.1 kHz cache and controlled source PCM.
+Native decoder coverage for these variants and physical acceptance remain
+open. Evidence is in `TestBuilds/r994-freeze-clipped-low-clock/`.
 
 ### R994 Initial Freeze pad admission
 
