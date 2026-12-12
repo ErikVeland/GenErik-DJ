@@ -1278,8 +1278,14 @@ static void check_saved_loop_tempo_edit() {
     const Burst synced_file_end_32{{3, 10}, 13184, 66534.810991, 31425.559375, 0, -1, true};
     const Burst synced_interior_32{{3, 10}, 13184, 66534.810991, 31425.559375};
     const Burst synced_replacement_36{{27, 49}, 22938, 66186.59375, 20888.575, 0, -1, true};
-    const Burst wrap_release_48{{35, 66}, 19702, 65909.92969, -1, 0.22903222f};
-    const Burst wrap_release_96{{70, 131}, 39405, 65740.02734, -1, 0.23003593f};
+    // The first edit retires the old voice at reference frame 52,872, even when the next edit takes over.
+    constexpr double retiring_end = 52872;
+    constexpr double read_48 = 57544.0 * rate / 48000;
+    constexpr double read_96 = 115089.0 * rate / 96000;
+    constexpr float gain_48 = (0.4 * (retiring_end - read_48) + 0.3 * (read_48 - 52677)) / 256;
+    constexpr float gain_96 = 0.4 * (retiring_end - read_96) / 256 + 0.3 * 0.75;
+    const Burst wrap_release_48{{35, 66}, 19702, 65909.92969, -1, gain_48};
+    const Burst wrap_release_96{{70, 131}, 39405, 65740.02734, -1, gain_96};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;

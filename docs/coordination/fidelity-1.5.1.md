@@ -1284,6 +1284,36 @@ replay from the original command time still shows a difference.
 
 Evidence is in `TestBuilds/r994-lower-rate-tempo-phase/`.
 
+### R994 Retiring gain when a queued tempo edit is skipped
+
+The first due tempo edit can start fading the saved-loop preview even
+when a later edit takes over. GenErik counted that retirement in output
+frames. The later prepared voice already used the 44.1 kHz reference
+clock at file end, so the two gain ramps could drift apart.
+
+The renderer now retains the first edit's reference deadline when it
+starts retiring the preview. The prepared replacement carries that ramp
+through the handoff, including when its cache ends before the file ends.
+The correction applies above 44.1 kHz. The native regression checks the
+two gains with stereo markers at 48 and 96 kHz.
+
+All 40 affected host comparisons moved closer to the resampled 44.1 kHz
+control driven by the archived TDJ1 commands. The largest stereo RMS
+handoff error fell from 0.3977% to 0.1264%. The case with the largest
+increase in the preceding cache overlap change fell from 0.1997% to
+0.0163%. Of the preceding 25 increases, 10 returned to or improved on
+their earlier error. The largest remaining increase is 0.0268 percentage
+points.
+
+All 420 tempo replays kept their cues, deadlines, end states and last
+audible frames. The other 380 kept their PCM, as did all 270 early-lift
+replays. The supplied TDJ1 ARM replay reproduced its retained stereo
+audio and command trace.
+
+The native regression failed before the fix and passed after it. Five
+focused Swift tests and the iOS ARM64 syntax check passed. Physical A10X
+acceptance stays deferred. Evidence is in `TestBuilds/r994-tempo-overlap-clock/`.
+
 ### R994 Tempo edits during prepared file-end release
 
 The prepared voice now keeps its playback rate through the file-end fade.

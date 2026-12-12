@@ -3746,12 +3746,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
             }
         }
     }
-    if (tail.reference_fade_step && tail.tail_count && transition->preview_retire_end_reference) {
-        double reference_start = (double)e->frame * tail.reference_fade_step + transition->saved_loop_report_phase;
-        double steps = transition->preview_retire_end_reference - reference_start;
-        tail.promoted_outgoing_gain = fmax(0, fmin(PREPARED_HOTCUE_FADE_LEAD, steps)) / (PREPARED_HOTCUE_FADE_LEAD + 1);
-        tail.reference_outgoing_gain = true;
-    }
+    double retiring_reference_end = transition->preview_retire_end_reference;
     transition->preview_fade = 0;
     transition->preview_started = false;
     transition->saved_loop_preview_phase = 0;
@@ -3765,13 +3760,19 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
         tail.prepared_release = entry >= 0 && select_saved_loop_tempo_cache(e, index, d, slot, true);
         if (tail.prepared_release) {
             saved_loop_cache *incoming = e->active_saved_loop_cache[index];
-            if (saved_loop_cache_covers_postroll(e, d, incoming, entry)) {
+            bool through_end = saved_loop_cache_covers_postroll(e, d, incoming, entry);
+            if (through_end)
                 start_prepared_loop_end(d, transition, incoming, entry);
-                if (e->rate != 44100)
-                    tail.reference_fade_step = 44100 / e->rate;
-            }
+            if (e->rate != 44100 && (through_end || (tail.tail_count && retiring_reference_end)))
+                tail.reference_fade_step = 44100 / e->rate;
             reset_deck_keylock_voice(e, index);
         }
+    }
+    if (tail.reference_fade_step && tail.tail_count && retiring_reference_end) {
+        double reference_start = (double)e->frame * tail.reference_fade_step + transition->saved_loop_report_phase;
+        double steps = retiring_reference_end - reference_start;
+        tail.promoted_outgoing_gain = fmax(0, fmin(PREPARED_HOTCUE_FADE_LEAD, steps)) / (PREPARED_HOTCUE_FADE_LEAD + 1);
+        tail.reference_outgoing_gain = true;
     }
     transition->hotcue = tail;
     if (!tail.prepared_release)
@@ -8406,6 +8407,12 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                             // The first due handoff starts retiring the loop even if a later voice takes over.
                             transition->preview_fade = 1;
                             transition->preview_retiring = true;
+                            if (e->rate > 44100) {
+                                double phase = saved_loop_tempo_phase(e, d->tempo_change.deadline, preview_fade_length,
+                                                                      d->tempo_change.adjacent_reference);
+                                transition->preview_retire_end_reference = (double)e->frame * cache_reference_step +
+                                    phase + PREPARED_HOTCUE_FADE_LEAD;
+                            }
                         }
                         /**
                          * If the first replacement is skipped, the selected voice owns the release.
