@@ -44,13 +44,14 @@
 - [ ] **Step 1: Check that the archived reference inputs are available**
   - Use the R843 reference receipt and evidence volume.
   - Expected: the TDJ1 executable hash matches the frozen rubric and the reference collection hash matches its retained receipt.
-  - 12 December 2026: the executable hash matches. The original NML collection remains unavailable, so P05 stays open.
+  - On 13 December 2026, the executable hash matched again. P05 remains open until the original NML collection is available.
 - [x] **Step 2: Run the frozen benchmark against current `main`**
   - Use `tools/fidelity/run.sh` for the host build and replay. Include the original NML collection when available.
   - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
 - [ ] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
   - Do not classify an unverified case as a match.
+  - The [case review](../../coordination/fidelity-1.5.1.md#evidence-outside-the-frozen-score) links the available evidence and the remaining comparisons.
   - B04 has a confirmed save and recall difference. Resolve whether 2.0 retains the R579 request to restore parked positions and active loops. [Evidence](../../coordination/fidelity-1.5.1.md#r994-session-save-and-recall)
 - [x] **Step 4: Record the score and remaining comparisons**
   - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.

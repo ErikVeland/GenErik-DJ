@@ -4,6 +4,14 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+On 13 December 2026, the frozen 40-case benchmark on local `main` at `9e83ac0df0c093002640ad964a16e5eae552e9f0` confirmed **37.00 match points**, **11.00 difference points** and **52.00 unverified points**. All 40 case results stayed the same as on 12 December. There were 15 matches, four differences and 21 open cases. The score range remains **37.00% to 89.00%**.
+
+All 36 selected host tests passed. All 11 scored ARM probe groups completed. The TDJ1 1.6.8.67 ARMv7 payload matched the supplied executable byte for byte. The container and rubric hashes match the 12 December run below. The original NML was unavailable, so P05 remains open. Logs and per-case results are in `TestBuilds/r994-main-rubric-9e83ac0d/`.
+
+Signed 1.5.1 test build 324 contains `20688ca473a1922de99a9abd5dbe504e10cc4e19`. Its signature and archived app digest verify. The current host run includes later saved-loop changes. A10X acceptance stays deferred. The shared sync core and capture tools are available. rekordbox, Traktor Pro and Serato all still require same-entry round trips after vendor restart and writable iPad provider access. [Build 324](../testing/builds/324.json) · [A10X gates](release-gates.md) · [Vendor qualification](external-library-sync-2.0.md)
+
+### 12 December run
+
 On 12 December 2026, the frozen 40-case host benchmark confirmed **37.00 match points**, **11.00 difference points** and **52.00 unverified points**. It records 15 matches, four differences and 21 open cases. The range under this rubric is **37.00% to 89.00%**.
 
 The run used local `main` at `c44048648eb23fe4bca67375320dc53563751a81`. Tracked `origin/main` at `d26fba1eebb95d1c6eb28890f08e523d6131708b` had identical `Replica` and `tools/fidelity` trees. The TDJ1 executable container matched SHA-256 `9d4f0e78c58bc2bff472c2fcf0e7433d9c0d72c950b4b6ff55dec98ae69d2fa7`. Its ARMv7 payload matched the supplied slice byte-for-byte. The rubric hash was `569eab4af7c917cdd47054ff171f9a676ecc36505566244620daca8a776a79df`.
@@ -17,6 +25,19 @@ The 31 selected host tests passed and all 11 scored ARM probe groups completed. 
 - **Other open evidence.** The case record lists open touch and display (W04–W05), library and session (B03–B05), DSP and contact overlap (M04–M05), music analysis (P01–P04), recommendation order (R05), routing (S01), long recording (S04), and backup and help (S05) comparisons.
 
 The release still requires the signed candidate and physical A10X acceptance, plus two-way verification for each external library. [A10X gates](release-gates.md) · [External library plan](external-library-sync-2.0.md)
+
+### Evidence outside the frozen score
+
+| Rubric cases | Current evidence and remaining check |
+| --- | --- |
+| A01, A03–A05 | Host checks cover streamed loop entry, input delivery under queue pressure and interruption recovery. Compare the same input burst and resume point against TDJ1. Verify continuous audio, recording and touch through a sustained A10X set. [Audio and touch](#continuous-audio-and-physical-touch) · [Interruption recovery](#audio-session-recovery-after-an-interruption) |
+| T04–T05 | GenErik retains the selected frame on Stop. The newer saved-loop replays cover prepared recall, slow rates, file edges and more source formats. The 36 kHz tempo edit reduced the tested handoff error. Packed 24-bit WAV now supplies the archived sample values to preparation. GenErik keeps 32-bit WAV audible where the archived loader supplied silence. Cold Key Lock and the remaining seam differences still need evidence. [Tempo edit](#r994-reference-frame-for-a-queued-tempo-replacement) · [Packed WAV](#r994-packed-24-bit-wav-input-for-prepared-recall) · [32-bit WAV](#r994-32-bit-wav-decoder-dispatch) |
+| W03–W05 | GenErik shapes the waveform by frequency band. The Freeze replay covers hit targets and movement. Complete the paired gesture sequence and measure presentation and touch timing on the A10X. [Waveform difference](#weighted-benchmark-after-the-hotcue-and-scratch-changes) · [Freeze hits](#r994-freeze-waveform-hit-targets-and-movement) |
+| B02–B05 | GenErik keeps the direct A/B edge taps. Host tests cover queued and playing-deck load protection. The archive writes loop bounds but clears the active loop and omits parked frames. GenErik restores both under R579. Decide whether 2.0 retains that behaviour. Paired cold-start and load-protection comparisons remain open. [Track source recovery](track-source-recovery.md) · [Session save and recall](#r994-session-save-and-recall) |
+| M04–M05 | Focused checks cover Key Lock, mixer queue pressure, Freeze and effect release. The complete paired mixer and FX comparison and the physical overlapping-gesture check remain open. [Effects and gestures](#effects-and-overlapping-gestures) · [Freeze lift orders](#r994-freeze-lift-orders-through-the-app) |
+| P01–P05 | Compare automatic tempo, key, downbeat and energy on identical labelled tracks. P05 needs the original 5,999-entry NML used for R843. [Analysis and NML evidence](#music-analysis-and-recommendations) |
+| R04–R05 | GenErik counts elapsed audible overlap. TDJ1 counts display updates. The branch checks leave the full top-ten order and compatibility indicators open on a common catalogue. [Recommendations](#music-analysis-and-recommendations) |
+| S01, S04–S05 | Host captures cover Z1 route rebuild and recording recovery. Verify routing, long recording and transfer in the physical setup. The paired backup, conflict and contextual-help workflows remain open. [Z1 rebuild](#master-and-recording-continuity-across-a-z1-output-rebuild) · [Recording and browser](#browser-preparation-and-recording) |
 
 ### R994 saved-loop recall investigation
 
@@ -49,7 +70,7 @@ The prepared Key Lock replay used two 44.1 kHz music excerpts. It tested each ex
 
 With GenErik's cache withheld, the live Key Lock fallback stayed audible and kept the same timing. Its largest handoff level difference against the prepared TDJ1 reference was 10.99 dB at 0.625×, with Sync off and 96 frames per callback. This comparison measures the fallback against ready reference audio. The [cold TDJ1 replay](#r994-cold-saved-loop-release-within-the-file) shows that TDJ1 can stay silent until its own cache arrives. The slow-rate replay supplies the host cache directly. Cache availability under live load and the audible cold difference remain open. [Prepared and fallback replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
 
-T05 remains open for the cold fallback, file boundaries and other recall paths. Physical A10X acceptance stays deferred. The weighted baseline above applies to its original source.
+T05 remains open for the cold fallback, file boundaries and other recall paths. Physical A10X acceptance stays deferred. Each weighted result applies to its recorded source.
 
 ### R994 Saved-loop preparation retry
 
