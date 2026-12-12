@@ -4057,6 +4057,29 @@ R722 traced the filter angle, wet level and input feed during simultaneous X and
 
 GenErik source `97ce05012` applies this smoothing, scales it with sample rate and keeps its existing fade at tail expiry. Six archived renders passed across both inputs and three callback sizes. The compiled host path matched 196,608 samples within 0.00000060 of the impulse level. The new transport test reproduced 28 differences on the baseline. All 16 focused core tests passed. The iOS ARM64 syntax check retained its existing loop-recorder warning. Paired touch timing, tail expiry and A10X cost remain open. Logs are in `TestBuilds/r722/`.
 
+### R994 Iceverb fade at expiry
+
+At 44.1 kHz, TDJ1 starts the Iceverb expiry fade in the last callback
+of the release countdown. Its return drops by one step per sample on a
+256-step grid. The 64-, 128- and 256-frame replays match that gain within
+one fixed-point sample step. TDJ1 returns dry on the next callback.
+
+GenErik scales a 256-frame fade from 44.1 kHz and reaches zero at its
+existing sample deadline. Across the three paired Iceverb renders, the
+worst relative stereo RMS error near expiry fell from 45.66% to 21.52%.
+The remaining difference includes the archive's callback-aligned cutoff.
+The tested TDJ1 Reverb returns stay at full gain until the final cutoff.
+GenErik uses its 20 ms Reverb fade to keep a continuous transition.
+All nine Reverb control renders retain their PCM.
+
+The expiry regression failed at 44.1, 48 and 96 kHz before the change.
+All 15 focused Swift tests, six native release checks and the iOS ARM64
+syntax check passed after it. The native checks recorded zero render-time
+allocations.
+
+Evidence is in `TestBuilds/r994-fx-tail-expiry/`. Physical acceptance stays
+deferred.
+
 ### Native Reverb and Iceverb validation
 
 R725 restored the native validation probe for the current Reverb and Iceverb renderers. The original probe referenced controls and fields from the earlier reverb design. Source `f0cdd55e6` shares the room-feed control between the transport and probe. The probe checks feedback bounds, stage indices, reset, release, re-engagement and explicit tail mute. It also runs the historical comparison build. [Validation command and baseline](../../Replica/Reverb.md#reproducible-checks)

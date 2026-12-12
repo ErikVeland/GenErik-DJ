@@ -332,6 +332,50 @@ func reverbReleaseUsesTheArchivedTailLimit(reference: (kind: PerformanceEffect, 
     #expect(output.right[limit...].allSatisfy { $0 == 0 })
 }
 
+@Test(arguments: [44_100.0, 48_000.0, 96_000.0])
+func iceverbExpiryUsesA256FrameReferenceFade(rate: Double) throws {
+    let lift = 8192
+    let amount = 0.1
+    let limit = Int(rate * (4.5 + 4.603 * amount))
+    let fade = Int((256 * rate / 44_100).rounded())
+    let effect = PerformanceEffect.iceverb.rawValue
+    var samples = [Float](repeating: 0, count: (lift + limit + 32) * 2)
+    for frame in 2048..<lift {
+        let phase = 2 * Double.pi * Double(frame) / rate
+        samples[2 * frame] = Float(0.08 * (sin(170 * phase) + sin(352 * phase) + sin(817 * phase)))
+        samples[2 * frame + 1] = Float(0.08 * (sin(213 * phase) + sin(487 * phase) + sin(1047 * phase)))
+    }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+
+    func tail(release: Bool) throws -> (left: [Float], right: [Float]) {
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+        try core.setEffect(effect, slot: 0, x: 0.7, y: amount, enabled: true, deck: .a)
+        try core.play(deck: .a, generation: generation)
+        _ = core.renderOffline(frames: lift)
+        if release {
+            try core.setEffect(effect, slot: 0, x: 0.7, y: amount, enabled: false, deck: .a)
+        }
+        _ = core.renderOffline(frames: limit - 2 * fade)
+        let output = core.renderOffline(frames: 2 * fade + 32)
+        #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+        return output
+    }
+
+    let held = try tail(release: false)
+    let released = try tail(release: true)
+    for (control, output) in [(held.left, released.left), (held.right, released.right)] {
+        try #require(control[..<(2 * fade)].contains { abs($0) > 1e-6 })
+        var largestError: Float = 0
+        for frame in 0..<(2 * fade) {
+            let gain = frame < fade ? 1 : Float(2 * fade - frame - 1) / Float(fade)
+            largestError = max(largestError, abs(output[frame] - control[frame] * gain))
+        }
+        #expect(largestError < 1e-8)
+        #expect(output[(2 * fade)...].allSatisfy { $0 == 0 })
+    }
+}
+
 @Test func delayAddsEchoesToAnUntouchedDryTrack() throws {
     func render(_ position: Double?) throws -> [Float] {
         var samples = [Float](repeating: 0, count: 24000)

@@ -627,7 +627,6 @@ static bool fx_init(performance_fx *f, double rate) {
         return false;
     }
     f->smoothing = (unsigned)fmax(1, rate * 0.005);
-    f->reverb_tail_fade = (unsigned)fmax(1, rate * 0.020);
     f->tap_length = (unsigned)fmax(2, rate * 0.025);
     f->grain_history_frames = (unsigned)fmax(1, round(rate * 0.156));
     f->grain_fade_frames = (unsigned)fmax(1, round(rate * 0.1));
@@ -928,6 +927,10 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
                 ramp_set(&f->reverb_return, 1, 0);
                 double seconds = iceverb ? 4.5 + 4.603 * f->y : fmin(10, 0.2 + 20 * f->x);
                 f->reverb_tail_frames = (unsigned)(f->reverb.rate * seconds);
+                // Scale the archive's 256-frame Iceverb fade to the output rate.
+                f->reverb_tail_fade = iceverb
+                    ? (unsigned)fmax(1, round(256 * f->reverb.rate / 44100))
+                    : (unsigned)fmax(1, f->reverb.rate * 0.020);
                 f->reverb_tail_active = f->reverb_tail_frames > 0;
             }
         }
