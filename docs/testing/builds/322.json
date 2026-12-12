@@ -1,0 +1,16 @@
+{
+  "notes": "R994 iPad test release. Refine Flux release timing and retry saved-loop preparation after a temporary failure. Check playback before coordinated library access and recover interrupted single-document writes. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "ba33612fed5cf5ee2d026c0fad1121ac3f2774c9",
+  "sourceSHA256": "fdfd19551b662d0344268c1098a3e5542bd6ac539264aba4168ff3d561c0ee7a",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 137.72,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-322.log",
+  "build": 322,
+  "app": "TestBuilds/ipad/322/GenErikDJ.app",
+  "appSHA256": "07c9e1c816a60fa9c0015b5faf9fad9d394adc40384d42956493400226375ce6",
+  "state": "ready",
+  "createdUTC": "2026-12-12T16:22:45.936273+00:00"
+}
