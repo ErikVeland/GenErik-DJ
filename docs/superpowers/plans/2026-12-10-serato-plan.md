@@ -131,3 +131,12 @@ Expected: PASS.
 - [x] Record the supported layouts and retain the disposable-library gate for Serato.
 
 See [R994 MP3 tag verification](../../coordination/external-library-sync-2.0.md#r994-mp3-tag-verification).
+
+### Qualification helper for FLAC comment edits
+
+- [x] Compare the encoded audio and preserve metadata outside the named fields.
+- [x] Check edits that move the audio offset. Reject a changed audio frame, an unrelated comment and a re-encoded copy.
+- [x] Verify generated 16-bit 44.1 kHz and 24-bit 96 kHz files with the FLAC decoder.
+- [ ] Capture the FLAC fields that the qualified Serato version writes and verify the same library entry after restart.
+
+See [R994 FLAC tag verification](../../coordination/external-library-sync-2.0.md#r994-flac-tag-verification).

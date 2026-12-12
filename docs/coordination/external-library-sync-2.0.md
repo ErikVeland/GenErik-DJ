@@ -103,3 +103,26 @@ The command compares every byte after the leading ID3v2 tag. It reports the enco
 All seven focused tests passed. They include a changed audio byte, a changed gapless header byte, a changed trailing tag and a malformed input. Four generated MP3 pairs passed the byte comparison and produced identical decoded WAVs. A padding edit to a GenErik MP3 export also passed. On the variable-bitrate fixture, `afinfo` reported byte 547 as the audio offset. The first MPEG frame starts at byte 130 and contains the Xing header. The checker covered that frame and rejected a change inside it. Evidence is in `TestBuilds/r994-tag-proof.MpPq7o/`. [AudioFile data offset](https://developer.apple.com/documentation/audiotoolbox/kaudiofilepropertydataoffset)
 
 Serato qualification still needs a disposable library with the exact app version, the fields it writes, the same track after restart and iPad provider access.
+
+## R994 FLAC tag verification
+
+Serato lists FLAC among its supported audio files. This read-only check compares two disposable native FLAC copies.
+It reports the audio offsets, encoded byte count, SHA-256 digest and changed field names. [Serato supported file types](https://support.serato.com/hc/en-us/articles/204177974-Serato-DJ-Pro-Supported-File-Types)
+
+Use the FLAC command-line tool to validate the audio in both copies. Name each Vorbis comment field that the test permits to change.
+The example uses a synthetic `BPM` field. For a Serato capture, use the field names confirmed by that version of the app.
+
+```sh
+python3 tools/check_flac_tag_update.py --allow-field BPM original.flac edited.flac
+```
+
+The check compares the encoded audio after the metadata byte for byte. It permits padding changes and edits to the named comments.
+It checks that other comments, the channel layout, STREAMINFO, artwork and other metadata blocks stay the same.
+It rejects malformed metadata and layouts outside native FLAC. [FLAC specification](https://www.rfc-editor.org/rfc/rfc9639.html#name-file-level-metadata)
+
+All seven FLAC checks and seven MP3 checks passed. The CLI accepted generated 16-bit 44.1 kHz and 24-bit 96 kHz copies edited with `metaflac` 1.5.0.
+Both edits moved the audio offset by three bytes and preserved the encoded bytes and decoded samples.
+The CLI rejected an unrelated artist edit and a re-encoded copy with the same decoded samples.
+The proof files and receipts are in `TestBuilds/r994-flac-tag-proof/`.
+
+Serato field ownership, same-entry read-back after restart and access through the iPad provider remain open.
