@@ -147,22 +147,6 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
     #expect(coordinator.recoveryURL == recoveryURL)
 }
 
-@Test @MainActor func externalLibrarySyncExposesRecoveryLocationWhenRollbackFails() async {
-    let gate = CoordinatorGate()
-    gate.resume()
-    let probe = CoordinatorProbe()
-    let recoveryURL = URL(fileURLWithPath: "/workspace/recovery/library.backup")
-    let coordinator = makeCoordinator(
-        gate: gate, probe: probe, proposal: proposal(),
-        applyFailure: .rollbackFailed(recoveryURL: recoveryURL))
-
-    await coordinator.sync(adapter: CoordinatorAdapter(), documentURL: URL(fileURLWithPath: "/library"))
-
-    #expect(
-        coordinator.state == .failed("The library could not be restored. The recovery copy is at \(recoveryURL.path)."))
-    #expect(coordinator.recoveryURL == recoveryURL)
-}
-
 @Test @MainActor func externalLibrarySyncKeepsBatchRecoveryVisible() async {
     let journal = URL(fileURLWithPath: "/workspace/recovery/journal.json")
     let target = URL(fileURLWithPath: "/library/track.mp3")
@@ -214,8 +198,7 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
     gate: CoordinatorGate,
     probe: CoordinatorProbe,
     proposal: ExternalLibrarySyncProposal,
-    onPrepare: @escaping @Sendable () async -> Void = {},
-    applyFailure: ExternalLibraryFileTransactionError? = nil
+    onPrepare: @escaping @Sendable () async -> Void = {}
 ) -> ExternalLibrarySyncCoordinator {
     ExternalLibrarySyncCoordinator(
         waitUntilIdle: { await gate.waitUntilIdle() },
@@ -224,10 +207,7 @@ private struct CoordinatorAdapter: ExternalLibraryAdapter {
             await onPrepare()
             return await probe.prepare(proposal)
         },
-        apply: { proposal, _, _ in
-            if let applyFailure { throw applyFailure }
-            return await probe.apply(proposal)
-        })
+        apply: { proposal, _, _ in await probe.apply(proposal) })
 }
 
 private func proposal(conflicts: [ExternalLibrarySyncConflict] = []) -> ExternalLibrarySyncProposal {

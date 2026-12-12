@@ -4,77 +4,58 @@ import Testing
 @testable import TDJCore
 @testable import TDJInterface
 
-private enum TransactionTestFailure: Error, Equatable { case stage, readBack }
+private enum TransactionTestFailure: Error, Equatable { case readBack, write, recovery }
 
 private final class FakeExternalLibraryFiles: ExternalLibraryFileAccess, @unchecked Sendable {
     private let lock = NSLock()
     private var bytes: Data
-    private var staged: [URL: Data] = [:]
-    private var recoveries: [URL: Data] = [:]
-    var failStage = false
     var failReadBack = false
     var failCommitAfterWrite = false
+    var failRecovery = false
+    var pauseAfterCommit = false
     var changeBeforeCommit: Data?
     var changeBeforeRestore: Data?
-    private var reads = 0
+    private var replaces = 0
+    private var paused = false
 
     init(bytes: Data) { self.bytes = bytes }
     var currentBytes: Data { lock.withLock { bytes } }
-    var recoveryBytes: [Data] { lock.withLock { Array(recoveries.values) } }
+    var replacementCount: Int { lock.withLock { replaces } }
+
+    func checkWorkAllowed() throws {
+        if lock.withLock({ paused }) { throw WaveformWorkPaused() }
+    }
+
+    func resumeWork() { lock.withLock { paused = false } }
 
     func read(at url: URL) async throws -> Data {
         try lock.withLock {
-            reads += 1
-            if failReadBack && reads > 1 { throw TransactionTestFailure.readBack }
+            if failReadBack && replaces > 0 {
+                failReadBack = false
+                throw TransactionTestFailure.readBack
+            }
             return bytes
         }
     }
 
-    func stage(_ data: Data) async throws -> URL {
+    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws {
         try lock.withLock {
-            if failStage { throw TransactionTestFailure.stage }
-            let url = URL(fileURLWithPath: "/stage/\(UUID().uuidString)")
-            staged[url] = data
-            return url
-        }
-    }
-
-    func commit(
-        stagedURL: URL, to url: URL, expectedRevision: ExternalLibraryRevision, recoveryURL: URL
-    ) async throws -> ExternalLibraryRevision {
-        try lock.withLock {
-            if let changeBeforeCommit {
-                bytes = changeBeforeCommit
-                self.changeBeforeCommit = nil
-            }
-            guard ExternalLibraryRevision(data: bytes) == expectedRevision else {
-                throw ExternalLibraryFileAccessError.sourceChanged
-            }
-            guard let replacement = staged[stagedURL] else { throw TransactionTestFailure.stage }
-            recoveries[recoveryURL] = bytes
-            bytes = replacement
-            if failCommitAfterWrite {
-                failCommitAfterWrite = false
-                throw ExternalLibraryFileAccessError.recoveryFailed
-            }
-            return ExternalLibraryRevision(data: replacement)
-        }
-    }
-
-    func restore(_ data: Data, to url: URL, expectedRevision: ExternalLibraryRevision) async throws {
-        try lock.withLock {
-            if let changeBeforeRestore {
-                bytes = changeBeforeRestore
-                self.changeBeforeRestore = nil
+            let isFirstWrite = replaces == 0
+            if isFirstWrite {
+                if let changeBeforeCommit { bytes = changeBeforeCommit }
+            } else {
+                if failRecovery { throw TransactionTestFailure.recovery }
+                if let changeBeforeRestore { bytes = changeBeforeRestore }
             }
             guard ExternalLibraryRevision(data: bytes) == expectedRevision else {
                 throw ExternalLibraryFileAccessError.sourceChanged
             }
             bytes = data
+            replaces += 1
+            if isFirstWrite && pauseAfterCommit { paused = true }
+            if isFirstWrite && failCommitAfterWrite { throw TransactionTestFailure.write }
         }
     }
-
-    func discard(_ stagedURL: URL) async { _ = lock.withLock { staged.removeValue(forKey: stagedURL) } }
 }
 
 private struct JSONLibraryAdapter: ExternalLibraryAdapter {
@@ -105,15 +86,17 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
 @Test func externalLibraryFileTransactionRecoversBeforeReplacingSource() async throws {
     let original = try libraryData(key: .unknown)
     let files = FakeExternalLibraryFiles(bytes: original)
-    let transaction = makeTransaction(files)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    let transaction = makeTransaction(files, recovery: recovery)
     let revision = ExternalLibraryRevision(data: original)
 
-    let committed = try await transaction.commit(
+    let committed = try await transaction.commitWithReceipt(
         libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
         to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
 
-    #expect(committed == ExternalLibraryRevision(data: files.currentBytes))
-    #expect(files.recoveryBytes == [original])
+    #expect(committed.revision == ExternalLibraryRevision(data: files.currentBytes))
+    #expect(try Data(contentsOf: committed.recoveryURL) == original)
     #expect(
         try JSONLibraryAdapter().read(files.currentBytes).tracks.first?.key == .value(.init(tonic: 4, mode: .minor)))
 }
@@ -123,7 +106,9 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     let changed = Data("changed elsewhere".utf8)
     let files = FakeExternalLibraryFiles(bytes: original)
     files.changeBeforeCommit = changed
-    let transaction = makeTransaction(files)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    let transaction = makeTransaction(files, recovery: recovery)
     let revision = ExternalLibraryRevision(data: original)
 
     await #expect(throws: ExternalLibraryFileAccessError.sourceChanged) {
@@ -133,23 +118,25 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     }
 
     #expect(files.currentBytes == changed)
-    #expect(files.recoveryBytes.isEmpty)
+    #expect(files.replacementCount == 0)
 }
 
 @Test func externalLibraryFileTransactionLeavesSourceUnchangedWhenStagingFails() async throws {
     let original = try libraryData(key: .unknown)
     let files = FakeExternalLibraryFiles(bytes: original)
-    files.failStage = true
     let revision = ExternalLibraryRevision(data: original)
+    let blockedDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data().write(to: blockedDirectory)
+    defer { try? FileManager.default.removeItem(at: blockedDirectory) }
 
-    await #expect(throws: TransactionTestFailure.stage) {
-        try await makeTransaction(files).commit(
+    await #expect(throws: CocoaError.self) {
+        try await makeTransaction(files, recovery: blockedDirectory).commit(
             libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
             to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
     }
 
     #expect(files.currentBytes == original)
-    #expect(files.recoveryBytes.isEmpty)
+    #expect(files.replacementCount == 0)
 }
 
 @Test func externalLibraryFileTransactionRestoresOriginalAfterReadBackFailure() async throws {
@@ -157,22 +144,26 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     let files = FakeExternalLibraryFiles(bytes: original)
     files.failReadBack = true
     let revision = ExternalLibraryRevision(data: original)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
 
     await #expect(throws: TransactionTestFailure.readBack) {
-        try await makeTransaction(files).commit(
+        try await makeTransaction(files, recovery: recovery).commit(
             libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
             to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
     }
 
     #expect(files.currentBytes == original)
-    #expect(files.recoveryBytes == [original])
+    #expect(files.replacementCount == 2)
 }
 
 @Test func externalLibraryFileTransactionExposesRecoveryAfterCommitRecoveryFailure() async throws {
     let original = try libraryData(key: .unknown)
     let files = FakeExternalLibraryFiles(bytes: original)
     files.failCommitAfterWrite = true
+    files.failRecovery = true
     let recoveryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recoveryDirectory) }
     let transaction = ExternalLibraryFileTransaction(
         access: files, adapter: JSONLibraryAdapter(), recoveryDirectory: recoveryDirectory)
     let revision = ExternalLibraryRevision(data: original)
@@ -182,18 +173,17 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
             libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
             to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
         Issue.record("Expected a visible recovery failure.")
-    } catch let error as ExternalLibraryFileTransactionError {
-        guard case .rollbackFailed(let recoveryURL) = error else {
-            Issue.record("Unexpected transaction error: \(error)")
-            return
-        }
-        #expect(recoveryURL.deletingLastPathComponent().path == recoveryDirectory.path)
+    } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
+        let pending = try #require(receipt.unresolved.first)
+        #expect(pending.reason == .fileUnavailable)
+        let backup = try #require(pending.recoveryURL)
+        #expect(try Data(contentsOf: backup) == original)
     } catch {
         Issue.record("Unexpected error: \(error)")
     }
 
     #expect(files.currentBytes != original)
-    #expect(files.recoveryBytes == [original])
+    #expect(files.replacementCount == 1)
 }
 
 @Test func externalLibraryFileTransactionDoesNotRollbackOverANewerSource() async throws {
@@ -205,6 +195,7 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     let revision = ExternalLibraryRevision(data: original)
 
     let recoveryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recoveryDirectory) }
     let transaction = ExternalLibraryFileTransaction(
         access: files, adapter: JSONLibraryAdapter(), recoveryDirectory: recoveryDirectory)
     do {
@@ -212,18 +203,17 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
             libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
             to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
         Issue.record("Expected rollback failure after the source changed.")
-    } catch let error as ExternalLibraryFileTransactionError {
-        guard case .rollbackFailed(let recoveryURL) = error else {
-            Issue.record("Unexpected transaction error: \(error)")
-            return
-        }
-        #expect(recoveryURL.deletingLastPathComponent().path == recoveryDirectory.path)
+    } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
+        let pending = try #require(receipt.unresolved.first)
+        #expect(pending.reason == .targetChanged)
+        let backup = try #require(pending.recoveryURL)
+        #expect(try Data(contentsOf: backup) == original)
     } catch {
         Issue.record("Unexpected error: \(error)")
     }
 
     #expect(files.currentBytes == changed)
-    #expect(files.recoveryBytes == [original])
+    #expect(files.replacementCount == 1)
 }
 
 @Test func externalLibraryFileTransactionChecksWorkGateBeforeReading() async throws {
@@ -239,7 +229,42 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
     }
 
     #expect(files.currentBytes == original)
-    #expect(files.recoveryBytes.isEmpty)
+    #expect(files.replacementCount == 0)
+}
+
+@Test func externalLibraryFileTransactionDefersRecoveryWhenPlaybackStartsAfterWrite() async throws {
+    let original = try libraryData(key: .unknown)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    files.pauseAfterCommit = true
+    let revision = ExternalLibraryRevision(data: original)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let target = URL(fileURLWithPath: "/library.xml")
+    let transaction = ExternalLibraryFileTransaction(
+        access: files, adapter: JSONLibraryAdapter(), recoveryDirectory: root)
+
+    do {
+        _ = try await transaction.commit(
+            libraryProposal(revision: revision, key: .value(.init(tonic: 4, mode: .minor))),
+            to: target, expectedRevision: revision, checkWorkAllowed: files.checkWorkAllowed)
+        Issue.record("Expected recovery to wait for playback to stop.")
+    } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
+        let pending = try #require(receipt.unresolved.first)
+        #expect(pending.reason == .deferred && pending.targetURL == target)
+        let backup = try #require(pending.recoveryURL)
+        #expect(try Data(contentsOf: backup) == original)
+    } catch {
+        Issue.record("Unexpected transaction result: \(error)")
+    }
+
+    #expect(files.currentBytes != original)
+    #expect(files.replacementCount == 1)
+    let restarted = ExternalLibraryMultiFileTransaction(access: files, recoveryDirectory: root)
+    #expect(await restarted.recoverPending(checkWorkAllowed: files.checkWorkAllowed).map(\.reason) == [.deferred])
+    files.resumeWork()
+    #expect(await restarted.recoverPending(checkWorkAllowed: files.checkWorkAllowed).isEmpty)
+    #expect(files.currentBytes == original)
+    #expect(files.replacementCount == 2)
 }
 
 enum InvalidLibraryEdit: CaseIterable, Sendable {
@@ -270,7 +295,7 @@ func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: Inval
     }
 
     #expect(files.currentBytes == original)
-    #expect(files.recoveryBytes.isEmpty)
+    #expect(files.replacementCount == 0)
 }
 
 @Test func externalLibraryFileTransactionRejectsUnresolvedConflicts() async throws {
@@ -291,7 +316,7 @@ func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: Inval
     }
 
     #expect(files.currentBytes == original)
-    #expect(files.recoveryBytes.isEmpty)
+    #expect(files.replacementCount == 0)
 }
 
 @Test func coordinatedExternalLibraryFileAccessCommitsARecoverableLocalDocument() async throws {
@@ -319,20 +344,22 @@ func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: Inval
 
     #expect(ExternalLibraryRevision(data: try Data(contentsOf: source)) == receipt.revision)
     #expect(try JSONLibraryAdapter().read(Data(contentsOf: source)).tracks.first?.key == .cleared)
-    #expect(receipt.recoveryURL.deletingLastPathComponent() == recovery)
+    let journalDirectory = receipt.recoveryURL.deletingLastPathComponent()
+    #expect(journalDirectory.deletingLastPathComponent() == recovery.resolvingSymlinksInPath())
     let recoveryFiles = try FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil)
     #expect(recoveryFiles.count == 1)
-    #expect(recoveryFiles.first?.lastPathComponent == receipt.recoveryURL.lastPathComponent)
+    #expect(recoveryFiles.first?.lastPathComponent == journalDirectory.lastPathComponent)
     #expect(try Data(contentsOf: receipt.recoveryURL) == original)
-    #expect(try Data(contentsOf: recoveryFiles[0]) == original)
+    #expect(FileManager.default.fileExists(atPath: journalDirectory.appendingPathComponent("journal.json").path))
 }
 
 private func makeTransaction(
-    _ files: FakeExternalLibraryFiles, adapter: JSONLibraryAdapter = JSONLibraryAdapter()
+    _ files: FakeExternalLibraryFiles, adapter: JSONLibraryAdapter = JSONLibraryAdapter(),
+    recovery: URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 ) -> ExternalLibraryFileTransaction {
     ExternalLibraryFileTransaction(
         access: files, adapter: adapter,
-        recoveryDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        recoveryDirectory: recovery)
 }
 
 private func libraryProposal(

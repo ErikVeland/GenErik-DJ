@@ -3,12 +3,7 @@ import TDJCore
 
 protocol ExternalLibraryFileAccess: Sendable {
     func read(at url: URL) async throws -> Data
-    func stage(_ data: Data) async throws -> URL
-    func commit(
-        stagedURL: URL, to url: URL, expectedRevision: ExternalLibraryRevision, recoveryURL: URL
-    ) async throws -> ExternalLibraryRevision
-    func restore(_ data: Data, to url: URL, expectedRevision: ExternalLibraryRevision) async throws
-    func discard(_ stagedURL: URL) async
+    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws
 }
 
 struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
@@ -18,10 +13,9 @@ struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
 
 enum ExternalLibraryFileAccessError: Error, Equatable, Sendable {
     case sourceChanged
-    case recoveryFailed
 }
 
-/// Coordinates file-provider access and keeps staged bytes in the app's temporary directory.
+/// Coordinates reads and revision-checked replacements through the file provider.
 final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sendable {
     private let securityScope: SecurityScopedFileAccess
     private let files = BackgroundFileWork(label: "org.generikdj.external-library-sync")
@@ -37,52 +31,7 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         }
     }
 
-    func stage(_ data: Data) async throws -> URL {
-        let result = await files.run {
-            Result {
-                let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("external-library-sync-\(UUID().uuidString).stage")
-                try data.write(to: url, options: .atomic)
-                return url
-            }
-        }
-        return try result.get()
-    }
-
-    func commit(
-        stagedURL: URL, to url: URL, expectedRevision: ExternalLibraryRevision, recoveryURL: URL
-    ) async throws -> ExternalLibraryRevision {
-        try await securityScope.withAccess(to: url) {
-            let result = await self.files.run {
-                Result {
-                    let replacement = try Data(contentsOf: stagedURL)
-                    try FileManager.default.createDirectory(
-                        at: recoveryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try Self.coordinatedWrite(url) { coordinatedURL in
-                        let current = try Data(contentsOf: coordinatedURL)
-                        guard ExternalLibraryRevision(data: current) == expectedRevision else {
-                            throw ExternalLibraryFileAccessError.sourceChanged
-                        }
-                        try current.write(to: recoveryURL, options: .atomic)
-                        do {
-                            try replacement.write(to: coordinatedURL, options: .atomic)
-                        } catch {
-                            do {
-                                try current.write(to: coordinatedURL, options: .atomic)
-                            } catch {
-                                throw ExternalLibraryFileAccessError.recoveryFailed
-                            }
-                            throw error
-                        }
-                    }
-                    return ExternalLibraryRevision(data: replacement)
-                }
-            }
-            return try result.get()
-        }
-    }
-
-    func restore(_ data: Data, to url: URL, expectedRevision: ExternalLibraryRevision) async throws {
+    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws {
         try await securityScope.withAccess(to: url) {
             let result = await self.files.run {
                 Result {
@@ -97,10 +46,6 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
             }
             try result.get()
         }
-    }
-
-    func discard(_ stagedURL: URL) async {
-        await files.run { try? FileManager.default.removeItem(at: stagedURL) }
     }
 
     private static func coordinatedRead(_ url: URL) throws -> Data {
@@ -133,7 +78,7 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
 final class ExternalLibraryFileTransaction: Sendable {
     private let access: any ExternalLibraryFileAccess
     private let adapter: any ExternalLibraryAdapter
-    private let recoveryDirectory: URL
+    private let journal: ExternalLibraryMultiFileTransaction
     private let files = BackgroundFileWork(label: "org.generikdj.external-library-sync-adapter")
 
     init(
@@ -143,7 +88,7 @@ final class ExternalLibraryFileTransaction: Sendable {
     ) {
         self.access = access
         self.adapter = adapter
-        self.recoveryDirectory = recoveryDirectory
+        self.journal = ExternalLibraryMultiFileTransaction(access: access, recoveryDirectory: recoveryDirectory)
     }
 
     func commit(
@@ -184,54 +129,15 @@ final class ExternalLibraryFileTransaction: Sendable {
                 try checkWorkAllowed()
                 let after = try self.adapter.read(updated)
                 try Self.verifyStaged(proposal.writes, before: before, after: after)
-                return (data: updated, snapshot: after)
+                return (data: updated, revision: ExternalLibraryRevision(data: updated))
             }
         }.get()
 
-        try Task.checkCancellation()
-        try checkWorkAllowed()
-        let staged = try await access.stage(prepared.data)
-        let recoveryURL = recoveryDirectory.appendingPathComponent(
-            "\(expectedRevision.digest)-\(UUID().uuidString).backup", isDirectory: false)
-        var committedRevision: ExternalLibraryRevision?
-        do {
-            try Task.checkCancellation()
-            try checkWorkAllowed()
-            let revision: ExternalLibraryRevision
-            do {
-                revision = try await access.commit(
-                    stagedURL: staged, to: url, expectedRevision: expectedRevision, recoveryURL: recoveryURL)
-            } catch ExternalLibraryFileAccessError.recoveryFailed {
-                throw ExternalLibraryFileTransactionError.rollbackFailed(recoveryURL: recoveryURL)
-            }
-            committedRevision = revision
-            try Task.checkCancellation()
-            try checkWorkAllowed()
-            let readBack = try await access.read(at: url)
-            guard ExternalLibraryRevision(data: readBack) == revision else {
-                throw ExternalLibraryFileAccessError.sourceChanged
-            }
-            guard readBack == prepared.data else { throw ExternalLibraryFileTransactionError.readBackMismatch }
-            try Task.checkCancellation()
-            try checkWorkAllowed()
-            let snapshot = try await files.run { Result { try self.adapter.read(readBack) } }.get()
-            guard snapshot == prepared.snapshot else {
-                throw ExternalLibraryFileTransactionError.readBackMismatch
-            }
-            await access.discard(staged)
-            return .init(revision: revision, recoveryURL: recoveryURL)
-        } catch {
-            await access.discard(staged)
-            // A recovery failure must be visible. Never replace a source that changed after our commit.
-            if let committedRevision {
-                do {
-                    try await access.restore(original, to: url, expectedRevision: committedRevision)
-                } catch {
-                    throw ExternalLibraryFileTransactionError.rollbackFailed(recoveryURL: recoveryURL)
-                }
-            }
-            throw error
-        }
+        // Read-back in the journal verifies the bytes already checked by the adapter.
+        let receipt = try await journal.apply(
+            [.init(targetURL: url, expectedRevision: expectedRevision, replacement: prepared.data)],
+            checkWorkAllowed: checkWorkAllowed)
+        return .init(revision: prepared.revision, recoveryURL: receipt.files[0].recoveryURL)
     }
 
     private static func verifyStaged(
@@ -268,14 +174,11 @@ final class ExternalLibraryFileTransaction: Sendable {
 enum ExternalLibraryFileTransactionError: Error, Equatable, LocalizedError, Sendable {
     case invalidProposal
     case readBackMismatch
-    case rollbackFailed(recoveryURL: URL)
 
     var errorDescription: String? {
         switch self {
         case .invalidProposal: "The external library sync proposal is invalid."
         case .readBackMismatch: "The library update did not pass read-back verification."
-        case .rollbackFailed(let recoveryURL):
-            "The library could not be restored. The recovery copy is at \(recoveryURL.path)."
         }
     }
 }

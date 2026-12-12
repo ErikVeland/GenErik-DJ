@@ -90,6 +90,21 @@ The regression tests change an earlier file while a later replacement runs. The 
 
 All 39 focused sync tests passed in Xcode SwiftPM. The three new tests reproduced the previous failures. Test logs and source digests are in `TestBuilds/r994-batch-readback.Xcr73Y/`.
 
+### Journalled single-document recovery
+
+A single-document sync validates the adapter's proposed fields and sends the verified bytes through the shared journal.
+The journal records the original revision, replacement revision and backup before it replaces the document.
+It checks the stored bytes against the verified update. If playback starts after the write, the journal records deferred recovery.
+The coordinator exposes the pending journal and the original backup. A later recovery call checks the revision to protect newer edits.
+
+Before the change, the single-document path attempted to roll back as soon as the post-write playback check failed.
+The regression now checks that the replacement stays in place while recovery is deferred and that a fresh transaction can restore the original.
+A separate host process exited immediately after the coordinated replacement of a disposable local file.
+The next process retained the backup, deferred while the gate was closed and restored the original bytes when idle.
+A second restart run preserved a newer edit and kept the original backup in the pending journal.
+All 31 focused sync tests passed.
+The logs and restart probe are in `TestBuilds/r994-single-library-journal/`. Vendor-provider access after restart remains open.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.

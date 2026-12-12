@@ -135,7 +135,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                 try await save(journal)
                 try Self.check(checkWorkAllowed)
                 do {
-                    try await access.restore(replacement, to: entry.target, expectedRevision: entry.original)
+                    try await access.replace(replacement, at: entry.target, expectedRevision: entry.original)
                 } catch ExternalLibraryFileAccessError.sourceChanged {
                     journal.entries[index].attempted = false
                     try await save(journal)
@@ -221,7 +221,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                         unresolved.append(item(journal, index, .deferred))
                         continue
                     }
-                    try await access.restore(data, to: entry.target, expectedRevision: entry.proposed)
+                    try await access.replace(data, at: entry.target, expectedRevision: entry.proposed)
                 } else if currentRevision != entry.original {
                     unresolved.append(item(journal, index, .targetChanged))
                     continue

@@ -229,3 +229,10 @@ The three new tests failed before the fix. All 39 focused sync tests passed afte
 - [x] Reproduce a transaction accepting a duplicate track, a new media link or an unrelated cue clear.
 - [x] Reject conflicted proposals and verify that the staged document contains only the agreed changes before replacing the provider file.
 - [x] Keep the existing coordinated rollback path and verify the saved bytes and adapter result. [Staged validation evidence](../../coordination/external-library-sync-2.0.md#r994-staged-single-document-validation)
+
+### Task 8: Journal verified single-document updates
+
+- [x] Reproduce rollback that starts while playback is active after a single-document write.
+- [x] Use the shared journal for the verified single-document replacement. Keep the adapter and revision checks.
+- [x] Verify that recovery defers, retains the backup and restores the original after a process restart and return to idle.
+- [ ] Verify renewed file-provider access for each qualified connector. [Recovery evidence](../../coordination/external-library-sync-2.0.md#journalled-single-document-recovery)

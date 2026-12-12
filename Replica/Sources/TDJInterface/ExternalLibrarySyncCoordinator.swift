@@ -95,9 +95,6 @@ enum ExternalLibrarySyncCoordinatorState: Equatable, Sendable {
         } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let receipt) {
             recoveryURL = receipt.journalURL
             state = .recoveryRequired(receipt)
-        } catch let error as ExternalLibraryFileTransactionError {
-            if case .rollbackFailed(let url) = error { recoveryURL = url }
-            state = .failed(error.localizedDescription)
         } catch {
             state = .failed(error.localizedDescription)
         }

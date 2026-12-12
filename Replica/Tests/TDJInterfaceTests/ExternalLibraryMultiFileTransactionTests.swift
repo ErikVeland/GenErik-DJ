@@ -269,19 +269,9 @@ private actor BatchFileAccess: ExternalLibraryFileAccess {
     }
 
     func read(at url: URL) async throws -> Data { try await access.read(at: url) }
-    func stage(_ data: Data) async throws -> URL { try await access.stage(data) }
-    func discard(_ stagedURL: URL) async { await access.discard(stagedURL) }
-
-    func commit(
-        stagedURL: URL, to url: URL, expectedRevision: ExternalLibraryRevision, recoveryURL: URL
-    ) async throws -> ExternalLibraryRevision {
-        try await access.commit(
-            stagedURL: stagedURL, to: url, expectedRevision: expectedRevision, recoveryURL: recoveryURL)
-    }
-
-    func restore(_ data: Data, to url: URL, expectedRevision: ExternalLibraryRevision) async throws {
+    func replace(_ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision) async throws {
         try beforeReplace(url)
-        try await access.restore(data, to: url, expectedRevision: expectedRevision)
+        try await access.replace(data, at: url, expectedRevision: expectedRevision)
         replacements.append(url)
         try afterReplace(url)
     }
