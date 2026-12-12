@@ -493,6 +493,27 @@ The remaining overlap error affects retiring voices. The tested prepared Flux
 release still differs by up to 8.24% relative RMS. Physical iPad acceptance
 stays deferred.
 
+### R994 Prepared Flux release at the cache loop boundary
+
+TDJ1 wraps the retiring voice before it reads the exclusive Loop Out index in
+the Key Lock cache. GenErik previously read one extra sample at 0.8×. The
+retiring voice now wraps on the cache clock. Both voices retain TDJ1's cache
+overlap gain, and the incoming fade holds its last step through the segment.
+
+The worst stereo release error fell from 8.24% to 0.00017% relative RMS
+across 64 prepared comparisons at 44.1 kHz. The replay used 64-, 96- and
+128-frame callbacks. All 64 cold captures retained their previous PCM.
+All releases retained their scheduled frames.
+
+The 64 stretched file-end comparisons retained their destinations, deadlines
+and last audible frames. The largest file-end error was 0.363% relative RMS.
+The native regression caught the extra sample and checked both decks. All
+35 focused Swift cases and the iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-flux-release-mix/`.
+
+Tempo bursts across the release, other source rates and physical iPad
+acceptance remain open.
+
 ### R994 Tempo edits during and after a saved-loop release
 
 The TDJ1 ARMv7 replay covered 128 fixed-grid Flux cases with Key Lock at 44.1 kHz. A tempo

@@ -977,6 +977,7 @@ static void check_saved_loop_tempo_edit() {
         const Burst *burst = nullptr;
         double prepared_return_frame = 0;
         bool compare_prepared_fade = false;
+        bool compare_prepared_release = false;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -1035,6 +1036,8 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 64, 1, true, 0, true, true, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
         {1.25, 0.8, 96, 0, true, 0, true, false, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
         {0.8, 1.25, 128, 1, true, 0, true, true, 0, 0, 1536, 0, 128, 0, nullptr, 0, true},
+        {0.8, 1.25, 64, 0, true, 0, true, true, 66150, 28096, 1536, 0, 0, 0, nullptr, 0, false, true},
+        {0.8, 1.25, 96, 1, true, 0, true, true, 66150, 28096, 1536, 0, 0, 0, nullptr, 0, false, true},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1136,6 +1139,12 @@ static void check_saved_loop_tempo_edit() {
                 cache[frame] = 0.4f;
                 cache[frame + 1] = -0.2f;
             }
+            if (test.compare_prepared_release) {
+                const auto excluded = static_cast<uint64_t>(static_cast<float>(loop_end) /
+                                                            static_cast<float>(test.old_speed)) - first;
+                assert(excluded < cache_frames);
+                cache[2 * excluded] = 0.9f;
+            }
             tdj_saved_loop_cache_request request{7, 1, first, test.old_speed, rate, loop_end};
             tdj_saved_loop_cache_expect(engine, test.deck, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, test.deck, request, cache.data(), cache_frames));
@@ -1219,6 +1228,29 @@ static void check_saved_loop_tempo_edit() {
             assert(before.pending_loop_position == loop_end);
         tempo.value = (test.synced ? 120 : 1) * test.new_speed;
         assert(tdj_submit(engine, tempo));
+        if (test.compare_prepared_release) {
+            for (double speed : {test.old_speed, test.new_speed, test.old_speed}) {
+                tempo.value = 120 * speed;
+                assert(tdj_submit(engine, tempo));
+            }
+            render(lift_frame - edit_frame, true);
+            release();
+            render(test.archive_deadline - lift_frame - 255, true);
+            for (unsigned left_to_render = 255; left_to_render;) {
+                const unsigned count = std::min(left_to_render, test.block);
+                checking = true;
+                tdj_render(engine, count, left, right);
+                checking = false;
+                for (unsigned i = 0; i < count; ++i)
+                    assert(left[i] > 0.38f && left[i] < 0.42f);
+                left_to_render -= count;
+            }
+            assert(snapshot().jump_pending);
+            render(1);
+            assert(!snapshot().jump_pending && !snapshot().loop_enabled);
+            tdj_engine_destroy(engine);
+            continue;
+        }
         if (test.compare_prepared_fade) {
             render(test.repeat_after, true);
             tempo.value = (test.synced ? 120 : 1) * test.old_speed;
