@@ -277,6 +277,7 @@ bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *
 #define TDJ_SAVED_LOOP_CACHE_MAX_FRAMES 141055
 typedef struct {
     uint64_t ticket, generation, first_frame;
+    // A zero loop_end prepares an unlooped pad at loop_start.
     double speed, loop_start, loop_end;
 } tdj_saved_loop_cache_request;
 /**

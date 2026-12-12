@@ -117,7 +117,8 @@
 - [x] Trace the TDJ1 switch from the pitch-preserved pad to raw scratch audio and back. Measure the source position, the lift deadline and delayed cache reads. [Key Lock replay](../../coordination/fidelity-1.5.1.md#r994-archived-freeze-drag-with-key-lock)
 - [x] Match the Key Lock scratch and lift clocks. Check prepared and late returns with resident and streamed stereo tones. Keep the raw replacement audible while the return cache is cold. [Host handoff](../../coordination/fidelity-1.5.1.md#r994-freeze-key-lock-handoff-in-generik)
 - [x] Compare current Key Lock playback with TDJ1 on stereo music. Use the native cache in a diagnostic to check the pad, scratch and lift mix. [Music results](../../coordination/fidelity-1.5.1.md#r994-freeze-key-lock-comparison-on-music)
-- [ ] Deliver the verified stretch cache to the live pad and lift voices. Retain the cache from the first pad read through the return. Check both lift orders on stereo music, with resident and streamed audio.
+- [x] Deliver a published stretch cache to the pad and lift voices in the transport. Retain ownership through raw scratch and compare resident and streamed music against TDJ1. [Published cache results](../../coordination/fidelity-1.5.1.md#r994-published-freeze-pad-cache)
+- [ ] Prepare the saved-pad caches automatically and attach the matching ticket on recall. Check both lift orders on stereo music through the app entry point.
 - [ ] Verify initial pad admission, repeated moves and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 

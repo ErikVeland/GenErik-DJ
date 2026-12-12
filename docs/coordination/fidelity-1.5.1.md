@@ -415,6 +415,18 @@ The native worker and TDJ1 cache differed by at most 0.000019% RMS across the fo
 
 The diagnostic supplies the worker output before the gesture. The app must keep the cache available through both transitions. Live delivery, both lift orders on music and physical acceptance remain open. Evidence is in `TestBuilds/r994-freeze-keylock-music.xeubFA/`.
 
+### R994 Published Freeze pad cache
+
+The production transport can adopt a published stretch cache for an unlooped pad preview. It checks the deck generation, rate, cue and start position. It uses that PCM for the pad and its outgoing tail. It keeps the cache through the raw scratch and uses it for the lift when the return span fits.
+
+All 24 published-cache music cases matched the archived scratch entry and lift deadline at 0.8× and 1.25×. The largest stereo RMS error was 0.346% during lift and 0.126% after it. All settled returns matched at zero sample lag. Resident and streamed PCM matched sample for sample. [Music replay](../../tools/fidelity/compare_freeze_pad_drag.py)
+
+In 24 short-cache cases, the cached pad and outgoing tail still matched the archive. The return used the existing prepared stretch because the cache did not cover the lift. Audio stayed present through the fade and continuation. The unity and varispeed controls reproduced their earlier results byte for byte.
+
+All 30 focused host cases and the native Key Lock check passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning.
+
+The probe publishes PCM from the native worker through the transport API. The app still needs to prepare these caches for its saved-loop pads and attach the matching ticket on recall. Initial pad admission, both lift orders on music and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-cache-delivery.uzfl02/`.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

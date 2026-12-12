@@ -60,6 +60,12 @@ static uint64_t publish_saved_loop_pcm(tdj_engine *engine, double speed, double 
             "Invalid prepared loop cache size.");
     size_t samples = (size_t)bytes / sizeof(int32_t);
     require(samples / 2 <= TDJ_SAVED_LOOP_CACHE_MAX_FRAMES, "Prepared loop cache is too large.");
+    const char *limit = end == 0 ? getenv("GENERIK_FIDELITY_SHORT_FREEZE_CACHE") : NULL;
+    if (limit) {
+        unsigned long frames = strtoul(limit, NULL, 10);
+        require(frames >= 2 && frames <= samples / 2, "Invalid short Freeze cache size.");
+        samples = 2 * frames;
+    }
     float *pcm = malloc(samples * sizeof(*pcm));
     require(pcm != NULL, "Cannot allocate prepared loop PCM.");
     for (size_t i = 0; i < samples; ++i) {
@@ -313,7 +319,9 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
     submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = speed});
     if (key_lock)
         submit(engine, (tdj_command){.kind = TDJ_KEYLOCK, .flag = 1});
-    submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = aligned_pad});
+    uint64_t cache_ticket = key_lock ? publish_saved_loop_pcm(engine, speed, aligned_pad, 0) : 0;
+    submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW, .value = aligned_pad,
+                                 .saved_loop_cache_ticket = cache_ticket});
     capture_freeze_drag(engine, 256, callback, false);
     capture_freeze_drag(engine, 256, callback, true);
     tdj_snapshot pad, scratch, lift, scheduled;
@@ -324,7 +332,9 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
     require(tdj_read_snapshot(engine, &lift), "Cannot read the lift position.");
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_RESTART_PAD_PREVIEW});
     require(tdj_read_snapshot(engine, &scheduled) && scheduled.a.jump_pending, "The replacement was not scheduled.");
-    if (prepare_lift) {
+    if (cache_ticket && !getenv("GENERIK_FIDELITY_SHORT_FREEZE_CACHE")) {
+        require(!scheduled.a.grid_reset_command, "The published cache did not cover the Freeze lift.");
+    } else if (prepare_lift) {
         tdj_grid_reset_voice_request request = {
             .command = scheduled.a.grid_reset_command, .generation = scheduled.a.generation,
             .preparation_deadline = (uint64_t)llround(scheduled.a.jump_beat * rate / 2),

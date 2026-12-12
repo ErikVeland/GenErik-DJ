@@ -145,7 +145,11 @@ def compare(binary, source, capture, block, duration, speed, prepared=None, envi
     start, end = spans["continuation"]
     settled_lag = min(range(-8, 9),
                       key=lambda lag: differences(reference[start:end], candidate[start + lag:end + lag])["relative_rms"])
-    if not key_lock or environment is not None:
+    short_cache = environment is not None and "GENERIK_FIDELITY_SHORT_FREEZE_CACHE" in environment
+    if short_cache:
+        assert all(windows[name]["relative_rms"] < 0.006 for name in ("pad", "drag_entry", "scratch")), windows
+        assert all(l or r for l, r in candidate[spans["lift_fade"][0]:])
+    elif not key_lock or environment is not None:
         assert settled_lag == 0
         assert all(row["relative_rms"] < 0.006 for row in windows.values()), windows
     result = dict(block=block, duration=duration, host_gain=gain, speed=speed,
@@ -171,11 +175,12 @@ def main():
     mode.add_argument("--key-lock", action="store_true")
     parser.add_argument("--cache-library", type=Path)
     parser.add_argument("--cache-probe", type=Path)
+    parser.add_argument("--publish-cache", action="store_true")
     args = parser.parse_args()
     if args.key_lock and args.cache_library is None:
         parser.error("--key-lock requires --cache-library for the native cache comparison.")
-    if args.cache_probe and not args.key_lock:
-        parser.error("--cache-probe requires --key-lock.")
+    if (args.cache_probe or args.publish_cache) and not args.key_lock:
+        parser.error("Cache delivery comparisons require --key-lock.")
     capture = Path(__file__).with_name("arm_scrolling_freeze_pad_mix.py")
     template = json.loads(check_output([executable, capture, args.archive, "--capture"], text=True))[0]
     archive = ArchiveStretch(b"")
@@ -184,7 +189,7 @@ def main():
         mixer.key_lock = args.key_lock
         with TemporaryDirectory(prefix="generik-freeze-drag-") as directory:
             source = Path(directory) / "stereo.s16le"
-            fixture = Path(directory) / "stretch.i32" if args.cache_probe else None
+            fixture = Path(directory) / "stretch.i32" if args.cache_probe or args.publish_cache else None
             for excerpt in map(Path, args.excerpts):
                 with wave.open(str(excerpt), "rb") as reader:
                     assert (reader.getnchannels(), reader.getsampwidth(), reader.getframerate()) == (2, 2, RATE)
@@ -200,18 +205,25 @@ def main():
                     if args.key_lock:
                         cache = prepare_stretch(mixer, args.cache_library, fixture)
                         print(json.dumps(dict(excerpt=excerpt.name, speed=speed, cache=cache)))
-                    variants = [(args.binary, mode, None) for mode in ((False, True) if args.key_lock else (None,))]
+                    variants = [(args.binary, mode, None, None) for mode in ((False, True) if args.key_lock else (None,))]
                     if fixture is not None:
-                        env = dict(environ, GENERIK_FIDELITY_CACHE_PCM32=str(fixture),
+                        env = dict(environ,
                                    GENERIK_FIDELITY_CACHE_FIRST=str(cache["first_chunk"] * CHUNK_FRAMES))
-                        variants.append((args.cache_probe, True, env))
+                        if args.cache_probe:
+                            control = dict(env, GENERIK_FIDELITY_CACHE_PCM32=str(fixture))
+                            variants.append((args.cache_probe, True, control, "cache_probe"))
+                        if args.publish_cache:
+                            published = dict(env, GENERIK_FIDELITY_PUBLISHED_LOOP_PCM32=str(fixture))
+                            variants.append((args.binary, True, published, "published_cache"))
+                            short = dict(published, GENERIK_FIDELITY_SHORT_FREEZE_CACHE="1600")
+                            variants.append((args.binary, True, short, "short_published_cache"))
                     digest = sha256(pcm).hexdigest()
                     for block, duration in product((64, 128, 256), (512, 3584)):
                         reference = mixer.capture_drag(template, block, duration, False)
-                        for probe, prepared, env in variants:
+                        for probe, prepared, env, delivery in variants:
                             row = compare(probe, source, reference, block, duration, speed, prepared, env)
-                            if env is not None:
-                                row["cache_probe"] = True
+                            if delivery:
+                                row[delivery] = True
                             print(json.dumps(dict(excerpt=excerpt.name, pcm_sha256=digest, **row)))
     finally:
         archive.accelerate.close()
