@@ -531,6 +531,26 @@ The file-end comparison uses tagged PCM. It leaves the EOF fade on music, prepar
 rates and device polling cadence open. Physical acceptance stays deferred. Evidence is in
 `TestBuilds/r994-freeze-eof-transport.Rsr6fC/`. [Native render test](../../Replica/Scripts/keylock-render-check.cpp)
 
+### R994 Freeze scratch at EOF on music
+
+The comparison uses two stereo excerpts at 0.8× and five file lengths. It runs the archived deck position poll
+after each 64- or 128-frame callback. It compares 1,024 output frames after lift in each case. The prepared Key Lock
+records come from each app's cache worker. The host publishes the native records before it starts the gesture.
+All 40 resident and streamed host pairs matched byte for byte and the decoder stayed within the file.
+
+GenErik now uses zero for Freeze scratch interpolation taps past EOF. When the scratch reaches EOF before its return,
+the filter decays from zero input. The deck reports Ended at the file length. Before this change, the short prepared
+Key Lock case on the first excerpt repeated its final scratch level as it faded. At 64 frames per callback, the full
+capture's stereo RMS error fell from 92.10% to 0.0034%. The shortest varispeed case improved from 7.82% to 0.0042%.
+Across 26 clipped cases whose return behaviour agrees, the largest error is 0.0125%. Four native regression cases
+check both callback sizes with and without a readable return. The peer stays audible in all four.
+
+Two shorter prepared cases at 128 frames still miss the nine-frame incoming contribution from the stretch cache.
+The longer cases show two separate gaps. Varispeed playback after the return can fade 88 frames past the archived
+stop. A prepared return can lose the stretched post-roll at EOF. The file-start comparison on music and additional
+source rates remain open. Physical acceptance stays deferred. The PCM, comparison scripts and case reports are in
+`TestBuilds/r994-freeze-eof-music.sasZdc/`.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)

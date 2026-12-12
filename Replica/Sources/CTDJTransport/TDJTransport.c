@@ -255,7 +255,7 @@ typedef struct {
 typedef struct {
     double last_l, last_r, from_l, from_r;
     unsigned length, remaining, requested;
-    unsigned preview_fade;
+    unsigned preview_fade, pad_scratch_tail;
     bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
     bool pad_scratch_waiting;
     uint64_t pad_preview_mixed_through, queued_waveform_request;
@@ -501,6 +501,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     e->decks[index].pad_preview_return_frame = 0;
     t->pad_preview_mixed_through = 0;
     t->pad_scratch_waiting = false;
+    t->pad_scratch_tail = 0;
     t->queued_waveform = false;
     t->hotcue.length = 0;
     t->hotcue.promoted_release = false;
@@ -1606,6 +1607,10 @@ static bool scratch_read(const deck *d, const scratch_motion *motion, double sta
             int64_t at = low + i;
             if (end > start)
                 at = (int64_t)tdj_loop_wrap_position(at, start, end);
+            if (d->pad_preview_drag && at >= 0 && (uint64_t)at >= d->asset->frames) {
+                taps[2 * i] = taps[2 * i + 1] = 0;
+                continue;
+            }
             uint64_t source = (uint64_t)fmax(0, fmin(d->asset->frames - 1, at));
             if (d->asset->stream && required) {
                 tdj_stream_render_read_stereo(d->asset, source, &taps[2 * i], &taps[2 * i + 1]);
@@ -7312,11 +7317,12 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             bool playing = d->state == TDJ_PLAYING || preview_lead;
             bool scratch_fade = transition->hotcue.length && transition->hotcue.scratch_release;
             bool ended_scratch_fade = d->asset && d->state == TDJ_ENDED && scratch_fade;
+            bool ended_pad_scratch = d->state == TDJ_ENDED && transition->pad_scratch_tail;
             if (playing)
                 d->has_started = true;
             if (playing && transition->preview_fade)
                 transition->preview_started = true;
-            if (playing != transition->playing && !ended_scratch_fade) {
+            if (playing != transition->playing && !ended_scratch_fade && !ended_pad_scratch) {
                 if (!transition->preview_fade) {
                     if (!playing || !unlooped_preview_cache(e, i))
                         transition_request(e, i, 0);
@@ -7400,6 +7406,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 int pair = mic.z2 ? i : i - 2;
                 double zero_l = line ? live[pair * 2] : 0;
                 double zero_r = line ? live[pair * 2 + 1] : 0;
+                if (ended_pad_scratch) {
+                    double tail_l = 0, tail_r = 0;
+                    scratch_filter_pair(transition, &tail_l, &tail_r, SCRATCH_GAIN_ONE + 1);
+                    zero_l += tail_l;
+                    zero_r += tail_r;
+                    --transition->pad_scratch_tail;
+                }
                 if (ended_scratch_fade)
                     mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, f, hotcue_segment_frames,
                                0, segment_boundary, true, &zero_l, &zero_r);
@@ -7928,7 +7941,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                                 ticks_at(e, e->frame + 1) / (60 * e->rate) >= d->jump_beat;
                 d->position = d->asset->frames;
                 if (!ties_jump && !terminal_pad && !((terminal_release || eof_taper) && fade->length)) {
-                    if (scratch_fade || terminal_release || eof_taper)
+                    if (d->pad_preview_drag && !fade->length)
+                        transition->pad_scratch_tail = preview_fade_length;
+                    if (scratch_fade || terminal_release || eof_taper || transition->pad_scratch_tail)
                         d->continuing = d->position;
                     if (eof_taper)
                         transition->last_l = transition->last_r = 0;

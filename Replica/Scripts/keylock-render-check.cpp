@@ -335,8 +335,8 @@ static void check_freeze_drag_at_file_start() {
     std::puts("Twelve file-start Freeze drags checked the signed scratch clock and early lift with both decks audible.");
 }
 
-static void check_freeze_drag_at_file_end() {
-    constexpr unsigned rate = 44100, file_frames = 132650, drag_frames = 512, capture_frames = 768;
+static void check_freeze_drag_at_file_end(unsigned file_frames, bool has_return) {
+    constexpr unsigned rate = 44100, drag_frames = 512, capture_frames = 768;
     constexpr double report = 132289, speed = 0.8;
     std::vector<float> source(file_frames * 2), reference(rate * 2);
     for (unsigned frame = 0; frame < file_frames; ++frame) {
@@ -383,16 +383,22 @@ static void check_freeze_drag_at_file_end() {
             if (frame + block == 384) {
                 tdj_snapshot fading{};
                 assert(tdj_read_snapshot(engine, &fading));
-                assert(fading.a.state == TDJ_PLAYING && fading.a.source_frame == file_frames);
+                assert(fading.a.state == (has_return ? TDJ_PLAYING : TDJ_ENDED) && fading.a.source_frame == file_frames);
             }
         }
         for (unsigned frame = 200; frame < capture_frames; ++frame) {
             // The archive retires the replacement at the callback boundary at output frame 256.
-            int gain = std::max(0, 5 - std::abs(256 - static_cast<int>(frame)));
+            int gain = has_return ? std::max(0, 5 - std::abs(256 - static_cast<int>(frame))) : 0;
             float expected = 0.125f + 0.125f * gain / 256;
             assert(std::abs(right[frame] - expected) < 0.00001f);
         }
-        assert(left[245] > 0.24f);
+        if (has_return) {
+            assert(left[245] > 0.24f);
+            // At EOF the scratch interpolation taps run into zero before the filter settles.
+            assert(std::abs(left[260] - 0.1034f) < 0.006f);
+        } else {
+            assert(left[200] > 0.24f && std::abs(left[232]) < 0.00001f);
+        }
         assert(std::abs(left[300]) < 0.00001f);
         assert(std::all_of(right.begin() + 600, right.end(), [](float sample) { return sample == 0.125f; }));
         tdj_snapshot ended{};
@@ -403,7 +409,6 @@ static void check_freeze_drag_at_file_end() {
     }
     tdj_asset_destroy(peer);
     tdj_asset_destroy(asset);
-    std::puts("File-end Freeze lifts mix a bounded return and complete the scratch fade with the peer audible.");
 }
 
 static void check_queued_freeze_waveform() {
@@ -1066,7 +1071,9 @@ int main() {
     check_early_freeze_pad_fade(1.25);
     std::puts("Eight Freeze pad handoffs matched the outgoing and incoming stereo gains.");
     check_freeze_drag_at_file_start();
-    check_freeze_drag_at_file_end();
+    check_freeze_drag_at_file_end(132650, true);
+    check_freeze_drag_at_file_end(132610, false);
+    std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
     check_saved_loop_release_at_file_end();
