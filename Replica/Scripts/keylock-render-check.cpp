@@ -830,14 +830,30 @@ static void check_saved_loop_file_start_phase() {
         cache[frame * 2 + 1] = 0.25f + 0.16f * std::cos(0.38 * frame);
     }
 
-    for (bool synced : {false, true}) {
-        double speed = synced ? 1.5 : 0.5;
-        double bpm = synced ? 180 : 120;
+    struct PhaseCase {
+        bool synced;
+        bool check_gain;
+        double speed;
+        unsigned release;
+    };
+    for (const PhaseCase &test :
+         {PhaseCase{false, false, 0.5, 570}, {true, false, 1.5, 15212}, {true, true, 0.8, 28074}}) {
+        bool synced = test.synced, check_gain = test.check_gain;
+        double speed = test.speed;
+        unsigned release = test.release;
+        double bpm = synced ? 120 * speed : 120;
         double loop_start = synced ? 86 : 0;
         double loop_end = loop_start + 22050;
-        unsigned press = synced ? 28888 : 22050;
+        unsigned press = synced ? (unsigned)std::lround(reference_rate / speed) - 512 : 22050;
         unsigned lift = synced ? 1536 : 64;
-        unsigned release = synced ? 15212 : 570;
+        if (check_gain) {
+            // The incoming and outgoing reads have distinct levels in the measured window.
+            for (unsigned frame = 0; frame < cache.size() / 2; ++frame) {
+                bool incoming = frame >= 27244 && frame < 27344;
+                cache[frame * 2] = incoming ? 0.5f : 0.1f;
+                cache[frame * 2 + 1] = incoming ? 0.1f : 0.5f;
+            }
+        }
         auto capture = [&](unsigned rate) {
             auto *engine = tdj_engine_create(rate, 1);
             assert(engine);
@@ -892,7 +908,10 @@ static void check_saved_loop_file_start_phase() {
         auto actual = capture(48000);
         double scale = 48000.0 / reference_rate;
         unsigned first = (unsigned)std::lround((press + (synced ? release - 240 : release + 160)) * scale);
-        unsigned last = (unsigned)std::lround((press + (synced ? release - 12 : release + 380)) * scale);
+        unsigned end = synced ? release - 12 : release + 380;
+        if (check_gain)
+            end = release - 183;
+        unsigned last = (unsigned)std::lround((press + end) * scale);
         unsigned start = (unsigned)std::lround(press * scale);
         double squared_error = 0, squared_signal = 0;
         for (unsigned frame = first; frame < last; ++frame) {
@@ -906,7 +925,8 @@ static void check_saved_loop_file_start_phase() {
                 squared_signal += expected * expected;
             }
         }
-        assert(squared_signal > 0 && std::sqrt(squared_error / squared_signal) < 0.012);
+        double tolerance = check_gain ? 0.0002 : 0.012;
+        assert(squared_signal > 0 && std::sqrt(squared_error / squared_signal) < tolerance);
     }
     tdj_asset_destroy(asset);
     std::puts("Signed file-start previews and releases kept their stereo phase at 48 kHz.");

@@ -132,6 +132,7 @@
 - [x] Keep the projected file-end position for cold native-rate Flux releases. Verify resident and streamed handoffs across 44.1, 48 and 96 kHz. [Cold WAV evidence](../../coordination/fidelity-1.5.1.md#r994-cold-native-rate-saved-loop-release-at-eof)
 - [x] Match early fixed-grid Key Lock lift positions and deadlines across 44.1, 48 and 96 kHz output. [Early lift evidence](../../coordination/fidelity-1.5.1.md#r994-early-saved-loop-lift-on-the-reference-clock)
 - [x] Align the prepared outgoing preview and incoming release through signed file-start lifts. [Stereo phase evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-stereo-phase-through-signed-file-start-lift)
+- [x] Apply the reference-clock gain to the tested prepared Flux release. [Fade gain evidence](../../coordination/fidelity-1.5.1.md#r994-reference-clock-gains-for-prepared-flux-release)
 - [ ] Resolve native WAV source position differences, residual file-start and exact-EOF PCM differences, cold rates, additional source and output rates and untested dense sequences.
 - [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)
 - [x] Replay the original scrolling waveform press and lift packets around a saved-loop pad press. Check the replacement preview and compare with a direct region press. [Waveform route evidence](../../coordination/fidelity-1.5.1.md#r994-scrolling-waveform-lift-after-a-saved-loop-pad-press)

@@ -186,7 +186,7 @@ typedef struct {
 
 typedef struct {
     double cue, outgoing_frame, outgoing_l, outgoing_r;
-    double promoted_outgoing_gain, promoted_outgoing_step;
+    double promoted_outgoing_gain, promoted_outgoing_step, reference_fade_step;
     double stop_step, stop_seam_from_l, stop_seam_from_r;
     double overlap_power, overlap_difference;
     double scratch_step, scratch_rate, scratch_reserve_rate, incoming_preroll;
@@ -219,7 +219,7 @@ typedef struct {
 } grid_reset_voice;
 
 enum { SAVED_LOOP_CACHE_IDLE, SAVED_LOOP_CACHE_WRITING, SAVED_LOOP_CACHE_READY, SAVED_LOOP_CACHE_ACTIVE };
-enum { SAVED_LOOP_CACHE_RETURN_FRAMES = 512, HOTCUE_SEGMENT_FRAMES = 128 };
+enum { SAVED_LOOP_CACHE_RETURN_FRAMES = 512, HOTCUE_SEGMENT_FRAMES = 128, PREPARED_HOTCUE_FADE_LEAD = 255 };
 typedef struct {
     _Atomic int state;
     _Atomic uint64_t *expected_ticket;
@@ -1946,6 +1946,16 @@ static double held_tempo_retiring_steps(const hotcue_transition *fade) {
     return fade->tempo_retire_age ? 2.0 * (fade->tempo_retire_age - 1) - fade->age : (double)fade->age - 2;
 }
 
+static double promoted_release_outgoing_gain(const hotcue_transition *fade, unsigned age, double phase) {
+    // A preview still fading in keeps its gain at the takeover.
+    if (fade->reference_fade_step && fade->tail_count && fade->promoted_outgoing_gain == (fade->length - 1.0) / fade->length) {
+        double remaining = PREPARED_HOTCUE_FADE_LEAD - (age * fade->reference_fade_step - phase);
+        double length = PREPARED_HOTCUE_FADE_LEAD + 1;
+        return fmax(0, fmin(length, remaining)) / length;
+    }
+    return fmax(0, fade->promoted_outgoing_gain - (double)age / fade->length);
+}
+
 static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const hotcue_keylock_tail *tail, const deck *d,
                        unsigned callback_frames, unsigned render_age, double reference_block, double step,
                        bool segment_boundary, bool incoming_ready,
@@ -2078,7 +2088,12 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         outgoing = t->promoted_release ? t->promoted_outgoing_gain : 1;
     } else {
         if (t->promoted_release) {
-            outgoing = fmax(0, t->promoted_outgoing_gain - (double)t->age / t->length);
+            double phase = transition->saved_loop_report_phase;
+            outgoing = promoted_release_outgoing_gain(t, t->age, phase);
+            if (t->reference_fade_step && !t->tempo_retire_age) {
+                double age = t->age * t->reference_fade_step - phase;
+                incoming = fmax(0, fmin(age, PREPARED_HOTCUE_FADE_LEAD)) / (PREPARED_HOTCUE_FADE_LEAD + 1);
+            }
             if (t->tail_count == t->length && !t->prepared_release) {
                 double gain = promoted_overlap_gain(t, *left, *right, incoming, outgoing);
                 incoming *= gain;
@@ -2811,7 +2826,7 @@ static bool prepared_hotcue_waits_for_file(const dry_transition *transition, dou
         (position < 0 || (transition->preview_silent_until && frame <= transition->preview_silent_until));
 }
 
-enum { PREPARED_HOTCUE_FADE_LEAD = 255, SAVED_LOOP_TEMPO_LEAD = 512 };
+enum { SAVED_LOOP_TEMPO_LEAD = 512 };
 
 static unsigned prepared_hotcue_fade_length(double output_rate) {
     return (unsigned)fmax(1, round(PREPARED_HOTCUE_FADE_LEAD * output_rate / 44100)) + 1;
@@ -3374,7 +3389,7 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
         for (unsigned i = 0; i < tail.tail_count; ++i) {
             unsigned at = prior.tail_read + i;
             double gain = fmax(0, steps - i) / prior.length;
-            double earlier_gain = prepared_release ? fmax(0, prior.promoted_outgoing_gain - (double)at / prior.length) : 1;
+            double earlier_gain = prepared_release ? promoted_release_outgoing_gain(&prior, at, t->saved_loop_report_phase) : 1;
             samples->left[i] = samples->left[i] * gain + (at < prior.tail_count ? overlap->left[at] * earlier_gain : 0);
             samples->right[i] = samples->right[i] * gain + (at < prior.tail_count ? overlap->right[at] * earlier_gain : 0);
         }
@@ -3625,6 +3640,9 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
                 double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
                 // The scheduled fade starts on the reference clock before output rounding.
                 transition->saved_loop_report_phase = round(reference) - PREPARED_HOTCUE_FADE_LEAD + late - now;
+                if (tail.prepared_release && !tail.promoted_signed_entry && !has_tempo_change &&
+                    !transition->prepared_end.active)
+                    tail.reference_fade_step = 44100 / e->rate;
             }
         }
     }

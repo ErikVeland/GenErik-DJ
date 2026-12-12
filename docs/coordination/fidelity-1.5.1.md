@@ -255,6 +255,24 @@ The 108 prepared file-end windows and the 576 cold file-end captures reproduced 
 The native renderer, 25 focused Swift cases and iOS ARM64 syntax check passed.
 Residual stereo differences and physical iPad acceptance remain open. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
 
+### R994 Reference-clock gains for prepared Flux release
+
+The incoming prepared voice now uses the same 44.1 kHz phase for its gain and cache read during a standard release.
+A settled outgoing preview uses that gain clock too, including when a tempo edit captures its remaining audio.
+The fade keeps the partial preview's starting gain. A signed incoming entry keeps its existing independent fade after the first readable segment.
+
+In 270 early file-start comparisons, the maximum fade error fell from 0.584% to 0.367% at 48 kHz and from 0.480% to 0.290% at 96 kHz.
+The 48 kHz synced 0.8× case that exposed the gain difference fell to 0.0134% relative RMS across the complete fade window.
+All 270 deadlines, 180 playable destinations and 90 Loop In fallbacks match the preceding replay. All 90 captures at 44.1 kHz match byte for byte.
+The error figures exclude the documented continuity case. The remaining stereo differences and physical iPad acceptance stay open.
+
+The native regression uses different cache levels in the two voices to check the gain independently of the read phase.
+It failed before the change and passed after it. The native renderer, 25 focused Swift cases and iOS ARM64 syntax check passed.
+The 108 prepared file-end windows and 576 cold file-end comparisons reproduce the preceding PCM byte for byte.
+All 48 prepared tempo-edit comparisons keep their handoff frames. The largest 96 kHz error fell from 0.430% to 0.304%.
+The largest increase in an individual 48 kHz tempo-edit comparison was 0.059 percentage points.
+Evidence is in `TestBuilds/r994-early-file-boundary/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
 ### R994 Saved-loop release at end of file
 
 The archived TDJ1 release can schedule a destination at or beyond EOF. At unity rate with Key Lock on, the incoming voice plays any readable pre-roll and the outgoing voice completes its fade. GenErik had replaced the destination with the loop cursor, which replayed part of the loop. It now keeps the live release destination, bounds stream preparation to the source, and ends at the file length after the fade. The unity-rate projection uses the mixer read head. An extra source frame in the report had moved some requests one grid tick. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stream preparation](../../Replica/Sources/TDJCore/SourceControlPlanning.swift)
