@@ -696,6 +696,31 @@ release and cancellation of the alternate ticket. The native renderer,
 `TestBuilds/r994-eof-tempo-admission/`. Physical iPad acceptance stays
 deferred.
 
+### R994 Stereo gain across exact-EOF tempo overlaps
+
+GenErik now reads the outgoing prepared audio at its cache cursor after the
+displayed position reaches EOF. If a tempo replacement overlaps the original
+prepared release, each retiring voice keeps its own gain ramp. A single
+retiring voice also keeps the gain of its cache record overlap.
+
+The two stereo excerpts use the same prepared PCM in both mixers. Across
+24 comparisons, the median relative RMS error fell from 0.20424% to 0.10937%.
+The largest error fell from 24.86% to 0.25629%. The I Like It overlap that
+previously rose to 21.72% now measures 0.13962%. Twelve comparisons improved
+and twelve reproduced their previous error. The remaining small PCM
+differences stay open.
+
+All 72 prepared tagged replays still match the last audible TDJ1 frame.
+The 104 voice starts, source positions and deadlines stay fixed. The largest
+tagged sample step fell from 0.00487 to 0.00293 on a ±1 sample scale. The
+cold, original-cache-only and 460 earlier interior cases reproduced
+byte for byte.
+
+The native fixture checks three overlapping gains and the first outgoing
+sample after the displayed position reaches EOF. The native renderer,
+34 focused Swift cases and iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-eof-tempo-gains/`. Physical iPad acceptance stays deferred.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)

@@ -801,6 +801,9 @@ static void check_saved_loop_release_at_file_end() {
         double next_rate = 0;
         bool cancel_alternate = false;
         unsigned callback_frames = 0;
+        unsigned checked_frame = 0;
+        float checked_left = 0;
+        unsigned marked_cache_frame = 0;
     };
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
@@ -816,8 +819,11 @@ static void check_saved_loop_release_at_file_end() {
         {true, loop_end, 44416, loop_end, 44612, 0.5, 0, false},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28408, true, 27514, 1.25},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28456, true, 27690, 1.25, true},
-        {true, loop_end, 3200, loop_end, 28074, 0.8, 28200, true, 27690, 1.25},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28200, true, 27690, 1.25,
+         false, 128, 28010, 0.25f * 190 / 256},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28073, true, 27690, 1.25, false, 64},
+        {true, loop_end, 3200, loop_end, 28074, 0.8, 28393, true, 27882, 1.25,
+         false, 64, 28139, 0.252f * 255 / 256, 82689},
         {true, loop_end + 256, 3200, loop_end, 28074, 0.8, 28649, true, 28138, 1.25},
         {true, loop_end, 3200, loop_end, 28074, 0.8, 28520, true, 28138, 1.25},
     };
@@ -895,11 +901,17 @@ static void check_saved_loop_release_at_file_end() {
             std::vector<float> cache(2 * cache_frames, 0.25f);
             const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.speed, true) /
                                                      test.speed / 2200) * 2200;
+            if (test.marked_cache_frame) {
+                assert(test.marked_cache_frame >= first && test.marked_cache_frame - first < cache_frames);
+                cache[2 * (test.marked_cache_frame - first)] = 0.252f;
+            }
             tdj_saved_loop_cache_request request{7, 1, first, test.speed, rate, loop_end};
             tdj_saved_loop_cache_expect(engine, 0, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
             preview.saved_loop_cache_ticket = request.ticket;
             if (test.tempo_edit) {
+                if (test.marked_cache_frame)
+                    cache[2 * (test.marked_cache_frame - first)] = 0.25f;
                 const auto alternate_first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(
                     rate, rate, test.next_rate, true) / test.next_rate / 2200) * 2200;
                 tdj_saved_loop_cache_request alternate{8, 1, alternate_first, test.next_rate, rate, loop_end};
@@ -945,6 +957,8 @@ static void check_saved_loop_release_at_file_end() {
                 const unsigned count = test.tempo_edit > frame ? std::min(block, test.tempo_edit - frame) : block;
                 render(count);
                 for (unsigned i = 0; i < count; ++i) {
+                    if (frame + i == test.checked_frame)
+                        assert(std::abs(left[i] - test.checked_left) < 1e-6f);
                     if (std::abs(left[i]) > 1e-7f)
                         last_audible = frame + i;
                     if (frame + i >= check_from && frame + i <= test.last_audible + 1)

@@ -2021,7 +2021,7 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         else if (!t->scratch_press && !t->scratch_release && !t->linear_fade && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
         const prepared_loop_end *end = &transition->prepared_end;
-        if (t->retire_eof_tail && end->active && end->stop_gain) {
+        if (t->retire_eof_tail && !t->weighted_tempo_tail && end->active && end->stop_gain) {
             // The old loop keeps its last gain step until its scheduled release.
             unsigned elapsed = t->age - end->stop_age + (d->promoted_exit != PROMOTED_EXIT_MIXING);
             outgoing *= elapsed < end->stop_gain ? (double)(end->stop_gain - elapsed) / end->stop_gain : 0;
@@ -2064,9 +2064,11 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
     bool prepared_preview = slot && unlooped_preview_cache_matches(e, d, slot) &&
         saved_loop_cache_covers_tail(slot, d->position,
             d->position + frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
-    bool prepared_exit = slot && d->tempo_change.follows_exit && slot->released &&
-        saved_loop_cache_playback_matches(e, d, slot) && saved_loop_cache_covers_tail(slot, d->position,
-            d->position + frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
+    bool released_voice = slot && d->tempo_change.follows_exit && slot->released;
+    double tail_start = released_voice && transition->prepared_end.active ? transition->prepared_end.cursor : d->position;
+    bool prepared_exit = released_voice && saved_loop_cache_playback_matches(e, d, slot) &&
+        saved_loop_cache_covers_tail(slot, tail_start,
+            tail_start + frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
     bool live = transition->playing && (!transition->hotcue.length || (outgoing_fade_frames && prepared_preview)) &&
         !d->stream_failed && !d->vocal_mode && !stem_active(d);
     bool prepared = slot && (prepared_preview || prepared_exit || saved_loop_cache_matches(e, d, slot));
@@ -2078,7 +2080,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
         unsigned count = frames < HOTCUE_KEYLOCK_TAIL_CAPACITY ? frames : HOTCUE_KEYLOCK_TAIL_CAPACITY;
         if (prepared) {
             double step = 44100 / e->rate * slot->source_frames_per_cache_frame;
-            double cursor = saved_loop_cache_offset(slot, d->position, e->rate);
+            double cursor = saved_loop_cache_offset(slot, tail_start, e->rate);
             if (d->promoted_exit == PROMOTED_EXIT_QUEUED && !prepared_preview && !prepared_exit &&
                 e->rate == 44100 && slot->request.source_rate == 44100 && cursor >= 0) {
                 /**
@@ -2099,7 +2101,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                     if (offset >= cache_loop_end)
                         offset = tdj_loop_wrap_position(offset, cache_loop_start, cache_loop_end);
                 } else {
-                    double position = d->position + i * step;
+                    double position = tail_start + i * step;
                     if (!prepared_preview && !prepared_exit && position >= d->loop_end)
                         position = frame_in_loop(d, position);
                     offset = saved_loop_cache_offset(slot, position, e->rate);
@@ -2112,14 +2114,14 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
             tail_count = tdj_keylock_copy_tail(keylock, count, tail->left, tail->right);
         }
     }
-    bool cache_tail_overlap = tail_count && (prepared_preview || cache_loop_end) &&
-        e->rate == 44100 && slot->has_chunk_overlaps;
+    bool cache_tail_overlap = tail_count && (prepared_preview || cache_loop_end ||
+        (prepared_exit && transition->prepared_end.active)) && e->rate == 44100 && slot->has_chunk_overlaps;
     return (hotcue_transition){.outgoing_frame = d->position, .outgoing_l = transition->last_l,
                                .outgoing_r = transition->last_r, .length = length, .tail_count = tail_count,
                                .read_outgoing = live && !spectral, .outgoing_fade_frames = outgoing_fade_frames,
                                .cache_tail_overlap = cache_tail_overlap,
                                .cache_tail_loop_start = cache_loop_start, .cache_tail_loop_end = cache_loop_end,
-                               .cache_tail_start = cache_tail_overlap ? (unsigned)saved_loop_cache_offset(slot, d->position, e->rate) : 0};
+                               .cache_tail_start = cache_tail_overlap ? (unsigned)saved_loop_cache_offset(slot, tail_start, e->rate) : 0};
 }
 
 static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
@@ -3186,11 +3188,18 @@ static bool prepared_loop_release_has_tail(const dry_transition *transition) {
         !fade->promoted_signed_entry && !transition->prepared_end.active;
 }
 
-static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int index) {
+static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int index,
+                                                           bool postroll_overlap, unsigned segment_age) {
     deck *d = &e->decks[index];
     dry_transition *t = &e->transitions[index];
-    bool prepared_release = prepared_loop_release_has_tail(t);
     hotcue_transition prior = t->hotcue;
+    bool independent_postroll = postroll_overlap && prior.prepared_release && !prior.promoted_signed_entry &&
+        prior.tail_count == prior.length;
+    bool prepared_release = prepared_loop_release_has_tail(t) || independent_postroll;
+    if (independent_postroll) {
+        unsigned part = segment_age < prior.age ? segment_age : prior.age;
+        prior.tempo_retire_age = prior.age - part + 1;
+    }
     hotcue_keylock_tail *samples = &e->hotcue_tails[index];
     hotcue_keylock_tail *overlap = &e->held_tempo_overlap;
     size_t bytes = prior.tail_count * sizeof(float);
@@ -3198,6 +3207,9 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
     memcpy(overlap->right, samples->right, bytes);
     t->hotcue.length = 0;
     hotcue_transition tail = playing_voice_tail(e, index);
+    // The combined file-end tail has more than one cache cursor.
+    if (d->tempo_change.follows_exit && t->prepared_end.active)
+        tail.cache_tail_overlap = false;
     unsigned remaining = prior.length - prior.age;
     double step = source_rate(e, d) * d->asset->rate / e->rate;
     if (tail.read_outgoing) {
@@ -3306,7 +3318,8 @@ static bool select_saved_loop_tempo_cache(tdj_engine *e, int index, deck *d, sav
     return false;
 }
 
-static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned length, unsigned segment_remaining) {
+static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned length, unsigned segment_remaining,
+                                         unsigned segment_age) {
     deck *d = &e->decks[index];
     dry_transition *t = &e->transitions[index];
     saved_loop_tempo_change *change = &d->tempo_change;
@@ -3340,12 +3353,14 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
             return;
         }
     }
-    hotcue_transition tail = overlapping ? overlapping_saved_loop_tempo_tail(e, index) : playing_voice_tail(e, index);
+    bool postroll_overlap = postroll && overlapping && d->promoted_exit == PROMOTED_EXIT_MIXING;
+    hotcue_transition tail = overlapping ? overlapping_saved_loop_tempo_tail(e, index, postroll_overlap, segment_age)
+                                         : playing_voice_tail(e, index);
     tail.length = length;
     tail.continuous = true;
     tail.tempo_fade = true;
     tail.unlooped_outgoing = change->follows_exit;
-    tail.retire_eof_tail = postroll && overlapping && d->promoted_exit == PROMOTED_EXIT_MIXING;
+    tail.retire_eof_tail = postroll_overlap;
     tail.stop_step = change->outgoing_speed * d->asset->rate / e->rate;
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     bool held = change->keeps_loop;
@@ -8039,7 +8054,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                         if (skip)
                             consume_saved_loop_tempo_changes(d, skip, d->tempo_change.outgoing_speed);
                         if (e->frame + preview_fade_length > d->tempo_change.deadline)
-                            begin_saved_loop_tempo_change(e, i, preview_fade_length, segment);
+                            begin_saved_loop_tempo_change(e, i, preview_fade_length, segment, 0);
                     }
                 }
             }
@@ -8095,7 +8110,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                         if (skip)
                             consume_saved_loop_tempo_changes(d, skip, d->tempo_change.outgoing_speed);
                         if (e->frame + preview_fade_length > d->tempo_change.deadline)
-                            begin_saved_loop_tempo_change(e, i, preview_fade_length, 0);
+                            begin_saved_loop_tempo_change(e, i, preview_fade_length, 0, f % hotcue_segment_frames);
                     }
                 }
             }
@@ -8587,7 +8602,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 }
             }
             bool prepared_end_finished = prepared_end->active && prepared_end->stop_frame && !d->jump_pending &&
-                (!fade->length || fade->retire_eof_tail) &&
+                (!fade->length || (fade->retire_eof_tail &&
+                  (!fade->weighted_tempo_tail || fade->tail_read >= fade->tempo_tail_frames))) &&
                 e->frame - prepared_end->stop_frame + 1 >= prepared_end->stop_gain;
             if (prepared_end_finished || (d->terminal_flux_end && e->frame + 1 >= d->terminal_flux_end) ||
                 (terminal_pad && e->frame + 1 >= d->pad_preview_return_frame)) {
