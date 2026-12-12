@@ -206,7 +206,7 @@ typedef struct {
     tdj_saved_loop_cache_request request;
     double source_frames_per_cache_frame;
     uint32_t frames;
-    bool released, has_chunk_overlaps;
+    bool released, has_chunk_overlaps, waiting_for_tempo;
     float pcm[];
 } saved_loop_cache;
 
@@ -497,8 +497,7 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
     }
 }
 
-static void reset_deck_keylock(tdj_engine *e, int index) {
-    release_saved_loop_cache(e, index);
+static void reset_deck_keylock_voice(tdj_engine *e, int index) {
     e->decks[index].scratch_prime.deadline = 0;
     tdj_keylock_reset(e->keylocks[index]);
     if (e->decks[index].stem_split) {
@@ -506,6 +505,11 @@ static void reset_deck_keylock(tdj_engine *e, int index) {
         if (bypass)
             tdj_keylock_reset(bypass);
     }
+}
+
+static void reset_deck_keylock(tdj_engine *e, int index) {
+    release_saved_loop_cache(e, index);
+    reset_deck_keylock_voice(e, index);
 }
 
 static double terminal_flux_gain(const deck *d, uint64_t frame) {
@@ -852,7 +856,7 @@ static double source_rate(tdj_engine *e, deck *d) {
 }
 
 static bool saved_loop_cache_playback_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
-    return d->asset && d->asset->rate == slot->request.source_rate && d->keylock && !d->loop_rolling &&
+    return !slot->waiting_for_tempo && d->asset && d->asset->rate == slot->request.source_rate && d->keylock && !d->loop_rolling &&
         !d->map.count && !d->groove.mode && !d->braking && !d->vocal_mode && !d->stem_split &&
         (!d->asset->stems[0] || d->stem_mix == TDJ_STEM_DEFAULT) &&
         d->performance_rate == 1 && slot->request.generation == d->generation &&
@@ -924,6 +928,13 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     if (!slot)
         return 0;
+    if (slot->waiting_for_tempo) {
+        if (!e->transitions[index].saved_loop_audition || !d->touch_active || !d->loop_enabled ||
+            slot->request.generation != d->generation || slot->request.loop_start != d->loop_start ||
+            slot->request.loop_end != d->loop_end)
+            release_saved_loop_cache(e, index);
+        return 0;
+    }
     prepared_loop_end *end = &e->transitions[index].prepared_end;
     if (end->active) {
         bool matches = end->freeze_return ? unlooped_preview_cache_matches(e, d, slot)
@@ -3088,10 +3099,18 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     tail.unlooped_outgoing = change->follows_exit;
     tail.stop_step = change->outgoing_speed * d->asset->rate / e->rate;
     d->position = saved_loop_tempo_fade_entry(d, change);
-    if (change->follows_exit)
-        release_saved_loop_cache(e, index);
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    bool keep_cache = change->keeps_loop && slot;
+    /**
+     * Keep the admitted cache immutable while the held loop plays at another rate.
+     */
+    if (keep_cache)
+        slot->waiting_for_tempo = slot->request.speed != change->incoming_speed;
     consume_saved_loop_tempo_changes(d, 1, change->incoming_speed);
-    reset_deck_keylock(e, index);
+    if (keep_cache)
+        reset_deck_keylock_voice(e, index);
+    else
+        reset_deck_keylock(e, index);
     t->hotcue = tail;
     t->pending = false;
     t->remaining = 0;
@@ -3514,6 +3533,7 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
     double first = floor(fmax(0, d->position) / slot->source_frames_per_cache_frame);
     double last = ceil(d->loop_end / slot->source_frames_per_cache_frame) + 1;
     slot->released = false;
+    slot->waiting_for_tempo = false;
     double cue_error = fabs(cue - slot->request.loop_start);
     bool matches = slot->request.loop_end == 0
         ? (d->ordinary_freeze ? cue_error < 1e-6 : cue_error == 0) && unlooped_preview_cache_matches(e, d, slot) &&

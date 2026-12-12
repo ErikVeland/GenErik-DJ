@@ -397,8 +397,31 @@ lift frame. One intermediate fade ran 12 frames early and used a different rate 
 cases. The native renderer check, 26 focused Swift cases and iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-held-tempo-burst/`.
 
-Tempo bursts across release, archived musical PCM and other source rates remain open.
-Physical iPad acceptance stays deferred.
+Tempo bursts across release and other source rates remain open. Physical iPad acceptance
+stays deferred.
+
+### R994 Prepared audio after returning to the saved-loop tempo
+
+The stereo comparison renders two music excerpts through the original TDJ1 cache worker
+and mixer. The native worker generated the same 110 cache records from the track PCM
+within 0.000011% relative RMS error. The replay covers 0.8× and 1.25× at 44.1 kHz, with
+Sync off and on.
+
+GenErik now keeps the admitted cache immutable while a held loop plays at another rate.
+It uses live Key Lock during the excursion and resumes the prepared samples at the
+scheduled fade back to the cached rate. Both deck routes passed the native check, including
+cancellation of future preparation while the original cache was still owned. [Renderer check](../../Replica/Scripts/keylock-render-check.cpp)
+
+Across 24 prepared returns, the median settled stereo RMS error at the same output frames
+fell from 141.34% to 28.11% of the TDJ1 signal RMS. The remaining offset was up to 13 output
+frames. With the settled samples aligned, the largest error was 0.2675%. The 32 cold pairs
+and eight prepared pairs that finished at a different rate reproduced their previous PCM.
+Each resident and streamed pair matched, and the 204 tagged burst cases retained their
+fade and lift timing. The native renderer, 26 Swift cases and iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-tempo-music/`.
+
+Exact source entry and fade PCM remain open. A new rate still uses live Key Lock when
+prepared audio is unavailable. Physical iPad acceptance stays deferred.
 
 ### R994 Tempo edits during and after a saved-loop release
 

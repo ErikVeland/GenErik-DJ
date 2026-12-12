@@ -971,6 +971,7 @@ static void check_saved_loop_tempo_edit() {
         unsigned repeat_after = 0;
         unsigned release_edit_frame = 0;
         const Burst *burst = nullptr;
+        bool restore_prepared_cache = false;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -1023,6 +1024,8 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 64, 1, true, 47675, true, false, 48310, 3709, 1536, 0, 0, 0, &same_frame},
         {0.8, 1.25, 64, 0, false, 46534, true, true, 66150, 27992, 1536, 0, 0, 0, &six},
         {1.25, 0.8, 64, 0, false, 47674, true, false, 48310, 3709, 1536, 0, 0, 0, &twenty},
+        {1.25, 0.8, 64, 0, true, 46623, true, true, 66150, 18366, 1536, 0, 576, 0, nullptr, true},
+        {0.8, 1.25, 64, 1, true, 46263, true, false, 47082, 3709, 1536, 0, 576, 0, nullptr, true},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1106,7 +1109,7 @@ static void check_saved_loop_tempo_edit() {
             assert(other.state == TDJ_PLAYING);
             return test.deck == 0 ? state.a : state.b;
         };
-        const bool align_archive_clock = test.release_edit_frame || test.burst;
+        const bool align_archive_clock = test.release_edit_frame || test.burst || test.restore_prepared_cache;
         const auto press = test.synced ? std::lround(2 * 22050 / test.old_speed) - lead
                                        : 2 * 22050 + (align_archive_clock ? 0 : 11130);
         render(press);
@@ -1221,7 +1224,16 @@ static void check_saved_loop_tempo_edit() {
             continue;
         }
         if (test.repeat_after) {
+            const float prepared_left = last_left;
+            const float prepared_right = last_right;
             render(test.repeat_after, true);
+            if (test.restore_prepared_cache) {
+                assert(std::abs(last_left - prepared_left) > 0.05f);
+                /**
+                 * The controller can cancel preparation while the admitted cache is still in use.
+                 */
+                tdj_saved_loop_cache_expect(engine, test.deck, 0);
+            }
             const auto before_repeat = snapshot();
             assert(before_repeat.loop_enabled && before_repeat.touch_active && !before_repeat.jump_pending);
             tempo.value = (test.synced ? 120 : 1) * test.old_speed;
@@ -1247,6 +1259,10 @@ static void check_saved_loop_tempo_edit() {
             render(lead + test.block - until_fade - 1, true);
             assert(std::abs(snapshot().source_frame - test.archive_report) <= 16);
             render(lift_frame - edit_frame - test.repeat_after - lead - test.block, true);
+            if (test.restore_prepared_cache) {
+                assert(std::abs(last_left - prepared_left) < 1e-4f);
+                assert(std::abs(last_right - prepared_right) < 1e-4f);
+            }
             const auto held = snapshot();
             assert(held.loop_start == rate && held.loop_end == loop_end && held.continuing_frame == before.continuing_frame);
             release();
