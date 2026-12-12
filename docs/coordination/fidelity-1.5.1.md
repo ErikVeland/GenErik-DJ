@@ -141,7 +141,19 @@ The ARMv7 replay matched the fixed-rate geometry at 43 sampled speeds from 0.125
 
 The source model now uses a cubed Hamming window and the older magnitude buffer at the slower analysis hops. It derives the warm-up from the worker's output deficit. At 0.97× TDJ1 feeds 60 silent synthesis frames to the resampler before the first source read. The model keeps that fractional resampler position and discards the early output. All six earlier music sequences, covering 134 cache records, remained byte-for-byte identical. [Source model](../../tools/fidelity/key_lock_source.py)
 
-Of 29 source replays starting at cache chunk 0 or 2, 22 passed the PCM comparison. Their 87 records had a maximum relative RMS error of 0.00289%. Seven slow-rate fills exceeded the PCM tolerance after their weighted inputs and forward FFTs passed. Their first failing records differed by up to 9.46%. At 0.25×, 0.5× and 0.625×, the first divergent blocks had matching peak selections. Overlap-add also matched when supplied with the captured inverse FFT samples. Slow-rate phase continuity, native cache delivery and physical acceptance remain open. The results and input digests are in `TestBuilds/r994-keylock-rates.HhcTR3/`.
+In the initial sweep, 22 of 29 source replays passed the PCM comparison. Seven slow-rate fills exceeded the PCM tolerance after their weighted inputs and forward FFTs passed. Their first failing records differed by up to 9.46%. At 0.25×, 0.5× and 0.625×, the first divergent blocks had matching peak selections. Overlap-add also matched when supplied with the captured inverse FFT samples. The initial results and input digests are in `TestBuilds/r994-keylock-rates.HhcTR3/`.
+
+### R994 Saved-loop Key Lock DC phase
+
+TDJ1 clears the analysis phase advance for the DC bin before it assigns frequency bins to peaks. The model kept that advance. At slow rates it could place the initial peak cursor several anchors ahead. Each later bin can move that cursor back by one position, so the error changed several low-frequency groups. The captured integer frequencies reproduced the affected groups exactly. The correction clears the DC advance and preserves the phase derived from the packed DC sample. [Spectrum model](../../tools/fidelity/key_lock_spectrum.py)
+
+All 29 noise replays passed after the correction, including the seven previous failures. Ten music replays and four tone replays also passed. Across the 171 cache records, the largest relative RMS error was 0.00289%. Consecutive archive records retained their 255-frame overlap. The six earlier music sequences supplied to the host mixer, covering 134 records, remained byte-for-byte identical. The source comparison covers fresh cache fills at chunks 0 and 2. Native cache preparation, bounded delivery and physical acceptance remain open. The replay results and input digests are in `TestBuilds/r994-keylock-slow-phase.aw32gk/`.
+
+### R994 Saved-loop Key Lock slow-rate mixer replay
+
+The `--slow-rates` host replay covers 0.5× and 0.625× at 64 frames per callback. Two music excerpts, two lift times and Sync off and on give 16 releases and 16 hold controls. The source PCM model supplies 164 cache records across the two excerpts. The largest relative RMS error against archive cache PCM was 0.000733%. [Host mixer replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+The largest handoff level error fell from 5.46 dB with current playback to 1.94 dB with reconstructed cache audio and the existing fade. It fell to 0.017 dB with the linear fade. The renderer matched source requests and deadlines in every case. Resident and streamed output agreed, and the measured windows contained no silent stereo frames. The default 0.8×, 1.25× and 1.5× report for the first music excerpt was byte-for-byte identical to the earlier report. The probe uses prepared PCM on the Mac. The app still needs native cache delivery and physical acceptance. [DC phase results](#r994-saved-loop-key-lock-dc-phase)
 
 ### R994 session clip lookup
 

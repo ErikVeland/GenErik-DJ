@@ -117,6 +117,8 @@ class PeakSelector:
         phase[0] = PI if packed[0].real < 0 else 0
         nominal = self.nominal_advance[:active_bins]
         advance = nominal + principal_phase(phase - (self.previous_phase[:active_bins] + nominal))
+        # TDJ1 fixes the DC frequency at zero before it assigns bins to peaks.
+        advance[0] = 0
         self.previous_phase[:active_bins] = phase
 
         magnitude = np.maximum(np.abs(packed), np.float32(1e-8))

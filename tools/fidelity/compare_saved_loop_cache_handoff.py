@@ -22,6 +22,7 @@ from key_lock_source import cache_records
 
 HERE = Path(__file__).resolve().parent
 TRANSPORT = HERE.parents[1] / "Replica/Sources/CTDJTransport"
+SLOW_RATES = (0.5, 0.625)
 
 
 def source_pcm(wave_path):
@@ -47,7 +48,8 @@ def prepare(folder, track, pcm, speed):
             events = [("stretch", 0, chunk)]
             if chunk == first:
                 events.insert(0, ("pre-roll", 0, chunk))
-            worker.read(chunk, speed, events)
+            expected = events if chunk == first or speed in RATES else None
+            worker.read(chunk, speed, expected)
             records.append(cache_record(worker, chunk, speed)[1])
     finally:
         worker.close()
@@ -133,7 +135,7 @@ def cache_chunks(path, first):
 
 def compare(reference, probes, path, manifests, block):
     folder, track = path.parent, path.stem
-    for speed, synced, lift in product(RATES, (False, True), (16 * block, 42 * block)):
+    for speed, synced, lift in product(manifests, (False, True), (16 * block, 42 * block)):
         archive, source, deadline = reference.music(speed, synced, True, block, lift)
         archive_hold, _, _ = reference.music(speed, synced, False, block, lift, through=deadline)
         assert all(play[:lift] == hold[:lift] for play, hold in zip(archive, archive_hold))
@@ -169,7 +171,8 @@ def main():
     parser.add_argument("wave", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--callback", type=int, choices=(64, 96, 128), default=64)
-    parser.add_argument("--prepare-rate", type=float, choices=RATES, help=argparse.SUPPRESS)
+    parser.add_argument("--slow-rates", action="store_true", help="run the 0.5× and 0.625× replay cases")
+    parser.add_argument("--prepare-rate", type=float, choices=RATES + SLOW_RATES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     folder = args.output.resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -182,7 +185,7 @@ def main():
 
     probes = build_probes(folder)
     manifests = {}
-    for speed in RATES:
+    for speed in SLOW_RATES if args.slow_rates else RATES:
         result = run([sys.executable, Path(__file__).resolve(), args.archive.resolve(), args.wave.resolve(), "--output",
                       folder, "--prepare-rate", str(speed)], check=True, stdout=PIPE, text=True)
         manifests[speed] = json.loads(result.stdout)
