@@ -241,6 +241,7 @@ The three new tests failed before the fix. All 39 focused sync tests passed afte
 
 - [x] Reproduce the first read, replacement, rollback and cancellation crossing the provider wait.
 - [x] Check the gate after provider access and inside the coordinated operations.
+- [x] Check the gate between blocks during provider reads and source revision verification. [Read checkpoints](../../coordination/external-library-sync-2.0.md#pause-during-provider-reads)
 - [x] Clear a denied replacement from the journal and retain any earlier write for recovery.
 - [x] Run the focused sync and security-scope checks. All 48 Swift tests passed.
 - [ ] Verify the result with the provider used by each qualified connector. [Host evidence](../../coordination/external-library-sync-2.0.md#playback-gate-at-the-provider-boundary)

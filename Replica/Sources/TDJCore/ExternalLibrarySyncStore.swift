@@ -1,9 +1,14 @@
+import CryptoKit
 import Foundation
 
 public struct ExternalLibraryRevision: Codable, Equatable, Hashable, Sendable {
     public let digest: String
 
-    public init(data: Data) { digest = analysisDigest(data) }
+    public init(data: Data) { self.init(sha256: SHA256.hash(data: data)) }
+
+    package init(sha256: SHA256.Digest) {
+        digest = sha256.map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {

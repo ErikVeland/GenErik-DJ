@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import TDJCore
 import os
@@ -49,9 +50,9 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
     ) async throws {
         try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check in
             try Self.coordinatedWrite(url) { coordinatedURL in
-                try check()
-                let current = try Data(contentsOf: coordinatedURL)
-                guard ExternalLibraryRevision(data: current) == expectedRevision else {
+                var hash = SHA256()
+                try Self.readChunks(at: coordinatedURL, check: check) { hash.update(data: $0) }
+                guard ExternalLibraryRevision(sha256: hash.finalize()) == expectedRevision else {
                     throw ExternalLibraryFileAccessError.sourceChanged
                 }
                 try check()
@@ -93,13 +94,26 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
             readingItemAt: url, options: [], error: &coordinationError
         ) { coordinatedURL in
             readResult = Result {
-                try check()
-                return try Data(contentsOf: coordinatedURL)
+                var bytes = Data()
+                try readChunks(at: coordinatedURL, check: check) { bytes.append($0) }
+                return bytes
             }
         }
         if let coordinationError { throw coordinationError }
         guard let readResult else { throw CocoaError(.fileReadUnknown) }
         return try readResult.get()
+    }
+
+    private static func readChunks(at url: URL, check: ExternalLibrarySyncCheck, consume: (Data) -> Void) throws {
+        try check()
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        while true {
+            try check()
+            guard let chunk = try file.read(upToCount: 1_048_576), !chunk.isEmpty else { break }
+            consume(chunk)
+        }
+        try check()
     }
 
     private static func coordinatedWrite(_ url: URL, operation: (URL) throws -> Void) throws {

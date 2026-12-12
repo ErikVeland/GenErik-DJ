@@ -188,6 +188,12 @@ The host tests delay provider access on disposable files. They check the first r
 
 All five cases reproduced before the change and passed after it. All 48 focused Swift tests passed. Logs and source hashes are in `TestBuilds/r994-coordinated-library-gate/`.
 
+#### Pause during provider reads
+
+The coordinated reader checks the playback gate between 1 MiB reads. Revision verification before replacement hashes the original in the same chunks. A pause during verification leaves the original file in place. The final gate check still runs immediately before the atomic replacement.
+
+The local regression uses a disposable file with three full chunks and a short final chunk. It tests a pause during a plain read and during replacement verification. All 63 focused Swift tests and the iOS ARM64 syntax check passed. iPad provider access and large atomic write timing remain open. Evidence is in `TestBuilds/r994-yield-during-provider-read/`.
+
 ### Verify new playlist members
 
 A playlist update can add a track only after the last common snapshot links the same native ID and media identity. Both apps must still report that identity. The merger records a playlist-order conflict if a new member fails that check. Existing members can move, and the list keeps repeated occurrences.

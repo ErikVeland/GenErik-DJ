@@ -271,6 +271,40 @@ func multiFileTransactionVerifiesRollbackReadBack(hasNewerEdit: Bool) async thro
 }
 
 @Test(arguments: [false, true])
+func coordinatedLibraryFileAccessYieldsDuringRead(replacing: Bool) async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let original = Data(repeating: 0x5a, count: 3 * 1_048_576 + 17)
+    try original.write(to: fixture.first)
+    let checks = OSAllocatedUnfairLock(initialState: 0)
+    let access = CoordinatedExternalLibraryFileAccess()
+    let check: ExternalLibrarySyncCheck = {
+        let count = checks.withLock { count in
+            count += 1
+            return count
+        }
+        if count >= 5 { throw WaveformWorkPaused() }
+    }
+    let revision = ExternalLibraryRevision(data: original)
+
+    do {
+        if replacing {
+            try await access.replace(fixture.updated, at: fixture.first, expectedRevision: revision, checkWorkAllowed: check)
+        } else {
+            _ = try await access.read(at: fixture.first, checkWorkAllowed: check)
+        }
+        Issue.record("Expected the read to stop when playback starts.")
+    } catch let deferred as ExternalLibraryFileWorkDeferred {
+        #expect(deferred.cause is WaveformWorkPaused)
+    }
+
+    #expect(try Data(contentsOf: fixture.first) == original)
+    #expect(try await access.read(at: fixture.first, checkWorkAllowed: {}) == original)
+    try await access.replace(fixture.updated, at: fixture.first, expectedRevision: revision, checkWorkAllowed: {})
+    #expect(try Data(contentsOf: fixture.first) == fixture.updated)
+}
+
+@Test(arguments: [false, true])
 func multiFileTransactionRechecksGateAfterProviderWriteWait(pauseAfterFirstWrite: Bool) async throws {
     let fixture = try BatchFixture()
     defer { fixture.cleanUp() }
