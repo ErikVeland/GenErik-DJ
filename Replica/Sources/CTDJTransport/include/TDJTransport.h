@@ -282,7 +282,10 @@ typedef struct {
     uint64_t ticket, generation, first_frame;
     // A zero loop_end prepares an unlooped preview at loop_start.
     double speed, loop_start, loop_end;
+    // Native source rate. Zero denotes a 44.1 kHz source.
+    double source_rate;
 } tdj_saved_loop_cache_request;
+float tdj_saved_loop_cache_rate(double speed, double source_rate);
 /**
  * Sets the ticket a future preview can adopt. Zero invalidates pending preparation.
  */

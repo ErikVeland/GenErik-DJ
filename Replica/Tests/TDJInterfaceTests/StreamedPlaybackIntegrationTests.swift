@@ -1361,10 +1361,12 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
-    @MainActor func savedFreezePadsUseTheirOwnPreparedKeyLockReturns(padFirst: Bool, waveformAudible: Bool) async throws {
-        let rate = 44100.0
-        let (streamed, reference, root, track, _) = try await fixture(outputRate: rate)
+    @Test(.timeLimit(.minutes(1)), arguments: [44100.0, 48000.0], [(false, false), (false, true), (true, false), (true, true)])
+    @MainActor func savedFreezePadsUseTheirOwnPreparedKeyLockReturns(
+        rate: Double, gestures: (padFirst: Bool, waveformAudible: Bool)
+    ) async throws {
+        let (padFirst, waveformAudible) = gestures
+        let (streamed, reference, root, track, _) = try await fixture(outputRate: 44100, sourceRate: rate)
         defer {
             streamed.stopAudio()
             reference.stopAudio()
@@ -1403,7 +1405,8 @@ import Testing
             model.pressHotcuePad(slot: slot, deck: .a)
             await streamed.flushSourcePreparations()
             let admitted = try #require(streamed.core.snapshot()?.a)
-            let archiveRead = (Double(Int(Float(cue) / Float(0.8))) - 318) * Double(Float(0.8))
+            let clockCue = cue * 44100 / rate
+            let archiveRead = (Double(Int(Float(clockCue) / Float(0.8))) - 318) * Double(Float(0.8)) * rate / 44100
             #expect(admitted.touchStart == cue)
             #expect(admitted.sourceFrame == (waveformAudible ? archiveRead : cue))
             for _ in 0..<4 { _ = streamed.core.renderOffline(frames: 128) }

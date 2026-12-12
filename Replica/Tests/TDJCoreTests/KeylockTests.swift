@@ -169,12 +169,11 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(error < 0.001)
 }
 
-@Test(arguments: [44100.0, 48000.0])
-@MainActor func parkedSavedLoopPreparationKeepsItsLaunchClock(outputRate: Double) async throws {
-    let sourceRate = 44100.0
+@Test(arguments: [44100.0, 48000.0], [44100.0, 48000.0])
+@MainActor func parkedSavedLoopPreparationKeepsItsLaunchClock(outputRate: Double, sourceRate: Double) async throws {
     let asset = try tonalAsset(rate: sourceRate)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: sourceRate)
-    let loop = 44100.0..<66150
+    let loop = sourceRate..<(sourceRate * 1.5)
 
     func parkedTransport() throws -> (SampleTransport, UInt64) {
         let core = try SampleTransport(sampleRate: outputRate)
@@ -225,9 +224,8 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
 }
 
-@Test(arguments: [0.8, 1.25])
-func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double) throws {
-    let rate = 44100.0
+@Test(arguments: [0.8, 1.25], [44100.0, 48000.0])
+func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) throws {
     let asset = try tonalAsset(rate: rate, seconds: 1.5)
     let end = Double(asset.frames)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
@@ -241,12 +239,32 @@ func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double) throws {
     let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset))
     let cache = try #require(plan.generate(asset: asset) {})
     let firstFrame = Int(plan.request(ticket: 1).first_frame)
-    let fileEnd = Int((end / state.speed).rounded(.up)) - firstFrame
+    let fileEnd = Int((end * 44100 / rate / state.speed).rounded(.up)) - firstFrame
     #expect(Int(cache.frames) >= fileEnd + 4096)
     #expect(Int(cache.frames) < fileEnd + 4096 + 2455)
     let tail = (fileEnd + 255)..<(fileEnd + 512)
     try #require(tail.upperBound <= cache.frames)
     #expect(cache.pcm[(tail.lowerBound * 2)..<(tail.upperBound * 2)].contains { abs($0) > 1e-5 })
+}
+
+@Test func nativeWAVCacheAtEffectiveUnityUsesRawStereo() throws {
+    let rate = 48000.0
+    let asset = try tonalAsset(rate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: 44100)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true)
+    try core.submitPreparedLoad(generation: generation)
+    try core.setFreeRate(44100 / rate, deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let state = try #require(core.snapshot()?.a)
+    let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
+    let cache = try #require(plan.generate(asset: asset) {})
+    let first = plan.request(ticket: 1).first_frame
+    #expect(first == 46200)
+    let reader = try asset.liveVocalReader()
+    var source = [Float](repeating: 0, count: Int(cache.frames) * 2)
+    try source.withUnsafeMutableBufferPointer { try reader(first, Int(cache.frames), $0.baseAddress!) }
+    #expect(cache.pcm == source)
 }
 
 @Test func unityKeylockBypassIsSampleIdentical() throws {

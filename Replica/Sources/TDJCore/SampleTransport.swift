@@ -62,6 +62,7 @@ public final class PCMAsset: @unchecked Sendable {
         pointer = asset
         frames = master.frames
         sampleRate = master.sampleRate
+        usesNativeRateForSavedLoopCache = master.usesNativeRateForSavedLoopCache
         streamCopy = nil
         stemParts = [master] + stems
     }
@@ -69,6 +70,7 @@ public final class PCMAsset: @unchecked Sendable {
     var accountedStreamingTelemetry = tdj_stream_telemetry()
     public let frames: UInt64
     public let sampleRate: Double
+    let usesNativeRateForSavedLoopCache: Bool
     public init(interleavedStereo: [Float], sampleRate: Double) throws {
         guard !interleavedStereo.isEmpty, interleavedStereo.count.isMultiple(of: 2),
             interleavedStereo.allSatisfy(\.isFinite),
@@ -80,19 +82,21 @@ public final class PCMAsset: @unchecked Sendable {
         streamCopy = nil
         frames = UInt64(interleavedStereo.count / 2)
         self.sampleRate = sampleRate
+        usesNativeRateForSavedLoopCache = true
     }
-    public init(mappedFile: URL, frames: UInt64, sampleRate: Double) throws {
+    public init(mappedFile: URL, frames: UInt64, sampleRate: Double, usesNativeRateForSavedLoopCache: Bool = true) throws {
         guard let pointer = mappedFile.path.withCString({ tdj_asset_map($0, frames, sampleRate) }) else {
             throw TransportError.cache("Invalid or incomplete PCM cache.")
         }
         self.pointer = pointer
         self.frames = frames
         self.sampleRate = sampleRate
+        self.usesNativeRateForSavedLoopCache = usesNativeRateForSavedLoopCache
         streamCopy = nil
     }
     public init(
         streamedFile: URL, frames: UInt64, sampleRate: Double, outputSampleRate: Double = 48000,
-        maximumOutputFrames: UInt32 = 4096, compactPool: Bool = false
+        maximumOutputFrames: UInt32 = 4096, compactPool: Bool = false, usesNativeRateForSavedLoopCache: Bool = true
     ) throws {
         var configuration = tdj_stream_config()
         configuration.output_rate = outputSampleRate
@@ -112,19 +116,23 @@ public final class PCMAsset: @unchecked Sendable {
         self.pointer = pointer
         self.frames = frames
         self.sampleRate = sampleRate
+        self.usesNativeRateForSavedLoopCache = usesNativeRateForSavedLoopCache
         streamingWorker = PCMStreamWorker(pointer: pointer)
         liveVocalFile = streamedFile
         streamCopy = { rate, maximum, compact in
             try PCMAsset(
                 streamedFile: streamedFile, frames: frames, sampleRate: sampleRate,
-                outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact)
+                outputSampleRate: rate, maximumOutputFrames: maximum, compactPool: compact,
+                usesNativeRateForSavedLoopCache: usesNativeRateForSavedLoopCache)
         }
     }
-    init(streamPointer: OpaquePointer, frames: UInt64, sampleRate: Double, streamCopy: @escaping StreamCopy) {
+    init(streamPointer: OpaquePointer, frames: UInt64, sampleRate: Double, usesNativeRateForSavedLoopCache: Bool,
+         streamCopy: @escaping StreamCopy) {
         pointer = streamPointer
         self.streamCopy = streamCopy
         self.frames = frames
         self.sampleRate = sampleRate
+        self.usesNativeRateForSavedLoopCache = usesNativeRateForSavedLoopCache
         streamingWorker = PCMStreamWorker(pointer: streamPointer)
     }
     package func copyForDeck(outputSampleRate: Double, maximumOutputFrames: UInt32, compactPool: Bool) throws -> PCMAsset {

@@ -559,6 +559,27 @@ rate of 1, which uses a raw record in TDJ1. Check the range of rates the worker 
 streamed and resident recall on 48 kHz music. The existing native renderer checks passed.
 Evidence is in `TestBuilds/r994-keylock-source-ingress.kHOUpp/`. Physical acceptance stays deferred.
 
+### R994 Native-rate WAV saved-loop preparation
+
+GenErik prepares WAVs at their native sample rate. The worker takes the archived cache rate. The mixer
+uses the source-to-cache frame ratio and keeps the deck speed for ticket matching. At a cache rate of 1,
+preparation copies raw frames in bounded reads. The cache keeps the existing preparation and cancellation gates.
+
+The 48 kHz validation used two WAV excerpts at 0.8× and 1.25×. All 48 pairs had identical stereo output
+for resident and streamed playback through pad recall, scratch, both lift orders and return. The prepared
+pad and settled return samples matched the corresponding archived cache records at the app read positions.
+The largest relative RMS difference was 0.000000302 of the reference level.
+
+All 49 targeted transport and app cases passed, including the 48 kHz EOF preparation and raw cache check.
+The 96 earlier 44.1 kHz music captures kept their recorded positions and stereo samples byte for byte.
+The native renderer and iOS ARM64 syntax checks passed. The syntax check retained the loop recorder warning.
+Evidence is in `TestBuilds/r994-native-rate-saved-loop.DOwlwZ/`.
+
+A separate 48-case archive mixer replay used the WAV rate in its voice metadata and supplied PCM at the
+requested return positions. All lift deadlines matched. The archive requested source audio 265–267 ms
+farther into the track at the return. The pad PCM matched before scratch started. Trace the source frame
+conversion through the archived scratch voice and lift message before changing the app's return position.
+
 ### R994 Freeze drag return at file end
 
 The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the

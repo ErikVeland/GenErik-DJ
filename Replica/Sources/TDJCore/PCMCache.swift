@@ -47,13 +47,14 @@ public enum PCMCache {
                 sourceURL, identity: track.analysis.contentSHA256, checkCancellation: checkCancellation)
         }
         let cache = directory.appendingPathComponent(track.id + "-stereo-f32-v1.pcm")
+        let source = sourceURL ?? store.mediaDirectory.appendingPathComponent(track.mediaFilename)
         let expectedBytes = frames * 8
         if let size = try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int64(size) == expectedBytes {
             return try asset(
                 cache: cache, frames: UInt64(frames), sampleRate: track.analysis.sampleRate, streamed: streamed,
-                outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool)
+                outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
+                usesNativeRateForSavedLoopCache: source.pathExtension.lowercased() == "wav")
         }
-        let source = sourceURL ?? store.mediaDirectory.appendingPathComponent(track.mediaFilename)
         if streamed {
             let decoder = try DecodedAudioSource.file(url: source)
             guard decoder.frames == frames, decoder.rate == track.analysis.sampleRate else {
@@ -77,7 +78,8 @@ public enum PCMCache {
         }
         return try asset(
             cache: cache, frames: UInt64(frames), sampleRate: track.analysis.sampleRate, streamed: streamed,
-            outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool)
+            outputSampleRate: outputSampleRate, maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
+            usesNativeRateForSavedLoopCache: source.pathExtension.lowercased() == "wav")
     }
     public static func writeStructurePCM(source: URL, destination: URL, matching analysis: AudioAnalysis) async throws {
         try await AnalysisWorker.shared.run { check in
@@ -136,13 +138,15 @@ public enum PCMCache {
     }
     private static func asset(
         cache: URL, frames: UInt64, sampleRate: Double, streamed: Bool, outputSampleRate: Double,
-        maximumOutputFrames: UInt32, compactPool: Bool
+        maximumOutputFrames: UInt32, compactPool: Bool, usesNativeRateForSavedLoopCache: Bool
     ) throws -> PCMAsset {
         if streamed {
             return try PCMAsset(
                 streamedFile: cache, frames: frames, sampleRate: sampleRate, outputSampleRate: outputSampleRate,
-                maximumOutputFrames: maximumOutputFrames, compactPool: compactPool)
+                maximumOutputFrames: maximumOutputFrames, compactPool: compactPool,
+                usesNativeRateForSavedLoopCache: usesNativeRateForSavedLoopCache)
         }
-        return try PCMAsset(mappedFile: cache, frames: frames, sampleRate: sampleRate)
+        return try PCMAsset(mappedFile: cache, frames: frames, sampleRate: sampleRate,
+                            usesNativeRateForSavedLoopCache: usesNativeRateForSavedLoopCache)
     }
 }

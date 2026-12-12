@@ -190,13 +190,13 @@ private struct FreezePadMusicGesture {
     let leadIn: Int
 
     @MainActor func capture(_ source: URL, at destination: URL) async throws -> FreezePadMusicCapture {
-        let rate = 44100.0
-        let cue = 132300.0
         let file = try AVAudioFile(forReading: source)
-        try #require(file.fileFormat.sampleRate == rate && file.fileFormat.channelCount == 2)
+        let rate = file.fileFormat.sampleRate
+        let cue = 3 * rate
+        try #require(file.fileFormat.channelCount == 2)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = try WorkspaceStore(root: root)
-        let playback = try PlaybackController(offline: true, sampleRate: rate, streamingPlayback: streamed)
+        let playback = try PlaybackController(offline: true, sampleRate: 44100, streamingPlayback: streamed)
         defer {
             playback.stopAudio()
             try? FileManager.default.removeItem(at: root)

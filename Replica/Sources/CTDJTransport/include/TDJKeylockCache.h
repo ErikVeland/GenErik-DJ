@@ -24,7 +24,7 @@ typedef enum {
 } tdj_keylock_cache_status;
 
 /**
- * Creates a worker for normalised 44.1 kHz stereo PCM at a fixed non-unity speed.
+ * Creates a worker for stereo PCM at a fixed count of source frames per cache frame.
  * One preparation worker owns the state until destruction.
  */
 tdj_keylock_cache *tdj_keylock_cache_create(uint64_t source_frames, uint64_t first_chunk, double speed);

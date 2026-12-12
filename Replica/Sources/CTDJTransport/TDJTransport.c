@@ -196,6 +196,7 @@ typedef struct {
     _Atomic int state;
     _Atomic uint64_t *expected_ticket;
     tdj_saved_loop_cache_request request;
+    double source_frames_per_cache_frame;
     uint32_t frames;
     bool released, has_chunk_overlaps;
     float pcm[];
@@ -388,14 +389,22 @@ bool tdj_saved_loop_cache_can_prepare_at(const tdj_engine *e, unsigned index, un
         atomic_load_explicit(&e->saved_loop_caches[index][slot].ticket, memory_order_acquire) == ticket;
 }
 
+float tdj_saved_loop_cache_rate(double speed, double source_rate) {
+    return (float)((double)(float)speed * source_rate / 44100);
+}
+
 bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
                                      tdj_saved_loop_cache_request request, const float *pcm, uint32_t frames) {
     unsigned capacity = slot_index == 0 ? TDJ_SAVED_LOOP_CACHE_MAX_FRAMES
         : TDJ_FREEZE_PAD_CACHE_CHUNKS * TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP;
+    if (!request.source_rate)
+        request.source_rate = 44100;
+    float cache_rate = tdj_saved_loop_cache_rate(request.speed, request.source_rate);
     if (!e || index >= TDJ_DECK_COUNT || !valid_deck_command(e, index) || !request.ticket || !request.generation ||
         slot_index >= SAVED_LOOP_CACHE_SLOTS || (slot_index && request.loop_end != 0) ||
         !pcm || frames < 2 || frames > capacity || request.first_frame >= (UINT64_C(1) << 53) ||
-        !(request.speed >= 0.125 && request.speed <= 8) || (float)request.speed == 1 ||
+        !(request.speed >= 0.125 && request.speed <= 8) || !(cache_rate >= 0.125f && cache_rate <= 8) ||
+        (request.source_rate == 44100 && cache_rate == 1) ||
         !isfinite(request.loop_start) || request.loop_start < 0 || !isfinite(request.loop_end) ||
         (request.loop_end != 0 && request.loop_end - request.loop_start < 1))
         return false;
@@ -433,8 +442,10 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slo
     }
     memcpy(slot->pcm, pcm, (size_t)frames * 2 * sizeof(float));
     slot->request = request;
+    slot->source_frames_per_cache_frame = request.source_rate == 44100 ? request.speed
+        : request.speed * request.source_rate / 44100;
     slot->frames = frames;
-    slot->has_chunk_overlaps = request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
+    slot->has_chunk_overlaps = cache_rate != 1 && request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
         frames > TDJ_KEYLOCK_CACHE_RECORD && frames % TDJ_KEYLOCK_CACHE_HOP == TDJ_KEYLOCK_CACHE_OVERLAP;
     ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
     atomic_store_explicit(&slot->state, ready ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE, memory_order_release);
@@ -774,7 +785,7 @@ static double source_rate(tdj_engine *e, deck *d) {
 }
 
 static bool saved_loop_cache_playback_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
-    return d->asset && d->asset->rate == 44100 && d->keylock && !d->loop_rolling &&
+    return d->asset && d->asset->rate == slot->request.source_rate && d->keylock && !d->loop_rolling &&
         !d->map.count && !d->groove.mode && !d->braking && !d->vocal_mode && !d->stem_split &&
         (!d->asset->stems[0] || d->stem_mix == TDJ_STEM_DEFAULT) &&
         d->performance_rate == 1 && slot->request.generation == d->generation &&
@@ -803,7 +814,7 @@ static saved_loop_cache *pad_preview_cache(tdj_engine *e, int index) {
 }
 
 static double saved_loop_cache_offset(const saved_loop_cache *slot, double position, double output_rate) {
-    double frame = position / slot->request.speed;
+    double frame = position / slot->source_frames_per_cache_frame;
     return (output_rate == 44100 ? round(frame) : frame) - slot->request.first_frame;
 }
 
@@ -899,7 +910,7 @@ static void note_live_keylock_rate_change(deck *d, deck *proposed, double master
 static double prepared_hotcue_preroll(double cue, double sample_rate, double speed, bool keylock) {
     float rate = isfinite(speed) && speed > 0 ? (float)speed : 1;
     double lead = truncf(255 / rate);
-    if (keylock && rate != 1) {
+    if (keylock && (rate != 1 || sample_rate != 44100)) {
         double cache_frame = truncf((float)(cue * 44100 / sample_rate) / rate);
         return (cache_frame - lead) * rate * sample_rate / 44100;
     }
@@ -1886,8 +1897,8 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
     unsigned length = (unsigned)fmax(2, round(256 * e->rate / 44100));
     unsigned frames = outgoing_fade_frames ? outgoing_fade_frames : length;
     bool prepared_preview = slot && unlooped_preview_cache_matches(e, d, slot) &&
-        saved_loop_cache_covers_tail(slot, d->position, d->position + frames * 44100 / e->rate * slot->request.speed,
-                                     e->rate);
+        saved_loop_cache_covers_tail(slot, d->position,
+            d->position + frames * 44100 / e->rate * slot->source_frames_per_cache_frame, e->rate);
     bool live = transition->playing && (!transition->hotcue.length || (outgoing_fade_frames && prepared_preview)) &&
         !d->stream_failed && !d->vocal_mode && !stem_active(d);
     bool prepared = slot && (prepared_preview || saved_loop_cache_matches(e, d, slot));
@@ -1897,7 +1908,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
         hotcue_keylock_tail *tail = &e->hotcue_tails[index];
         unsigned count = frames < HOTCUE_KEYLOCK_TAIL_CAPACITY ? frames : HOTCUE_KEYLOCK_TAIL_CAPACITY;
         if (prepared) {
-            double step = 44100 / e->rate * slot->request.speed;
+            double step = 44100 / e->rate * slot->source_frames_per_cache_frame;
             for (unsigned i = 0; i < count; ++i) {
                 double position = d->position + i * step;
                 if (!prepared_preview && position >= d->loop_end)
@@ -2828,7 +2839,7 @@ static bool saved_loop_cache_covers_release(tdj_engine *e, deck *d, const saved_
     // Allow the first readable segment to start after frame zero.
     double elapsed = ceil(length * 44100.0 / e->rate) * (entry < 0 ? 2 : 1);
     return first >= 0 && first + elapsed + SAVED_LOOP_CACHE_RETURN_FRAMES + 1 < slot->frames &&
-        playable_entry + elapsed * slot->request.speed < d->asset->frames;
+        playable_entry + elapsed * slot->source_frames_per_cache_frame < d->asset->frames;
 }
 
 static bool saved_loop_cache_covers_end(tdj_engine *e, deck *d, const saved_loop_cache *slot, double entry) {
@@ -2850,7 +2861,8 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
         return;
     // The reported read head includes the remaining incoming fade.
     double lead = fmax(0, 255 - round(age * 44100.0 / e->rate));
-    if (round(end->cursor) + lead > d->asset->frames) {
+    double scale = d->asset->rate / 44100;
+    if (round(end->cursor / scale) + lead > d->asset->frames / scale) {
         end->stop_frame = e->frame;
         end->stop_gain = age + (age < fade_length);
     }
@@ -3321,8 +3333,8 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
                                                           memory_order_acq_rel, memory_order_acquire))
         return false;
     uint64_t expected = atomic_load_explicit(&entry->ticket, memory_order_acquire);
-    double first = floor(fmax(0, d->position) / slot->request.speed);
-    double last = ceil(d->loop_end / slot->request.speed) + 1;
+    double first = floor(fmax(0, d->position) / slot->source_frames_per_cache_frame);
+    double last = ceil(d->loop_end / slot->source_frames_per_cache_frame) + 1;
     slot->released = false;
     double cue_error = fabs(cue - slot->request.loop_start);
     bool matches = slot->request.loop_end == 0
@@ -3403,7 +3415,8 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
             : prepared_hotcue_preroll(proposed.loop_start, proposed.asset->rate, speed, proposed.keylock);
     }
     hotcue_transition freeze_tail = {0};
-    if (replaces_freeze_voice && preview && !proposed.loop_enabled && d->keylock && d->asset->rate == 44100) {
+    if (replaces_freeze_voice && preview && !proposed.loop_enabled && d->keylock &&
+        (d->asset->rate == 44100 || unlooped_preview_cache(e, c->deck))) {
         const hotcue_transition *entry = &e->transitions[c->deck].hotcue;
         unsigned outgoing = entry->waveform_entry && entry->length ? entry->age : 0;
         freeze_tail = playing_voice_tail_at_gain(e, c->deck, outgoing);
@@ -3498,9 +3511,10 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     proposed.jump_pending = proposed.jump_loop = proposed.pending_touch_rate_valid = false;
     proposed.stutter.count = proposed.pending_stutter.count = 0;
     proposed.performance_rate = 1;
+    bool can_prepare_waveform = !playing && !retargets_audition && !promoted && d->keylock &&
+        d->bpm > 0 && !d->map.count && !d->groove.mode && !d->braking;
     bool uses_waveform_lead = false;
-    if (!playing && !retargets_audition && !promoted && d->keylock &&
-        d->asset->rate == 44100 && d->bpm > 0 && !d->map.count && !d->groove.mode && !d->braking) {
+    if (can_prepare_waveform && d->asset->rate == 44100) {
         double master = !e->running && !e->master_chosen ? d->bpm : e->bpm;
         double speed = deck_source_rate(d, master);
         // Keep the selected touch anchor while the live read starts early.
@@ -3511,11 +3525,14 @@ static int start_ordinary_freeze(tdj_engine *e, const tdj_command *c, deck *d) {
     if (!playing && proposed.state == TDJ_PLAYING)
         proposed.last_start = e->frame;
     int status = install_preview(e, c, d, &proposed, clock);
-    if (status == TDJ_OK && uses_waveform_lead) {
+    if (status == TDJ_OK && (uses_waveform_lead || (can_prepare_waveform && d->asset->rate != 44100))) {
         dry_transition *transition = &e->transitions[c->deck];
-        transition->queued_waveform = d->state == TDJ_QUEUED;
-        transition->queued_waveform_request = e->frame;
         take_freeze_waveform_entry(e, c->deck, d, 0);
+        saved_loop_cache *slot = unlooped_preview_cache(e, c->deck);
+        if (slot && !uses_waveform_lead && d->state == TDJ_PLAYING)
+            d->position = freeze_waveform_read(e, d, slot->request.speed, 0);
+        transition->queued_waveform = d->state == TDJ_QUEUED && (uses_waveform_lead || slot);
+        transition->queued_waveform_request = e->frame;
     }
     return status;
 }
@@ -3687,7 +3704,9 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
             position += delay * d->asset->rate / e->rate * speed;
         }
         // Keep the projected EOF destination while live Key Lock supplies any readable pre-roll.
-        bool terminal_entry = d->keylock && !d->map.count && ((float)speed == 1 || d->asset->rate == 44100);
+        saved_loop_cache *cache = e->active_saved_loop_cache[c->deck];
+        bool terminal_entry = d->keylock && !d->map.count &&
+            ((float)speed == 1 || d->asset->rate == 44100 || (cache && saved_loop_cache_matches(e, d, cache)));
         if (!isfinite(position) || position < 0 || (position >= d->asset->frames && !terminal_entry))
             position = d->position;
     }
@@ -3915,8 +3934,9 @@ static void publish(tdj_engine *e) {
             hotcue->age && hotcue->length > hotcue->age + 1) {
             const saved_loop_cache *slot = unlooped_preview_cache(e, i);
             if (slot) {
-                double read = round(d->position / slot->request.speed) * (float)slot->request.speed;
-                freeze_entry_report = fmin(d->asset->frames, round(read) + hotcue->length - 1 - hotcue->age);
+                double scale = d->asset->rate / 44100;
+                double read = round(d->position / slot->source_frames_per_cache_frame) * (float)slot->request.speed;
+                freeze_entry_report = fmin(d->asset->frames, (round(read) + hotcue->length - 1 - hotcue->age) * scale);
             }
         }
         atomic_store(&p->freeze_entry_report, freeze_entry_report);
@@ -5493,7 +5513,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         dry_transition *transition = &e->transitions[c.deck];
         bool scratch_waiting = transition->pad_scratch_waiting;
         bool dragging = d->pad_preview_drag || scratch_waiting;
-        bool stretched = dragging && d->keylock && (float)speed != 1;
+        saved_loop_cache *slot = dragging && d->keylock ? pad_preview_cache(e, c.deck) : NULL;
+        bool stretched = dragging && d->keylock && ((float)speed != 1 || slot);
         double step = d->asset->rate / e->rate * (stretched ? (float)speed : speed);
         double source = scratch_waiting ? transition->motion.last_position : d->position;
         if (stretched) {
@@ -5521,11 +5542,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
         proposed.pending_stutter.count = 0;
         if (dragging) {
             unsigned lead_frames = prepared_hotcue_fade_length(e->rate) - 1;
-            bool at_unity = fabs(speed - 1) <= 1e-12;
+            bool at_unity = !slot && fabs(speed - 1) <= 1e-12;
             double lead = !at_unity
                 ? prepared_hotcue_preroll(entry, d->asset->rate, speed, d->keylock) : entry - lead_frames * step;
             double position = at_unity ? entry : lead + lead_frames * step;
-            saved_loop_cache *slot = stretched ? pad_preview_cache(e, c.deck) : NULL;
             bool cached = slot && saved_loop_cache_covers_tail(slot, lead, position, e->rate);
             if (terminal) {
                 double outgoing = source + fmax(0, elapsed - lead_frames) * step;
