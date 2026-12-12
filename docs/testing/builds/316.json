@@ -1,0 +1,16 @@
+{
+  "notes": "R994 development release. Improve TDJ1 saved-loop recall and Key Lock, and integrate the shared external library sync and recovery work. Host checks passed. Vendor round trips and iPad acceptance remain open.",
+  "sourceCommit": "6565f987a82387a92177166aca41be2729861dcf",
+  "sourceSHA256": "cf691f3dfbc494ea3dc3129119a9ce41dcf0db81f21561c0fa2a36f9123abdea",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 177.15,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-316.log",
+  "build": 316,
+  "app": "TestBuilds/ipad/316/GenErikDJ.app",
+  "appSHA256": "cb221b300020ce23570a475a19f5f81d9747ff8c7505ac1de70dbe26e30d7e6f",
+  "state": "ready",
+  "createdUTC": "2026-12-12T10:27:31.676184+00:00"
+}
