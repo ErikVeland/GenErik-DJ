@@ -3311,11 +3311,17 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
 
 static double prepared_loop_end_gain(const dry_transition *t, uint64_t frame, unsigned fade_length) {
     const prepared_loop_end *end = &t->prepared_end;
+    // The settled release keeps the last gain step of the reference fade.
+    const double settled_gain = (double)PREPARED_HOTCUE_FADE_LEAD / (PREPARED_HOTCUE_FADE_LEAD + 1);
     if (!end->stop_frame)
-        return end->freeze_return || t->hotcue.length ? 1 : (double)(fade_length - 1) / fade_length;
+        return end->freeze_return || t->hotcue.length ? 1 : settled_gain;
     uint64_t elapsed = frame - end->stop_frame + 1;
     unsigned age = t->hotcue.length ? t->hotcue.age : fade_length;
-    return age && elapsed < end->stop_gain ? (double)(end->stop_gain - elapsed) / age : 0;
+    if (!age || elapsed >= end->stop_gain)
+        return 0;
+    if (!end->freeze_return && end->stop_age == fade_length)
+        return (double)(end->stop_gain - elapsed) * settled_gain / (fade_length - 1);
+    return (double)(end->stop_gain - elapsed) / age;
 }
 
 static void retire_prepared_preview(tdj_engine *e, int index, uint64_t until_fade,
@@ -3640,8 +3646,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
                 double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
                 // The scheduled fade starts on the reference clock before output rounding.
                 transition->saved_loop_report_phase = round(reference) - PREPARED_HOTCUE_FADE_LEAD + late - now;
-                if (tail.prepared_release && !tail.promoted_signed_entry && !has_tempo_change &&
-                    !transition->prepared_end.active)
+                if (tail.prepared_release && !tail.promoted_signed_entry && !has_tempo_change)
                     tail.reference_fade_step = 44100 / e->rate;
             }
         }
@@ -3658,8 +3663,11 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
         tail.prepared_release = entry >= 0 && select_saved_loop_tempo_cache(e, index, d, slot, true);
         if (tail.prepared_release) {
             saved_loop_cache *incoming = e->active_saved_loop_cache[index];
-            if (saved_loop_cache_covers_postroll(e, d, incoming, entry))
+            if (saved_loop_cache_covers_postroll(e, d, incoming, entry)) {
                 start_prepared_loop_end(d, transition, incoming, entry);
+                if (e->rate != 44100)
+                    tail.reference_fade_step = 44100 / e->rate;
+            }
             reset_deck_keylock_voice(e, index);
         }
     }

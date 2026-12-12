@@ -1010,6 +1010,35 @@ at 48 kHz output. It failed before the fix and passed after it. The native
 renderer, 36 focused Swift scenarios and iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-native-wav-phase/`.
 
+### R994 Reference-clock gains at file end
+
+The prepared Flux handoff uses the TDJ1 reference clock for its gain ramps
+when the cache carries the release through file end. A tempo edit that
+replaces the release uses its recorded reference phase. After the handoff,
+the prepared voice holds the final gain step at 255/256. A stop fade that
+starts after the handoff tapers from that gain on the existing output clock.
+
+The replay uses the archived TDJ1 release and tempo schedules. It compares
+48 and 96 kHz GenErik stereo output with the resampled 44.1 kHz GenErik
+render of the same input. The 72 higher-rate handoffs all improved. The
+largest relative stereo RMS error fell from 0.536% to 0.414% at 48 kHz and
+from 0.497% to 0.360% at 96 kHz.
+
+Across the complete handoff and stop, all 72 higher-rate cases improved.
+The largest terminal-window difference fell from 0.486% to 0.466% at 48 kHz
+and from 0.236% to 0.157% at 96 kHz. Eleven terminal windows increased by up
+to 0.030 percentage points. In the six largest residual cases, 48 kHz output
+starts the stop 0.431 reference frames after the 44.1 kHz control.
+
+All 180 replays kept their scheduled transitions, end states and last audible
+frames. Resident and streamed output matched. All 44.1 kHz file-end renders
+and 36 bounded interior controls kept their PCM. Of 36 oversized-cache
+controls, 16 kept their PCM and 20 improved against the 44.1 kHz control.
+
+The native stereo regression failed before the change and passed after it.
+Twelve focused Swift cases and an iOS ARM64 syntax check passed. Evidence
+is in `TestBuilds/r994-prepared-eof-gains/`.
+
 ### R994 Tempo edits during prepared file-end release
 
 The prepared voice now keeps its playback rate through the file-end fade.

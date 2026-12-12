@@ -1473,7 +1473,7 @@ static void check_saved_loop_tempo_edit() {
                     const float settled_left = original_rate ? 0.4f : 0.3f;
                     const float settled_right = original_rate ? -0.2f : -0.16f;
                     const double offset = check_cache_phase ? test.burst->last_cache_offset : 0;
-                    const double gain = near_file_end ? 278.0 / 279 : 1;
+                    const double gain = near_file_end ? 255.0 / 256 : 1;
                     assert(std::abs(last_left - (settled_left + cache_left_step * offset) * gain) < 1e-7);
                     assert(std::abs(last_right - ((settled_right + cache_right_step * offset) * gain + peer_level)) < 1e-7);
                 }
