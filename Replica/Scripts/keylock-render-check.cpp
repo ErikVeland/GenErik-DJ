@@ -1180,6 +1180,7 @@ static void check_saved_loop_tempo_edit() {
     const Burst across_fade_end{{3, 14}, 3730, 46973.75};
     const Burst across_file_end_cache{{3, 15}, 4340, 47296.59375, 5541.05625, 0, -1, true};
     const Burst synced_file_end_32{{3, 10}, 13184, 66534.810991, 31425.559375, 0, -1, true};
+    const Burst synced_replacement_36{{27, 49}, 22938, 66186.59375, 20888.575, 0, -1, true};
     const Burst wrap_release_48{{35, 66}, 19702, 65909.92969, -1, 0.22903222f};
     const Burst wrap_release_96{{70, 131}, 39405, 65740.02734, -1, 0.23003593f};
     struct TempoCase {
@@ -1278,6 +1279,7 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 19770, 1536, 0, 0, 19147, &wrap_release_48, 0, false, true, 48000, 48000},
         {0.8, 1.25, 105, 0, true, 0, false, false, 46813, 4037, 1536, 0, 0, 3754, &across_file_end_cache, 0, false, false, 96000, 48000},
         {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 13172, 1536, 0, 0, 12983, &synced_file_end_32, 0, false, false, 96000, 32000},
+        {0.8, 1.25, 78, 0, true, 0, false, true, 66150, 22927, 1536, 0, 0, 22460, &synced_replacement_36, 0, false, false, 96000, 36000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1390,7 +1392,7 @@ static void check_saved_loop_tempo_edit() {
         if (test.prepared) {
             const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.old_speed, true) /
                                                      test.old_speed / 2200) * 2200;
-            const unsigned cache_frames = test.burst == &synced_file_end_32 ? 36000 : 32000;
+            const unsigned cache_frames = near_file_end && test.output_rate <= 36000 ? 36000 : 32000;
             std::vector<float> cache(2 * cache_frames);
             for (size_t frame = 0; frame < cache.size(); frame += 2) {
                 cache[frame] = 0.4f + (check_preview_phase ? cache_left_step * (frame / 2) : 0);

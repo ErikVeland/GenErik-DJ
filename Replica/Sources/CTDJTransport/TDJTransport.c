@@ -48,14 +48,15 @@ enum { PROMOTED_EXIT_IDLE, PROMOTED_EXIT_QUEUED, PROMOTED_EXIT_MIXING };
 typedef struct {
     uint64_t deadline, resume_at_loop_in, prior_release_deadline;
     double outgoing_speed, incoming_speed, cue;
-    bool keeps_loop, follows_exit, starts_past_loop, overlaps_fade, needs_postroll;
+    bool keeps_loop, follows_exit, starts_past_loop, overlaps_fade, needs_postroll, adjacent_reference;
 } saved_loop_tempo_change;
 
 // The queued entries share the live handoff's clock and acquire an outgoing rate when selected.
 typedef struct {
     double incoming_speed, cue;
     uint32_t deadline_low;
-    uint32_t prior_release_lead : 27;
+    uint32_t prior_release_lead : 26;
+    uint32_t adjacent_reference : 1;
     uint32_t keeps_loop : 1;
     uint32_t follows_exit : 1;
     uint32_t starts_past_loop : 1;
@@ -386,6 +387,7 @@ static saved_loop_tempo_change queued_saved_loop_tempo(const deck *d, unsigned a
         .starts_past_loop = change->starts_past_loop,
         .overlaps_fade = change->overlaps_fade,
         .needs_postroll = change->needs_postroll,
+        .adjacent_reference = change->adjacent_reference,
     };
 }
 
@@ -2844,6 +2846,11 @@ static double queued_loop_preview_phase(const tdj_engine *e, const deck *d, uint
     return reference_target - PREPARED_HOTCUE_FADE_LEAD + late - (double)e->frame * scale;
 }
 
+static double adjacent_reference_frame(double frame) {
+    double closest = round(frame);
+    return frame <= closest ? closest - 1 : closest + 1;
+}
+
 static uint64_t saved_loop_tempo_lead(double output_rate) {
     return (uint64_t)round(SAVED_LOOP_TEMPO_LEAD * output_rate / 44100);
 }
@@ -2860,11 +2867,10 @@ static void rebase_saved_loop_clock(scratch_flux_clock *clock, scratch_flux_cloc
 }
 
 static double saved_loop_tempo_source_report(const tdj_engine *e, int index, double report, float previous_speed,
-                                             double master_bpm) {
+                                             double master_bpm, double frame) {
     const deck *d = &e->decks[index];
     scratch_flux_clock master = scratch_flux_master_clock(e);
     scratch_flux_clock clock = master;
-    double frame = round((double)e->frame * 44100 / e->rate);
     if (d->synced) {
         clock = e->transitions[index].loop_exit_clock;
         rebase_saved_loop_clock(&clock, master, frame, master_bpm);
@@ -2938,8 +2944,10 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         if (remaining_fade && fade->length == fade_length)
             report_lead = fmax(0, PREPARED_HOTCUE_FADE_LEAD - round(fade->age * 44100.0 / e->rate + phase));
     }
-    double report = round(position) + report_lead;
-    report = saved_loop_tempo_source_report(e, index, report, (float)previous_speed, master_bpm);
+    double raw_report = round(position) + report_lead;
+    double reference = (double)e->frame * 44100 / e->rate;
+    double closest = round(reference);
+    double report = saved_loop_tempo_source_report(e, index, raw_report, (float)previous_speed, master_bpm, closest);
     // Project on the retiring voice clock, then convert to the new cache index.
     double projected = trunc(report + SAVED_LOOP_TEMPO_LEAD * (double)(float)previous_speed);
     double cache_frame = trunc(projected / next_speed);
@@ -2948,6 +2956,23 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     double cue = cache_frame * next_speed * source_scale;
     saved_loop_tempo_change change = {.deadline = deadline, .outgoing_speed = outgoing_speed,
                                       .incoming_speed = speed, .cue = cue, .keeps_loop = held, .follows_exit = follows_exit};
+    if (e->rate < 44100 && queued_exit && synced_fixed_grid(d)) {
+        saved_loop_cache *slot = e->active_saved_loop_cache[index];
+        if (slot && saved_loop_cache_matches(e, d, slot)) {
+            // Resolve the fade time from the prepared read head when two reference frames share this sample.
+            double adjacent = adjacent_reference_frame(reference);
+            double preview_position = position - t->saved_loop_preview_phase * outgoing_speed;
+            double read_head = round(position);
+            if (round(preview_position) == read_head &&
+                round(adjacent * e->rate / 44100) == (double)e->frame &&
+                round(preview_position + (closest - reference) * outgoing_speed) != read_head &&
+                round(preview_position + (adjacent - reference) * outgoing_speed) == read_head) {
+                double alternate = saved_loop_tempo_source_report(e, index, raw_report, (float)previous_speed, master_bpm, adjacent);
+                double projected_alternate = trunc(alternate + SAVED_LOOP_TEMPO_LEAD * (double)(float)previous_speed);
+                change.adjacent_reference = trunc(projected_alternate / next_speed) == cache_frame;
+            }
+        }
+    }
     if (keeps_queued_exit) {
         change.prior_release_deadline = queued_deadline;
         change.overlaps_fade = deadline - queued_deadline < fade_length;
@@ -2984,7 +3009,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         return change;
 
     uint64_t prior_release_lead = change.prior_release_deadline ? deadline - change.prior_release_deadline : 0;
-    if (deadline - d->tempo_change.deadline > UINT32_MAX || prior_release_lead > (UINT32_MAX >> 5))
+    if (deadline - d->tempo_change.deadline > UINT32_MAX || prior_release_lead > (UINT32_MAX >> 6))
         return change;
 
     *next = *queue;
@@ -3006,6 +3031,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         .starts_past_loop = change.starts_past_loop,
         .overlaps_fade = change.overlaps_fade,
         .needs_postroll = change.needs_postroll,
+        .adjacent_reference = change.adjacent_reference,
     };
     return d->tempo_change;
 }
@@ -3494,11 +3520,12 @@ static bool select_saved_loop_tempo_cache(tdj_engine *e, int index, deck *d, sav
     return false;
 }
 
-static double saved_loop_tempo_phase(const tdj_engine *e, uint64_t deadline, unsigned length) {
+static double saved_loop_tempo_phase(const tdj_engine *e, uint64_t deadline, unsigned length, bool adjacent) {
     // Keep the reference start tied to the command when hardware rounding moves the fade one frame.
     uint64_t request_frame = deadline - saved_loop_tempo_lead(e->rate);
     uint64_t fade_frame = deadline - (length - 1);
-    double request = round((double)request_frame * 44100 / e->rate);
+    double reference = (double)request_frame * 44100 / e->rate;
+    double request = adjacent ? adjacent_reference_frame(reference) : round(reference);
     double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
     return request + SAVED_LOOP_TEMPO_LEAD - PREPARED_HOTCUE_FADE_LEAD +
            late - (double)e->frame * 44100 / e->rate;
@@ -3557,7 +3584,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     d->prepared_end_speed = 0;
     t->saved_loop_preview_phase = 0;
     if (released && e->rate != 44100)
-        t->saved_loop_report_phase = saved_loop_tempo_phase(e, change->deadline, length);
+        t->saved_loop_report_phase = saved_loop_tempo_phase(e, change->deadline, length, false);
     consume_saved_loop_tempo_changes(d, 1, change->incoming_speed);
     bool prepared_incoming;
     if (postroll) {
@@ -3661,7 +3688,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     d->promoted_exit = PROMOTED_EXIT_MIXING;
     d->promoted_exit_frame = deadline;
     if (e->rate != 44100 && replaces_exit) {
-        transition->saved_loop_report_phase = saved_loop_tempo_phase(e, deadline, length);
+        transition->saved_loop_report_phase = saved_loop_tempo_phase(e, deadline, length, d->tempo_change.adjacent_reference);
     } else if (e->rate != 44100) {
         double now = (double)e->frame * 44100 / e->rate;
         transition->saved_loop_report_phase = round(now) - now;

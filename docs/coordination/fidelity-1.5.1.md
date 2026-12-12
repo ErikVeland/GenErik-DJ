@@ -1118,10 +1118,37 @@ uses the original command times. A diagnostic aligns the control's
 commands with the hardware sample times. In that case the handoff error
 falls to 0.401% at 22.05 kHz and 0.195% at 24 kHz. At 36 kHz, that
 diagnostic selects an earlier cache entry in the 44.1 kHz control. The
-tempo replacement and cue projection remain open in the archival comparison.
+reference-frame choice below addresses the 36 kHz archival comparison.
 
 Evidence is in `TestBuilds/r994-unsynced-eof-stop/`. The corrected probe
 and the two source revisions reproduce the stop comparison there.
+
+### R994 Reference frame for a queued tempo replacement
+
+The archived TDJ1 tempo replacement starts at cache index 52,681 on
+reference frame 82,444. At 36 kHz the edit falls on an output sample
+that maps to two reference frames. GenErik selected the archived cue
+but started its gain and cache clocks one reference frame early.
+
+The queued edit now carries the adjacent reference frame choice when
+that frame matches the prepared read head and projects to the same cue.
+Both reference frames must map to the same output sample. The chosen
+frame controls the replacement's gain and cache phase.
+
+All six affected file-end cases improved at 36 kHz. The largest relative
+stereo RMS difference fell from 23.811% to 0.338% in the handoff and from
+36.186% to 0.228% across the handoff and stop. The PCM comparison uses the
+resampled 44.1 kHz GenErik render with the archived TDJ1 commands.
+
+Four interior and oversized-cache controls improved. The other 410
+replays kept their PCM. All 420 replays kept their cue entries, deadlines,
+end states and last audible frames. Resident and streamed renders matched.
+The native stereo regression failed before the correction and passed after
+it. Twelve focused Swift cases and an iOS ARM64 syntax check passed.
+
+Evidence is in `TestBuilds/r994-tempo-reference-choice/`. The original
+command time still falls between output samples in the tested 22.05 and
+24 kHz archival comparisons.
 
 ### R994 Tempo edits during prepared file-end release
 
