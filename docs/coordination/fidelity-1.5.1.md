@@ -107,7 +107,17 @@ TDJ1 packs DC and Nyquist into one complex value. It uses their absolute magnitu
 
 The 12 replays covered two synthetic fixtures and two music excerpts at 0.8×, 1.25× and 1.5×. All 36,871 selected peaks, their bin groups and the packed DC and Nyquist values matched across 192 stereo blocks. The 160 non-silent blocks had a maximum relative RMS error of `1.95e-5` in the independent inverse FFT samples. All 48 traced cache requests returned the same PCM as the untraced controls. The captures, earlier attempts and input digests are in `TestBuilds/r994-keylock-peaks.TQgfmm/`.
 
-Synthesis weighting, overlap-add and the complete saved-loop handoff still need comparison against the cache and mixer. Physical iPad acceptance stays deferred.
+The [cache synthesis replay](#r994-saved-loop-key-lock-cache-synthesis) extends this work from the inverse FFT to the stored PCM. Physical iPad acceptance stays deferred.
+
+### R994 Saved-loop Key Lock cache synthesis
+
+TDJ1 halves the inverse FFT samples, rotates them by half a block, and applies the same symmetric squared Hamming window used during analysis. It adds each block to the pending overlap and emits one synthesis hop. The gain at each position in that hop is the reciprocal of the sum of squared window weights at that position across the overlapping blocks. TDJ1 includes the endpoint, where the index wraps to the first weight.
+
+The stereo decode uses `(primary + side) / 1.2` for left and `(primary - side) / 0.8` for right. A four-point Hermite resampler keeps three previous samples and its fractional position across output requests. The input step is 1 at 0.8×, 0.99853515625 at 1.25× and 0.9990234375 at 1.5×. TDJ1 converts the result to integer PCM at 512 units per input sample unit. Consecutive cache records share 255 frames.
+
+Across 12 replays, the weighting and overlap-add matched all 192 stereo blocks. The stereo decode and resampler matched all 160 output blocks. Using the archive's inverse FFT samples, the replay rebuilt all 48 integer cache records exactly, including the 36 shared boundaries. All 48 records also matched their untraced controls.
+
+Starting from the captured forward FFTs, the independent model rebuilt the cache with maximum relative RMS error of `1.48e-5`. The maximum on the two music excerpts was `2.47e-6`. The replay supplies the archive's pre-roll and cache fill schedule. The complete saved-loop handoff in the GenErik mixer still needs comparison. Physical iPad acceptance stays deferred. The traces and input digests are in `TestBuilds/r994-keylock-ola.IL3aZs/`. [Cache synthesis replay](../../tools/fidelity/arm_key_lock_synthesis.py)
 
 ### R994 session clip lookup
 
