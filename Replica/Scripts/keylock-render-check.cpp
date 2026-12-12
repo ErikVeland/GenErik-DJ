@@ -997,6 +997,14 @@ static void check_saved_loop_tempo_edit() {
         {1, 1.25, 64, 0, false, 48446, false, false, 47556, 3709, 1536, 0, 0, 3520},
         {1.25, 0.8, 64, 1, true, 67030, false, true, 66150, 18152, 1536, 0, 0, 18176},
         {0.8, 1.25, 64, 0, false, 47558, false, false, 46813, 3709, 1536, 0, 0, 3712},
+        {1.25, 0.8, 64, 0, true, 66309, false, true, 66150, 18112, 1536, 0, 0, 17600},
+        {0.8, 1.25, 64, 1, false, 66495, false, true, 66150, 28074, 1536, 0, 0, 27584},
+        {1.25, 0.8, 64, 1, true, 66632, false, true, 66150, 18152, 1536, 0, 0, 17856},
+        {0.8, 1.25, 64, 0, true, 47353, false, false, 46813, 3709, 1536, 0, 0, 3392},
+        {1, 1.25, 64, 1, false, 48134, false, false, 47556, 3709, 1536, 0, 0, 3392},
+        {1.25, 1, 64, 0, true, 49373, false, false, 48482, 3709, 1536, 0, 0, 3456},
+        {1.25, 0.8, 64, 0, true, 66363, false, true, 66150, 18153, 1536, 0, 0, 17641},
+        {1.25, 0.8, 64, 1, false, 66363, false, true, 66150, 18152, 1536, 0, 0, 17642},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1080,7 +1088,11 @@ static void check_saved_loop_tempo_edit() {
             assert(other.state == TDJ_PLAYING);
             return test.deck == 0 ? state.a : state.b;
         };
-        const auto press = test.synced ? std::lround(2 * 22050 / test.old_speed) - lead : 2 * 22050 + 11130;
+        /**
+         * Start the release comparisons on the reference beat phase.
+         */
+        const auto press = test.synced ? std::lround(2 * 22050 / test.old_speed) - lead
+                                       : 2 * 22050 + (test.release_edit_frame ? 0 : 11130);
         render(press);
         auto preview = command(TDJ_CUE_RECALL);
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
@@ -1120,7 +1132,7 @@ static void check_saved_loop_tempo_edit() {
             render(elapsed - lift_frame, true);
             tempo.value = (test.synced ? 120 : 1) * test.new_speed;
             assert(tdj_submit(engine, tempo));
-            const unsigned release_deadline = test.archive_deadline + (test.synced ? 0 : 2);
+            const unsigned release_deadline = test.archive_deadline;
             if (elapsed < release_deadline) {
                 assert(snapshot().jump_pending);
                 render(release_deadline - elapsed, true);
@@ -1132,14 +1144,17 @@ static void check_saved_loop_tempo_edit() {
             assert(!exiting.jump_pending && !exiting.loop_enabled && !exiting.touch_active);
             const unsigned fade_start = test.release_edit_frame + lead - 255;
             constexpr unsigned rate_check_frames = 16;
-            render(fade_start - elapsed - rate_check_frames, true);
-            const auto before_fade = snapshot();
-            render(rate_check_frames, true);
-            const auto outgoing = snapshot();
-            assert(std::abs(outgoing.source_frame - before_fade.source_frame - rate_check_frames * test.old_speed) < 1e-5);
-            render(1, true);
-            assert(std::abs(snapshot().source_frame - outgoing.source_frame - test.old_speed) > 1);
-            render(test.release_edit_frame + lead + 4 * test.block - fade_start - 1, true);
+            if (fade_start >= elapsed + rate_check_frames) {
+                render(fade_start - elapsed - rate_check_frames, true);
+                const auto before_fade = snapshot();
+                render(rate_check_frames, true);
+                const auto outgoing = snapshot();
+                assert(std::abs(outgoing.source_frame - before_fade.source_frame - rate_check_frames * test.old_speed) < 1e-5);
+                render(1, true);
+                assert(std::abs(snapshot().source_frame - outgoing.source_frame - test.old_speed) > 1);
+                elapsed = fade_start + 1;
+            }
+            render(test.release_edit_frame + lead + 4 * test.block - elapsed, true);
             const auto after = snapshot();
             assert(std::abs(after.source_frame - test.archive_report) <= 16);
             assert(std::abs(after.continuing_frame - after.source_frame) <= test.new_speed + 1e-6);

@@ -46,9 +46,9 @@ typedef struct {
 enum { PROMOTED_EXIT_IDLE, PROMOTED_EXIT_QUEUED, PROMOTED_EXIT_MIXING };
 
 typedef struct {
-    uint64_t deadline, resume_at_loop_in;
+    uint64_t deadline, resume_at_loop_in, prior_release_deadline;
     double outgoing_speed, incoming_speed, cue;
-    bool keeps_loop, follows_exit, starts_past_loop, overlaps_held_fade;
+    bool keeps_loop, follows_exit, starts_past_loop, overlaps_fade;
 } saved_loop_tempo_change;
 
 typedef struct {
@@ -171,7 +171,7 @@ typedef struct {
     unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames, cache_tail_start;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
     bool linear_fade, waveform_entry, cache_tail_overlap, held_tempo_fade;
-    bool outgoing_loop_edge, promoted_release, promoted_signed_entry, prepared_release;
+    bool outgoing_loop_edge, unlooped_outgoing, promoted_release, promoted_signed_entry, prepared_release;
     retired_loop_voice loop_voice;
 } hotcue_transition;
 
@@ -801,8 +801,16 @@ static const scratch_flux_clock *promoted_exit_clock(const tdj_engine *e, int in
         ? clock : NULL;
 }
 
+static bool tempo_replaces_loop_exit(const deck *d) {
+    return d->tempo_change.deadline && !d->tempo_change.keeps_loop && !d->tempo_change.follows_exit;
+}
+
 static uint64_t promoted_exit_output_frame(tdj_engine *e, int index) {
     const deck *d = &e->decks[index];
+    if (d->tempo_change.prior_release_deadline)
+        return d->tempo_change.prior_release_deadline;
+    if (tempo_replaces_loop_exit(d))
+        return d->tempo_change.deadline;
     const scratch_flux_clock *clock = promoted_exit_clock(e, index);
     if (clock) {
         double frame = round(scratch_flux_clock_frame(*clock, d->jump_beat * 4096) * e->rate / 44100);
@@ -970,9 +978,12 @@ static double saved_loop_tempo_fade_entry(const deck *d, const saved_loop_tempo_
 }
 
 static double promoted_loop_exit_entry(deck *d, double master) {
-    return d->tempo_change.deadline && !d->tempo_change.keeps_loop
-        ? saved_loop_tempo_entry(&d->tempo_change, (float)deck_source_rate(d, master))
-        : prepared_hotcue_entry(d, d->pending_loop_position, master);
+    if (tempo_replaces_loop_exit(d))
+        return saved_loop_tempo_fade_entry(d, &d->tempo_change);
+    if (d->tempo_change.follows_exit && d->tempo_change.outgoing_speed > 0)
+        return fmin(d->asset->frames, tdj_prepared_hotcue_preroll(d->pending_loop_position, d->asset->rate,
+                                                                 d->tempo_change.outgoing_speed, d->keylock));
+    return prepared_hotcue_entry(d, d->pending_loop_position, master);
 }
 
 /**
@@ -1841,7 +1852,7 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
         uint64_t next = at + 1 < d->asset->frames ? at + 1 : at;
         if (loop->step && next >= loop->end)
             next = (uint64_t)loop->start;
-        else if (!loop->step && (d->loop_enabled || t->promoted_release) && next >= d->loop_end)
+        else if (!loop->step && !t->unlooped_outgoing && (d->loop_enabled || t->promoted_release) && next >= d->loop_end)
             next = (uint64_t)d->loop_start;
         uint32_t available;
         const float *a = d->asset->stream ? tdj_stream_render_span(d->asset, at, &available)
@@ -1860,7 +1871,7 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             if (t->promoted_outgoing_step)
                 outgoing_step = t->promoted_outgoing_step;
             t->outgoing_frame += outgoing_step;
-            if ((d->loop_enabled || t->promoted_release) && t->outgoing_frame >= d->loop_end) {
+            if (!t->unlooped_outgoing && (d->loop_enabled || t->promoted_release) && t->outgoing_frame >= d->loop_end) {
                 t->outgoing_frame = frame_in_loop(d, t->outgoing_frame);
                 t->outgoing_loop_edge = t->scratch_press;
                 stop_wrapped = t->stop_seam_length >= 2;
@@ -2599,7 +2610,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     }
     *next = (saved_loop_tempo_change){0};
     bool held = t->saved_loop_audition && d->touch_active && !d->touch_was_playing && !d->jump_pending;
-    bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED && d->jump_pending && d->synced && !d->touch_active;
+    bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED && d->jump_pending && !d->touch_active;
     bool follows_exit = playing_saved_loop_exit(d);
     const hotcue_transition *fade = &t->hotcue;
     bool repeating_held_edit = held && fade->length && fade->held_tempo_fade;
@@ -2616,9 +2627,13 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     uint64_t lead = (uint64_t)round(LEAD_FRAMES * e->rate / 44100);
     unsigned fade_length = prepared_hotcue_fade_length(e->rate);
     uint64_t deadline = e->frame + lead;
-    if (queued_exit && !d->tempo_change.deadline &&
-        promoted_exit_output_frame(e, index) < deadline + fade_length)
-        return (saved_loop_tempo_change){0};
+    uint64_t queued_deadline = queued_exit ? promoted_exit_output_frame(e, index) : 0;
+    uint64_t one_reference_frame = (uint64_t)round(e->rate / 44100);
+    /**
+     * TDJ1 skips the original voice when the replacement deadline is earlier or at most one frame later.
+     */
+    bool keeps_queued_exit = queued_exit && deadline > queued_deadline + one_reference_frame;
+    follows_exit |= keeps_queued_exit;
     unsigned remaining_fade = fade->length && (repeating_held_edit || releasing) ? fade->length - fade->age : 0;
     if (remaining_fade && remaining_fade + fade_length > lead + 1)
         return (saved_loop_tempo_change){0};
@@ -2641,6 +2656,10 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     double cue = cache_frame * next_speed;
     saved_loop_tempo_change change = {.deadline = deadline, .outgoing_speed = previous_speed,
                                       .incoming_speed = speed, .cue = cue, .keeps_loop = held, .follows_exit = follows_exit};
+    if (keeps_queued_exit) {
+        change.prior_release_deadline = queued_deadline;
+        change.overlaps_fade = deadline - queued_deadline < fade_length;
+    }
     double entry = saved_loop_tempo_entry(&change, next_speed);
     double min_entry = held ? d->loop_start : 0;
     if (entry < min_entry || (!held && fmax(cue, entry + fade_frames * next_speed) >= d->asset->frames))
@@ -2650,7 +2669,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         change.starts_past_loop = cache_frame - cache_lead > cache_end;
     }
     if (follows_pending_edit) {
-        change.overlaps_held_fade = deadline - d->tempo_change.deadline < fade_length;
+        change.overlaps_fade = deadline - d->tempo_change.deadline < fade_length;
         *next = change;
         return d->tempo_change;
     }
@@ -2828,14 +2847,14 @@ static void blend_jump_preroll(double incoming_l, double incoming_r, unsigned ag
     *right += incoming_r * incoming;
 }
 
-static bool read_jump_preroll(const deck *d, double position, double *left, double *right) {
+static bool read_jump_preroll(const deck *d, double position, bool wrap_loop, double *left, double *right) {
     // The incoming voice reads the file before loop-in and wraps at loop-out.
-    if (d->loop_enabled && position >= d->loop_end)
+    if (wrap_loop && position >= d->loop_end)
         position = frame_in_loop(d, position);
     if (!(position >= 0 && position < d->asset->frames))
         return false;
     uint64_t first = (uint64_t)position, next = first + 1 < d->asset->frames ? first + 1 : first;
-    if (d->loop_enabled && next >= d->loop_end)
+    if (wrap_loop && next >= d->loop_end)
         next = (uint64_t)d->loop_start;
     uint32_t available;
     const float *a = d->asset->stream ? tdj_stream_render_span(d->asset, first, &available)
@@ -2853,7 +2872,7 @@ static bool read_jump_preroll(const deck *d, double position, double *left, doub
 static bool mix_jump_preroll(const deck *d, double destination, uint64_t remaining, unsigned age, unsigned length, double step,
                              dry_transition *scratch, double *left, double *right) {
     double incoming_l, incoming_r;
-    if (!read_jump_preroll(d, destination - remaining * step, &incoming_l, &incoming_r))
+    if (!read_jump_preroll(d, destination - remaining * step, d->loop_enabled, &incoming_l, &incoming_r))
         return false;
     blend_jump_preroll(incoming_l, incoming_r, age, length, scratch, left, right);
     return true;
@@ -2898,7 +2917,7 @@ static void mix_terminal_pad_preroll(tdj_engine *e, int index, unsigned length, 
     if (slot && read_saved_loop_cache(slot, position, e->rate, &cached_l, &cached_r)) {
         incoming_l = cached_l;
         incoming_r = cached_r;
-    } else if (!read_jump_preroll(d, position, &incoming_l, &incoming_r)) {
+    } else if (!read_jump_preroll(d, position, d->loop_enabled, &incoming_l, &incoming_r)) {
         return;
     }
     *left += incoming_l * (incoming / (double)length);
@@ -2972,7 +2991,7 @@ static void retire_prepared_preview(tdj_engine *e, int index, uint64_t until_fad
         transition->preview_retiring = true;
 }
 
-static hotcue_transition overlapping_held_tempo_tail(tdj_engine *e, int index) {
+static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int index) {
     deck *d = &e->decks[index];
     dry_transition *t = &e->transitions[index];
     hotcue_transition prior = t->hotcue;
@@ -2984,16 +3003,19 @@ static hotcue_transition overlapping_held_tempo_tail(tdj_engine *e, int index) {
     t->hotcue.length = 0;
     hotcue_transition tail = playing_voice_tail(e, index);
     unsigned remaining = prior.length - prior.age;
+    double step = source_rate(e, d) * d->asset->rate / e->rate;
     if (tail.read_outgoing) {
         unsigned count = remaining < HOTCUE_KEYLOCK_TAIL_CAPACITY ? remaining : HOTCUE_KEYLOCK_TAIL_CAPACITY;
-        double step = source_rate(e, d) * d->asset->rate / e->rate;
+        bool wrap_loop = d->tempo_change.keeps_loop;
         for (unsigned i = 0; i < count; ++i) {
             double left, right;
-            if (!read_jump_preroll(d, tail.outgoing_frame, &left, &right))
+            if (!read_jump_preroll(d, tail.outgoing_frame, wrap_loop, &left, &right))
                 break;
             samples->left[i] = (float)left;
             samples->right[i] = (float)right;
-            tail.outgoing_frame = frame_in_loop(d, tail.outgoing_frame + step);
+            tail.outgoing_frame += step;
+            if (wrap_loop)
+                tail.outgoing_frame = frame_in_loop(d, tail.outgoing_frame);
             ++tail.tail_count;
         }
     }
@@ -3001,7 +3023,7 @@ static hotcue_transition overlapping_held_tempo_tail(tdj_engine *e, int index) {
     unsigned count = remaining < tail.tail_count ? remaining : tail.tail_count;
     for (unsigned i = 0; i < count; ++i) {
         double left = samples->left[i], right = samples->right[i];
-        mix_hotcue(t, &prior, overlap, d, count - i, i, count, prior.stop_step, false, true, &left, &right);
+        mix_hotcue(t, &prior, overlap, d, count - i, i, count, step, false, true, &left, &right);
         samples->left[i] = (float)left;
         samples->right[i] = (float)right;
     }
@@ -3012,10 +3034,11 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     deck *d = &e->decks[index];
     dry_transition *t = &e->transitions[index];
     saved_loop_tempo_change *change = &d->tempo_change;
-    bool overlapping = t->hotcue.length && t->hotcue.held_tempo_fade;
-    if (change->follows_exit && t->hotcue.length)
+    bool overlapping = t->hotcue.length && (t->hotcue.held_tempo_fade ||
+                                           (change->follows_exit && t->hotcue.promoted_release));
+    if (change->follows_exit && t->hotcue.length && !overlapping)
         return;
-    if (overlapping && !change->overlaps_held_fade)
+    if (overlapping && !change->overlaps_fade)
         return;
     if (change->starts_past_loop) {
         // TDJ1 resets the cursor here and reads from Loop In in the next segment.
@@ -3027,10 +3050,11 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
             return;
         length = e->frame < change->deadline ? (unsigned)(change->deadline - e->frame + 1) : 2;
     }
-    hotcue_transition tail = overlapping ? overlapping_held_tempo_tail(e, index) : playing_voice_tail(e, index);
+    hotcue_transition tail = overlapping ? overlapping_saved_loop_tempo_tail(e, index) : playing_voice_tail(e, index);
     tail.length = length;
     tail.continuous = true;
     tail.held_tempo_fade = change->keeps_loop;
+    tail.unlooped_outgoing = change->follows_exit;
     tail.stop_step = change->outgoing_speed * d->asset->rate / e->rate;
     d->position = saved_loop_tempo_fade_entry(d, change);
     if (change->follows_exit)
@@ -3053,14 +3077,14 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     tail.promoted_release = true;
     if (transition->prepared_varispeed)
         tail.promoted_outgoing_step = prepared_step;
-    bool has_tempo_change = d->tempo_change.deadline != 0;
+    bool has_tempo_change = d->tempo_change.deadline && !d->tempo_change.follows_exit;
     if (has_tempo_change) {
         tail.stop_step = d->asset->rate / e->rate * d->tempo_change.outgoing_speed;
         d->tempo_change.outgoing_speed = 0;
         if (d->tempo_change.keeps_loop)
             clear_saved_loop_tempo_changes(d);
     }
-    bool replaces_exit = d->tempo_change.deadline != 0;
+    bool replaces_exit = tempo_replaces_loop_exit(d);
     transition->prepared_varispeed = false;
     tail.promoted_outgoing_gain = (double)(preview_age < length ? preview_age : length - 1) / length;
     if (!tail.read_outgoing && !tail.tail_count && tail.promoted_outgoing_gain > 0) {
@@ -4019,10 +4043,12 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->touch_start, d->touch_start);
         atomic_store(&p->touch_end, d->touch_end);
         atomic_store(&p->touch_loop_frame, d->touch_loop_frame);
-        bool replaces_exit = d->tempo_change.deadline && !d->tempo_change.keeps_loop;
+        bool replaces_exit = tempo_replaces_loop_exit(d);
+        uint64_t release_deadline = d->promoted_exit == PROMOTED_EXIT_MIXING ? d->promoted_exit_frame
+            : d->promoted_exit == PROMOTED_EXIT_QUEUED ? d->tempo_change.prior_release_deadline : 0;
+        uint64_t jump_deadline = replaces_exit ? d->tempo_change.deadline : release_deadline;
         atomic_store(&p->jump_frame, replaces_exit ? d->tempo_change.cue : d->jump_frame);
-        atomic_store(&p->jump_beat, replaces_exit
-            ? ticks_at(e, d->tempo_change.deadline) / (60 * e->rate) : d->jump_beat);
+        atomic_store(&p->jump_beat, jump_deadline ? ticks_at(e, jump_deadline) / (60 * e->rate) : d->jump_beat);
         atomic_store(&p->pending_touch_end, d->pending_touch_end);
         atomic_store(&p->pending_loop_end, d->pending_loop_end);
         atomic_store(&p->pending_loop_position, replaces_exit ? d->tempo_change.cue : d->pending_loop_position);
@@ -7259,15 +7285,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (d->state != TDJ_PLAYING || !d->loop_enabled || (d->jump_pending && d->promoted_exit == PROMOTED_EXIT_IDLE))
                 clear_saved_loop_tempo_changes(d);
         } else if (d->tempo_change.follows_exit) {
-            if (!playing_saved_loop_exit(d))
+            bool keeps_queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED && d->tempo_change.prior_release_deadline;
+            if (!playing_saved_loop_exit(d) && !keeps_queued_exit)
                 clear_saved_loop_tempo_changes(d);
         } else if (!releasing_loop)
             clear_saved_loop_tempo_changes(d);
         if (d->promoted_exit == PROMOTED_EXIT_MIXING)
             exit_frames[i] = d->promoted_exit_frame;
         else if (d->promoted_exit == PROMOTED_EXIT_QUEUED)
-            exit_frames[i] = d->tempo_change.deadline && !d->tempo_change.keeps_loop
-                ? d->tempo_change.deadline : promoted_exit_output_frame(e, i);
+            exit_frames[i] = promoted_exit_output_frame(e, i);
         else if (d->jump_pending && d->jump_grid_reset)
             exit_frames[i] = d->pad_preview_return_frame ? d->pad_preview_return_frame
                 : output_frame_for_beat(e, d->jump_beat, false);
@@ -7660,9 +7686,6 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 unsigned segment = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
                 begin_saved_loop_tempo_change(e, i, preview_fade_length, segment);
             }
-            if (d->tempo_change.follows_exit && d->promoted_exit == PROMOTED_EXIT_IDLE &&
-                e->frame + preview_fade_length > d->tempo_change.deadline)
-                begin_saved_loop_tempo_change(e, i, preview_fade_length, 0);
             if (d->promoted_exit == PROMOTED_EXIT_QUEUED) {
                 uint64_t until_exit = exit_frames[i] - e->frame;
                 if (jump_due || until_exit < preview_fade_length) {
@@ -7674,6 +7697,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     retire_prepared_preview(e, i, until_exit - preview_fade_length + 1, frames, preview_fade_length);
                 }
             }
+            if (d->tempo_change.follows_exit && e->frame + preview_fade_length > d->tempo_change.deadline &&
+                (d->promoted_exit == PROMOTED_EXIT_IDLE ||
+                 (d->promoted_exit == PROMOTED_EXIT_MIXING && d->tempo_change.overlaps_fade)))
+                begin_saved_loop_tempo_change(e, i, preview_fade_length, 0);
             if (jump_due && d->promoted_exit == PROMOTED_EXIT_MIXING) {
                 d->loop_enabled = false;
                 d->continuing = d->position;

@@ -397,7 +397,28 @@ matched its control without an edit up to the replacement fade. The native rende
 `TestBuilds/r994-release-tempo/`.
 
 The 21 host pairs edited before the release fade became active reproduced their previous
-results. That boundary, overlapping edits and archived musical PCM remain open.
+results at that revision. The follow-up below covers that boundary and aligns the unsynced
+reference clocks.
+
+### R994 Tempo edits just before a saved-loop release
+
+The ARMv7 mixer skips the original release voice when the new handoff deadline is earlier
+or at most one frame later. Otherwise, the original release keeps its deadline and the
+replacement gets its own 512-frame lead. When the fades overlap, GenErik carries the
+existing mix through the next fade with complementary gains. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
+
+All 280 tagged pairs matched the selected route and fade starts at 44.1 kHz. The original
+voice was skipped in 44 pairs. The two fades overlapped in 82 pairs. Source positions
+stayed within 12 frames of TDJ1 at the start of the replacement and after it settled.
+The earlier two-frame unsynced offset came from the host fixture's different beat phase.
+With that phase aligned, the unsynced deadlines matched exactly.
+
+All 56 music pairs had identical resident and streamed output and kept stereo audio through
+the handoff. Twelve further host pairs checked the release and replacement at 48 kHz output
+with a 44.1 kHz source. The native renderer check, 26 focused Swift cases and iOS ARM64
+syntax check passed. Evidence is in `TestBuilds/r994-queued-release-overlap/`.
+
+Wider sequences of tempo edits, archived musical PCM and other source rates remain open.
 
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
