@@ -29,6 +29,121 @@ private struct FreezePadMusicCapture: Encodable {
     let cueAtPad: Double?
 }
 
+private struct QueuedFreezeMusicCapture: Encodable {
+    let excerpt: String
+    let speed: Double
+    let block: Int
+    let streamed: Bool
+    let prepared: Bool
+    let deadline: Int
+    let sourceFrame: Double
+    let pcm: String
+}
+
+@Test(.timeLimit(.minutes(3))) @MainActor func offlineQueuedFreezeMusicCaptures() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let input = environment["GENERIK_FIDELITY_FREEZE_MUSIC_INPUT"],
+          let output = environment["GENERIK_FIDELITY_QUEUED_FREEZE_OUTPUT"] else { return }
+    let excerpts = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: input)))
+    let directory = URL(fileURLWithPath: output, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var captures: [QueuedFreezeMusicCapture] = []
+    for path in excerpts {
+        let source = URL(fileURLWithPath: path)
+        for speed in [0.8, 1.25] {
+            for block in [64, 128, 256] {
+                for streamed in [false, true] {
+                    for prepared in [false, true] {
+                        let destination = directory.appendingPathComponent("capture-\(captures.count).f32le")
+                        captures.append(try await captureQueuedFreeze(source, at: destination, speed: speed,
+                                                                     block: block, streamed: streamed, prepared: prepared))
+                    }
+                }
+            }
+        }
+    }
+    try JSONEncoder().encode(captures).write(to: directory.appendingPathComponent("captures.json"), options: .atomic)
+}
+
+@MainActor private func captureQueuedFreeze(
+    _ source: URL, at destination: URL, speed: Double, block: Int, streamed: Bool, prepared: Bool
+) async throws -> QueuedFreezeMusicCapture {
+    let rate = 44100.0
+    let cue = 55125.0
+    let span = cue * 2
+    let clockWait = 2411
+    let file = try AVAudioFile(forReading: source)
+    try #require(file.fileFormat.sampleRate == rate && file.fileFormat.channelCount == 2)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let store = try WorkspaceStore(root: root)
+    let playback = try PlaybackController(offline: true, sampleRate: rate, streamingPlayback: streamed)
+    defer {
+        playback.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    try FileManager.default.copyItem(at: source, to: store.mediaDirectory.appendingPathComponent("fixture.wav"))
+    let analysis = AudioAnalysis(
+        implementation: "queued-freeze-music", configurationID: "fixture",
+        contentSHA256: try AudioAnalyzer.sha256(url: source), sampleRate: rate, frameCount: file.length,
+        channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: 120 / speed, beatAnchorFrame: 0,
+        tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Fixture", mediaFilename: "fixture.wav", analysis: analysis)
+    try await playback.load(track: track, store: store, deck: .a)
+    try await playback.load(track: track, store: store, deck: .b)
+    try playback.setMasterBPM(120)
+    try playback.setSync(true, deck: .a)
+    try playback.setSync(false, deck: .b)
+    try playback.setKeylock(true, deck: .a)
+    try playback.setMixer(.cueBlend, value: 0)
+    try playback.setMixer(.monitor, value: 1)
+    try playback.setMixer(.cue, value: 1, deck: .a)
+    await playback.flushSourcePreparations()
+
+    let model = try ReplicaModel(root: root, playback: playback, automaticTraktorSources: [])
+    model.library.tracks = [track]
+    model.loaded[.a] = track.id
+    model.performance.quantize = 0.25
+    model.refreshPlayback()
+    model.toggleFreeze(deck: .a)
+    model.viewport[.a] = cue
+    let session = WaveformGestureSession()
+    if prepared {
+        model.setFreezeWaveformPreparationSpan(span, deck: .a, owner: ObjectIdentifier(session))
+        let work = try #require(playback.core.freezeWaveformCachePreparation(deck: .a, column: 4))
+        try #require(await work.value)
+    }
+
+    try playback.play(.b)
+    let firstDeadline = Int(floor((speed < 1 ? 0.125 : 0.25) * rate / 2))
+    for first in stride(from: 0, to: firstDeadline - clockWait, by: block) {
+        _ = playback.core.renderOffline(frames: min(block, firstDeadline - clockWait - first))
+    }
+    let finger = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    session.handle(.init(phase: .began, points: [finger], ending: []),
+                   model: model, deck: .a, span: span, superSlicerEnabled: false)
+    await playback.flushSourcePreparations()
+    let armed = try #require(playback.core.snapshot())
+    let target = try #require(armed.a.targetBeat)
+    let deadline = Int(floor((target - armed.masterBeat) * rate / 2 + 1e-6))
+    try #require(armed.a.phase == .queued && armed.a.speed == speed && armed.a.sourceFrame == cue && deadline == clockWait)
+
+    var pcm: [Float] = []
+    for _ in stride(from: 0, to: deadline + 1024, by: block) {
+        let samples = playback.core.renderBusesOffline(frames: block)
+        for (left, right) in zip(samples.cueLeft, samples.cueRight) {
+            pcm.append(left)
+            pcm.append(right)
+        }
+    }
+    let settled = try #require(playback.core.snapshot())
+    #expect(settled.a.phase == .playing && settled.b.phase == .playing)
+    #expect(playback.rejectedCommandCount == 0 && !playback.core.streamingSummary().continuityFailed)
+    try pcm.withUnsafeBytes { try Data($0).write(to: destination, options: .atomic) }
+    await model.finishForShutdown()
+    return .init(excerpt: source.lastPathComponent, speed: speed, block: block, streamed: streamed, prepared: prepared,
+                 deadline: deadline, sourceFrame: settled.a.sourceFrame, pcm: destination.lastPathComponent)
+}
+
 @Test(.timeLimit(.minutes(3))) @MainActor func offlineFreezePadMusicCaptures() async throws {
     let environment = ProcessInfo.processInfo.environment
     guard let input = environment["GENERIK_FIDELITY_FREEZE_MUSIC_INPUT"],

@@ -518,6 +518,16 @@ GenErik uses the matching waveform cache through the queued lead-in. It rounds t
 
 Eight native marker cases and eight focused Swift tests passed. The app tests cover lifting before the fade and pressing a pad during the fade with either ready or cold source pages. The ready pad starts from its prepared read. The cold pad starts at its saved cue when its source is ready. The final runs and source hashes are in `TestBuilds/r994-queued-freeze.LBm1Rz/`. An earlier run saw one intermittent late grid-reset failure. The case passed on the final run.
 
+### R994 Queued Freeze with late Key Lock audio
+
+TDJ1 advances the queued read after the lead-in starts, even when the stretch cache is empty and the raw PCM is available. The preview stays silent until the stretch cache has audio at the current read position. The first audible sample follows the first callback with ready audio by one sample. TDJ1 starts the 256-frame fade at that callback.
+
+The 24 cold cases use 64-, 128- and 256-frame callbacks at 0.8× and 1.25×. The 18 late publications add 84 to 660 frames of silence compared with the ready entry. The latest onset is 406 frames after the beat. The six cases without a publication stay silent for the full capture. The ARMv7 slice in the replay's universal binary matches the supplied executable byte for byte. [Cold replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+The app capture drives the Freeze waveform gesture with a playing Sync reference. It records the preview on the headphone bus and accounts for the fixed cue gain. Across 48 captures, resident and streamed playback agree for two stereo excerpts, two rates and three callback sizes. The prepared path matches the first audible sample and the settled cursor within 0.00002 source frames. The maximum stereo RMS error is 0.390% during entry and 0.118% after it.
+
+GenErik's cold path uses live Key Lock. It first contributes audio two samples after the scheduled audio deadline. Its settled cursor is 49.8 source frames ahead at 0.8× and 65 frames behind at 1.25×. Cold source timing and PCM fidelity remain open. A late cache must preserve the audible reference and the preview deadline. The focused app tests and replay logs are in `TestBuilds/r994-cold-queued-freeze.6mx5tO/`. [Paired music replay](../../tools/fidelity/compare_queued_freeze_music.py)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

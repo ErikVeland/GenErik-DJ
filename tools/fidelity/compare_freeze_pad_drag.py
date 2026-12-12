@@ -1,6 +1,7 @@
 """Compare the TDJ1 and GenErik Freeze drag on the same stereo PCM."""
 
 import argparse
+from array import array
 from hashlib import sha256
 from itertools import product
 import json
@@ -51,11 +52,7 @@ class MusicMixer(MovedLiftMixer):
                 arm.mem_write(pointer, pcm)
 
 
-def prepare_stretch(mixer, library, fixture_path=None, *, cue_frame=SAVED_FRAME):
-    import numpy as np
-    from arm_key_lock_synthesis import cache_record
-    from compare_native_key_lock_cache import native_records
-
+def archive_stretch_records(mixer, cue_frame):
     speed = mixer.playback_rate
     cue = int(word_float(float_word(cue_frame / speed)))
     first = (cue - int(PREROLL / speed)) // CHUNK_FRAMES
@@ -68,12 +65,20 @@ def prepare_stretch(mixer, library, fixture_path=None, *, cue_frame=SAVED_FRAME)
             if chunk == first:
                 events.insert(0, ("pre-roll", 0, chunk))
             worker.read(chunk, speed, events)
-            records[chunk] = cache_record(worker, chunk, speed)[1]
+            records[chunk] = tuple(array("i", channel) for channel in worker.pcm(chunk, speed))
     finally:
         worker.close()
-    mixer.stretched = records
+    return records
+
+
+def prepare_stretch(mixer, library, fixture_path=None, *, cue_frame=SAVED_FRAME):
+    import numpy as np
+    from compare_native_key_lock_cache import native_records
+
+    records = mixer.stretched = archive_stretch_records(mixer, cue_frame)
+    first = min(records)
     reference = np.array(list(records.values()), dtype=np.float64)
-    native, work = native_records(library, mixer.archive.pcm, first, speed, len(records))
+    native, work = native_records(library, mixer.archive.pcm, first, mixer.playback_rate, len(records))
     errors = np.linalg.norm(native - reference, axis=(1, 2)) / np.linalg.norm(reference, axis=(1, 2))
     assert max(errors) < 5e-5, errors
     if fixture_path is not None:

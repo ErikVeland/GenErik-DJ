@@ -8,7 +8,8 @@ import sys
 
 from arm_hotcue_launch import arm, beat, get, pair, put
 from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES
-from arm_scrolling_freeze_pad_mix import CLOCK, OUTPUT_FRAME, PREROLL
+from arm_scratch_release_cache import TAG
+from arm_scrolling_freeze_pad_mix import CLOCK, MovedLiftMixer, OUTPUT_FRAME, PREROLL
 from compare_freeze_pad_drag import SOURCE_FRAMES
 from compare_freeze_pad_onset import OnsetMixer
 from compare_key_lock import ArchiveStretch, RATE, float_word, word_float
@@ -77,8 +78,59 @@ def verify_queued_preview(archive_path):
         archive.accelerate.close()
 
 
+class ColdMixer(MovedLiftMixer):
+    stretch_ready = False
+
+    def seed(self, frame, left, right, following_frames=4096, *, stretched=False):
+        if self.stretch_ready or not stretched:
+            super().seed(frame, left, right, following_frames, stretched=stretched)
+
+
+def verify_cold_preview(archive_path):
+    command, target, source = json.loads(check_output([sys.executable, __file__, archive_path, "--controller"], text=True))
+    archive = ArchiveStretch(b"")
+    mixer = ColdMixer(archive)
+    mixer.key_lock = True
+    mixer.base_tick = command
+    try:
+        for speed, block, delay in product((0.8, 1.25), (64, 128, 256), (64, 255, 512, None)):
+            mixer.playback_rate = word_float(float_word(speed))
+            mixer.stretch_ready = False
+            _, renderers, render = mixer.prepare_preview(block, source_beat=source, target_beat=target)
+            voice = renderers[0]
+            start = pair(*get(voice + 0x190, 2)) - OUTPUT_FRAME
+            first_read = pair(*get(voice + 0xC, 2))
+            publication = None
+            read_at_publication = None
+            audio = []
+            for begin in range(0, start + 1280, block):
+                cursor = pair(*get(voice + 0xC, 2))
+                assert cursor == first_read + max(0, begin - start)
+                if publication is None and delay is not None and begin >= start + delay:
+                    publication = begin
+                    read_at_publication = cursor
+                    mixer.stretch_ready = True
+                    mixer.seed(cursor, TAG * 2, TAG // 2, stretched=True)
+                audio.extend(render(OUTPUT_FRAME + begin)[-1])
+            first_audible = next((i for i, sample in enumerate(audio) if any(sample)), None)
+            assert first_audible == (None if publication is None else publication + 1)
+            if publication is not None:
+                steady = audio[-1][0]
+                assert steady > 0
+                for age, (left, _) in enumerate(audio[publication:publication + PREROLL + 1]):
+                    expected = steady * age / (PREROLL + 1)
+                    assert abs(left - expected) <= 2 * steady / (PREROLL + 1), (speed, block, delay, age)
+            print(json.dumps(dict(speed=speed, block=block, deadline=start + PREROLL, delay=delay,
+                                  publication=publication, first_audible=first_audible,
+                                  first_read=first_read, read_at_publication=read_at_publication)))
+    finally:
+        archive.accelerate.close()
+
+
 if __name__ == "__main__":
     if "--controller" in sys.argv:
         print(json.dumps(capture_controller()))
+    elif "--cold" in sys.argv:
+        verify_cold_preview(sys.argv[1])
     else:
         verify_queued_preview(sys.argv[1])
