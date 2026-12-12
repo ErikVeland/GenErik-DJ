@@ -296,6 +296,18 @@ The 138,855-frame prepared opening matched TDJ1 within 0.000016% relative stereo
 
 An isolated host build kept 185,055 prepared frames through Loop Out and the Flux handoff at 0.5×. Across 16 replays of one excerpt, the largest relative RMS error was 0.000051% across the wrap windows and 0.000147% at the handoff. All tested positions and deadlines matched. The longer span used 369,600 additional bytes of stereo PCM for this fixture. The app still needs a memory-bounded way to retain TDJ1 output through longer loops. Physical acceptance remains deferred. Replay scripts, input hashes and results are in `TestBuilds/r994-long-loop-wrap/`.
 
+### R994 Long loops within the PCM budget
+
+Two host prototypes used the current 1,128,440-byte PCM budget per cache slot. One kept floating-point PCM at the opening and tail. The other kept the whole span in packed 24-bit PCM for four-beat loops or 16-bit PCM for six-beat loops. The packed spans used 881,020 to 1,110,330 bytes. The comparison used two 44.1 kHz stereo excerpts at 0.5× and 0.625×, both Sync settings and 64- and 128-frame callbacks.
+
+Keeping the opening and tail reproduced audio at both wraps. The missing middle needed live Key Lock. Relative stereo RMS error during a Flux lift from that section reached 214%. Packed PCM kept the error below 0.006% across both passes of every held loop. It also stayed below 0.022% for the 118 Flux handoffs with matching timing. The packed renderer had zero silent frames and matched TDJ1's above-full-scale sample counts in the measured windows. Resident and streamed output matched sample for sample, with zero missed reads.
+
+Both layouts matched all 64 held wrap frames and all 128 Flux destinations. Ten synced lifts around the 0.625× six-beat wrap landed one output frame late. The current app source reproduced all ten clock differences. The largest handoff error in those cases was 32.8% relative RMS.
+
+The first packed prototype could round a positive peak past the signed 24-bit limit. A polarity-inverted fixture reproduced the sign change. Limiting the integer magnitude before storage reduced its maximum absolute sample error from 2.84 to `2.39e-7` of full scale. The updated prototype passed the iOS ARM64 syntax check and two host sanitizer replays.
+
+Across eight Mac runs, the median 95th-percentile render time for the same 128-frame workload rose from 19.52 to 20.13 microseconds. The prototype uses a temporary full float buffer during preparation. Production needs to bound that buffer as well as the published cache. Longer spans, other output rates and physical acceptance remain open. Replay data and input digests are in `TestBuilds/r994-bounded-long-loop/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
