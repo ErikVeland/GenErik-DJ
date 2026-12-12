@@ -14,6 +14,7 @@ import numpy as np
 
 from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES, CacheReplay
 from arm_key_lock_synthesis import cache_record
+from compare_native_key_lock_cache import native_records
 from compare_saved_loop_stereo import (
     ArchiveStretch, POSTROLL, PROBE_FRAMES, RATE, RATES, StereoSavedLoop, compare_window, host_music, release_level,
 )
@@ -37,7 +38,7 @@ def cache_path(folder, track, speed, variant):
     return folder / f"{track}-{speed}.{variant}.i32"
 
 
-def prepare(folder, track, pcm, speed):
+def prepare(folder, track, pcm, speed, native_library=None):
     archive = ArchiveStretch(pcm)
     worker = CacheReplay(archive)
     first = int(30_000 / speed) // CHUNK_FRAMES
@@ -54,8 +55,11 @@ def prepare(folder, track, pcm, speed):
     finally:
         worker.close()
         archive.accelerate.close()
-    source = np.frombuffer(pcm, "<i2").reshape(-1, 2)
-    rebuilt = list(cache_records(source, first, len(records), speed))
+    if native_library:
+        rebuilt, _ = native_records(native_library, pcm, first, speed, len(records))
+    else:
+        source = np.frombuffer(pcm, "<i2").reshape(-1, 2)
+        rebuilt = list(cache_records(source, first, len(records), speed))
     errors = []
     for reference, candidate in zip(records, rebuilt, strict=True):
         samples = reference.astype(np.float64)
@@ -172,6 +176,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--callback", type=int, choices=(64, 96, 128), default=64)
     parser.add_argument("--slow-rates", action="store_true", help="run the 0.5× and 0.625× replay cases")
+    parser.add_argument("--native-cache-library", type=Path, help="use the compiled native cache for the candidate PCM")
     parser.add_argument("--prepare-rate", type=float, choices=RATES + SLOW_RATES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     folder = args.output.resolve()
@@ -179,15 +184,16 @@ def main():
     track = args.wave.stem
     pcm = source_pcm(args.wave)
     if args.prepare_rate is not None:
-        data = prepare(folder, track, pcm, args.prepare_rate)
+        data = prepare(folder, track, pcm, args.prepare_rate, args.native_cache_library)
         print(json.dumps(data))
         return
 
     probes = build_probes(folder)
     manifests = {}
+    candidate = ["--native-cache-library", args.native_cache_library.resolve()] if args.native_cache_library else []
     for speed in SLOW_RATES if args.slow_rates else RATES:
         result = run([sys.executable, Path(__file__).resolve(), args.archive.resolve(), args.wave.resolve(), "--output",
-                      folder, "--prepare-rate", str(speed)], check=True, stdout=PIPE, text=True)
+                      folder, "--prepare-rate", str(speed), *candidate], check=True, stdout=PIPE, text=True)
         manifests[speed] = json.loads(result.stdout)
     path = folder / f"{track}.pcm16"
     path.write_bytes(pcm)

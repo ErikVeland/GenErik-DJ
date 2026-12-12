@@ -80,6 +80,14 @@
   - Expected: the test passes and its result records both source revisions and measured output.
 - [ ] **Step 5: Record the comparison and commit**
 
+#### Native fixed-rate Key Lock cache
+
+- [x] Add a host comparison that reads bounded stereo spans and checks consecutive native cache records against the archive.
+- [x] Port the verified 44.1 kHz cache to `CTDJTransport`. Use the existing stereo span copy contract. Give each worker step at most one stereo FFT block and one source read. A cancelled or failed read must leave the worker ready to retry the same span.
+- [x] Check fresh starts, the 255-frame overlap, slow-rate phase and the resampler lead at 0.97×. Compare cache PCM at fixed speeds and measure the worker's storage bound. [Native cache evidence](../../coordination/fidelity-1.5.1.md#r994-native-fixed-rate-key-lock-cache)
+- [ ] Bind prepared records to the live asset generation, speed and recall ticket. Test delivery, cancellation and the current fallback when coverage is missing before changing the live fade.
+- [ ] Verify rate changes, non-44.1 kHz files, file-end behaviour and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
+
 ### Task 3: Complete A10X performance acceptance
 
 Erik deferred physical acceptance until the remaining fidelity and connector work is done.

@@ -155,6 +155,14 @@ The `--slow-rates` host replay covers 0.5× and 0.625× at 64 frames per callbac
 
 The largest handoff level error fell from 5.46 dB with current playback to 1.94 dB with reconstructed cache audio and the existing fade. It fell to 0.017 dB with the linear fade. The renderer matched source requests and deadlines in every case. Resident and streamed output agreed, and the measured windows contained no silent stereo frames. The default 0.8×, 1.25× and 1.5× report for the first music excerpt was byte-for-byte identical to the earlier report. The probe uses prepared PCM on the Mac. The app still needs native cache delivery and physical acceptance. [DC phase results](#r994-saved-loop-key-lock-dc-phase)
 
+### R994 Native fixed-rate Key Lock cache
+
+`CTDJTransport` now contains a preparation worker for normalised 44.1 kHz stereo PCM. Each step processes at most one stereo analysis and synthesis block and reads at most 2,048 source frames. A failed read leaves the span available for retry. Each record contains 2,200 frames and a 255-frame overlap. The worker uses 363,968 bytes of state on the Mac before Accelerate allocates its FFT setup. AddressSanitizer and UndefinedBehaviorSanitizer passed the later-read retry and end-of-input checks at four speeds. These checks cover the worker contract. TDJ1 parity at the file end remains open. [Native worker](../../Replica/Sources/CTDJTransport/TDJKeylockCache.cpp)
+
+All 43 fixed-rate fills matched the archive within 0.0000344% relative RMS across 171 cache records. The first native build changed a low-frequency peak selection at 0.125× and 0.2×. Aligning the FFT buffers resolved both differences. The macOS Swift package built the native object. [Cache comparison](../../tools/fidelity/compare_native_key_lock_cache.py)
+
+The host mixer replay used 298 native cache records across two excerpts at five rates. Across 40 releases and 40 hold controls, the native cache with the linear fade reduced the largest handoff level error from 8.44 to 0.027 dB. Source frames and deadlines matched TDJ1. Resident and streamed playback matched in the measured cases. The app still needs a live worker and delivery to the renderer. Rate changes, other source sample rates and physical iPad acceptance remain open. The results and input digests are in `TestBuilds/r994-native-keylock.C1eszd/`. [Native mixer comparison](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
