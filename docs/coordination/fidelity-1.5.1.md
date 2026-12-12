@@ -245,6 +245,29 @@ In 64 cold host comparisons across two stereo excerpts, all destinations and dea
 
 The native check covers a cold release whose pre-roll lasts longer than the outgoing fade. The 48 kHz Mac controller check covers cold and prepared playback. The cold audio difference remains by design to retain continuous playback. Evidence and input digests are in `TestBuilds/r994-keylock-cold-eof.B9exFA/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+### R994 Cold saved-loop release within the file
+
+The TDJ1 replay holds and releases a saved loop with Flux and Key Lock active. It keeps the raw
+cache ready and varies delivery of the exact-rate stretch cache. All 32 interior release cases
+keep the same destination and deadline. The cold preview, handoff and return windows stay silent.
+When the stretch cache arrives 66–214 output frames after the deadline, the first audible sample
+follows publication by one frame. The settled return then matches the prepared replay sample for sample.
+
+GenErik keeps the same destination and deadline and stays audible from the last 256 frames before
+lift through 1,536 frames after the deadline. The 32 resident and streamed pairs produce identical
+PCM with the peer deck audible and no missed source frames. The fixtures cover two 44.1 kHz music
+excerpts, 0.8× and 1.25×, Sync off and on, and callbacks of 64 and 128 frames.
+
+In 16 host profiles, a cache published after lift kept the same PCM and state as the empty-cache
+case. Both live paths primed Key Lock once at preview and again at the release. The largest
+measured release prime took 0.56 ms with an empty cache and 0.67 ms with late delivery. With a
+ready cache there was no live prime during the handoff. In the longer synced captures a live
+prime ran after the prepared tail reached its crossfade. No profiled host callback overran.
+
+Keep live Key Lock for continuity. The different cold PCM still needs Erik's acceptance and the
+live prime needs the deferred A10X callback check. The app source is unchanged. Evidence is in
+`TestBuilds/r994-cold-interior-release.E2CtFH/`.
+
 ### R994 Unity-rate saved-loop EOF taper
 
 TDJ1 goes directly from the last readable sample to silence. For a fixed-grid saved-loop release at unity rate with Key Lock on, GenErik now applies its existing two-millisecond taper within the file. The taper also applies to readable incoming pre-roll for destinations at or beyond EOF. The outgoing handoff fade keeps its own gain. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)

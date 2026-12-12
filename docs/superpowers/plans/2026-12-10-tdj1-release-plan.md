@@ -137,7 +137,8 @@
 - [x] Use the prepared 44.1 kHz entry report in the overview and waveform playhead paths. Keep gesture and audio positions on the transport cursor. [Playhead evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-playhead-report)
 - [x] Use prepared audio that arrives between the Freeze press and the render block that starts the lead-in. Verify cancellation and keep the queued beat. [Cache arrival evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-after-a-freeze-press)
 - [x] Admit prepared audio during the queued lead-in at the current read position. Keep the live fallback continuous if it already started. [Lead-in evidence and worker timing](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-during-the-freeze-lead-in)
-- [ ] Resolve the cold Key Lock PCM difference.
+- [x] Compare cold, ready and late Key Lock audio during an interior saved-loop release. Verify the live fallback's timing and measure its host prime. [Cold saved-loop evidence](../../coordination/fidelity-1.5.1.md#r994-cold-saved-loop-release-within-the-file)
+- [ ] Record Erik's decision on the continuous live Key Lock fallback and verify its callback cost at A10X acceptance.
 - [x] Verify repeated moves across both file boundaries in the archived mixer. Measure the current host entry and return for both edges. [Boundary replay](../../coordination/fidelity-1.5.1.md#r994-repeated-freeze-drags-across-file-boundaries)
 - [x] Match the signed file-start scratch clock and maintain continuous pad and peer audio while the scratch input is outside the file. Check early lift. [Signed lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-signed-file-start-freeze-scratch-in-generik)
 - [x] Measure how TDJ1's file-end poll retires the incoming Freeze return and how long the outgoing scratch remains audible. [File-end replay](../../coordination/fidelity-1.5.1.md#r994-freeze-drag-return-at-file-end)
