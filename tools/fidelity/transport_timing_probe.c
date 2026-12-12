@@ -421,7 +421,7 @@ int main(int argc, char **argv) {
 
     const char *music_path = getenv("GENERIK_FIDELITY_MUSIC_PCM16");
     if (music_path) {
-        require(promoted_preview && keylock, "Choose a promoted preview with Key Lock for music.");
+        require(promoted_preview, "Choose a promoted preview for music.");
         FILE *music = fopen(music_path, "rb");
         require(music != NULL, "Cannot open input PCM.");
         music_samples = malloc(2 * frames * sizeof(*music_samples));
@@ -479,9 +479,10 @@ int main(int argc, char **argv) {
     submit(engine, (tdj_command){.kind = TDJ_PLAY, .deck = 1});
     if (free_rate != 1)
         submit(engine, (tdj_command){.kind = TDJ_FREE_RATE, .value = free_rate});
-    if (keylock) {
-        capture_peer_cue = true;
+    if (keylock)
         submit(engine, (tdj_command){.kind = TDJ_KEYLOCK, .flag = 1});
+    if (keylock || music_samples) {
+        capture_peer_cue = true;
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_CUE_BLEND, .value = 0});
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .flag = TDJ_MIX_MONITOR, .value = 1});
         submit(engine, (tdj_command){.kind = TDJ_MIXER, .deck = 1, .flag = TDJ_MIX_CUE, .value = 1});

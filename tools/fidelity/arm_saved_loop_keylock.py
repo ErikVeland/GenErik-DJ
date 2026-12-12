@@ -56,7 +56,7 @@ class SavedLoopKeyLock(HotcueMix):
     def record_resume(self, cpu, _address, _size, _unused):
         self.resume_beats.append(pair(*get(cpu.reg_read(UC_ARM_REG_SP), 2)))
 
-    def prepare(self, speed, locked, sync, flux, block, launch):
+    def prepare(self, speed, locked, sync, flux, block, launch, *, span=beat):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
         self.installs.clear()
@@ -76,13 +76,13 @@ class SavedLoopKeyLock(HotcueMix):
         arm.mem_write(voice + 0x4C, b"\0")
         arm.mem_write(deck + 0xC1, b"\0\0")
         arm.mem_write(deck + 0x14, bytes((sync, 1, flux)))
-        put(deck + 0x1C, 2 * beat, 0, 3 * beat, 0)
+        put(deck + 0x1C, 2 * beat, 0, 2 * beat + span, 0)
         put(deck + 0x3C, 4 * beat, 0, 4 * TICKS_PER_BEAT, 0)
         put(CONTROLLER, deck, 0, 2)
         put(CONTROLLER + 0xD8, 0)
         put(CUE_LIST, CUE)
         put(deck + 0x54, CUE_LIST, CUE_LIST + 4)
-        put(CUE + 0x14, 4 * TICKS_PER_BEAT, 0, 1, 0, 1, beat, 0, TICKS_PER_BEAT, 0)
+        put(CUE + 0x14, 4 * TICKS_PER_BEAT, 0, 1, 0, 1, span, 0, round(TICKS_PER_BEAT * span / beat), 0)
         self.clock_bpm = word_float(float_word(120 * speed if sync else 120))
         put(CLOCK, *words(launch), 20 * beat, 0, float_word(self.clock_bpm))
         put(CLOCK + 0x24, *words(ORIGIN))

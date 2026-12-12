@@ -20,25 +20,32 @@ from arm_saved_loop_keylock import LIFT, ORIGIN, PLAY, PREVIEW, SavedLoopKeyLock
 from arm_scratch_release_cache import CLOCK, CONTROLLER, words
 from compare_key_lock import ArchiveStretch, RATE
 from compare_key_lock_stereo import stereo_metrics
-from saved_loop_host import expected_peer_sample
+from saved_loop_host import expected_peer_sample, varispeed_loop_seam
 
 
 PROBE_FRAMES = 220500
 RATES = (0.8, 1.25, 1.5)
+VARISPEED_SEAM_RATES = (0.5, 0.625, 0.8, 1.125, 1.25, 1.375, 1.5)
 POSTROLL = 4096
 
 
 class StereoSavedLoop(SavedLoopKeyLock):
     stereo_pcm = True
 
-    def __init__(self, archive, pcm, stretched=None):
+    def __init__(self, archive, pcm, stretched=None, *, key_lock=True):
         samples = unpack(f"<{PROBE_FRAMES * 2}h", pcm)
         self.channels = samples[::2], samples[1::2]
-        self.stretched = {speed: stretched_chunks(archive, speed) for speed in RATES} if stretched is None else stretched
+        self.key_lock = key_lock
+        if not key_lock:
+            self.stretched = {}
+        elif stretched is None:
+            self.stretched = {speed: stretched_chunks(archive, speed) for speed in RATES}
+        else:
+            self.stretched = stretched
         super().__init__(archive)
 
     def cache_block(self, index, chunk, speed, tag):
-        if index and chunk not in self.stretched[speed]:
+        if index and (not self.key_lock or chunk not in self.stretched[speed]):
             return
         super().cache_block(index, chunk, speed, tag)
         cache = self.caches[index]
@@ -54,10 +61,10 @@ class StereoSavedLoop(SavedLoopKeyLock):
         for pointer, channel in zip(get(record + 8, 2), pcm):
             arm.mem_write(pointer, channel)
 
-    def music(self, speed, sync, flux, block, lift, through=None):
+    def music(self, speed, sync, flux, block, lift, through=None, *, span=beat):
         delay = 512 if sync else 0
         launch = ORIGIN + delay
-        self.prepare(speed, True, sync, flux, block, launch)
+        self.prepare(speed, self.key_lock, sync, flux, block, launch, span=span)
         self.archive.call(PREVIEW, deck, CLOCK, 20 * beat, 0, stack_args=(0, 0, 0, 0, 0))
         samples = [[], []]
 
@@ -82,13 +89,17 @@ class StereoSavedLoop(SavedLoopKeyLock):
         return tuple([sample / PCM_SCALE for sample in channel] for channel in samples), destination, deadline
 
 
-def host_music(probe, source_path, speed, sync, flux, block, lift):
+def host_music(probe, source_path, speed, sync, flux, block, lift, *, key_lock=True, loop_frames=RATE // 2):
     clock = RATE / (2 * (speed if sync else 1))
     press = round(clock * (2 if sync else 1)) - 512 * sync
     expected_peer = expected_peer_sample(True)
     env = {**environ, "GENERIK_FIDELITY_CALLBACK_FRAMES": str(block),
-           "GENERIK_FIDELITY_PROMOTED_RATE": str(speed), "GENERIK_FIDELITY_PROMOTED_KEYLOCK": "1",
+           "GENERIK_FIDELITY_PROMOTED_RATE": str(speed), "GENERIK_FIDELITY_PROMOTED_LOOP_FRAMES": str(loop_frames),
            "GENERIK_FIDELITY_MUSIC_PCM16": str(source_path)}
+    if key_lock:
+        env["GENERIK_FIDELITY_PROMOTED_KEYLOCK"] = "1"
+    else:
+        env.pop("GENERIK_FIDELITY_PROMOTED_KEYLOCK", None)
     renders = []
     for streamed in (0, 1):
         args = (6 if flux else 5, 1, int(sync), press, 2 * RATE, streamed, lift)
@@ -99,7 +110,7 @@ def host_music(probe, source_path, speed, sync, flux, block, lift):
             float, process.stderr.split())
         assert misses == 0 and bool(loop) != flux
         assert launch - press == 512 * sync, (speed, sync, launch, press)
-        assert (low, high) == (RATE, 3 * RATE // 2)
+        assert (low, high) == (RATE, RATE + loop_frames)
         aligned = round((jump if pending else queued) * clock - press) if flux else None
         destination = int(source if pending else parked) if flux else None
         renders.append(((left, right), destination, aligned))
@@ -172,11 +183,39 @@ def compare(archive, pcm, probe, source_path):
             yield row
 
 
+def compare_varispeed_seams(archive, pcm, probe, source_path, block):
+    replay = StereoSavedLoop(archive, pcm, key_lock=False)
+    cases = product(VARISPEED_SEAM_RATES, (0, 512), (beat // 2, beat), (-2, 0, 1))
+    for speed, delay, span, offset in cases:
+        loop_frames = round(RATE / 2 * span / beat)
+        seam = varispeed_loop_seam(loop_frames, delay, speed)
+        lift = (int(seam // block) + offset) * block
+        sync = bool(delay)
+        archived, source, deadline = replay.music(speed, sync, True, block, lift, span=span)
+        native, position, aligned = host_music(probe, source_path, speed, sync, True, block, lift,
+                                               key_lock=False, loop_frames=loop_frames)
+        assert (position, aligned) == (source, deadline), (speed, delay, span, block, lift, source, deadline,
+                                                          position, aligned)
+        boundary = max(lift, deadline - 255)
+        spans = {"pre_lift": (lift - 256, lift), "seam": (round(seam) - 128, round(seam) + 128),
+                 "handoff": (boundary, boundary + 256), "settled": (boundary + 512, boundary + 1024)}
+        windows = {}
+        for name, (start, end) in spans.items():
+            metrics = compare_window(archived, native, start, end)
+            archive_rms = sqrt(energy([channel[start:end] for channel in archived]) / (2 * (end - start)))
+            windows[name] = {**metrics, "relative_rms": metrics["rms_difference"] / archive_rms}
+        yield dict(rate=speed, sync=sync, block=block, loop_frames=loop_frames, seam=seam, offset=offset,
+                   lift=lift, source=source, deadline=deadline, windows=windows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("probe", type=Path)
     parser.add_argument("music", type=Path)
+    parser.add_argument("--varispeed-seams", action="store_true", help="compare music near Loop Out with Key Lock off")
+    parser.add_argument("--callback", type=int, choices=(64, 96, 128), default=64,
+                        help="callback size for the varispeed seam comparison")
     args = parser.parse_args()
     with wave.open(str(args.music), "rb") as audio:
         assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (2, 2, RATE)
@@ -188,7 +227,10 @@ def main():
         with TemporaryDirectory(prefix="generik-fidelity-") as folder:
             source = Path(folder, "source.s16le")
             source.write_bytes(pcm)
-            rows = list(compare(archive, pcm, args.probe, source))
+            if args.varispeed_seams:
+                rows = list(compare_varispeed_seams(archive, pcm, args.probe, source, args.callback))
+            else:
+                rows = list(compare(archive, pcm, args.probe, source))
     finally:
         archive.accelerate.close()
     print(json.dumps(dict(source_pcm_sha256=sha256(pcm).hexdigest(), sample_rate=RATE, cases=rows), indent=2))

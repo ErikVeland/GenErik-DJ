@@ -8,6 +8,11 @@ from subprocess import run
 FRAMES_PER_BEAT = 22050
 
 
+def varispeed_loop_seam(loop_frames, delay, speed):
+    preview_start = max(0, delay - 255)
+    return preview_start + (loop_frames + int(255 / speed)) / speed
+
+
 def expected_peer_sample(key_lock):
     """Return the peer level on the cue bus for Key Lock, or on master otherwise."""
     level = 0.0625 * (0.85 if key_lock else 1)

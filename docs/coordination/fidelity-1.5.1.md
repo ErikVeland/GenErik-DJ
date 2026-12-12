@@ -2560,7 +2560,19 @@ The renderer and stream planner now wrap the varispeed read report before they s
 
 All 240 additional seam cases matched their destination and deadline at 0.5×, 0.625×, 1.125× and 1.375×. The largest settled difference was 0.062 source frame. The largest overlap difference was 0.332 blended source-frame equivalents. Resident and streamed PCM matched with no silent frames in the measured handoffs. The 180 earlier seam reports reproduced byte for byte. [Paired replay](../../tools/fidelity/compare_saved_loop_release.py)
 
-The Swift regression failed before the fix in both stream planning and the renderer. All five focused Swift tests and the iOS ARM64 syntax check then passed. Logs and source hashes are in `TestBuilds/r994-varispeed-seam-rates/`. The replay uses PCM tags at 44.1 kHz. Music across those varispeed seams, cold Key Lock and physical iPad acceptance remain open.
+The Swift regression failed before the fix in both stream planning and the renderer. All five focused Swift tests and the iOS ARM64 syntax check then passed. Logs and source hashes are in `TestBuilds/r994-varispeed-seam-rates/`. The replay uses PCM tags at 44.1 kHz. See the [stereo follow-up](#r994-stereo-music-at-varispeed-loop-out) for the music comparison.
+
+### R994 Stereo music at varispeed Loop Out
+
+The replay used app source `1148f8bd` and the original TDJ1 ARMv7 renderer. It compared 504 lifts around Loop Out on two 44.1 kHz stereo excerpts. It covered seven speeds from 0.5× to 1.5×, half-beat and one-beat loops, both Sync settings and three callback sizes.
+
+All 504 lifts matched the destination and deadline. Resident and streamed PCM matched with zero missing output frames. There were no silent stereo frames in the measured windows. The largest relative stereo RMS difference was 0.00824% during the handoff fade and 0.0350% after it.
+
+At the first loop wrap, the largest difference was 93.08% in a 256-frame window. A diagnostic repeat of 168 cases bypassed GenErik's seam smoothing. The largest wrap difference fell to 6.62%. The largest increase in a sample jump was from 3.84% to 36.63% of full scale. In 56 cases the jump rose by more than one percentage point of full scale.
+
+At the synced half-speed wrap with 64-frame callbacks, TDJ1 interpolated between the sample before Loop In and the sample at Loop In. GenErik used the last sample inside the loop and the sample at Loop In. This affected one output frame. With smoothing bypassed, the difference reached 7.42% of full scale on one excerpt. GenErik uses seam smoothing to limit sample jumps. Physical acceptance still needs a listening check for the wrap.
+
+The same comparison command accepts `--varispeed-seams --callback 64`, `96` or `128`. The existing Key Lock stereo results and the selected tagged timing results reproduced byte for byte. The audio and timing measurements, source hashes and diagnostic are in `TestBuilds/r994-varispeed-seam-music/`. Cold Key Lock and A10X acceptance remain open. [Stereo replay](../../tools/fidelity/compare_saved_loop_stereo.py)
 
 ### Saved-loop audition at the file start
 

@@ -10,7 +10,7 @@ from arm_native_stored_loop import create_restored_cue
 from arm_playing_hotcue_render import beat, replay, sample_rate
 from compare_saved_loop_audition import source_tag
 from compare_transport_timing import FRAMES_PER_BEAT, ONSET_LEVEL
-from saved_loop_host import host_release
+from saved_loop_host import host_release, varispeed_loop_seam
 
 
 VARISPEED_RATES = (0.8, 1.25, 1.5)
@@ -29,8 +29,7 @@ def seam_cases(block, rate):
     offsets = (-ceil(384 / block), -2, -1, 0, 1)
     for span, delay, offset in product((beat // 2, beat), (0, 512), offsets):
         loop_frames = round(FRAMES_PER_BEAT * span / beat)
-        preview_start = max(0, delay - 255)
-        seam = preview_start + (loop_frames + int(255 / rate)) / rate
+        seam = varispeed_loop_seam(loop_frames, delay, rate)
         yield span, delay, int(seam // block) + offset, True
 
 
