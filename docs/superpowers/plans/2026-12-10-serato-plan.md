@@ -140,3 +140,12 @@ See [R994 MP3 tag verification](../../coordination/external-library-sync-2.0.md#
 - [ ] Capture the FLAC fields that the qualified Serato version writes and verify the same library entry after restart.
 
 See [R994 FLAC tag verification](../../coordination/external-library-sync-2.0.md#r994-flac-tag-verification).
+
+### Qualification helper for M4A tag edits
+
+- [x] Compare media data and the sample map across approved tag edits.
+- [x] Check that stale chunk offsets, altered audio and edits to protected metadata fail.
+- [x] Compare the decoded output of generated AAC and ALAC files before and after editing a named field.
+- [ ] Verify the fields that the qualified Serato version writes and read back the same library entry after restart.
+
+See [R994 M4A tag verification](../../coordination/external-library-sync-2.0.md#r994-m4a-tag-verification).

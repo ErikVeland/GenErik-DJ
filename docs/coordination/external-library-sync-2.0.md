@@ -149,3 +149,28 @@ The CLI rejected an unrelated artist edit and a re-encoded copy with the same de
 The proof files and receipts are in `TestBuilds/r994-flac-tag-proof/`.
 
 Serato field ownership, same-entry read-back after restart and access through the iPad provider remain open.
+
+## R994 M4A tag verification
+
+Use two disposable copies of the same M4A file. Name each approved tag explicitly. This example uses a synthetic field.
+Serato lists M4A and notes that supported codecs vary. [Serato supported file types](https://support.serato.com/hc/en-us/articles/204177974-Serato-DJ-Pro-Supported-File-Types)
+
+```sh
+python3 tools/check_m4a_tag_update.py \
+  --allow-field='----:org.generikdj.fixture:Grid' original.m4a edited.m4a
+```
+
+The checker reads one local AAC or ALAC track with iTunes-style metadata and one media data atom.
+It compares all media data byte for byte and checks the sample map relative to that atom.
+This permits a change to the absolute chunk offsets when a tag edit moves the audio.
+The codec setup, timing and unrelated metadata must match. Gapless and loudness tags are protected. [Apple chunk offset specification](https://developer.apple.com/documentation/quicktime-file-format/chunk_offset_atom)
+
+This check requires unfragmented files with ordered, non-overlapping chunks and a single local data reference.
+It supports `stsz` sample sizes and 32-bit or 64-bit chunk offsets. Decode both copies as part of qualification.
+
+All eight M4A checks passed. A named tag edit moved the AAC media data from byte 4,096 to 4,183 and preserved all 23,692 encoded bytes.
+Moving the edited ALAC movie atom behind the media data moved the audio to byte 2,984 and preserved all 233,504 encoded bytes.
+Apple's `afconvert` produced identical 32-bit PCM before and after each edit. The checker rejected the AAC copy with stale chunk offsets.
+The disposable fixtures and receipts are in `TestBuilds/r994-m4a-tag-proof/`.
+
+Serato qualification still requires the actual fields written by a named version, the same library entry after restart and iPad provider access.
