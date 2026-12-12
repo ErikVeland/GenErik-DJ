@@ -341,7 +341,8 @@ static void check_queued_freeze_waveform() {
             }
             const double at_deadline = read + (wait - start) * speed;
             assert(std::abs(snapshot.a.source_frame - (cache_ready ? at_deadline : cue)) < 1e-6);
-            const unsigned played = cache_ready ? fade : 128;
+            const bool check_report = cache_ready && wait == 128;
+            const unsigned played = check_report ? 32 : cache_ready ? fade : 128;
             checking = true;
             tdj_render_buses(engine, played, left.data(), right.data(), cue_left.data(), cue_right.data());
             checking = false;
@@ -358,6 +359,12 @@ static void check_queued_freeze_waveform() {
             assert(cue_left[played - 1] > 0.01f);
             assert(tdj_read_snapshot(engine, &snapshot) && snapshot.a.state == TDJ_PLAYING);
             assert(std::abs(snapshot.a.source_frame - (at_deadline + played * speed)) < 1e-6);
+            if (check_report) {
+                double frame, rate_per_second;
+                assert(tdj_read_waveform_position(engine, 0, 1, &frame, &rate_per_second));
+                assert(frame == (speed < 1 ? 35249 : 55165));
+                assert(std::abs(rate_per_second - (speed - 1) * rate) < 1e-6);
+            }
             assert(std::all_of(right.begin(), right.begin() + played, [](float sample) { return sample == 0.125f; }));
             tdj_engine_destroy(engine);
         }

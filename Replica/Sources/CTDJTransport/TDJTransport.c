@@ -113,7 +113,7 @@ typedef struct {
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic bool hotcue_hold;
     _Atomic double position, scratch_report, bpm, local_bpm, target, rate, lead, prepared_preview_frame;
-    _Atomic double scratch_flux_entry, early_preview_exit;
+    _Atomic double scratch_flux_entry, early_preview_exit, freeze_entry_report;
     _Atomic uint64_t scratch_flux_deadline;
     _Atomic double source_sample_rate, grid_anchor, scratch_reserve_rate;
     _Atomic int32_t grid_downbeat;
@@ -3832,6 +3832,16 @@ static void publish(tdj_engine *e) {
                                 !prepared_hotcue_waits_for_file(transition, d->position, e->frame);
         atomic_store(&p->prepared_preview_frame, deck_active(d) && preview_rendered ? d->position : NAN);
         atomic_store(&p->early_preview_exit, deck_active(d) ? early_preview_exit_frame(e, i) : NAN);
+        double freeze_entry_report = NAN;
+        if (e->rate == 44100 && deck_active(d) && d->ordinary_freeze && hotcue->waveform_entry &&
+            hotcue->age && hotcue->length > hotcue->age + 1) {
+            const saved_loop_cache *slot = unlooped_preview_cache(e, i);
+            if (slot) {
+                double read = round(d->position / slot->request.speed) * (float)slot->request.speed;
+                freeze_entry_report = fmin(d->asset->frames, round(read) + hotcue->length - 1 - hotcue->age);
+            }
+        }
+        atomic_store(&p->freeze_entry_report, freeze_entry_report);
         const scratch_motion *motion = &e->transitions[i].motion;
         double scratch_report = NAN, scratch_flux_entry = NAN;
         uint64_t scratch_flux_deadline = 0;
@@ -3973,6 +3983,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&p->scratch_report, NAN);
         atomic_init(&p->prepared_preview_frame, NAN);
         atomic_init(&p->early_preview_exit, NAN);
+        atomic_init(&p->freeze_entry_report, NAN);
         atomic_init(&p->scratch_flux_entry, NAN);
         atomic_init(&p->scratch_flux_deadline, 0);
         atomic_init(&p->bpm, 0);
@@ -8053,6 +8064,7 @@ static tdj_deck_snapshot read_deck(atomic_deck *p) {
                                 .scratch_report_frame = atomic_load(&p->scratch_report),
                                 .prepared_preview_frame = atomic_load(&p->prepared_preview_frame),
                                 .early_preview_exit_frame = atomic_load(&p->early_preview_exit),
+                                .freeze_entry_report_frame = atomic_load(&p->freeze_entry_report),
                                 .scratch_reserve_rate = atomic_load(&p->scratch_reserve_rate),
                                 .scratch_flux_entry = atomic_load(&p->scratch_flux_entry),
                                 .scratch_flux_deadline = atomic_load(&p->scratch_flux_deadline),
@@ -8095,7 +8107,12 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
         bool braking = atomic_load(&p->braking);
         if (braking)
             rate *= atomic_load(&p->brake_rate);
-        if (follows && !braking && performance_rate == 1 && atomic_load(&p->loop_enabled))
+        double freeze_entry_report = atomic_load(&p->freeze_entry_report);
+        if (follows && isfinite(freeze_entry_report)) {
+            frame = freeze_entry_report;
+            // The report loses one frame of its entry correction per output frame.
+            rate -= e->rate;
+        } else if (follows && !braking && performance_rate == 1 && atomic_load(&p->loop_enabled))
             frame = tdj_loop_display_position(frame, atomic_load(&p->loop_start), atomic_load(&p->loop_end));
         if (before == atomic_load(&e->snapshot_sequence)) {
             *position = frame;

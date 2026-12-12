@@ -1,7 +1,7 @@
 import Foundation
-import TDJCore
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
 @Test @MainActor func overviewStripeKeepsThePlayheadSeparateDuringScrubAndAfterLift() async throws {
@@ -75,6 +75,95 @@ import Testing
     #expect(model.stripeMarkerFrames(.a).jumpBack == released.continuingFrame)
     model.perform(.flux, deck: .a, enabled: false)
     #expect(model.stripeMarkerFrames(.a).jumpBack == nil)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func preparedFreezeReportsThePlayheadWithoutMovingTheReadCursor(streamed: Bool, promote: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: streamed, prepared: true, outputRate: 44_100)
+    let playback = model.playback
+    defer {
+        playback.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    for deck in [DeckID.a, .b] {
+        model.load(trackID: track.id, deck: deck)
+        await model.playbackLoads?.value
+    }
+    let generation = try #require(playback.generations[.a])
+    let cue = 352800.0
+    try playback.seekStoppedPreview(to: cue, deck: .a, generation: generation) {}
+    try playback.setMasterBPM(96)
+    try playback.setSync(true, deck: .a)
+    try playback.setSync(false, deck: .b)
+    try playback.setKeylock(true, deck: .a)
+    await playback.flushSourcePreparations()
+    model.performance.quantize = 0.25
+    model.refreshPlayback()
+    if !model.frozen.contains(.a) { model.toggleFreeze(deck: .a) }
+    model.viewport[.a] = cue
+    let session = WaveformGestureSession()
+    let span = 44100.0
+    model.setFreezeWaveformPreparationSpan(span, deck: .a, owner: ObjectIdentifier(session))
+    let prepared = try #require(playback.core.freezeWaveformCachePreparation(deck: .a, column: 4))
+    try #require(await prepared.value)
+
+    func render(_ frames: Int) {
+        for first in stride(from: 0, to: frames, by: 128) {
+            _ = playback.core.renderOffline(frames: min(128, frames - first))
+        }
+        model.refreshPlayback()
+    }
+    let finger = SurfacePoint(id: 1, x: 0.5, y: 0.5)
+    func waveform(_ phase: SurfaceEvent.Phase) {
+        session.handle(.init(phase: phase, points: [finger], ending: phase == .ended ? [1] : []),
+                       model: model, deck: .a, span: span, superSlicerEnabled: false)
+    }
+    try playback.play(.b)
+    let pressedAt = promote ? 6763 : 512
+    render(pressedAt)
+    waveform(.began)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let queued = try #require(model.waveformPlayback(.a))
+    let clock = try #require(playback.core.snapshot())
+    try #require(queued.phase == .queued, "Deck A \(queued.phase), deck B \(clock.b.phase), master \(clock.masterBPM) at beat \(clock.masterBeat)")
+    // The reference deck starts at the file's first frame, 16 beats before its grid anchor.
+    try #require(queued.targetBeat == -15.75)
+    try #require(queued.sourceFrame == cue)
+    #expect(model.stripeMarkerFrames(.a).playhead == cue)
+    if promote {
+        model.pressPlay(deck: .a, vinylStop: false)
+        waveform(.ended)
+    }
+
+    let entryStart = promote ? pressedAt : 6635
+    render(entryStart - pressedAt + 64)
+    let entry = try #require(model.waveformPlayback(.a))
+    #expect(abs(entry.sourceFrame - 352596.805) < 0.01)
+    #expect(model.stripeMarkerFrames(.a).playhead == 352788)
+    #expect(model.stripeMarkerFrames(.a).viewport == cue)
+    #expect(model.waveformPlayback(.b)?.phase == .playing)
+
+    render(64)
+    let next = try #require(model.waveformPlayback(.a))
+    #expect(next.sourceFrame > entry.sourceFrame)
+    #expect(model.stripeMarkerFrames(.a).playhead == 352775)
+    if promote {
+        render(32)
+        let display = try #require(playback.core.waveformPosition(deck: .a, generation: generation))
+        #expect(display.frame == 352769 && display.framesPerSecond == -8820)
+        render(96)
+    } else {
+        waveform(.ended)
+        await playback.flushSourcePreparations()
+        model.refreshPlayback()
+        #expect(model.waveformPlayback(.a)?.phase == .paused)
+        #expect(model.waveformPlayback(.a)?.sourceFrame == next.sourceFrame)
+    }
+    let settled = try #require(model.waveformPlayback(.a))
+    #expect(model.stripeMarkerFrames(.a).playhead == settled.sourceFrame)
+    #expect(!playback.core.streamingSummary().continuityFailed && playback.rejectedCommandCount == 0)
     await model.finishForShutdown()
 }
 

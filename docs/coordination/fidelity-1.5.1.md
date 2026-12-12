@@ -546,7 +546,15 @@ TDJ1 holds 255/256 gain from the last step of the prepared entry through the end
 
 The new music comparison includes the samples after the ramp. The preceding source failed that check. On the new source, the largest stereo RMS error in that interval was 0.000056% across the 24 prepared captures. The 24 cold queued captures and the 64 early pad captures matched the preceding run byte for byte. The native checks and eight focused Swift tests passed. A concurrent host timing run recorded two wall-clock overruns. An isolated repeat recorded zero. The logs are in `TestBuilds/r994-freeze-entry-hold.qxsGIt/`. [Paired replay](../../tools/fidelity/compare_queued_freeze_music.py)
 
-The ARMv7 mixer gave 2,454 active position reports across 72 prepared cases. It converts the stretched read cursor to source frames and rounds it to a whole frame. During entry, it adds one source frame for each remaining gain step, up to 255. The mixer report and the audible cursor can therefore differ. Applying that report in GenErik's display and checking the cold Key Lock audio remain open. [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+The ARMv7 mixer gave 2,454 active position reports across 72 prepared cases. It converts the stretched read cursor to source frames and rounds it to a whole frame. During entry, it adds one source frame for each remaining gain step, up to 255. The mixer report and the audible cursor can therefore differ. [Archive replay](../../tools/fidelity/arm_queued_freeze_waveform.py)
+
+### R994 Prepared Freeze playhead report
+
+An additional archive probe matched 856 reports across four rates and six callback sizes, including 183 half-frame ties. TDJ1 rounds those positive ties up. GenErik now uses the report for its overview and waveform playheads while the 44.1 kHz prepared entry has gain steps remaining. The renderer, gesture positions and viewport retain the transport cursor.
+
+Four app cases check the marker through the normal track load, with resident or streamed audio and with either a held preview or Play taking ownership. The slow-rate marker moves from source frame 352,788 to 352,775 while the actual cursor advances. With Play owning the entry, the scrolling waveform reader observes the same report. On lift or completion, the marker follows the transport cursor again. Two native cases check the scrolling report and its rate at 0.8× and 1.25×.
+
+All 48 queued music captures match the preceding source byte for byte, with the same cursors and deadlines. Five focused Swift tests passed on repeat. The streamed stripe-cancellation test returned `.stale` on the first run and passed on repeat. The evidence is in `TestBuilds/r994-freeze-playhead.GmkcJp/`. Physical display acceptance and cold Key Lock audio remain open.
 
 ### R994 session clip lookup
 
