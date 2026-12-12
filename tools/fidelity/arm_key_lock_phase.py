@@ -3,6 +3,8 @@
 import argparse
 from hashlib import sha256
 import json
+from pathlib import Path
+import wave
 
 import numpy as np
 from unicorn import UC_HOOK_CODE
@@ -11,14 +13,12 @@ from unicorn.arm_const import UC_ARM_REG_R6
 from arm_hotcue_launch import arm, get, regs
 from arm_key_lock_accelerate import Accelerate
 from arm_key_lock_cache import CacheReplay, CHUNK_FRAMES
+from key_lock_spectrum import SpectrumResynthesis, principal_phase, reset_scores
 import compare_key_lock
 from compare_key_lock import ArchiveStretch, RATE, SOURCE_FRAMES
 
 
 BIN_COUNT = 2048
-TAU = np.float32(2 * np.pi)
-PI = TAU / np.float32(2)
-NEGATIVE_INVERSE_TAU = np.float32(-1 / (2 * np.pi))
 
 
 def read_array(address, count=BIN_COUNT, dtype="<f4"):
@@ -32,6 +32,7 @@ def state_array(state, offset):
 class PhaseTrace(Accelerate):
     def __init__(self):
         self.spectra = []
+        self.inverse_pcm = []
         self.phase_inputs = []
         self.rotations = []
         self.magnitudes = []
@@ -59,6 +60,7 @@ class PhaseTrace(Accelerate):
         self.spectra.append((direction, read_array(real) + 1j * read_array(imaginary)))
         if direction != 1:
             super().zrip(args)
+            self.inverse_pcm.append(np.column_stack((read_array(real), read_array(imaginary))).ravel())
 
     def before_gate(self, cpu, _address, _size, _unused):
         state = cpu.reg_read(regs[0])
@@ -71,6 +73,7 @@ class PhaseTrace(Accelerate):
         state = cpu.reg_read(UC_ARM_REG_R6)
         self.phase_inputs.append({
             "active_bins": get(state + 0x14)[0],
+            "input_hop": get(state + 0xC)[0],
             "analysis_advance": state_array(state, 0x41C),
             "previous_primary_phase": state_array(state, 0x418),
             "analysis_phase": state_array(state, 0x354),
@@ -90,52 +93,18 @@ class PhaseTrace(Accelerate):
         self.rotations.append((read_array(bin_map, dtype="<i4"), read_array(peaks, count, "<i4"), rotation))
 
 
-def principal_phase(phase):
-    shifted = phase + PI
-    return (shifted + np.floor(shifted * NEGATIVE_INVERSE_TAU) * TAU) + PI
-
-
-def assign_anchors(analysis_advance, nominal_advance, peaks):
-    spacing = nominal_advance[1]
-    count = len(analysis_advance)
-    frequency_bin = np.minimum(np.floor(analysis_advance / spacing + np.float32(0.5)), count - 1)
-    frequency_bin = np.where(frequency_bin > 0, frequency_bin, np.arange(count)).astype(np.int32)
-    anchor_map = []
-    anchor = 0
-    for frequency in frequency_bin.tolist():
-        while anchor + 1 < len(peaks) and abs(frequency - peaks[anchor]) > abs(frequency - peaks[anchor + 1]):
-            anchor += 1
-        anchor_map.append(peaks[anchor])
-        anchor = max(0, anchor - 1)
-    return np.array(anchor_map)
-
-
-def reset_scores(previous, current, anchor_map, peaks):
-    difference = np.abs(current - previous)
-    scores = []
-    for index, peak in enumerate(peaks):
-        start = peaks[max(index - 1, 0)]
-        outside = np.flatnonzero(anchor_map[start:] > peak)
-        end = start + outside[0] if outside.size else BIN_COUNT
-        changed = difference[start:end].astype(np.float64) > 1e-7
-        old = previous[start:end][changed]
-        delta = difference[start:end][changed]
-        if delta.size:
-            prior_energy = np.cumsum(old * old)[-1]
-            changed_energy = np.cumsum(delta * delta)[-1]
-            scores.append(changed_energy / (prior_energy + np.float32(1e-24)))
-        else:
-            scores.append(0)
-    return np.array(scores)
-
-
 def verify_phase(trace):
     count = len(trace.magnitudes)
     assert len(trace.spectra) == count * 4
+    assert len(trace.inverse_pcm) == count * 2
     assert len(trace.rotations) == len(trace.phase_inputs) == count * 2
-    measure = dict(stereo_blocks=count, non_silent_blocks=0, continued_anchors=0, reset_anchors=0,
+    geometry = trace.phase_inputs[0]
+    synthesis_hop = round(float(geometry["ratio"]) * geometry["input_hop"])
+    resynthesis = SpectrumResynthesis(2 * BIN_COUNT, geometry["input_hop"], synthesis_hop)
+    measure = dict(stereo_blocks=count, selected_anchors=0, non_silent_blocks=0, continued_anchors=0, reset_anchors=0,
                    shared_rotation_bins=0, eligible_rotation_bins=0, largest_reset_score_error=0.0,
-                   largest_rotation_error=0.0, largest_frequency_error=0.0, largest_spectrum_error=0.0)
+                   largest_rotation_error=0.0, largest_frequency_error=0.0, largest_spectrum_error=0.0,
+                   largest_independent_spectrum_error=0.0, largest_inverse_pcm_error=0.0, synthesis_hop=synthesis_hop)
     active_bin_counts = set()
     for block in range(count):
         (primary_map, peaks, primary), (side_map, side_peaks, side) = trace.rotations[2 * block:2 * block + 2]
@@ -145,11 +114,16 @@ def verify_phase(trace):
         primary_input, side_input = trace.phase_inputs[2 * block:2 * block + 2]
         limit = primary_input["active_bins"]
         assert limit == side_input["active_bins"] == peaks[-1] + 1
+        assert primary_input["ratio"] == geometry["ratio"]
         active_bin_counts.add(limit)
-        expected_map = assign_anchors(primary_input["analysis_advance"][:limit],
-                                      primary_input["nominal_advance"][:limit], peaks.tolist())
-        assert np.array_equal(primary_map[1:limit], expected_map[1:])
+        fft, ifft = trace.spectra[4 * block:4 * block + 4:2], trace.spectra[4 * block + 1:4 * block + 4:2]
+        assert [direction for direction, _ in fft] == [1, 1]
+        assert [direction for direction, _ in ifft] == [0xFFFFFFFF, 0xFFFFFFFF]
+        expected_peaks, expected_map, predicted_inverse = resynthesis.render([spectrum for _, spectrum in fft], limit)
+        assert np.array_equal(peaks, expected_peaks), ("peak selection", block)
+        assert np.array_equal(primary_map[1:limit], expected_map[1:]), ("peak groups", block)
         assert not np.any(primary_map[limit:])
+        measure["selected_anchors"] += len(peaks)
         old_magnitude, new_magnitude = trace.magnitudes[block]
         scores = reset_scores(old_magnitude, new_magnitude, primary_map, peaks)
         recorded_scores = primary_input["reset_score"][:len(peaks)]
@@ -159,16 +133,24 @@ def verify_phase(trace):
         assert np.array_equal(reset, primary_input["reset"][:len(peaks)])
         measure["largest_reset_score_error"] = max(measure["largest_reset_score_error"], score_error)
 
-        fft, ifft = trace.spectra[4 * block:4 * block + 4:2], trace.spectra[4 * block + 1:4 * block + 4:2]
-        assert [direction for direction, _ in fft] == [1, 1]
-        assert [direction for direction, _ in ifft] == [0xFFFFFFFF, 0xFFFFFFFF]
         analysis = np.stack([values[1:] for _, values in fft]).astype(np.complex128)
-        synthesis = np.stack([values[1:] for _, values in ifft]).astype(np.complex128)
+        recorded_inverse = np.stack([values for _, values in ifft]).astype(np.complex128)
+        synthesis = recorded_inverse[:, 1:]
+        assert np.array_equal(predicted_inverse[:, 0], recorded_inverse[:, 0]), ("packed DC and Nyquist", block)
         assert not np.any(synthesis[:, limit - 1:])
         if not np.any(analysis):
             assert np.max(np.abs(synthesis)) < 2e-8  # Padding can carry a tiny non-zero floor.
             continue
         assert np.all(np.linalg.norm(synthesis, axis=1) > 0)
+        independent_error = float(np.linalg.norm(predicted_inverse - recorded_inverse) / np.linalg.norm(recorded_inverse))
+        assert independent_error < 5e-5, ("independent spectrum", block, independent_error)
+        measure["largest_independent_spectrum_error"] = max(measure["largest_independent_spectrum_error"], independent_error)
+        unpacked = np.column_stack((predicted_inverse[:, 0].real, predicted_inverse[:, 1:], predicted_inverse[:, 0].imag))
+        predicted_pcm = np.fft.irfft(unpacked.astype(np.complex128), axis=1) * (BIN_COUNT * 2)
+        inverse_pcm = np.stack(trace.inverse_pcm[2 * block:2 * block + 2]).astype(np.float64)
+        inverse_error = float(np.linalg.norm(predicted_pcm - inverse_pcm) / np.linalg.norm(inverse_pcm))
+        assert inverse_error < 5e-5, ("independent inverse FFT samples", block, inverse_error)
+        measure["largest_inverse_pcm_error"] = max(measure["largest_inverse_pcm_error"], inverse_error)
         measure["non_silent_blocks"] += 1
         measure["continued_anchors"] += int(np.count_nonzero(~reset))
         measure["reset_anchors"] += int(np.count_nonzero(reset))
@@ -230,10 +212,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", help="pinned TDJ1 executable")
     parser.add_argument("speed", type=float, choices=(0.8, 1.25, 1.5))
-    parser.add_argument("fixture", choices=("noise", "tones"))
+    parser.add_argument("fixture", nargs="?", choices=("noise", "tones"))
+    parser.add_argument("--wave", type=Path, help="44.1 kHz stereo 16-bit PCM excerpt")
     parser.add_argument("--baseline", action="store_true", help="replay without tracing")
     args = parser.parse_args()
-    pcm = fixture_pcm(args.fixture)
+    if (args.fixture is None) == (args.wave is None):
+        parser.error("Select one synthetic fixture or supply a WAV excerpt.")
+    if args.wave:
+        with wave.open(str(args.wave), "rb") as source:
+            assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (RATE, 2, 2)
+            pcm = source.readframes(SOURCE_FRAMES)
+        fixture = args.wave.stem
+    else:
+        pcm = fixture_pcm(args.fixture)
+        fixture = args.fixture
     if not args.baseline:
         compare_key_lock.Accelerate = PhaseTrace
     archive = ArchiveStretch(pcm)
@@ -250,7 +242,7 @@ def main():
     finally:
         replay.close()
         archive.accelerate.close()
-    print(json.dumps(dict(speed=args.speed, fixture=args.fixture, pcm_sha256=sha256(pcm).hexdigest(),
+    print(json.dumps(dict(speed=args.speed, fixture=fixture, pcm_sha256=sha256(pcm).hexdigest(),
                           cache=receipts, phase=measure), indent=2, allow_nan=False))
 
 

@@ -91,11 +91,23 @@ The primary lane resets a peak when the sum of squared magnitude changes exceeds
 
 GenErik's current Signalsmith processor predicts phase from each bin's earlier state and neighbouring frequencies. It then aligns the other stereo lane to the dominant lane per bin. This accounts for a difference beyond the original window and hop. [Current phase processing](../../Replica/Sources/CTDJTransport/Vendor/signalsmith-stretch/signalsmith-stretch.h#L734)
 
-The archive used all 2,048 bins at 0.8×, 1.25× and 1.30×. It used 1,024 bins at each tested rate from 1.35× to 1.51×. At 1.5× the forward FFT still contained input energy above that limit. The inverse FFT input bins from 11.025 kHz upwards were zero in both stereo lanes. The last peak's reset calculation can still use magnitudes above the synthesis limit. The tested transition lies between 1.30× and 1.35×.
+The archive used 2,048 active bins at 0.8×, 1.25× and 1.30×. It used 1,024 active bins at each tested rate from 1.35× to 1.51×. At 1.5× the forward FFT still contained input energy above that limit. The inverse FFT input cleared the interior bins from 11.025 kHz upwards in both stereo lanes. The separately packed Nyquist value retained its magnitude. The last peak's reset calculation can still use magnitudes above the synthesis limit. The tested transition lies between 1.30× and 1.35×.
 
 Six replays covered stereo noise and tones with an attack at 0.8×, 1.25× and 1.5×. The 32-bit calculation reproduced the recorded reset scores exactly. The 80 non-silent stereo FFT blocks contained 9,061 continuing anchors and 2,404 resets. Rebuilt inverse FFT inputs had a maximum relative RMS error of `5.72e-8`. Across bins within 80 dB of the peak in both lanes, 81,814 of 82,126 rotations agreed within `2e-6` radians. All 24 traced cache requests returned the same PCM as their untraced controls.
 
-The replay takes the selected peaks and prior state from TDJ1. Peak selection and the resulting PCM through the full saved-loop handoff remain open for an independent implementation. The traces, controls, failed checks and digests are in `TestBuilds/r994-keylock-phase.oEYzYc/`. T05 and physical acceptance remain open. [Phase replay](../../tools/fidelity/arm_key_lock_phase.py)
+This replay took the selected peaks and prior state from TDJ1. The [spectral reconstruction](#r994-saved-loop-key-lock-spectral-reconstruction) extends the comparison to independent peak selection and phase history. The earlier traces, controls, failed checks and digests are in `TestBuilds/r994-keylock-phase.oEYzYc/`. [Phase replay](../../tools/fidelity/arm_key_lock_phase.py)
+
+### R994 Saved-loop Key Lock spectral reconstruction
+
+The offline model starts with the archive's forward FFT and measured hop sizes. It estimates each bin's frequency from the current and previous analysis phases. TDJ1 forms peak candidates where the rounded frequency moves from above the bin to at or below it. It keeps the lowest candidates, checks mid-range candidates against their region edges, and checks high candidates against adjacent candidates. The model maintains the candidate buffer, prior magnitudes and synthesis phase across blocks. [Independent spectrum model](../../tools/fidelity/key_lock_spectrum.py)
+
+Operation order matters near a half-bin boundary. Adding the nominal advance to the previous phase before subtracting reproduces the archive's 32-bit rounding. The first calculation chose the next bin in one block of each music excerpt and shifted one selected peak. The corrected calculation matches both cases. The 1.25× synthesis hop must be 818 frames in these replays. Rounding `1,024 / 1.25` down to 819 caused phase error to accumulate in the independent output.
+
+TDJ1 packs DC and Nyquist into one complex value. It uses their absolute magnitudes and applies a `1e-8` floor to DC. The independent inverse FFT reconstructs both time-domain lanes before synthesis weighting.
+
+The 12 replays covered two synthetic fixtures and two music excerpts at 0.8×, 1.25× and 1.5×. All 36,871 selected peaks, their bin groups and the packed DC and Nyquist values matched across 192 stereo blocks. The 160 non-silent blocks had a maximum relative RMS error of `1.95e-5` in the independent inverse FFT samples. All 48 traced cache requests returned the same PCM as the untraced controls. The captures, earlier attempts and input digests are in `TestBuilds/r994-keylock-peaks.TQgfmm/`.
+
+Synthesis weighting, overlap-add and the complete saved-loop handoff still need comparison against the cache and mixer. Physical iPad acceptance stays deferred.
 
 ### R994 session clip lookup
 
