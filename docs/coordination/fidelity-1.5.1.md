@@ -1171,6 +1171,35 @@ Evidence is in `TestBuilds/r994-tempo-reference-choice/`. The original
 command time still falls between output samples in the tested 22.05 and
 24 kHz archival comparisons.
 
+### R994 Reference phase for an interior tempo replacement
+
+After a synced Flux lift at 32 kHz, the first prepared tempo replacement
+could read one 44.1 kHz reference frame ahead in its cache. The file-end path
+already corrected this phase for caches that cover the whole tail. An
+interior replacement with the same cue and deadline skipped the correction.
+
+The phase correction now runs when the incoming prepared cache is ready,
+including when the cache ends before the file ends. The existing check
+still requires the reference to map to the same output sample. The
+native stereo test failed before the change and passed after it.
+
+The original ARM replay reproduced the archived stereo output and trace.
+Across two music excerpts and both interior cache spans, the largest
+32 kHz handoff error fell from 14.195% to 0.286% relative stereo RMS.
+The PCM comparison uses the resampled 44.1 kHz GenErik render with the
+archived TDJ1 commands. All 420 replays kept their event clocks, cues,
+end states and last audible frames. Resident and streamed audio matched.
+The other 416 captures kept their PCM. All five focused Swift tests and
+the iOS ARM64 syntax check passed.
+
+For the separate queued replacement at 22.05 and 24 kHz, reference
+commands on frames 82,187 and 82,188 map to the same hardware sample.
+Using frame 82,188 in the 44.1 kHz control reduces the largest handoff
+error across the two excerpts to 0.401% and 0.214%, respectively. The
+replay from the original command time still shows a difference.
+
+Evidence is in `TestBuilds/r994-lower-rate-tempo-phase/`.
+
 ### R994 Tempo edits during prepared file-end release
 
 The prepared voice now keeps its playback rate through the file-end fade.

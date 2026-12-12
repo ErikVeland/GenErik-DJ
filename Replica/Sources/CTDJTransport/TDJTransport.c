@@ -3600,18 +3600,17 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     if (released && prepared_incoming) {
         saved_loop_cache *incoming = e->active_saved_loop_cache[index];
         t->prepared_end = (prepared_loop_end){0};
-        if (saved_loop_cache_covers_postroll(e, d, incoming, d->position)) {
+        if (saved_loop_cache_covers_postroll(e, d, incoming, d->position))
             start_prepared_loop_end(d, t, incoming, d->position);
-            uint64_t release = d->promoted_exit_frame;
-            if (e->rate < 44100 && release && !t->hotcue.tempo_fade && synced_fixed_grid(d) &&
-                fabs(t->saved_loop_report_phase) > 22050 / e->rate &&
-                round(t->saved_loop_exit_reference * e->rate / 44100) == (double)release) {
-                // Keep the first replacement on the original Sync reference when command rounding crosses a sample.
-                double scale = 44100 / e->rate;
-                double reference = round(t->saved_loop_exit_reference) + round(((double)e->frame - release) * scale);
-                if (round(reference / scale) == (double)e->frame)
-                    t->saved_loop_report_phase = reference - (double)e->frame * scale;
-            }
+        uint64_t release = d->promoted_exit_frame;
+        if (e->rate < 44100 && release && !t->hotcue.tempo_fade && synced_fixed_grid(d) &&
+            fabs(t->saved_loop_report_phase) > 22050 / e->rate &&
+            round(t->saved_loop_exit_reference * e->rate / 44100) == (double)release) {
+            // Keep the first replacement on the original Sync reference when command rounding crosses a sample.
+            double scale = 44100 / e->rate;
+            double reference = round(t->saved_loop_exit_reference) + round(((double)e->frame - release) * scale);
+            if (round(reference / scale) == (double)e->frame)
+                t->saved_loop_report_phase = reference - (double)e->frame * scale;
         }
     }
     if (!overlapping && prepared_outgoing && prepared_incoming && tail.tail_count == length) {

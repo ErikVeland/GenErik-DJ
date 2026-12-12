@@ -140,6 +140,7 @@
 - [x] Keep the queued Sync reference through the tested 32 kHz prepared release and first tempo replacement. [Lower-rate evidence](../../coordination/fidelity-1.5.1.md#r994-sync-reference-below-441-khz)
 - [x] Map the unsynced file-end replay from absolute reference callback frames. Check the stop against the prepared 44.1 kHz control. [Callback mapping evidence](../../coordination/fidelity-1.5.1.md#r994-map-replay-callbacks-from-the-original-reference-clock)
 - [x] Resolve the reference frame of the equivalent 36 kHz tempo replacement from its prepared read head and cue. [Replacement evidence](../../coordination/fidelity-1.5.1.md#r994-reference-frame-for-a-queued-tempo-replacement)
+- [x] Keep the 32 kHz Sync reference through the first prepared tempo replacement in the middle of the file. [Interior replacement evidence](../../coordination/fidelity-1.5.1.md#r994-reference-phase-for-an-interior-tempo-replacement)
 - [x] Verify cold saved-loop release clocks at 32, 88.2, 176.4 and 192 kHz WAV source rates and 88.2 kHz output. [Additional cold WAV rates](../../coordination/fidelity-1.5.1.md#r994-cold-file-end-release-at-additional-wav-rates)
 - [ ] Resolve native WAV source position differences, residual file-start and exact-EOF PCM differences, remaining cold-cache cases, other source and output rates and untested dense sequences.
 - [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)
