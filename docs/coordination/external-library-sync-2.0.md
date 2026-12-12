@@ -204,6 +204,25 @@ An absent slot in a complete map means the connector verified that the slot is e
 
 Three false conflicts reproduced on the previous source. All 57 focused Swift tests passed after the fix, including replay, rollback and provider access. The iOS ARM64 Swift parse passed. See `TestBuilds/r994-cue-slot-merges/`.
 
+### Check requested edits before preparing a write
+
+Track requests can change key, beat grid, Hot Cues and saved loops. Playlist
+requests can change order and folder placement. The transaction rejects a
+request with fields that belong to another record type before it opens the
+provider file. A track edit also requires a non-empty media identity from
+the current document before the adapter prepares replacement bytes.
+
+The previous transaction replaced a disposable file in all five regression
+cases. Three cases used an unknown, cleared or empty media identity. Two
+mixed track and playlist fields so the adapter wrote part of the request.
+The checks keep the original revision, staged read-back and recovery guards.
+
+All five cases now leave the files unchanged and skip the adapter's write
+preparation. The 60 focused Swift sync tests, the 79 vendor harness fixture
+tests and the iOS ARM64 Swift parse passed. Vendor app read-back and provider
+access still need qualification. Evidence is in
+`TestBuilds/r994-external-write-preflight/`.
+
 ## R994 MP3 tag verification
 
 Run this command on two disposable copies of the same MP3.

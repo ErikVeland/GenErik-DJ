@@ -330,6 +330,67 @@ func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: Inval
     #expect(files.replacementCount == 0)
 }
 
+@Test(arguments: [ExternalFieldState<String>.unknown, .cleared, .value("")])
+func externalLibraryFileTransactionRejectsEditsToAnUnverifiedTrack(_ media: ExternalFieldState<String>) async throws {
+    let original = try libraryData(key: .unknown, mediaIdentity: media)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let revision = ExternalLibraryRevision(data: original)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    let adapter = JSONLibraryAdapter(rewriteTracks: { tracks in
+        Issue.record("The adapter must not prepare an edit for an unverified track.")
+        return tracks
+    })
+    var fields = ExternalLibraryWriteFields()
+    fields.cues = .value([0: .init(frame: 4096, loopEnd: 8192)])
+    let write = ExternalLibraryWriteProposal(
+        target: .external, itemIdentity: .track(.init(libraryID: "library", nativeID: "track")),
+        expectedRevision: revision.digest, fields: fields)
+    let proposal = ExternalLibrarySyncProposal(
+        localRevision: "local", externalRevision: revision.digest, writes: [write], conflicts: [])
+
+    await #expect(throws: ExternalLibraryFileTransactionError.invalidProposal) {
+        try await makeTransaction(files, adapter: adapter, recovery: recovery).commit(
+            proposal, to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
+    }
+
+    #expect(files.currentBytes == original)
+    #expect(files.replacementCount == 0)
+}
+
+@Test(arguments: [true, false])
+func externalLibraryFileTransactionRejectsFieldsForTheWrongRecord(track: Bool) async throws {
+    let playlist = ExternalLibraryPlaylistSnapshot(
+        identity: .init(libraryID: "library", nativeID: "playlist"), name: "Warm up", orderedTrackIDs: .value([]))
+    let original = try libraryData(key: .unknown, playlists: [playlist])
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let revision = ExternalLibraryRevision(data: original)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    let adapter = JSONLibraryAdapter(rewriteTracks: { tracks in
+        Issue.record("The adapter must not prepare an edit with unrelated fields.")
+        return tracks
+    })
+    var fields = ExternalLibraryWriteFields()
+    fields.cues = .value([0: .init(frame: 4096, loopEnd: 8192)])
+    fields.orderedTrackIDs = .value(["track"])
+    let identity: ExternalLibrarySyncItemIdentity = track
+        ? .track(.init(libraryID: "library", nativeID: "track"))
+        : .playlist(playlist.identity)
+    let write = ExternalLibraryWriteProposal(
+        target: .external, itemIdentity: identity, expectedRevision: revision.digest, fields: fields)
+    let proposal = ExternalLibrarySyncProposal(
+        localRevision: "local", externalRevision: revision.digest, writes: [write], conflicts: [])
+
+    await #expect(throws: ExternalLibraryFileTransactionError.invalidProposal) {
+        try await makeTransaction(files, adapter: adapter, recovery: recovery).commit(
+            proposal, to: URL(fileURLWithPath: "/library.xml"), expectedRevision: revision)
+    }
+
+    #expect(files.currentBytes == original)
+    #expect(files.replacementCount == 0)
+}
+
 @Test func externalLibraryFileTransactionRejectsNewPlaylistMemberMissingFromTheDestination() async throws {
     let playlist = ExternalLibraryPlaylistSnapshot(
         identity: .init(libraryID: "library", nativeID: "playlist"), name: "Warm up", orderedTrackIDs: .value(["track"]))
@@ -434,10 +495,11 @@ private func libraryProposal(
 }
 
 private func libraryData(
-    key: ExternalFieldState<MusicalKey>, playlists: [ExternalLibraryPlaylistSnapshot] = []
+    key: ExternalFieldState<MusicalKey>, mediaIdentity: ExternalFieldState<String> = .value("media"),
+    playlists: [ExternalLibraryPlaylistSnapshot] = []
 ) throws -> Data {
     let track = ExternalLibraryTrackSnapshot(
-        identity: .init(libraryID: "library", nativeID: "track"), mediaIdentity: .value("media"), key: key)
+        identity: .init(libraryID: "library", nativeID: "track"), mediaIdentity: mediaIdentity, key: key)
     let snapshot = ExternalLibrarySnapshot(
         kind: .rekordbox, libraryID: "library", sourceRevision: "placeholder", tracks: [track], playlists: playlists)
     return try JSONEncoder.sorted.encode(snapshot)

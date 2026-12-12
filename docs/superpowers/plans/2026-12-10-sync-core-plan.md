@@ -256,3 +256,10 @@ The three new tests failed before the fix. All 39 focused sync tests passed afte
 - [x] Compare each slot with the last common state when both apps report complete cue maps.
 - [x] Preserve known empty slots and record a conflict when edits disagree on the same slot.
 - [x] Keep the existing conflict behaviour for unsupported values and whole-map clears. [Cue merge evidence](../../coordination/external-library-sync-2.0.md#merge-independent-cue-and-loop-edits)
+
+### Task 12: Verify requested edits before staging
+
+- [x] Reproduce writes for unverified tracks and requests that mix track and playlist fields.
+- [x] Check the record type before opening the file. Require a reported media identity before preparing a track edit.
+- [x] Confirm the five rejected edits leave the original files unchanged. Run the focused sync and recovery tests.
+- [ ] Verify the same linked entry after a qualified vendor app restarts. [Preflight evidence](../../coordination/external-library-sync-2.0.md#check-requested-edits-before-preparing-a-write)

@@ -151,7 +151,9 @@ final class ExternalLibraryFileTransaction: Sendable {
     ) async throws -> ExternalLibraryFileCommitReceipt {
         guard proposal.conflicts.isEmpty, !proposal.writes.isEmpty,
             proposal.externalRevision == expectedRevision.digest,
-            proposal.writes.allSatisfy({ $0.target == .external && $0.expectedRevision == proposal.externalRevision })
+            proposal.writes.allSatisfy({
+                $0.target == .external && $0.expectedRevision == proposal.externalRevision && Self.fieldsMatchRecord($0)
+            })
         else { throw ExternalLibraryFileTransactionError.invalidProposal }
 
         try Task.checkCancellation()
@@ -171,10 +173,15 @@ final class ExternalLibraryFileTransaction: Sendable {
             Result {
                 let before = try self.adapter.read(original)
                 try checkWorkAllowed()
+                let expected = try Self.expectedContents(before, applying: proposal.writes)
+                try checkWorkAllowed()
                 let updated = try self.adapter.write(proposal, to: original)
                 try checkWorkAllowed()
                 let after = try self.adapter.read(updated)
-                try Self.verifyStaged(proposal.writes, before: before, after: after)
+                guard before.kind == after.kind, before.libraryID == after.libraryID,
+                    (try? ExternalLibrarySyncMerger.trackMap(after)) == expected.tracks,
+                    (try? ExternalLibrarySyncMerger.playlistMap(after)) == expected.playlists
+                else { throw ExternalLibraryFileTransactionError.readBackMismatch }
                 return (data: updated, revision: ExternalLibraryRevision(data: updated))
             }
         }.get()
@@ -186,16 +193,28 @@ final class ExternalLibraryFileTransaction: Sendable {
         return .init(revision: prepared.revision, recoveryURL: receipt.files[0].recoveryURL)
     }
 
-    private static func verifyStaged(
-        _ writes: [ExternalLibraryWriteProposal], before: ExternalLibrarySnapshot, after: ExternalLibrarySnapshot
-    ) throws {
+    private static func fieldsMatchRecord(_ write: ExternalLibraryWriteProposal) -> Bool {
+        let fields = write.fields
+        switch write.itemIdentity {
+        case .track:
+            return fields.orderedTrackIDs == .unknown && fields.parentFolderID == .unknown
+        case .playlist:
+            return fields.key == .unknown && fields.beatGrid == .unknown && fields.cues == .unknown
+        }
+    }
+
+    private static func expectedContents(
+        _ before: ExternalLibrarySnapshot, applying writes: [ExternalLibraryWriteProposal]
+    ) throws -> (tracks: [ExternalTrackIdentity: ExternalLibraryTrackSnapshot],
+                 playlists: [ExternalPlaylistIdentity: ExternalLibraryPlaylistSnapshot]) {
         var tracks = try ExternalLibrarySyncMerger.trackMap(before)
         var playlists = try ExternalLibrarySyncMerger.playlistMap(before)
         for write in writes {
             let fields = write.fields
             switch write.itemIdentity {
             case .track(let identity):
-                guard var track = tracks[identity] else { throw ExternalLibraryFileTransactionError.invalidProposal }
+                guard var track = tracks[identity], case .value(let media) = track.mediaIdentity, !media.isEmpty
+                else { throw ExternalLibraryFileTransactionError.invalidProposal }
                 if fields.key != .unknown { track.key = fields.key }
                 if fields.beatGrid != .unknown { track.beatGrid = fields.beatGrid }
                 if fields.cues != .unknown { track.cues = fields.cues }
@@ -218,10 +237,7 @@ final class ExternalLibraryFileTransaction: Sendable {
             }
         }
 
-        guard before.kind == after.kind, before.libraryID == after.libraryID,
-            (try? ExternalLibrarySyncMerger.trackMap(after)) == tracks,
-            (try? ExternalLibrarySyncMerger.playlistMap(after)) == playlists
-        else { throw ExternalLibraryFileTransactionError.readBackMismatch }
+        return (tracks, playlists)
     }
 }
 
