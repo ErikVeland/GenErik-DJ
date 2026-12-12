@@ -1,7 +1,7 @@
 """Mix the archived voices through a waveform drag and lift over a saved-loop pad."""
 
 from hashlib import sha256
-from itertools import product
+from itertools import groupby, product
 from json import dumps, loads
 from pathlib import Path
 from struct import pack, unpack
@@ -12,7 +12,7 @@ from unicorn import UC_HOOK_CODE
 
 from arm_grid_tap_write import CLOCK_RATE, ret
 from arm_hotcue_launch import arm, beat, deck, get, message, pair, put, regs, voice
-from arm_key_lock_cache import CHUNK_FRAMES
+from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES
 from arm_scratch_release_cache import CLOCK, TAG
 from arm_scratch_release_mix import ScratchMix
 from arm_stored_loop_recall import clock, controller, replay, write_pair
@@ -87,6 +87,7 @@ class MovedLiftMixer(ScratchMix):
     stereo_pcm = True
     base_tick = clock
     playback_rate = 1
+    key_lock = False
 
     def __init__(self, archive):
         super().__init__(archive)
@@ -94,20 +95,23 @@ class MovedLiftMixer(ScratchMix):
         self.archive.imports[0x5D027C] = lambda *_: 0
         arm.hook_add(UC_HOOK_CODE, lambda cpu, *_: ret(cpu), begin=0x42EE18, end=0x42EE18)
 
-    def seed(self, frame, left, right, following_frames=4096):
+    def seed(self, frame, left, right, following_frames=4096, *, stretched=False):
+        index = int(stretched)
+        speed = self.playback_rate if stretched else 1
+        length = CHUNK_FRAMES + (OVERLAP_FRAMES if stretched else 0)
         first = (frame - PREROLL) // CHUNK_FRAMES
         last = (frame + following_frames) // CHUNK_FRAMES
         for chunk in range(first, last + 1):
-            cache = self.caches[0]
+            cache = self.caches[index]
             slot = get(cache + 0x30B94)[0]
-            self.cache_block(0, chunk, 1, left)
+            self.cache_block(index, chunk, speed, left)
             channel = get(cache + 0x25000 + slot * 0x30 + 0xC)[0]
-            arm.mem_write(channel, pack("<i", right) * CHUNK_FRAMES)
+            arm.mem_write(channel, pack("<i", right) * length)
 
     def prepare_preview(self, block, following_frames=4096):
         arm.mem_write(self.heap_start, bytes(self.archive.cursor - self.heap_start))
         self.archive.cursor = self.heap_start
-        self.install(self.playback_rate, 0)
+        self.install(self.playback_rate, int(self.key_lock))
         allocate = self.archive.allocate
         engine = get(voice + 0x1C8)[0]
         renderers = (self.renderer, allocate(0x500), allocate(0x500))
@@ -123,6 +127,10 @@ class MovedLiftMixer(ScratchMix):
             put(renderer + 0x160, 1 << 24)
 
         self.seed(SAVED_FRAME, TAG, TAG // 4, following_frames)
+        cache_cue = SAVED_FRAME
+        if self.key_lock:
+            cache_cue = int(word_float(float_word(SAVED_FRAME / self.playback_rate)))
+            self.seed(cache_cue, TAG * 2, TAG // 2, following_frames, stretched=True)
         context = allocate(0x200)
         left, right, *work = (allocate(4096 * 4) for _ in range(6))
         put(context, *work)
@@ -146,7 +154,10 @@ class MovedLiftMixer(ScratchMix):
 
         self.archive.call(0x1791E0, voice, CLOCK, self.base_tick, 0, stack_args=(6 * beat, 0, 0))
         assert pair(*get(renderers[0] + 0x190, 2)) == OUTPUT_FRAME - PREROLL
-        assert pair(*get(renderers[0] + 0xC, 2)) == SAVED_FRAME - int(PREROLL / self.playback_rate)
+        preview_source = cache_cue - int(PREROLL / self.playback_rate)
+        assert pair(*get(renderers[0] + 0xC, 2)) == preview_source
+        cache_speed = self.playback_rate if self.key_lock else 1
+        assert self.requests == [(7, preview_source, float_word(cache_speed), 3)]
         return engine, renderers, render
 
     def isolated_lift(self, case, block, seek_ready):
@@ -206,8 +217,10 @@ class MovedLiftMixer(ScratchMix):
                     preroll=start, seek_ready=seek_ready, silent_frames=len(silent),
                     audible_ranges=[(frames[0], frames[-1]) if frames else None for frames in audible])
 
-    def capture_drag(self, case, block, duration, seek_ready):
+    def capture_drag(self, case, block, duration, seek_ready, return_delay=0):
         following = int(duration * self.playback_rate) + 2048
+        if self.key_lock:
+            following = max(following, duration + 2048)
         _, renderers, render = self.prepare_preview(block, following_frames=following)
         first_move = OUTPUT_FRAME + 512
         drag = first_move + duration // 2
@@ -226,6 +239,10 @@ class MovedLiftMixer(ScratchMix):
         anchor_frame = round(anchor * RATE / CLOCK_RATE)
         if self.playback_rate == 1:
             assert anchor_frame == 132_811
+        if self.key_lock:
+            preview_cursor = pair(*get(renderers[0] + 0xC, 2))
+            assert abs(anchor_frame - preview_cursor * self.playback_rate) <= 3
+            assert all(stereo == (2 * TAG, TAG // 2) for stereo in pad)
 
         # Rebase the captured position and clock fields to the live mixer.
         offset = pair(*case["command"][:2]) - case["report"]
@@ -253,6 +270,7 @@ class MovedLiftMixer(ScratchMix):
         send(drag, seek_time, case["move"][2:])
         assert self.requests == [(7, seek, unity, 5)]
         samples.extend(mix(drag, lift))
+        held_scratch = samples[-128:]
         outgoing_cursor = cursor(renderers[1])
         projected_cursor = anchor_frame - PREROLL + duration * self.playback_rate
         assert abs(outgoing_cursor - projected_cursor) <= 1
@@ -270,7 +288,8 @@ class MovedLiftMixer(ScratchMix):
         descriptor, = installs
         replacement = cursor(renderers[2])
         start = pair(*get(renderers[2] + 0x190, 2))
-        assert self.requests == [(7, seek, unity, 5), (7, replacement, unity, 3)]
+        cache_speed = self.playback_rate if self.key_lock else 1
+        assert self.requests == [(7, seek, unity, 5), (7, replacement, float_word(cache_speed), 3)]
         ahead = 512 * beat * 2 // RATE
         tick = (lift - OUTPUT_FRAME) * beat * 2 // RATE
         deadline = OUTPUT_FRAME + (tick + ahead) * RATE // (2 * beat)
@@ -279,23 +298,54 @@ class MovedLiftMixer(ScratchMix):
         assert continuation - replacement == int(PREROLL / self.playback_rate)
         assert word_float(descriptor[31]) == self.playback_rate
         projected = outgoing_cursor + (deadline - lift) * self.playback_rate
-        assert abs(continuation - projected) <= 4
-        samples.extend(mix(lift, lift + 1024))
+        assert abs(continuation * cache_speed - projected) <= 4
+        if self.key_lock:
+            assert max(abs(l - TAG) for l, _ in held_scratch) <= TAG * 0.03
+            assert descriptor[3] == unity and descriptor[32] == 1
+        end = lift + (1280 if return_delay else 1024)
+        ready = start
+        if not return_delay:
+            if self.key_lock:
+                self.seed(replacement, TAG * 2, TAG // 2, stretched=True)
+            samples.extend(mix(lift, end))
+        else:
+            assert self.key_lock
+            # The outgoing pad has retired. Remove its stretched records so
+            # only the unity cache can provide the scratch tail.
+            cache = self.caches[1]
+            for slot in range(get(cache + 0x30B94)[0]):
+                put(cache + 0x25000 + slot * 0x30, 0)
+            put(cache + 0x30B94, 0)
+            ready = lift + ((start + return_delay - lift + block - 1) // block) * block
+            samples.extend(mix(lift, ready))
+            self.seed(replacement, TAG * 2, TAG // 2, stretched=True)
+            samples.extend(mix(ready, end))
         settled = cursor(renderers[2])
-        elapsed = lift + 1024 - start
-        assert abs(settled - (replacement + elapsed * self.playback_rate)) <= 2
+        elapsed = end - start
+        cursor_step = 1 if self.key_lock else self.playback_rate
+        assert abs(settled - (replacement + elapsed * cursor_step)) <= 2
+        if self.key_lock:
+            expected_left, expected_right = 2 * TAG, TAG // 2
+            tolerance = 0.005 if return_delay else 0
+            assert all(abs(l - expected_left) <= tolerance * expected_left and
+                       abs(r - expected_right) <= tolerance * expected_right for l, r in samples[-32:])
         track = dict(block=block, duration=duration, movement=case["movement"], seek_ready=seek_ready, anchor=anchor,
                     anchor_frame=anchor_frame, seek=seek, outgoing_at_lift=outgoing_cursor,
                     replacement_source=replacement, replacement_output=start,
                     continuation=continuation, deadline=deadline, lift=lift, settled_cursor=settled)
+        if self.key_lock:
+            silence = [sum(1 for _ in run) for silent, run in groupby(samples, lambda x: x == (0, 0)) if silent]
+            track.update(cache_speed=cache_speed, continuation_source=continuation * cache_speed,
+                         cache_delay=ready - start, longest_zero_run=max(silence, default=0),
+                         settled_left=samples[-1][0])
         return track, pad, samples
 
-    def drag_then_lift(self, case, block, duration, seek_ready):
-        track, _pad, samples = self.capture_drag(case, block, duration, seek_ready)
+    def drag_then_lift(self, case, block, duration, seek_ready, return_delay=0):
+        track, _pad, samples = self.capture_drag(case, block, duration, seek_ready, return_delay)
         minimum_left = min(l for l, _ in samples)
         maximum_left = max(l for l, _ in samples)
         stereo_error = max(abs(r - l / 4) for l, r in samples)
-        assert minimum_left > 0 and stereo_error <= 8, (minimum_left, maximum_left, stereo_error)
+        assert (return_delay or minimum_left > 0) and stereo_error <= 8, (minimum_left, maximum_left, stereo_error)
         pcm = pack(f"<{2 * len(samples)}i", *(value for stereo in samples for value in stereo))
         return dict(track, minimum_left=minimum_left, maximum_left=maximum_left,
                     stereo_error=stereo_error, pcm_digest=sha256(pcm).hexdigest())
@@ -311,24 +361,32 @@ if __name__ == "__main__":
         archive = ArchiveStretch(b"")
         try:
             mixer = MovedLiftMixer(archive)
-            varispeed = "--varispeed" in sys.argv
-            if not varispeed:
+            mixer.key_lock = "--key-lock" in sys.argv
+            nonunity = mixer.key_lock or "--varispeed" in sys.argv
+            if not nonunity:
                 cases = tuple(product(records, (64, 128, 256), (True, False)))
                 for case in cases:
                     print(dumps(mixer.isolated_lift(*case)))
                 print(f"{len(cases)} isolated archived Freeze lift cases passed")
             # Use the captured packet fields with a live source report.
             templates = [record for record in records if record["report"] == records[0]["report"]]
-            speeds = (0.8, 1.25) if varispeed else (1,)
+            speeds = (0.8, 1.25) if nonunity else (1,)
             full_cases = tuple(product(speeds, templates, (64, 128, 256), (512, 3584)))
             for speed, case, block, duration in full_cases:
-                mixer.base_tick = 0 if varispeed else clock
+                mixer.base_tick = 0 if nonunity else clock
                 mixer.playback_rate = word_float(float_word(speed))
                 warm = mixer.drag_then_lift(case, block, duration, True)
                 cold = mixer.drag_then_lift(case, block, duration, False)
                 assert warm["pcm_digest"] == cold["pcm_digest"]
                 print(dumps(dict(speed=speed, **warm)))
                 print(dumps(dict(speed=speed, **cold)))
-            print(f"{len(full_cases) * 2} archived Freeze drag and lift cases passed")
+                if mixer.key_lock:
+                    for delay, expected_silence in ((64, range(2)), (320, range(65, 258))):
+                        result = mixer.drag_then_lift(case, block, duration, False, delay)
+                        assert result["longest_zero_run"] in expected_silence, result
+                        assert result["settled_cursor"] == warm["settled_cursor"] + 256, result
+                        print(dumps(dict(speed=speed, **result)))
+            per_case = 4 if mixer.key_lock else 2
+            print(f"{len(full_cases) * per_case} archived Freeze drag and lift cases passed")
         finally:
             archive.accelerate.close()

@@ -375,6 +375,18 @@ All 24 paired music cases at 0.8× and 1.25× matched the scratch entry, request
 
 The largest stereo RMS error was 0.251% during drag entry and 0.024% during the lift fade. All 12 unity-rate music cases and 19 focused Mac cases also passed. The Mac cases include both lift orders, cancellation, cold pad preparation and 48 kHz unity output. Non-unity Key Lock, initial pad admission, repeated moves and file boundaries remain open. Evidence is in `TestBuilds/r994-freeze-varispeed.mJgduq/`.
 
+### R994 Archived Freeze drag with Key Lock
+
+The TDJ1 1.6.8.67 ARMv7 replay used the saved-loop pad and scrolling waveform handlers from the iPad disassembly. The ARMv7 slice matched the supplied executable byte for byte. The archived mixer ran the captured press, move and lift commands. The raw and pitch-preserved caches held distinct stereo samples. The replay covered 0.8× and 1.25×, two move directions and two drag durations. It ran 64-, 128- and 256-frame callbacks at 44.1 kHz. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad_mix.py)
+
+The pad starts in the pitch-preserved cache. The first movement reads raw audio from 255 source frames before the reported playhead. The scratch voice then advances at the deck's playback rate. The displaced waveform position requests a separate raw read. Its availability leaves the audible handoff and continuation unchanged in the 24 paired cases.
+
+Lift schedules a pitch-preserved replacement 255 output frames before the deadline. Its first read leads the requested cache position by 318 frames at 0.8× and 204 at 1.25×. The replacement advances one cache frame per output frame. In source time, the requested continuation was within 3.4 frames of the projected scratch position in all 96 cases.
+
+The 48 warm returns had continuous audio. When the replacement cache arrived 65 to 261 frames after its scheduled start, the longest silence was one frame. A delay of 321 to 517 frames left 65 to 257 frames of silence, up to 5.83 ms. The incoming cursor advanced during the wait. It recovered at the same position it would have reached with a warm cache.
+
+GenErik currently bypasses this scratch handoff with Key Lock on away from unity speed. It needs to preserve the stretched pad tail, read raw scratch PCM and return to the prepared stretched position. Keep audio continuous while the return cache is cold. This replay checks routing and timing with tagged samples. Host music comparisons, initial pad admission, repeated movement and file boundaries remain open. Evidence is in `TestBuilds/r994-freeze-keylock.HRI7fe/`.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)
