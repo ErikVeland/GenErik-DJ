@@ -21,7 +21,7 @@
 
 ## Review Focus
 
-- The latest weighted benchmark predates current `main`. Re-score with the archived executable and the exact current source.
+- Re-score with the archived executable when the app source changes. Bind the result to that source.
 - A host PCM match does not prove physical output continuity. Require A10X listening and callback evidence.
 - A source-level gesture match does not prove touch response. Require physical touches and frame presentation.
 - A device installation failure is incomplete evidence, not acceptance.
@@ -44,15 +44,17 @@
 - [ ] **Step 1: Check that the archived reference inputs are available**
   - Use the R843 reference receipt and evidence volume.
   - Expected: the TDJ1 executable hash matches the frozen rubric and the reference collection hash matches its retained receipt.
-- [ ] **Step 2: Run the frozen benchmark against current `main`**
-  - Run `tools/fidelity/benchmark.py` with its required `--reference`, `--transport`, `--tool`, `--output`, `--source HEAD` and `--collection` arguments.
+  - 12 December 2026: the executable hash matches. The original NML collection remains unavailable, so P05 stays open.
+- [x] **Step 2: Run the frozen benchmark against current `main`**
+  - Use `tools/fidelity/run.sh` for the host build and replay. Include the original NML collection when available.
   - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
 - [ ] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
   - Do not classify an unverified case as a match.
-- [ ] **Step 4: Record the score and remaining comparisons**
+- [x] **Step 4: Record the score and remaining comparisons**
   - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.
-- [ ] **Step 5: Commit the updated fidelity record**
+  - [R994 baseline](../../coordination/fidelity-1.5.1.md#r994-weighted-baseline-for-20).
+- [x] **Step 5: Commit the updated fidelity record**
 
 ### Task 2: Close audio and touch fidelity gaps
 

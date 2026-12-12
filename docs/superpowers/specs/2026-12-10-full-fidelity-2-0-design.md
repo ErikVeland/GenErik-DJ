@@ -97,7 +97,7 @@ Release qualification must pass the A10X gates for two-deck audio, touch, frame 
 - Serato documents Hot Cues in the track file and writes iOS BPM/key edits directly to audio files. Erik has approved tag-only metadata writes, subject to byte-for-byte preservation of encoded audio samples and qualification against a disposable library.
 - The shared file transaction replaces one library document. It does not coordinate edits across Serato track files or recover a partial multi-track update. A durable journalled multi-file transaction is required before Serato tag writes.
 - Supported versions, writable provider paths and safe commit rules remain to be established for all three vendors.
-- The current TDJ1 score is stale for current `main`; the latest frozen-rubric run used an earlier source revision.
+- The [R994 TDJ1 baseline](../../coordination/fidelity-1.5.1.md#r994-weighted-baseline-for-20) covers current app source. The original collection comparison and A10X acceptance remain open.
 
 ## Approval boundary
 

@@ -2,6 +2,22 @@
 
 The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, its source and its acceptance evidence together.
 
+## R994 weighted baseline for 2.0
+
+On 12 December 2026, the frozen 40-case host benchmark confirmed **37.00 match points**, **11.00 difference points** and **52.00 unverified points**. It records 15 matches, four differences and 21 open cases. The range under this rubric is **37.00% to 89.00%**.
+
+The run used local `main` at `c44048648eb23fe4bca67375320dc53563751a81`. Tracked `origin/main` at `d26fba1eebb95d1c6eb28890f08e523d6131708b` had identical `Replica` and `tools/fidelity` trees. The TDJ1 executable container matched SHA-256 `9d4f0e78c58bc2bff472c2fcf0e7433d9c0d72c950b4b6ff55dec98ae69d2fa7`. Its ARMv7 payload matched the supplied slice byte-for-byte. The rubric hash was `569eab4af7c917cdd47054ff171f9a676ecc36505566244620daca8a776a79df`.
+
+The 31 selected host tests passed and all 11 scored ARM probe groups completed. The first host run missed the tracked audio fixtures in the temporary checkout. The rerun restored them from the same commit and passed. Both runs and the initial sandbox replay failure are retained in `TestBuilds/r994-fidelity-2026-12-12.TPuVNp/`. The final per-case result is `verified/result.json` in that folder.
+
+- **Audio timing (A02).** All 18 Hotcue onsets stayed within the 20 ms limit. The largest difference was 5.828 ms after removal of the scheduled wait. The continuity, queue pressure, sustained performance and interruption cases still need paired or physical evidence. See [continuous audio and physical touch](#continuous-audio-and-physical-touch) and [audio session recovery](#audio-session-recovery-after-an-interruption).
+- **Saved-loop recall (T05).** The maximum first-audible-position difference in 16 stopped auditions fell from 257.9 to 0.883 source frames. All 12 promoted Flux lifts with playable reference PCM settled within 0.045 source frames. The overall case remains open for other rates and loop seams. See the [paired release replay](../../tools/fidelity/compare_saved_loop_release.py).
+- **Confirmed differences.** GenErik keeps exact-frame Stop (T04), band-shaped waveforms (W03), direct A/B edge taps (B02) and elapsed audible overlap learning (R04). See [R842's comparison](#weighted-benchmark-after-the-hotcue-and-scratch-changes). These cases still count as differences in the frozen score.
+- **Collection import (P05).** The original NML fixture was unavailable. This accounts for the 1.60-point reduction in confirmed matches since R843. R843's import evidence remains tied to that run.
+- **Other open evidence.** The case record lists open touch and display (W04–W05), library and session (B03–B05), DSP and contact overlap (M04–M05), music analysis (P01–P04), recommendation order (R05), routing (S01), long recording (S04), and backup and help (S05) comparisons.
+
+The release still requires the signed candidate and physical A10X acceptance, plus two-way verification for each external library. [A10X gates](release-gates.md) · [External library plan](external-library-sync-2.0.md)
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
