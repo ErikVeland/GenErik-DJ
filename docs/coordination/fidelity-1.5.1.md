@@ -731,8 +731,25 @@ largest settled return error against sequential PCM was 0.0778% relative RMS in 
 
 The previous and current readers produced the same AAC PCM when tested with the same worker
 read sizes. Fixed reads of 2,048 frames matched the sequential decode across both 45,056-frame
-probe windows. The app still uses variable read sizes. Verify fixed reads through recall,
-random seeks and the file end. Both probe logs are in `TestBuilds/r994-flac-recall.iFHLh0/`.
+probe windows. Both probe logs are in `TestBuilds/r994-flac-recall.iFHLh0/`.
+
+### R994 Fixed decoder blocks for 44.1 kHz AAC
+
+The saved-loop worker now reads 2,048 signed PCM frames at a time for local 44.1 kHz AAC-LC.
+It reuses the output buffer across Key Lock requests. The final block stops at the valid file
+end. A cancelled refill invalidates the buffered position so a retry seeks to the requested
+frame.
+
+All 150 seek windows matched sequential Core Audio byte for byte. These windows cover two
+stereo excerpts and one mono excerpt, including backward seeks and the file end. Both stereo
+excerpts also matched in the 45,056-frame worker read. Some mixed-file runs differed by one
+signed 16-bit step in the longer mono probe.
+
+All 48 stereo AAC recall pairs matched sample for sample between resident and streamed playback.
+The largest settled return error against the archived TDJ1 cache fell from 0.0778% to 0.0000271%
+relative RMS. All 144 FLAC control pairs still matched sample for sample. The iOS ARM64 reader
+type check and both stereo retry probes passed. The source digests stayed the same. Evidence is
+in `TestBuilds/r994-aac-fixed-read.ziLx7R/`.
 
 ### R994 Native WAV scratch entry and advance
 

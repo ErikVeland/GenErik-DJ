@@ -10,6 +10,7 @@ final class ReferenceSavedLoopPCMReader {
     private let check: () throws -> Void
     private let input: AVAudioPCMBuffer
     private let output: AVAudioPCMBuffer
+    private let usesFixedReads: Bool
     private let sourcePeriod: Int64
     private let referencePeriod: Int64
     private let priming: Int64
@@ -19,6 +20,7 @@ final class ReferenceSavedLoopPCMReader {
     private var file: ExtAudioFileRef?
     private var converter: AudioConverterRef?
     private var nextFrame: UInt64?
+    private var outputOffset = 0
     private var inputFailure: (any Error)?
 
     init(url: URL, sourceRate: Double, sourceFrames: UInt64, requiredCodec: AudioFormatID? = nil,
@@ -85,6 +87,7 @@ final class ReferenceSavedLoopPCMReader {
         self.check = check
         self.input = input
         self.output = output
+        usesFixedReads = format.mFormatID == kAudioFormatMPEG4AAC && sourceRate == Self.rate
         self.sourcePeriod = sourcePeriod
         self.referencePeriod = referencePeriod
         priming = packetPriming
@@ -99,13 +102,36 @@ final class ReferenceSavedLoopPCMReader {
         guard (1...Int(Self.capacity)).contains(count), first <= frames, UInt64(count) <= frames - first
         else { throw PCMStreamingError.invalid }
         if first != nextFrame { try seek(to: Int64(first)) }
-        try readBlock(AVAudioFrameCount(count))
-        guard let samples = output.int16ChannelData else { throw PCMStreamingError.readFailed }
-        for frame in 0..<count {
-            stereo[frame * 2] = Float(samples[0][frame]) / 32768
-            stereo[frame * 2 + 1] = Float(samples[1][frame]) / 32768
+        if usesFixedReads {
+            try check()
+            nextFrame = nil
+            var written = 0
+            while written < count {
+                if outputOffset == Int(output.frameLength) { try readFixedBlock(from: first + UInt64(written)) }
+                let available = min(count - written, Int(output.frameLength) - outputOffset)
+                try copyOutput(offset: outputOffset, count: available, into: stereo + 2 * written)
+                outputOffset += available
+                written += available
+            }
+        } else {
+            try readBlock(AVAudioFrameCount(count))
+            try copyOutput(offset: 0, count: count, into: stereo)
         }
         nextFrame = first + UInt64(count)
+    }
+
+    private func copyOutput(offset: Int, count: Int, into stereo: UnsafeMutablePointer<Float>) throws {
+        guard let samples = output.int16ChannelData else { throw PCMStreamingError.readFailed }
+        for frame in 0..<count {
+            stereo[frame * 2] = Float(samples[0][offset + frame]) / 32768
+            stereo[frame * 2 + 1] = Float(samples[1][offset + frame]) / 32768
+        }
+    }
+
+    private func readFixedBlock(from first: UInt64) throws {
+        // AAC samples can round differently when the decoder gets shorter requests.
+        try readBlock(AVAudioFrameCount(min(UInt64(Self.capacity), frames - first)))
+        outputOffset = 0
     }
 
     private func seek(to frame: Int64) throws {
@@ -139,10 +165,15 @@ final class ReferenceSavedLoopPCMReader {
                 skip -= nativeFirst
             }
         }
-        while skip > 0 {
-            let count = AVAudioFrameCount(min(skip, Int64(Self.capacity)))
-            try readBlock(count)
-            skip -= Int64(count)
+        if usesFixedReads {
+            try readFixedBlock(from: UInt64(frame - skip))
+            outputOffset = Int(skip)
+        } else {
+            while skip > 0 {
+                let count = AVAudioFrameCount(min(skip, Int64(Self.capacity)))
+                try readBlock(count)
+                skip -= Int64(count)
+            }
         }
         nextFrame = UInt64(frame)
     }

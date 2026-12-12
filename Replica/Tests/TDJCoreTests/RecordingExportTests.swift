@@ -59,9 +59,19 @@ import Testing
         try checkSavedLoopReferenceSeeks(source, rate: 48000, tolerance: format == .m4a ? 1 / 32768 : 0)
     }
 
-    private func checkSavedLoopReferenceSeeks(_ source: URL, rate: Double, tolerance: Float) throws {
+    private func checkSavedLoopReferenceSeeks(
+        _ source: URL, rate: Double, tolerance: Float,
+        windows: [Range<Int>] = [44000..<44256, 0..<256, 59..<315, 2201..<2457, 42420..<42676, 87944..<88200],
+        checkBufferedRetry: Bool = false
+    ) throws {
         let digest = try AudioAnalyzer.sha256(url: source)
-        let reference = try ReferenceSavedLoopPCMReader(url: source, sourceRate: rate, sourceFrames: UInt64(rate * 2), check: {})
+        var checksBeforeCancellation: Int?
+        let reference = try ReferenceSavedLoopPCMReader(url: source, sourceRate: rate, sourceFrames: UInt64(rate * 2)) {
+            if let remaining = checksBeforeCancellation {
+                checksBeforeCancellation = remaining - 1
+                if remaining == 1 { throw CancellationError() }
+            }
+        }
         #expect(reference.frames == 88200)
 
         var file: ExtAudioFileRef?
@@ -73,22 +83,38 @@ import Testing
         try #require(ExtAudioFileSetProperty(
             sequential, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size),
             referenceFormat.streamDescription) == noErr)
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: referenceFormat, frameCapacity: 88200))
-        buffer.frameLength = 88200
-        var frames = buffer.frameLength
-        try #require(ExtAudioFileRead(sequential, &frames, buffer.mutableAudioBufferList) == noErr)
-        try #require(frames == 88200)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: referenceFormat, frameCapacity: 2048))
         let planes = try #require(buffer.int16ChannelData)
+        var signedPCM = [Int16]()
+        signedPCM.reserveCapacity(88200 * 2)
+        for first in stride(from: 0, to: 88200, by: 2048) {
+            let count = AVAudioFrameCount(min(2048, 88200 - first))
+            buffer.frameLength = count
+            var frames = count
+            try #require(ExtAudioFileRead(sequential, &frames, buffer.mutableAudioBufferList) == noErr)
+            try #require(frames == count)
+            for frame in 0..<Int(frames) {
+                signedPCM.append(planes[0][frame])
+                signedPCM.append(planes[1][frame])
+            }
+        }
 
-        for first in [44000, 0, 59, 2201, 42420, 87944] {
-            var actual = [Float](repeating: 0, count: 512)
+        func checkWindow(_ window: Range<Int>) throws {
+            var actual = [Float](repeating: 0, count: window.count * 2)
             try actual.withUnsafeMutableBufferPointer {
-                try reference.read(first: UInt64(first), count: 256, into: $0.baseAddress!)
+                try reference.read(first: UInt64(window.lowerBound), count: window.count, into: $0.baseAddress!)
             }
-            let expected = (first..<(first + 256)).flatMap { frame in
-                [Float(planes[0][frame]) / 32768, Float(planes[1][frame]) / 32768]
-            }
-            #expect(zip(actual, expected).allSatisfy { abs($0 - $1) <= tolerance })
+            let expected = signedPCM[(window.lowerBound * 2)..<(window.upperBound * 2)]
+            let maximumError = zip(actual, expected).reduce(Float(0)) { max($0, abs($1.0 - Float($1.1) / 32768)) }
+            #expect(maximumError <= tolerance, "PCM differs in frames \(window)")
+        }
+        try windows.forEach(checkWindow)
+        if checkBufferedRetry {
+            try checkWindow(44000..<45024)
+            checksBeforeCancellation = 2
+            #expect(throws: CancellationError.self) { try checkWindow(45024..<46048) }
+            checksBeforeCancellation = nil
+            try checkWindow(45024..<46048)
         }
         #expect(try AudioAnalyzer.sha256(url: source) == digest)
     }
@@ -160,8 +186,9 @@ import Testing
         if format == .m4a {
             #expect(plan.request(ticket: 1).normalised_input)
             #expect(actual.pcm.contains { abs($0) > 0.1 })
-            // Apply the decoder tolerance before stretching can amplify a one-step difference.
-            try checkSavedLoopReferenceSeeks(source, rate: rate, tolerance: 1 / 32768)
+            let workerReads = [44000..<46048] + stride(from: 46048, to: 88200, by: 1024).map { $0..<min(88200, $0 + 1024) }
+            let seeks = [0..<1, 1..<2049, 65531..<67579, 59..<1444, 88000..<88200, 88199..<88200]
+            try checkSavedLoopReferenceSeeks(source, rate: rate, tolerance: 1 / 32768, windows: workerReads + seeks, checkBufferedRetry: true)
         } else {
             let reference = try PCMAsset(mappedFile: pcmFile, frames: frames, sampleRate: rate)
             let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
