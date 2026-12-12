@@ -486,7 +486,26 @@ GenErik keeps the signed scratch cursor when a drag starts before frame zero. It
 
 All twelve native cases passed with both decks audible. They check the scratch cursor and early lift at 0.8× with Key Lock off and on, and at 0.5× with Key Lock on. A separate transport probe matched the archived cursor within one source frame in all six signed cases. Resident and streamed results agreed, with zero missed stream reads. All 26 other conditions in the boundary matrix matched the preceding source. The 96 app music captures matched the preceding source byte for byte.
 
-GenErik starts the negative-entry fade when scratch audio is available. TDJ1 can start its fade earlier and leave a gap at half speed. The precise file-start gain curve and the file-end return still need comparison. Physical acceptance stays deferred. Evidence is in `TestBuilds/r994-signed-freeze-start.9QTXS3/`. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Boundary replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+GenErik starts the negative-entry fade when scratch audio is available. TDJ1 can start its fade earlier and leave a gap at half speed. The [music comparison](#r994-freeze-scratch-fade-at-file-start-on-music) follows that difference. Physical acceptance stays deferred. Evidence is in `TestBuilds/r994-signed-freeze-start.9QTXS3/`. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Boundary replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+
+### R994 Freeze scratch fade at file start on music
+
+The replay compares two stereo excerpts at 44.1 kHz with 64- and 128-frame callbacks. It aligns the playing pad
+read before the drag and captures the pad and scratch contributions separately. At 0.8×, TDJ1 reduces the pad gain
+while the scratch read is still before zero. At 0.5× with Key Lock on, the pad ends 128 or 256 frames before the
+scratch voice reads its first samples. Both excerpts reproduce those silent intervals.
+
+GenErik keeps the pad audible until the scratch voice has readable audio. It then uses the time left in the original
+fade, with the existing two-millisecond transition time as a minimum. With a prepared outgoing tail, the 0.8×
+handoff completes at frame 256. At half speed it completes within 88 frames of the first readable scratch block.
+This gain policy preserves audio through the wait and gives a different envelope from TDJ1 around the first
+readable sample.
+
+All 12 music cases kept the deck audible through the drag and lift. The largest stereo RMS difference in the later
+part of the drag fell from 116.43% to 32.12%. The signed cursor at lift stays within one archived source frame and
+the resident and streamed renders agree. The native test checks that the other deck stays audible, including early
+lifts. All 96 middle-of-track app audio controls reproduce byte for byte. Other source rates and physical acceptance
+remain open. Evidence is in `TestBuilds/r994-freeze-head-music.njo54O/`.
 
 ### R994 Freeze drag return at file end
 

@@ -250,7 +250,7 @@ static void check_freeze_drag_at_file_start() {
     constexpr unsigned rate = 44100, initial_frames = 16, drag_frames = 512, cache_frames = 6855;
     std::vector<float> source(rate * 2), reference(rate * 2), prepared(cache_frames * 2);
     for (unsigned i = 0; i < rate; ++i) {
-        source[2 * i] = 0.25f;
+        source[2 * i] = i < 200 ? 0.25f : 0.5f;
         reference[2 * i + 1] = 0.125f;
     }
     for (unsigned i = 0; i < cache_frames; ++i)
@@ -258,9 +258,9 @@ static void check_freeze_drag_at_file_start() {
     auto *asset = tdj_asset_create(source.data(), rate, rate);
     auto *peer = tdj_asset_create(reference.data(), rate, rate);
     assert(asset && peer);
-    struct Case { double speed, report; bool keylock; double at_64, at_128; };
-    for (auto test : {Case{0.8, 151, false, 313.2, 309.2}, Case{0.8, 215, true, 373.4, 373.2},
-                      Case{0.5, 97, true, 118, 110}}) {
+    struct Case { double speed, report; bool keylock; double at_64, at_128; unsigned settled_frame; };
+    for (auto test : {Case{0.8, 151, false, 313.2, 309.2, 256}, Case{0.8, 215, true, 373.4, 373.2, 256},
+                      Case{0.5, 97, true, 118, 110, 512}}) {
         for (unsigned block : {64u, 128u}) {
             for (bool early_lift : {false, true}) {
                 auto *engine = tdj_engine_create(rate, 1);
@@ -292,6 +292,8 @@ static void check_freeze_drag_at_file_start() {
                     checking = false;
                     assert(std::all_of(left, left + block, [](float sample) { return sample > 0.01f; }));
                     assert(std::all_of(right, right + block, [](float sample) { return sample == 0.125f; }));
+                    if (!early_lift && frame + block == test.settled_frame)
+                        assert(std::abs(left[block - 1] - 0.25f) < 0.01f);
                     if (early_lift && frame == 0) {
                         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
                                                                .value = TDJ_TOUCH_RESTART_PAD_PREVIEW}));
