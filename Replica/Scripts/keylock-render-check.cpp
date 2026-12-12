@@ -956,6 +956,7 @@ static void check_saved_loop_tempo_edit() {
         unsigned archive_deadline = 0;
         unsigned held_edit_frame = 1536;
         unsigned exact_lift_frame = 0;
+        unsigned repeat_after = 0;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -977,6 +978,12 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 96, 0, true, 45422, true, true, 66150, 45506, 18528, 20256},
         {1.25, 0.8, 96, 1, false, 45422, true, true, 66150, 45506, 18528, 20256},
         {1.25, 0.8, 96, 1, true, 45422, true, true, 66150, 45506, 18528, 20256},
+        {1.25, 0.8, 64, 0, true, 46613, true, true, 66150, 18273, 1536, 0, 320},
+        {1.25, 0.8, 64, 1, false, 46585, true, true, 66150, 18320, 1536, 0, 448},
+        {0.8, 1.25, 64, 1, true, 45919, true, true, 66150, 27898, 1536, 0, 320},
+        {0.8, 1.25, 64, 0, false, 45951, true, true, 66150, 27831, 1536, 0, 448},
+        {1.25, 0.8, 64, 0, false, 46940, true, false, 48536, 3709, 1536, 0, 320},
+        {0.8, 1.25, 64, 1, true, 46167, true, false, 47088, 3709, 1536, 0, 448},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1108,6 +1115,36 @@ static void check_saved_loop_tempo_edit() {
             assert(before.pending_loop_position == loop_end);
         tempo.value = (test.synced ? 120 : 1) * test.new_speed;
         assert(tdj_submit(engine, tempo));
+        if (test.repeat_after) {
+            render(test.repeat_after, true);
+            const auto before_repeat = snapshot();
+            assert(before_repeat.loop_enabled && before_repeat.touch_active && !before_repeat.jump_pending);
+            tempo.value = (test.synced ? 120 : 1) * test.old_speed;
+            assert(tdj_submit(engine, tempo));
+            constexpr unsigned until_fade = lead - 255;
+            render(until_fade, true);
+            const auto before_fade = snapshot();
+            assert(std::abs(before_fade.source_frame - before_repeat.source_frame - until_fade * test.new_speed) < 1e-5);
+            render(1, true);
+            assert(std::abs(snapshot().source_frame - before_fade.source_frame - test.new_speed) > 1);
+            render(lead + test.block - until_fade - 1, true);
+            assert(std::abs(snapshot().source_frame - test.archive_report) <= 16);
+            render(lift_frame - edit_frame - test.repeat_after - lead - test.block, true);
+            const auto held = snapshot();
+            assert(held.loop_start == rate && held.loop_end == loop_end && held.continuing_frame == before.continuing_frame);
+            release();
+            tdj_render(engine, 0, nullptr, nullptr);
+            const auto released = snapshot();
+            assert(!released.touch_active && released.jump_pending);
+            assert(std::abs(released.pending_loop_position - test.archive_release) <= 16);
+            render(test.archive_deadline - lift_frame, true);
+            assert(snapshot().jump_pending);
+            const unsigned remaining = test.synced ? 1 : test.block - test.archive_deadline % test.block;
+            render(remaining, true);
+            assert(!snapshot().jump_pending && !snapshot().loop_enabled);
+            tdj_engine_destroy(engine);
+            continue;
+        }
         const unsigned outgoing_frames = test.exact_lift_frame ? 2 * test.block : crosses_loop_out ? 256 : lead - 255;
         const unsigned handoff_report = test.exact_lift_frame
             ? ((lead + test.block - 1) / test.block + 2) * test.block : lead + test.block;

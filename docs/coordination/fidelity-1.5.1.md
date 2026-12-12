@@ -335,6 +335,26 @@ captures matched. The 26 focused Swift cases and the iOS ARM64 syntax check pass
 Overlapping releases, repeated tempo edits, musical PCM and A10X acceptance remain open.
 Evidence is in `TestBuilds/r994-rebased-lift-clock.LAVJcI/`.
 
+### R994 Repeat tempo edit during a held-loop fade
+
+The archive replay scheduled each tempo handoff 512 output frames after its edit. When the
+second edit arrived during an audible fade, the first fade finished before the second fade
+began. GenErik previously adopted the second rate early and skipped that handoff.
+
+GenErik now holds the first voice's rate, includes the remaining fade lead in its projection,
+and starts the second fade at the scheduled frame. The saved loop and its continuing position
+stay armed. If the first fade stalls, the second waits for it to finish.
+
+All 16 paired app cases matched both archive handoff times. The second voice's first read
+was within 14.4 source frames of TDJ1. All eight synced lifts matched the archive frame.
+The unsynced lifts stayed two frames later, inside the same callback. The native checks
+covered both decks. All 32 music comparisons produced identical resident and streamed output
+and kept audio through both fades. The 26 focused Swift cases and the iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-repeated-tempo-edit.lZWA2D/`.
+
+An edit 128 frames after the first can overlap three archive voices. That case, tempo changes
+during and after the loop release, and archived musical PCM comparison remain open.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)

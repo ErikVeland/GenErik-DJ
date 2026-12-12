@@ -169,7 +169,7 @@ typedef struct {
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     unsigned stop_seam_length, stop_seam_remaining, outgoing_fade_frames, cache_tail_start;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
-    bool linear_fade, waveform_entry, cache_tail_overlap;
+    bool linear_fade, waveform_entry, cache_tail_overlap, held_tempo_fade;
     bool outgoing_loop_edge, promoted_release, promoted_signed_entry, prepared_release;
     retired_loop_voice loop_voice;
 } hotcue_transition;
@@ -2574,29 +2574,38 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         return d->tempo_change;
     bool held = t->saved_loop_audition && d->touch_active && !d->touch_was_playing && !d->jump_pending;
     bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED && d->jump_pending && d->synced && !d->touch_active;
+    const hotcue_transition *fade = &t->hotcue;
+    bool repeating_held_edit = held && fade->length && fade->held_tempo_fade;
     if ((!held && !queued_exit) || d->state != TDJ_PLAYING ||
         !d->asset || d->asset->rate != 44100 || !d->keylock || !d->loop_enabled || d->loop_rolling ||
         d->map.count || d->groove.mode || d->performance_rate != 1 || d->braking ||
         d->recovery_armed || d->vocal_mode || stem_active(d) || d->stream_failed || d->stream_starved ||
-        !t->playing || t->preview_fade || t->hotcue.length || d->position < d->loop_start)
+        !t->playing || t->preview_fade || (fade->length && !repeating_held_edit) || d->position < d->loop_start)
         return (saved_loop_tempo_change){0};
 
     enum { LEAD_FRAMES = 512 };
-    uint64_t deadline = e->frame + (uint64_t)round(LEAD_FRAMES * e->rate / 44100);
+    uint64_t lead = (uint64_t)round(LEAD_FRAMES * e->rate / 44100);
+    unsigned fade_length = prepared_hotcue_fade_length(e->rate);
+    uint64_t deadline = e->frame + lead;
     if (queued_exit && !d->tempo_change.deadline &&
-        promoted_exit_output_frame(e, index) < deadline + prepared_hotcue_fade_length(e->rate))
+        promoted_exit_output_frame(e, index) < deadline + fade_length)
+        return (saved_loop_tempo_change){0};
+    unsigned remaining_fade = repeating_held_edit ? fade->length - fade->age : 0;
+    if (remaining_fade && remaining_fade + fade_length > lead + 1)
         return (saved_loop_tempo_change){0};
     double previous_speed = source_rate(e, d);
     float next_speed = (float)speed;
+    // The archived replacement reports its read head with the remaining fade lead.
+    double report_lead = remaining_fade ? round((remaining_fade - 1) * 44100.0 / e->rate) : 0;
     // Project on the retiring voice clock, then convert to the new cache index.
-    double projected = trunc(round(d->position) + LEAD_FRAMES * (double)(float)previous_speed);
+    double projected = trunc(round(d->position) + report_lead + LEAD_FRAMES * (double)(float)previous_speed);
     double cache_frame = trunc(projected / next_speed);
     double cache_lead = truncf(255 / next_speed);
-    double fade_frames = prepared_hotcue_fade_length(e->rate) * 44100.0 / e->rate;
+    double fade_frames = fade_length * 44100.0 / e->rate;
     if (held && (cache_frame - cache_lead + fade_frames) * next_speed >= d->loop_end) {
         // The rounded TDJ1 report decides whether the first segment can read across Loop Out.
         double report = saved_loop_tempo_seam_report(e, d, (float)previous_speed, next_speed);
-        projected = trunc(report + LEAD_FRAMES * (double)(float)previous_speed);
+        projected = trunc(report + report_lead + LEAD_FRAMES * (double)(float)previous_speed);
         cache_frame = trunc(projected / next_speed);
     }
     double cue = cache_frame * next_speed;
@@ -2930,6 +2939,9 @@ static void retire_prepared_preview(tdj_engine *e, int index, uint64_t until_fad
 
 static void begin_held_loop_tempo_change(tdj_engine *e, int index, unsigned length, unsigned segment_remaining) {
     deck *d = &e->decks[index];
+    dry_transition *t = &e->transitions[index];
+    if (t->hotcue.length && t->hotcue.held_tempo_fade)
+        return;
     saved_loop_tempo_change *change = &d->tempo_change;
     if (change->starts_past_loop) {
         // TDJ1 resets the cursor here and reads from Loop In in the next segment.
@@ -2941,10 +2953,10 @@ static void begin_held_loop_tempo_change(tdj_engine *e, int index, unsigned leng
             return;
         length = e->frame < change->deadline ? (unsigned)(change->deadline - e->frame + 1) : 2;
     }
-    dry_transition *t = &e->transitions[index];
     hotcue_transition tail = playing_voice_tail(e, index);
     tail.length = length;
     tail.continuous = true;
+    tail.held_tempo_fade = true;
     tail.stop_step = d->tempo_change.outgoing_speed * d->asset->rate / e->rate;
     d->position = held_loop_tempo_entry(d, (float)deck_source_rate(d, e->bpm));
     d->tempo_change = (saved_loop_tempo_change){0};
