@@ -672,8 +672,10 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [(1.0, false), (1.25, true), (1.25, false)]) @MainActor
-    func fluxLiftUsesTheEndOfFile(scenario: (speed: Double, prepared: Bool)) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (1.0, false, false), (1.25, true, false), (1.25, false, false), (1.0, false, true),
+    ]) @MainActor
+    func fluxLiftUsesTheEndOfFile(scenario: (speed: Double, prepared: Bool, releaseInsideFile: Bool)) async throws {
         let (streamed, resident, root, track, _) = try await fixture()
         defer {
             streamed.core.performanceWorkGate.setProtected(false)
@@ -682,7 +684,7 @@ import Testing
             resident.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
-        let (speed, prepared) = scenario
+        let (speed, prepared, releaseInsideFile) = scenario
         let fileEnd = Double(track.analysis.frameCount)
         let loop = (fileEnd - 22050)..<fileEnd
         for controller in [streamed, resident] {
@@ -707,7 +709,8 @@ import Testing
             await controller.flushSourcePreparations()
         }
         let snapshot = try #require(streamed.core.snapshot())
-        let previewFrames = Int((22272 * snapshot.sampleRate / (track.analysis.sampleRate * speed)).rounded())
+        let previewSourceFrames = releaseInsideFile ? 21696.0 : 22272.0
+        let previewFrames = Int((previewSourceFrames * snapshot.sampleRate / (track.analysis.sampleRate * speed)).rounded())
         for offset in stride(from: 0, to: previewFrames, by: 128) {
             let count = min(128, previewFrames - offset)
             let actual = streamed.core.renderOffline(frames: count)
@@ -720,7 +723,11 @@ import Testing
             try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
             await controller.flushSourcePreparations()
             let pending = try #require(controller.core.snapshot()?.a.pendingLoopPosition)
-            #expect(pending > fileEnd)
+            if releaseInsideFile {
+                #expect(pending < fileEnd && fileEnd - pending < 256)
+            } else {
+                #expect(pending > fileEnd)
+            }
         }
         for _ in 0..<8 {
             let actual = streamed.core.renderOffline(frames: 128)

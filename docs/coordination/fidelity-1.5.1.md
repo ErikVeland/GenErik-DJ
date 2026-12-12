@@ -233,7 +233,7 @@ Two finite stereo excerpts gave 64 stretched comparisons at 0.5×, 0.8×, 1.25×
 
 Seven native cases covered the file-end release, including a stop during the incoming fade. Thirteen Mac cases passed, including streamed and resident controller playback at 48 kHz. All 40 earlier stereo release and hold comparisons reproduced. Evidence and input digests are in `TestBuilds/r994-keylock-eof-render.vW000M/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
-The 88-frame smoothing difference for unity-rate releases inside the file remains open. The [cold-cache follow-up](#r994-cold-saved-loop-release-at-eof) checks the same release without prepared audio. TDJ1’s status polling cadence on device and physical acceptance remain open.
+The cold-cache and unity-rate follow-ups cover releases without prepared audio and the 88-frame smoothing difference. TDJ1’s status polling cadence on device and physical acceptance remain open. [Cold-cache release](#r994-cold-saved-loop-release-at-eof) · [Unity-rate taper](#r994-unity-rate-saved-loop-eof-taper)
 
 ### R994 Cold saved-loop release at EOF
 
@@ -244,6 +244,14 @@ GenErik keeps live Key Lock available when the prepared cache is cold. The trans
 In 64 cold host comparisons across two stereo excerpts, all destinations and deadlines matched the archive. All decks reached Ended. In the baseline, three of the first excerpt’s cold cases were still playing at the end of capture. In the 28 terminal cases, both the source and continuing positions stopped at the file length. Resident and streamed PCM matched, and no silent frames occurred in the measured window before the handoff. All 64 prepared comparisons retained their previous destinations, deadlines and last audible frames.
 
 The native check covers a cold release whose pre-roll lasts longer than the outgoing fade. The 48 kHz Mac controller check covers cold and prepared playback. The cold audio difference remains by design to retain continuous playback. Evidence and input digests are in `TestBuilds/r994-keylock-cold-eof.B9exFA/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+### R994 Unity-rate saved-loop EOF taper
+
+TDJ1 goes directly from the last readable sample to silence. For a fixed-grid saved-loop release at unity rate with Key Lock on, GenErik now applies its existing two-millisecond taper within the file. The taper also applies to readable incoming pre-roll for destinations at or beyond EOF. The outgoing handoff fade keeps its own gain. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+All 32 paired dry stereo replays matched the TDJ1 deadline and last audible frame. The previous renderer added 88 frames in 16 cases. Across the two excerpts and the abrupt stereo test signal, the largest final step to silence fell from 38.12% to 0.164% of full scale. The taper intentionally changes the final samples to smooth the stop. Resident and streamed renders matched, and both deck positions parked at the file length. All 64 prepared and 64 cold stretched comparisons reproduced their previous results.
+
+The native renderer check and 15 focused Mac controller cases passed. Evidence and input digests are in `TestBuilds/r994-unity-eof.8CknEv/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
 ### R994 session clip lookup
 

@@ -286,7 +286,8 @@ static void check_saved_loop_release_at_file_end() {
         {false, loop_end, 22272, 66629, 22782},
         {false, loop_end + 256, 22144, 66495, 22652},
         {false, loop_end + 256, 22080, 66435, 22588},
-        {true, loop_end, 22208, loop_end, 22562},
+        {false, loop_end, 21696, 66053, 22206, 1, 22302},
+        {true, loop_end, 22208, loop_end, 22562, 1, 22561},
         {false, loop_end, 17664, 66565, 18174, 1.25, 18173},
         {false, loop_end, 17152, 65924, 17662, 1.25, 18174},
         {true, loop_end, 15104, loop_end, 15212, 1.5, 15359},
@@ -393,14 +394,21 @@ static void check_saved_loop_release_at_file_end() {
         assert(std::lround(snapshot.a.jump_beat * beat_frames) == press + test.deadline);
         if (test.last_audible) {
             unsigned last_audible = 0;
+            float previous = 0;
+            float largest_end_step = 0;
             for (unsigned frame = test.lift; frame < test.last_audible + 2 * block; frame += block) {
                 render(block);
                 for (unsigned i = 0; i < block; ++i) {
                     if (std::abs(left[i]) > 1e-7f)
                         last_audible = frame + i;
+                    if (frame + i >= test.last_audible - 88 && frame + i <= test.last_audible + 1)
+                        largest_end_step = std::max(largest_end_step, std::abs(left[i] - previous));
+                    previous = left[i];
                 }
             }
             assert(last_audible == test.last_audible);
+            if (test.speed == 1)
+                assert(largest_end_step < 0.006f);
         } else {
             const unsigned handoff_wait = test.deadline - test.lift;
             if (handoff_wait > 256) {

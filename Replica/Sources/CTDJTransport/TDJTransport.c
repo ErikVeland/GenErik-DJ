@@ -432,6 +432,10 @@ static void stop_terminal_flux_tail(tdj_engine *e, int index) {
     d->terminal_flux_end = 0;
 }
 
+static unsigned transport_edge_frames(const tdj_engine *e) {
+    return (unsigned)fmax(2, ceil(e->rate * 0.002));
+}
+
 // Two milliseconds suppresses measured transport edges without delaying controls.
 // Smoothstep is convex and has zero slope at both ends. It cannot add overshoot.
 static void transition_request(tdj_engine *e, int index, unsigned limit) {
@@ -448,7 +452,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->preview_retiring = false;
     t->preview_silent_until = 0;
     t->prepared_varispeed = false;
-    unsigned length = (unsigned)fmax(2, ceil(e->rate * 0.002));
+    unsigned length = transport_edge_frames(e);
     if (limit && length > limit)
         length = limit;
     if (length < 2)
@@ -2599,6 +2603,13 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, unsigned length, 
     transition->remaining = 0;
     if (!tail.prepared_release)
         reset_deck_keylock(e, index);
+}
+
+static bool tapers_unity_saved_loop_end(tdj_engine *e, deck *d, const hotcue_transition *fade) {
+    return fade->promoted_release && d->asset && d->keylock && !d->map.count && !d->groove.mode &&
+        !d->touch_active && !d->braking && !d->scratch_resume_at && !d->recovery_armed &&
+        d->performance_rate == 1 && (d->promoted_exit == PROMOTED_EXIT_MIXING ||
+                                     (!d->loop_enabled && !d->jump_pending)) && source_rate(e, d) == 1;
 }
 
 static double scratch_grid_ticks(double reference_frame, double anchor_time, double time_per_tick) {
@@ -6444,6 +6455,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
     crossfader_attenuation crossfader = {0};
     unsigned hotcue_segment_frames = (unsigned)fmax(1, round(HOTCUE_SEGMENT_FRAMES * e->rate / 44100));
     unsigned preview_fade_length = prepared_hotcue_fade_length(e->rate);
+    unsigned eof_taper_frames = transport_edge_frames(e);
     uint32_t next_hotcue_segment = 0;
     tdj_recording_block capture = tdj_recording_begin_block(recording, count);
     for (uint32_t f = 0; f < count; ++f) {
@@ -6569,6 +6581,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             hotcue_transition *fade = &transition->hotcue;
             prepared_loop_end *prepared_end = &transition->prepared_end;
             bool terminal_release = d->asset && fade->promoted_release && fade->cue >= d->asset->frames;
+            bool eof_taper = tapers_unity_saved_loop_end(e, d, fade);
             scratch_motion *motion = &transition->motion;
             bool scratch_loop = motion->signed_head && d->loop_enabled && uses_scratch_filter(d);
             if (segment_boundary && fade->length) {
@@ -6587,7 +6600,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition->press_tail.length = 0;
             if (d->state == TDJ_PLAYING && !first_slice_read &&
                 (!isfinite(d->position) || (!scratch_loop && !prepared_end->active && d->position >= d->asset->frames &&
-                 !(terminal_release && fade->length) &&
+                 !((terminal_release || eof_taper) && fade->length) &&
                  !(jump_due && direct_jump_at_file_end(d)))))
                 end_deck_source(d);
             if (d->braking && d->state != TDJ_PLAYING)
@@ -6715,6 +6728,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (jump_due || until_exit < preview_fade_length) {
                     begin_promoted_loop_exit(e, i, preview_fade_length, prepared_step[i]);
                     terminal_release = fade->cue >= d->asset->frames;
+                    eof_taper = tapers_unity_saved_loop_end(e, d, fade);
                 } else if (segment_boundary) {
                     unsigned frames = count - f < hotcue_segment_frames ? count - f : hotcue_segment_frames;
                     retire_prepared_preview(e, i, until_exit - preview_fade_length + 1, frames, preview_fade_length);
@@ -6851,7 +6865,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (segment_boundary && prepared_end->active)
                 report_prepared_loop_end(e, d, transition, preview_fade_length);
             bool incoming_silent = (fade->length && fade->incoming_silent) || preview_silent ||
-                (terminal_release && !prepared_end->active && d->position >= d->asset->frames);
+                ((terminal_release || eof_taper) && !prepared_end->active && d->position >= d->asset->frames);
             // Keep the current audio running until a short callback can rebuild this processor.
             if ((d->scratch_keylock_return || d->keylock_enable_pending) && !held_scratch &&
                 !incoming_silent && !d->stream_starved && !d->braking && d->performance_rate == 1) {
@@ -6971,6 +6985,18 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     }
                     if (d->stream_fade == 1)
                         d->stream_failed = false;
+                }
+            }
+            if (eof_taper) {
+                double remaining = (d->asset->frames - d->position) * e->rate / d->asset->rate;
+                if (remaining < eof_taper_frames) {
+                    // Fade the incoming voice within the file. The outgoing handoff keeps its own gain.
+                    double phase = fmax(0, remaining) / eof_taper_frames;
+                    double gain = phase * phase * (3 - 2 * phase);
+                    source_l *= gain;
+                    source_r *= gain;
+                    bypass_l *= gain;
+                    bypass_r *= gain;
                 }
             }
             double dl = source_l + bypass_l, dr = source_r + bypass_r;
@@ -7143,9 +7169,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 bool ties_jump = direct_jump_at_file_end(d) &&
                                 ticks_at(e, e->frame + 1) / (60 * e->rate) >= d->jump_beat;
                 d->position = d->asset->frames;
-                if (!ties_jump && !(terminal_release && fade->length)) {
-                    if (scratch_fade || terminal_release)
+                if (!ties_jump && !((terminal_release || eof_taper) && fade->length)) {
+                    if (scratch_fade || terminal_release || eof_taper)
                         d->continuing = d->position;
+                    if (eof_taper)
+                        transition->last_l = transition->last_r = 0;
                     end_deck_source(d);
                     brake_clear(e, i);
                 }
