@@ -275,6 +275,7 @@ typedef struct {
 
 typedef struct {
     double cursor;
+    double stop_reference_step, stop_reference_phase;
     uint64_t stop_frame;
     unsigned stop_gain, stop_age;
     bool active, freeze_return;
@@ -3306,6 +3307,17 @@ static void report_prepared_loop_end(tdj_engine *e, const deck *d, dry_transitio
         end->stop_frame = e->frame;
         end->stop_gain = age + (age < fade_length);
         end->stop_age = age;
+        if (!end->freeze_return && age == fade_length && e->rate > 44100) {
+            double step = 44100 / e->rate;
+            double reference_frame = (double)e->frame * step;
+            double phase = reference_frame - round(reference_frame);
+            // Use the reference ramp when the callback and last audible sample fit it.
+            if (fabs(phase) <= step * 0.5 &&
+                phase + (fade_length - 2) * step < PREPARED_HOTCUE_FADE_LEAD) {
+                end->stop_reference_step = step;
+                end->stop_reference_phase = phase;
+            }
+        }
     }
 }
 
@@ -3319,6 +3331,10 @@ static double prepared_loop_end_gain(const dry_transition *t, uint64_t frame, un
     unsigned age = t->hotcue.length ? t->hotcue.age : fade_length;
     if (!age || elapsed >= end->stop_gain)
         return 0;
+    if (end->stop_reference_step) {
+        double reference_age = end->stop_reference_phase + (elapsed - 1) * end->stop_reference_step;
+        return (PREPARED_HOTCUE_FADE_LEAD - fmax(0, reference_age)) / (PREPARED_HOTCUE_FADE_LEAD + 1);
+    }
     if (!end->freeze_return && end->stop_age == fade_length)
         return (double)(end->stop_gain - elapsed) * settled_gain / (fade_length - 1);
     return (double)(end->stop_gain - elapsed) / age;

@@ -1476,6 +1476,25 @@ static void check_saved_loop_tempo_edit() {
                     const double gain = near_file_end ? 255.0 / 256 : 1;
                     assert(std::abs(last_left - (settled_left + cache_left_step * offset) * gain) < 1e-7);
                     assert(std::abs(last_right - ((settled_right + cache_right_step * offset) * gain + peer_level)) < 1e-7);
+                    if (near_file_end) {
+                        constexpr unsigned stop_frame = 70328;
+                        const auto output_start = static_cast<unsigned>(std::lround(press * output_scale));
+                        render(stop_frame - output_start - test.burst->check_frame - 768);
+                        const double reference_start = stop_frame / output_scale;
+                        const double sample_age = reference_start - std::round(reference_start) +
+                                                  (test.block - 1) / output_scale;
+                        const double stop_gain = (255 - sample_age) / 256;
+                        const double cache_step = test.block / output_scale;
+                        const double expected_left = (last_left / gain + cache_left_step * cache_step) * stop_gain;
+                        const double expected_right = ((last_right - peer_level) / gain + cache_right_step * cache_step) *
+                                                      stop_gain + peer_level;
+                        render(test.block);
+                        assert(std::abs(last_left - expected_left) < 1e-7 && std::abs(last_right - expected_right) < 1e-7);
+                        render(2 * test.block);
+                        const auto first_silent = std::lround(255 * output_scale) - 2 * test.block;
+                        assert(left[first_silent - 1] > 0 && left[first_silent] == 0 && right[first_silent] == peer_level);
+                        assert(snapshot().state == TDJ_ENDED);
+                    }
                 }
                 assert(!snapshot().jump_pending && !snapshot().loop_enabled);
                 tdj_engine_destroy(engine);

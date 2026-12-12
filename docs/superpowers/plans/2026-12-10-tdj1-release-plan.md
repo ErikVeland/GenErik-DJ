@@ -135,6 +135,7 @@
 - [x] Align the prepared outgoing preview and incoming release through signed file-start lifts. [Stereo phase evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-stereo-phase-through-signed-file-start-lift)
 - [x] Apply the reference-clock gain to the tested prepared Flux release. [Fade gain evidence](../../coordination/fidelity-1.5.1.md#r994-reference-clock-gains-for-prepared-flux-release)
 - [x] Carry the reference-clock gain through the prepared file-end handoff and settled voice. [File-end gain evidence](../../coordination/fidelity-1.5.1.md#r994-reference-clock-gains-at-file-end)
+- [x] Apply the reference phase to the settled stop ramp at higher output rates. Preserve the last audible frame. [Stop fade evidence](../../coordination/fidelity-1.5.1.md#r994-reference-phase-of-the-prepared-stop-fade)
 - [x] Verify cold saved-loop release clocks at 32, 88.2, 176.4 and 192 kHz WAV source rates and 88.2 kHz output. [Additional cold WAV rates](../../coordination/fidelity-1.5.1.md#r994-cold-file-end-release-at-additional-wav-rates)
 - [ ] Resolve native WAV source position differences, residual file-start and exact-EOF PCM differences, remaining cold-cache cases, other source and output rates and untested dense sequences.
 - [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)

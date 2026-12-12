@@ -1039,6 +1039,30 @@ The native stereo regression failed before the change and passed after it.
 Twelve focused Swift cases and an iOS ARM64 syntax check passed. Evidence
 is in `TestBuilds/r994-prepared-eof-gains/`.
 
+### R994 Reference phase of the prepared stop fade
+
+The prepared voice now uses the phase of the 44.1 kHz mixer on a settled
+stop above 44.1 kHz. GenErik applies this ramp when the stop callback aligns
+with a reference frame and the ramp covers the scheduled last audible sample.
+The stop keeps the existing output frame and end state.
+
+The host replay uses the archived TDJ1 schedules and compares GenErik's
+resampled 44.1 kHz output with its native stereo output at each rate. The
+largest stop-window error fell from 0.466% to 0.110% at 48 kHz, from 0.157%
+to 0.117% at 96 kHz and from 0.112% to 0.109% at 192 kHz. All 96 replays
+at those three rates improved. The other 84 file-end replays, at 32, 44.1
+and 88.2 kHz output, match the previous stereo PCM.
+
+All 252 comparisons, including 72 interior and oversized cache controls,
+keep their handoff PCM, transition clocks, end state and last audible frame.
+The resident and streamed renders match. A 32 kHz synced tempo edit still
+differs by up to 42.9% relative RMS during the handoff. That difference
+starts before the stop ramp and remains open.
+
+The native stereo regression failed before the phase change and passed
+after it. Twelve focused Swift cases and an iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-prepared-stop-phase/`.
+
 ### R994 Tempo edits during prepared file-end release
 
 The prepared voice now keeps its playback rate through the file-end fade.
