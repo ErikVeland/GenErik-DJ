@@ -1,0 +1,16 @@
+{
+  "notes": "R994 iPad test release. Improve saved-loop recall for PCM WAV and 44.1 kHz ALAC. Keep Sync phase through queued tempo edits. Align prepared Flux and Freeze returns with the TDJ1 reference clock. Physical iPad acceptance and vendor round trips remain open.",
+  "sourceCommit": "6e784c7af9731b20fef2c228528f4c95ac9e14fb",
+  "sourceSHA256": "060c2967df4aa092373868b76143fc9f7493dad7fb710f36a943b62d27551253",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 136.71,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-325.log",
+  "build": 325,
+  "app": "TestBuilds/ipad/325/GenErikDJ.app",
+  "appSHA256": "dec04a714a1574c0cff4f0f34565c5f0b86136b0ba4da92d989f6fdbcc6a27fb",
+  "state": "ready",
+  "createdUTC": "2026-12-12T19:44:14.525960+00:00"
+}
