@@ -82,6 +82,8 @@
 
 ### Task 3: Complete A10X performance acceptance
 
+Erik deferred physical acceptance until the remaining fidelity and connector work is done.
+
 **Files:**
 - Use: `docs/coordination/release-gates.md`
 - Record: `docs/testing/builds/<2.0-build-number>.json`

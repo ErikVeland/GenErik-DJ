@@ -18,6 +18,25 @@ The 31 selected host tests passed and all 11 scored ARM probe groups completed. 
 
 The release still requires the signed candidate and physical A10X acceptance, plus two-way verification for each external library. [A10X gates](release-gates.md) · [External library plan](external-library-sync-2.0.md)
 
+### R994 saved-loop recall investigation
+
+The 12 December host follow-up used the same `c4404864` transport probe and verified TDJ1 binary as the weighted baseline. The two routines in `TestBuilds/ipad/r599-tdj1-loop-release.asm` match all 187 decoded instructions and operands from that binary. The replay follows the restored cue record through the preview, Play handoff and pad lift. The new decompilation was unavailable in both copies of `TestBuilds/ipad`. [Cue round trip](../../tools/fidelity/arm_native_stored_loop.py) · [Audio and release replay](../../tools/fidelity/arm_playing_hotcue_render.py)
+
+| Replay | Host comparison |
+| --- | --- |
+| 180 varispeed lifts near Loop Out | At 0.8×, 1.25× and 1.5× and 64-, 96- and 128-frame callbacks, all requested source frames and deadlines agree. The largest blended source-tag difference was 0.574 frame-equivalent. The largest settled difference was 0.061 source frame. All three result files reproduce R852 byte-for-byte. |
+| 24 lifts around the Sync release threshold | The archive rounds the release position down to a beat through a loop span of 2,456 ticks. It rounds up from 2,457 ticks. Both engines chose the same source frame and deadline on both sides of Loop Out. The largest settled difference was 0.052 source frame. |
+| 192 file-start auditions | All first audible output frames, parked cues and loop bounds agree. All 96 Flux exits match the requested source and deadline. The matrix covers Key Lock on and off at 0.8× and 1.25×. |
+| Six tagged varispeed previews | All audible onsets match after alignment. The largest source position difference was 0.049 source frame before lift. |
+| 24 stereo varispeed lifts and 24 hold controls | With the same music excerpt in both engines, all release requests agree. The largest level difference across the preview, handoff and settled windows was 0.00029 dB. |
+| 24 stereo Key Lock lifts and 24 hold controls | All release requests agree. The largest level difference was 4.59 dB before lift, 8.44 dB during the handoff and 1.20 dB after it. The largest handoff difference occurred at 1.5× with Sync off and 64-frame callbacks. |
+
+The file-start and stereo probes initially expected unity gain on the isolated cue channel. The R871 mixer applies TDJ1's 85% deck cue gain. The calibrated probes still check every peer sample. [Cue gain evidence](#deck-headphone-cue-switch)
+
+The earlier stereo fixture muted the host reference deck. GenErik needs an audible reference deck to quantise the preview. The tagged source trace confirmed that the muted fixture started 257 output frames early in all three synced varispeed cases. This also affects the synced comparisons in R853 and R854. The corrected fixture keeps the peer deck audible and subtracts its known constant from the captured right channel. It checks the scheduled preview frame and release request. Both stereo runs preserve resident and streamed agreement and contain no silent stereo frames in the measured windows. The first attempts, calibration diff, probe source and replay outputs are in `TestBuilds/r994-saved-loop.G0QLVp/`.
+
+T05 stays open for Key Lock and the remaining recall paths. The difference starts during the Key Lock preview and persists after the fade. Use a common stretched PCM input to isolate the mixer and fade from the stretch output. Physical acceptance stays deferred until the remaining work is done.
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
