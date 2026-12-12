@@ -49,6 +49,36 @@ static void require(bool condition, const char *operation) {
     }
 }
 
+static uint64_t publish_saved_loop_pcm(tdj_engine *engine, double speed, double start, double end) {
+    const char *path = getenv("GENERIK_FIDELITY_PUBLISHED_LOOP_PCM32");
+    if (!path || !*path)
+        return 0;
+    FILE *file = fopen(path, "rb");
+    require(file && !fseek(file, 0, SEEK_END), "Cannot open the prepared loop cache.");
+    long bytes = ftell(file);
+    require(bytes > 0 && bytes % (2 * sizeof(int32_t)) == 0 && !fseek(file, 0, SEEK_SET),
+            "Invalid prepared loop cache size.");
+    size_t samples = (size_t)bytes / sizeof(int32_t);
+    require(samples / 2 <= TDJ_SAVED_LOOP_CACHE_MAX_FRAMES, "Prepared loop cache is too large.");
+    float *pcm = malloc(samples * sizeof(*pcm));
+    require(pcm != NULL, "Cannot allocate prepared loop PCM.");
+    for (size_t i = 0; i < samples; ++i) {
+        int32_t value;
+        require(fread(&value, sizeof(value), 1, file) == 1, "Cannot read prepared loop PCM.");
+        pcm[i] = value / 16777216.0f;
+    }
+    fclose(file);
+    const char *origin = getenv("GENERIK_FIDELITY_CACHE_FIRST");
+    require(origin != NULL, "The prepared loop cache has no origin.");
+    tdj_saved_loop_cache_request request = {.ticket = 1, .generation = 1, .first_frame = strtoull(origin, NULL, 10),
+                                           .speed = speed, .loop_start = start, .loop_end = end};
+    tdj_saved_loop_cache_expect(engine, 0, request.ticket);
+    bool published = tdj_publish_saved_loop_cache(engine, 0, request, pcm, (uint32_t)(samples / 2));
+    free(pcm);
+    require(published, "The renderer did not accept prepared loop PCM.");
+    return request.ticket;
+}
+
 static void submit(tdj_engine *engine, tdj_command command) {
     static uint64_t next_id = 1;
     command.id = next_id++;
@@ -363,7 +393,8 @@ int main(int argc, char **argv) {
         submit(engine, (tdj_command){.kind = TDJ_JUMP, .flag = TDJ_JUMP_HOTCUE, .value = cue});
     else
         submit(engine, (tdj_command){.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
-                                     .value = cue, .value3 = quantum});
+                                     .value = cue, .value3 = quantum,
+                                     .saved_loop_cache_ticket = publish_saved_loop_pcm(engine, free_rate, loop_start, loop_end)});
 
     tdj_snapshot release = {0};
     if (promoted_preview) {

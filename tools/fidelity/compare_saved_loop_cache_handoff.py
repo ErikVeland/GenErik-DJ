@@ -137,7 +137,7 @@ def cache_chunks(path, first):
     }
 
 
-def compare(reference, probes, path, manifests, block):
+def compare(reference, probes, path, manifests, block, verify_delivery=False):
     folder, track = path.parent, path.stem
     for speed, synced, lift in product(manifests, (False, True), (16 * block, 42 * block)):
         archive, source, deadline = reference.music(speed, synced, True, block, lift)
@@ -148,21 +148,37 @@ def compare(reference, probes, path, manifests, block):
                        settled=(boundary + 384, boundary + POSTROLL))
         case = dict(speed=speed, sync=synced, block=block, lift=lift, source=source, deadline=deadline,
                     reference_release_vs_hold=release_level(archive, archive_hold, *windows["handoff"]))
-        for label, variant, binary in (
+        variants = [
             ("current", None, probes["current"]),
             ("archive_cache", "archive", probes["cache"]),
             ("reconstructed_cache", "model", probes["cache"]),
             ("reconstructed_linear", "model", probes["linear"]),
-        ):
-            settings = dict(GENERIK_FIDELITY_CACHE_PCM32="", GENERIK_FIDELITY_CACHE_FIRST="")
+        ]
+        if verify_delivery:
+            variants.append(("published_preview", "model", probes["current"]))
+        fixture_preview = None
+        for label, variant, binary in variants:
+            settings = dict(GENERIK_FIDELITY_CACHE_PCM32="", GENERIK_FIDELITY_CACHE_FIRST="",
+                            GENERIK_FIDELITY_PUBLISHED_LOOP_PCM32="")
             if variant:
-                settings.update(GENERIK_FIDELITY_CACHE_PCM32=str(cache_path(folder, track, speed, variant)),
-                                GENERIK_FIDELITY_CACHE_FIRST=str(manifests[speed]["first_frame"]))
+                key = "GENERIK_FIDELITY_PUBLISHED_LOOP_PCM32" if label == "published_preview" else "GENERIK_FIDELITY_CACHE_PCM32"
+                settings[key] = str(cache_path(folder, track, speed, variant))
+                settings["GENERIK_FIDELITY_CACHE_FIRST"] = str(manifests[speed]["first_frame"])
             with patch.dict("os.environ", settings):
                 rendered, frame, due = host_music(binary, path, speed, synced, True, block, lift)
                 held, _, _ = host_music(binary, path, speed, synced, False, block, lift)
             assert (frame, due) == (source, deadline)
             assert all(play[:lift] == hold[:lift] for play, hold in zip(rendered, held))
+            if verify_delivery and label in ("reconstructed_cache", "published_preview"):
+                start, end = windows["preview"]
+                pcm = tuple(channel[start:end] for channel in rendered)
+                if label == "reconstructed_cache":
+                    fixture_preview = pcm
+                else:
+                    preview_difference = max(abs(sample - reference) for lane, expected in zip(pcm, fixture_preview, strict=True)
+                                             for sample, reference in zip(lane, expected, strict=True))
+                    assert preview_difference <= 1e-6, ("published preview PCM", speed, synced, lift, preview_difference)
+                    case["published_preview_max_sample_difference"] = preview_difference
             release = {name: compare_window(archive, rendered, *span) for name, span in windows.items()}
             assert all(row["native_silent_frames"] == row["archive_silent_frames"] == 0 for row in release.values())
             case[label] = dict(release=release, release_vs_hold=release_level(rendered, held, *windows["handoff"]))
@@ -177,6 +193,7 @@ def main():
     parser.add_argument("--callback", type=int, choices=(64, 96, 128), default=64)
     parser.add_argument("--slow-rates", action="store_true", help="run the 0.5× and 0.625× replay cases")
     parser.add_argument("--native-cache-library", type=Path, help="use the compiled native cache for the candidate PCM")
+    parser.add_argument("--verify-delivery", action="store_true", help="compare the transport's published preview PCM")
     parser.add_argument("--prepare-rate", type=float, choices=RATES + SLOW_RATES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     folder = args.output.resolve()
@@ -201,7 +218,8 @@ def main():
                for speed, info in manifests.items()}
     archive = ArchiveStretch(pcm)
     try:
-        cases = list(compare(StereoSavedLoop(archive, pcm, entries), probes, path, manifests, args.callback))
+        cases = list(compare(StereoSavedLoop(archive, pcm, entries), probes, path, manifests, args.callback,
+                             verify_delivery=args.verify_delivery))
     finally:
         archive.accelerate.close()
     print(json.dumps(dict(source_pcm_sha256=sha256(pcm).hexdigest(), cache=manifests, cases=cases), indent=2, allow_nan=False))

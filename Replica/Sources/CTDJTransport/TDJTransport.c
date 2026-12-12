@@ -178,6 +178,14 @@ typedef struct {
     hotcue_keylock_tail lead;
 } grid_reset_voice;
 
+enum { SAVED_LOOP_CACHE_IDLE, SAVED_LOOP_CACHE_WRITING, SAVED_LOOP_CACHE_READY, SAVED_LOOP_CACHE_ACTIVE };
+typedef struct {
+    _Atomic int state;
+    tdj_saved_loop_cache_request request;
+    uint32_t frames;
+    float pcm[2 * TDJ_SAVED_LOOP_CACHE_MAX_FRAMES];
+} saved_loop_cache;
+
 typedef struct {
     int64_t x1, x2, y1, y2;
 } scratch_filter_channel;
@@ -250,6 +258,9 @@ struct tdj_engine {
     deck decks[TDJ_DECK_COUNT];
     tdj_keylock *keylocks[TDJ_DECK_COUNT];
     grid_reset_voice grid_reset_voices[TDJ_DECK_COUNT];
+    _Atomic(saved_loop_cache *) saved_loop_cache_slot[TDJ_DECK_COUNT];
+    _Atomic uint64_t saved_loop_cache_ticket[TDJ_DECK_COUNT];
+    saved_loop_cache *active_saved_loop_cache[TDJ_DECK_COUNT];
     _Atomic(tdj_keylock *) stem_keylocks[TDJ_DECK_COUNT];
     dry_transition transitions[TDJ_DECK_COUNT];
     hotcue_keylock_tail hotcue_tails[TDJ_DECK_COUNT];
@@ -314,7 +325,65 @@ static bool valid_deck_command(const tdj_engine *e, int index) {
            (index < 2 || atomic_load_explicit(&e->extra_prepared, memory_order_acquire));
 }
 
+void tdj_saved_loop_cache_expect(tdj_engine *e, unsigned index, uint64_t ticket) {
+    if (e && index < TDJ_DECK_COUNT)
+        atomic_store_explicit(&e->saved_loop_cache_ticket[index], ticket, memory_order_release);
+}
+
+bool tdj_publish_saved_loop_cache(tdj_engine *e, unsigned index, tdj_saved_loop_cache_request request,
+                                  const float *pcm, uint32_t frames) {
+    if (!e || index >= TDJ_DECK_COUNT || !valid_deck_command(e, index) || !request.ticket || !request.generation ||
+        !pcm || frames < 2 || frames > TDJ_SAVED_LOOP_CACHE_MAX_FRAMES || request.first_frame >= (UINT64_C(1) << 53) ||
+        !(request.speed >= 0.125 && request.speed <= 8) || (float)request.speed == 1 ||
+        !(request.loop_start >= 0 && request.loop_end - request.loop_start >= 1) || !isfinite(request.loop_end) ||
+        atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) != request.ticket)
+        return false;
+    saved_loop_cache *slot = atomic_load_explicit(&e->saved_loop_cache_slot[index], memory_order_acquire);
+    if (!slot) {
+        saved_loop_cache *created = malloc(sizeof(*created));
+        if (!created)
+            return false;
+        atomic_init(&created->state, SAVED_LOOP_CACHE_IDLE);
+        if (atomic_compare_exchange_strong_explicit(&e->saved_loop_cache_slot[index], &slot, created,
+                                                    memory_order_acq_rel, memory_order_acquire))
+            slot = created;
+        else
+            free(created);
+    }
+    int state = atomic_load_explicit(&slot->state, memory_order_acquire);
+    if ((state != SAVED_LOOP_CACHE_IDLE && state != SAVED_LOOP_CACHE_READY) ||
+        !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_WRITING,
+                                                 memory_order_acq_rel, memory_order_acquire))
+        return false;
+    bool ready = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) == request.ticket;
+    if (!ready) {
+        atomic_store_explicit(&slot->state, state, memory_order_release);
+        return false;
+    }
+    for (size_t i = 0; i < (size_t)frames * 2; ++i) {
+        if (!isfinite(pcm[i])) {
+            atomic_store_explicit(&slot->state, state, memory_order_release);
+            return false;
+        }
+    }
+    memcpy(slot->pcm, pcm, (size_t)frames * 2 * sizeof(float));
+    slot->request = request;
+    slot->frames = frames;
+    ready = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) == request.ticket;
+    atomic_store_explicit(&slot->state, ready ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE, memory_order_release);
+    return ready;
+}
+
+static void release_saved_loop_cache(tdj_engine *e, int index) {
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    if (slot) {
+        e->active_saved_loop_cache[index] = NULL;
+        atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_IDLE, memory_order_release);
+    }
+}
+
 static void reset_deck_keylock(tdj_engine *e, int index) {
+    release_saved_loop_cache(e, index);
     e->decks[index].scratch_prime.deadline = 0;
     tdj_keylock_reset(e->keylocks[index]);
     if (e->decks[index].stem_split) {
@@ -346,6 +415,7 @@ static void stop_terminal_flux_tail(tdj_engine *e, int index) {
 // Two milliseconds suppresses measured transport edges without delaying controls.
 // Smoothstep is convex and has zero slope at both ends. It cannot add overshoot.
 static void transition_request(tdj_engine *e, int index, unsigned limit) {
+    release_saved_loop_cache(e, index);
     dry_transition *t = &e->transitions[index];
     e->decks[index].hotcue_loop_tail = false;
     e->decks[index].promoted_exit = PROMOTED_EXIT_IDLE;
@@ -612,6 +682,43 @@ static double deck_source_rate(deck *d, double master) {
 
 static double source_rate(tdj_engine *e, deck *d) {
     return deck_source_rate(d, e->bpm);
+}
+
+static bool saved_loop_cache_matches(tdj_engine *e, deck *d, const saved_loop_cache *slot) {
+    return d->asset && d->asset->rate == 44100 && d->keylock && d->loop_enabled && !d->loop_rolling &&
+        !d->map.count && !d->groove.mode && !d->braking && !d->vocal_mode && !d->stem_split &&
+        (!d->asset->stems[0] || d->stem_mix == TDJ_STEM_DEFAULT) &&
+        d->performance_rate == 1 && slot->request.generation == d->generation &&
+        slot->request.speed == source_rate(e, d) && slot->request.loop_start == d->loop_start &&
+        slot->request.loop_end == d->loop_end;
+}
+
+static bool read_saved_loop_cache(const saved_loop_cache *slot, double position, double output_rate,
+                                  float *left, float *right) {
+    double frame = position / slot->request.speed;
+    if (output_rate == 44100)
+        frame = round(frame);
+    double offset = frame - slot->request.first_frame;
+    if (!(offset >= 0 && offset < slot->frames - 1))
+        return false;
+    uint32_t first = (uint32_t)offset;
+    float fraction = (float)(offset - first);
+    float a = slot->pcm[2 * first], b = slot->pcm[2 * first + 1];
+    *left = a + (slot->pcm[2 * first + 2] - a) * fraction;
+    *right = b + (slot->pcm[2 * first + 3] - b) * fraction;
+    return true;
+}
+
+static bool sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double wrap_start, double wrap_end,
+                                    float *left, float *right) {
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    if (!slot)
+        return false;
+    if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end &&
+        read_saved_loop_cache(slot, d->position, e->rate, left, right))
+        return true;
+    release_saved_loop_cache(e, index);
+    return false;
 }
 
 static void note_live_keylock_rate_change(deck *d, deck *proposed, double master, double next_master) {
@@ -1131,9 +1238,10 @@ static unsigned loop_seam_length(const tdj_engine *e, const deck *d, double step
 
 static void smooth_loop_seam(tdj_engine *e, int index, double step) {
     deck *d = &e->decks[index];
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
     // Smooth any dry contribution during a Key Lock blend.
     if (d->performance_rate != 1 || e->transitions[index].hotcue.length ||
-        tdj_keylock_fully_spectral(e->keylocks[index]))
+        (slot && saved_loop_cache_matches(e, d, slot)) || tdj_keylock_fully_spectral(e->keylocks[index]))
         return;
     // Limit the correction to a quarter loop.
     unsigned limit = loop_seam_length(e, d, step);
@@ -1548,13 +1656,27 @@ static hotcue_transition playing_voice_tail(tdj_engine *e, int index) {
     bool live = transition->playing && !transition->hotcue.length && !d->stream_failed &&
                 !d->vocal_mode && !stem_active(d);
     tdj_keylock *keylock = e->keylocks[index];
-    bool spectral = tdj_keylock_spectral(keylock);
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    bool prepared = slot && saved_loop_cache_matches(e, d, slot);
+    bool spectral = tdj_keylock_spectral(keylock) || prepared;
     unsigned length = (unsigned)fmax(2, round(256 * e->rate / 44100));
     unsigned tail_count = 0;
     if (live && spectral && !transition->pending && !transition->remaining) {
         hotcue_keylock_tail *tail = &e->hotcue_tails[index];
         unsigned count = length < HOTCUE_KEYLOCK_TAIL_CAPACITY ? length : HOTCUE_KEYLOCK_TAIL_CAPACITY;
-        tail_count = tdj_keylock_copy_tail(keylock, count, tail->left, tail->right);
+        if (prepared) {
+            double step = 44100 / e->rate * slot->request.speed;
+            for (unsigned i = 0; i < count; ++i) {
+                double position = d->position + i * step;
+                if (position >= d->loop_end)
+                    position = frame_in_loop(d, position);
+                if (!read_saved_loop_cache(slot, position, e->rate, tail->left + i, tail->right + i))
+                    break;
+                ++tail_count;
+            }
+        } else {
+            tail_count = tdj_keylock_copy_tail(keylock, count, tail->left, tail->right);
+        }
     }
     return (hotcue_transition){.outgoing_frame = d->position, .outgoing_l = transition->last_l,
                                .outgoing_r = transition->last_r, .length = length, .tail_count = tail_count,
@@ -2683,6 +2805,27 @@ static int install_preview(tdj_engine *e, const tdj_command *c, deck *d, deck *p
     return TDJ_OK;
 }
 
+static void take_saved_loop_cache(tdj_engine *e, const tdj_command *command, deck *d) {
+    int index = command->deck;
+    if (!command->saved_loop_cache_ticket)
+        return;
+    saved_loop_cache *slot = atomic_load_explicit(&e->saved_loop_cache_slot[index], memory_order_acquire);
+    int state = SAVED_LOOP_CACHE_READY;
+    if (!slot || !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_ACTIVE,
+                                                          memory_order_acq_rel, memory_order_acquire))
+        return;
+    uint64_t ticket = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire);
+    double first = floor(fmax(0, d->position) / slot->request.speed);
+    double last = ceil(d->loop_end / slot->request.speed) + 1;
+    if (ticket == command->saved_loop_cache_ticket && ticket == slot->request.ticket &&
+        saved_loop_cache_matches(e, d, slot) &&
+        first >= slot->request.first_frame && last < slot->request.first_frame + slot->frames) {
+        e->active_saved_loop_cache[index] = slot;
+    } else {
+        atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_READY, memory_order_release);
+    }
+}
+
 static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool preview) {
     double clock = beat_now(e);
     deck proposed = *d;
@@ -2732,6 +2875,8 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         dry_transition *transition = &e->transitions[c->deck];
         transition->preview_fade = prepared_hotcue_fade_length(e->rate);
         transition->prepared_varispeed = !d->keylock && !d->map.count && !d->groove.mode;
+        if (preview)
+            take_saved_loop_cache(e, c, d);
     }
     return status;
 }
@@ -3237,6 +3382,8 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&e->stem_send_settings[i], 0);
         atomic_init(&e->stem_keylocks[i], NULL);
         atomic_init(&e->grid_reset_voices[i].state, RESET_VOICE_IDLE);
+        atomic_init(&e->saved_loop_cache_slot[i], NULL);
+        atomic_init(&e->saved_loop_cache_ticket[i], 0);
     }
     for (unsigned i = 0; i < PATTERN_KITS; ++i)
         atomic_init(&e->pattern_kits[i], NULL);
@@ -3419,6 +3566,7 @@ void tdj_engine_destroy(tdj_engine *e) {
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         tdj_keylock_destroy(e->keylocks[i]);
         tdj_keylock_destroy(e->grid_reset_voices[i].processor);
+        free(atomic_load_explicit(&e->saved_loop_cache_slot[i], memory_order_relaxed));
         for (int k = 0; k < 3; k++)
             fx_destroy(&e->effects[i][k]);
     }
@@ -3821,6 +3969,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     }
     if (!d->touch_active)
         retire_playing_voice(e, index, d);
+    release_saved_loop_cache(e, index);
     brake_clear(e, index);
     d->hotcue_loop_tail = false;
     if (preview_waits_for_file)
@@ -6617,26 +6766,29 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     bypass_l = al * (1 - fraction) + bl * fraction;
                     bypass_r = ar * (1 - fraction) + br * fraction;
                 }
-            } else if (d->vocal_mode)
-                tdj_keylock_sample_stream(e->keylocks[i], d, vocal_read, d->asset->frames, d->asset->rate,
-                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
-                                         &source_l, &source_r);
-            else if (stem_active(d)) {
-                tdj_keylock_sample_stream(e->keylocks[i], d, stem_read, d->asset->frames, d->asset->rate,
-                                         d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
-                                         &source_l, &source_r);
-                if (d->stem_split)
-                    stem_bypass_sample(atomic_load_explicit(&e->stem_keylocks[i], memory_order_relaxed),
-                                       d, d->position, source_rate(e, d), wrap_start, wrap_end, &bypass_l, &bypass_r);
-            } else if (d->asset->stream)
-                tdj_keylock_sample_stream_spans(e->keylocks[i], d->asset, tdj_stream_render_read_stereo,
-                                                tdj_stream_render_span, d->asset->frames, d->asset->rate, d->position,
-                                                source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
-                                                &source_r);
-            else
-                tdj_keylock_sample_loop(e->keylocks[i], d->asset->samples, d->asset->frames, d->asset->rate,
-                                        d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
-                                        &source_r);
+            } else if (!render_keylock ||
+                       !sample_saved_loop_cache(e, i, d, wrap_start, wrap_end, &source_l, &source_r)) {
+                if (d->vocal_mode)
+                    tdj_keylock_sample_stream(e->keylocks[i], d, vocal_read, d->asset->frames, d->asset->rate,
+                                              d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
+                                              &source_l, &source_r);
+                else if (stem_active(d)) {
+                    tdj_keylock_sample_stream(e->keylocks[i], d, stem_read, d->asset->frames, d->asset->rate,
+                                              d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
+                                              &source_l, &source_r);
+                    if (d->stem_split)
+                        stem_bypass_sample(atomic_load_explicit(&e->stem_keylocks[i], memory_order_relaxed),
+                                           d, d->position, source_rate(e, d), wrap_start, wrap_end, &bypass_l, &bypass_r);
+                } else if (d->asset->stream)
+                    tdj_keylock_sample_stream_spans(e->keylocks[i], d->asset, tdj_stream_render_read_stereo,
+                                                    tdj_stream_render_span, d->asset->frames, d->asset->rate, d->position,
+                                                    source_rate(e, d), render_keylock, wrap_start, wrap_end, &source_l,
+                                                    &source_r);
+                else
+                    tdj_keylock_sample_loop(e->keylocks[i], d->asset->samples, d->asset->frames, d->asset->rate,
+                                            d->position, source_rate(e, d), render_keylock, wrap_start, wrap_end,
+                                            &source_l, &source_r);
+            }
             bool incoming_ready = true;
             if (d->asset->stream && !incoming_silent) {
                 bool failed = d->stream_starved || tdj_stream_read_failed(d->asset);

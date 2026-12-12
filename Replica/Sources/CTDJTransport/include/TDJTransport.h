@@ -211,6 +211,7 @@ typedef struct {
     uint64_t preparation_ticket, preparation_ticket_b, preparation_generation_b;
     uint64_t preparation_ticket_c, preparation_generation_c, preparation_ticket_d, preparation_generation_d;
     uint64_t grid_peer_generations[TDJ_DECK_COUNT];
+    uint64_t saved_loop_cache_ticket;
 } tdj_command;
 
 typedef struct {
@@ -270,6 +271,23 @@ typedef bool (*tdj_grid_reset_read_frames)(void *, uint64_t first, uint32_t coun
 // Prepare on a worker with the engine, asset and reader alive for the duration of the call.
 bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *, tdj_grid_reset_voice_request,
                                  tdj_grid_reset_read_frames, void *reader);
+
+#define TDJ_SAVED_LOOP_CACHE_MAX_FRAMES 141055
+typedef struct {
+    uint64_t ticket, generation, first_frame;
+    double speed, loop_start, loop_end;
+} tdj_saved_loop_cache_request;
+/**
+ * Sets the ticket a future preview can adopt. Zero invalidates pending preparation.
+ */
+void tdj_saved_loop_cache_expect(tdj_engine *, unsigned deck, uint64_t ticket);
+/**
+ * Copies prepared, interleaved 44.1 kHz PCM on the preparation worker.
+ * A matching preview can take ownership at command application.
+ * The caller retains the engine and PCM until this call returns.
+ */
+bool tdj_publish_saved_loop_cache(tdj_engine *, unsigned deck, tdj_saved_loop_cache_request, const float *pcm,
+                                  uint32_t frames);
 
 tdj_asset *tdj_asset_create(const float *interleaved_stereo, uint64_t frames, double sample_rate);
 // Map and prepare the first read of its pages on the loader, never the audio callback.

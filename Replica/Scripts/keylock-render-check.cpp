@@ -2,6 +2,7 @@ extern "C" {
 #include "TDJTransport.h"
 }
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -35,7 +36,100 @@ void operator delete[](void *p, size_t) noexcept {
     std::free(p);
 }
 
+enum class SavedLoopCase { cold, ready, cancelled, staleGeneration, shortSpan, staleRate, late, staleTicket, wrongBounds };
+
+static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase test) {
+    constexpr unsigned block = 128;
+    auto *engine = tdj_engine_create(44100, 1);
+    assert(engine);
+    tdj_command load{};
+    load.kind = TDJ_LOAD;
+    load.asset = asset;
+    load.generation = 1;
+    load.flag = 8;
+    load.value2 = 120;
+    load.load_loop_start = 8820;
+    load.load_loop_end = 13230;
+    assert(tdj_submit(engine, load));
+    tdj_command speed{};
+    speed.kind = TDJ_FREE_RATE;
+    speed.generation = 1;
+    speed.value = 0.8;
+    assert(tdj_submit(engine, speed));
+    float left[block], right[block];
+    tdj_render(engine, block, left, right);
+
+    tdj_saved_loop_cache_request request{};
+    request.ticket = 7;
+    request.generation = test == SavedLoopCase::staleGeneration ? 2 : 1;
+    request.first_frame = test == SavedLoopCase::shortSpan ? 12500 : 8000;
+    request.speed = test == SavedLoopCase::staleRate ? 0.9 : 0.8;
+    request.loop_start = 8820;
+    request.loop_end = test == SavedLoopCase::wrongBounds ? 13232 : 13230;
+    std::vector<float> cache(20000 * 2, 0.6f);
+    tdj_saved_loop_cache_expect(engine, 0, 7);
+    if (test == SavedLoopCase::cancelled) {
+        tdj_saved_loop_cache_expect(engine, 0, 8);
+        assert(!tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), 20000));
+    } else if (test != SavedLoopCase::cold && test != SavedLoopCase::late) {
+        assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), 20000));
+    }
+    if (test == SavedLoopCase::staleTicket)
+        tdj_saved_loop_cache_expect(engine, 0, 8);
+    if (test == SavedLoopCase::ready)
+        std::fill(cache.begin(), cache.end(), -0.6f);
+    tdj_command preview{};
+    preview.kind = TDJ_CUE_RECALL;
+    preview.flag = TDJ_CUE_RECALL_PREVIEW;
+    preview.generation = 1;
+    preview.value = 8820;
+    preview.saved_loop_cache_ticket = 7;
+    assert(tdj_submit(engine, preview));
+
+    std::vector<float> audio;
+    for (unsigned call = 0; call < 60; ++call) {
+        tdj_render(engine, block, left, right);
+        audio.insert(audio.end(), left, left + block);
+        if (test == SavedLoopCase::late && call == 0)
+            assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), 20000));
+    }
+    tdj_snapshot snapshot{};
+    assert(tdj_read_snapshot(engine, &snapshot));
+    assert(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_enabled && snapshot.a.last_start_frame == block);
+    if (test == SavedLoopCase::ready) {
+        tdj_saved_loop_cache_expect(engine, 0, 8);
+        request.ticket = 8;
+        assert(!tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), 20000));
+        tdj_command stop{};
+        stop.kind = TDJ_PLAY;
+        stop.flag = TDJ_PLAY_STOP;
+        stop.generation = 1;
+        assert(tdj_submit(engine, stop));
+        tdj_render(engine, block, left, right);
+        assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), 20000));
+    }
+    tdj_engine_destroy(engine);
+    return audio;
+}
+
+static void check_saved_loop_cache() {
+    std::vector<float> source(44100 * 2, 0.05f);
+    auto *asset = tdj_asset_create(source.data(), 44100, 44100);
+    assert(asset);
+    auto cold = saved_loop_preview(asset, SavedLoopCase::cold);
+    auto prepared = saved_loop_preview(asset, SavedLoopCase::ready);
+    for (auto fallback : {SavedLoopCase::cancelled, SavedLoopCase::staleGeneration, SavedLoopCase::shortSpan,
+                          SavedLoopCase::staleRate, SavedLoopCase::late, SavedLoopCase::staleTicket,
+                          SavedLoopCase::wrongBounds})
+        assert(saved_loop_preview(asset, fallback) == cold);
+    assert(prepared[2048] > cold[2048] + 0.2f);
+    assert(prepared.back() > cold.back() + 0.2f);
+    tdj_asset_destroy(asset);
+    std::puts("One saved-loop cache stayed immutable through wrap. Seven fallback cases reproduced cold PCM.");
+}
+
 int main() {
+    check_saved_loop_cache();
     constexpr int rate = 48000, block = 128, calls = 3000;
     std::vector<float> samples(rate * 16 * 2), timings(calls);
     unsigned random = 61;

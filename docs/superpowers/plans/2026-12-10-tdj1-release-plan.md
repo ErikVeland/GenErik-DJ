@@ -85,7 +85,13 @@
 - [x] Add a host comparison that reads bounded stereo spans and checks consecutive native cache records against the archive.
 - [x] Port the verified 44.1 kHz cache to `CTDJTransport`. Use the existing stereo span copy contract. Give each worker step at most one stereo FFT block and one source read. A cancelled or failed read must leave the worker ready to retry the same span.
 - [x] Check fresh starts, the 255-frame overlap, slow-rate phase and the resampler lead at 0.97×. Compare cache PCM at fixed speeds and measure the worker's storage bound. [Native cache evidence](../../coordination/fidelity-1.5.1.md#r994-native-fixed-rate-key-lock-cache)
-- [ ] Bind prepared records to the live asset generation, speed and recall ticket. Test delivery, cancellation and the current fallback when coverage is missing before changing the live fade.
+- [x] Bind prepared records to the live asset generation, speed and recall ticket. Test delivery, cancellation and the current fallback when coverage is missing before changing the live fade. [Delivery evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-key-lock-cache-delivery)
+  - Add one worker-owned staging slot per deck in `TDJTransport.c`. Transfer ownership only at the saved-loop preview command.
+  - Match the ticket, generation, speed and loop bounds. Require PCM coverage from the preview lead-in through Loop Out.
+  - Read complete prepared spans on the existing source clock. Use the prepared preview for the outgoing release tail. Keep the existing incoming processor and fade through this step.
+  - In `check-keylock-render.sh`, check ready, cold, cancelled, stale, short and late publications. Keep the peer deck audible and retain the original launch clock.
+- [ ] Schedule preparation through `SampleTransport` and the saved-loop command path. Cancel old work on asset replacement or a new rate or loop.
+- [ ] Prepare the incoming release voice. Match its deadline and source frames before adopting the linear fade for the paired handoff.
 - [ ] Verify rate changes, non-44.1 kHz files, file-end behaviour and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
