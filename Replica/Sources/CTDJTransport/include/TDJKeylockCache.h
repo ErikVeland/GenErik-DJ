@@ -14,6 +14,7 @@ enum {
     TDJ_KEYLOCK_CACHE_OVERLAP = 255,
     TDJ_KEYLOCK_CACHE_RECORD = TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP,
     TDJ_KEYLOCK_CACHE_POSTROLL = 4096,
+    TDJ_KEYLOCK_CACHE_PACKED_12 = 12,
 };
 
 typedef enum {
@@ -40,17 +41,18 @@ tdj_keylock_cache_status tdj_keylock_cache_step(tdj_keylock_cache *cache, tdj_gr
                                                void *context, float *output);
 /**
  * Returns the capacity and byte count for packed records in one saved-loop slot.
- * Valid sample widths are two and three bytes. A zero result indicates an invalid request.
+ * Use two or three bytes per channel, or TDJ_KEYLOCK_CACHE_PACKED_12 for three bytes per stereo frame.
+ * A zero result indicates an invalid request.
  */
-uint32_t tdj_keylock_cache_packed_capacity(unsigned sample_bytes);
-size_t tdj_keylock_cache_packed_size(uint32_t frames, unsigned sample_bytes);
+uint32_t tdj_keylock_cache_packed_capacity(unsigned format);
+size_t tdj_keylock_cache_packed_size(uint32_t frames, unsigned format);
 /**
  * Writes a packed record on READY. Advance the output by one hop and one scale before the next record.
  * The next record replaces the preceding overlap. Retain the final record's overlap.
  */
 tdj_keylock_cache_status tdj_keylock_cache_step_packed(tdj_keylock_cache *cache, tdj_grid_reset_read_frames read,
                                                       void *context, uint8_t *output, size_t size,
-                                                      unsigned sample_bytes);
+                                                      unsigned format);
 
 #ifdef __cplusplus
 }

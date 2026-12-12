@@ -805,10 +805,10 @@ public final class SampleTransport: @unchecked Sendable {
                             tdj_publish_saved_loop_cache_at(self.pointer, index, slot, request, $0.baseAddress,
                                                             prepared.frames)
                         }
-                    case .packed(let pcm, let sampleBytes):
+                    case .packed(let pcm, let format):
                         return pcm.withUnsafeBufferPointer {
                             tdj_publish_saved_loop_packed_cache_at(self.pointer, index, slot, request, $0.baseAddress,
-                                                                   $0.count, prepared.frames, sampleBytes)
+                                                                   $0.count, prepared.frames, format)
                         }
                     }
                 }

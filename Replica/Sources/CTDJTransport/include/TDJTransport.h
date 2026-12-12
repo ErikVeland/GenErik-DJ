@@ -318,7 +318,7 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *, unsigned deck, unsigned slot,
  * The byte count must include the final overlap and each record's scale.
  */
 bool tdj_publish_saved_loop_packed_cache_at(tdj_engine *, unsigned deck, unsigned slot, tdj_saved_loop_cache_request,
-                                           const uint8_t *pcm, size_t size, uint32_t frames, unsigned sample_bytes);
+                                           const uint8_t *pcm, size_t size, uint32_t frames, unsigned format);
 
 tdj_asset *tdj_asset_create(const float *interleaved_stereo, uint64_t frames, double sample_rate);
 // Map and prepare the first read of its pages on the loader, never the audio callback.

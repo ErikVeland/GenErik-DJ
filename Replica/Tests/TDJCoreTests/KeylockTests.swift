@@ -367,11 +367,12 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     }
 }
 
-@Test(arguments: [(0.5, 4.0), (0.625, 4.0), (0.5, 6.0), (0.625, 6.0), (0.5, 8.0)], [44_100.0, 48_000.0])
+@Test(arguments: [(0.5, 4.0), (0.625, 4.0), (0.5, 6.0), (0.625, 6.0), (0.5, 8.0), (0.625, 8.0), (0.5, 12.0)],
+      [44_100.0, 48_000.0])
 @MainActor func longSavedLoopUsesPackedAudioWhenTheWholeLoopFits(scenario: (Double, Double), outputRate: Double) async throws {
     let (speed, beats) = scenario
     let rate = 44_100.0
-    let asset = try tonalAsset(rate: rate, seconds: 5)
+    let asset = try tonalAsset(rate: rate, seconds: beats == 12 ? 7 : 5)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
 
     func preview(beats: Double, prepare: Bool) async throws -> (SampleTransport, [Float], [Float]) {
@@ -384,8 +385,8 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
         if prepare {
             let parked = try #require(core.snapshot())
             let plan = try #require(SavedLoopKeylockPlan(state: parked.a, asset: asset))
-            let packed = (4...6).contains(beats)
-            #expect(plan.request(ticket: 1).loop_prefix == (beats > 6))
+            let packed = (4...8).contains(beats)
+            #expect(plan.request(ticket: 1).loop_prefix == (beats > 8))
             #expect((plan.frames > UInt64(TDJ_SAVED_LOOP_CACHE_MAX_FRAMES)) == packed)
             let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
             try #require(await work.value)
@@ -400,7 +401,8 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     let (cold, coldLeft, _) = try await preview(beats: beats, prepare: false)
     let errors = zip(preparedLeft, expectedLeft).map { abs($0 - $1) }
         + zip(preparedRight, expectedRight).map { abs($0 - $1) }
-    #expect(try #require(errors.max()) < 2e-5)
+    let tolerance: Float = beats == 8 ? 1e-4 : 2e-5
+    #expect(try #require(errors.max()) < tolerance)
     let differsFromCold = preparedLeft != coldLeft
     #expect(differsFromCold)
     var continuous = true

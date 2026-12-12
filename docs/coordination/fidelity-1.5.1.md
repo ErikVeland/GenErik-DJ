@@ -344,6 +344,20 @@ Across 432 paired host replays at 44.1, 48 and 96 kHz, all 336 Flux lifts matche
 
 The native regression failed before the fix and passed after it. It checks late starts at 22.05, 32, 48 and 96 kHz against 44.1 kHz. Four focused Swift tests and the iOS ARM64 syntax check passed. Physical acceptance remains deferred. Replays, logs and digests are in `TestBuilds/r994-late-flux-clock/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
 
+### R994 Whole-loop cache for eight-beat recalls
+
+Eight-beat loops at 0.5× and 0.625× exceeded the 16-bit stereo cache. The opening was prepared, and live Key Lock took over for the rest of the loop. The preparation worker now uses 12-bit PCM when the whole loop fits only at that depth. It packs two samples into three bytes with a scale per record. The renderer reads each frame directly from the cache. [Preparation](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift) · [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The four test payloads used 872,493 to 1,083,821 bytes. The slot limit is 1,128,440 bytes. The largest full-payload error against the same float cache was 0.042% relative stereo RMS. The largest error in one record was 0.082%. All eight 16-bit and 24-bit control payloads reproduced their previous bytes. Longer loops that exceed the 12-bit capacity still use a prepared opening and continue with live Key Lock.
+
+The 96 paired host replays used two stereo excerpts at 44.1, 48 and 96 kHz output. A repeated second at the end of each excerpt supplied source audio beyond Loop Out. The higher-rate comparisons resampled TDJ1's 44.1 kHz mix at the same clock positions. The replays included 24 holds through two wraps and 72 Flux lifts. All 72 lifts matched TDJ1's deadlines and source positions. Resident and streamed output matched, with no missed reads or silent frames in the measured windows.
+
+The largest wrap error fell from 195.36% to 0.090% relative stereo RMS. The largest Flux handoff error fell from 261.70% to 0.220%. The largest opening error rose from 0.011% to 0.037%. The production worker and renderer reproduced 24 of the paired replays and both tested payloads exactly.
+
+Eight Mac trials measured 128-frame callbacks in the middle of the half-speed loop. The median 95th-percentile time fell from 47.62 to 17.90 microseconds. A streamed 48 kHz lift passed AddressSanitizer and UndefinedBehaviorSanitizer.
+
+The Swift regression reproduced the cache fallback before the fix. All four focused Swift tests passed after the fix. They include the eight-beat cases and a 12-beat fallback control at 44.1 and 48 kHz. The native renderer and iOS ARM64 syntax checks passed. Physical acceptance remains deferred. Replays, source digests and validation logs are in `TestBuilds/r994-oversized-loop/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)

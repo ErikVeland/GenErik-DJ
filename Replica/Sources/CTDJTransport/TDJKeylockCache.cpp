@@ -401,11 +401,11 @@ tdj_keylock_cache_status tdj_keylock_cache_step(tdj_keylock_cache *cache, tdj_gr
 
 tdj_keylock_cache_status tdj_keylock_cache_step_packed(tdj_keylock_cache *cache, tdj_grid_reset_read_frames read,
                                                       void *context, uint8_t *output, size_t size,
-                                                      unsigned sample_bytes) {
-    size_t recordSize = tdj_keylock_cache_packed_size(TDJ_KEYLOCK_CACHE_RECORD, sample_bytes);
+                                                      unsigned format) {
+    size_t recordSize = tdj_keylock_cache_packed_size(TDJ_KEYLOCK_CACHE_RECORD, format);
     if (!cache || !read || !output || !recordSize || size < recordSize)
         return TDJ_KEYLOCK_CACHE_INVALID;
-    return cache->step(read, context, [output, sample_bytes](const float *pcm) {
+    return cache->step(read, context, [output, format](const float *pcm) {
         constexpr unsigned samples = 2 * TDJ_KEYLOCK_CACHE_RECORD;
         float peak = 0;
         for (unsigned i = 0; i < samples; ++i) {
@@ -413,17 +413,29 @@ tdj_keylock_cache_status tdj_keylock_cache_step_packed(tdj_keylock_cache *cache,
                 return false;
             peak = std::max(peak, std::abs(pcm[i]));
         }
-        const float range = tdj_packed_loop_sample_limit(sample_bytes);
+        const float range = tdj_packed_loop_sample_limit(format);
         const float limit = range - 1;
         const float scale = std::min(std::max(peak, 0x1p-20f) / limit, std::numeric_limits<float>::max() / range);
         std::memcpy(output, &scale, sizeof(scale));
         auto *bytes = output + sizeof(scale);
-        for (unsigned i = 0; i < samples; ++i, bytes += sample_bytes) {
-            const float clamped = std::clamp(pcm[i] / scale, -limit, limit);
-            const auto sample = static_cast<uint32_t>(static_cast<int32_t>(std::lrint(clamped)));
+        const auto encode = [scale, limit](float value) {
+            return static_cast<uint32_t>(std::lrint(std::clamp(value / scale, -limit, limit)));
+        };
+        if (format == TDJ_KEYLOCK_CACHE_PACKED_12) {
+            for (unsigned i = 0; i < samples; i += 2, bytes += 3) {
+                const auto left = encode(pcm[i]);
+                const auto right = encode(pcm[i + 1]);
+                bytes[0] = static_cast<uint8_t>(left);
+                bytes[1] = static_cast<uint8_t>(((left >> 8) & 15) | (right << 4));
+                bytes[2] = static_cast<uint8_t>(right >> 4);
+            }
+            return true;
+        }
+        for (unsigned i = 0; i < samples; ++i, bytes += format) {
+            const auto sample = encode(pcm[i]);
             bytes[0] = static_cast<uint8_t>(sample);
             bytes[1] = static_cast<uint8_t>(sample >> 8);
-            if (sample_bytes == 3)
+            if (format == 3)
                 bytes[2] = static_cast<uint8_t>(sample >> 16);
         }
         return true;
