@@ -36,7 +36,7 @@ The release still requires the signed candidate and physical A10X acceptance, pl
 | B02–B05 | GenErik keeps the direct A/B edge taps. Host tests cover queued and playing-deck load protection. The archive writes loop bounds but clears the active loop and omits parked frames. GenErik restores both under R579. Decide whether 2.0 retains that behaviour. Paired cold-start and load-protection comparisons remain open. [Track source recovery](track-source-recovery.md) · [Session save and recall](#r994-session-save-and-recall) |
 | M04–M05 | Focused checks cover Key Lock, mixer queue pressure, Freeze and effect release. The complete paired mixer and FX comparison and the physical overlapping-gesture check remain open. [Effects and gestures](#effects-and-overlapping-gestures) · [Freeze lift orders](#r994-freeze-lift-orders-through-the-app) |
 | P01–P05 | Compare automatic tempo, key, downbeat and energy on identical labelled tracks. P05 needs the original 5,999-entry NML used for R843. [Analysis and NML evidence](#music-analysis-and-recommendations) |
-| R04–R05 | GenErik counts elapsed audible overlap. TDJ1 counts display updates. The branch checks leave the full top-ten order and compatibility indicators open on a common catalogue. [Recommendations](#music-analysis-and-recommendations) |
+| R04–R05 | GenErik counts elapsed audible overlap. TDJ1 counts display updates. The top-ten order differs in all six synthetic catalogue cases. Compatibility indicators and real catalogue history remain open. [Recommendation replay](#r994-paired-recommendation-order) |
 | S01, S04–S05 | Host captures cover Z1 route rebuild and recording recovery. Verify routing, long recording and transfer in the physical setup. The paired backup, conflict and contextual-help workflows remain open. [Z1 rebuild](#master-and-recording-continuity-across-a-z1-output-rebuild) · [Recording and browser](#browser-preparation-and-recording) |
 
 ### R994 saved-loop recall investigation
@@ -5301,6 +5301,44 @@ At 60, 30 or 20 uninterrupted updates per second, the original threshold spans a
 Before R638, three iPad recommendation host cases passed. The original archive replay passed 13 checks of individual pairing and score branches. It checked the centred two-deck gate, the partner write, a decaying recency penalty and the ten-point bonus for a saved match. Full candidate order, event timing and persistence remain open.
 
 Prepare identical, labelled real-track pairs for BPM, key, downbeat and energy. Use hashes to bind each annotation to its audio. Compare ranked candidate lists before and after performed transitions and after restart. Keep automatic detection results separate from manual corrections. [Analysis benchmark](../../Analysis/Traktor-DJ-1x/18-music-analysis-fidelity.md#executable-acceptance-benchmark) · [Performer policy](../../Replica/PerformerSuggestions.md) · [Recommendation cases](../../Analysis/Traktor-DJ-1x/16-next-track-suggestion-fidelity.md#reference-comparisons).
+
+### R994 Paired recommendation order
+
+The archived candidate loop calls the scorer at `0x1cc120` for every track
+and sorts the results. The replay runs that loop and sort with a synthetic
+catalogue of 15 entries, including the seed. The same fixture feeds GenErik's
+iPad ranker on source `824a4c60`. It supplies tempo, key, duration, recent
+history, loaded IDs and a saved partner. Other track descriptors use empty
+or zero values.
+
+The top-ten order differs in all six scenarios. The two lists share six to
+eight entries. At a 120 BPM reference, the 126 BPM candidate ranks 12th in
+TDJ1 and third in GenErik. Both rank it first when it is the saved partner.
+With a 126 BPM performance reference, TDJ1 ranks it first and GenErik
+ranks it third. In the isolated tempo comparison, TDJ1 changes the score by
+1.5 points for each BPM of distance. GenErik treats candidates inside its
+tolerance as one tier. The 900-second recency case also changes TDJ1's order
+across musical tiers.
+
+A separate metadata trace follows the original MediaPlayer artist, album
+and rating fields into the scorer. With otherwise identical tracks, a
+different known artist adds one point. Within that branch, the same known
+album subtracts two points. A five-star rating adds one point. The isolated
+cases and disassembly are in the same evidence folder.
+
+All eight focused Swift tests passed. The replay establishes an ordering
+difference for R05. The original display indicators, real catalogue
+metadata and persisted history still require qualification. The frozen
+benchmark scores above stay tied to their original runs. Logs are in
+`TestBuilds/r994-recommendation-catalogue/`.
+[ARM replay](../../tools/fidelity/arm_recommendation_catalogue.py) ·
+[Shared catalogue](../../tools/fidelity/recommendation_catalogue.json)
+
+Run the ARM replay with the verified TDJ1 executable and Unicorn available.
+Set `GENERIK_FIDELITY_RECOMMENDATIONS_INPUT` to the shared catalogue and
+`GENERIK_FIDELITY_RECOMMENDATIONS_OUTPUT` to a writable JSONL path. Run
+`bash Replica/Scripts/check.sh --filter offlineFidelityRecommendations`
+to capture GenErik's list.
 
 ### Tempo Detection Range
 

@@ -1,0 +1,27 @@
+{
+  "seed": {"id": 1, "bpm": 120, "key": 0},
+  "tracks": [
+    {"id": 2, "bpm": 120, "key": 0},
+    {"id": 3, "bpm": 120, "key": 9},
+    {"id": 4, "bpm": 121, "key": 0},
+    {"id": 5, "bpm": 120, "key": 7},
+    {"id": 6, "bpm": 120, "key": 5},
+    {"id": 7, "bpm": 126, "key": 0},
+    {"id": 8, "bpm": 118, "key": 0},
+    {"id": 9, "bpm": 120, "key": 21},
+    {"id": 10, "bpm": 120},
+    {"id": 11, "key": 0},
+    {"id": 12, "bpm": 60, "key": 0},
+    {"id": 13, "bpm": 120, "key": 0, "duration": 20},
+    {"id": 14, "bpm": 120, "key": 0},
+    {"id": 15, "bpm": 120, "key": 7}
+  ],
+  "scenarios": [
+    {"name": "base"},
+    {"name": "recent", "recent": {"2": 900}},
+    {"name": "partner", "partner": 7},
+    {"name": "loaded-and-recent", "recent": {"2": 900, "9": 1700}, "loaded": [14]},
+    {"name": "performance-tempo", "tempo": 126},
+    {"name": "no-reference-tempo", "tempo": 0}
+  ]
+}
