@@ -165,6 +165,46 @@ import Testing
         #expect(prepared.frames > 0)
     }
 
+    @Test(arguments: [44100.0, 48000.0, 96000.0])
+    func cafSavedLoopUsesTheSignedReference(rate: Double) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let aiff = try AVAudioFile(forReading: fixture(root, rate: rate, amplitude: 0.999))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: aiff.processingFormat, frameCapacity: AVAudioFrameCount(aiff.length)))
+        try aiff.read(into: buffer)
+        let source = root.appendingPathComponent(rate == 96000 ? "Test set.caff" : "Test set.caf")
+        do {
+            var settings = aiff.processingFormat.settings
+            settings[AVLinearPCMIsNonInterleaved] = false
+            let output = try AVAudioFile(forWriting: source, settings: settings,
+                                         commonFormat: .pcmFormatFloat32, interleaved: false)
+            try output.write(from: buffer)
+        }
+        let playbackPCM = root.appendingPathComponent("playback.pcm")
+        let frames = try writePlaybackPCM(source, to: playbackPCM)
+        let asset = try PCMAsset(mappedFile: playbackPCM, frames: frames, sampleRate: rate, savedLoopPCMInput: .audioFile(source))
+        let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+        let core = try SampleTransport(sampleRate: rate)
+        let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true)
+        try core.submitPreparedLoad(generation: generation)
+        try core.setFreeRate(1.25, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        let state = try #require(core.snapshot()?.a)
+        let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
+        #expect(plan.request(ticket: 1).normalised_input)
+        let signedPCM = try checkSavedLoopReferenceSeeks(source, rate: rate, tolerance: 0)
+        let referencePCM = signedPCM.map { Float($0) / 32768 }
+        let referenceFile = root.appendingPathComponent("reference.pcm")
+        try referencePCM.withUnsafeBytes { try Data($0).write(to: referenceFile) }
+        let reference = try PCMAsset(mappedFile: referenceFile, frames: UInt64(signedPCM.count / 2), sampleRate: 44100)
+        let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: 44100))
+        let actual = try #require(plan.generate(asset: asset) {})
+        let expected = try #require(expectedPlan.generate(asset: reference) {})
+        #expect(actual.frames == expected.frames)
+        let cacheMatches = actual.pcm.elementsEqual(expected.pcm)
+        #expect(cacheMatches, "The CAF preparation cache differs from the reference PCM.")
+    }
+
     @Test(arguments: [RecordingExportFormat.m4a, .alac, .mp3, .aiff])
     func referenceRateSavedLoopPreparationUsesTheExpectedPCM(format: RecordingExportFormat) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

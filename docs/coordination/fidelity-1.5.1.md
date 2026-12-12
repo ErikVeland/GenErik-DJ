@@ -1438,6 +1438,14 @@ All 192 controls made from 16-bit PCM kept the same audio and timelines. All 144
 
 The checks cover two lift orders, two rates of playback and three callback sizes. Logs, hashes and the reference comparisons are in `TestBuilds/r994-aiff-44100-recall/`. Other recall paths and physical iPad acceptance remain open.
 
+### R994 PCM CAF input for prepared recall
+
+Local PCM CAF now uses the idle worker's 44.1 kHz signed 16-bit stereo input for saved-loop Key Lock. Before the fix, a 44.1 kHz float CAF produced a different cache. At 48 and 96 kHz, the app used live Key Lock because it could not prepare a saved-loop cache. The worker keeps the native deck clock and the same cue and loop positions. [Apple CAF format specification](https://developer.apple.com/library/archive/documentation/MusicAudio/Reference/CAFSpec/CAF_spec/CAF_spec.html)
+
+Six fixtures used two music excerpts in 24-bit integer and 32-bit float CAF at 44.1, 48 and 96 kHz. All 144 resident and streamed playback pairs matched sample for sample. All measured blocks contained audio through pad recall, scratch and both lift orders. The pad and settled return matched the archived TDJ1 cache at the GenErik DJ read positions. The largest relative RMS error was 0.0000297%. The six input file digests stayed the same.
+
+The new regression reproduced the gap at all three rates and passed with the fix. All 12 focused Swift cases passed, including the existing audio format controls. The iOS ARM64 Swift parse passed. Logs, source hashes and the comparison receipt are in `TestBuilds/r994-caf-recall/`. The comparison covers the tested prepared PCM cases. Cold-cache audio differences, the raw scratch mix comparison and physical iPad acceptance remain open.
+
 ### R994 ALAC input for prepared recall
 
 Local ALAC in M4A now uses the saved-loop reader's 44.1 kHz signed stereo input. The archived
