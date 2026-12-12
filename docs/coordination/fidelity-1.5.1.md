@@ -69,6 +69,20 @@ The same TDJ1 cache request returned different preview PCM when the worker began
 
 The trace, controls and input digests are in `TestBuilds/r994-keylock-fft.K2n0i2/`.
 
+### R994 Saved-loop Key Lock window and hop comparison
+
+The host test compared GenErik's current processor with three 4,096-frame candidates. One used the 1,024-frame output interval from the R836 experiment. One used TDJ1's measured output interval at each of the three test speeds. The third also used TDJ1's squared Hamming analysis window and a normalised synthesis window for Signalsmith. The candidates each used the existing saved-loop pre-roll calculation and exact playback rate.
+
+The squared Hamming candidate had the smallest mean absolute level error across 120 music windows and 30 TDJ1 cache histories. The mean moved from 1.22 to 1.17 dB. The largest error moved from 7.93 to 7.65 dB. Median waveform correlation at the same clock position fell from 0.16 to 0.10.
+
+All three candidates preserved both test pitches within 0.002% and reproduced the Key Lock off control sample for sample. Across 14 synthetic attacks, the squared Hamming candidate reduced the median attack energy centre error from 21.98 to 17.28 frames. Its largest error rose from 61.20 to 65.83 frames. The median width containing 90% of attack energy was 89 frames for the candidate and 274 for TDJ1.
+
+The full host mixer replay compared the squared Hamming candidate with current playback in 24 lifts and 24 hold controls. Both matched TDJ1's source requests and deadlines. Resident and streamed output agreed in every case. The measured windows contained no silent stereo frames.
+
+The candidate reduced the largest handoff level error from 8.44 to 6.99 dB. The mean error increased from 2.55 to 3.10 dB. The deepest dip relative to holding the loop increased from 10.87 to 12.74 dB. The candidate did not qualify for the app. T05 remains open for the Key Lock handoff and physical acceptance stays deferred.
+
+The candidate source, both control sets and the live mixer replay are in `TestBuilds/r994-keylock-candidate.iVKWbK/`.
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
