@@ -4,12 +4,16 @@ import Foundation
 final class PCMStreamWorker: @unchecked Sendable {
     private final class State: @unchecked Sendable {
         let pointer: OpaquePointer
+        let savedLoops: Bool
         let queue = DispatchQueue(
             label: "org.generikdj.playback-read-ahead", qos: .userInitiated, autoreleaseFrequency: .workItem)
         var timer: DispatchSourceTimer?
         var disposed = false
 
-        init(pointer: OpaquePointer) { self.pointer = pointer }
+        init(pointer: OpaquePointer, savedLoops: Bool) {
+            self.pointer = pointer
+            self.savedLoops = savedLoops
+        }
         func start() {
             guard !disposed, timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -20,22 +24,29 @@ final class PCMStreamWorker: @unchecked Sendable {
         }
         func service() {
             guard !disposed else { return }
-            _ = tdj_asset_service(pointer, 16)
+            if savedLoops {
+                tdj_service_saved_loop_files(pointer)
+            } else {
+                _ = tdj_asset_service(pointer, 16)
+            }
         }
-        func dispose() {
+        func stop() {
             guard !disposed else { return }
             disposed = true
             timer?.setEventHandler {}
             timer?.cancel()
             timer = nil
+        }
+        func dispose() {
+            guard !disposed else { return }
+            stop()
             tdj_asset_cancel_service(pointer)
             tdj_asset_destroy(pointer)
         }
     }
     private let state: State
-    init(pointer: OpaquePointer) {
-        let state = State(pointer: pointer)
-        self.state = state
+    init(pointer: OpaquePointer, savedLoops: Bool = false) {
+        state = State(pointer: pointer, savedLoops: savedLoops)
     }
     func wake() {
         let state = state
@@ -48,6 +59,9 @@ final class PCMStreamWorker: @unchecked Sendable {
         let state = state
         tdj_asset_cancel_service(state.pointer)
         state.queue.async(qos: .userInitiated, flags: .enforceQoS) { state.dispose() }
+    }
+    func stopBeforeEngineDestruction() {
+        state.queue.sync { state.stop() }
     }
 }
 

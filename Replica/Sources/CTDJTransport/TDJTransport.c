@@ -8,6 +8,7 @@
 #include <math.h>
 #include <string.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -232,7 +233,10 @@ typedef struct {
     uint32_t frames, loop_in, loop_out;
     bool released, has_chunk_overlaps, waiting_for_tempo;
     uint8_t packed_format;
-    float pcm[];
+    float *pcm;
+    tdj_asset *file;
+    uint64_t file_block, file_jump_block;
+    uint32_t file_cutoff;
 } saved_loop_cache;
 
 typedef struct {
@@ -332,6 +336,9 @@ struct tdj_engine {
     grid_reset_voice grid_reset_voices[TDJ_DECK_COUNT];
     saved_loop_cache_slot saved_loop_caches[TDJ_DECK_COUNT][SAVED_LOOP_CACHE_SLOTS];
     saved_loop_cache *active_saved_loop_cache[TDJ_DECK_COUNT];
+    /* Storage replacement and file service share this lock. The renderer claims slots through state. */
+    pthread_mutex_t saved_loop_worker_lock;
+    _Atomic bool saved_loop_file_published;
     _Atomic(tdj_keylock *) stem_keylocks[TDJ_DECK_COUNT];
     dry_transition transitions[TDJ_DECK_COUNT];
     hotcue_keylock_tail hotcue_tails[TDJ_DECK_COUNT], held_tempo_overlap;
@@ -528,8 +535,123 @@ static bool valid_saved_loop_pcm(const void *pcm, uint32_t frames, unsigned form
     return true;
 }
 
+static void clear_saved_loop_storage(saved_loop_cache *slot) {
+    free(slot->pcm);
+    slot->pcm = NULL;
+    tdj_asset_destroy(slot->file);
+    slot->file = NULL;
+}
+
+static void add_saved_loop_file_range(tdj_stream_request *request, const saved_loop_cache *slot,
+                                      uint64_t first, uint64_t end) {
+    if (end > slot->frames)
+        end = slot->frames;
+    if (first < end)
+        request->ranges[request->count++] = (tdj_stream_range){.first = first, .end = end};
+}
+
+static void add_saved_loop_file_edges(tdj_stream_request *request, const saved_loop_cache *slot) {
+    const uint64_t block = TDJ_STREAM_BLOCK_FRAMES;
+    add_saved_loop_file_range(request, slot, 0, 2 * block);
+    uint64_t last = slot->loop_out / block;
+    add_saved_loop_file_range(request, slot, (last ? last - 1 : 0) * block, (last + 2) * block);
+}
+
+static bool prepare_saved_loop_file(tdj_engine *e, unsigned index, unsigned slot_index,
+                                   saved_loop_cache *prepared, const char *path) {
+    if (!prepared->loop_out || !tdj_saved_loop_cache_can_prepare_at(e, index, slot_index, prepared->request.ticket))
+        return false;
+    tdj_stream_config config = {.output_rate = e->rate, .max_output_frames = 65536,
+                                .reserved = TDJ_STREAM_SAVED_LOOP_POOL};
+    tdj_asset *file = tdj_asset_open_stream(path, prepared->frames, 44100, &config, NULL);
+    if (!file)
+        return false;
+    if (tdj_stream_allocation_bytes(file) + sizeof(*prepared) <= 2 * TDJ_SAVED_LOOP_CACHE_MAX_FRAMES * sizeof(float) &&
+        tdj_stream_attach(file, e) == TDJ_OK) {
+        tdj_stream_request opening = {.deck_generation = prepared->request.generation};
+        add_saved_loop_file_edges(&opening, prepared);
+        add_saved_loop_file_range(&opening, prepared, 0, 5 * TDJ_STREAM_BLOCK_FRAMES);
+        tdj_stream_render_request(file, &opening);
+        for (unsigned pass = 0; pass < 4; ++pass) {
+            if (!tdj_saved_loop_cache_can_prepare_at(e, index, slot_index, prepared->request.ticket))
+                break;
+            int status = tdj_asset_service(file, 2);
+            if (status == TDJ_STREAM_READY) {
+                if (tdj_saved_loop_cache_can_prepare_at(e, index, slot_index, prepared->request.ticket)) {
+                    prepared->file = file;
+                    return true;
+                }
+                break;
+            }
+            if (status < 0)
+                break;
+        }
+    }
+    tdj_asset_destroy(file);
+    return false;
+}
+
+static bool write_saved_loop_cache(tdj_engine *e, unsigned index, unsigned slot_index,
+                                   saved_loop_cache *prepared, const void *pcm, size_t size, const char *path) {
+    saved_loop_cache_slot *entry = &e->saved_loop_caches[index][slot_index];
+    uint64_t ticket = prepared->request.ticket;
+    if (atomic_load_explicit(&entry->ticket, memory_order_acquire) != ticket)
+        return false;
+    saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
+    if (!slot) {
+        slot = calloc(1, sizeof(*slot));
+        if (!slot)
+            return false;
+        atomic_init(&slot->state, SAVED_LOOP_CACHE_IDLE);
+        slot->expected_ticket = &entry->ticket;
+        atomic_store_explicit(&entry->cache, slot, memory_order_release);
+    }
+    int state = atomic_load_explicit(&slot->state, memory_order_acquire);
+    if ((state != SAVED_LOOP_CACHE_IDLE && state != SAVED_LOOP_CACHE_READY) ||
+        !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_WRITING,
+                                                  memory_order_acq_rel, memory_order_acquire))
+        return false;
+
+    bool written = false;
+    if (atomic_load_explicit(&entry->ticket, memory_order_acquire) == ticket &&
+        !(state == SAVED_LOOP_CACHE_READY && slot->request.ticket == ticket && (path || slot->file))) {
+        if (path || slot->file) {
+            clear_saved_loop_storage(slot);
+            state = SAVED_LOOP_CACHE_IDLE;
+        }
+        if (path) {
+            written = prepare_saved_loop_file(e, index, slot_index, prepared, path);
+        } else {
+            float *storage = realloc(slot->pcm, size);
+            if (storage) {
+                slot->pcm = storage;
+                memcpy(storage, pcm, size);
+                written = true;
+            }
+        }
+    }
+    if (written) {
+        slot->request = prepared->request;
+        slot->source_frames_per_cache_frame = prepared->source_frames_per_cache_frame;
+        slot->frames = prepared->frames;
+        slot->loop_in = prepared->loop_in;
+        slot->loop_out = prepared->loop_out;
+        slot->has_chunk_overlaps = prepared->has_chunk_overlaps;
+        slot->packed_format = prepared->packed_format;
+        slot->file = prepared->file;
+        slot->file_block = UINT64_MAX;
+        slot->file_jump_block = UINT64_MAX;
+        slot->file_cutoff = 0;
+        if (slot->file)
+            atomic_store_explicit(&e->saved_loop_file_published, true, memory_order_release);
+        state = SAVED_LOOP_CACHE_READY;
+    }
+    atomic_store_explicit(&slot->state, state, memory_order_release);
+    return written;
+}
+
 static bool publish_saved_loop_pcm(tdj_engine *e, unsigned index, unsigned slot_index, tdj_saved_loop_cache_request request,
-                                   const void *pcm, size_t size, uint32_t frames, unsigned format) {
+                                   const void *pcm, size_t size, uint32_t frames, unsigned format, const char *path) {
     bool loop_slot = slot_index == 0 || slot_index == TDJ_SAVED_LOOP_ALTERNATE_SLOT;
     unsigned capacity = loop_slot ? TDJ_SAVED_LOOP_CACHE_MAX_FRAMES
         : TDJ_FREEZE_PAD_CACHE_CHUNKS * TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP;
@@ -540,82 +662,85 @@ static bool publish_saved_loop_pcm(tdj_engine *e, unsigned index, unsigned slot_
         slot_index >= SAVED_LOOP_CACHE_SLOTS || (!loop_slot && request.loop_end != 0) ||
         (slot_index == TDJ_SAVED_LOOP_ALTERNATE_SLOT && request.loop_end == 0) ||
         (request.loop_prefix && request.loop_end == 0) ||
-        !pcm || frames < 2 || request.first_frame >= (UINT64_C(1) << 53) ||
+        !(pcm || path) || frames < 2 || request.first_frame >= (UINT64_C(1) << 53) ||
         !(request.speed >= 0.125 && request.speed <= 8) || !(cache_rate >= 0.125f && cache_rate <= 8) ||
         (request.source_rate == 44100 && cache_rate == 1) ||
         !isfinite(request.loop_start) || request.loop_start < 0 || !isfinite(request.loop_end) ||
         (request.loop_end != 0 && request.loop_end - request.loop_start < 1))
         return false;
-    if (format) {
-        size_t expected = tdj_keylock_cache_packed_size(frames, format);
-        if (!loop_slot || !request.loop_end || request.loop_prefix || cache_rate == 1 || !expected || size != expected ||
+    if (format || path) {
+        if (!loop_slot || !request.loop_end || request.loop_prefix || cache_rate == 1 ||
             request.first_frame % TDJ_KEYLOCK_CACHE_HOP)
             return false;
+        if (format) {
+            size_t expected = tdj_keylock_cache_packed_size(frames, format);
+            if (!expected || size != expected)
+                return false;
+        }
     } else if (frames > capacity) {
         return false;
     }
-    saved_loop_cache_slot *entry = &e->saved_loop_caches[index][slot_index];
-    if (atomic_load_explicit(&entry->ticket, memory_order_acquire) != request.ticket)
+    if (pcm && !valid_saved_loop_pcm(pcm, frames, format))
         return false;
-    saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
-    if (!slot) {
-        saved_loop_cache *created = malloc(sizeof(*created) + 2 * capacity * sizeof(float));
-        if (!created)
-            return false;
-        atomic_init(&created->state, SAVED_LOOP_CACHE_IDLE);
-        created->expected_ticket = &entry->ticket;
-        if (atomic_compare_exchange_strong_explicit(&entry->cache, &slot, created,
-                                                    memory_order_acq_rel, memory_order_acquire))
-            slot = created;
-        else
-            free(created);
-    }
-    int state = atomic_load_explicit(&slot->state, memory_order_acquire);
-    if ((state != SAVED_LOOP_CACHE_IDLE && state != SAVED_LOOP_CACHE_READY) ||
-        !atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_WRITING,
-                                                 memory_order_acq_rel, memory_order_acquire))
-        return false;
-    bool ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
-    if (!ready) {
-        atomic_store_explicit(&slot->state, state, memory_order_release);
-        return false;
-    }
-    if (!valid_saved_loop_pcm(pcm, frames, format)) {
-        atomic_store_explicit(&slot->state, state, memory_order_release);
-        return false;
-    }
-    memcpy(slot->pcm, pcm, size);
-    slot->request = request;
-    slot->source_frames_per_cache_frame = request.source_rate == 44100 ? request.speed
+    saved_loop_cache prepared = {.request = request, .frames = frames, .packed_format = (uint8_t)format};
+    prepared.source_frames_per_cache_frame = request.source_rate == 44100 ? request.speed
         : request.speed * request.source_rate / 44100;
-    slot->frames = frames;
-    slot->packed_format = (uint8_t)format;
-    slot->loop_in = slot->loop_out = 0;
     if (request.loop_end && !request.loop_prefix) {
-        float speed = (float)slot->source_frames_per_cache_frame;
+        float speed = (float)prepared.source_frames_per_cache_frame;
         double first = truncf((float)request.loop_start / speed) - request.first_frame;
         double end = truncf((float)request.loop_end / speed) - request.first_frame;
         if (first >= 0 && end > first && end < frames) {
-            slot->loop_in = (uint32_t)first;
-            slot->loop_out = (uint32_t)end;
+            prepared.loop_in = (uint32_t)first;
+            prepared.loop_out = (uint32_t)end;
         }
     }
-    slot->has_chunk_overlaps = cache_rate != 1 && request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
+    prepared.has_chunk_overlaps = cache_rate != 1 && request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
         frames > TDJ_KEYLOCK_CACHE_RECORD && frames % TDJ_KEYLOCK_CACHE_HOP == TDJ_KEYLOCK_CACHE_OVERLAP;
-    ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
-    atomic_store_explicit(&slot->state, ready ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE, memory_order_release);
+    pthread_mutex_lock(&e->saved_loop_worker_lock);
+    bool ready = write_saved_loop_cache(e, index, slot_index, &prepared, pcm, size, path);
+    pthread_mutex_unlock(&e->saved_loop_worker_lock);
     return ready;
 }
 
 bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
                                      tdj_saved_loop_cache_request request, const float *pcm, uint32_t frames) {
-    return publish_saved_loop_pcm(e, index, slot_index, request, pcm, (size_t)frames * 2 * sizeof(float), frames, 0);
+    return publish_saved_loop_pcm(e, index, slot_index, request, pcm, (size_t)frames * 2 * sizeof(float), frames, 0, NULL);
 }
 
 bool tdj_publish_saved_loop_packed_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
                                            tdj_saved_loop_cache_request request, const uint8_t *pcm, size_t size,
                                            uint32_t frames, unsigned format) {
-    return format && publish_saved_loop_pcm(e, index, slot_index, request, pcm, size, frames, format);
+    return format && publish_saved_loop_pcm(e, index, slot_index, request, pcm, size, frames, format, NULL);
+}
+
+bool tdj_publish_saved_loop_file_at(tdj_engine *e, unsigned index, unsigned slot_index,
+                                    tdj_saved_loop_cache_request request, const char *path, uint32_t frames) {
+    return publish_saved_loop_pcm(e, index, slot_index, request, NULL, 0, frames, 0, path);
+}
+
+void tdj_service_saved_loop_files(tdj_engine *e) {
+    if (!e || !atomic_load_explicit(&e->saved_loop_file_published, memory_order_acquire))
+        return;
+    const unsigned indices[] = {0, TDJ_SAVED_LOOP_ALTERNATE_SLOT};
+    pthread_mutex_lock(&e->saved_loop_worker_lock);
+    for (unsigned i = 0; i < TDJ_DECK_COUNT; ++i)
+        for (unsigned j = 0; j < sizeof(indices) / sizeof(*indices); ++j) {
+            saved_loop_cache_slot *entry = &e->saved_loop_caches[i][indices[j]];
+            saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
+            if (!slot || !slot->file)
+                continue;
+            int state = atomic_load_explicit(&slot->state, memory_order_acquire);
+            if (state == SAVED_LOOP_CACHE_ACTIVE) {
+                (void)tdj_asset_service(slot->file, 2);
+            } else if ((state == SAVED_LOOP_CACHE_READY || state == SAVED_LOOP_CACHE_IDLE) &&
+                       slot->request.ticket != atomic_load_explicit(&entry->ticket, memory_order_acquire) &&
+                       atomic_compare_exchange_strong_explicit(&slot->state, &state, SAVED_LOOP_CACHE_WRITING,
+                                                               memory_order_acq_rel, memory_order_acquire)) {
+                clear_saved_loop_storage(slot);
+                atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_IDLE, memory_order_release);
+            }
+        }
+    pthread_mutex_unlock(&e->saved_loop_worker_lock);
 }
 
 static void return_saved_loop_cache(saved_loop_cache *slot) {
@@ -624,7 +749,7 @@ static void return_saved_loop_cache(saved_loop_cache *slot) {
     atomic_store_explicit(&slot->state, state, memory_order_release);
 }
 
-static saved_loop_cache *claim_ready_loop_cache(saved_loop_cache_slot *entry, uint64_t ticket) {
+static saved_loop_cache *claim_ready_loop_cache(saved_loop_cache_slot *entry, uint64_t ticket, uint64_t frame) {
     if (!ticket)
         return NULL;
     saved_loop_cache *slot = atomic_load_explicit(&entry->cache, memory_order_acquire);
@@ -633,8 +758,14 @@ static saved_loop_cache *claim_ready_loop_cache(saved_loop_cache_slot *entry, ui
                                                           memory_order_acq_rel, memory_order_acquire))
         return NULL;
     uint64_t expected = atomic_load_explicit(&entry->ticket, memory_order_acquire);
-    if (ticket == expected && ticket == slot->request.ticket)
+    if (ticket == expected && ticket == slot->request.ticket) {
+        if (slot->file) {
+            slot->file_cutoff = 0;
+            tdj_stream_render_begin(slot->file, frame);
+            tdj_stream_mark_started(slot->file);
+        }
         return slot;
+    }
     return_saved_loop_cache(slot);
     return NULL;
 }
@@ -1087,6 +1218,10 @@ static double released_saved_loop_cache_offset(const saved_loop_cache *slot, con
 }
 
 static inline void read_saved_loop_cache_frame(const saved_loop_cache *slot, unsigned frame, float *left, float *right) {
+    if (slot->file) {
+        tdj_stream_render_read_stereo(slot->file, frame, left, right);
+        return;
+    }
     unsigned format = slot->packed_format;
     if (!format) {
         *left = slot->pcm[2 * frame];
@@ -1110,14 +1245,18 @@ static inline void read_saved_loop_cache_frame(const saved_loop_cache *slot, uns
     }
 }
 
-static inline void read_saved_loop_cache_seam(const saved_loop_cache *slot, double offset, float *left, float *right) {
+static inline bool read_saved_loop_cache_seam(const saved_loop_cache *slot, double offset, float *left, float *right) {
     unsigned last = slot->loop_out - 1;
+    if (slot->file && (!tdj_stream_has_frames(slot->file, last, (uint64_t)last + 1) ||
+                       !tdj_stream_has_frames(slot->file, slot->loop_in, (uint64_t)slot->loop_in + 1)))
+        return false;
     float next_l, next_r;
     read_saved_loop_cache_frame(slot, last, left, right);
     read_saved_loop_cache_frame(slot, slot->loop_in, &next_l, &next_r);
     float fraction = (float)(offset - last);
     *left += (next_l - *left) * fraction;
     *right += (next_r - *right) * fraction;
+    return true;
 }
 
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
@@ -1125,7 +1264,9 @@ static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double
         return false;
     uint32_t first = (uint32_t)offset;
     float fraction = (float)(offset - first);
-    if (slot->packed_format) {
+    if (slot->file && !tdj_stream_has_frames(slot->file, first, (uint64_t)first + (fraction ? 2 : 1)))
+        return false;
+    if (slot->file || slot->packed_format) {
         read_saved_loop_cache_frame(slot, first, left, right);
         if (fraction) {
             float next_l, next_r;
@@ -1146,9 +1287,15 @@ static bool read_saved_loop_cache(const saved_loop_cache *slot, double position,
     return read_saved_loop_cache_at_offset(slot, saved_loop_cache_offset(slot, position, output_rate), left, right);
 }
 
+static bool saved_loop_file_covers(const saved_loop_cache *slot, double first, double last) {
+    return !slot->file || ((!slot->file_cutoff || last < slot->file_cutoff) &&
+           tdj_stream_has_frames(slot->file, (uint64_t)first, (uint64_t)last + 1));
+}
+
 static bool saved_loop_cache_covers_tail(const saved_loop_cache *slot, double start, double end, double output_rate) {
-    return saved_loop_cache_offset(slot, start, output_rate) >= 0 &&
-        saved_loop_cache_offset(slot, end, output_rate) + SAVED_LOOP_CACHE_RETURN_FRAMES < slot->frames - 1;
+    double first = saved_loop_cache_offset(slot, start, output_rate);
+    double last = saved_loop_cache_offset(slot, end, output_rate) + SAVED_LOOP_CACHE_RETURN_FRAMES;
+    return first >= 0 && last < slot->frames - 1 && saved_loop_file_covers(slot, first, last + 1);
 }
 
 static double saved_loop_cache_tail_gain(const saved_loop_cache *slot, double offset) {
@@ -1186,6 +1333,21 @@ static void apply_cache_overlap_gain(const saved_loop_cache *slot, double refere
     *right *= gain;
 }
 
+static double saved_loop_file_gain(saved_loop_cache *slot, double offset, bool wraps) {
+    if (!slot->file || !(offset >= 0 && offset < slot->frames - 1))
+        return 1;
+    uint64_t frame = (uint64_t)offset;
+    uint64_t next = (frame / TDJ_STREAM_BLOCK_FRAMES + 1) * TDJ_STREAM_BLOCK_FRAMES;
+    uint32_t limit = wraps ? slot->loop_out : slot->frames;
+    if (!slot->file_cutoff && next < limit && next - offset <= SAVED_LOOP_CACHE_RETURN_FRAMES + 1 &&
+        !tdj_stream_has_frames(slot->file, next, next + 1))
+        slot->file_cutoff = (uint32_t)next;
+    if (!slot->file_cutoff)
+        return 1;
+    double gain = fmax(0, fmin(1, (slot->file_cutoff - 1 - offset) / SAVED_LOOP_CACHE_RETURN_FRAMES));
+    return gain * gain * (3 - 2 * gain);
+}
+
 static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double wrap_start, double wrap_end,
                                       unsigned render_age, unsigned segment_frames, double reference_step,
                                       float *left, float *right) {
@@ -1206,9 +1368,10 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
                                          : !d->touch_active && saved_loop_cache_playback_matches(e, d, slot);
         double offset = end->freeze_return ? saved_loop_cache_offset(slot, end->cursor, e->rate)
             : released_saved_loop_cache_offset(slot, transition, end->cursor, e->rate);
-        if (!wrap_end && matches && read_saved_loop_cache_at_offset(slot, offset, left, right)) {
+        double ready_gain = saved_loop_file_gain(slot, offset, false);
+        if (ready_gain > 0 && !wrap_end && matches && read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
-            return 1;
+            return ready_gain;
         }
         release_saved_loop_cache(e, index);
         if (d->position >= d->asset->frames) {
@@ -1226,10 +1389,11 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         }
     } else if (slot->released) {
         double offset = released_saved_loop_cache_offset(slot, transition, d->position, e->rate);
-        if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
+        double ready_gain = saved_loop_file_gain(slot, offset, false);
+        if (ready_gain > 0 && !wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
             read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
-            return saved_loop_cache_tail_gain(slot, offset);
+            return fmin(ready_gain, saved_loop_cache_tail_gain(slot, offset));
         }
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
         double offset = saved_loop_cache_offset(slot, d->position, e->rate);
@@ -1237,8 +1401,7 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         if (reference_step != 1 && slot->loop_out && offset >= slot->loop_out - 1) {
             if (offset >= slot->loop_out)
                 offset = tdj_loop_wrap_position(offset, slot->loop_in, slot->loop_out);
-            if (offset >= slot->loop_out - 1) {
-                read_saved_loop_cache_seam(slot, offset, left, right);
+            if (offset >= slot->loop_out - 1 && read_saved_loop_cache_seam(slot, offset, left, right)) {
                 if (slot->has_chunk_overlaps && reference_step < 1) {
                     double age = (render_age % segment_frames) * reference_step;
                     float gain = resampled_cache_overlap_gain(offset, age, slot->loop_in, slot->loop_out);
@@ -1248,9 +1411,10 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
                 return 1;
             }
         }
-        if (read_saved_loop_cache_at_offset(slot, offset, left, right)) {
+        double ready_gain = saved_loop_file_gain(slot, offset, true);
+        if (ready_gain > 0 && read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
-            return slot->request.loop_prefix ? saved_loop_cache_tail_gain(slot, offset) : 1;
+            return slot->request.loop_prefix ? saved_loop_cache_tail_gain(slot, offset) : ready_gain;
         }
     }
     release_saved_loop_cache(e, index);
@@ -2355,7 +2519,9 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
             }
             bool blending_prefix = slot->request.loop_prefix && !prepared_exit &&
                 cursor + (count - 1) * cache_step > (double)slot->frames - 1 - SAVED_LOOP_CACHE_RETURN_FRAMES;
-            unsigned live_tail = blending_prefix ? tdj_keylock_copy_tail(keylock, count, tail->left, tail->right) : 0;
+            bool blending_file = slot->file_cutoff != 0;
+            unsigned live_tail = blending_prefix || blending_file
+                ? tdj_keylock_copy_tail(keylock, count, tail->left, tail->right) : 0;
             for (unsigned i = 0; i < count; ++i) {
                 double offset;
                 if (cache_loop_end) {
@@ -2372,12 +2538,15 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                 }
                 if (cache_loop_end && e->rate != 44100 && offset >= cache_loop_end - 1) {
                     // The second interpolation tap wraps to Loop In.
-                    read_saved_loop_cache_seam(slot, offset, &tail->left[i], &tail->right[i]);
-                } else if (blending_prefix) {
+                    if (!read_saved_loop_cache_seam(slot, offset, &tail->left[i], &tail->right[i]))
+                        break;
+                } else if (blending_prefix || blending_file) {
                     // Retire the blend already playing as the cache runs out.
                     float cached_l, cached_r;
                     bool cached = read_saved_loop_cache_at_offset(slot, offset, &cached_l, &cached_r);
                     double gain = cached ? saved_loop_cache_tail_gain(slot, offset) : 0;
+                    if (blending_file && cached)
+                        gain = fmin(gain, saved_loop_file_gain(slot, offset, !prepared_exit));
                     float live_l = i < live_tail ? tail->left[i] : transition->last_l;
                     float live_r = i < live_tail ? tail->right[i] : transition->last_r;
                     tail->left[i] = cached ? cached_l * gain + live_l * (1 - gain) : live_l;
@@ -3489,8 +3658,10 @@ static bool saved_loop_cache_covers_release(tdj_engine *e, deck *d, const saved_
     double first = saved_loop_cache_offset(slot, playable_entry, e->rate);
     // Allow the first readable segment to start after frame zero.
     double elapsed = ceil(length * 44100.0 / e->rate) * (entry < 0 ? 2 : 1);
-    return first >= 0 && first + elapsed + SAVED_LOOP_CACHE_RETURN_FRAMES + 1 < slot->frames &&
-        playable_entry + elapsed * slot->source_frames_per_cache_frame < d->asset->frames;
+    double end = first + elapsed + SAVED_LOOP_CACHE_RETURN_FRAMES + 1;
+    return first >= 0 && end < slot->frames &&
+        playable_entry + elapsed * slot->source_frames_per_cache_frame < d->asset->frames &&
+        saved_loop_file_covers(slot, first, end);
 }
 
 static bool saved_loop_cache_covers_postroll(tdj_engine *e, deck *d, const saved_loop_cache *slot, double entry) {
@@ -3501,7 +3672,8 @@ static bool saved_loop_cache_covers_postroll(tdj_engine *e, deck *d, const saved
     // Keep a complete mixer segment and retirement fade in the cache.
     double segment = fmax(1, round(HOTCUE_SEGMENT_FRAMES * e->rate / 44100));
     double tail = ceil((segment + prepared_hotcue_fade_length(e->rate)) * 44100 / e->rate);
-    return first >= 0 && last + tail + 2 < slot->frames;
+    double end = last + tail + 2;
+    return first >= 0 && end < slot->frames && saved_loop_file_covers(slot, first, end);
 }
 
 static bool saved_loop_cache_covers_end(tdj_engine *e, deck *d, const saved_loop_cache *slot, double entry) {
@@ -3692,7 +3864,7 @@ static saved_loop_cache *claim_saved_loop_postroll(tdj_engine *e, int index, dec
     for (unsigned i = 0; i < sizeof(loop_slots) / sizeof(*loop_slots); ++i) {
         saved_loop_cache_slot *entry = &e->saved_loop_caches[index][loop_slots[i]];
         uint64_t ticket = atomic_load_explicit(&entry->ticket, memory_order_acquire);
-        saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket);
+        saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket, e->frame);
         if (!slot)
             continue;
         if (saved_loop_tempo_release_matches_rate(d, slot, speed) &&
@@ -4289,7 +4461,7 @@ static int install_preview(tdj_engine *e, const tdj_command *c, deck *d, deck *p
 
 static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
                                        saved_loop_cache_slot *entry, uint64_t ticket, double cue, bool released) {
-    saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket);
+    saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket, e->frame);
     if (!slot)
         return false;
     double first = floor(fmax(0, d->position) / slot->source_frames_per_cache_frame);
@@ -4311,6 +4483,10 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
             ? opening + TDJ_KEYLOCK_CACHE_POSTROLL + 1 <= end && end + SAVED_LOOP_CACHE_RETURN_FRAMES <= last
             : last < end;
         matches = saved_loop_cache_matches(e, d, slot) && first >= slot->request.first_frame && covered;
+        if (matches && slot->file) {
+            double offset = first - slot->request.first_frame;
+            matches = saved_loop_file_covers(slot, offset, offset + SAVED_LOOP_CACHE_RETURN_FRAMES + 1);
+        }
     }
     if (matches) {
         slot->released = released;
@@ -5013,6 +5189,11 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
     tdj_engine *e = calloc(1, sizeof(*e));
     if (!e)
         return NULL;
+    if (pthread_mutex_init(&e->saved_loop_worker_lock, NULL)) {
+        free(e);
+        return NULL;
+    }
+    atomic_init(&e->saved_loop_file_published, false);
     // Fault in the fixed fade buffers before the render thread needs them.
     volatile unsigned char *tails = (volatile unsigned char *)e->hotcue_tails;
     for (size_t offset = 0; offset < sizeof(e->hotcue_tails); offset += 4096)
@@ -5246,8 +5427,13 @@ void tdj_engine_destroy(tdj_engine *e) {
     for (int i = 0; i < TDJ_DECK_COUNT; ++i) {
         tdj_keylock_destroy(e->keylocks[i]);
         tdj_keylock_destroy(e->grid_reset_voices[i].processor);
-        for (unsigned slot = 0; slot < SAVED_LOOP_CACHE_SLOTS; ++slot)
-            free(atomic_load_explicit(&e->saved_loop_caches[i][slot].cache, memory_order_relaxed));
+        for (unsigned i_slot = 0; i_slot < SAVED_LOOP_CACHE_SLOTS; ++i_slot) {
+            saved_loop_cache *slot = atomic_load_explicit(&e->saved_loop_caches[i][i_slot].cache, memory_order_relaxed);
+            if (slot) {
+                clear_saved_loop_storage(slot);
+                free(slot);
+            }
+        }
         for (int k = 0; k < 3; k++)
             fx_destroy(&e->effects[i][k]);
     }
@@ -5255,6 +5441,7 @@ void tdj_engine_destroy(tdj_engine *e) {
         free(atomic_load_explicit(&e->pattern_kits[i], memory_order_relaxed));
     free(atomic_load_explicit(&e->loop_recorder_buffer, memory_order_acquire));
     free(atomic_load_explicit(&e->vocal, memory_order_relaxed));
+    pthread_mutex_destroy(&e->saved_loop_worker_lock);
     free(e);
 }
 
@@ -8009,6 +8196,35 @@ bool tdj_render_device_buses(tdj_engine *e, tdj_recording *recording, uint32_t c
                                  main_compressor_enabled ? MAIN_OUTPUT_COMPRESS : MAIN_OUTPUT_BYPASS);
 }
 
+static uint64_t saved_loop_file_block(const saved_loop_cache *slot, double position, double rate) {
+    double offset = saved_loop_cache_offset(slot, position, rate);
+    return (uint64_t)fmax(0, fmin(offset, slot->frames - 1)) / TDJ_STREAM_BLOCK_FRAMES;
+}
+
+static void request_saved_loop_file_pages(tdj_engine *e, unsigned index) {
+    saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    if (!slot || !slot->file)
+        return;
+    const uint64_t block = TDJ_STREAM_BLOCK_FRAMES;
+    const deck *d = &e->decks[index];
+    const prepared_loop_end *end = &e->transitions[index].prepared_end;
+    uint64_t position = saved_loop_file_block(slot, end->active ? end->cursor : d->position, e->rate);
+    uint64_t jump = d->jump_pending ? saved_loop_file_block(slot, d->jump_frame, e->rate) : UINT64_MAX;
+    if (position == slot->file_block && jump == slot->file_jump_block)
+        return;
+
+    tdj_stream_request request = {.deck_generation = slot->request.generation};
+    add_saved_loop_file_edges(&request, slot);
+    add_saved_loop_file_range(&request, slot, position * block, (position + 1) * block);
+    tdj_stream_render_require(slot->file, &request);
+    add_saved_loop_file_range(&request, slot, (position ? position - 1 : 0) * block, (position + 5) * block);
+    if (jump != UINT64_MAX)
+        add_saved_loop_file_range(&request, slot, (jump ? jump - 1 : 0) * block, (jump + 2) * block);
+    tdj_stream_render_request(slot->file, &request);
+    slot->file_block = position;
+    slot->file_jump_block = jump;
+}
+
 static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint32_t count, float *left, float *right,
                                   float *cue_left, float *cue_right, main_output_mode main_output) {
     if (count && (!left || !right || ((cue_left == NULL) != (cue_right == NULL))))
@@ -8024,9 +8240,13 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
         return false;
     }
-    for (int i = 0; i < e->deck_count; i++)
+    for (int i = 0; i < e->deck_count; i++) {
         if (e->decks[i].asset && !asset_is_used(e, e->decks[i].asset, 0, i, -1))
             tdj_stream_render_begin(e->decks[i].asset, e->frame);
+        saved_loop_cache *slot = e->active_saved_loop_cache[i];
+        if (slot && slot->file)
+            tdj_stream_render_begin(slot->file, e->frame);
+    }
     loop_recorder *loop = atomic_load_explicit(&e->loop_recorder_buffer, memory_order_acquire);
     int32_t export_state = atomic_load_explicit(&e->loop_export_state, memory_order_acquire);
     if (loop && export_state != LOOP_EXPORT_READY &&
@@ -9398,6 +9618,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         if (master_audio_frames[i])
             e->decks[i].last_master_audio_frame = master_audio_frames[i];
         groove_update(e, &e->decks[i], false, groove_auxiliary_clock);
+        request_saved_loop_file_pages(e, (unsigned)i);
     }
     publish(e);
     // Keep the envelope with the transport when the output graph is rebuilt.

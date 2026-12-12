@@ -49,8 +49,10 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     let firstChunk: UInt64
     let frames: UInt64
     private let minimumFrames: UInt64
+    private let wholeLoopFrames: UInt64
     private let loopPrefix: Bool
     private let packedFormat: UInt32
+    private let fileFrames: UInt32?
 
     init?(state: DeckPlaybackSnapshot, asset: PCMAsset, padCue: Double? = nil) {
         guard state.keylock, !state.loopRolling, state.adaptiveMap == nil, state.grooveSync == nil,
@@ -132,22 +134,46 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         firstChunk = first
         frames = chunks * Self.hop + Self.overlap
         minimumFrames = minimum
+        wholeLoopFrames = wholeLoop
         loopPrefix = prefix
         packedFormat = format
+        fileFrames = prefix && stretch != 1
+            ? UInt32(exactly: ((desired + Self.hop - 1) / Self.hop) * Self.hop + Self.overlap) : nil
     }
 
-    func request(ticket: UInt64) -> tdj_saved_loop_cache_request {
+    func request(ticket: UInt64, usesFile: Bool = false) -> tdj_saved_loop_cache_request {
         .init(ticket: ticket, generation: generation, first_frame: firstChunk * Self.hop, speed: speed, loop_start: start,
-              loop_end: end, source_rate: sourceRate, normalised_input: normalisedFile != nil, loop_prefix: loopPrefix)
+              loop_end: end, source_rate: sourceRate, normalised_input: normalisedFile != nil,
+              loop_prefix: loopPrefix && !usesFile)
     }
 
     func generate(asset: PCMAsset, check: () throws -> Void) throws -> PreparedSavedLoopPCM? {
         try withoutActuallyEscaping(check) { check in
-            try generateCache(asset: asset, check: check)
+            try withPCMSource(asset: asset, check: check) { frames, reader in
+                try generateCache(sourceFrames: frames, reader: reader, check: check)
+            }
         }
     }
 
-    private func generateCache(asset: PCMAsset, check: @escaping () throws -> Void) throws -> PreparedSavedLoopPCM? {
+    func publishFile(asset: PCMAsset, check: () throws -> Void, publish: (URL, UInt32) -> Bool) throws -> Bool {
+        guard let fileFrames else { return false }
+        return try withoutActuallyEscaping(check) { check in
+            do {
+                return try withPCMSource(asset: asset, check: check) { frames, reader in
+                    try withPreparedFile(sourceFrames: frames, reader: reader, frames: UInt64(fileFrames),
+                                         check: check, publish: publish)
+                } ?? false
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try check()
+                return false
+            }
+        }
+    }
+
+    private func withPCMSource<Result>(asset: PCMAsset, check: @escaping () throws -> Void,
+                                       prepare: (UInt64, TransportPCMReader) throws -> Result?) throws -> Result? {
         try check()
         if let normalisedFile {
             let atReferenceRate = sourceRate == ReferenceSavedLoopPCMReader.rate
@@ -155,15 +181,14 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
                 let source = try ReferenceSavedLoopPCMReader(url: normalisedFile, sourceRate: sourceRate,
                                                              sourceFrames: asset.frames, allowedCodecs: allowedCodecs,
                                                              check: check)
-                let cache = try generateCache(sourceFrames: source.frames, reader: TransportPCMReader(read: source.read),
-                                              check: check)
+                let cache = try prepare(source.frames, TransportPCMReader(read: source.read))
                 if cache != nil || !atReferenceRate { return cache }
             } catch is PCMStreamingError where atReferenceRate {
                 // The existing playback PCM has the same clock at this rate.
             }
             try check()
         }
-        return try generateCache(sourceFrames: asset.frames, reader: nativeReader(asset), check: check)
+        return try prepare(asset.frames, nativeReader(asset))
     }
 
     private func nativeReader(_ asset: PCMAsset) throws -> TransportPCMReader {
@@ -194,6 +219,47 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         return format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate == sourceRate
             && format.mFormatFlags & signedPacked == signedPacked && format.mBitsPerChannel == 24
             && (1...2).contains(format.mChannelsPerFrame) && format.mBytesPerFrame == 3 * format.mChannelsPerFrame
+    }
+
+    private func withPreparedFile(sourceFrames: UInt64, reader: TransportPCMReader, frames: UInt64,
+                                  check: () throws -> Void, publish: (URL, UInt32) -> Bool) throws -> Bool? {
+        let manager = FileManager.default
+        let file = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".loop.partial")
+        guard manager.createFile(atPath: file.path, contents: nil) else { return nil }
+        defer { try? manager.removeItem(at: file) }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        guard let written = try writePreparedFile(handle, sourceFrames: sourceFrames, reader: reader,
+                                                   frames: frames, check: check) else { return nil }
+        try handle.close()
+        try check()
+        return publish(file, written)
+    }
+
+    private func writePreparedFile(_ handle: FileHandle, sourceFrames: UInt64, reader: TransportPCMReader,
+                                   frames: UInt64, check: () throws -> Void) throws -> UInt32? {
+        guard let worker = tdj_keylock_cache_create(sourceFrames, firstChunk, cacheRate) else { return nil }
+        defer { tdj_keylock_cache_destroy(worker) }
+        let context = Unmanaged.passRetained(reader)
+        defer { context.release() }
+        var pcm = [Float](repeating: 0, count: Int(Self.record * 2))
+        var written: UInt64 = 0
+        while written + Self.record <= frames {
+            try check()
+            let result = pcm.withUnsafeMutableBufferPointer {
+                tdj_keylock_cache_step(worker, TransportPCMReader.copy, context.toOpaque(), $0.baseAddress!)
+            }
+            if result == TDJ_KEYLOCK_CACHE_END { break }
+            if result == TDJ_KEYLOCK_CACHE_RETRY || result == TDJ_KEYLOCK_CACHE_INVALID { return nil }
+            if result == TDJ_KEYLOCK_CACHE_READY {
+                try pcm.withUnsafeBytes { try handle.write(contentsOf: Data($0.prefix(Int(Self.hop * 8)))) }
+                written += Self.hop
+            }
+        }
+        try check()
+        guard written > 0, written + Self.overlap >= wholeLoopFrames else { return nil }
+        try pcm.withUnsafeBytes { try handle.write(contentsOf: Data($0.suffix(Int(Self.overlap * 8)))) }
+        return UInt32(written + Self.overlap)
     }
 
     private func generateCache(sourceFrames: UInt64, reader: TransportPCMReader,

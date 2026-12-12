@@ -319,6 +319,17 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *, unsigned deck, unsigned slot,
  */
 bool tdj_publish_saved_loop_packed_cache_at(tdj_engine *, unsigned deck, unsigned slot, tdj_saved_loop_cache_request,
                                            const uint8_t *pcm, size_t size, uint32_t frames, unsigned format);
+/**
+ * Opens a complete float PCM file and prepares its opening and wrap ranges on a worker.
+ * The caller can remove the path after this call. The engine owns any published reader.
+ */
+bool tdj_publish_saved_loop_file_at(tdj_engine *, unsigned deck, unsigned slot, tdj_saved_loop_cache_request,
+                                    const char *pcm_path, uint32_t frames);
+/**
+ * Services active saved-loop readers and reclaims stale readers outside the render callback.
+ * Stop service before destroying the engine.
+ */
+void tdj_service_saved_loop_files(tdj_engine *);
 
 tdj_asset *tdj_asset_create(const float *interleaved_stereo, uint64_t frames, double sample_rate);
 // Map and prepare the first read of its pages on the loader, never the audio callback.

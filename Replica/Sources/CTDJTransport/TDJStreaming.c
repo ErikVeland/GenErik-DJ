@@ -126,6 +126,8 @@ static tdj_asset *open_stream(const char *path, uint64_t frames, double rate, co
     bool reserved = false;
     unsigned pool_blocks = config && config->reserved == TDJ_STREAM_COMPACT_POOL
                                ? TDJ_STREAM_BLOCK_COUNT / 2 : TDJ_STREAM_BLOCK_COUNT;
+    if (config && config->reserved == TDJ_STREAM_SAVED_LOOP_POOL)
+        pool_blocks = 16;
     uint64_t pool_bytes = POOL_BYTES(pool_blocks);
     if ((!path && !decode) || (decode && !release_decoder) || !frames || frames > INT64_MAX / 8 || !isfinite(rate) ||
         rate < 8000 || rate > 384000 || !config || !isfinite(config->output_rate) || config->output_rate < 8000 ||
@@ -162,6 +164,8 @@ static tdj_asset *open_stream(const char *path, uint64_t frames, double rate, co
     s->fd = fd;
     s->pool_blocks = pool_blocks;
     s->table_blocks = pool_blocks == TDJ_STREAM_BLOCK_COUNT ? TABLE_BLOCKS : TABLE_BLOCKS / 2;
+    if (s->table_blocks > pool_blocks)
+        s->table_blocks = pool_blocks;
     s->decode = decode;
     s->release_decoder = release_decoder;
     s->decoder_context = context;
@@ -763,6 +767,23 @@ const float *tdj_stream_render_span(void *context, uint64_t frame, uint32_t *cou
     *count = (uint32_t)(remaining < TDJ_STREAM_BLOCK_FRAMES - offset ? remaining : TDJ_STREAM_BLOCK_FRAMES - offset);
     return data + (size_t)offset * 2;
 }
+bool tdj_stream_has_frames(const tdj_asset *a, uint64_t first, uint64_t end) {
+    const tdj_stream *s = a->stream;
+    if (first >= end || end > a->frames || s->reader_table < 0)
+        return false;
+    uint64_t block = first / TDJ_STREAM_BLOCK_FRAMES, last = (end - 1) / TDJ_STREAM_BLOCK_FRAMES;
+    if (last - block >= s->pool_blocks)
+        return false;
+    for (; block <= last; ++block)
+        if (table_find(&s->tables[s->reader_table], block) < 0)
+            return false;
+    return true;
+}
+
+size_t tdj_stream_allocation_bytes(const tdj_asset *a) {
+    return sizeof(*a) + sizeof(*a->stream) + POOL_BYTES(a->stream->pool_blocks);
+}
+
 bool tdj_stream_render_read_stereo(void *context, uint64_t frame, float *l, float *r) {
     tdj_asset *a = context;
     tdj_stream *s = a->stream;

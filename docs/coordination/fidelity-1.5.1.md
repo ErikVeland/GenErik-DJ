@@ -372,7 +372,21 @@ An unsynced lift on Dune still read past the ready pages during the worker stall
 
 Eight Mac trials measured the thread CPU time of 128-frame audio callbacks at 44.1 kHz. The median 95th-percentile time rose from 17.06 to 18.56 microseconds with the guarded file reader. The measurement excludes worker service. The iOS ARM64 syntax check and the sanitised replay of the original failing lift passed.
 
-The app still uses live Key Lock after the prepared opening of these loops. Integration needs a bounded writer that prepares the file while idle. It also needs cache-file ownership, cancellation and worker scheduling under concurrent deck load. Physical acceptance remains deferred. Results and failed attempts are in `TestBuilds/r994-sixteen-beat-loop/`.
+At source `80fcf671`, the app used live Key Lock after the prepared opening of these loops. The prototype established the reader and fallback behaviour for integration. Physical acceptance remains deferred. Results and failed attempts are in `TestBuilds/r994-sixteen-beat-loop/`.
+
+### R994 File-backed cache in saved-loop playback
+
+Long saved loops now use a file-backed cache when the complete loop exceeds the packed PCM limit. The idle worker writes one stereo synthesis record at a time and publishes the reader only after its opening and wrap pages are ready. The reader owns the open file after the worker removes its temporary path. If preparation fails, the app can still prepare the opening under the existing policy.
+
+The render callback reads ready pages and requests read-ahead. The playback worker loads up to two blocks per active reader per pass. The cache keeps the opening and wrap pages ready while the playhead moves. A stale ticket cannot admit a reader after a track change. The worker reclaims the reader after the voice releases it.
+
+All 96 production replays matched the full-memory control sample for sample. They cover 16-beat holds and Flux lifts at 0.5× and 0.625×, with 44.1, 48 and 96 kHz output. The reader used 1,102,480 bytes per cache. All 60 simulated stalled holds and lifts kept their transport reports and completed without silent gaps or missing cache reads.
+
+The lifecycle check rejected stale and truncated files, kept the two deck clocks aligned through a wrap and reclaimed both readers. It passed with AddressSanitizer and UndefinedBehaviorSanitizer. Eight Mac trials measured a median 95th-percentile callback CPU time of 18.57 microseconds with the production file reader. The same workload took 17.57 microseconds with the full-memory control. The measurement excludes worker service.
+
+The Swift regression reproduced the change in audio after a wrap on the old source. The prepared audio now repeats at both tested output rates. All four focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed.
+
+Physical acceptance remains deferred. The replays, failed attempts and source digests are in `TestBuilds/r994-production-long-loop/`. [Preparation](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift) · [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
 ### R994 Saved-loop recall at the file boundaries
 

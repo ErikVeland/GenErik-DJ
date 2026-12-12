@@ -420,6 +420,40 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(position.sourceFrame == cold.snapshot()?.a.sourceFrame)
 }
 
+@Test(arguments: [44_100.0, 48_000.0])
+@MainActor func sixteenBeatSavedLoopRetainsPreparedAudioAfterWrap(outputRate: Double) async throws {
+    let rate = 44_100.0
+    let speed = 0.625
+    let loop = rate..<(9 * rate)
+    let asset = try tonalAsset(rate: rate, seconds: 10)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: outputRate)
+    let generation = try core.reserveLoad(asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop)
+    try core.submitPreparedLoad(generation: generation)
+    try core.setFreeRate(speed, deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let snapshot = try #require(core.snapshot())
+    let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: snapshot))
+    try #require(await work.value)
+    try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 0, preview: true))
+
+    func advance(_ frames: Int) {
+        for offset in stride(from: 0, to: frames, by: 128) {
+            _ = core.renderOffline(frames: min(128, frames - offset))
+        }
+    }
+
+    advance(4096)
+    let before = core.renderOffline(frames: 256)
+    let period = Int((8 / speed * outputRate).rounded())
+    advance(period - 256)
+    let after = core.renderOffline(frames: 256)
+    let error = zip(before.left, after.left).map { abs($0 - $1) }
+        + zip(before.right, after.right).map { abs($0 - $1) }
+    #expect(try #require(error.max()) < 0.001)
+    #expect(core.snapshot()?.a.loopEnabled == true)
+}
+
 @Test(arguments: [0.8, 1.25], [44100.0, 48000.0])
 func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) throws {
     let asset = try tonalAsset(rate: rate, seconds: 1.5)

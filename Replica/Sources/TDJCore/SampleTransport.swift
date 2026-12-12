@@ -540,6 +540,7 @@ public final class SampleTransport: @unchecked Sendable {
         }
     }
     private static let savedLoopWorker = AnalysisWorker(label: "org.generikdj.saved-loop-keylock", qos: .background)
+    private let savedLoopReadAhead: PCMStreamWorker
     private var savedLoopPreparations: [SavedLoopPreparationKey: SavedLoopPreparation] = [:]
     private var selectedSavedLoopSlots: [DeckID: UInt32] = [:]
     private var nextSavedLoopTicket: UInt64 = 0
@@ -559,9 +560,11 @@ public final class SampleTransport: @unchecked Sendable {
         }
         guard let pointer = engine else { throw TransportError.allocation }
         self.pointer = pointer
+        savedLoopReadAhead = PCMStreamWorker(pointer: pointer, savedLoops: true)
         self.sampleRate = sampleRate
     }
     deinit {
+        savedLoopReadAhead.stopBeforeEngineDestruction()
         tdj_engine_destroy(pointer)
         for preparations in pendingPreparations.values { Self.release(preparations) }
         for preparation in optionalWarmings.values { preparation.asset.releaseSourcePreparation(preparation.ticket) }
@@ -795,6 +798,15 @@ public final class SampleTransport: @unchecked Sendable {
                         guard !self.performanceWorkGate.isProtected,
                             tdj_saved_loop_cache_can_prepare_at(self.pointer, index, slot, ticket)
                         else { throw CancellationError() }
+                    }
+                    if try plan.publishFile(asset: asset, check: checkWork, publish: { url, frames in
+                        url.path.withCString {
+                            tdj_publish_saved_loop_file_at(self.pointer, index, slot,
+                                                           plan.request(ticket: ticket, usesFile: true), $0, frames)
+                        }
+                    }) {
+                        self.savedLoopReadAhead.wake()
+                        return true
                     }
                     guard let prepared = try plan.generate(asset: asset, check: checkWork) else { return false }
                     try checkWork()
@@ -1397,6 +1409,7 @@ public final class SampleTransport: @unchecked Sendable {
     public func renderBusesOffline(frames: Int) -> (left: [Float], right: [Float], cueLeft: [Float], cueRight: [Float])
     {
         precondition(frames > 0 && frames <= Int(UInt32.max))
+        tdj_service_saved_loop_files(pointer)
         var l = [Float](repeating: 0, count: frames)
         var r = l
         var cl = l
@@ -1416,6 +1429,7 @@ public final class SampleTransport: @unchecked Sendable {
     }
     public func renderOffline(frames: Int) -> (left: [Float], right: [Float]) {
         precondition(frames >= 0 && frames <= Int(UInt32.max))
+        tdj_service_saved_loop_files(pointer)
         var left = [Float](repeating: 0, count: frames)
         var right = left
         if frames == 0 {
