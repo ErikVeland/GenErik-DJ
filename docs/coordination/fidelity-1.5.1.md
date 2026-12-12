@@ -2148,6 +2148,33 @@ paths at both callback sizes, and 96 middle-of-track app captures reproduce byte
 The file-start comparison on music, additional source rates and physical device behaviour remain open.
 Evidence is in `TestBuilds/r994-freeze-settled-eof.8vdanI/`.
 
+### R994 Settled Freeze return phase at higher output rates
+
+TDJ1 reads the returning voice from its 44.1 kHz fade start. GenErik
+used the rounded hardware fade start to calculate the settled read.
+That moved the source read even when the return deadline stayed fixed.
+The fixed-grid varispeed and prepared Key Lock returns now use the
+reference fade start for their source read. The correction applies above
+44.1 kHz when the settled return fits within the available audio.
+
+The supplied ARM executable reproduced all 24 stereo captures and their
+command traces. GenErik replayed each case at six output rates. Every
+one of the 80 affected captures moved closer to the linearly resampled
+TDJ1 audio. All 144 pairs kept their return deadlines and final deck
+state. The other 64 kept their PCM. The 72 cold Key Lock controls also
+reproduced their prior audio and state. Resident and streamed output
+matched, with no missing reads.
+
+After the prepared fade, the worst stereo RMS error fell from 13.30%
+to 0.177% at 48 kHz. At 96 kHz it fell from 43.50% to 0.180%. In the
+affected prepared cases, the last audible frame differs by at most two
+output samples. The scratch and varispeed interpolation differences
+remain open. Evidence is in `TestBuilds/r994-freeze-eof-output-clock/`.
+
+The native stereo regression failed before the phase correction and
+passed after it. All 48 focused Swift gesture cases and the iOS ARM64
+syntax check passed. Physical acceptance stays deferred.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)

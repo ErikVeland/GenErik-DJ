@@ -6409,6 +6409,16 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
                 ? prepared_hotcue_preroll(entry, d->asset->rate, speed, d->keylock) : entry - lead_frames * step;
             double position = at_unity ? entry : lead + lead_frames * step;
             bool cached = slot && saved_loop_cache_covers_tail(slot, lead, position, e->rate);
+            if (!terminal && !at_unity && e->rate > 44100 && !d->map.count && !d->groove.mode &&
+                (!d->keylock || cached)) {
+                // Align the return read to the reference fade start and keep the output deadline.
+                double reference_end = scratch_flux_clock_frame(scratch_flux_master_clock(e), deadline * 4096);
+                double reference_age = (double)output * 44100 / e->rate - reference_end + PREPARED_HOTCUE_FADE_LEAD;
+                double aligned = lead + reference_age * (step * e->rate / 44100);
+                if (aligned >= 0 && aligned < d->asset->frames &&
+                    (!cached || saved_loop_cache_covers_tail(slot, aligned - lead_frames * step, aligned, e->rate)))
+                    position = aligned;
+            }
             if (terminal) {
                 double outgoing = source + fmax(0, elapsed - lead_frames) * step;
                 bool raw_return = lead < d->asset->frames && outgoing < d->asset->frames;

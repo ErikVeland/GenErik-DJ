@@ -192,6 +192,7 @@
 - [x] Compare clipped EOF scratch and return on music. Use zero beyond the file and preserve the scratch filter decay. [EOF music comparison](../../coordination/fidelity-1.5.1.md#r994-freeze-scratch-at-eof-on-music)
 - [x] Match the prepared return when the file ends during its first mixer block. [Prepared EOF poll comparison](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-return-across-the-eof-poll)
 - [x] Match ordinary return retirement and prepared post-roll on music at 0.8×. [Settled EOF comparison](../../coordination/fidelity-1.5.1.md#r994-settled-freeze-return-at-eof)
+- [x] Align the settled Freeze return read to the TDJ1 reference clock at higher output rates. [Return phase evidence](../../coordination/fidelity-1.5.1.md#r994-settled-freeze-return-phase-at-higher-output-rates)
 - [x] Compare the file-start fade on music and complete the handoff within the remaining fade time while preserving audible pad playback. [File-start fade](../../coordination/fidelity-1.5.1.md#r994-freeze-scratch-fade-at-file-start-on-music)
 - [x] Verify the signed lead-in and return clock across 44.1, 48, 96 and 192 kHz sources. [Source-rate comparison](../../coordination/fidelity-1.5.1.md#r994-freeze-file-start-clock-across-source-rates)
 - [x] Trace the WAV and Core Audio source formats. Compare the native worker with archived 48 kHz WAV cache PCM. [Source format and PCM evidence](../../coordination/fidelity-1.5.1.md#r994-key-lock-input-for-wav-at-other-rates)

@@ -470,9 +470,13 @@ static void check_freeze_file_start_source_clock() {
 
 enum class FreezeEof { scratch, clippedRaw, clippedPrepared, settledRaw, settledPrepared };
 
-static void check_freeze_drag_at_file_end(FreezeEof kind) {
-    constexpr unsigned rate = 44100, drag_frames = 512, capture_frames = 1792;
+static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate = 44100) {
+    constexpr unsigned rate = 44100, drag_frames = 512, capture_frames = 1792, lead = 16;
     constexpr double speed = 0.8;
+    constexpr float cache_slope = 0x1p-18f;
+    const double scale = static_cast<double>(output_rate) / rate;
+    auto output_frame = [scale](unsigned frame) { return static_cast<unsigned>(std::lround(frame * scale)); };
+    constexpr unsigned press = 128 + lead, lift = press + drag_frames;
     bool prepared = kind == FreezeEof::clippedPrepared || kind == FreezeEof::settledPrepared;
     bool settled = kind == FreezeEof::settledRaw || kind == FreezeEof::settledPrepared;
     unsigned file_frames = 132650;
@@ -498,23 +502,23 @@ static void check_freeze_drag_at_file_end(FreezeEof kind) {
 
     for (unsigned block : {64u, 128u}) {
         bool clipped_return = kind == FreezeEof::clippedRaw || (kind == FreezeEof::clippedPrepared && block == 128);
-        auto *engine = tdj_engine_create(rate, 1);
+        auto *engine = tdj_engine_create(output_rate, 1);
         assert(engine);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 1,
                                                .value2 = 120, .asset = peer}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 1}));
-        std::array<float, capture_frames> left{}, right{};
-        tdj_render(engine, 128, left.data(), right.data());
+        std::array<float, capture_frames * 3> left{}, right{};
+        tdj_render(engine, output_frame(128), left.data(), right.data());
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .generation = 1,
                                                .value2 = 120, .asset = asset}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
-        constexpr unsigned held = 16;
-        double cue = report - held * speed + (prepared ? 0 : speed - 1);
+        const unsigned held = output_frame(press) - output_frame(128);
+        double cue = report - held * speed / scale + (prepared ? 0 : speed - 1);
         if (prepared) {
             assert(tdj_submit(engine, tdj_command{.kind = TDJ_KEYLOCK, .flag = 1, .generation = 1}));
             std::vector<float> cache(2 * 6855);
             for (size_t frame = 0; frame < cache.size() / 2; ++frame)
-                cache[2 * frame + 1] = 0.125f;
+                cache[2 * frame + 1] = 0.125f + (output_rate == rate ? 0 : cache_slope * frame);
             tdj_saved_loop_cache_expect_at(engine, 0, 1, 1);
             assert(tdj_publish_saved_loop_cache_at(engine, 0, 1, {1, 1, 165000, speed, cue, 0},
                                                   cache.data(), static_cast<uint32_t>(cache.size() / 2)));
@@ -525,15 +529,19 @@ static void check_freeze_drag_at_file_end(FreezeEof kind) {
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
                                                .value = TDJ_TOUCH_BEGIN_PAD_PREVIEW_DRAG}));
         for (unsigned frame = 0; frame < drag_frames; frame += block)
-            tdj_render(engine, block, left.data(), right.data());
+            tdj_render(engine, output_frame(press + frame + block) - output_frame(press + frame), left.data(), right.data());
         tdj_snapshot at_lift{};
         assert(tdj_read_snapshot(engine, &at_lift));
-        assert(std::abs(at_lift.a.source_frame - (prepared ? 132508.6 : 132443.6)) < 0.001 && at_lift.a.touch_active);
+        const double lift_position = report - 255 + (output_frame(lift) - output_frame(press)) * speed / scale;
+        assert(std::abs(at_lift.a.source_frame - lift_position) < 0.001 && at_lift.a.touch_active);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TOUCH, .generation = 1,
                                                .value = TDJ_TOUCH_RESTART_PAD_PREVIEW}));
         for (unsigned frame = 0; frame < capture_frames; frame += block) {
+            const unsigned start = output_frame(lift + frame);
+            const unsigned count = output_frame(lift + frame + block) - start;
+            const unsigned offset = start - output_frame(lift);
             checking = true;
-            tdj_render(engine, block, left.data() + frame, right.data() + frame);
+            tdj_render(engine, count, left.data() + offset, right.data() + offset);
             checking = false;
             if (!settled && frame + block == 384) {
                 tdj_snapshot fading{};
@@ -541,7 +549,12 @@ static void check_freeze_drag_at_file_end(FreezeEof kind) {
                 assert(fading.a.state == (clipped_return ? TDJ_PLAYING : TDJ_ENDED) && fading.a.source_frame == file_frames);
             }
         }
-        if (kind == FreezeEof::settledRaw) {
+        if (output_rate != rate) {
+            // TDJ1 reads cache frame 165,824 at reference frame 907.
+            const unsigned check_frame = output_frame(lift + 640);
+            const double offset = 165824 - 165000 + check_frame / scale - 907;
+            assert(std::abs(right[check_frame - output_frame(lift)] - (0.25 + cache_slope * offset)) < 1e-7);
+        } else if (kind == FreezeEof::settledRaw) {
             assert(std::abs(left[649] - 0.15f) < 0.001f && left[650] == 0);
         } else if (kind == FreezeEof::settledPrepared) {
             unsigned poll = block == 64 ? 1216 : 1280;
@@ -568,7 +581,9 @@ static void check_freeze_drag_at_file_end(FreezeEof kind) {
             }
             assert(std::abs(left[300]) < 0.00001f);
         }
-        assert(std::all_of(right.begin() + 1664, right.end(), [](float sample) { return sample == 0.125f; }));
+        assert(std::all_of(right.begin() + output_frame(lift + 1664) - output_frame(lift),
+                           right.begin() + output_frame(lift + capture_frames) - output_frame(lift),
+                           [](float sample) { return sample == 0.125f; }));
         tdj_snapshot ended{};
         assert(tdj_read_snapshot(engine, &ended));
         assert(ended.a.state == TDJ_ENDED && ended.a.source_frame == file_frames && !ended.a.jump_pending);
@@ -1865,6 +1880,8 @@ int main() {
     for (auto kind : {FreezeEof::scratch, FreezeEof::clippedRaw, FreezeEof::clippedPrepared,
                       FreezeEof::settledRaw, FreezeEof::settledPrepared})
         check_freeze_drag_at_file_end(kind);
+    for (unsigned output_rate : {48000u, 96000u})
+        check_freeze_drag_at_file_end(FreezeEof::settledPrepared, output_rate);
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
