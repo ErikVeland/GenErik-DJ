@@ -13,6 +13,7 @@ enum {
     TDJ_KEYLOCK_CACHE_HOP = 2200,
     TDJ_KEYLOCK_CACHE_OVERLAP = 255,
     TDJ_KEYLOCK_CACHE_RECORD = TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP,
+    TDJ_KEYLOCK_CACHE_POSTROLL = 4096,
 };
 
 typedef enum {
@@ -32,6 +33,7 @@ void tdj_keylock_cache_destroy(tdj_keylock_cache *cache);
 /**
  * Processes at most one stereo FFT block on the preparation worker.
  * READY writes TDJ_KEYLOCK_CACHE_RECORD interleaved frames. RETRY retains the current source span.
+ * After EOF, the worker uses zero input within the post-roll window.
  */
 tdj_keylock_cache_status tdj_keylock_cache_step(tdj_keylock_cache *cache, tdj_grid_reset_read_frames read,
                                                void *context, float *output);

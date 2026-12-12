@@ -215,6 +215,16 @@ In the 48 non-unity replay cases, the archived mixer still had synthesised incom
 
 Four native cases check the destination, deadline and final deck state, with the peer deck still playing. The 48 kHz playback-controller check passed with identical streamed and resident audio and no streaming continuity errors. Evidence and input digests are in `TestBuilds/r994-keylock-terminal.rC0R3g/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
+### R994 TDJ1 stretched voice retirement at EOF
+
+The replay runs the original mixer dispatcher and deck status routine on finite stereo PCM. It covers 120 cases at five speeds with Sync on and off. The deck status routine requests a stop when it first reads a source report beyond EOF. The replay checks status after each 128-frame callback, after every fourth callback, or leaves it unpolled as a control.
+
+In all 80 polled cases, the first report beyond EOF stopped the deck and requested the mixer to retire its voice. In 14 stretched cases where the stop preceded the handoff deadline, the outgoing voice finished its fade at the deadline. In 49 of the other 50 stretched cases, the last audible sample was 254 frames after the stop. The remaining stop arrived during the handoff fade. The unpolled controls show why a cache sample after EOF cannot establish how long the player plays it.
+
+For a parked loop near EOF, the idle 44.1 kHz Key Lock worker now prepares the stretched PCM past EOF. It uses the same 4,096-frame post-roll window and keeps the existing cache capacity. The worker feeds zeros to the stretch processor after the last source frame. Fifteen paired fills compared 88 records, including 25 that start beyond EOF. The largest relative RMS error was 0.0038%. The reads all stayed within the source. Seven Mac cases passed across the preparation and playback-controller tests. [Cache worker](../../Replica/Sources/CTDJTransport/TDJKeylockCache.cpp) · [Preparation test](../../Replica/Tests/TDJCoreTests/KeylockTests.swift)
+
+The renderer still needs to use the prepared tail and reproduce voice retirement. The 88-frame smoothing difference for releases inside the file remains open. The replay, test results and input digests are in `TestBuilds/r994-keylock-retirement.GmXsHF/`. Physical iPad acceptance stays deferred.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

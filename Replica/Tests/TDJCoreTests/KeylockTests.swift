@@ -117,6 +117,30 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
 }
 
+@Test(arguments: [0.8, 1.25])
+func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double) throws {
+    let rate = 44100.0
+    let asset = try tonalAsset(rate: rate, seconds: 1.5)
+    let end = Double(asset.frames)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.reserveLoad(
+        asset, deck: .a, grid: grid, synced: false, keylock: true, loop: rate..<end, fluxEnabled: true)
+    try core.submitPreparedLoad(generation: generation)
+    try core.setFreeRate(speed, deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let state = try #require(core.snapshot()?.a)
+    let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset))
+    let cache = try #require(plan.generate(asset: asset) {})
+    let firstFrame = Int(plan.request(ticket: 1).first_frame)
+    let fileEnd = Int((end / state.speed).rounded(.up)) - firstFrame
+    #expect(Int(cache.frames) >= fileEnd + 4096)
+    #expect(Int(cache.frames) < fileEnd + 4096 + 2455)
+    let tail = (fileEnd + 255)..<(fileEnd + 512)
+    try #require(tail.upperBound <= cache.frames)
+    #expect(cache.pcm[(tail.lowerBound * 2)..<(tail.upperBound * 2)].contains { abs($0) > 1e-5 })
+}
+
 @Test func unityKeylockBypassIsSampleIdentical() throws {
     let (locked, _) = try preparedTone(speed: 1, keylock: true)
     let (unlocked, _) = try preparedTone(speed: 1, keylock: false)

@@ -5,7 +5,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     private static let overlap = UInt64(TDJ_KEYLOCK_CACHE_OVERLAP)
     private static let record = UInt64(TDJ_KEYLOCK_CACHE_RECORD)
     private static let capacity = UInt64(TDJ_SAVED_LOOP_CACHE_MAX_FRAMES)
-    private static let postroll = 4096.0
+    private static let postroll = Double(TDJ_KEYLOCK_CACHE_POSTROLL)
 
     let generation: UInt64
     let speed: Double
@@ -28,7 +28,8 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         let minimum = requiredUntil - first * Self.hop
         guard minimum <= Self.capacity else { return nil }
 
-        let desiredUntil = min((Double(asset.frames) / state.speed).rounded(.up), Double(requiredUntil) + Self.postroll)
+        let playableUntil = (Double(asset.frames) / state.speed).rounded(.up)
+        let desiredUntil = min(playableUntil, Double(requiredUntil)) + Self.postroll
         let desired = max(minimum, UInt64(desiredUntil) - first * Self.hop)
         let chunks = min((Self.capacity - Self.overlap) / Self.hop, (desired + Self.hop - 1) / Self.hop)
         generation = state.generation

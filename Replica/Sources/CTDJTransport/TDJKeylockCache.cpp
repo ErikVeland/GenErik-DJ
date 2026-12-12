@@ -326,7 +326,8 @@ struct tdj_keylock_cache {
     }
 
     tdj_keylock_cache_status step(tdj_grid_reset_read_frames read, void *context, float *output) {
-        if (sourcePosition(nextChunk, rate) >= static_cast<double>(totalFrames))
+        double postrollEnd = std::ceil(static_cast<double>(totalFrames) / rate) + TDJ_KEYLOCK_CACHE_POSTROLL;
+        if (static_cast<double>(nextChunk) * TDJ_KEYLOCK_CACHE_HOP >= postrollEnd)
             return TDJ_KEYLOCK_CACHE_END;
         if (silentBlocks == 0 && !appendSource(read, context))
             return TDJ_KEYLOCK_CACHE_RETRY;
