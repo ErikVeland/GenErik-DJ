@@ -431,10 +431,155 @@ static void check_saved_loop_release_at_file_end() {
     std::puts("Prepared and cold saved-loop releases kept the scheduled handoff and ended at EOF.");
 }
 
+static void check_tempo_edit_replaces_queued_flux_release() {
+    constexpr unsigned rate = 44100, loop_end = 66150, lift_frame = 3200, lead = 512;
+    constexpr float source_left = 0.25f, source_right = -0.125f, peer_level = 0.0625f;
+    struct TempoCase { double old_speed, new_speed; unsigned block; int deck; bool prepared; double archive_report; };
+    const TempoCase cases[] = {
+        {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
+        {1.25, 0.8, 64, 1, true, 48239}, {1.25, 0.8, 128, 0, false, 48366},
+        {1, 1.25, 64, 0, false, 47500}, {1.25, 1, 128, 1, true, 48443},
+    };
+    std::vector<float> pcm(3 * rate * 2);
+    for (size_t frame = 0; frame < pcm.size(); frame += 2) {
+        pcm[frame] = source_left;
+        pcm[frame + 1] = source_right;
+    }
+    auto *asset = tdj_asset_create(pcm.data(), pcm.size() / 2, rate);
+    for (size_t frame = 0; frame < pcm.size(); frame += 2) {
+        pcm[frame] = 0;
+        pcm[frame + 1] = peer_level;
+    }
+    auto *peer = tdj_asset_create(pcm.data(), pcm.size() / 2, rate);
+    assert(asset && peer);
+
+    for (auto test : cases) {
+        auto *engine = tdj_engine_create(rate, 1);
+        assert(engine);
+        auto command = [&](int kind) {
+            tdj_command value{};
+            value.kind = kind;
+            value.deck = test.deck;
+            value.generation = 1;
+            return value;
+        };
+        auto tempo = command(TDJ_TEMPO);
+        tempo.value = 120 * test.old_speed;
+        assert(tdj_submit(engine, tempo));
+        auto load = command(TDJ_LOAD);
+        load.asset = asset;
+        load.flag = 1;
+        load.value2 = 120;
+        load.load_loop_start = rate;
+        load.load_loop_end = loop_end;
+        assert(tdj_submit(engine, load));
+        load.deck = 1 - test.deck;
+        load.generation = 2;
+        load.asset = peer;
+        load.flag = 0;
+        load.load_loop_start = load.load_loop_end = 0;
+        assert(tdj_submit(engine, load));
+        auto play_peer = command(TDJ_PLAY);
+        play_peer.deck = load.deck;
+        play_peer.generation = 2;
+        assert(tdj_submit(engine, play_peer));
+        auto keylock = command(TDJ_KEYLOCK);
+        keylock.flag = 1;
+        assert(tdj_submit(engine, keylock));
+        auto flux = command(TDJ_FLUX);
+        flux.flag = 1;
+        assert(tdj_submit(engine, flux));
+
+        float left[128], right[128];
+        float last_left = 0, last_right = 0;
+        auto render = [&](unsigned frames, bool verify_audio = false) {
+            while (frames) {
+                const auto count = std::min(frames, test.block);
+                checking = true;
+                tdj_render(engine, count, left, right);
+                checking = false;
+                if (verify_audio)
+                    for (unsigned i = 0; i < count; ++i) {
+                        assert(left[i] > 0.15f && right[i] < -0.015f);
+                        assert(std::abs(left[i] - last_left) < 0.015f && std::abs(right[i] - last_right) < 0.015f);
+                        last_left = left[i];
+                        last_right = right[i];
+                    }
+                last_left = left[count - 1];
+                last_right = right[count - 1];
+                frames -= count;
+            }
+        };
+        auto snapshot = [&] {
+            tdj_snapshot state{};
+            assert(tdj_read_snapshot(engine, &state));
+            auto other = test.deck == 0 ? state.b : state.a;
+            assert(other.state == TDJ_PLAYING);
+            return test.deck == 0 ? state.a : state.b;
+        };
+        const auto press = std::lround(2 * 22050 / test.old_speed) - lead;
+        render(press);
+        auto preview = command(TDJ_CUE_RECALL);
+        preview.flag = TDJ_CUE_RECALL_PREVIEW;
+        preview.value = rate;
+        preview.value3 = 1;
+        if (test.prepared) {
+            const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.old_speed, true) /
+                                                     test.old_speed / 2200) * 2200;
+            constexpr unsigned cache_frames = 32000;
+            std::vector<float> cache(2 * cache_frames);
+            for (size_t frame = 0; frame < cache.size(); frame += 2) {
+                cache[frame] = 0.4f;
+                cache[frame + 1] = -0.2f;
+            }
+            tdj_saved_loop_cache_request request{7, 1, first, test.old_speed, rate, loop_end};
+            tdj_saved_loop_cache_expect(engine, test.deck, request.ticket);
+            assert(tdj_publish_saved_loop_cache(engine, test.deck, request, cache.data(), cache_frames));
+            preview.saved_loop_cache_ticket = request.ticket;
+        }
+        assert(tdj_submit(engine, preview));
+        render(lift_frame);
+        auto play = command(TDJ_PLAY);
+        play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
+        play.value = rate;
+        play.value3 = 1;
+        assert(tdj_submit(engine, play));
+        auto lift = command(TDJ_LOOP);
+        lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
+        lift.value = rate;
+        lift.value2 = loop_end;
+        assert(tdj_submit(engine, lift));
+        render(test.block);
+        auto before = snapshot();
+        assert(before.jump_pending && before.loop_enabled && before.pending_loop_position == loop_end);
+        tempo.value = 120 * test.new_speed;
+        assert(tdj_submit(engine, tempo));
+        render(lead - 255, true);
+        auto waiting = snapshot();
+        assert(waiting.jump_pending && waiting.loop_enabled);
+        assert(std::abs(waiting.source_frame - before.source_frame - (lead - 255) * test.old_speed) < 1e-6);
+        render(255, true);
+        assert(snapshot().jump_pending);
+        render(1, true);
+        auto after = snapshot();
+        assert(!after.jump_pending && !after.loop_enabled);
+        assert(std::abs(after.continuing_frame - after.source_frame) <= test.new_speed + 1e-6);
+        render(test.block - 1, true);
+        assert(std::abs(snapshot().source_frame - test.archive_report) <= 12);
+        render(2048, true);
+        tdj_engine_destroy(engine);
+    }
+    assert(allocations == 0);
+    tdj_asset_destroy(asset);
+    tdj_asset_destroy(peer);
+    std::puts("A tempo change replaced the queued Flux release while stereo playback continued.");
+}
+
 int main() {
     check_saved_loop_cache();
     check_saved_loop_release_during_file_preroll();
     check_saved_loop_release_at_file_end();
+    check_tempo_edit_replaces_queued_flux_release();
     constexpr int rate = 48000, block = 128, calls = 3000;
     std::vector<float> samples(rate * 16 * 2), timings(calls);
     unsigned random = 61;

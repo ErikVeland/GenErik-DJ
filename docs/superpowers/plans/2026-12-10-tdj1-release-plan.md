@@ -99,7 +99,8 @@
 - [x] Match cold fixed-grid Key Lock release timing at EOF for 44.1 kHz sources. Keep live audio through the handoff while the prepared cache is unavailable. [Cold EOF release evidence](../../coordination/fidelity-1.5.1.md#r994-cold-saved-loop-release-at-eof)
 - [x] Finish fixed-grid unity-rate Key Lock releases on the TDJ1 frame by tapering the incoming audio inside EOF. Check the last audible frame and final stereo step. [Unity-rate EOF evidence](../../coordination/fidelity-1.5.1.md#r994-unity-rate-saved-loop-eof-taper)
 - [x] Trace the TDJ1 Key Lock tempo replacement during a held loop, a queued release and an active handoff. Compare the source projection and pending-release state. [Tempo edit evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-tempo-edits)
-- [ ] Match the tempo replacement schedule and retire the superseded Flux voice. Keep audio continuous with a cold new rate. Compare musical PCM, source and continuing positions, repeated edits and both deck routes.
+- [x] Replace a queued synced Flux exit when the tempo change wins before the exit fade. Check the outgoing rate, the 512-frame handoff, the nearby source position and continuous stereo audio on either deck. [Queued replacement evidence](../../coordination/fidelity-1.5.1.md#r994-tempo-edit-during-a-queued-synced-release)
+- [ ] Match edits while the saved loop is held, when the original release overlaps the replacement, and after the release. Compare musical PCM, source and continuing positions, repeated edits and both deck routes.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
