@@ -609,6 +609,36 @@ source SHA-256, the paired PCM and the replay summary.
 The remaining PCM differences, wider EOF cases, other source rates and sequence
 queue limits remain open. Physical iPad acceptance stays deferred.
 
+### R994 Saved-loop tempo changes with 48 and 96 kHz sources
+
+GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file
+rates. It plans the fade on the 44.1 kHz reference clock and converts the entry
+back to the file clock. The old rate stays active until the selected handoff.
+A matching prepared cache can supply the new voice.
+
+All 56 tagged comparisons at 48 and 96 kHz match TDJ1's 168 fade starts and loop
+clearance frames at 44.1 kHz output. Resident and streamed output match, with
+no silent frames in the measured handoffs. The source positions match the
+44.1 kHz control after conversion to musical time. The previous 48 kHz source
+started 28 of the 84 voices and could move a synced loop clearance frame when
+a tempo edit arrived before release.
+
+The archived native WAV mixer can read a different musical position. The
+largest differences are 0.202 seconds at 48 kHz and 4.081 seconds at 96 kHz.
+GenErik keeps its existing mapping between the file clock and musical time.
+Exact native WAV read positions remain open for a product decision.
+
+Two 48 kHz stereo WAV excerpts passed 28 resident and streamed comparisons.
+After the fade, the first measured span matched the prepared PCM within
+0.000003% relative RMS error. This measures the GenErik cache read at its own
+source position. All 460 earlier 44.1 kHz tagged comparisons reproduced byte
+for byte.
+
+The two native regressions check the retiring rate, entry position and prepared
+return audio. The native renderer, 36 focused Swift cases and iOS ARM64 syntax
+check passed. Evidence is in `TestBuilds/r994-flux-native-rate/`. Other output
+clocks, broader EOF and physical acceptance remain open.
+
 ### R994 Saved-loop pad and ordinary Freeze overlap
 
 The archive passed 16 stopped-deck cases across both press and lift orders, Sync and Flux. Ordinary Freeze requested audio without loop bounds. Installing a one-beat saved loop switched the controller to Loop Slicer. A new waveform press then read a region of the installed loop. [ARM replay](../../tools/fidelity/arm_ordinary_freeze_contacts.py)

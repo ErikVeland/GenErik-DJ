@@ -1026,12 +1026,13 @@ static double prepared_hotcue_entry(deck *d, double cue, double master) {
     return fmin(d->asset->frames, tdj_prepared_hotcue_preroll(cue, d->asset->rate, speed, d->keylock));
 }
 
-static double saved_loop_tempo_entry(const saved_loop_tempo_change *change, float speed) {
-    return change->cue - truncf(255 / speed) * (double)speed;
+static double saved_loop_tempo_entry(const deck *d, const saved_loop_tempo_change *change, float speed) {
+    double scale = d->asset->rate / 44100;
+    return change->cue - truncf(255 / speed) * (double)speed * scale;
 }
 
 static double saved_loop_tempo_fade_entry(const deck *d, const saved_loop_tempo_change *change) {
-    return change->starts_past_loop ? d->loop_start : saved_loop_tempo_entry(change, (float)change->incoming_speed);
+    return change->starts_past_loop ? d->loop_start : saved_loop_tempo_entry(d, change, (float)change->incoming_speed);
 }
 
 static double promoted_loop_exit_entry(deck *d, double master) {
@@ -2713,7 +2714,8 @@ static double saved_loop_tempo_source_report(const tdj_engine *e, int index, dou
      */
     double ticks = scratch_flux_elapsed_ticks(frame - clock.frame, (float)clock.bpm);
     double snapped = scratch_flux_clock_frame(clock, clock.beat * 4096 + ticks);
-    return tdj_promoted_hotcue_unsynced_frame(report, 44100, previous_speed, d->bpm, d->anchor, snapped - frame, 44100);
+    return tdj_promoted_hotcue_unsynced_frame(report, 44100, previous_speed, d->bpm,
+                                              d->anchor / (d->asset->rate / 44100), snapped - frame, 44100);
 }
 
 static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int index, double speed, double master_bpm,
@@ -2732,7 +2734,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     bool repeating_edit = (held || follows_exit) && fade->length && fade->tempo_fade;
     bool releasing = follows_exit && d->promoted_exit == PROMOTED_EXIT_MIXING;
     if ((!held && !queued_exit && !follows_exit) || d->state != TDJ_PLAYING ||
-        !d->asset || d->asset->rate != 44100 || !d->keylock || (!d->loop_enabled && !follows_exit) || d->loop_rolling ||
+        !d->asset || !d->keylock || (!d->loop_enabled && !follows_exit) || d->loop_rolling ||
         d->map.count || d->groove.mode || d->performance_rate != 1 || d->braking ||
         d->recovery_armed || d->vocal_mode || stem_active(d) || d->stream_failed || d->stream_starved ||
         !t->playing || t->preview_fade || (fade->length && !repeating_edit && !releasing) ||
@@ -2762,26 +2764,28 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     float next_speed = (float)speed;
     // The archived replacement reports its read head with the remaining fade lead.
     double report_lead = remaining_fade ? round((remaining_fade - 1) * 44100.0 / e->rate) : 0;
-    double report = round(d->position) + report_lead;
+    // Plan in 44.1 kHz frames and convert the result back to the file clock.
+    double source_scale = d->asset->rate / 44100;
+    double report = round(d->position / source_scale) + report_lead;
     report = saved_loop_tempo_source_report(e, index, report, (float)previous_speed, master_bpm);
     // Project on the retiring voice clock, then convert to the new cache index.
     double projected = trunc(report + LEAD_FRAMES * (double)(float)previous_speed);
     double cache_frame = trunc(projected / next_speed);
     double cache_lead = truncf(255 / next_speed);
     double fade_frames = fade_length * 44100.0 / e->rate;
-    double cue = cache_frame * next_speed;
+    double cue = cache_frame * next_speed * source_scale;
     saved_loop_tempo_change change = {.deadline = deadline, .outgoing_speed = outgoing_speed,
                                       .incoming_speed = speed, .cue = cue, .keeps_loop = held, .follows_exit = follows_exit};
     if (keeps_queued_exit) {
         change.prior_release_deadline = queued_deadline;
         change.overlaps_fade = deadline - queued_deadline < fade_length;
     }
-    double entry = saved_loop_tempo_entry(&change, next_speed);
+    double entry = saved_loop_tempo_entry(d, &change, next_speed);
     double min_entry = held ? d->loop_start : 0;
-    if (entry < min_entry || (!held && fmax(cue, entry + fade_frames * next_speed) >= d->asset->frames))
+    if (entry < min_entry || (!held && fmax(cue, entry + fade_frames * next_speed * source_scale) >= d->asset->frames))
         return (saved_loop_tempo_change){0};
     if (held) {
-        double cache_end = round(d->loop_end / (double)next_speed);
+        double cache_end = round(d->loop_end / source_scale / (double)next_speed);
         change.starts_past_loop = cache_frame - cache_lead > cache_end;
     }
     if (!pending)

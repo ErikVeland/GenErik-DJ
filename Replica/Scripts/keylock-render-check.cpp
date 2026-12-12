@@ -948,7 +948,7 @@ static void check_saved_loop_release_at_file_end() {
 }
 
 static void check_saved_loop_tempo_edit() {
-    constexpr unsigned rate = 44100, loop_end = 66150, lift_frame = 3200, lead = 512;
+    constexpr unsigned rate = 44100, lift_frame = 3200, lead = 512;
     constexpr float source_left = 0.25f, source_right = -0.125f, peer_level = 0.0625f;
     struct Burst {
         std::initializer_list<unsigned> later_edits;
@@ -980,6 +980,7 @@ static void check_saved_loop_tempo_edit() {
         double prepared_return_frame = 0;
         bool compare_prepared_fade = false;
         bool compare_prepared_release = false;
+        unsigned file_rate = rate;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -1043,21 +1044,27 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 64, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3773, &after_release},
         {1.25, 0.8, 96, 1, false, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release},
         {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release},
+        {0.8, 1.25, 64, 0, true, 0, false, false, 46813, 3709, 1536, 0, 0, 3773, &after_release, 0, false, false, 48000},
+        {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release, 0, false, false, 96000},
     };
-    std::vector<float> pcm(3 * rate * 2);
+    std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
         pcm[frame] = source_left;
         pcm[frame + 1] = source_right;
     }
-    auto *asset = tdj_asset_create(pcm.data(), pcm.size() / 2, rate);
+    auto *asset = tdj_asset_create(pcm.data(), 3 * rate, rate);
+    auto *asset48 = tdj_asset_create(pcm.data(), 3 * 48000, 48000);
+    auto *asset96 = tdj_asset_create(pcm.data(), 3 * 96000, 96000);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
         pcm[frame] = 0;
         pcm[frame + 1] = peer_level;
     }
-    auto *peer = tdj_asset_create(pcm.data(), pcm.size() / 2, rate);
-    assert(asset && peer);
+    auto *peer = tdj_asset_create(pcm.data(), 3 * rate, rate);
+    assert(asset && asset48 && asset96 && peer);
 
     for (auto test : cases) {
+        const double loop_end = 1.5 * test.file_rate;
+        const double source_scale = static_cast<double>(test.file_rate) / rate;
         auto *engine = tdj_engine_create(rate, 1);
         assert(engine);
         auto command = [&](int kind) {
@@ -1072,10 +1079,10 @@ static void check_saved_loop_tempo_edit() {
         if (test.synced)
             assert(tdj_submit(engine, tempo));
         auto load = command(TDJ_LOAD);
-        load.asset = asset;
+        load.asset = test.file_rate == 48000 ? asset48 : test.file_rate == 96000 ? asset96 : asset;
         load.flag = test.synced;
         load.value2 = 120;
-        load.load_loop_start = rate;
+        load.load_loop_start = test.file_rate;
         load.load_loop_end = loop_end;
         assert(tdj_submit(engine, load));
         if (!test.synced) {
@@ -1139,7 +1146,7 @@ static void check_saved_loop_tempo_edit() {
         render(press);
         auto preview = command(TDJ_CUE_RECALL);
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
-        preview.value = rate;
+        preview.value = test.file_rate;
         preview.value3 = test.synced;
         if (test.prepared) {
             const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.old_speed, true) /
@@ -1156,7 +1163,8 @@ static void check_saved_loop_tempo_edit() {
                 assert(excluded < cache_frames);
                 cache[2 * excluded] = 0.9f;
             }
-            tdj_saved_loop_cache_request request{7, 1, first, test.old_speed, rate, loop_end};
+            tdj_saved_loop_cache_request request{7, 1, first, test.old_speed, static_cast<double>(test.file_rate), loop_end};
+            request.source_rate = test.file_rate;
             tdj_saved_loop_cache_expect(engine, test.deck, request.ticket);
             assert(tdj_publish_saved_loop_cache(engine, test.deck, request, cache.data(), cache_frames));
             if (test.compare_prepared_fade || prepared_release_burst) {
@@ -1167,7 +1175,9 @@ static void check_saved_loop_tempo_edit() {
                 }
                 const auto alternate_first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(
                     rate, rate, test.new_speed, true) / test.new_speed / 2200) * 2200;
-                tdj_saved_loop_cache_request alternate_request{8, 1, alternate_first, test.new_speed, rate, loop_end};
+                tdj_saved_loop_cache_request alternate_request{8, 1, alternate_first, test.new_speed,
+                                                                static_cast<double>(test.file_rate), loop_end};
+                alternate_request.source_rate = test.file_rate;
                 tdj_saved_loop_cache_expect_at(engine, test.deck, alternate, alternate_request.ticket);
                 assert(tdj_publish_saved_loop_cache_at(engine, test.deck, alternate, alternate_request,
                                                        cache.data(), cache_frames));
@@ -1178,12 +1188,12 @@ static void check_saved_loop_tempo_edit() {
         auto release = [&] {
             auto play = command(TDJ_PLAY);
             play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
-            play.value = rate;
+            play.value = test.file_rate;
             play.value3 = test.synced;
             assert(tdj_submit(engine, play));
             auto lift = command(TDJ_LOOP);
             lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
-            lift.value = rate;
+            lift.value = test.file_rate;
             lift.value2 = loop_end;
             assert(tdj_submit(engine, lift));
         };
@@ -1200,13 +1210,17 @@ static void check_saved_loop_tempo_edit() {
                 double next_speed = test.old_speed;
                 for (unsigned offset : test.burst->later_edits) {
                     render(test.release_edit_frame + offset - elapsed, true);
+                    if (elapsed == test.release_edit_frame) {
+                        const double expected = initial.source_frame + offset * test.old_speed * source_scale;
+                        assert(std::abs(snapshot().source_frame - expected) < 1e-5);
+                    }
                     elapsed = test.release_edit_frame + offset;
                     tempo.value = (test.synced ? 120 : 1) * next_speed;
                     assert(tdj_submit(engine, tempo));
                     next_speed = next_speed == test.old_speed ? test.new_speed : test.old_speed;
                 }
                 render(test.burst->check_frame - elapsed, true);
-                assert(std::abs(snapshot().source_frame - test.burst->source_frame) < 0.002);
+                assert(std::abs(snapshot().source_frame / source_scale - test.burst->source_frame) < 0.002);
                 render(768, true);
                 if (prepared_release_burst) {
                     assert(std::abs(last_left - 0.3f) < 1e-6f);
@@ -1442,6 +1456,8 @@ static void check_saved_loop_tempo_edit() {
         tdj_engine_destroy(engine);
     }
     assert(allocations == 0);
+    tdj_asset_destroy(asset96);
+    tdj_asset_destroy(asset48);
     tdj_asset_destroy(asset);
     tdj_asset_destroy(peer);
     std::puts("Saved-loop tempo edits preserved the held loop or replaced the queued Flux exit.");
