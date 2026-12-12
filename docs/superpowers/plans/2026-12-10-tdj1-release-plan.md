@@ -51,6 +51,7 @@
 - [ ] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
   - Do not classify an unverified case as a match.
+  - B04 has a confirmed save and recall difference. Resolve whether 2.0 retains the R579 request to restore parked positions and active loops. [Evidence](../../coordination/fidelity-1.5.1.md#r994-session-save-and-recall)
 - [x] **Step 4: Record the score and remaining comparisons**
   - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.
   - [R994 baseline](../../coordination/fidelity-1.5.1.md#r994-weighted-baseline-for-20).

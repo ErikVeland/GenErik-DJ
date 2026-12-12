@@ -25,6 +25,8 @@ On 5 December 2026, static inspection traced the original iPad app’s ARMv7 bui
 
 The archive establishes that TDJ1 can rebuild deck state from local records and reuse prepared track metadata. Cold-launch timings, the point at which the catalogue first becomes visible, and the amount of audio or waveform data that a quick profile supplies remain open. The gig iPad was untouched.
 
+R994 traced the `session.xml` writer on the supplied archive. It stores loop bounds with the active flag clear and omits the playhead in the tested saves. A separate playhead persistence path remains unverified. [Save and recall evidence](../../docs/coordination/fidelity-1.5.1.md#r994-session-save-and-recall)
+
 ## Binary evidence for scrolling waveform tiles
 
 Static inspection of ARMv7 build 1.6.8.67 traced the tile builder at `0xe0fc8`. It checks five cached entries at `0xe11ca–0xe121c`. A hit updates the reuse counter. A miss selects the least recently used entry and fills it.

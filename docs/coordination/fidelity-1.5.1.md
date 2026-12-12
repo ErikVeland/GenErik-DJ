@@ -1824,6 +1824,16 @@ The fixture supplies the media voice at file attachment, an offset 120 BPM grid 
 
 GenErik still restores the saved fractional frame for a matching track on a fresh session launch. All five focused host tests passed on `6dd084ed`. The B04 comparison still requires the later media-ready path and physical acceptance. Logs and source hashes are in `TestBuilds/r994-session-load-position/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
 
+### R994 Session save and recall
+
+The TDJ1 1.6.8.67 save routine at `0x44370` collects the live deck and clip state. It passes that state to the `session.xml` writer at `0x2185e0`. The replay supplies the local media and runtime services and records the attributes at the XML output boundary. [Session writer replay](../../tools/fidelity/arm_session_writer.py)
+
+All 64 two-deck saves reached the writer. Every snapshot stored the loop bounds and wrote `looping=0`, including all 64 deck snapshots with a live loop armed. The writer retained Sync, Key Lock, Flux and both full 64-bit clip IDs. It stored the clip's `contplay` value. Changing each deck's parked marker and voice position produced the same saved attributes. The writer emitted no playhead or `mixerpos` field in these cases.
+
+The launch decoder applied 64 distinct deck records. It retained the loop bounds and left the loop inactive. With the fresh loader's zero marker supplied at attachment, the decoder kept that marker. The 96 snapshot, 72 clip, 36 loader and 192 first-Play results reproduced byte for byte. This replay captures XML fields and uses a supplied media loader result. A full launch with the original file decoder and a physical iPad remain open.
+
+GenErik's R579 request explicitly restores the last deck positions and active loops. The GenErik app and test sources match the revision used for the preceding five host recall tests. B04 is a confirmed difference. Release acceptance requires a decision on the R579 behaviour. Evidence and input hashes are in `TestBuilds/r994-session-writer/`. [R579 build record](../testing/builds/284.json)
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)

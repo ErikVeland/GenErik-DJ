@@ -18,14 +18,18 @@ LOADED_DECK_ID = 27
 
 @dataclass(frozen=True)
 class ClipFixture:
-    mixer_position: int
+    mixer_position: Optional[int]
     continue_play: Optional[int]
     uid: int
     resolves: bool
+    gain: float = 0.625
+    resource_type: str = ""
+    bus_id: Optional[int] = 7
+    name: str = "Test clip"
 
 
 def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
-           follow_load=False, parked_beat=0xC791):
+           follow_load=False, parked_beat=0xC791, snapshot_gain=0.75):
     assert not follow_load or clip_fixture is not None
     arm.mem_write(root, bytes(0x9000))
     session, entries, child, xml_vtable, node = range(root + 0x2000, root + 0x2500, 0x100)
@@ -38,7 +42,8 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
         put(clip_child, xml_vtable)
         put(clip_node + 0x20, name)
         arm.mem_write(identifier, f"{clip_fixture.uid:016x}\0".encode())
-        arm.mem_write(identifier + 0x40, b"Test clip\0")
+        arm.mem_write(identifier + 0x40, clip_fixture.name.encode() + b"\0")
+        arm.mem_write(identifier + 0x80, clip_fixture.resource_type.encode() + b"\0")
     put(child, xml_vtable)
     xml_callback = root + 0x8E00
     put(xml_vtable + 0x2C, xml_callback | 1)
@@ -49,10 +54,14 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
     integer = {"deckpos": slot, "sync": synced, "keylock": keylock, "looping": looping}
     if flux is not None:
         integer["fluxmode"] = flux
-    decimal = {"loopstartms": bounds[0], "loopendms": bounds[1], "gain": 0.75}
+    decimal = {"loopstartms": bounds[0], "loopendms": bounds[1], "gain": snapshot_gain}
     clip_fields = {}
     if clip_fixture is not None:
-        clip_fields = {"busid": 7, "mixerpos": clip_fixture.mixer_position, "gain": 0.625}
+        clip_fields = {"gain": clip_fixture.gain}
+        if clip_fixture.bus_id is not None:
+            clip_fields["busid"] = clip_fixture.bus_id
+        if clip_fixture.mixer_position is not None:
+            clip_fields["mixerpos"] = clip_fixture.mixer_position
         if clip_fixture.continue_play is not None:
             clip_fields["contplay"] = clip_fixture.continue_play
     clip_reads = []
@@ -77,7 +86,8 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
             result = r0
         elif address == 0x1C9050:
             assert r0 == root + 0x6D8
-            lookup_requests.append(pair(*get(r1, 2)))
+            uid, = unpack("<Q", arm.mem_read(r1, 8))
+            lookup_requests.append(uid)
             if clip_fixture.resolves:
                 put(r2, 42 + slot, 1)
             result = int(clip_fixture.resolves)
@@ -178,7 +188,7 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
         call(0x219064, 0x2195E4, 0, 0, child)
         assert get(entries) == (snapshot,)
         assert get(snapshot + 0x2C)[0] == slot
-        assert get(snapshot + 8) == (0x3F400000,)
+        assert bytes(arm.mem_read(snapshot + 8, 4)) == pack("<f", snapshot_gain)
         call(0x21B076, sentinel, snapshot, output)
         retained = [pair(*get(output + offset, 2)) for offset in (0x10, 0x18)]
         assert retained == [int(value * 4096) for value in bounds]
@@ -196,7 +206,7 @@ def replay(slot, synced, keylock, looping, flux, bounds, clip_fixture=None, *,
             clip_out = output + 0x80
             call(0x21B200, sentinel, snapshot, 0, clip_out)
             assert arm.reg_read(regs[0]) == 1
-            assert pair(*get(clip_out + 0x38, 2)) == clip_fixture.uid
+            assert unpack("<Q", arm.mem_read(clip_out + 0x38, 8)) == (clip_fixture.uid,)
             continue_play = arm.mem_read(clip_out + 0x30, 1)[0]
             expected = clip_fixture.continue_play if clip_fixture.continue_play is not None else 1
             assert continue_play == expected
