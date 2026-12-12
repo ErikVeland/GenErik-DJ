@@ -280,6 +280,7 @@ static void check_saved_loop_release_at_file_end() {
         unsigned deadline;
         double speed = 1;
         unsigned last_audible = 0;
+        bool prepared = true;
     };
     const ReleaseCase cases[] = {
         {false, loop_end, 22272, 66629, 22782},
@@ -289,12 +290,15 @@ static void check_saved_loop_release_at_file_end() {
         {false, loop_end, 17664, 66565, 18174, 1.25, 18173},
         {false, loop_end, 17152, 65924, 17662, 1.25, 18174},
         {true, loop_end, 15104, loop_end, 15212, 1.5, 15359},
+        {false, loop_end, 17664, 66565, 18174, 1.25, 18173, false},
+        {true, loop_end, 17664, loop_end, 18152, 1.25, 0, false},
+        {true, loop_end, 44416, loop_end, 44612, 0.5, 0, false},
     };
     std::vector<float> source(2 * rate * 2, 0.25f);
-    std::vector<float> peer_pcm(2 * rate * 2, 0);
+    std::vector<float> peer_pcm(4 * rate * 2, 0);
     for (size_t frame = 0; frame < peer_pcm.size() / 2; ++frame)
         peer_pcm[2 * frame + 1] = 0.0625f;
-    auto *peer = tdj_asset_create(peer_pcm.data(), 2 * rate, rate);
+    auto *peer = tdj_asset_create(peer_pcm.data(), peer_pcm.size() / 2, rate);
     assert(peer);
 
     for (const auto &test : cases) {
@@ -359,7 +363,7 @@ static void check_saved_loop_release_at_file_end() {
         preview.flag = TDJ_CUE_RECALL_PREVIEW;
         preview.value = rate;
         preview.value3 = test.synced;
-        if (test.speed != 1) {
+        if (test.speed != 1 && test.prepared) {
             constexpr unsigned cache_frames = 25000;
             std::vector<float> cache(2 * cache_frames, 0.25f);
             const auto first = static_cast<uint64_t>(tdj_prepared_hotcue_preroll(rate, rate, test.speed, true) /
@@ -398,9 +402,12 @@ static void check_saved_loop_release_at_file_end() {
             }
             assert(last_audible == test.last_audible);
         } else {
-            render(test.deadline - test.lift - 256);
-            assert(left[0] > 0.2f);
-            render(256 + 2 * block);
+            const unsigned handoff_wait = test.deadline - test.lift;
+            if (handoff_wait > 256) {
+                render(handoff_wait - 256);
+                assert(left[0] > 0.2f);
+            }
+            render(std::min(handoff_wait, 256u) + 4 * block);
         }
         assert(tdj_read_snapshot(engine, &snapshot));
         assert(snapshot.a.state == TDJ_ENDED && !snapshot.a.loop_enabled && !snapshot.a.jump_pending);
@@ -413,7 +420,7 @@ static void check_saved_loop_release_at_file_end() {
     }
 
     tdj_asset_destroy(peer);
-    std::puts("Seven saved-loop releases kept the scheduled handoff and ended at EOF.");
+    std::puts("Prepared and cold saved-loop releases kept the scheduled handoff and ended at EOF.");
 }
 
 int main() {

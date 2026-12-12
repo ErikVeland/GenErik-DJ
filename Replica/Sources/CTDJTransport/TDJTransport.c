@@ -440,6 +440,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     e->decks[index].hotcue_loop_tail = false;
     e->decks[index].promoted_exit = PROMOTED_EXIT_IDLE;
     t->hotcue.length = 0;
+    t->hotcue.promoted_release = false;
     t->press_tail.length = 0;
     t->hotcue.hold_cue = false;
     t->preview_fade = 0;
@@ -3201,15 +3202,10 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         } else {
             position += delay * d->asset->rate / e->rate * speed;
         }
-        if (!isfinite(position) || position < 0) {
+        // Keep the projected EOF destination while live Key Lock supplies any readable pre-roll.
+        bool terminal_entry = d->keylock && !d->map.count && ((float)speed == 1 || d->asset->rate == 44100);
+        if (!isfinite(position) || position < 0 || (position >= d->asset->frames && !terminal_entry))
             position = d->position;
-        } else if (position >= d->asset->frames) {
-            // A prepared release can schedule beyond EOF and still mix its pre-roll.
-            double entry = prepared_hotcue_preroll(position, d->asset->rate, speed, d->keylock);
-            bool unity = d->keylock && !d->map.count && (float)speed == 1;
-            if (!unity && !saved_loop_cache_covers_end(e, d, e->active_saved_loop_cache[c->deck], entry))
-                position = d->position;
-        }
     }
 
     deck proposed = *d;
@@ -6572,7 +6568,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             double cue = gain_sweep_next(&channel->cue, e->mix.gain_table);
             hotcue_transition *fade = &transition->hotcue;
             prepared_loop_end *prepared_end = &transition->prepared_end;
-            bool terminal_release = fade->length && fade->promoted_release && fade->cue >= d->asset->frames;
+            bool terminal_release = d->asset && fade->promoted_release && fade->cue >= d->asset->frames;
             scratch_motion *motion = &transition->motion;
             bool scratch_loop = motion->signed_head && d->loop_enabled && uses_scratch_filter(d);
             if (segment_boundary && fade->length) {

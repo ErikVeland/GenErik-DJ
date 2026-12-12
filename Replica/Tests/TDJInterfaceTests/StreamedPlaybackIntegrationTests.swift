@@ -672,17 +672,21 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [1.0, 1.25]) @MainActor
-    func fluxLiftUsesTheEndOfFile(speed: Double) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [(1.0, false), (1.25, true), (1.25, false)]) @MainActor
+    func fluxLiftUsesTheEndOfFile(scenario: (speed: Double, prepared: Bool)) async throws {
         let (streamed, resident, root, track, _) = try await fixture()
         defer {
+            streamed.core.performanceWorkGate.setProtected(false)
+            resident.core.performanceWorkGate.setProtected(false)
             streamed.stopAudio()
             resident.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
+        let (speed, prepared) = scenario
         let fileEnd = Double(track.analysis.frameCount)
         let loop = (fileEnd - 22050)..<fileEnd
         for controller in [streamed, resident] {
+            controller.core.performanceWorkGate.setProtected(!prepared)
             try controller.setSync(false, deck: .a)
             try controller.setKeylock(true, deck: .a)
             try controller.setFreeRate(speed, deck: .a)
@@ -691,8 +695,13 @@ import Testing
             await controller.flushSourcePreparations()
             if speed != 1 {
                 let parked = try #require(controller.core.snapshot())
-                let preparation = try #require(controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked))
-                #expect(await preparation.value)
+                let preparation = controller.core.prepareSavedLoopCache(deck: .a, snapshot: parked)
+                if prepared {
+                    let work = try #require(preparation)
+                    #expect(await work.value)
+                } else {
+                    #expect(preparation == nil)
+                }
             }
             try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
             await controller.flushSourcePreparations()

@@ -233,7 +233,17 @@ Two finite stereo excerpts gave 64 stretched comparisons at 0.5×, 0.8×, 1.25×
 
 Seven native cases covered the file-end release, including a stop during the incoming fade. Thirteen Mac cases passed, including streamed and resident controller playback at 48 kHz. All 40 earlier stereo release and hold comparisons reproduced. Evidence and input digests are in `TestBuilds/r994-keylock-eof-render.vW000M/`. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
-The 88-frame smoothing difference for unity-rate releases inside the file remains open. The prepared-tail comparison leaves the cold release path, TDJ1’s status polling cadence on device and physical acceptance open.
+The 88-frame smoothing difference for unity-rate releases inside the file remains open. The [cold-cache follow-up](#r994-cold-saved-loop-release-at-eof) checks the same release without prepared audio. TDJ1’s status polling cadence on device and physical acceptance remain open.
+
+### R994 Cold saved-loop release at EOF
+
+The TDJ1 dispatcher replay tested 32 release scenes with the exact-rate cache ready, empty, ready late after press, or ready near the handoff. All 128 replays gave the same destination and deadline for a given scene. The 32 with an empty exact-rate cache stayed silent, even with the unity cache ready. Nine near-handoff deliveries also stayed silent.
+
+GenErik keeps live Key Lock available when the prepared cache is cold. The transport now keeps the projected destination and deadline for a fixed-grid Key Lock release at or past EOF on a 44.1 kHz source. It keeps the outgoing fade and mixes readable incoming pre-roll. If pre-roll outlasts the fade, the continuing position still parks at the file length. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+In 64 cold host comparisons across two stereo excerpts, all destinations and deadlines matched the archive. All decks reached Ended. In the baseline, three of the first excerpt’s cold cases were still playing at the end of capture. In the 28 terminal cases, both the source and continuing positions stopped at the file length. Resident and streamed PCM matched, and no silent frames occurred in the measured window before the handoff. All 64 prepared comparisons retained their previous destinations, deadlines and last audible frames.
+
+The native check covers a cold release whose pre-roll lasts longer than the outgoing fade. The 48 kHz Mac controller check covers cold and prepared playback. The cold audio difference remains by design to retain continuous playback. Evidence and input digests are in `TestBuilds/r994-keylock-cold-eof.B9exFA/`. Physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
 ### R994 session clip lookup
 
