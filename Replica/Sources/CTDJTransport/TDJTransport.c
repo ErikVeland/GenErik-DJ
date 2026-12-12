@@ -898,11 +898,27 @@ static double scratch_flux_clock_frame(scratch_flux_clock clock, double tick) {
     return clock.frame + trunc((tick / 4096 - clock.beat) * 60 / clock.bpm * 44100);
 }
 
+static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e);
+
+static bool synced_fixed_grid_exit(const deck *d) {
+    return d->synced && d->bpm > 0 && !d->map.count && !d->groove.mode;
+}
+
 static const scratch_flux_clock *promoted_exit_clock(const tdj_engine *e, int index) {
     const deck *d = &e->decks[index];
     const scratch_flux_clock *clock = &e->transitions[index].loop_exit_clock;
-    return d->synced && d->bpm > 0 && !d->map.count && !d->groove.mode && clock->bpm > 0 && clock->bpm == (float)e->bpm
+    return synced_fixed_grid_exit(d) && clock->bpm > 0 && clock->bpm == (float)e->bpm
         ? clock : NULL;
+}
+
+static double promoted_exit_reference_frame(const tdj_engine *e, int index) {
+    const deck *d = &e->decks[index];
+    const scratch_flux_clock *clock = promoted_exit_clock(e, index);
+    if (clock)
+        return scratch_flux_clock_frame(*clock, d->jump_beat * 4096);
+    if (e->rate != 44100 && synced_fixed_grid_exit(d))
+        return scratch_flux_clock_frame(scratch_flux_master_clock(e), d->jump_beat * 4096);
+    return NAN;
 }
 
 static bool tempo_replaces_loop_exit(const deck *d) {
@@ -915,9 +931,9 @@ static uint64_t promoted_exit_output_frame(tdj_engine *e, int index) {
         return d->tempo_change.prior_release_deadline;
     if (tempo_replaces_loop_exit(d))
         return d->tempo_change.deadline;
-    const scratch_flux_clock *clock = promoted_exit_clock(e, index);
-    if (clock) {
-        double frame = round(scratch_flux_clock_frame(*clock, d->jump_beat * 4096) * e->rate / 44100);
+    double reference = promoted_exit_reference_frame(e, index);
+    if (isfinite(reference)) {
+        double frame = round(reference * e->rate / 44100);
         if (frame >= 0 && frame < 0x1p64) {
             uint64_t output = (uint64_t)frame;
             return output > e->frame ? output : e->frame;
@@ -2788,7 +2804,6 @@ static uint64_t saved_loop_tempo_lead(double output_rate) {
 }
 
 static double scratch_flux_elapsed_ticks(double elapsed, float tempo);
-static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e);
 static void rebase_reference_clock(scratch_flux_clock *clock, double frame, double bpm);
 
 static void rebase_saved_loop_clock(scratch_flux_clock *clock, scratch_flux_clock master, double frame, double bpm) {
@@ -2873,7 +2888,8 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         // Convert the report relative to the incoming voice start before snapping to the source grid.
         double now = (double)e->frame * 44100 / e->rate;
         double phase = round(now) - now - t->saved_loop_report_phase;
-        position += phase * outgoing_speed;
+        // Round an exact half-frame up if resampling leaves it one representable value low.
+        position = nextafter(position + phase * outgoing_speed, INFINITY);
         if (remaining_fade && fade->length == fade_length)
             report_lead = fmax(0, PREPARED_HOTCUE_FADE_LEAD - round(fade->age * 44100.0 / e->rate + phase));
     }
@@ -3566,10 +3582,21 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     tail.hold_cue = !replaces_exit && d->position < tail.cue && tail.cue < d->asset->frames;
     d->promoted_exit = PROMOTED_EXIT_MIXING;
     d->promoted_exit_frame = deadline;
-    if (e->rate != 44100) {
+    if (e->rate != 44100 && replaces_exit) {
+        transition->saved_loop_report_phase = saved_loop_tempo_phase(e, deadline, length);
+    } else if (e->rate != 44100) {
         double now = (double)e->frame * 44100 / e->rate;
-        transition->saved_loop_report_phase = replaces_exit ? saved_loop_tempo_phase(e, deadline, length)
-                                                            : round(now) - now;
+        transition->saved_loop_report_phase = round(now) - now;
+        if (synced_fixed_grid_exit(d) && deadline >= length - 1) {
+            double reference = d->tempo_change.prior_release_deadline
+                ? (double)deadline * 44100 / e->rate : promoted_exit_reference_frame(e, index);
+            if (round(reference * e->rate / 44100) == (double)deadline) {
+                uint64_t fade_frame = deadline - (length - 1);
+                double late = round((double)(e->frame - fade_frame) * 44100 / e->rate);
+                // The scheduled fade starts on the reference clock before output rounding.
+                transition->saved_loop_report_phase = round(reference) - PREPARED_HOTCUE_FADE_LEAD + late - now;
+            }
+        }
     }
     transition->preview_fade = 0;
     transition->preview_started = false;

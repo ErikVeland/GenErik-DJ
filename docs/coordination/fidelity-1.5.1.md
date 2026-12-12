@@ -712,6 +712,34 @@ and passed after them. The native renderer, 35 focused Swift scenarios
 and iOS ARM64 syntax check passed. Evidence is in
 `TestBuilds/r994-stereo-phase/`.
 
+### R994 Synced Flux deadlines on the reference clock
+
+With Sync on and a fixed grid, Flux release uses the 44.1 kHz master clock
+when there is no rebased release clock. The renderer converts that deadline
+to the output clock and keeps the reference start for the incoming read.
+The old fallback rounded in output frames first. At 96 kHz it released one
+frame late in the 0.8× synced case and caused the later tempo edit to read
+five source frames early.
+
+The unsynced six-edit replay exposed a separate rounding error. The
+resampled report at an exact half-frame was one representable value low.
+The tempo planner now keeps the correct source-grid tick in that case.
+
+With equivalent callback boundaries, the 180 tagged comparisons at each
+output rate match TDJ1's first reads for all 604 voice starts. Resident and
+streamed playback match, with no silent or missing frames in the measured
+handoffs. The 44.1 kHz controls reproduce their prior PCM.
+
+Across 26 prepared 96 kHz music comparisons, median relative RMS error fell
+from 0.81% to 0.31% and the largest error fell from 84.63% to 1.57%.
+The previous worst case fell to 0.60%. At 48 kHz the largest error is still
+8.14%. The comparison uses the same prepared audio and a resampled 44.1 kHz
+host control.
+
+Both new native cases reproduced the errors before their fixes. The native
+renderer, 35 focused Swift scenarios and iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-sync-reference/`.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file

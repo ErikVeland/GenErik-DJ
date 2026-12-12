@@ -1021,6 +1021,8 @@ static void check_saved_loop_tempo_edit() {
     const Burst after_synced_release{{64, 128}, 18474, 66671.2};
     const Burst after_release_48{{}, 4387, 49003.13573, 9158.2375};
     const Burst after_release_96{{}, 8774, 49002.76823, -1, 0.4f * 555 / 556};
+    const Burst after_synced_release_96{{140, 279}, 62093, 66405.57422};
+    const Burst across_release_96{{140, 279, 418, 558, 697}, 8635, 47360.36821};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -1108,6 +1110,8 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 96, 1, true, 0, false, true, 66150, 18152, 1536, 0, 0, 18216, &after_synced_release, 0, false, false, 96000},
         {1.25, 0.8, 70, 0, true, 0, false, false, 48482, 4037, 1536, 0, 0, 4107, &after_release_48, 0, false, false, rate, 48000},
         {1.25, 0.8, 128, 0, true, 0, false, false, 48482, 8074, 1536, 0, 0, 8213, &after_release_96, 0, false, false, rate, 96000},
+        {0.8, 1.25, 128, 0, true, 0, false, true, 66150, 61114, 1536, 0, 0, 61253, &after_synced_release_96, 0, false, false, rate, 96000},
+        {0.8, 1.25, 128, 0, true, 0, false, false, 46813, 8074, 1536, 0, 0, 7377, &across_release_96, 0, false, false, rate, 96000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1272,12 +1276,13 @@ static void check_saved_loop_tempo_edit() {
             assert(tdj_submit(engine, tempo));
             if (test.burst) {
                 const auto initial = snapshot();
-                assert(!initial.jump_pending && !initial.loop_enabled && !initial.touch_active);
+                const bool released = elapsed > test.archive_deadline;
+                assert(initial.jump_pending != released && initial.loop_enabled != released && !initial.touch_active);
                 double next_speed = test.old_speed;
                 for (unsigned offset : test.burst->later_edits) {
                     render(test.release_edit_frame + offset - elapsed, true);
-                    if (elapsed == test.release_edit_frame) {
-                        const double expected = initial.source_frame + offset * test.old_speed * source_scale;
+                    if (released && elapsed == test.release_edit_frame) {
+                        const double expected = initial.source_frame + offset * test.old_speed * source_scale / output_scale;
                         assert(std::abs(snapshot().source_frame - expected) < 1e-5);
                     }
                     elapsed = test.release_edit_frame + offset;
@@ -1291,9 +1296,12 @@ static void check_saved_loop_tempo_edit() {
                     assert(std::abs(last_left - test.burst->first_fade_left) < 1e-7f);
                 render(768, true);
                 if (prepared_release_burst) {
+                    const bool original_rate = test.burst->later_edits.size() % 2 != 0;
+                    const float settled_left = original_rate ? 0.4f : 0.3f;
+                    const float settled_right = original_rate ? -0.2f : -0.16f;
                     const double offset = check_cache_phase ? test.burst->last_cache_offset : 0;
-                    assert(std::abs(last_left - (0.3f + cache_left_step * offset)) < 1e-7);
-                    assert(std::abs(last_right - (-0.16f + cache_right_step * offset + peer_level)) < 1e-7);
+                    assert(std::abs(last_left - (settled_left + cache_left_step * offset)) < 1e-7);
+                    assert(std::abs(last_right - (settled_right + cache_right_step * offset + peer_level)) < 1e-7);
                 }
                 assert(!snapshot().jump_pending && !snapshot().loop_enabled);
                 tdj_engine_destroy(engine);
