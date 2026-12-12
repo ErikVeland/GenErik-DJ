@@ -51,6 +51,10 @@ def check_waveform_hit_targets():
 
 
 def read_plot_packets(lift_mode, source_time, contact_id, movement):
+    return dict(read_plot_sequence(lift_mode, source_time, contact_id, (movement,) if movement else ()))
+
+
+def read_plot_sequence(lift_mode, source_time, contact_id, movements):
     ui, wave, packet_copy, point, table, delegate = (root + index * 0x800 for index in range(6))
     deck_id, capture, position, width, activate = (root + i for i in range(0x3000, 0x3050, 0x10))
     arm.mem_write(root, bytes(0x4000))
@@ -117,24 +121,27 @@ def read_plot_packets(lift_mode, source_time, contact_id, movement):
     arm.ctl_flush_tb()
     call_ui(0xE4920, wave, point, contact_id, 1, patches=hooks)
     put(ui + 0x4C0, lift_mode)
-    if movement:
+    for movement in movements:
         put(point, float_word(400 + movement), float_word(200))
         call_ui(0xE49D8, wave, point, contact_id, patches=hooks)
     call_ui(0xE4A84, wave, point, contact_id, patches=hooks)
 
-    codes = (0x8A, 0x8E, 0x8B, 0x8F, 0x92, 0x93) if movement else (0x8A, 0x92, 0x94)
-    assert len(packets) == len(codes)
+    if movements:
+        codes = (0x8A, 0x8E, 0x8B, 0x8F) + (0x8E, 0x8F) * (len(movements) - 1) + (0x92, 0x93)
+    else:
+        codes = (0x8A, 0x92, 0x94)
+    assert len(packets) == len(codes), [hex(int.from_bytes(packet[:4], "little")) for packet in packets]
     for expected, packet in zip(codes, packets):
         arm.mem_write(packet_copy, packet)
         assert get(packet_copy)[0] == expected
         fields = [(0x32D736, 0x01, 1), (0x32D736, 0x35, contact_id)]
-        if expected == 0x8A or not movement:
+        if expected == 0x8A or not movements:
             fields.append((0x32DC90, 0x19, source_time))
         for getter, tag, value in fields:
             put(point, 0, 0)
             call_ui(getter, packet_copy, tag, point)
             assert arm.reg_read(regs[0]) == 1 and pair(*get(point, 2)) == value
-    return dict(zip(codes, packets))
+    return tuple(zip(codes, packets))
 
 
 def make_pad_packet(code):

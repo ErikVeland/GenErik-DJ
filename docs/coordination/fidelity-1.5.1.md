@@ -470,6 +470,16 @@ The host cases check both lift orders, explicit exits and cancellation at 44.1 a
 
 Physical event delivery and how the gesture feels remain part of deferred A10X acceptance. Evidence is in `TestBuilds/r994-pad-first-ownership.gfqjOB/`. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
 
+### R994 Repeated Freeze drags across file boundaries
+
+The original waveform handler emits a move notification and a displacement packet for each of four successive moves. The controller adds each displacement to the position it latched at drag start. The archive requests raw PCM at each displaced position, including negative requests near the start and requests beyond the end. Opposite movement sequences produced identical stereo PCM in all 30 pairs. The test varies cue location, rate, Key Lock and callbacks of 64 or 128 frames. It supplies tagged PCM within the fixture's file boundaries. [Scratch return disassembly](../../TestBuilds/ipad/r597-tdj1-superslicer-scratch-return.asm) · [ARM replay](../../tools/fidelity/arm_freeze_drag_boundaries.py)
+
+At 0.8× near file start, the first scratch read is 104 frames before zero with Key Lock off and 40 frames before zero with it on. TDJ1 waits for a render segment with readable scratch audio. The outgoing pad keeps the mix audible in the tested cases. GenErik clamps both starts to zero. Its scratch cursor at lift is 37 to 101 source frames ahead in those four cases.
+
+An additional half-speed control shows why the outgoing pad matters. With Key Lock on, the first scratch contribution arrives 320 or 384 output frames after drag start. The tagged TDJ1 mix has 128 or 256 silent frames in those captures. The GenErik handoff must keep available audio audible during that wait.
+
+At the file end, all ten GenErik cases end without scheduling a replacement. The archived scratch handler still requests a replacement, and the last audible sample differs between the two renderers. The host probe aligns the reported pad position before the drag and compares 30 resident and streamed pairs. Both host source modes gave the same positions and silence counts, with zero missed stream reads. The probe runs the transport on the Mac with tagged PCM and ready source pages. The exact file-start and EOF handoffs remain open. Evidence is in `TestBuilds/r994-freeze-drag-boundaries.pEWRb2/`.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)
