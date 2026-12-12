@@ -1,6 +1,7 @@
 #include "TDJTransport.h"
 #include "TDJKeylock.h"
 #include "TDJKeylockCache.h"
+#include "TDJPackedLoopPCM.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <float.h>
@@ -230,6 +231,7 @@ typedef struct {
     double source_frames_per_cache_frame;
     uint32_t frames;
     bool released, has_chunk_overlaps, waiting_for_tempo;
+    uint8_t packed_sample_bytes;
     float pcm[];
 } saved_loop_cache;
 
@@ -490,8 +492,44 @@ float tdj_saved_loop_cache_rate(double speed, double source_rate) {
     return (float)((double)(float)speed * source_rate / 44100);
 }
 
-bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
-                                     tdj_saved_loop_cache_request request, const float *pcm, uint32_t frames) {
+uint32_t tdj_keylock_cache_packed_capacity(unsigned sample_bytes) {
+    if (sample_bytes != 2 && sample_bytes != 3)
+        return 0;
+    size_t budget = 2 * TDJ_SAVED_LOOP_CACHE_MAX_FRAMES * sizeof(float);
+    size_t overlap = 2 * sample_bytes * TDJ_KEYLOCK_CACHE_OVERLAP;
+    return (uint32_t)((budget - overlap) / tdj_packed_loop_stride(sample_bytes)) * TDJ_KEYLOCK_CACHE_HOP
+        + TDJ_KEYLOCK_CACHE_OVERLAP;
+}
+
+size_t tdj_keylock_cache_packed_size(uint32_t frames, unsigned sample_bytes) {
+    if (frames < TDJ_KEYLOCK_CACHE_RECORD || frames > tdj_keylock_cache_packed_capacity(sample_bytes) ||
+        frames % TDJ_KEYLOCK_CACHE_HOP != TDJ_KEYLOCK_CACHE_OVERLAP)
+        return 0;
+    return (frames / TDJ_KEYLOCK_CACHE_HOP) * tdj_packed_loop_stride(sample_bytes)
+        + 2 * sample_bytes * TDJ_KEYLOCK_CACHE_OVERLAP;
+}
+
+static bool valid_saved_loop_pcm(const void *pcm, uint32_t frames, unsigned sample_bytes) {
+    if (sample_bytes) {
+        const uint8_t *record = pcm;
+        size_t stride = tdj_packed_loop_stride(sample_bytes);
+        float limit = FLT_MAX / tdj_packed_loop_sample_limit(sample_bytes);
+        for (unsigned i = 0; i < frames / TDJ_KEYLOCK_CACHE_HOP; ++i, record += stride) {
+            float scale = tdj_packed_loop_scale(record);
+            if (!(scale > 0 && scale <= limit))
+                return false;
+        }
+    } else {
+        const float *samples = pcm;
+        for (size_t i = 0; i < (size_t)frames * 2; ++i)
+            if (!isfinite(samples[i]))
+                return false;
+    }
+    return true;
+}
+
+static bool publish_saved_loop_pcm(tdj_engine *e, unsigned index, unsigned slot_index, tdj_saved_loop_cache_request request,
+                                   const void *pcm, size_t size, uint32_t frames, unsigned sample_bytes) {
     bool loop_slot = slot_index == 0 || slot_index == TDJ_SAVED_LOOP_ALTERNATE_SLOT;
     unsigned capacity = loop_slot ? TDJ_SAVED_LOOP_CACHE_MAX_FRAMES
         : TDJ_FREEZE_PAD_CACHE_CHUNKS * TDJ_KEYLOCK_CACHE_HOP + TDJ_KEYLOCK_CACHE_OVERLAP;
@@ -502,12 +540,20 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slo
         slot_index >= SAVED_LOOP_CACHE_SLOTS || (!loop_slot && request.loop_end != 0) ||
         (slot_index == TDJ_SAVED_LOOP_ALTERNATE_SLOT && request.loop_end == 0) ||
         (request.loop_prefix && request.loop_end == 0) ||
-        !pcm || frames < 2 || frames > capacity || request.first_frame >= (UINT64_C(1) << 53) ||
+        !pcm || frames < 2 || request.first_frame >= (UINT64_C(1) << 53) ||
         !(request.speed >= 0.125 && request.speed <= 8) || !(cache_rate >= 0.125f && cache_rate <= 8) ||
         (request.source_rate == 44100 && cache_rate == 1) ||
         !isfinite(request.loop_start) || request.loop_start < 0 || !isfinite(request.loop_end) ||
         (request.loop_end != 0 && request.loop_end - request.loop_start < 1))
         return false;
+    if (sample_bytes) {
+        size_t expected = tdj_keylock_cache_packed_size(frames, sample_bytes);
+        if (!loop_slot || !request.loop_end || request.loop_prefix || cache_rate == 1 || !expected || size != expected ||
+            request.first_frame % TDJ_KEYLOCK_CACHE_HOP)
+            return false;
+    } else if (frames > capacity) {
+        return false;
+    }
     saved_loop_cache_slot *entry = &e->saved_loop_caches[index][slot_index];
     if (atomic_load_explicit(&entry->ticket, memory_order_acquire) != request.ticket)
         return false;
@@ -534,22 +580,32 @@ bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slo
         atomic_store_explicit(&slot->state, state, memory_order_release);
         return false;
     }
-    for (size_t i = 0; i < (size_t)frames * 2; ++i) {
-        if (!isfinite(pcm[i])) {
-            atomic_store_explicit(&slot->state, state, memory_order_release);
-            return false;
-        }
+    if (!valid_saved_loop_pcm(pcm, frames, sample_bytes)) {
+        atomic_store_explicit(&slot->state, state, memory_order_release);
+        return false;
     }
-    memcpy(slot->pcm, pcm, (size_t)frames * 2 * sizeof(float));
+    memcpy(slot->pcm, pcm, size);
     slot->request = request;
     slot->source_frames_per_cache_frame = request.source_rate == 44100 ? request.speed
         : request.speed * request.source_rate / 44100;
     slot->frames = frames;
+    slot->packed_sample_bytes = (uint8_t)sample_bytes;
     slot->has_chunk_overlaps = cache_rate != 1 && request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
         frames > TDJ_KEYLOCK_CACHE_RECORD && frames % TDJ_KEYLOCK_CACHE_HOP == TDJ_KEYLOCK_CACHE_OVERLAP;
     ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
     atomic_store_explicit(&slot->state, ready ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE, memory_order_release);
     return ready;
+}
+
+bool tdj_publish_saved_loop_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
+                                     tdj_saved_loop_cache_request request, const float *pcm, uint32_t frames) {
+    return publish_saved_loop_pcm(e, index, slot_index, request, pcm, (size_t)frames * 2 * sizeof(float), frames, 0);
+}
+
+bool tdj_publish_saved_loop_packed_cache_at(tdj_engine *e, unsigned index, unsigned slot_index,
+                                           tdj_saved_loop_cache_request request, const uint8_t *pcm, size_t size,
+                                           uint32_t frames, unsigned sample_bytes) {
+    return sample_bytes && publish_saved_loop_pcm(e, index, slot_index, request, pcm, size, frames, sample_bytes);
 }
 
 static void return_saved_loop_cache(saved_loop_cache *slot) {
@@ -1020,11 +1076,39 @@ static double released_saved_loop_cache_offset(const saved_loop_cache *slot, con
     return align_saved_loop_cache_offset(slot, offset, transition->saved_loop_report_phase);
 }
 
+static inline void read_saved_loop_cache_frame(const saved_loop_cache *slot, unsigned frame, float *left, float *right) {
+    unsigned width = slot->packed_sample_bytes;
+    if (!width) {
+        *left = slot->pcm[2 * frame];
+        *right = slot->pcm[2 * frame + 1];
+        return;
+    }
+    unsigned record = frame / TDJ_KEYLOCK_CACHE_HOP;
+    unsigned last_record = slot->frames / TDJ_KEYLOCK_CACHE_HOP - 1;
+    if (record > last_record)
+        record = last_record;
+    const uint8_t *bytes = (const uint8_t *)slot->pcm + record * tdj_packed_loop_stride(width);
+    float scale = tdj_packed_loop_scale(bytes);
+    const uint8_t *pcm = bytes + sizeof(scale) + 2 * width * (frame - record * TDJ_KEYLOCK_CACHE_HOP);
+    *left = tdj_packed_loop_sample(pcm, width) * scale;
+    *right = tdj_packed_loop_sample(pcm + width, width) * scale;
+}
+
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
     if (!(offset >= 0 && offset < slot->frames - 1))
         return false;
     uint32_t first = (uint32_t)offset;
     float fraction = (float)(offset - first);
+    if (slot->packed_sample_bytes) {
+        read_saved_loop_cache_frame(slot, first, left, right);
+        if (fraction) {
+            float next_l, next_r;
+            read_saved_loop_cache_frame(slot, first + 1, &next_l, &next_r);
+            *left += (next_l - *left) * fraction;
+            *right += (next_r - *right) * fraction;
+        }
+        return true;
+    }
     float a = slot->pcm[2 * first], b = slot->pcm[2 * first + 1];
     *left = a + (slot->pcm[2 * first + 2] - a) * fraction;
     *right = b + (slot->pcm[2 * first + 3] - b) * fraction;
@@ -2251,11 +2335,12 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                 }
                 if (cache_loop_end && e->rate != 44100 && offset >= cache_loop_end - 1) {
                     // The second interpolation tap wraps to Loop In.
-                    unsigned last = 2 * (cache_loop_end - 1);
-                    unsigned first = 2 * cache_loop_start;
+                    float last_l, last_r, first_l, first_r;
+                    read_saved_loop_cache_frame(slot, cache_loop_end - 1, &last_l, &last_r);
+                    read_saved_loop_cache_frame(slot, cache_loop_start, &first_l, &first_r);
                     float fraction = (float)(offset - (cache_loop_end - 1));
-                    tail->left[i] = slot->pcm[last] + (slot->pcm[first] - slot->pcm[last]) * fraction;
-                    tail->right[i] = slot->pcm[last + 1] + (slot->pcm[first + 1] - slot->pcm[last + 1]) * fraction;
+                    tail->left[i] = last_l + (first_l - last_l) * fraction;
+                    tail->right[i] = last_r + (first_r - last_r) * fraction;
                 } else if (blending_prefix) {
                     // Retire the blend already playing as the cache runs out.
                     float cached_l, cached_r;

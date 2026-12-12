@@ -1,10 +1,12 @@
 #include "TDJKeylockCache.h"
+#include "TDJPackedLoopPCM.h"
 
 #include <Accelerate/Accelerate.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <new>
 
 #pragma clang fp contract(off)
@@ -325,7 +327,8 @@ struct tdj_keylock_cache {
             std::copy_n(lane.begin() + count, 3, lane.begin());
     }
 
-    tdj_keylock_cache_status step(tdj_grid_reset_read_frames read, void *context, float *output) {
+    template<typename WriteRecord>
+    tdj_keylock_cache_status step(tdj_grid_reset_read_frames read, void *context, WriteRecord writeRecord) {
         double postrollEnd = std::ceil(static_cast<double>(totalFrames) / rate) + TDJ_KEYLOCK_CACHE_POSTROLL;
         if (static_cast<double>(nextChunk) * TDJ_KEYLOCK_CACHE_HOP >= postrollEnd)
             return TDJ_KEYLOCK_CACHE_END;
@@ -343,7 +346,8 @@ struct tdj_keylock_cache {
         }
         if (queuedFrames < TDJ_KEYLOCK_CACHE_RECORD)
             return TDJ_KEYLOCK_CACHE_WORK;
-        std::copy_n(queue.begin(), TDJ_KEYLOCK_CACHE_RECORD * 2, output);
+        if (!writeRecord(queue.data()))
+            return TDJ_KEYLOCK_CACHE_INVALID;
         queuedFrames -= TDJ_KEYLOCK_CACHE_HOP;
         std::memmove(queue.data(), queue.data() + TDJ_KEYLOCK_CACHE_HOP * 2, queuedFrames * 2 * sizeof(float));
         ++nextChunk;
@@ -387,5 +391,41 @@ void tdj_keylock_cache_destroy(tdj_keylock_cache *cache) {
 
 tdj_keylock_cache_status tdj_keylock_cache_step(tdj_keylock_cache *cache, tdj_grid_reset_read_frames read,
                                                void *context, float *output) {
-    return cache && read && output ? cache->step(read, context, output) : TDJ_KEYLOCK_CACHE_RETRY;
+    if (!cache || !read || !output)
+        return TDJ_KEYLOCK_CACHE_RETRY;
+    return cache->step(read, context, [output](const float *pcm) {
+        std::copy_n(pcm, TDJ_KEYLOCK_CACHE_RECORD * 2, output);
+        return true;
+    });
+}
+
+tdj_keylock_cache_status tdj_keylock_cache_step_packed(tdj_keylock_cache *cache, tdj_grid_reset_read_frames read,
+                                                      void *context, uint8_t *output, size_t size,
+                                                      unsigned sample_bytes) {
+    size_t recordSize = tdj_keylock_cache_packed_size(TDJ_KEYLOCK_CACHE_RECORD, sample_bytes);
+    if (!cache || !read || !output || !recordSize || size < recordSize)
+        return TDJ_KEYLOCK_CACHE_INVALID;
+    return cache->step(read, context, [output, sample_bytes](const float *pcm) {
+        constexpr unsigned samples = 2 * TDJ_KEYLOCK_CACHE_RECORD;
+        float peak = 0;
+        for (unsigned i = 0; i < samples; ++i) {
+            if (!std::isfinite(pcm[i]))
+                return false;
+            peak = std::max(peak, std::abs(pcm[i]));
+        }
+        const float range = tdj_packed_loop_sample_limit(sample_bytes);
+        const float limit = range - 1;
+        const float scale = std::min(std::max(peak, 0x1p-20f) / limit, std::numeric_limits<float>::max() / range);
+        std::memcpy(output, &scale, sizeof(scale));
+        auto *bytes = output + sizeof(scale);
+        for (unsigned i = 0; i < samples; ++i, bytes += sample_bytes) {
+            const float clamped = std::clamp(pcm[i] / scale, -limit, limit);
+            const auto sample = static_cast<uint32_t>(static_cast<int32_t>(std::lrint(clamped)));
+            bytes[0] = static_cast<uint8_t>(sample);
+            bytes[1] = static_cast<uint8_t>(sample >> 8);
+            if (sample_bytes == 3)
+                bytes[2] = static_cast<uint8_t>(sample >> 16);
+        }
+        return true;
+    });
 }

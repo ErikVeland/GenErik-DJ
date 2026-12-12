@@ -201,7 +201,7 @@ import Testing
         let actual = try #require(plan.generate(asset: asset) {})
         let expected = try #require(expectedPlan.generate(asset: reference) {})
         #expect(actual.frames == expected.frames)
-        let cacheMatches = actual.pcm.elementsEqual(expected.pcm)
+        let cacheMatches = actual.storage == expected.storage
         #expect(cacheMatches, "The CAF preparation cache differs from the reference PCM.")
     }
 
@@ -261,7 +261,7 @@ import Testing
         let actual = try #require(plan.generate(asset: asset) {})
         let expected = try #require(expectedPlan.generate(asset: reference) {})
         #expect(actual.frames == expected.frames)
-        let cacheMatches = actual.pcm.elementsEqual(expected.pcm)
+        let cacheMatches = actual.storage == expected.storage
         #expect(cacheMatches, "The WAV preparation cache differs from the expected native PCM.")
     }
 
@@ -286,7 +286,11 @@ import Testing
         let plan = try #require(SavedLoopKeylockPlan(state: state, asset: asset, padCue: rate))
         let actual = try #require(plan.generate(asset: asset) {})
         if format == .m4a || format == .alac { #expect(plan.request(ticket: 1).normalised_input) }
-        #expect(actual.pcm.contains { abs($0) > 0.1 })
+        guard case .samples(let pcm) = actual.storage else {
+            Issue.record("The unlooped pad did not return float PCM.")
+            return
+        }
+        #expect(pcm.contains { abs($0) > 0.1 })
         let workerReads = [44000..<46048] + stride(from: 46048, to: 88200, by: 1024).map { $0..<min(88200, $0 + 1024) }
         let seeks = [0..<1, 1..<2049, 65531..<67579, 59..<1444, 88000..<88200, 88199..<88200]
         let signedPCM = try checkSavedLoopReferenceSeeks(
@@ -300,7 +304,7 @@ import Testing
         let expectedPlan = try #require(SavedLoopKeylockPlan(state: state, asset: reference, padCue: rate))
         let expected = try #require(expectedPlan.generate(asset: reference) {})
         #expect(actual.frames == expected.frames)
-        let cacheMatches = actual.pcm.elementsEqual(expected.pcm)
+        let cacheMatches = actual.storage == expected.storage
         #expect(cacheMatches, "The \(format) preparation cache differs from the reference PCM.")
     }
 

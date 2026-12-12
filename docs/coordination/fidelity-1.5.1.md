@@ -318,6 +318,16 @@ Across 128 paired lifts, the corrected renderer matched every TDJ1 deadline and 
 
 The 28 earlier nominal releases reproduced their baseline results. All 84 stereo varispeed seam controls, 30 focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Physical acceptance remains deferred. Clock traces, replays and input hashes are in `TestBuilds/r994-loop-exit-clock/`.
 
+### R994 Packed saved-loop preparation
+
+GenErik can now prepare the whole Key Lock span for saved loops that exceed the float cache and fit in packed PCM. It uses 24-bit storage when that fits the full span and 16-bit storage when the longer span needs it. The worker packs each finished record from its existing synthesis queue. Only the final overlap stays in the buffer. One scale per record keeps the quantisation step small in quiet passages and supports peaks above full scale.
+
+Both the preparation buffer and each published payload stay within 1,128,440 bytes. The largest tested four-beat payload used 1,110,666 bytes. The longest tested six-beat payload used 1,092,716 bytes for 273,055 frames. The renderer reads the packed records in place. Preparation keeps the idle gate. Recall checks the track generation, rate and ticket before it admits the cache. Loops that exceed both packed limits still get a prepared opening and continue with live Key Lock.
+
+The production worker and renderer completed 184 paired host replays against TDJ1. They used two stereo excerpts, four- and six-beat loops at 0.5× and 0.625×, and both Sync settings. The 32 held cases each ran through two wraps. All 152 Flux lifts matched the reference deadline and destination. The largest relative stereo RMS error was 0.0027% over a held loop and 0.013% at a handoff. Resident and streamed audio matched sample for sample with zero missed reads. The replay also rejected stale tickets and truncated payloads.
+
+The focused Swift tests passed, including ten loop cases across 44.1 and 48 kHz output. The native renderer and iOS ARM64 syntax checks passed. Two streamed Flux lifts passed AddressSanitizer and UndefinedBehaviorSanitizer. Across eight Mac trials at 128 frames, the median 95th-percentile render time was 18.73 microseconds with packed PCM and 18.75 microseconds with float PCM. Physical acceptance remains deferred. Source digests and results are in `TestBuilds/r994-packed-saved-loop-production/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)

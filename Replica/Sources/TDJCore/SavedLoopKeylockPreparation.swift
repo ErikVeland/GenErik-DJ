@@ -20,6 +20,16 @@ enum SavedLoopPCMInput: Sendable {
     }
 }
 
+struct PreparedSavedLoopPCM: Sendable {
+    enum Storage: Equatable, Sendable {
+        case samples([Float])
+        case packed([UInt8], sampleBytes: UInt32)
+    }
+
+    let storage: Storage
+    let frames: UInt32
+}
+
 struct SavedLoopKeylockPlan: Equatable, Sendable {
     private static let hop = UInt64(TDJ_KEYLOCK_CACHE_HOP)
     private static let overlap = UInt64(TDJ_KEYLOCK_CACHE_OVERLAP)
@@ -40,6 +50,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     let frames: UInt64
     private let minimumFrames: UInt64
     private let loopPrefix: Bool
+    private let packedSampleBytes: UInt32
 
     init?(state: DeckPlaybackSnapshot, asset: PCMAsset, padCue: Double? = nil) {
         guard state.keylock, !state.loopRolling, state.adaptiveMap == nil, state.grooveSync == nil,
@@ -78,18 +89,31 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         let requiredUntil = UInt64((max(start, end) / cacheSpeed).rounded(.up)) + 2
         let firstFrame = first * Self.hop
         guard requiredUntil > firstFrame else { return nil }
-        let prefix = padCue == nil && requiredUntil - firstFrame > Self.capacity
+        let wholeLoop = requiredUntil - firstFrame
+        let playableUntil = (Double(asset.frames) / (state.speed * (rate / 44100))).rounded(.up)
+        let desired = UInt64(min(playableUntil, Double(requiredUntil)) + Self.postroll) - firstFrame
+        var sampleBytes: UInt32 = 0
+        var capacity = Self.capacity
+        if padCue == nil && stretch != 1 && wholeLoop > capacity {
+            let packed24 = UInt64(tdj_keylock_cache_packed_capacity(3))
+            let packed16 = UInt64(tdj_keylock_cache_packed_capacity(2))
+            if desired <= packed24 {
+                sampleBytes = 3
+                capacity = packed24
+            } else if wholeLoop <= packed16 {
+                sampleBytes = 2
+                capacity = packed16
+            }
+        }
+        let prefix = padCue == nil && wholeLoop > capacity
         let openingUntil = UInt64((start / cacheSpeed + Self.postroll).rounded(.up)) + 2
         let minimum = (prefix ? openingUntil : requiredUntil) - firstFrame
-        guard minimum <= Self.capacity else { return nil }
+        guard minimum <= capacity else { return nil }
 
-        let playableUntil = (Double(asset.frames) / (state.speed * (rate / 44100))).rounded(.up)
-        let desiredUntil = min(playableUntil, Double(requiredUntil)) + Self.postroll
-        let desired = max(minimum, UInt64(desiredUntil) - first * Self.hop)
         // Keep a full record between the cache fade and Loop Out.
-        let maxChunks = (Self.capacity - Self.overlap) / Self.hop - (prefix ? 1 : 0)
+        let maxChunks = (capacity - Self.overlap) / Self.hop - (prefix ? 1 : 0)
         let chunks = padCue == nil
-            ? min(maxChunks, (desired + Self.hop - 1) / Self.hop)
+            ? min(maxChunks, (max(minimum, desired) + Self.hop - 1) / Self.hop)
             : UInt64(TDJ_FREEZE_PAD_CACHE_CHUNKS)
         generation = state.generation
         speed = state.speed
@@ -104,6 +128,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         frames = chunks * Self.hop + Self.overlap
         minimumFrames = minimum
         loopPrefix = prefix
+        packedSampleBytes = sampleBytes
     }
 
     func request(ticket: UInt64) -> tdj_saved_loop_cache_request {
@@ -111,13 +136,13 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
               loop_end: end, source_rate: sourceRate, normalised_input: normalisedFile != nil, loop_prefix: loopPrefix)
     }
 
-    func generate(asset: PCMAsset, check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
+    func generate(asset: PCMAsset, check: () throws -> Void) throws -> PreparedSavedLoopPCM? {
         try withoutActuallyEscaping(check) { check in
             try generateCache(asset: asset, check: check)
         }
     }
 
-    private func generateCache(asset: PCMAsset, check: @escaping () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
+    private func generateCache(asset: PCMAsset, check: @escaping () throws -> Void) throws -> PreparedSavedLoopPCM? {
         try check()
         if let normalisedFile {
             let atReferenceRate = sourceRate == ReferenceSavedLoopPCMReader.rate
@@ -167,7 +192,7 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
     }
 
     private func generateCache(sourceFrames: UInt64, reader: TransportPCMReader,
-                               check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
+                               check: () throws -> Void) throws -> PreparedSavedLoopPCM? {
         if cacheRate == 1 {
             return try generateUnity(sourceFrames: sourceFrames, reader: reader, check: check)
         }
@@ -175,16 +200,28 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         defer { tdj_keylock_cache_destroy(worker) }
         let context = Unmanaged.passRetained(reader)
         defer { context.release() }
-        var pcm = [Float](repeating: 0, count: Int(frames * 2))
+        let sampleBytes = packedSampleBytes
+        let recordBytes = tdj_keylock_cache_packed_size(UInt32(Self.record), sampleBytes)
+        var packed = [UInt8](repeating: 0, count: tdj_keylock_cache_packed_size(UInt32(frames), sampleBytes))
+        var pcm = [Float](repeating: 0, count: sampleBytes == 0 ? Int(frames * 2) : 0)
         var filled: UInt64 = 0
         while filled + Self.record <= frames {
             try check()
-            let result = pcm.withUnsafeMutableBufferPointer {
-                tdj_keylock_cache_step(worker, TransportPCMReader.copy, context.toOpaque(),
-                                       $0.baseAddress! + Int(filled * 2))
+            let result: tdj_keylock_cache_status
+            if sampleBytes != 0 {
+                let bytes = tdj_keylock_cache_packed_size(UInt32(filled + Self.record), sampleBytes)
+                result = packed.withUnsafeMutableBufferPointer {
+                    tdj_keylock_cache_step_packed(worker, TransportPCMReader.copy, context.toOpaque(),
+                                                  $0.baseAddress! + (bytes - recordBytes), recordBytes, sampleBytes)
+                }
+            } else {
+                result = pcm.withUnsafeMutableBufferPointer {
+                    tdj_keylock_cache_step(worker, TransportPCMReader.copy, context.toOpaque(),
+                                           $0.baseAddress! + Int(filled * 2))
+                }
             }
             if result == TDJ_KEYLOCK_CACHE_END { break }
-            if result == TDJ_KEYLOCK_CACHE_RETRY {
+            if result == TDJ_KEYLOCK_CACHE_RETRY || result == TDJ_KEYLOCK_CACHE_INVALID {
                 try check()
                 return nil
             }
@@ -193,11 +230,16 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         try check()
         let written = filled + Self.overlap
         guard filled > 0, written >= minimumFrames else { return nil }
-        return (pcm, UInt32(written))
+        if sampleBytes != 0 {
+            let size = tdj_keylock_cache_packed_size(UInt32(written), sampleBytes)
+            packed.removeLast(packed.count - size)
+            return .init(storage: .packed(packed, sampleBytes: sampleBytes), frames: UInt32(written))
+        }
+        return .init(storage: .samples(pcm), frames: UInt32(written))
     }
 
     private func generateUnity(sourceFrames: UInt64, reader: TransportPCMReader,
-                               check: () throws -> Void) throws -> (pcm: [Float], frames: UInt32)? {
+                               check: () throws -> Void) throws -> PreparedSavedLoopPCM? {
         let first = firstChunk * Self.hop
         guard first < sourceFrames else { return nil }
         let remaining = sourceFrames - first
@@ -213,6 +255,6 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
             }
         }
         try check()
-        return (pcm, UInt32(written))
+        return .init(storage: .samples(pcm), frames: UInt32(written))
     }
 }

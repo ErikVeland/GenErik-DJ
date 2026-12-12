@@ -367,8 +367,9 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     }
 }
 
-@Test(arguments: [0.5, 0.625], [44_100.0, 48_000.0])
-@MainActor func longSavedLoopStartsPreparedAndContinuesAfterTheCache(speed: Double, outputRate: Double) async throws {
+@Test(arguments: [(0.5, 4.0), (0.625, 4.0), (0.5, 6.0), (0.625, 6.0), (0.5, 8.0)], [44_100.0, 48_000.0])
+@MainActor func longSavedLoopUsesPackedAudioWhenTheWholeLoopFits(scenario: (Double, Double), outputRate: Double) async throws {
+    let (speed, beats) = scenario
     let rate = 44_100.0
     let asset = try tonalAsset(rate: rate, seconds: 5)
     let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
@@ -383,7 +384,9 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
         if prepare {
             let parked = try #require(core.snapshot())
             let plan = try #require(SavedLoopKeylockPlan(state: parked.a, asset: asset))
-            #expect(plan.frames <= UInt64(TDJ_SAVED_LOOP_CACHE_MAX_FRAMES))
+            let packed = (4...6).contains(beats)
+            #expect(plan.request(ticket: 1).loop_prefix == (beats > 6))
+            #expect((plan.frames > UInt64(TDJ_SAVED_LOOP_CACHE_MAX_FRAMES)) == packed)
             let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
             try #require(await work.value)
         }
@@ -392,16 +395,18 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
         return (core, output.left, output.right)
     }
 
-    let (prepared, preparedLeft, preparedRight) = try await preview(beats: 4, prepare: true)
+    let (prepared, preparedLeft, preparedRight) = try await preview(beats: beats, prepare: true)
     let (_, expectedLeft, expectedRight) = try await preview(beats: 1, prepare: true)
-    let (cold, coldLeft, _) = try await preview(beats: 4, prepare: false)
-    let matchesShortLoop = preparedLeft == expectedLeft && preparedRight == expectedRight
-    #expect(matchesShortLoop)
+    let (cold, coldLeft, _) = try await preview(beats: beats, prepare: false)
+    let errors = zip(preparedLeft, expectedLeft).map { abs($0 - $1) }
+        + zip(preparedRight, expectedRight).map { abs($0 - $1) }
+    #expect(try #require(errors.max()) < 2e-5)
     let differsFromCold = preparedLeft != coldLeft
     #expect(differsFromCold)
     var continuous = true
-    for start in stride(from: 2048, to: Int(3.18 * outputRate), by: 128) {
-        let count = min(128, Int(3.18 * outputRate) - start)
+    let afterWrap = Int((beats / (2 * speed) + 0.1) * outputRate)
+    for start in stride(from: 2048, to: afterWrap, by: 128) {
+        let count = min(128, afterWrap - start)
         let samples = prepared.renderOffline(frames: count)
         _ = cold.renderOffline(frames: count)
         continuous = continuous && samples.left.allSatisfy(\.isFinite) && samples.right.allSatisfy(\.isFinite)
@@ -433,7 +438,11 @@ func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) thro
     #expect(Int(cache.frames) < fileEnd + 4096 + 2455)
     let tail = (fileEnd + 255)..<(fileEnd + 512)
     try #require(tail.upperBound <= cache.frames)
-    #expect(cache.pcm[(tail.lowerBound * 2)..<(tail.upperBound * 2)].contains { abs($0) > 1e-5 })
+    guard case .samples(let pcm) = cache.storage else {
+        Issue.record("The short loop did not return float PCM.")
+        return
+    }
+    #expect(pcm[(tail.lowerBound * 2)..<(tail.upperBound * 2)].contains { abs($0) > 1e-5 })
 }
 
 @Test func nativeWAVCacheAtEffectiveUnityUsesRawStereo() throws {
@@ -453,7 +462,8 @@ func parkedSavedLoopCacheRetainsTheFileEndTail(speed: Double, rate: Double) thro
     let reader = try asset.liveVocalReader()
     var source = [Float](repeating: 0, count: Int(cache.frames) * 2)
     try source.withUnsafeMutableBufferPointer { try reader(first, Int(cache.frames), $0.baseAddress!) }
-    #expect(cache.pcm == source)
+    let matches = cache.storage == .samples(source)
+    #expect(matches)
 }
 
 @Test func unityKeylockBypassIsSampleIdentical() throws {

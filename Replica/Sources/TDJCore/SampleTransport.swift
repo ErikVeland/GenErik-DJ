@@ -798,9 +798,18 @@ public final class SampleTransport: @unchecked Sendable {
                     }
                     guard let prepared = try plan.generate(asset: asset, check: checkWork) else { return false }
                     try checkWork()
-                    return prepared.pcm.withUnsafeBufferPointer {
-                        tdj_publish_saved_loop_cache_at(self.pointer, index, slot, plan.request(ticket: ticket),
-                                                        $0.baseAddress, prepared.frames)
+                    let request = plan.request(ticket: ticket)
+                    switch prepared.storage {
+                    case .samples(let pcm):
+                        return pcm.withUnsafeBufferPointer {
+                            tdj_publish_saved_loop_cache_at(self.pointer, index, slot, request, $0.baseAddress,
+                                                            prepared.frames)
+                        }
+                    case .packed(let pcm, let sampleBytes):
+                        return pcm.withUnsafeBufferPointer {
+                            tdj_publish_saved_loop_packed_cache_at(self.pointer, index, slot, request, $0.baseAddress,
+                                                                   $0.count, prepared.frames, sampleBytes)
+                        }
                     }
                 }
             } catch is CancellationError {
