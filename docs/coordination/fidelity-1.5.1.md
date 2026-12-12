@@ -580,6 +580,36 @@ requested return positions. All lift deadlines matched. The archive requested so
 farther into the track at the return. The pad PCM matched before scratch started. Trace the source frame
 conversion through the archived scratch voice and lift message before changing the app's return position.
 
+### R994 Native WAV scratch lift source clock
+
+The archived projection at `0x176610` divides the raw scratch source frame by 44,100 to get its timestamp.
+The resulting beat passes through `0x1785F0` to the replacement cache. The cache reads the native WAV at
+the file rate relative to 44.1 kHz. The replay reconstructed this calculation in 24 pairs across four file
+rates and two deck speeds. Changing the sound metadata rate alone left the results the same.
+
+The 48 kHz music replay compared both voices at the scheduled handoff. TDJ1 read 266.1–266.6 ms farther into
+the file than GenErik. Using the declared WAV rate as the only changed divisor cut the remaining difference
+to 0.25–7.69 ms. The lift deadlines stayed the same in all 48 cases. The remaining difference includes the
+raw scratch entry and cursor advance.
+
+GenErik projects the return from the held source frame on its native clock. All 16 host cases verified the
+projected handoff, cached return and parking on the cue. They covered both lift orders and two pad slots
+at 44.1, 48, 96 and 192 kHz. The continuous fixtures at 48, 96 and 192 kHz stayed audible in every tested
+return block. At 44.1 kHz the sparse fixture includes silent passages.
+
+The non-WAV decoder needs a separate cache input. The Mac Core Audio probe decoded first at the native rate
+and then converted to TDJ1's 44.1 kHz signed stereo format. For a late seek it aligned the converter phase
+to the file's encoder priming. It rounded that priming to the nearest 44.1 kHz frame for the output offset.
+A read near the beginning used the sequential decoder.
+
+With at least one conversion phase of lead, all 320 window checks matched sequential PCM byte for byte.
+The inputs were 32 and 48 kHz MP3s and 48 and 96 kHz AIFFs from two stereo excerpts. At 48 kHz one phase
+spans 160 file frames. Truncating the output priming caused a one-frame error at 32 kHz. A single
+converter that sought directly in 48 kHz MP3s also differed from its sequential PCM after seeks with
+packet-aligned lead. Production delivery and iPad codec qualification remain open.
+
+Evidence is in `TestBuilds/r994-wav-lift-coordinates.zugTYd/`. Physical acceptance stays deferred.
+
 ### R994 Freeze drag return at file end
 
 The replay sends the saved-loop Freeze drag and lift through the archived scratch handler at `0x17FEE0`. It reads the

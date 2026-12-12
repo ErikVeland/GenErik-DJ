@@ -149,7 +149,9 @@
 - [x] Verify the signed lead-in and return clock across 44.1, 48, 96 and 192 kHz sources. [Source-rate comparison](../../coordination/fidelity-1.5.1.md#r994-freeze-file-start-clock-across-source-rates)
 - [x] Trace the WAV and Core Audio source formats. Compare the native worker with archived 48 kHz WAV cache PCM. [Source format and PCM evidence](../../coordination/fidelity-1.5.1.md#r994-key-lock-input-for-wav-at-other-rates)
 - [x] Use the archived cache rate for native-rate WAV preparation and playback. Compare 48 kHz pad and settled PCM with archived cache records and verify resident and streamed recall. [Native-rate WAV evidence](../../coordination/fidelity-1.5.1.md#r994-native-rate-wav-saved-loop-preparation)
-- [ ] Verify TDJ1 scratch and lift source positions for 48 kHz WAVs. Compare the full archived mix and extend the source-rate and file-format coverage.
+- [x] Trace the different TDJ1 and GenErik lift positions. Verify prepared recall clocks at 44.1, 48, 96 and 192 kHz in GenErik. [Scratch lift source clock](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-lift-source-clock)
+- [x] Qualify bounded Core Audio PCM seeks with encoder priming on local AIFF and MP3 fixtures. [Core Audio seek evidence](../../coordination/fidelity-1.5.1.md#r994-native-wav-scratch-lift-source-clock)
+- [ ] Deliver the qualified Core Audio cache input through GenErik preparation and recall. Compare the remaining scratch entry and cursor advance in the native-rate WAV mix.
 - [ ] Verify the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance

@@ -1361,7 +1361,9 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [44100.0, 48000.0], [(false, false), (false, true), (true, false), (true, true)])
+    @Test(
+        .timeLimit(.minutes(1)), arguments: [44100.0, 48000.0, 96000.0, 192000.0],
+        [(false, false), (false, true), (true, false), (true, true)])
     @MainActor func savedFreezePadsUseTheirOwnPreparedKeyLockReturns(
         rate: Double, gestures: (padFirst: Bool, waveformAudible: Bool)
     ) async throws {
@@ -1413,17 +1415,29 @@ import Testing
             waveform(.moved, x: 0.55)
             await streamed.flushSourcePreparations()
             for _ in 0..<4 { _ = streamed.core.renderOffline(frames: 128) }
+            let scratchFrame = try #require(streamed.core.snapshot()?.a.sourceFrame)
             if padFirst { #expect(model.finishHotcuePad(slot: slot, deck: .a)) }
             waveform(.ended, x: 0.55)
             await streamed.flushSourcePreparations()
-            let released = try #require(streamed.core.snapshot()?.a)
+            let release = try #require(streamed.core.snapshot())
+            let released = release.a
             #expect(released.speed == 0.8)
             #expect(released.keylock)
             try #require(released.jumpPending && released.touchActive)
             #expect(released.pendingGridReset == nil)
+            let secondsUntilReturn = (released.pendingJumpBeat - release.masterBeat) * 60 / release.masterBPM
+            let cacheLead = Double(Int(255 / Float(released.speed)))
+            let fadeLead = (cacheLead - 255) * released.speed * rate / 44100
+            let projectedFrame = scratchFrame + secondsUntilReturn * rate * released.speed - fadeLead
+            let roundingAllowance = rate * 60 / (2 * 4096 * release.masterBPM) + 3 * rate / 44100
+            #expect(abs(released.pendingJumpFrame - projectedFrame) <= roundingAllowance)
             for _ in 0..<8 {
                 let audio = streamed.core.renderOffline(frames: 128)
                 #expect(audio.left.allSatisfy(\.isFinite) && audio.right.allSatisfy(\.isFinite))
+                if rate != 44100 {
+                    // The fixtures at the other rates contain continuous audio.
+                    #expect(audio.left.contains { abs($0) > 1e-5 })
+                }
             }
             #expect(streamed.core.snapshot()?.a.jumpPending == false)
             #expect(model.finishHotcuePad(slot: slot, deck: .a))
