@@ -82,6 +82,38 @@ def nml_comparison(tool, collection, output):
     return result
 
 
+def recommendation_order_comparison(archive, host, catalogue):
+    names = [scenario["name"] for scenario in catalogue["scenarios"]]
+    identities = {track["id"] for track in catalogue["tracks"]} | {catalogue["seed"]["id"]}
+
+    def top_tens(capture):
+        by_name = {}
+        for line in capture.splitlines():
+            row = json.loads(line)
+            name = row["scenario"]
+            ids = [match["id"] for match in row["result"]]
+            if name not in names or name in by_name or len(ids) < 10:
+                raise ValueError("Expected one top-ten list per catalogue scenario.")
+            if len(ids) != len(set(ids)) or not set(ids).issubset(identities):
+                raise ValueError("The capture contains duplicate or unknown track IDs.")
+            by_name[name] = ids[:10]
+        if set(by_name) != set(names):
+            raise ValueError("The capture is missing a catalogue scenario.")
+        return by_name
+
+    expected, actual = top_tens(archive), top_tens(host)
+    scenarios = [{"name": name, "tdj1": expected[name], "generik": actual[name]} for name in names]
+    differences = sum(row["tdj1"] != row["generik"] for row in scenarios)
+    order = f"Top-ten order differs in {differences} of {len(scenarios)} shared catalogue scenarios."
+    if not differences:
+        order = f"Top-ten order agrees in all {len(scenarios)} synthetic catalogue scenarios."
+    return {
+        "status": "different" if differences else "unverified",
+        "evidence": f"{order} Original visible indicators and real library history still require comparison.",
+        "scenarios": scenarios,
+    }
+
+
 def compare(args, rubric):
     reference = args.reference.read_bytes()
     if digest(args.reference) != rubric["reference_sha256"]:
@@ -279,6 +311,24 @@ def compare(args, rubric):
         if cadence is not None and overlap is not None and "timer interval 0.03333333 seconds" in cadence:
             check("R04", False, "On the archived 30 Hz fallback timer, 600 centred updates leave both partner "
                   "IDs unset at 20 s. GenErik learns both IDs at 20 s on the same clock. Original restart remains open.")
+
+    if passed("offlineFidelityRecommendations"):
+        archive = command([sys.executable, HERE / "arm_recommendation_catalogue.py", args.reference],
+                          args.output / "arm-recommendation-catalogue.log")
+        reference_logs["recommendation_catalogue"] = archive is not None
+        if archive is None:
+            open_case("R05", "The archived recommendation replay did not complete. See arm-recommendation-catalogue.log.")
+        else:
+            fixture = HERE / "recommendation_catalogue.json"
+            try:
+                host = (args.output / "host-recommendations.jsonl").read_text()
+                report = recommendation_order_comparison(archive, host, json.loads(fixture.read_text()))
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                open_case("R05", f"The paired recommendation capture is incomplete or invalid. {error}")
+            else:
+                report["catalogue_sha256"] = digest(fixture)
+                (args.output / "recommendation-comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+                evidence["R05"] = {key: report[key] for key in ("status", "evidence")}
 
     exports = args.output / "exports" / "wav"
     wavs = sorted(exports.glob("*.wav"))

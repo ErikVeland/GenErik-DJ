@@ -46,6 +46,8 @@ export CLANG_MODULE_CACHE_PATH="$FidelityRoot/Replica/.cache/clang"
 export SWIFTPM_MODULECACHE_OVERRIDE="$FidelityRoot/Replica/.cache/swift"
 export GENERIK_FIDELITY_LOADER_INPUT="$output/arm-loader.json"
 export GENERIK_FIDELITY_LOADER_OUTPUT="$output/host-loader.json"
+export GENERIK_FIDELITY_RECOMMENDATIONS_INPUT="$FidelityRoot/tools/fidelity/recommendation_catalogue.json"
+export GENERIK_FIDELITY_RECOMMENDATIONS_OUTPUT="$output/host-recommendations.jsonl"
 export GENERIK_EXPORT_EVIDENCE="$output/exports"
 
 build_flags=(--package-path Replica --build-system native --scratch-path .build)
@@ -55,6 +57,7 @@ xcrun clang++ -dynamiclib "$products"/CTDJTransport.build/*.o -framework Acceler
 
 host_cases=(
     offlineFidelityLoader
+    offlineFidelityRecommendations
     fixedRateSlicerColdRowsKeepAudioUntilReadyAndCancelSafely
     superSlicerFluxReleaseKeepsOtherDeckSamplesAndClockExact
     superSlicerPitchRateFollowsTheRowAndStaysFixedWithinIt
