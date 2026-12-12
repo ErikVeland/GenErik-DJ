@@ -381,6 +381,50 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(state.sourceFrame == 48_384.375)
 }
 
+@Test(arguments: [48_000.0, 96_000.0])
+@MainActor func longSavedLoopTempoReturnKeepsFluxDestination(outputRate: Double) async throws {
+    let rate = 44_100.0
+    let loop = rate..<(rate * 9)
+    let core = try SampleTransport(sampleRate: outputRate)
+    let asset = try tonalAsset(rate: rate, seconds: 11)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let generation = try core.reserveLoad(
+        asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop, fluxEnabled: true)
+    try core.submitPreparedLoad(generation: generation)
+    for speed in [0.5, 0.625] {
+        try core.setFreeRate(speed, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        let parked = try #require(core.snapshot())
+        let work = try #require(core.prepareSavedLoopCache(deck: .a, snapshot: parked))
+        try #require(await work.value)
+    }
+    let peer = try tonalAsset(rate: rate, seconds: 24)
+    try core.play(deck: .b, generation: core.load(peer, deck: .b, grid: grid, synced: false))
+
+    func advance(from start: Int, to end: Int) {
+        let first = Int((Double(start) * outputRate / rate).rounded())
+        let last = Int((Double(end) * outputRate / rate).rounded())
+        for offset in stride(from: first, to: last, by: 128) {
+            _ = core.renderOffline(frames: min(last - offset, 128))
+        }
+    }
+
+    try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 0, preview: true))
+    advance(from: 0, to: 564_736)
+    try core.setFreeRate(0.5, deck: .a, generation: generation)
+    advance(from: 564_736, to: 568_832)
+    try core.setFreeRate(0.625, deck: .a, generation: generation)
+    advance(from: 568_832, to: 572_928)
+
+    try core.submit(.promoteHotcue(.a, generation, frame: loop.lowerBound, quantum: 0))
+    try core.submit(.releasePromotedHotcue(.a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
+    core.processControlsWhileIdle()
+
+    let state = try #require(core.snapshot()?.a)
+    #expect(state.jumpPending)
+    #expect(state.pendingLoopPosition == 48_708)
+}
+
 @Test(arguments: [false, true])
 @MainActor func savedLoopRecallUsesTheMatchingParkedCacheWhileThePeerPlays(synced: Bool) async throws {
     let rate = 44_100.0

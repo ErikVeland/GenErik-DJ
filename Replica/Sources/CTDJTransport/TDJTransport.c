@@ -1218,6 +1218,13 @@ static double saved_loop_cache_offset(const saved_loop_cache *slot, double posit
     return (output_rate == 44100 ? round(frame) : frame) - slot->request.first_frame;
 }
 
+static double saved_loop_cache_reference_position(const saved_loop_cache *slot, double position,
+                                                  double output_rate, uint64_t frame, double phase) {
+    double reference = (double)frame * 44100 / output_rate;
+    double offset = position / slot->source_frames_per_cache_frame - phase + (round(reference) - reference);
+    return round(offset) * slot->source_frames_per_cache_frame;
+}
+
 static double align_saved_loop_cache_offset(const saved_loop_cache *slot, double offset, double phase) {
     if (!phase)
         return offset;
@@ -3260,9 +3267,12 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         (!follows_exit && d->position < d->loop_start))
         return (saved_loop_tempo_change){0};
 
-    uint64_t lead = saved_loop_tempo_lead(e->rate);
     unsigned fade_length = prepared_hotcue_fade_length(e->rate);
-    uint64_t deadline = e->frame + lead;
+    double reference = (double)e->frame * 44100 / e->rate;
+    double closest = round(reference);
+    uint64_t deadline = held && e->rate > 44100
+        ? (uint64_t)round((closest + SAVED_LOOP_TEMPO_LEAD) * e->rate / 44100)
+        : e->frame + saved_loop_tempo_lead(e->rate);
     uint64_t queued_deadline = queued_exit ? promoted_exit_output_frame(e, index) : 0;
     uint64_t one_reference_frame = (uint64_t)round(e->rate / 44100);
     /**
@@ -3271,7 +3281,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     bool keeps_queued_exit = queued_exit && deadline > queued_deadline + one_reference_frame;
     follows_exit |= keeps_queued_exit;
     unsigned remaining_fade = fade->age < fade->length && (repeating_edit || releasing) ? fade->length - fade->age : 0;
-    if (remaining_fade && remaining_fade + fade_length > lead + 1)
+    if (remaining_fade && remaining_fade + fade_length > deadline - e->frame + 1)
         return (saved_loop_tempo_change){0};
     const saved_loop_tempo_queue *queue = &d->queued_tempo_changes;
     bool has_pending = d->tempo_change.deadline && d->tempo_change.keeps_loop == held;
@@ -3285,18 +3295,20 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     // Plan in 44.1 kHz frames and convert the result back to the file clock.
     double source_scale = d->asset->rate / 44100;
     double position = d->position / source_scale;
-    if (e->rate != 44100 && follows_exit && !queued_exit && !fade->promoted_signed_entry) {
+    saved_loop_cache *preview_slot = e->active_saved_loop_cache[index];
+    bool prepared_held = held && e->rate > 44100 && preview_slot && saved_loop_cache_matches(e, d, preview_slot);
+    if (prepared_held) {
+        position = saved_loop_cache_reference_position(preview_slot, d->position, e->rate, e->frame,
+                                                       t->saved_loop_preview_phase) / source_scale;
+    } else if (e->rate != 44100 && follows_exit && !queued_exit && !fade->promoted_signed_entry) {
         // Convert the report relative to the incoming voice start before snapping to the source grid.
-        double now = (double)e->frame * 44100 / e->rate;
-        double phase = round(now) - now - t->saved_loop_report_phase;
+        double phase = closest - reference - t->saved_loop_report_phase;
         // Round an exact half-frame up if resampling leaves it one representable value low.
         position = nextafter(position + phase * outgoing_speed, INFINITY);
         if (remaining_fade && fade->length == fade_length)
             report_lead = fmax(0, PREPARED_HOTCUE_FADE_LEAD - round(fade->age * 44100.0 / e->rate + phase));
     }
     double raw_report = round(position) + report_lead;
-    double reference = (double)e->frame * 44100 / e->rate;
-    double closest = round(reference);
     double report = saved_loop_tempo_source_report(e, index, raw_report, (float)previous_speed, master_bpm, closest);
     // Project on the retiring voice clock, then convert to the new cache index.
     double projected = trunc(report + SAVED_LOOP_TEMPO_LEAD * (double)(float)previous_speed);
@@ -3974,6 +3986,12 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
                                           : released && slot->released);
     d->position = entry;
     d->prepared_end_speed = 0;
+    double preview_phase = 0;
+    if (held && e->rate > 44100 && !change->starts_past_loop) {
+        // Recover the reference deadline before its output-frame rounding.
+        double reference_deadline = round((double)change->deadline * 44100 / e->rate);
+        preview_phase = reference_deadline - PREPARED_HOTCUE_FADE_LEAD - (double)e->frame * 44100 / e->rate;
+    }
     t->saved_loop_preview_phase = 0;
     if (released && e->rate != 44100)
         t->saved_loop_report_phase = saved_loop_tempo_phase(e, change->deadline, length, false);
@@ -3989,6 +4007,8 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     } else {
         prepared_incoming = (held || released) && select_saved_loop_tempo_cache(e, index, d, slot, released);
     }
+    if (held && prepared_incoming)
+        t->saved_loop_preview_phase = preview_phase;
     if (released && prepared_incoming) {
         saved_loop_cache *incoming = e->active_saved_loop_cache[index];
         t->prepared_end = (prepared_loop_end){0};
@@ -4895,8 +4915,14 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         (d->state == TDJ_PLAYING && e->frame > d->last_start))) {
         double report = d->position;
         bool reference_projection = d->keylock && !d->map.count;
-        if (reference_projection && !d->synced && d->state == TDJ_PLAYING)
-            report = tdj_prepared_hotcue_reference_position(report, d->asset->rate, speed, e->rate, e->frame, d->last_start);
+        if (reference_projection && !d->synced && d->state == TDJ_PLAYING) {
+            saved_loop_cache *slot = e->active_saved_loop_cache[c->deck];
+            if (e->rate > 44100 && slot && saved_loop_cache_matches(e, d, slot))
+                report = saved_loop_cache_reference_position(slot, report, e->rate, e->frame,
+                                                             transition->saved_loop_preview_phase);
+            else
+                report = tdj_prepared_hotcue_reference_position(report, d->asset->rate, speed, e->rate, e->frame, d->last_start);
+        }
         if (!d->map.count)
             report = tdj_prepared_hotcue_report(report, d->loop_start, d->loop_end, d->asset->rate, source_rate(e, d),
                                                d->keylock, prepared_preview);
