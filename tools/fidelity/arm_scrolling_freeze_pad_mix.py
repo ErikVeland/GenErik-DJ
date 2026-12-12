@@ -26,8 +26,9 @@ SCRATCH_CLOCK_SCALE = 0x3FCE3175
 
 
 def capture(pad_first=False):
+    from arm_freeze_pad_ui_release import read_pad_packets
     from arm_native_stored_loop import create_restored_cue
-    from arm_scrolling_freeze_pad import initialize_plot_runtime, make_pad_packet, read_plot_packets
+    from arm_scrolling_freeze_pad import initialize_plot_runtime, read_plot_packets
     from arm_scrolling_freeze_pad_clock import SOURCE_TIME, PreviewClock
     from arm_superslicer_row_ownership import initialize_modes
 
@@ -85,7 +86,7 @@ def capture(pad_first=False):
     cases = []
     for report, movement in product((43_000_000, 50_000_000), (-200, 200)):
         packets = read_plot_packets(2, SOURCE_TIME, 41, movement)
-        packets.update({code: make_pad_packet(code) for code in (0xA4, 0xA6)})
+        packets.update(read_pad_packets(0))
         arm.ctl_flush_tb()
         probe = MovedLift(report, movement, packets)
         cases.append(replay(6, False, False, False, False, probe.quantum, 0, seek, length, 0xA6,

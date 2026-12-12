@@ -120,7 +120,8 @@
 - [x] Deliver a published stretch cache to the pad and lift voices in the transport. Retain ownership through raw scratch and compare resident and streamed music against TDJ1. [Published cache results](../../coordination/fidelity-1.5.1.md#r994-published-freeze-pad-cache)
 - [x] Prepare the saved-pad caches automatically and select the matching slot on recall. [Automatic cache preparation](../../coordination/fidelity-1.5.1.md#r994-automatic-freeze-pad-cache-preparation)
 - [x] Compare both lift orders on stereo music through the app entry point. [Paired app replay](../../coordination/fidelity-1.5.1.md#r994-freeze-lift-orders-through-the-app)
-- [ ] Resolve the pad-first difference after a drag. Confirm the original touch order and record the accepted behaviour.
+- [x] Trace pad-first release with packets from the original UI. Check the retained preview, a repeat pad tap and Play. [UI and stereo replay](../../coordination/fidelity-1.5.1.md#r994-pad-first-release-through-the-original-touch-handlers)
+- [ ] Match the pad-first drag ownership and its return on waveform lift. Keep the explicit pad and Play exits available, then verify physical event delivery at acceptance.
 - [x] Compare initial warm Key Lock pad admission during an audible Freeze preview. [Onset evidence](../../coordination/fidelity-1.5.1.md#r994-initial-freeze-pad-admission)
 - [x] Match the prepared pad read when it takes over an audible Freeze preview. [Lead-in evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-pad-lead-in)
 - [x] Apply the archived waveform-to-pad fade gains when both voices are ready. [Fade evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-freeze-waveform-to-pad-fade)

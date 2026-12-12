@@ -448,9 +448,19 @@ The paired replay uses the TDJ1 ARMv7 controller dispatcher and scratch return f
 | Waveform first | All 24 cases agree on the scheduled return frame and source position. Audio after the fade has zero sample lag. The maximum relative stereo RMS error is 0.330% in the lift fade and 0.154% after it. |
 | Pad first after movement | GenErik parks at the saved cue and tapers the audio to silence after 88 frames. The archived controller ignores that pad release and schedules a return on waveform lift. TDJ1 produces audio through the end of the 1,024-frame capture. A second pad release after waveform lift parks at the same cue. |
 
-The 12-case controller trace puts the change at drag start (`0x8B`). TDJ1 ignores pad release from that packet until waveform lift (`0x93`), including with an extra half-beat delay. The replay uses generated waveform packets and a typed pad release. The original iPad's event order during that two-finger gesture remains unverified. GenErik keeps its current pad-release behaviour while this difference is open.
+The 12-case controller trace puts the change at drag start (`0x8B`). TDJ1 ignores pad release from that packet until waveform lift (`0x93`), including with an extra half-beat delay. The replay uses generated waveform packets and a typed pad release. The [later UI replay](#r994-pad-first-release-through-the-original-touch-handlers) supplies the pad release from the original touch handler.
 
 The app source is `33ab4465`. The 96 tagged archive controls and 96 direct-transport music controls reproduce their previous results byte for byte. The captured audio, state and replay results are in `TestBuilds/r994-app-freeze-music.KcP3xq/`. Initial pad admission, repeated drags, other recall paths and physical acceptance remain open.
+
+### R994 Pad-first release through the original touch handlers
+
+The original iPad pad handler at `0xF2E20` emits one `0xA6` packet on lift. It supplies the deck, the pad slot and the pad panel flag. The original waveform handler supplies the move and lift packets. The harness provides separate contact IDs and runs the real controller on both sets of packets. It controls the event order and clock. [Pad release disassembly](../../TestBuilds/ipad/r597-tdj1-superslicer-ui.asm#L834) · [ARM replay](../../tools/fidelity/arm_freeze_pad_ui_release.py)
+
+All 60 lift-order cases passed across slots 1 and 8, both drag directions, no movement and Sync off or on. A pad lift before drag start or after waveform lift parks the preview. A pad lift between drag start and waveform lift leaves the preview active. Waveform lift schedules a return in that case. Each of the 24 retained preview cases parks on another tap of the same pad or transfers to transport playback on Play. A repeated pad-up packet also parks it.
+
+The current app capture provides 96 recordings. The 48 paired conditions match between resident and streamed playback. With waveform first, the source and deadline match with zero settled sample lag. The maximum stereo RMS error is 0.3301% during the lift fade. With pad first, GenErik fades to silence after 88 frames. TDJ1 stays audible through the 1,024-frame window. [App and archive comparison](../../tools/fidelity/compare_freeze_pad_app.py)
+
+The software replay confirms that the pad-first difference also occurs with the real UI packet fields. The remaining behaviour change is to preserve the dragged preview on pad lift and allow the observed follow-up actions. The physical iPad test must still confirm how the two contacts arrive and how the preview feels. Evidence is in `TestBuilds/r994-freeze-pad-input.Xqu62e/`.
 
 ### R994 Initial Freeze pad admission
 
