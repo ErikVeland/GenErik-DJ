@@ -49,6 +49,14 @@ The tracked stereo probe now checks the scheduled preview frame. It keeps the pe
 
 The voice trace, controlled comparison and diagnostic source are in `TestBuilds/r994-shared-keylock.A2o4wW/`. [Host fade](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Stereo replay](../../tools/fidelity/compare_saved_loop_stereo.py)
 
+### R994 Key Lock preview history
+
+The replay used the same TDJ1 binary, GenErik transport at `c4404864` and two 44.1 kHz stereo excerpts. It compared the isolated stretch output with each engine's saved-loop preview at 0.8×, 1.25× and 1.5×. All 12 checks aligned at frame zero for immediate recall or frame 257 for a 512-frame Sync wait. After the opening fade, the TDJ1 cache differed from the mixed output by up to 0.0041 of full scale. The GenErik standalone output differed by less than 0.00000006 of full scale.
+
+The comparison kept the same source position and tested GenErik with its normal history and with an extra 512, 2,200, 4,400 or 8,800 rendered frames before that position. Across 24 preview windows, the mean absolute stereo level difference fell from 1.41 dB to 1.26 dB at best. Even the extra 8,800 frames left a 3.91 dB difference in one window. The waveform shift that gave the best correlation varied across windows. More history alone did not resolve the stretch difference.
+
+T05 remains open. Keep the current preview processor and gain while investigating how the two stretch engines place attacks and preserve phase around recall. The scripts, failed alignment attempts and verified results are in `TestBuilds/r994-keylock-history.UqO9rI/`. Physical acceptance remains deferred.
+
 ## Signed build baseline
 
 The build 311 audit confirmed 14 of 87 checks across 15 categories. It recorded 47 partial checks, five differences and 21 open comparisons. Build 312 is the latest signed archive. It uses the recovered SuperSlicer Pitch rates and keeps one pending audio read per fixed-rate gesture. The focused host run covered that change. The install attempt could not reach the A10X iPad. Build 301 has the last recorded successful installation and launch. [Build 311 audit](fidelity-audit-r632.md) · [Build 312 receipt](../testing/builds/312.json) · [Build 301 receipt](../testing/builds/301.json)
