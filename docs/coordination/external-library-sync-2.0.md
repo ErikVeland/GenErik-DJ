@@ -23,7 +23,9 @@ The [rekordbox developer format](https://rekordbox.com/en/support/developer/) de
 
 ## First check
 
-Use the [synthetic rekordbox XML fixture](fixtures/rekordbox-roundtrip.xml) to test mapping of track IDs, escaped paths, playlist order, beatgrid positions and two types of cue. Point its references at disposable audio. Begin with both tracks already in a test collection. Modify one cue and one grid in each direction. Capture the resulting export and check whether rekordbox updates the existing entries. Inspect Hot Cues and memory cues separately. The fixture is prepared for this check. Interoperability and live collection writes remain open.
+The [disposable rekordbox harness](../testing/rekordbox-roundtrip.md) extends the [synthetic XML fixture](fixtures/rekordbox-roundtrip.xml) with two generated WAVs and 16 cases. The comparator checks that the same tracks retain their exported TrackID values. It checks grid segments, Hot Cues, memory cues, both loop types, deliberate clears and playlist order.
+
+Add the WAVs to an empty disposable rekordbox collection and export it before importing XML. Apply the edits, restart rekordbox and compare the next export. Replay the import and check again. Make reverse-direction edits in rekordbox and capture a separate export.
 
 ## 10 December 2026 qualification check
 
@@ -42,6 +44,16 @@ The shared batch transaction now retains original bytes and replacement data bef
 Task 1 remains open. Do not implement or claim the rekordbox writer until a disposable collection from a named rekordbox version can be imported, restarted and checked for the same existing record in both directions. Required evidence: the vendor-generated XML and the exact app version, plus access to verify the round trip or a recorded post-restart result from that disposable collection.
 
 A disposable database snapshot can help identify the native records and compare their values after import. Inspect a read-only copy. A snapshot alone does not show that the app accepts updates to an existing record.
+
+### 12 December 2026 harness check
+
+All 52 focused harness tests passed on the Mac. A fresh sandbox in `TestBuilds/r994-rekordbox-qualification/` contains two WAVs and 16 XML inputs. Its exports and reports directories are empty. A vendor application, its exact version and its exports before and after restart are still required for qualification.
+
+### Device return path in rekordbox 7.3.0
+
+The **CUE / GRID / INFO** action and **Update Collection** return cues, beat positions and ratings from a synced USB device or SD card. AlphaTheta requires the tracks to still exist in the Collection on the computer that exported them. This path has an explicit link to existing tracks. The manual documents changes from a DJ player. GenErik access from iPad, additional fields and repeat-safe read-back still need proof. [rekordbox 7.3.0 manual, device return](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=53)
+
+The XML probe remains the first qualification step. If it fails to update the existing entry, capture that result before testing the device route. Use a disposable device export from the same test collection and compare the Collection IDs before and after **Update Collection**. Confirm access to the same files through the iPad document picker before choosing this path for a connector.
 
 ## R994 batch recovery
 

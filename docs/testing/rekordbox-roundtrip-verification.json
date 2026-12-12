@@ -1,0 +1,61 @@
+{
+    "schema_version": 1,
+    "request": "R994 / GenErik DJ issue #21",
+    "executed_at_utc": "2026-12-10T06:47:38.716982+00:00",
+    "base_commit": "c44048648eb23fe4bca67375320dc53563751a81",
+    "source_sha256": {
+        "tools/rekordbox_roundtrip.py": "08851ea98bd5658df733a06c2101b3f7d40c8a233bf0a828409fc8bff0f6220c",
+        "tools/test_rekordbox_roundtrip.py": "c2ed01d9a6d329122a4ea29d4f8842183f0e7b2a68016ae58e099ab96e69b71d",
+        "docs/coordination/fixtures/rekordbox-roundtrip.xml": "1f714f1ff226eeaa71c45fe9109a2425ba85e2ba25135843ae6ec7eac6e2444c"
+    },
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python_version": "3.12.16",
+    "independent_tests": {
+        "command": "python3 -m unittest discover -s tools -p test_rekordbox_roundtrip.py -v",
+        "tests_run": 52,
+        "exit_code": 0,
+        "elapsed_seconds": 0.811,
+        "status": "pass",
+        "output": "test_all_grid_segments_are_checked (test_rekordbox_roundtrip.ComparatorTests.test_all_grid_segments_are_checked) ... ok\ntest_average_bpm_is_not_a_substitute_for_the_grid (test_rekordbox_roundtrip.ComparatorTests.test_average_bpm_is_not_a_substitute_for_the_grid) ... ok\ntest_before_export_is_required_to_cover_the_same_two_tracks (test_rekordbox_roundtrip.ComparatorTests.test_before_export_is_required_to_cover_the_same_two_tracks) ... ok\ntest_bpm_tolerance_has_an_explicit_boundary (test_rekordbox_roundtrip.ComparatorTests.test_bpm_tolerance_has_an_explicit_boundary) ... ok\ntest_cue_name_and_slot_changes_fail (test_rekordbox_roundtrip.ComparatorTests.test_cue_name_and_slot_changes_fail) ... ok\ntest_duplicate_collection_locations_are_not_collapsed (test_rekordbox_roundtrip.ComparatorTests.test_duplicate_collection_locations_are_not_collapsed) ... ok\ntest_duplicate_hot_slots_and_grid_starts_are_rejected (test_rekordbox_roundtrip.ComparatorTests.test_duplicate_hot_slots_and_grid_starts_are_rejected) ... ok\ntest_duplicate_memory_marks_fail_even_if_all_values_match (test_rekordbox_roundtrip.ComparatorTests.test_duplicate_memory_marks_fail_even_if_all_values_match) ... ok\ntest_duplicate_playlist_members_are_not_reduced_to_a_set (test_rekordbox_roundtrip.ComparatorTests.test_duplicate_playlist_members_are_not_reduced_to_a_set) ... ok\ntest_duplicate_sibling_names_and_dangling_references_fail (test_rekordbox_roundtrip.ComparatorTests.test_duplicate_sibling_names_and_dangling_references_fail) ... ok\ntest_duplicate_track_ids_are_not_collapsed (test_rekordbox_roundtrip.ComparatorTests.test_duplicate_track_ids_are_not_collapsed) ... ok\ntest_edit_oracles_have_explicit_expected_values (test_rekordbox_roundtrip.ComparatorTests.test_edit_oracles_have_explicit_expected_values) ... ok\ntest_equal_titles_do_not_merge_different_files (test_rekordbox_roundtrip.ComparatorTests.test_equal_titles_do_not_merge_different_files) ... ok\ntest_every_clear_detects_retained_data (test_rekordbox_roundtrip.ComparatorTests.test_every_clear_detects_retained_data) ... ok\ntest_every_variant_is_valid_and_uses_exactly_two_media_paths (test_rekordbox_roundtrip.ComparatorTests.test_every_variant_is_valid_and_uses_exactly_two_media_paths) ... ok\ntest_folder_placement_and_empty_playlist_survival_are_checked (test_rekordbox_roundtrip.ComparatorTests.test_folder_placement_and_empty_playlist_survival_are_checked) ... ok\ntest_grid_meter_and_bar_beat_are_checked (test_rekordbox_roundtrip.ComparatorTests.test_grid_meter_and_bar_beat_are_checked) ... ok\ntest_hot_and_memory_cues_are_not_interchangeable (test_rekordbox_roundtrip.ComparatorTests.test_hot_and_memory_cues_are_not_interchangeable) ... ok\ntest_invalid_numbers_loops_slots_and_counts_are_rejected (test_rekordbox_roundtrip.ComparatorTests.test_invalid_numbers_loops_slots_and_counts_are_rejected) ... ok\ntest_location_key_playlists_resolve_encoded_paths (test_rekordbox_roundtrip.ComparatorTests.test_location_key_playlists_resolve_encoded_paths) ... ok\ntest_loop_ends_are_checked_for_both_loop_kinds (test_rekordbox_roundtrip.ComparatorTests.test_loop_ends_are_checked_for_both_loop_kinds) ... ok\ntest_mark_matching_uses_a_multiset_without_greedy_pairing (test_rekordbox_roundtrip.ComparatorTests.test_mark_matching_uses_a_multiset_without_greedy_pairing) ... ok\ntest_memory_cues_are_not_keyed_only_by_minus_one (test_rekordbox_roundtrip.ComparatorTests.test_memory_cues_are_not_keyed_only_by_minus_one) ... ok\ntest_metadata_sentinels_detect_unrelated_changes (test_rekordbox_roundtrip.ComparatorTests.test_metadata_sentinels_detect_unrelated_changes) ... ok\ntest_missing_native_ids_cannot_establish_continuity (test_rekordbox_roundtrip.ComparatorTests.test_missing_native_ids_cannot_establish_continuity) ... ok\ntest_moved_media_path_fails_without_guessing_by_id_or_title (test_rekordbox_roundtrip.ComparatorTests.test_moved_media_path_fails_without_guessing_by_id_or_title) ... ok\ntest_native_id_replacement_fails_even_with_identical_media_and_marks (test_rekordbox_roundtrip.ComparatorTests.test_native_id_replacement_fails_even_with_identical_media_and_marks) ... ok\ntest_nonfinite_or_excessive_tolerances_cannot_make_diffs_pass (test_rekordbox_roundtrip.ComparatorTests.test_nonfinite_or_excessive_tolerances_cannot_make_diffs_pass) ... ok\ntest_original_fixture_changes_only_media_locations (test_rekordbox_roundtrip.ComparatorTests.test_original_fixture_changes_only_media_locations) ... ok\ntest_playlist_order_is_significant (test_rekordbox_roundtrip.ComparatorTests.test_playlist_order_is_significant) ... ok\ntest_seed_retains_original_grid_and_has_distinct_memory_marks (test_rekordbox_roundtrip.ComparatorTests.test_seed_retains_original_grid_and_has_distinct_memory_marks) ... ok\ntest_selective_clear_preserves_other_memory_cues_and_control_track (test_rekordbox_roundtrip.ComparatorTests.test_selective_clear_preserves_other_memory_cues_and_control_track) ... ok\ntest_serialisation_and_nonsemantic_element_order_do_not_fail (test_rekordbox_roundtrip.ComparatorTests.test_serialisation_and_nonsemantic_element_order_do_not_fail) ... ok\ntest_source_ids_can_map_to_existing_native_ids (test_rekordbox_roundtrip.ComparatorTests.test_source_ids_can_map_to_existing_native_ids) ... ok\ntest_swapped_native_ids_between_paths_fail (test_rekordbox_roundtrip.ComparatorTests.test_swapped_native_ids_between_paths_fail) ... ok\ntest_timing_tolerance_has_an_explicit_boundary (test_rekordbox_roundtrip.ComparatorTests.test_timing_tolerance_has_an_explicit_boundary) ... ok\ntest_decode_once_and_preserve_plus_percent_hash_and_unicode (test_rekordbox_roundtrip.LocationTests.test_decode_once_and_preserve_plus_percent_hash_and_unicode) ... ok\ntest_remote_relative_and_invalid_urls_fail (test_rekordbox_roundtrip.LocationTests.test_remote_relative_and_invalid_urls_fail) ... ok\ntest_unicode_composition_and_local_url_spelling_are_equivalent (test_rekordbox_roundtrip.LocationTests.test_unicode_composition_and_local_url_spelling_are_equivalent) ... ok\ntest_audio_is_disposable_pcm_with_audible_mono_safe_clicks (test_rekordbox_roundtrip.SandboxTests.test_audio_is_disposable_pcm_with_audible_mono_safe_clicks) ... ok\ntest_changed_generated_xml_and_audio_fail_integrity (test_rekordbox_roundtrip.SandboxTests.test_changed_generated_xml_and_audio_fail_integrity) ... ok\ntest_cli_returns_success_difference_and_input_error_codes (test_rekordbox_roundtrip.SandboxTests.test_cli_returns_success_difference_and_input_error_codes) ... ok\ntest_comparison_writes_a_traceable_report_without_mutating_inputs (test_rekordbox_roundtrip.SandboxTests.test_comparison_writes_a_traceable_report_without_mutating_inputs) ... ok\ntest_dtd_entities_and_non_utf8_xml_are_rejected (test_rekordbox_roundtrip.SandboxTests.test_dtd_entities_and_non_utf8_xml_are_rejected) ... ok\ntest_existing_directories_and_symlink_parents_are_refused (test_rekordbox_roundtrip.SandboxTests.test_existing_directories_and_symlink_parents_are_refused) ... ok\ntest_exports_and_reports_cannot_escape_the_sandbox (test_rekordbox_roundtrip.SandboxTests.test_exports_and_reports_cannot_escape_the_sandbox) ... ok\ntest_moved_or_unmarked_sandboxes_fail (test_rekordbox_roundtrip.SandboxTests.test_moved_or_unmarked_sandboxes_fail) ... ok\ntest_no_subprocess_database_or_network_actions_are_used (test_rekordbox_roundtrip.SandboxTests.test_no_subprocess_database_or_network_actions_are_used) ... ok\ntest_repeated_generation_has_identical_audio_and_fresh_paths (test_rekordbox_roundtrip.SandboxTests.test_repeated_generation_has_identical_audio_and_fresh_paths) ... ok\ntest_report_hashes_the_bytes_that_were_compared (test_rekordbox_roundtrip.SandboxTests.test_report_hashes_the_bytes_that_were_compared) ... ok\ntest_reports_are_never_overwritten (test_rekordbox_roundtrip.SandboxTests.test_reports_are_never_overwritten) ... ok\ntest_same_file_or_hardlink_cannot_be_both_exports (test_rekordbox_roundtrip.SandboxTests.test_same_file_or_hardlink_cannot_be_both_exports) ... ok\n\n----------------------------------------------------------------------\nRan 52 tests in 0.721s\n\nOK\n"
+    },
+    "cli_smoke_checks": [
+        {
+            "name": "baseline_native_id_mapping",
+            "expected_exit_code": 0,
+            "actual_exit_code": 0,
+            "status": "pass",
+            "stdout": "PASS: /workspace/scratch/5521c5a6ab65/rekordbox-roundtrip-example/reports/SIMULATED-baseline_native_id_mapping.json\nXML comparison only; application execution and restart are not established by this tool.\n",
+            "stderr": ""
+        },
+        {
+            "name": "replay_identity_continuity",
+            "expected_exit_code": 0,
+            "actual_exit_code": 0,
+            "status": "pass",
+            "stdout": "PASS: /workspace/scratch/5521c5a6ab65/rekordbox-roundtrip-example/reports/SIMULATED-replay_identity_continuity.json\nXML comparison only; application execution and restart are not established by this tool.\n",
+            "stderr": ""
+        },
+        {
+            "name": "duplicate_export_rejected",
+            "expected_exit_code": 1,
+            "actual_exit_code": 1,
+            "status": "pass",
+            "stdout": "FAIL: /workspace/scratch/5521c5a6ab65/rekordbox-roundtrip-example/reports/SIMULATED-duplicate_export_rejected.json\nstructure: actual\n  expected: \"Valid fixture XML with unique identities\"\n  actual:   \"Duplicate media location: /workspace/scratch/5521c5a6ab65/rekordbox-roundtrip-example/audio/GenErik Sync/grid and cue.wav\"\nXML comparison only; application execution and restart are not established by this tool.\n",
+            "stderr": ""
+        },
+        {
+            "name": "malformed_input_rejected",
+            "expected_exit_code": 2,
+            "actual_exit_code": 2,
+            "status": "pass",
+            "stdout": "",
+            "stderr": "ERROR: Invalid XML: no element found: line 1, column 14\n"
+        }
+    ],
+    "xml_case_count": 16,
+    "rekordbox_interoperability": "not_run: no rekordbox or Mac application access in this environment",
+    "generik_application_integration": "not_run: no rekordbox adapter is implemented by this change",
+    "automatic_sync": "not_tested",
+    "live_libraries": "not_accessed",
+    "scope": "Generated WAVs and synthetic XML exports only. These passing results do not establish application import, restart persistence, duplicate prevention in rekordbox, or automatic two-way sync."
+}
