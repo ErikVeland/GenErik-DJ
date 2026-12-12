@@ -150,7 +150,8 @@ class SpectrumResynthesis:
         peaks, groups = analysed.peaks, analysed.groups
         size = self.selector.fft_size
         ratio = self.phase_ratio
-        prior_magnitude = self.last_magnitude if ratio > 1 else self.older_magnitude
+        use_last = ratio > 1 and self.selector.input_hop == size // 4
+        prior_magnitude = self.last_magnitude if use_last else self.older_magnitude
         bin_map = np.pad(groups, (0, size // 2 - active_bins))
         reset = reset_scores(prior_magnitude, analysed.magnitude, bin_map, peaks) > 1
 

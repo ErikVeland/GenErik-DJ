@@ -133,7 +133,15 @@ The host model generates consecutive cache records from signed 16-bit stereo PCM
 
 Nine ARMv7 replays covered fresh fills at cache chunks 0, 6 and 18 at the three rates. The weighted input and packed forward FFT matched exactly for all 144 stereo analysis blocks. The 36 stored noise records had a maximum relative RMS error of 0.00232% against TDJ1. The 134 music cache records had a maximum error of 0.00222%. All six music cache sequences were byte-for-byte identical to the model that used captured FFTs. All four host mixer reports were also identical, covering 48 releases and 48 hold controls. The largest handoff level error with the linear fade remained 0.031 dB. The results and input digests are in `TestBuilds/r994-keylock-analysis.lr37aH/`. [Trace comparison](../../tools/fidelity/arm_key_lock_synthesis.py)
 
-The tested geometry covers fixed-rate spans at 0.8×, 1.25× and 1.5×. Native preparation and delivery, file-end behaviour, rate changes and the remaining recall paths need verification. Physical iPad acceptance stays deferred.
+The music mixer evidence covers fixed-rate spans at 0.8×, 1.25× and 1.5×. The [rate sweep](#r994-saved-loop-key-lock-rate-sweep) extends the source-only comparison. Native preparation and delivery, file-end behaviour, rate changes and the remaining recall paths need verification. Physical iPad acceptance stays deferred.
+
+### R994 Saved-loop Key Lock rate sweep
+
+The ARMv7 replay matched the fixed-rate geometry at 43 sampled speeds from 0.125× to 8×. At unity TDJ1 reads 2,200 source frames directly and calls no FFT. The other cases use a 4,096-frame FFT and an analysis hop of 64, 128, 256, 512 or 1,024 frames. TDJ1 multiplies that hop by the inverse rate in Float32 and rounds down to an even synthesis hop. It uses 2,048 active bins when the Float32 rate lies strictly between 0.7 and 1.3. It uses 1,024 active bins elsewhere. [Geometry replay](../../tools/fidelity/arm_key_lock_rate_geometry.py)
+
+The source model now uses a cubed Hamming window and the older magnitude buffer at the slower analysis hops. It derives the warm-up from the worker's output deficit. At 0.97× TDJ1 feeds 60 silent synthesis frames to the resampler before the first source read. The model keeps that fractional resampler position and discards the early output. All six earlier music sequences, covering 134 cache records, remained byte-for-byte identical. [Source model](../../tools/fidelity/key_lock_source.py)
+
+Of 29 source replays starting at cache chunk 0 or 2, 22 passed the PCM comparison. Their 87 records had a maximum relative RMS error of 0.00289%. Seven slow-rate fills exceeded the PCM tolerance after their weighted inputs and forward FFTs passed. Their first failing records differed by up to 9.46%. At 0.25×, 0.5× and 0.625×, the first divergent blocks had matching peak selections. Overlap-add also matched when supplied with the captured inverse FFT samples. Slow-rate phase continuity, native cache delivery and physical acceptance remain open. The results and input digests are in `TestBuilds/r994-keylock-rates.HhcTR3/`.
 
 ### R994 session clip lookup
 

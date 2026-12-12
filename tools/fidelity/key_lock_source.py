@@ -1,6 +1,7 @@
 """Generate the tested TDJ1 Key Lock cache records from source PCM."""
 
 import ctypes as C
+from dataclasses import dataclass
 from itertools import count
 from math import ceil, floor, log2
 
@@ -11,11 +12,33 @@ from key_lock_synthesis import HermiteResampler, OverlapAdd, inverse_fft_samples
 
 
 FFT_FRAMES = 4096
-INPUT_HOP = 1024
 CACHE_HOP = 2200
 CACHE_OVERLAP = 255
-GEOMETRY = {0.8: (1280, 2048), 1.25: (818, 2048), 1.5: (682, 1024)}
 FLOATS = C.POINTER(C.c_float)
+
+
+@dataclass(frozen=True)
+class RateGeometry:
+    analysis_hop: int
+    synthesis_hop: int
+    active_bins: int
+    resample_step: float
+
+
+def rate_geometry(speed):
+    """Return the TDJ1 fixed-rate geometry or None for direct PCM at unity."""
+    if not 0.125 <= speed <= 8:
+        raise ValueError("Use a speed from 0.125 to 8.")
+    speed = np.float32(speed)
+    if speed == 1:
+        return None
+    duration = np.float32(1) / speed
+    shift = 2 + sum(float(duration) > threshold for threshold in (1.5, 2.2, 3.2, 4.2))
+    analysis_hop = FFT_FRAMES >> shift
+    synthesis_hop = int(np.float32(analysis_hop) * duration) & ~1
+    active_bins = FFT_FRAMES >> (1 if 0.7 < float(speed) < 1.3 else 2)
+    phase_step = np.float32(synthesis_hop / analysis_hop)
+    return RateGeometry(analysis_hop, synthesis_hop, active_bins, float(phase_step / duration))
 
 
 class SplitComplex(C.Structure):
@@ -53,12 +76,12 @@ class AnalysisFFT:
         return self.real + 1j * self.imag
 
 
-def analysis_windows(pcm, first_source, warmup_blocks, window):
+def analysis_windows(pcm, first_source, warmup_blocks, hop, window):
     half = FFT_FRAMES // 2
     silent = np.zeros((2, FFT_FRAMES), dtype=np.float32)
     for _ in range(warmup_blocks):
         yield silent
-    for start in count(first_source - half, INPUT_HOP):
+    for start in count(first_source - half, hop):
         samples = np.zeros((FFT_FRAMES, 2), dtype=np.float32)
         lower, upper = max(start, first_source), min(len(pcm), start + FFT_FRAMES)
         if lower < upper:
@@ -68,32 +91,47 @@ def analysis_windows(pcm, first_source, warmup_blocks, window):
         yield np.roll(np.stack((left + right, left - right)) * window, -half, axis=1)
 
 
-def raw_analysis_windows(pcm, first_chunk, speed, window):
+def raw_analysis_windows(pcm, first_chunk, speed, geometry, window):
     speed = float(np.float32(speed))
     source = floor(first_chunk * CACHE_HOP * speed)
-    warmup = ceil((FFT_FRAMES // 2) * speed / INPUT_HOP)
-    return analysis_windows(pcm, source, warmup, window), warmup
+    half = FFT_FRAMES // 2
+    hop = geometry.synthesis_hop
+    grouped_hops = FFT_FRAMES // 4 // geometry.analysis_hop
+    pending = -(half + (half // geometry.analysis_hop - 1) * hop)
+    blocks = 0
+    # The worker checks its output deficit after each silent block.
+    while True:
+        required = ceil((128 - pending) / hop) + 1 if pending < 0 else grouped_hops
+        if blocks >= required:
+            break
+        pending += hop
+        blocks += 1
+    return analysis_windows(pcm, source, blocks, geometry.analysis_hop, window), blocks, max(pending, 0)
 
 
 def cache_records(pcm, first_chunk, record_count, speed):
     """Yield consecutive stereo integer records with a shared 255-frame tail."""
     assert pcm.ndim == 2 and pcm.shape[1] == 2 and first_chunk >= 0 and record_count > 0
-    hop, active_bins = GEOMETRY[speed]
-    speed = float(np.float32(speed))
-    ratio = float(np.float32(hop) * np.float32(speed) / np.float32(INPUT_HOP))
+    geometry = rate_geometry(speed)
+    if geometry is None:
+        raise ValueError("Use a non-unity speed for stretched records.")
+    hop, ratio = geometry.synthesis_hop, geometry.resample_step
     skip = floor((FFT_FRAMES // 2) / ratio) + 4
 
-    spectrum = SpectrumResynthesis(FFT_FRAMES, INPUT_HOP, hop)
-    overlap = OverlapAdd(FFT_FRAMES, hop)
-    windows, warmup = raw_analysis_windows(pcm, first_chunk, speed, overlap.window)
+    spectrum = SpectrumResynthesis(FFT_FRAMES, geometry.analysis_hop, hop)
+    overlap = OverlapAdd(FFT_FRAMES, hop, geometry.analysis_hop)
+    windows, warmup, warmup_tail = raw_analysis_windows(pcm, first_chunk, speed, geometry, overlap.window)
     resampler = HermiteResampler()
     fft = AnalysisFFT(FFT_FRAMES)
     pending = np.empty((2, 0), dtype=np.float32)
     try:
         for block, frame in enumerate(windows):
-            _, _, packed = spectrum.render([fft.forward(lane) for lane in frame], active_bins)
+            _, _, packed = spectrum.render([fft.forward(lane) for lane in frame], geometry.active_bins)
             synthesis = overlap.add(inverse_fft_samples(packed))
             if block < warmup:
+                if block == warmup - 1 and warmup_tail:
+                    # Keep the early drain's resampler state before discarding its output.
+                    resampler.render(stereo_samples(synthesis[:, -warmup_tail:]), ratio)
                 continue
             ready = resampler.render(stereo_samples(synthesis), ratio)
             discard = min(skip, ready.shape[1])

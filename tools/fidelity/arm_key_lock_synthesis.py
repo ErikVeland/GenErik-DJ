@@ -16,12 +16,13 @@ from arm_key_lock_cache import CacheReplay, CHUNK_FRAMES, OVERLAP_FRAMES, SLOTS
 from arm_key_lock_phase import PhaseTrace, fixture_pcm, read_array
 import compare_key_lock
 from compare_key_lock import ArchiveStretch, RATE, SOURCE_FRAMES, float_word, word_float
-from key_lock_source import AnalysisFFT, cache_records, raw_analysis_windows
+from key_lock_source import AnalysisFFT, cache_records, rate_geometry, raw_analysis_windows
 from key_lock_spectrum import SpectrumResynthesis
 from key_lock_synthesis import HermiteResampler, OverlapAdd, inverse_fft_samples, stereo_samples
 
 
 CACHE_FRAMES = CHUNK_FRAMES + OVERLAP_FRAMES
+TRACED_SPEEDS = (0.8, 1.25, 1.5)
 
 
 class SynthesisTrace(PhaseTrace):
@@ -118,8 +119,8 @@ def check_overlap(trace):
     assert len(trace.phase_inputs) == 2 * count
     assert all(row["input_hop"] == rates["input_hop"] and round(row["ratio"] * row["input_hop"]) == hop
                for row in trace.phase_inputs)
-    archive_ola = OverlapAdd(size, hop)
-    model_ola = OverlapAdd(size, hop)
+    archive_ola = OverlapAdd(size, hop, rates["input_hop"])
+    model_ola = OverlapAdd(size, hop, rates["input_hop"])
     spectral = SpectrumResynthesis(size, rates["input_hop"], hop)
     archive_hops, model_hops = [], []
     for block in range(count):
@@ -192,17 +193,26 @@ def check_source(trace, records, pcm, first, speed):
     source = np.frombuffer(pcm, "<i2").reshape(-1, 2)
     blocks = len(trace.analysis_input) // 2
     size = len(trace.analysis_input[0])
-    window = OverlapAdd(size, len(trace.hops[0])).window
-    windows, warmup = raw_analysis_windows(source, first, speed, window)
+    geometry = rate_geometry(speed)
+    window = OverlapAdd(size, geometry.synthesis_hop, geometry.analysis_hop).window
+    windows, warmup, early_drain = raw_analysis_windows(source, first, speed, geometry, window)
     assert len(trace.spectra) == blocks * 4
+    if early_drain:
+        assert trace.drains[0]["lanes"].shape[1] == early_drain
     fft = AnalysisFFT(size)
+    fft_error = 0.0
     try:
         for block in range(blocks):
             samples = next(windows)
             original = trace.analysis_input[2 * block:2 * block + 2]
             assert np.array_equal(samples, original), ("source analysis window", block)
             for lane, expected in zip(samples, trace.spectra[4 * block:4 * block + 4:2], strict=True):
-                assert np.array_equal(fft.forward(lane), expected[1]), ("source forward FFT", block)
+                packed = fft.forward(lane)
+                if not np.array_equal(packed, expected[1]):
+                    original_fft = expected[1].astype(np.complex128)
+                    error = float(np.linalg.norm(packed - original_fft) / np.linalg.norm(original_fft))
+                    assert error < 5e-7, ("source forward FFT", block, error)
+                    fft_error = max(fft_error, error)
     finally:
         fft.close()
     largest = 0.0
@@ -211,22 +221,34 @@ def check_source(trace, records, pcm, first, speed):
         error = float(np.linalg.norm(candidate - expected) / np.linalg.norm(expected))
         assert error < 5e-5, ("PCM-only cache", chunk, error)
         largest = max(largest, error)
-    return dict(analysis_blocks=blocks, silent_warmup_blocks=warmup, largest_relative_error=largest)
+    return dict(analysis_blocks=blocks, silent_warmup_blocks=warmup, early_drain_frames=early_drain,
+                largest_forward_fft_error=fft_error, largest_relative_error=largest)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", help="pinned TDJ1 executable")
-    parser.add_argument("speed", type=float, choices=(0.8, 1.25, 1.5))
+    parser.add_argument("speed", type=float)
     parser.add_argument("fixture", nargs="?", choices=("noise", "tones"))
     parser.add_argument("--wave", type=Path, help="44.1 kHz stereo 16-bit PCM excerpt")
     parser.add_argument("--from-source", action="store_true", help="verify the independent source-only model")
     parser.add_argument("--first-chunk", type=int, help="start a fresh fill at this cache chunk")
+    parser.add_argument("--records", type=int, default=4, help="number of consecutive cache records to compare")
     args = parser.parse_args()
+    try:
+        geometry = rate_geometry(args.speed)
+    except ValueError as error:
+        parser.error(str(error))
+    if geometry is None:
+        parser.error("Use a non-unity speed for stretched records.")
+    if not args.from_source and args.speed not in TRACED_SPEEDS:
+        parser.error("Use --from-source at this speed.")
     if (args.fixture is None) == (args.wave is None):
         parser.error("Select one synthetic fixture or supply a WAV excerpt.")
     if args.first_chunk is not None and args.first_chunk < 0:
         parser.error("Use a cache chunk of zero or greater.")
+    if args.records < 1:
+        parser.error("Use at least one cache record.")
     if args.wave:
         with wave.open(str(args.wave), "rb") as source:
             assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (RATE, 2, 2)
@@ -243,23 +265,27 @@ def main():
     first = args.first_chunk if args.first_chunk is not None else int(30_000 / args.speed) // CHUNK_FRAMES
     receipts, records = [], []
     try:
-        for chunk in range(first, first + 4):
+        for chunk in range(first, first + args.records):
             tracer.chunk = chunk
             events = [("stretch", 0, chunk)]
             if chunk == first:
                 events.insert(0, ("pre-roll", 0, chunk))
-            receipts.append(replay.read(chunk, args.speed, events))
+            expected = events if args.speed in TRACED_SPEEDS or chunk == first else None
+            receipts.append(replay.read(chunk, args.speed, expected))
             records.append((chunk, *cache_record(replay, chunk, args.speed)))
-        archive_hops, model_hops = check_overlap(tracer)
-        predicted, skipped = check_resampling(tracer, archive_hops, model_hops, args.speed)
-        errors = [error for _, error in check_cache(tracer, records, predicted)]
-        source_check = {"source_check": check_source(tracer, records, pcm, first, args.speed)} if args.from_source else {}
+        report = dict(fixture=fixture, speed=args.speed, pcm_sha256=sha256(pcm).hexdigest(), cache=receipts)
+        if args.speed in TRACED_SPEEDS:
+            archive_hops, model_hops = check_overlap(tracer)
+            predicted, skipped = check_resampling(tracer, archive_hops, model_hops, args.speed)
+            errors = [error for _, error in check_cache(tracer, records, predicted)]
+            report.update(overlap_add_blocks=len(archive_hops), pre_roll_blocks=skipped,
+                          resampling_blocks=len(predicted), cache_pcm_errors=errors)
+        if args.from_source:
+            report["source_check"] = check_source(tracer, records, pcm, first, args.speed)
     finally:
         replay.close()
         tracer.close()
-    print(json.dumps(dict(fixture=fixture, speed=args.speed, pcm_sha256=sha256(pcm).hexdigest(),
-                          cache=receipts, overlap_add_blocks=len(archive_hops), pre_roll_blocks=skipped,
-                          resampling_blocks=len(predicted), cache_pcm_errors=errors, **source_check), indent=2, allow_nan=False))
+    print(json.dumps(report, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

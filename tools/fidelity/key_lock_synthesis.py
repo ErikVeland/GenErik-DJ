@@ -3,11 +3,13 @@
 import numpy as np
 
 
-def synthesis_weights(size, hop):
+def synthesis_weights(size, hop, analysis_hop):
     angle = (np.float32(np.pi) / np.float32(size - 1)) * np.arange(0, size, 2, dtype=np.float32)
     cosine = np.cos(angle.astype(np.float64)).astype(np.float32)
     half = (0.53836 - 0.46164 * cosine.astype(np.float64)).astype(np.float32)
-    window = np.concatenate((half, half[::-1])) ** 2
+    window = np.concatenate((half, half[::-1]))
+    squared = window * window
+    window = squared if analysis_hop == size // 4 else squared * window
     energy = np.zeros(hop, dtype=np.float32)
     for offset in range(0, size + 1, hop):
         # TDJ1 includes the endpoint, using the first weight again when the index wraps.
@@ -30,9 +32,9 @@ def stereo_samples(lanes):
 class OverlapAdd:
     """Combine successive inverse FFT blocks on a fixed synthesis hop."""
 
-    def __init__(self, size, hop):
+    def __init__(self, size, hop, analysis_hop):
         self.hop = hop
-        self.window, self.normalisation = synthesis_weights(size, hop)
+        self.window, self.normalisation = synthesis_weights(size, hop, analysis_hop)
         self.pending = np.zeros((2, size), dtype=np.float32)
 
     def add(self, inverse_pcm):
@@ -69,5 +71,5 @@ class HermiteResampler:
         right_tangent = (((c - b) + d) - c) * np.float32(0.5)
         output = ((b * left + left_tangent * outgoing) + right_tangent * incoming) + c * right
         self.position += samples * ratio - count
-        self.previous = source[:, -3:]
+        self.previous = history[:, -3:]
         return output
