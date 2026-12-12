@@ -262,6 +262,7 @@ enum GridWaveformTap {
     private var initialTiming: BeatTiming?
     private var ordinaryFreezeRegions: [Int: Int] = [:]
     private var movedFreezeContacts: Set<Int> = []
+    private var padPreviewDragStarted = false
     private var ordinaryFreezeRegion: Int?
     private var lastSlice: Range<Double>?
     private var lastAction: SuperSlicerAction?
@@ -296,6 +297,9 @@ enum GridWaveformTap {
         let ownsGrid = model.gridWaveformContacts[deck] == ObjectIdentifier(self)
         stopMotion(model: model, deck: deck)
         if !initial.isEmpty, activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
+            if padPreviewDragStarted {
+                model.updatePadPreviewDrag(ObjectIdentifier(self), deck: deck, lifted: true)
+            }
             if audition { releaseAudition(model: model, deck: deck) }
             if ownsGrid, model.editing.contains(deck) {
                 if let pinch = gridPinch, pinch.lastSpan != pinch.span { onZoom(pinch.span) }
@@ -314,6 +318,7 @@ enum GridWaveformTap {
         initial = []
         ordinaryFreezeRegions.removeAll(keepingCapacity: true)
         movedFreezeContacts.removeAll(keepingCapacity: true)
+        padPreviewDragStarted = false
         ordinaryFreezeRegion = nil
         gridPinch = nil
         gridPinchContinuation = nil
@@ -323,10 +328,14 @@ enum GridWaveformTap {
         if ownsGrid { model.refitReleasedGridInspection(deck: deck) }
     }
 
-    private func recordFreezeMovement(_ event: SurfaceEvent) {
+    @discardableResult private func recordFreezeMovement(_ event: SurfaceEvent) -> Bool {
+        var changed = false
         for point in event.points where event.changed?.contains(point.id) != false && ordinaryFreezeRegions[point.id] != nil {
+            guard point.x.isFinite, point.x != initial.first(where: { $0.id == point.id })?.x else { continue }
             movedFreezeContacts.insert(point.id)
+            changed = true
         }
+        return changed
     }
 
     private func handleOrdinaryFreeze(
@@ -534,11 +543,14 @@ enum GridWaveformTap {
             if model.hotcuePreviewContacts[deck]?.freezeWaveform == owner,
                activeTrack == model.loaded[deck], activeLoad == model.loadIdentity(deck) {
                 if event.phase == .moved {
-                    recordFreezeMovement(event)
+                    if recordFreezeMovement(event) && !padPreviewDragStarted {
+                        padPreviewDragStarted = true
+                        model.updatePadPreviewDrag(owner, deck: deck, lifted: false)
+                    }
                     return
                 }
                 if event.phase == .ended && !movedFreezeContacts.isDisjoint(with: event.ending) {
-                    model.restartPadPreviewAfterFreezeLift(owner, deck: deck)
+                    model.updatePadPreviewDrag(owner, deck: deck, lifted: true)
                 }
             }
             cancel(model: model, deck: deck, onZoom: onZoom, untilRelease: !event.remaining.isEmpty)

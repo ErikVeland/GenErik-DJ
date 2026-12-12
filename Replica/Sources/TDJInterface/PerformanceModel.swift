@@ -404,11 +404,11 @@ extension ReplicaModel {
         } catch { status = error.localizedDescription }
     }
 
-    func restartPadPreviewAfterFreezeLift(_ owner: ObjectIdentifier, deck: DeckID) {
+    func updatePadPreviewDrag(_ owner: ObjectIdentifier, deck: DeckID, lifted: Bool) {
         guard let contact = hotcuePreviewContacts[deck], contact.freezeWaveform == owner else { return }
-        hotcuePreviewContacts[deck]?.freezeWaveform = nil
+        if lifted { hotcuePreviewContacts[deck]?.freezeWaveform = nil }
         do {
-            try playback.restartHeldPadPreview(deck: deck, generation: contact.generation)
+            try playback.updateHeldPadPreviewDrag(deck: deck, generation: contact.generation, lifted: lifted)
         } catch { status = error.localizedDescription }
     }
 

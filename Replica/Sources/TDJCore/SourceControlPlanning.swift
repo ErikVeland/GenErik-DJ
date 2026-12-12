@@ -540,9 +540,13 @@ extension SourceControl {
                             target.position = bounded(state.continuingFrame)
                         }
                     }
-                    if value == Self.restartPadPreviewValue {
+                    if value == Self.beginPadPreviewDragValue {
+                        let sourceRate = state.sourceSampleRate ?? snapshot.sampleRate
+                        target.position = bounded(state.sourceFrame - 255 * sourceRate / 44100)
+                    } else if value == Self.restartPadPreviewValue {
                         let sourceRate = state.sourceSampleRate ?? snapshot.sampleRate
                         target.position = bounded(state.sourceFrame + 512 * sourceRate / 44100 * state.speed)
+                        target.gridResetPreroll = true
                     } else if value == Double(TDJ_TOUCH_WAVEFORM_DROP) {
                         target.position = bounded(end)
                         alignmentBeat = nil

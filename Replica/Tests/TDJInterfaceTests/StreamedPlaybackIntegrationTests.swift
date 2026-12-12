@@ -86,7 +86,7 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
-    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false) async throws -> (
+    @MainActor private func fixture(bpm: Double = 120, streamReference: Bool = false, outputRate: Double = 48000) async throws -> (
         PlaybackController, PlaybackController, URL, Track, WorkspaceStore
     ) {
         var project = URL(fileURLWithPath: #filePath)
@@ -103,8 +103,8 @@ import Testing
             channelCount: 2, waveformFramesPerBin: 441, waveform: [], bpm: bpm, beatAnchorFrame: 0, tempoConfidence: 1,
             key: nil, keyConfidence: 0, chroma: [], timbre: [])
         let track = try Track(title: "Stream loader fixture", mediaFilename: "source.wav", analysis: analysis)
-        let streamed = try PlaybackController(offline: true, streamingPlayback: true)
-        let reference = try PlaybackController(offline: true, streamingPlayback: streamReference)
+        let streamed = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: true)
+        let reference = try PlaybackController(offline: true, sampleRate: outputRate, streamingPlayback: streamReference)
         try await streamed.load(track: track, store: store, deck: .a)
         try await reference.load(track: track, store: store, deck: .a)
         complete = true
@@ -1103,8 +1103,10 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    @MainActor func savedLoopPadReplacesSyncedFreezePreviewWithoutWaitingForQuantize(waveformAlreadyAudible: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    @MainActor func savedLoopPadReplacesSyncedFreezePreviewWithoutWaitingForQuantize(
+        waveformAlreadyAudible: Bool, moved: Bool
+    ) async throws {
         let (streamed, reference, root, track, store) = try await fixture()
         defer {
             streamed.stopAudio()
@@ -1129,8 +1131,8 @@ import Testing
         model.toggleFreeze(deck: .a)
         model.viewport[.a] = 6 * track.analysis.sampleRate
         let session = WaveformGestureSession()
-        let finger = SurfacePoint(id: 1, x: 0.06, y: 0.5)
-        func waveform(_ phase: SurfaceEvent.Phase) {
+        func waveform(_ phase: SurfaceEvent.Phase, x: Double = 0.06) {
+            let finger = SurfacePoint(id: 1, x: x, y: 0.5)
             session.handle(.init(phase: phase, points: [finger], ending: phase == .ended ? [finger.id] : []),
                            model: model, deck: .a, span: 12 * track.analysis.sampleRate, superSlicerEnabled: false)
         }
@@ -1143,7 +1145,8 @@ import Testing
             try #require(streamed.core.snapshot()?.a.phase == .playing)
         }
         model.pressHotcuePad(slot: 0, deck: .a)
-        waveform(.ended)
+        if moved { waveform(.moved, x: 0.31) }
+        waveform(.ended, x: moved ? 0.31 : 0.06)
         _ = streamed.snapshotAndMessages()
         try #require(streamed.preparingSourceDecks.contains(.a))
         if !waveformAlreadyAudible {
@@ -1164,9 +1167,10 @@ import Testing
         await model.finishForShutdown()
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "park-before-deadline"])
-    @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String) async throws {
-        let (streamed, reference, root, track, _) = try await fixture()
+    @Test(.timeLimit(.minutes(1)), arguments: ["waveform-first", "pad-first", "park-before-deadline", "cancel-drag"],
+          [44100.0, 48000.0])
+    @MainActor func movedFreezeWaveformLiftRestartsHeldSavedCue(order: String, outputRate: Double) async throws {
+        let (streamed, reference, root, track, _) = try await fixture(outputRate: outputRate)
         defer {
             streamed.stopAudio()
             reference.stopAudio()
@@ -1192,13 +1196,24 @@ import Testing
         await streamed.flushSourcePreparations()
         model.pressHotcuePad(slot: 0, deck: .a)
         await streamed.flushSourcePreparations()
-        _ = streamed.core.renderOffline(frames: 256)
+        _ = streamed.core.renderOffline(frames: 512)
+        let pad = try #require(streamed.core.snapshot()?.a)
         waveform(.moved, x: 0.55)
+        await streamed.flushSourcePreparations()
+        let scratch = try #require(streamed.core.snapshot()?.a)
+        let report = floor(pad.sourceFrame) + 1
+        let firstRead = floor(round(report * 4096 / 22050) * 22050 / 4096) - 255
+        #expect(scratch.sourceFrame == firstRead)
+        #expect(scratch.touchActive && !scratch.loopEnabled)
+        let onset = streamed.core.renderOffline(frames: 256)
+        #expect(onset.left.contains { abs($0) > 0.0001 } && onset.right.contains { abs($0) > 0.0001 })
+        waveform(.moved, x: 0.67)
         let before = try #require(streamed.core.snapshot())
         try #require(before.a.phase == .playing && before.a.touchActive && !before.a.loopEnabled)
+        #expect(abs(before.a.sourceFrame - firstRead - 256 * sourceRate / outputRate) < 0.000001)
         #expect(!before.a.jumpPending)
         if order == "pad-first" { #expect(model.finishHotcuePad(slot: 0, deck: .a)) }
-        waveform(.ended, x: 0.55)
+        waveform(order == "cancel-drag" ? .cancelled : .ended, x: 0.67)
         await streamed.flushSourcePreparations()
 
         if order != "pad-first" {
@@ -1211,7 +1226,7 @@ import Testing
             let entry = round(round(projected * 4096 / 22050) * 22050 / 4096)
             #expect(queued.pendingJumpFrame == entry)
             #expect(!queued.pendingJumpIsLoop && queued.pendingTouchEnd == 0)
-            if order == "waveform-first" {
+            if order == "waveform-first" || order == "cancel-drag" {
                 _ = streamed.core.renderOffline(frames: frames)
                 #expect(streamed.core.snapshot()?.a.jumpPending == true)
                 _ = streamed.core.renderOffline(frames: 1)

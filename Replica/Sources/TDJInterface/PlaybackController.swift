@@ -694,10 +694,10 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func cancelHotcuePreparation(deck: DeckID) {
         invalidateSource(.recall(deck))
     }
-    func restartHeldPadPreview(deck: DeckID, generation: UInt64) throws {
+    func updateHeldPadPreviewDrag(deck: DeckID, generation: UInt64, lifted: Bool) throws {
         guard generations[deck] == generation else { return }
-        try submitSource(.performance(.touch, deck, generation, value: SourceControl.restartPadPreviewValue,
-                                      end: 0, enabled: false, quantum: 0))
+        let value = lifted ? SourceControl.restartPadPreviewValue : SourceControl.beginPadPreviewDragValue
+        try submitSource(.performance(.touch, deck, generation, value: value, end: 0, enabled: false, quantum: 0))
         if !outputActive { core.processControlsWhileIdle() }
     }
     func finishCueContact(
@@ -1850,7 +1850,8 @@ extension PlaybackController {
                 self = .touchRelease(deck)
             case .performance(let action, let deck, _, let value, _, let enabled, _, _, _, _, _):
                 switch (action, enabled) {
-                case (.touch, false) where value == SourceControl.restartPadPreviewValue:
+                case (.touch, false) where value == SourceControl.restartPadPreviewValue
+                    || value == SourceControl.beginPadPreviewDragValue:
                     self = .performance(deck, PerformanceAction.jump.rawValue)
                 case (.touch, false): self = .touchRelease(deck)
                 case (.loopRoll, false): self = .rollRelease(deck)

@@ -33,6 +33,44 @@ private func expectStartSettlesWithoutOvershoot(_ core: SampleTransport) {
     #expect(ramp.last == 0.1)
 }
 
+@Test(arguments: [64, 128, 256])
+func freezePadDragMatchesArchivedStereoEnvelope(block: Int) throws {
+    let rate = 44100.0
+    let core = try SampleTransport(sampleRate: rate)
+    let asset = try stereoAsset(rate: rate, frames: 160_000, left: 0.2, right: 0.05)
+    let generation = try core.load(asset, deck: .a, grid: BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate))
+    core.processControlsWhileIdle()
+    try core.submit(.cueRecall(.a, generation, frame: 132_300, loopEnd: nil, quantum: 0, preview: true))
+    let pad = core.renderOffline(frames: 512)
+    let leftLevel = try #require(pad.left.last)
+    let rightLevel = try #require(pad.right.last)
+    try #require(leftLevel > 0 && rightLevel > 0)
+
+    try core.submit(.performance(.touch, .a, generation, value: SourceControl.beginPadPreviewDragValue,
+                                 end: 0, enabled: false, quantum: 0))
+    let drag = core.renderOffline(frames: block)
+    // The archive uses constant PCM tags across the pad and scratch source windows.
+    let archiveMinimum: [Int: Float] = [64: 115_167, 128: 107_406, 256: 91_793]
+    let expected = try #require(archiveMinimum[block]) / 123_452
+    #expect(abs(try #require(drag.left.min()) / leftLevel - expected) < 0.006)
+    #expect(abs(try #require(drag.right.min()) / rightLevel - expected) < 0.006)
+    _ = core.renderOffline(frames: 512 - block)
+
+    try core.submit(.performance(.touch, .a, generation, value: SourceControl.restartPadPreviewValue,
+                                 end: 0, enabled: false, quantum: 0))
+    core.processControlsWhileIdle()
+    let scheduled = try #require(core.snapshot())
+    try #require(scheduled.a.jumpPending)
+    let frames = Int(((scheduled.a.pendingJumpBeat - scheduled.masterBeat) * rate * 60 / scheduled.masterBPM).rounded())
+    try #require(frames > 255)
+    let lift = core.renderOffline(frames: frames + 1)
+    #expect(lift.left.allSatisfy { $0 > 0 } && lift.right.allSatisfy { $0 > 0 })
+    #expect(abs(lift.left[frames - 128] / leftLevel - 255.0 / 256.0) < 0.0015)
+    #expect(abs(lift.right[frames - 128] / rightLevel - 255.0 / 256.0) < 0.0015)
+    #expect(abs(lift.left[frames] / leftLevel - 1) < 0.001)
+    #expect(abs(lift.right[frames] / rightLevel - 1) < 0.001)
+}
+
 @Test func legacyQueuedPlayIsSilentUntilTheSelectedBeatPhase() throws {
     let selectedFrame = 1234.5
     let playPressedAt = 36_000

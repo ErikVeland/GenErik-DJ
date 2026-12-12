@@ -343,7 +343,17 @@ All 24 full-sequence cases kept stereo output continuous at unity rate and 44.1 
 
 The 24 isolated lift controls use a pad voice without a preceding drag. In that state, the lift can start a separate seek voice that plays the displaced region. The 12 cold controls produced a 12-frame gap. The full sequence kept the scratch voice audible. Evidence and input digests are in `TestBuilds/r994-live-freeze-report.1J3FSx/`.
 
-GenErik records the movement and keeps the original pad voice during the drag. Its lift therefore projects from that pad voice. Five focused Mac controls passed on the existing app source. The remaining checks cover the scratch handoff, the replacement preroll, and a drag and lift before the pad audio is ready.
+Before the scratch handoff change, GenErik kept the original pad voice during the drag. Its lift therefore projected from that pad voice. Five focused Mac controls passed on that source.
+
+### R994 Scratch handoff during a saved-loop pad preview
+
+At unity speed, GenErik starts an unbounded scratch read 255 reference frames before the deck report on the first horizontal move. The pad keeps ownership of the preview. Waveform lift projects from the scratch cursor and starts the replacement fade before its deadline. Pad lift cancels the pending replacement and parks at the saved cue.
+
+All 15 focused Mac cases passed. Three cases matched the archived constant-signal stereo envelope at 44.1 kHz with 64-, 128- and 256-frame callbacks. Eight cases checked the scratch position, projected deadline, both lift orders and cancellation at 44.1 and 48 kHz output. Four cases checked takeover while the pad audio was cold, including a moved lift and uninterrupted peer audio during preparation.
+
+The adjacent serial run passed 35 waveform, Freeze and Z1 cases. The 48-case S4 grid-reset check returned one cold-source error on each of two serial runs, in different streamed cases. The native scratch check stopped at the direct-waveform Flux position assertion on both this source and parent `131f69ad`.
+
+Musical PCM, non-unity rates and physical iPad acceptance remain open. Evidence is in `TestBuilds/r994-freeze-drag-host.1xRJJI/`. [Mixer test](../../Replica/Tests/TDJCoreTests/TransportTests.swift) · [Gesture tests](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
 ### R994 session clip lookup
 

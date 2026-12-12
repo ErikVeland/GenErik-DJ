@@ -110,7 +110,8 @@
 - [x] Match the immediate saved-cue takeover with an audible Sync reference. Check that a cold pad cancels the old queued read before its deadline. Trace the moved-lift source and clock through the original position calculator. [Clock and host results](../../coordination/fidelity-1.5.1.md#r994-synced-freeze-takeover-and-moved-lift-clock)
 - [x] Check scheduling from the pad voice when the moved waveform finger lifts. Check both lift orders and cancellation before the deadline. [Host and isolated archive results](../../coordination/fidelity-1.5.1.md#r994-moved-freeze-lift-during-a-held-pad-preview)
 - [x] Replay the drag start, later movement and lift through the archive mixer. Check the scratch cursor, replacement preroll and stereo output with and without prepared seek audio. [Archived stereo replay](../../coordination/fidelity-1.5.1.md#r994-archived-stereo-audio-on-a-moved-freeze-lift)
-- [ ] Match the scratch voice at drag start and the projected replacement at lift. Check both phases against the archived stereo output. Verify cold seek reads and lifts before the pad audio is ready.
+- [x] Match the unity-rate scratch entry, projected lift and constant-signal stereo envelope. Check both lift orders, cancellation and a moved lift while the pad audio is cold. [Host results](../../coordination/fidelity-1.5.1.md#r994-scratch-handoff-during-a-saved-loop-pad-preview)
+- [ ] Compare musical stereo PCM through the scratch handoff at unity and non-unity rates. Check longer and repeated moves, and crossings near either end of the file.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
