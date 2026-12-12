@@ -443,6 +443,7 @@ static void check_saved_loop_tempo_edit() {
         bool held = false, synced = true;
         double archive_release = 0;
         unsigned archive_deadline = 0;
+        unsigned held_edit_frame = 1536;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -454,6 +455,12 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 64, 0, false, 46403, true, false, 47680, 3709},
         {1, 1.25, 64, 0, false, 45773, true, true, 66150, 18358},
         {1.25, 1, 128, 1, true, 46531, true, false, 48062, 3709},
+        {0.8, 1.25, 64, 0, true, 44420, true, false, 46415, 29882, 27712},
+        {0.8, 1.25, 128, 1, false, 44544, true, false, 46463, 29823, 27648},
+        {0.8, 1.25, 128, 0, true, 44420, true, true, 66150, 45703, 28032},
+        {1.25, 0.8, 128, 0, true, 44404, true, false, 45629, 19708, 17536},
+        {1.25, 0.8, 128, 1, true, 44305, true, false, 45532, 19837, 17664},
+        {1.25, 1, 128, 1, false, 44356, true, false, 45887, 19837, 17664},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -570,7 +577,8 @@ static void check_saved_loop_tempo_edit() {
             lift.value2 = loop_end;
             assert(tdj_submit(engine, lift));
         };
-        const unsigned edit_frame = test.held ? 1536 : lift_frame + test.block;
+        const bool crosses_loop_out = test.held_edit_frame != 1536;
+        const unsigned edit_frame = test.held ? test.held_edit_frame : lift_frame + test.block;
         if (test.held) {
             render(edit_frame);
         } else {
@@ -584,21 +592,30 @@ static void check_saved_loop_tempo_edit() {
             assert(before.pending_loop_position == loop_end);
         tempo.value = (test.synced ? 120 : 1) * test.new_speed;
         assert(tdj_submit(engine, tempo));
-        render(lead - 255, true);
+        const unsigned outgoing_frames = crosses_loop_out ? 256 : lead - 255;
+        render(outgoing_frames, true);
         auto waiting = snapshot();
         assert(waiting.jump_pending != test.held && waiting.loop_enabled);
-        assert(std::abs(waiting.source_frame - before.source_frame - (lead - 255) * test.old_speed) < 1e-6);
-        render(255, true);
-        assert(snapshot().jump_pending != test.held);
-        render(1, true);
+        const double old_head = tdj_loop_wrap_position(before.source_frame + outgoing_frames * test.old_speed,
+                                                       rate, loop_end);
+        assert(std::abs(waiting.source_frame - old_head) < 1e-6);
+        if (crosses_loop_out) {
+            render(lead - outgoing_frames + test.block, true);
+        } else {
+            render(255, true);
+            assert(snapshot().jump_pending != test.held);
+            render(1, true);
+        }
         auto after = snapshot();
         assert(!after.jump_pending && after.loop_enabled == test.held && after.touch_active == test.held);
         if (!test.held)
             assert(std::abs(after.continuing_frame - after.source_frame) <= test.new_speed + 1e-6);
-        render(test.block - 1, true);
+        if (!crosses_loop_out)
+            render(test.block - 1, true);
         assert(std::abs(snapshot().source_frame - test.archive_report) <= 12);
         if (test.held) {
-            render(lift_frame - edit_frame - lead - test.block, true);
+            const unsigned release_frame = edit_frame + (lift_frame - 1536);
+            render(release_frame - edit_frame - lead - test.block, true);
             auto held = snapshot();
             assert(held.loop_start == rate && held.loop_end == loop_end && held.continuing_frame == before.continuing_frame);
             release();
@@ -609,7 +626,7 @@ static void check_saved_loop_tempo_edit() {
             tdj_snapshot clock{};
             assert(tdj_read_snapshot(engine, &clock));
             double remaining = (released.jump_beat - clock.master_beat) * (60 * rate / clock.master_bpm);
-            assert(std::abs(remaining + lift_frame - test.archive_deadline) <= 6);
+            assert(std::abs(remaining + release_frame - test.archive_deadline) <= 6);
         }
         render(2048, true);
         tdj_engine_destroy(engine);

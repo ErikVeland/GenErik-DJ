@@ -285,6 +285,16 @@ The 48 kHz playback-controller cases matched resident and streamed PCM for both 
 
 Eight archive cases with a cold replacement went silent by the handoff. Four of eight additional Loop Out cases installed the replacement past the loop boundary and wrapped it on a mixer segment. That seam timing, overlapping releases, repeated edits and exact musical PCM remain open. Evidence and input digests are in `TestBuilds/r994-held-loop-tempo.CQbLCp/`. Physical iPad acceptance stays deferred.
 
+### R994 Held tempo edit across Loop Out
+
+The archive replay traced 144 held Key Lock edits near Loop Out with 64-, 96- and 128-frame callbacks. In 46 cases the incoming cursor started past Loop Out. The mixer reset it to Loop In and skipped its read until the next segment. In eight cases the first read contained both sides of the loop. The source report uses a whole clock tick and a fixed 4,096-tick source grid. Rounding can change which segment reads Loop In.
+
+GenErik now applies that clock conversion near Loop Out. If the incoming voice starts beyond the loop, it waits for the next segment and crossfades from Loop In within the remaining time. The outgoing voice stays audible during the wait. The loop bounds and the later Flux lift remain active. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+Across 288 paired host comparisons, resident and streamed output matched and the constant signal stayed audible. The source report 256 frames after replacement differed by about 11 source frames at most. The later Flux lift used the same callback in 286 comparisons. In the remaining 96-frame scenario, GenErik scheduled the synced lift three output frames early with both prepared and cold preview audio. The 160 earlier tempo-edit comparisons reproduced. Six native Loop Out cases and 21 focused Mac playback-controller cases passed. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Controller check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+A wider Mac run also found two failures when transferring contact between the cold saved-loop pad and waveform. Both reproduced on parent `553e5b86`. The exact synced lift clock after a tempo rebase, overlapping releases, repeated edits and musical PCM remain open. Evidence and input digests are in `TestBuilds/r994-tempo-loop-out.2f8BWV/`. Physical iPad acceptance stays deferred.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

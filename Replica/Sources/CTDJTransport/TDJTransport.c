@@ -45,9 +45,9 @@ typedef struct {
 enum { PROMOTED_EXIT_IDLE, PROMOTED_EXIT_QUEUED, PROMOTED_EXIT_MIXING };
 
 typedef struct {
-    uint64_t deadline;
+    uint64_t deadline, resume_at_loop_in;
     double outgoing_speed, cue;
-    bool keeps_loop;
+    bool keeps_loop, starts_past_loop;
 } saved_loop_tempo_change;
 
 typedef struct {
@@ -809,6 +809,10 @@ static double saved_loop_tempo_entry(const saved_loop_tempo_change *change, floa
     return change->cue - truncf(255 / speed) * (double)speed;
 }
 
+static double held_loop_tempo_entry(const deck *d, float speed) {
+    return d->tempo_change.starts_past_loop ? d->loop_start : saved_loop_tempo_entry(&d->tempo_change, speed);
+}
+
 static double promoted_loop_exit_entry(deck *d, double master) {
     return d->tempo_change.deadline && !d->tempo_change.keeps_loop
         ? saved_loop_tempo_entry(&d->tempo_change, (float)deck_source_rate(d, master))
@@ -1311,18 +1315,25 @@ static unsigned loop_seam_length(const tdj_engine *e, const deck *d, double step
 
 static void smooth_loop_seam(tdj_engine *e, int index, double step) {
     deck *d = &e->decks[index];
+    dry_transition *transition = &e->transitions[index];
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
     // Smooth any dry contribution during a Key Lock blend.
-    if (d->performance_rate != 1 || e->transitions[index].hotcue.length ||
+    if (d->performance_rate != 1 || transition->hotcue.length ||
         (slot && saved_loop_cache_matches(e, d, slot)) || tdj_keylock_fully_spectral(e->keylocks[index]))
         return;
     // Limit the correction to a quarter loop.
     unsigned limit = loop_seam_length(e, d, step);
     if (limit >= 2) {
+        if (d->keylock && (transition->saved_loop_audition || d->tempo_change.keeps_loop)) {
+            // Preserve the held pad and any scheduled tempo change across the seam.
+            transition->pending = true;
+            transition->requested = limit;
+            return;
+        }
         bool queued_exit = d->promoted_exit == PROMOTED_EXIT_QUEUED;
-        bool prepared_varispeed = e->transitions[index].prepared_varispeed;
+        bool prepared_varispeed = transition->prepared_varispeed;
         transition_request(e, index, limit);
-        e->transitions[index].prepared_varispeed = prepared_varispeed;
+        transition->prepared_varispeed = prepared_varispeed;
         if (queued_exit)
             d->promoted_exit = PROMOTED_EXIT_QUEUED;
     }
@@ -1933,7 +1944,7 @@ static int deck_request(tdj_engine *e, deck *d, double master, bool reserve, tdj
     if (d->tempo_change.deadline && d->tempo_change.keeps_loop) {
         tdj_stream_target replacement = t;
         replacement.source_speed = deck_source_rate(d, master);
-        replacement.position = saved_loop_tempo_entry(&d->tempo_change, (float)replacement.source_speed);
+        replacement.position = held_loop_tempo_entry(d, (float)replacement.source_speed);
         replacement.reserve_continuing = false;
         tdj_stream_request pending;
         status = tdj_stream_plan(d->asset, &replacement, e->frame + 1, d->generation, false, &pending);
@@ -2335,6 +2346,26 @@ static unsigned prepared_hotcue_fade_length(double output_rate) {
     return (unsigned)fmax(1, round(255 * output_rate / 44100)) + 1;
 }
 
+static double scratch_flux_elapsed_ticks(double elapsed, float tempo);
+
+static double saved_loop_tempo_seam_report(tdj_engine *e, const deck *d, float previous_speed, float next_speed) {
+    const double time_per_frame = 10000000.0 / 44100;
+    const double time_per_tick = 5000000.0 / 4096;
+    double elapsed = round((e->frame - e->epoch_frame) * 44100.0 / e->rate);
+    float tempo = (float)e->bpm;
+    double ticks = scratch_flux_elapsed_ticks(elapsed, tempo);
+    if (d->synced) {
+        tempo = (float)d->bpm * next_speed;
+        elapsed = trunc(ticks / 4096 * 60 / tempo * 44100);
+        ticks = scratch_flux_elapsed_ticks(elapsed, tempo);
+    }
+    double snapped = trunc(ticks / 4096 * 60 / tempo * 44100);
+    double base = trunc(round(d->position) * time_per_frame);
+    double adjustment = trunc(trunc((snapped - elapsed) * time_per_frame) * previous_speed);
+    double source_ticks = trunc((base + adjustment) / time_per_tick + 0.5);
+    return round(trunc(source_ticks * time_per_tick) / time_per_frame);
+}
+
 static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int index, double speed) {
     deck *d = &e->decks[index];
     const dry_transition *t = &e->transitions[index];
@@ -2359,15 +2390,25 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     // Project on the retiring voice clock, then convert to the new cache index.
     double projected = trunc(round(d->position) + LEAD_FRAMES * (double)(float)previous_speed);
     double cache_frame = trunc(projected / next_speed);
-    double cue = cache_frame * next_speed;
+    double cache_lead = truncf(255 / next_speed);
     double fade_frames = prepared_hotcue_fade_length(e->rate) * 44100.0 / e->rate;
+    if (held && (cache_frame - cache_lead + fade_frames) * next_speed >= d->loop_end) {
+        // The rounded TDJ1 report decides whether the first segment can read across Loop Out.
+        double report = saved_loop_tempo_seam_report(e, d, (float)previous_speed, next_speed);
+        projected = trunc(report + LEAD_FRAMES * (double)(float)previous_speed);
+        cache_frame = trunc(projected / next_speed);
+    }
+    double cue = cache_frame * next_speed;
     saved_loop_tempo_change change = {.deadline = deadline, .outgoing_speed = previous_speed, .cue = cue,
                                       .keeps_loop = held};
     double entry = saved_loop_tempo_entry(&change, next_speed);
-    double start = held ? d->loop_start : 0;
-    double end = held ? d->loop_end : d->asset->frames;
-    if (!(entry >= start && fmax(cue, entry + fade_frames * next_speed) < end) || (held && projected >= end))
+    double min_entry = held ? d->loop_start : 0;
+    if (entry < min_entry || (!held && fmax(cue, entry + fade_frames * next_speed) >= d->asset->frames))
         return (saved_loop_tempo_change){0};
+    if (held) {
+        double cache_end = round(d->loop_end / (double)next_speed);
+        change.starts_past_loop = cache_frame - cache_lead > cache_end;
+    }
     return change;
 }
 
@@ -2616,14 +2657,25 @@ static void retire_prepared_preview(tdj_engine *e, int index, uint64_t until_fad
         transition->preview_retiring = true;
 }
 
-static void begin_held_loop_tempo_change(tdj_engine *e, int index, unsigned length) {
+static void begin_held_loop_tempo_change(tdj_engine *e, int index, unsigned length, unsigned segment_remaining) {
     deck *d = &e->decks[index];
+    saved_loop_tempo_change *change = &d->tempo_change;
+    if (change->starts_past_loop) {
+        // TDJ1 resets the cursor here and reads from Loop In in the next segment.
+        if (!change->resume_at_loop_in) {
+            change->resume_at_loop_in = e->frame + segment_remaining;
+            return;
+        }
+        if (e->frame < change->resume_at_loop_in)
+            return;
+        length = e->frame < change->deadline ? (unsigned)(change->deadline - e->frame + 1) : 2;
+    }
     dry_transition *t = &e->transitions[index];
     hotcue_transition tail = playing_voice_tail(e, index);
     tail.length = length;
     tail.continuous = true;
     tail.stop_step = d->tempo_change.outgoing_speed * d->asset->rate / e->rate;
-    d->position = saved_loop_tempo_entry(&d->tempo_change, (float)deck_source_rate(d, e->bpm));
+    d->position = held_loop_tempo_entry(d, (float)deck_source_rate(d, e->bpm));
     d->tempo_change = (saved_loop_tempo_change){0};
     reset_deck_keylock(e, index);
     t->hotcue = tail;
@@ -6844,8 +6896,10 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             if (d->tempo_change.keeps_loop && e->frame + preview_fade_length > d->tempo_change.deadline &&
                 (d->promoted_exit == PROMOTED_EXIT_IDLE ||
-                 exit_frames[i] >= d->tempo_change.deadline + preview_fade_length))
-                begin_held_loop_tempo_change(e, i, preview_fade_length);
+                 exit_frames[i] >= d->tempo_change.deadline + preview_fade_length)) {
+                unsigned segment = count - f < next_hotcue_segment - f ? count - f : next_hotcue_segment - f;
+                begin_held_loop_tempo_change(e, i, preview_fade_length, segment);
+            }
             if (d->promoted_exit == PROMOTED_EXIT_QUEUED) {
                 uint64_t until_exit = exit_frames[i] - e->frame;
                 if (jump_due || until_exit < preview_fade_length) {

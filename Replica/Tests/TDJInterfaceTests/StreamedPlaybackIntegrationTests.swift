@@ -741,17 +741,18 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [
-        (0.8, 1.25, false, true), (1.25, 0.8, false, true),
-        (0.8, 1.25, true, true), (1.25, 0.8, true, false),
+        (0.8, 1.25, false, true, false), (1.25, 0.8, false, true, false),
+        (0.8, 1.25, true, true, false), (1.25, 0.8, true, false, false),
+        (0.8, 1.25, true, true, true), (1.25, 0.8, true, false, true),
     ]) @MainActor
-    func savedLoopTempoEdit(scenario: (oldSpeed: Double, newSpeed: Double, held: Bool, synced: Bool)) async throws {
+    func savedLoopTempoEdit(scenario: (oldSpeed: Double, newSpeed: Double, held: Bool, synced: Bool, nearLoopOut: Bool)) async throws {
         let (streamed, resident, root, track, _) = try await fixture()
         defer {
             streamed.stopAudio()
             resident.stopAudio()
             try? FileManager.default.removeItem(at: root)
         }
-        let (oldSpeed, newSpeed, held, synced) = scenario
+        let (oldSpeed, newSpeed, held, synced, nearLoopOut) = scenario
         let loop = 44100.0..<66150.0
         func setRate(_ speed: Double, on controller: PlaybackController) throws {
             if synced {
@@ -781,7 +782,14 @@ import Testing
             try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
             await controller.flushSourcePreparations()
             for _ in 0..<(held ? 12 : 25) { _ = controller.core.renderOffline(frames: 128) }
-            if !held {
+            if nearLoopOut {
+                let preview = try #require(controller.core.snapshot())
+                let sourceFrames = loop.upperBound - 64 - preview.a.sourceFrame
+                let outputFrames = Int((sourceFrames * preview.sampleRate / (track.analysis.sampleRate * oldSpeed)).rounded())
+                for offset in stride(from: 0, to: outputFrames, by: 128) {
+                    _ = controller.core.renderOffline(frames: min(128, outputFrames - offset))
+                }
+            } else if !held {
                 try await lift(on: controller)
                 _ = controller.core.renderOffline(frames: 128)
                 let pending = try #require(controller.core.snapshot()?.a)
@@ -809,7 +817,12 @@ import Testing
         #expect(actual.left == expected.left && actual.right == expected.right)
         let released = try #require(streamed.core.snapshot()?.a)
         #expect(released.phase == .playing && released.loopEnabled == held && !released.jumpPending)
-        #expect(released.sourceFrame > before.a.sourceFrame && released.sourceFrame - before.a.sourceFrame < 1024)
+        if nearLoopOut {
+            #expect(before.a.sourceFrame > loop.upperBound - 128)
+            #expect(released.sourceFrame >= loop.lowerBound && released.sourceFrame < loop.lowerBound + 1024)
+        } else {
+            #expect(released.sourceFrame > before.a.sourceFrame && released.sourceFrame - before.a.sourceFrame < 1024)
+        }
         if held {
             #expect(released.touchActive && released.loopStart == loop.lowerBound && released.loopEnd == loop.upperBound)
             #expect(released.continuingFrame == before.a.continuingFrame)
