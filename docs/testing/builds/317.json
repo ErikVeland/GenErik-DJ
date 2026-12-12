@@ -1,0 +1,16 @@
+{
+  "notes": "R994 development release. Improve TDJ1 saved-loop recall for local WAV, AAC and ALAC audio. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "a443d31ee880ac751145a2b64f66173d350d4e81",
+  "sourceSHA256": "65ebeebc584cbc51c5b2f45ecea491c892f433631e1004cb0b6182f680afdf46",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 53.46,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-317.log",
+  "build": 317,
+  "app": "TestBuilds/ipad/317/GenErikDJ.app",
+  "appSHA256": "ec8d5619076deadca1f9ed44a732c55e30c2e9f522a6ec4fe34ef9b87fd7aeb9",
+  "state": "ready",
+  "createdUTC": "2026-12-12T11:01:36.949388+00:00"
+}
