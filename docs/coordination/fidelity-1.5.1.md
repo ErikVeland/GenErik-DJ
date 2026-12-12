@@ -762,6 +762,29 @@ sample before lift. It failed before the change and passed after it.
 The native renderer, 35 focused Swift scenarios and iOS ARM64 syntax check
 passed. Evidence is in `TestBuilds/r994-preview-phase/`.
 
+### R994 Resampled retiring loop at Loop Out
+
+During a prepared Flux fade with a 44.1 kHz source, both interpolation taps
+now wrap on the retiring cache's loop bounds. The sample at the exclusive
+Loop Out index stays outside the retiring voice. At 48 and 96 kHz output
+the old reader could interpolate that sample into the fade before it
+wrapped the source cursor.
+
+In the paired 1.25× marker fixture, the excluded sample changed the previous
+mix by up to 0.00384 at 48 kHz and 0.00811 at 96 kHz. With the fix, the
+marked and unmarked renders match through the fade. The 44.1 kHz control
+already excluded the marker.
+
+Seven prepared music comparisons improved at each output rate. The largest
+relative RMS error fell from 0.95% to 0.61% at 48 kHz and from 1.31% to
+0.51% at 96 kHz, against the resampled 44.1 kHz host control. The first
+reads and deadlines match the previous replays. Resident and streamed
+playback match, and the cold and 44.1 kHz controls preserve their PCM.
+
+The native regression checks the boundary in both deck routes. The native
+renderer, 35 focused Swift scenarios and iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-retiring-cache-wrap/`.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file

@@ -2159,10 +2159,11 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
             frames = prepared_frames;
         unsigned count = frames < HOTCUE_KEYLOCK_TAIL_CAPACITY ? frames : HOTCUE_KEYLOCK_TAIL_CAPACITY;
         if (prepared) {
-            double step = 44100 / e->rate * slot->source_frames_per_cache_frame;
+            double cache_step = 44100 / e->rate;
+            double step = cache_step * slot->source_frames_per_cache_frame;
             double cursor = saved_loop_cache_offset(slot, tail_start, e->rate);
             if (d->promoted_exit == PROMOTED_EXIT_QUEUED && !prepared_preview && !prepared_exit &&
-                e->rate == 44100 && slot->request.source_rate == 44100 && cursor >= 0) {
+                slot->request.source_rate == 44100 && cursor >= 0) {
                 /**
                  * The retiring loop wraps before the exclusive cache index at Loop Out.
                  */
@@ -2176,10 +2177,12 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
             }
             bool align_released_voice = prepared_exit && !transition->prepared_end.active;
             double preview_phase = prepared_preview || prepared_exit ? 0 : transition->saved_loop_preview_phase;
+            if (cache_loop_end)
+                cursor = align_saved_loop_cache_offset(slot, cursor, preview_phase);
             for (unsigned i = 0; i < count; ++i) {
                 double offset;
                 if (cache_loop_end) {
-                    offset = cursor + i;
+                    offset = cursor + i * cache_step;
                     if (offset >= cache_loop_end)
                         offset = tdj_loop_wrap_position(offset, cache_loop_start, cache_loop_end);
                 } else {
@@ -2190,7 +2193,14 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                                                   : saved_loop_cache_offset(slot, position, e->rate);
                     offset = align_saved_loop_cache_offset(slot, offset, preview_phase);
                 }
-                if (!read_saved_loop_cache_at_offset(slot, offset, tail->left + i, tail->right + i))
+                if (cache_loop_end && e->rate != 44100 && offset >= cache_loop_end - 1) {
+                    // The second interpolation tap wraps to Loop In.
+                    unsigned last = 2 * (cache_loop_end - 1);
+                    unsigned first = 2 * cache_loop_start;
+                    float fraction = (float)(offset - (cache_loop_end - 1));
+                    tail->left[i] = slot->pcm[last] + (slot->pcm[first] - slot->pcm[last]) * fraction;
+                    tail->right[i] = slot->pcm[last + 1] + (slot->pcm[first + 1] - slot->pcm[last + 1]) * fraction;
+                } else if (!read_saved_loop_cache_at_offset(slot, offset, tail->left + i, tail->right + i))
                     break;
                 ++tail_count;
             }

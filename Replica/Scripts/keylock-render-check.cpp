@@ -1006,7 +1006,7 @@ static void check_saved_loop_tempo_edit() {
         unsigned check_frame;
         double source_frame;
         double last_cache_offset = -1;
-        float first_fade_left = 0;
+        float checked_left = 0;
         double preview_cache_offset = -1;
     };
     const Burst three{{64, 128}, 1920, 45753.75};
@@ -1025,6 +1025,8 @@ static void check_saved_loop_tempo_edit() {
     const Burst after_synced_release_96{{140, 279}, 62093, 66405.57422};
     const Burst across_release_96{{140, 279, 418, 558, 697}, 8635, 47360.36821};
     const Burst after_synced_preview_48{{70, 139}, 31045, 66406.14844, -1, 0, 4949.34375};
+    const Burst wrap_release_48{{35, 66}, 19702, 65909.92969, -1, 0.22903222f};
+    const Burst wrap_release_96{{70, 131}, 39405, 65740.02734, -1, 0.23003593f};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -1115,6 +1117,8 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 128, 0, true, 0, false, true, 66150, 61114, 1536, 0, 0, 61253, &after_synced_release_96, 0, false, false, rate, 96000},
         {0.8, 1.25, 128, 0, true, 0, false, false, 46813, 8074, 1536, 0, 0, 7377, &across_release_96, 0, false, false, rate, 96000},
         {0.8, 1.25, 70, 0, true, 0, false, true, 66150, 30556, 1536, 0, 0, 30626, &after_synced_preview_48, 0, false, false, rate, 48000},
+        {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 19770, 1536, 0, 0, 19147, &wrap_release_48, 0, false, true, rate, 48000},
+        {1.25, 0.8, 128, 1, true, 0, false, true, 66150, 39481, 1536, 0, 0, 38296, &wrap_release_96, 0, false, true, rate, 96000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1301,8 +1305,8 @@ static void check_saved_loop_tempo_edit() {
                 }
                 render(test.burst->check_frame - elapsed, true);
                 assert(std::abs(snapshot().source_frame / source_scale - test.burst->source_frame) < 0.002);
-                if (test.burst->first_fade_left)
-                    assert(std::abs(last_left - test.burst->first_fade_left) < 1e-7f);
+                if (test.burst->checked_left)
+                    assert(std::abs(last_left - test.burst->checked_left) < 1e-7f);
                 render(768, true);
                 if (prepared_release_burst) {
                     const bool original_rate = test.burst->later_edits.size() % 2 != 0;
