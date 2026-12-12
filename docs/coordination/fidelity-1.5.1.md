@@ -301,7 +301,15 @@ The archive passed 16 stopped-deck cases across both press and lift orders, Sync
 
 The two Mac failures expected a bounded slice before any loop was active. The updated test covers ordinary Freeze and a deck with an active loop. All four variants passed, including cancellation of the cold pad and a cold pad replacing the held waveform. All 66 focused Mac cases passed. The 64 earlier Loop Slicer overlap cases and 104 ordinary Freeze checks also replayed. [Mac test](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
-If the archive replay sends the old ordinary Freeze lift directly to the controller after the pad takes over, TDJ1 stops the voice. The GenErik cold recall leaves the newer pad in control. The original touch surface's routing through that mode change and the resulting audio remain open. Evidence is in `TestBuilds/r994-pad-waveform.zLeei3/`. Physical iPad acceptance stays deferred.
+If the archive replay sends a region lift directly to the controller after the pad takes over, TDJ1 stops the voice. Evidence is in `TestBuilds/r994-pad-waveform.zLeei3/`. The scrolling waveform has its own input route.
+
+### R994 Scrolling waveform lift after a saved-loop pad press
+
+The archived scrolling waveform sends `0x8A` on press and `0x92` on lift. The motionless lift fixture also emits `0x94`. The replay passes those packets through the original controller. It uses a fixed layout and clock, a stopped deck, a restored one-beat cue and no audible Sync reference. All 32 cases passed across both lift orders, Sync and Flux, and two waveform positions and contact IDs. [ARM replay](../../tools/fidelity/arm_scrolling_freeze_pad.py)
+
+In the 16 cases that started with a scrolling waveform press, TDJ1 entered mode 7. The saved-loop pad then moved it to ordinary preview mode 2 and requested unbounded audio from the saved cue. Both waveform lift packets left the pad preview alone. The pad lift stopped it and requested a park at the cue. In the 16 control cases, a direct region press kept mode 6 and the pad entered Loop Slicer in mode 9 with the saved bounds armed. The waveform lift packets also left that preview alone.
+
+GenErik's stopped cold-overlap test requires the saved loop to arm when the pad replaces a waveform finger in ordinary Freeze. That differs from the archived scrolling waveform route. Match the preview and loop state for the equivalent gesture and compare the resulting PCM through park. The replay covers dispatch and renderer requests. It uses a direct region press as a control and leaves native hit testing, a moved waveform finger and mixed PCM open. Evidence and input digests are in `TestBuilds/r994-freeze-lift-route.tBt4x9/`. Physical iPad acceptance stays deferred. [GenErik pad handler](../../Replica/Sources/TDJInterface/PerformanceModel.swift) · [Cold overlap test](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
 
 ### R994 session clip lookup
 

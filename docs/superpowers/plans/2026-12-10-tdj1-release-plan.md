@@ -104,7 +104,8 @@
 - [x] Handle held tempo edits across Loop Out. Verify the first incoming read against the archived mixer and keep the old voice audible if that read waits for the next segment. [Loop Out evidence](../../coordination/fidelity-1.5.1.md#r994-held-tempo-edit-across-loop-out)
 - [ ] Match the exact synced lift clock after a tempo rebase, tempo edits during overlapping releases and edits after release. Compare musical PCM, source and continuing positions, repeated edits and both deck routes.
 - [x] Check cold pad and waveform contact transfer in ordinary Freeze and Loop Slicer. [Contact replay](../../coordination/fidelity-1.5.1.md#r994-saved-loop-pad-and-ordinary-freeze-overlap)
-- [ ] Trace which lift message the original touch surface sends when a saved-loop pad changes ordinary Freeze to Loop Slicer under a held waveform finger.
+- [x] Replay the original scrolling waveform press and lift packets around a saved-loop pad press. Check the replacement preview and compare with a direct region press. [Waveform route evidence](../../coordination/fidelity-1.5.1.md#r994-scrolling-waveform-lift-after-a-saved-loop-pad-press)
+- [ ] Match the stopped scrolling waveform handoff to a saved-loop pad. Check the target region, preview bounds, loop state, older finger lifts and audio through park. Compare a moving finger and preserve the direct region and Loop Slicer paths.
 - [ ] Verify non-44.1 kHz files and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 
 ### Task 3: Complete A10X performance acceptance
