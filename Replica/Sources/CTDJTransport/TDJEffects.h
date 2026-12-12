@@ -974,7 +974,14 @@ static void fx_process_reverb(performance_fx *f, double *l, double *r) {
     }
 }
 
-// beat and bpm belong to the deck's grid; synced decks pass the master clock.
+static bool delay_tap_is_silent(const performance_fx *f, unsigned distance) {
+    if (f->written < distance)
+        return true;
+    unsigned read = (f->cursor + f->capacity - distance) % f->capacity;
+    return f->buffer[2 * read] == 0 && f->buffer[2 * read + 1] == 0;
+}
+
+// Beat and BPM belong to the deck's grid. Synced decks use the master clock.
 static void fx_process(performance_fx *f, double rate, double bpm, double beat, double *l, double *r) {
     (void)rate;
     if (f->kind == TDJ_EFFECT_FLANGER) {
@@ -1028,8 +1035,13 @@ static void fx_process(performance_fx *f, double rate, double bpm, double beat, 
         if (!f->tap_distance)
             f->tap_distance = distance;
         if (!f->tap_fade && f->tap_distance != distance) {
-            f->tap_next = distance;
-            f->tap_fade = f->tap_length;
+            if (f->dotted_delay && delay_tap_is_silent(f, f->tap_distance) && delay_tap_is_silent(f, distance)) {
+                // Move the quiet read to the new tempo before the next echo arrives.
+                f->tap_distance = distance;
+            } else {
+                f->tap_next = distance;
+                f->tap_fade = f->tap_length;
+            }
         }
     }
     if (fx_is_dedicated_filter(f->kind) && (f->filter.frequency.remaining || f->filter.damping.remaining))

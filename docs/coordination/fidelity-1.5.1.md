@@ -4015,6 +4015,21 @@ R718 replayed the Reverb and Iceverb renderers at `0x1A48CA` and `0x1A1C90`. Eac
 
 GenErik source `a9b5e0c58` applies those limits and keeps its 20 ms fade at the end. The existing reverb networks still shape the audible decay. Both new tests reproduced a tail beyond the original limit on the baseline. On the updated source, all 12 core tests passed, including the reverb quality and Delay regressions. The archive passed 64 stereo renders and two full countdowns. The iOS ARM64 syntax check retained the existing loop-recorder warning. Paired sound, the exit fade and A10X cost remain open. Logs are in `TestBuilds/r718/`.
 
+### R994 Dotted eighth retiming during silence
+
+TDJ1 moves the Delay read tap at the tempo change. GenErik's crossfade
+attenuated a repeat arriving 32 frames later by 52.11 dB. Dotted eighth
+now moves the tap immediately when both reads are silent in both stereo
+channels. Audible tap changes use the existing crossfade.
+
+All 12 paired quiet changes match the TDJ1 stereo samples for the first
+256 frames at 44.1 kHz. They cover 120 to 180 BPM and the reverse, 64-,
+128- and 256-frame callbacks, and active and released Delay. Both audible
+controls retain their previous PCM. All nine focused Swift tests and the
+iOS ARM64 syntax check passed. The archive uses an immediate read change
+for audible retiming, which still differs from GenErik's crossfade.
+Evidence is in `TestBuilds/r994-dotted-delay-retime/`.
+
 ### First Reverb reflections
 
 R719 measured four stereo paths in TDJ1's Reverb. At 44.1 kHz the first reflections arrive after 5,333 frames from left to left, 5,653 from left to right, 5,023 from right to right and 5,987 from right to left. The dry signal arrives immediately. The first wet sample has inverted polarity. Its level changes with size and stays constant from X 0.49 to X 1. [ARM replay](../../tools/fidelity/arm_reverb_reflections.py)

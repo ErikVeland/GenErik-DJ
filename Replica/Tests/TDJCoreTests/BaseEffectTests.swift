@@ -228,3 +228,40 @@ func dottedDelayMatchesArchivedImpulse(
         #expect(abs(actual - Double(archived) / 4_194_304) < 0.00005)
     }
 }
+
+@Test(arguments: [(120.0, 180.0, 11025), (180.0, 120.0, 16537)],
+      [(false, false), (true, false), (false, true)])
+func dottedDelayMovesAQuietTapAtTheTempoChange(
+    tempo: (before: Double, after: Double, distance: Int), state: (released: Bool, audibleTap: Bool)
+) throws {
+    let rate = 44_100.0
+    let change = 30_720
+    let onset = 32
+    let input = change + onset - tempo.distance
+    var samples = [Float](repeating: 0, count: (change + 256) * 2)
+    samples[2 * input] = 0.25
+    samples[2 * input + 1] = -0.125
+    if state.audibleTap { samples[2 * (input - onset) + 1] = 0.125 }
+
+    let core = try SampleTransport(sampleRate: rate)
+    let generation = try core.load(PCMAsset(interleavedStereo: samples, sampleRate: rate), deck: .a,
+                                   grid: nil, synced: false)
+    try core.setMasterBPM(tempo.before)
+    try core.setEffect(0, slot: 0, x: 0.5, y: 1, enabled: true, deck: .a, dottedDelay: true)
+    try core.play(deck: .a, generation: generation)
+    let before = core.renderOffline(frames: change - 512)
+    if state.released {
+        try core.setEffect(0, slot: 0, x: 0.5, y: 1, enabled: false, deck: .a, dottedDelay: true)
+    }
+    _ = core.renderOffline(frames: 512)
+    try core.setMasterBPM(tempo.after)
+    let output = core.renderOffline(frames: 128)
+
+    let progress = Float(onset) / Float(Int(rate * 0.025))
+    let gain = state.audibleTap ? progress * progress * (3 - 2 * progress) : 1
+    #expect(output.left[..<onset].allSatisfy { $0 == 0 })
+    #expect(output.right[0] == 0)
+    #expect(abs(output.left[onset] - before.left[input] * gain) < 1e-7)
+    #expect(abs(output.right[onset] - before.right[input] * gain) < 1e-7)
+    #expect(core.acknowledgements().allSatisfy { $0.error == nil })
+}

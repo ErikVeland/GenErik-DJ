@@ -6,7 +6,7 @@ The shared catalog exposes eleven effect IDs, three slots per deck and one selec
 
 | ID | Effect | Current implementation |
 | --- | --- | --- |
-| 0 | Delay | Feedback delay with per-slot SYNC/FREE timing and crossfaded delay-tap changes |
+| 0 | Delay | Feedback delay with Dotted eighth, Sync and Free time. Dotted eighth switches immediately when both stereo taps are silent. Audible tap changes crossfade. |
 | 1 | Reverb | Eight-line stereo feedback-delay network with retuned diffusion, shaped bass/treble decay and bounded matrix movement |
 | 2 | Flanger | Modulated short delay |
 | 3 | Gater | Beat-dependent amplitude gating |
