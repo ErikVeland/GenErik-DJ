@@ -851,13 +851,37 @@ in closely spaced edits. GenErik retains the selected musical position.
 
 In 72 stereo WAV comparisons, resident and streamed output match. Source reads
 and deadlines match the pre-fix renderer. The 48 kHz WAV comparisons differ by
-up to 0.42% relative RMS from the same file at 44.1 kHz output. The 96 kHz WAV
-comparisons still differ by up to 10.24% at 48 kHz output and 3.09% at 96 kHz.
-Those figures use a resampled GenErik control.
+up to 0.42% relative RMS from the same file at 44.1 kHz output. The oversized
+96 kHz WAV cache in this replay selected the file-end path early. The
+[file-end phase replay](#r994-prepared-file-end-cache-phase) separates that
+diagnostic from normal cache preparation.
 
 The native regression failed before the fix and passed after it. The native
 renderer, 36 focused Swift scenarios and iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-native-flux-clock/`.
+
+### R994 Prepared file-end cache phase
+
+The prepared file-end cache now uses the same reference-clock phase as other
+saved-loop releases. Both the live read and the captured retiring tail apply
+the phase. The source cursor and the file-end stop use their existing clocks.
+
+The previous 10.24% result came from a cache longer than the app prepares for
+that interior loop. Using the app's preparation bounds, the interior cases
+stayed within 0.57% relative stereo RMS. A real file-end fixture built from the
+same WAV audio and the app's cache bounds reproduced the phase error.
+
+Across 108 file-end replays of 44.1, 48 and 96 kHz WAVs, the largest relative
+stereo RMS difference fell from 39.37% to 0.54%. The comparison uses a
+resampled GenErik 44.1 kHz output control. All 180 replays, including the
+interior and oversized cache controls, keep the handoff clocks, end states
+and last audible frames. Resident and streamed renders match, and 84 control
+windows reproduce the previous PCM exactly.
+
+The native regression checks the settled stereo cache offset for a 96 kHz WAV
+at 48 kHz output. It failed before the fix and passed after it. The native
+renderer, 36 focused Swift scenarios and iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-native-wav-phase/`.
 
 ### R994 Tempo edits during prepared file-end release
 

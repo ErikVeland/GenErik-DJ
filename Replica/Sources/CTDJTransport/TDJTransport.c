@@ -1066,7 +1066,8 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
     if (end->active) {
         bool matches = end->freeze_return ? unlooped_preview_cache_matches(e, d, slot)
                                          : !d->touch_active && saved_loop_cache_playback_matches(e, d, slot);
-        double offset = saved_loop_cache_offset(slot, end->cursor, e->rate);
+        double offset = end->freeze_return ? saved_loop_cache_offset(slot, end->cursor, e->rate)
+            : released_saved_loop_cache_offset(slot, transition, end->cursor, e->rate);
         if (!wrap_end && matches && read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, e->rate, offset, render_age, left, right);
             return 1;
@@ -2175,7 +2176,6 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                     cache_loop_end = (unsigned)end;
                 }
             }
-            bool align_released_voice = prepared_exit && !transition->prepared_end.active;
             double preview_phase = prepared_preview || prepared_exit ? 0 : transition->saved_loop_preview_phase;
             if (cache_loop_end)
                 cursor = align_saved_loop_cache_offset(slot, cursor, preview_phase);
@@ -2189,8 +2189,8 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                     double position = tail_start + i * step;
                     if (!prepared_preview && !prepared_exit && position >= d->loop_end)
                         position = frame_in_loop(d, position);
-                    offset = align_released_voice ? released_saved_loop_cache_offset(slot, transition, position, e->rate)
-                                                  : saved_loop_cache_offset(slot, position, e->rate);
+                    offset = prepared_exit ? released_saved_loop_cache_offset(slot, transition, position, e->rate)
+                                           : saved_loop_cache_offset(slot, position, e->rate);
                     offset = align_saved_loop_cache_offset(slot, offset, preview_phase);
                 }
                 if (cache_loop_end && e->rate != 44100 && offset >= cache_loop_end - 1) {

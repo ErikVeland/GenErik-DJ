@@ -1008,6 +1008,7 @@ static void check_saved_loop_tempo_edit() {
         double last_cache_offset = -1;
         float checked_left = 0;
         double preview_cache_offset = -1;
+        bool near_file_end = false;
     };
     const Burst three{{64, 128}, 1920, 45753.75};
     const Burst dense{{16, 32, 48}, 1840, 45268.75};
@@ -1026,6 +1027,7 @@ static void check_saved_loop_tempo_edit() {
     const Burst across_release_96{{140, 279, 418, 558, 697}, 8635, 47360.36821};
     const Burst after_synced_preview_48{{70, 139}, 31045, 66406.14844, -1, 0, 4949.34375};
     const Burst across_fade_end{{3, 14}, 3730, 46973.75};
+    const Burst across_file_end_cache{{3, 15}, 4340, 47296.59375, 5541.05625, 0, -1, true};
     const Burst wrap_release_48{{35, 66}, 19702, 65909.92969, -1, 0.22903222f};
     const Burst wrap_release_96{{70, 131}, 39405, 65740.02734, -1, 0.23003593f};
     struct TempoCase {
@@ -1122,6 +1124,7 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 19770, 1536, 0, 0, 19147, &wrap_release_48, 0, false, true, rate, 48000},
         {1.25, 0.8, 128, 1, true, 0, false, true, 66150, 39481, 1536, 0, 0, 38296, &wrap_release_96, 0, false, true, rate, 96000},
         {1.25, 0.8, 70, 0, true, 0, false, true, 66150, 19770, 1536, 0, 0, 19147, &wrap_release_48, 0, false, true, 48000, 48000},
+        {0.8, 1.25, 105, 0, true, 0, false, false, 46813, 4037, 1536, 0, 0, 3754, &across_file_end_cache, 0, false, false, 96000, 48000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1131,14 +1134,16 @@ static void check_saved_loop_tempo_edit() {
     auto *asset = tdj_asset_create(pcm.data(), 3 * rate, rate);
     auto *asset48 = tdj_asset_create(pcm.data(), 3 * 48000, 48000);
     auto *asset96 = tdj_asset_create(pcm.data(), 3 * 96000, 96000);
+    auto *asset96_near_end = tdj_asset_create(pcm.data(), 147840, 96000);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
         pcm[frame] = 0;
         pcm[frame + 1] = peer_level;
     }
     auto *peer = tdj_asset_create(pcm.data(), 3 * rate, rate);
-    assert(asset && asset48 && asset96 && peer);
+    assert(asset && asset48 && asset96 && asset96_near_end && peer);
 
     for (auto test : cases) {
+        const bool near_file_end = test.burst && test.burst->near_file_end;
         const double loop_end = 1.5 * test.file_rate;
         const double source_scale = static_cast<double>(test.file_rate) / rate;
         const double output_scale = static_cast<double>(test.output_rate) / rate;
@@ -1156,7 +1161,8 @@ static void check_saved_loop_tempo_edit() {
         if (test.synced)
             assert(tdj_submit(engine, tempo));
         auto load = command(TDJ_LOAD);
-        load.asset = test.file_rate == 48000 ? asset48 : test.file_rate == 96000 ? asset96 : asset;
+        load.asset = near_file_end ? asset96_near_end : test.file_rate == 48000 ? asset48
+                                                                  : test.file_rate == 96000 ? asset96 : asset;
         load.flag = test.synced;
         load.value2 = 120;
         load.load_loop_start = test.file_rate;
@@ -1316,8 +1322,9 @@ static void check_saved_loop_tempo_edit() {
                     const float settled_left = original_rate ? 0.4f : 0.3f;
                     const float settled_right = original_rate ? -0.2f : -0.16f;
                     const double offset = check_cache_phase ? test.burst->last_cache_offset : 0;
-                    assert(std::abs(last_left - (settled_left + cache_left_step * offset)) < 1e-7);
-                    assert(std::abs(last_right - (settled_right + cache_right_step * offset + peer_level)) < 1e-7);
+                    const double gain = near_file_end ? 278.0 / 279 : 1;
+                    assert(std::abs(last_left - (settled_left + cache_left_step * offset) * gain) < 1e-7);
+                    assert(std::abs(last_right - ((settled_right + cache_right_step * offset) * gain + peer_level)) < 1e-7);
                 }
                 assert(!snapshot().jump_pending && !snapshot().loop_enabled);
                 tdj_engine_destroy(engine);
@@ -1549,6 +1556,7 @@ static void check_saved_loop_tempo_edit() {
         tdj_engine_destroy(engine);
     }
     assert(allocations == 0);
+    tdj_asset_destroy(asset96_near_end);
     tdj_asset_destroy(asset96);
     tdj_asset_destroy(asset48);
     tdj_asset_destroy(asset);
