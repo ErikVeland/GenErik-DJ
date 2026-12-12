@@ -373,8 +373,31 @@ pairs had identical resident and streamed output. Each 32-frame stereo window th
 fades contained audible samples. The 26 focused Swift cases and the iOS ARM64 syntax check
 passed. Evidence is in `TestBuilds/r994-early-held-tempo/`.
 
-More than two rapid edits, tempo changes during and after release, archived musical PCM and
-A10X acceptance remain open.
+Wider overlapping edit sequences, archived musical PCM and A10X acceptance remain open.
+
+### R994 Tempo edits during and after a saved-loop release
+
+The TDJ1 ARMv7 replay covered 128 fixed-grid Flux cases with Key Lock at 44.1 kHz. A tempo
+edit during an active release fade keeps the original release on its assigned frame. TDJ1
+schedules a new voice 512 output frames after the edit. An edit after release uses the same
+lead. All 64 cold archive replacements had a silent callback after the new deadline.
+
+GenErik now retains the original release frame and keeps its old rate until the new fade.
+It reserves the replacement source range during stream validation and uses live Key Lock
+for the new voice. The new fade uses a tail from the current audio, including a prepared
+release when available. The loop clears on the original schedule and the continuing
+position follows the unlooped voice. [Renderer check](../../Replica/Scripts/keylock-render-check.cpp)
+
+All 49 during-fade and 42 after-release pairs matched the archive's replacement fade start.
+Synced releases matched the original frame. Unsynced releases retained their two-frame
+offset. The largest settled source difference fell from 400.85 to 10.60 frames. The tagged
+audio stayed audible. All 32 music pairs matched resident and streamed output. Each pair
+matched its control without an edit up to the replacement fade. The native renderer check,
+26 focused Swift cases and iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-release-tempo/`.
+
+The 21 host pairs edited before the release fade became active reproduced their previous
+results. That boundary, overlapping edits and archived musical PCM remain open.
 
 ### R994 Saved-loop pad and ordinary Freeze overlap
 

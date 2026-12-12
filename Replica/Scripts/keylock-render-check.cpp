@@ -957,6 +957,7 @@ static void check_saved_loop_tempo_edit() {
         unsigned held_edit_frame = 1536;
         unsigned exact_lift_frame = 0;
         unsigned repeat_after = 0;
+        unsigned release_edit_frame = 0;
     };
     const TempoCase cases[] = {
         {0.8, 1.25, 64, 0, true, 46800}, {0.8, 1.25, 128, 1, false, 46929},
@@ -990,6 +991,12 @@ static void check_saved_loop_tempo_edit() {
         {0.8, 1.25, 64, 0, false, 45602, true, true, 66150, 28009, 1536, 0, 128},
         {1.25, 0.8, 64, 0, false, 46478, true, false, 48315, 3709, 1536, 0, 128},
         {0.8, 1.25, 64, 1, true, 45818, true, false, 46991, 3709, 1536, 0, 128},
+        {1.25, 0.8, 64, 0, true, 66955, false, true, 66150, 18152, 1536, 0, 0, 17984},
+        {0.8, 1.25, 64, 1, false, 66920, false, true, 66150, 28074, 1536, 0, 0, 27904},
+        {1.25, 1, 64, 1, true, 49389, false, false, 48482, 3709, 1536, 0, 0, 3520},
+        {1, 1.25, 64, 0, false, 48446, false, false, 47556, 3709, 1536, 0, 0, 3520},
+        {1.25, 0.8, 64, 1, true, 67030, false, true, 66150, 18152, 1536, 0, 0, 18176},
+        {0.8, 1.25, 64, 0, false, 47558, false, false, 46813, 3709, 1536, 0, 0, 3712},
     };
     std::vector<float> pcm(3 * rate * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1106,6 +1113,40 @@ static void check_saved_loop_tempo_edit() {
             lift.value2 = loop_end;
             assert(tdj_submit(engine, lift));
         };
+        if (test.release_edit_frame) {
+            render(lift_frame);
+            release();
+            unsigned elapsed = test.release_edit_frame;
+            render(elapsed - lift_frame, true);
+            tempo.value = (test.synced ? 120 : 1) * test.new_speed;
+            assert(tdj_submit(engine, tempo));
+            const unsigned release_deadline = test.archive_deadline + (test.synced ? 0 : 2);
+            if (elapsed < release_deadline) {
+                assert(snapshot().jump_pending);
+                render(release_deadline - elapsed, true);
+                assert(snapshot().jump_pending);
+                render(1, true);
+                elapsed = release_deadline + 1;
+            }
+            const auto exiting = snapshot();
+            assert(!exiting.jump_pending && !exiting.loop_enabled && !exiting.touch_active);
+            const unsigned fade_start = test.release_edit_frame + lead - 255;
+            constexpr unsigned rate_check_frames = 16;
+            render(fade_start - elapsed - rate_check_frames, true);
+            const auto before_fade = snapshot();
+            render(rate_check_frames, true);
+            const auto outgoing = snapshot();
+            assert(std::abs(outgoing.source_frame - before_fade.source_frame - rate_check_frames * test.old_speed) < 1e-5);
+            render(1, true);
+            assert(std::abs(snapshot().source_frame - outgoing.source_frame - test.old_speed) > 1);
+            render(test.release_edit_frame + lead + 4 * test.block - fade_start - 1, true);
+            const auto after = snapshot();
+            assert(std::abs(after.source_frame - test.archive_report) <= 16);
+            assert(std::abs(after.continuing_frame - after.source_frame) <= test.new_speed + 1e-6);
+            assert(!after.jump_pending && !after.loop_enabled);
+            tdj_engine_destroy(engine);
+            continue;
+        }
         const bool crosses_loop_out = test.held_edit_frame != 1536;
         const unsigned edit_frame = test.held ? test.held_edit_frame : lift_frame + test.block;
         if (test.held) {
