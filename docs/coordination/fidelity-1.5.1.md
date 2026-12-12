@@ -470,6 +470,16 @@ The host test failed on both saved pads before the change. It also caught a stal
 
 All 12 paired music cases matched the first pad read. The settled pad audio matched at zero sample lag and within 0.000022% stereo RMS. The final build reproduced the 96 warm captures and the 96 controls that press the pad before the waveform renders. Evidence is in `TestBuilds/r994-freeze-pad-lead.Fi1pde/`. The initial waveform read, outgoing waveform fade, cold cache match and physical acceptance remain open. [Lead-in and audio check](../../tools/fidelity/compare_freeze_pad_onset.py)
 
+### R994 Prepared Freeze waveform-to-pad fade
+
+Six archived replays separate the old and new voices with stereo markers. At each of the first 256 output frames, the gain is `(255 - frame) / 256` for the waveform and `frame / 256` for the pad. The gains agree at both speeds and all three callback sizes. [Archived envelope](../../tools/fidelity/compare_freeze_pad_onset.py)
+
+When the pad cache and the full outgoing Key Lock tail are ready, GenErik copies the bounded tail before it resets the voice. It applies the archived gains at the existing pad lead-in. Cold or incomplete tails use the transport edge fade.
+
+Twelve host controls compare the fade to a continuing stereo waveform with a silent pad region. They cover a pad press at the end of a Key Lock block and partway through the next block. The largest error in each case stays below 0.001 of full scale. All 11 focused host tests and the native Key Lock check passed. The iOS ARM64 syntax check passed with the existing recorder warning. Evidence is in `TestBuilds/r994-freeze-pad-fade.WPOW9W/`.
+
+All 12 music comparisons retain the exact first pad read and zero sample lag after the fade. The waveform audio before pad press differs from TDJ1 by the same amount as in the prior build. With that waveform in the fade, the mixed RMS error falls from 80.95% to 38.33% for Dune at 0.8×. It rises in the other three excerpt and speed combinations. Matching the initial waveform audio and the complete mixed fade remains open.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

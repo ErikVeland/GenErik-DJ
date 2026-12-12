@@ -168,7 +168,7 @@ typedef struct {
     unsigned age, length, first_block, tail_count, tail_read, outgoing_silence, incoming_age;
     unsigned stop_seam_length, stop_seam_remaining;
     bool hold_cue, read_outgoing, continuous, scratch_press, scratch_release, filtered_scratch, incoming_silent;
-    bool grid_reset_fade;
+    bool linear_fade;
     bool outgoing_loop_edge, promoted_release, promoted_signed_entry, prepared_release;
     retired_loop_voice loop_voice;
 } hotcue_transition;
@@ -1792,7 +1792,7 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             }
         } else if (t->continuous)
             outgoing = 1 - incoming;
-        else if (!t->scratch_press && !t->scratch_release && !t->grid_reset_fade && t->age < t->first_block)
+        else if (!t->scratch_press && !t->scratch_release && !t->linear_fade && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
         if (independent_entry && !t->incoming_silent && t->incoming_age < t->length)
             ++t->incoming_age;
@@ -3288,6 +3288,9 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         proposed.position = proposed.map.count ? prepared_hotcue_entry(&proposed, proposed.loop_start, master)
             : prepared_hotcue_preroll(proposed.loop_start, proposed.asset->rate, speed, proposed.keylock);
     }
+    hotcue_transition freeze_tail = {0};
+    if (replaces_freeze_voice && preview && !proposed.loop_enabled && d->keylock && d->asset->rate == 44100)
+        freeze_tail = playing_voice_tail(e, c->deck);
     int status = install_preview(e, c, d, &proposed, clock);
     if (status == TDJ_OK && prepared_loop) {
         dry_transition *transition = &e->transitions[c->deck];
@@ -3301,8 +3304,16 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
         if (pad && d->state == TDJ_PLAYING && d->position == c->value) {
             // The archived pad starts its prepared read before the cue. Keep the cue for touch release.
             double lead = prepared_hotcue_preroll(c->value, d->asset->rate, pad->request.speed, true);
-            if (lead >= 0 && saved_loop_cache_covers_tail(pad, lead, d->position, e->rate))
+            if (lead >= 0 && saved_loop_cache_covers_tail(pad, lead, d->position, e->rate)) {
                 d->position = lead;
+                if (freeze_tail.tail_count && freeze_tail.tail_count == freeze_tail.length) {
+                    dry_transition *transition = &e->transitions[c->deck];
+                    freeze_tail.linear_fade = true;
+                    transition->pending = false;
+                    transition->remaining = 0;
+                    transition->hotcue = freeze_tail;
+                }
+            }
         }
     }
     return status;
@@ -7193,7 +7204,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     (use_prepared_reset || grid_reset_uses_pcm(e, i) ||
                      (reset_age == 0 && tdj_keylock_spectral(e->keylocks[i])))) {
                     reset_tail = playing_voice_tail(e, i);
-                    reset_tail.grid_reset_fade = true;
+                    reset_tail.linear_fade = true;
                     reset_tail.age = (unsigned)reset_age;
                     reset_tail.length = preview_fade_length;
                 }

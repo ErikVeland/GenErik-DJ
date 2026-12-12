@@ -1,6 +1,8 @@
 """Compare the first 512 frames of saved-loop pad recall with TDJ1."""
 
 import argparse
+from array import array
+from itertools import product
 import json
 from pathlib import Path
 from struct import iter_unpack
@@ -10,6 +12,7 @@ import wave
 
 from arm_grid_tap_write import CLOCK_RATE, ret
 from arm_hotcue_launch import arm, beat, deck, get, pair, put, regs, voice
+from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES
 from arm_scrolling_freeze_pad_mix import CLOCK, OUTPUT_FRAME, PREROLL, SAVED_FRAME
 from compare_freeze_pad_drag import MusicMixer, PCM_SCALE, SOURCE_FRAMES, differences, prepare_stretch
 import compare_key_lock
@@ -128,6 +131,36 @@ def compare(manifest, captures, excerpt, speed, block, archived, reference, wave
                 windows=windows, pad_best_lag=best, aligned_pad=remainder)
 
 
+def verify_envelope(archive_path):
+    requests = json.loads(check_output([sys.executable, __file__, archive_path, "--controller"], text=True))
+    tag = 1 << 20
+    length = CHUNK_FRAMES + OVERLAP_FRAMES
+    values, silence = array("i", [tag]) * length, array("i", [0]) * length
+
+    def records(source, speed, channels):
+        read = int(word_float(float_word(source / speed))) - int(PREROLL / speed)
+        first = read // CHUNK_FRAMES
+        return {chunk: channels for chunk in range(first, first + 5)}
+
+    archive = ArchiveStretch(b"")
+    mixer = OnsetMixer(archive)
+    mixer.key_lock = True
+    mixer.samples = [(0, 0)] * SOURCE_FRAMES
+    fade = PREROLL + 1
+    expected = [(tag * (PREROLL - frame) // fade, tag * frame // fade) for frame in range(fade)]
+    try:
+        for speed, block in product((0.8, 1.25), (64, 128, 256)):
+            mixer.playback_rate = word_float(float_word(speed))
+            waveform = records(RATE // 2, mixer.playback_rate, (values, silence))
+            pad = records(SAVED_FRAME, mixer.playback_rate, (silence, values))
+            _, audio = mixer.capture_onset(block, requests, waveform, pad)
+            observed = [(int(l * PCM_SCALE), int(r * PCM_SCALE)) for l, r in audio[LEAD_IN:LEAD_IN + fade]]
+            assert observed == expected, (speed, block)
+            print(json.dumps(dict(speed=speed, block=block, first=observed[0], middle=observed[128], last=observed[-1])))
+    finally:
+        archive.accelerate.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
@@ -172,5 +205,7 @@ def main():
 if __name__ == "__main__":
     if "--controller" in sys.argv:
         print(json.dumps(capture_controller()))
+    elif "--envelope" in sys.argv:
+        verify_envelope(sys.argv[1])
     else:
         main()
