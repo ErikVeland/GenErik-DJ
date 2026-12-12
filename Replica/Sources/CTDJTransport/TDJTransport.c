@@ -295,7 +295,7 @@ typedef struct {
     scratch_flux_clock loop_exit_clock;
     loop_resampler loop_playback;
     uint64_t loop_playback_frame, preview_silent_until;
-    double saved_loop_report_phase;
+    double saved_loop_report_phase, saved_loop_preview_phase;
 } dry_transition;
 
 enum { SYNC_LEGACY = 0, SYNC_TEMPO_ONLY, SYNC_BAR };
@@ -640,6 +640,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->hotcue.hold_cue = false;
     t->preview_fade = 0;
     t->preview_started = false;
+    t->saved_loop_preview_phase = 0;
     t->preview_retiring = false;
     t->preview_silent_until = 0;
     t->prepared_varispeed = false;
@@ -900,14 +901,14 @@ static double scratch_flux_clock_frame(scratch_flux_clock clock, double tick) {
 
 static scratch_flux_clock scratch_flux_master_clock(const tdj_engine *e);
 
-static bool synced_fixed_grid_exit(const deck *d) {
+static bool synced_fixed_grid(const deck *d) {
     return d->synced && d->bpm > 0 && !d->map.count && !d->groove.mode;
 }
 
 static const scratch_flux_clock *promoted_exit_clock(const tdj_engine *e, int index) {
     const deck *d = &e->decks[index];
     const scratch_flux_clock *clock = &e->transitions[index].loop_exit_clock;
-    return synced_fixed_grid_exit(d) && clock->bpm > 0 && clock->bpm == (float)e->bpm
+    return synced_fixed_grid(d) && clock->bpm > 0 && clock->bpm == (float)e->bpm
         ? clock : NULL;
 }
 
@@ -916,7 +917,7 @@ static double promoted_exit_reference_frame(const tdj_engine *e, int index) {
     const scratch_flux_clock *clock = promoted_exit_clock(e, index);
     if (clock)
         return scratch_flux_clock_frame(*clock, d->jump_beat * 4096);
-    if (e->rate != 44100 && synced_fixed_grid_exit(d))
+    if (e->rate != 44100 && synced_fixed_grid(d))
         return scratch_flux_clock_frame(scratch_flux_master_clock(e), d->jump_beat * 4096);
     return NAN;
 }
@@ -991,13 +992,18 @@ static double saved_loop_cache_offset(const saved_loop_cache *slot, double posit
     return (output_rate == 44100 ? round(frame) : frame) - slot->request.first_frame;
 }
 
+static double align_saved_loop_cache_offset(const saved_loop_cache *slot, double offset, double phase) {
+    if (!phase)
+        return offset;
+    double aligned = offset - phase;
+    return aligned >= 0 && aligned < slot->frames - 1 ? aligned : offset;
+}
+
 static double released_saved_loop_cache_offset(const saved_loop_cache *slot, const dry_transition *transition,
                                                 double position, double output_rate) {
     double offset = saved_loop_cache_offset(slot, position, output_rate);
-    if (!transition->saved_loop_report_phase || transition->hotcue.promoted_signed_entry)
-        return offset;
-    double aligned = offset - transition->saved_loop_report_phase;
-    return aligned >= 0 && aligned < slot->frames - 1 ? aligned : offset;
+    double phase = transition->hotcue.promoted_signed_entry ? 0 : transition->saved_loop_report_phase;
+    return align_saved_loop_cache_offset(slot, offset, phase);
 }
 
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
@@ -1088,6 +1094,7 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         }
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
         double offset = saved_loop_cache_offset(slot, d->position, e->rate);
+        offset = align_saved_loop_cache_offset(slot, offset, transition->saved_loop_preview_phase);
         if (read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, e->rate, offset, render_age, left, right);
             return 1;
@@ -2168,6 +2175,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                 }
             }
             bool align_released_voice = prepared_exit && !transition->prepared_end.active;
+            double preview_phase = prepared_preview || prepared_exit ? 0 : transition->saved_loop_preview_phase;
             for (unsigned i = 0; i < count; ++i) {
                 double offset;
                 if (cache_loop_end) {
@@ -2180,6 +2188,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                         position = frame_in_loop(d, position);
                     offset = align_released_voice ? released_saved_loop_cache_offset(slot, transition, position, e->rate)
                                                   : saved_loop_cache_offset(slot, position, e->rate);
+                    offset = align_saved_loop_cache_offset(slot, offset, preview_phase);
                 }
                 if (!read_saved_loop_cache_at_offset(slot, offset, tail->left + i, tail->right + i))
                     break;
@@ -2797,6 +2806,16 @@ enum { PREPARED_HOTCUE_FADE_LEAD = 255, SAVED_LOOP_TEMPO_LEAD = 512 };
 
 static unsigned prepared_hotcue_fade_length(double output_rate) {
     return (unsigned)fmax(1, round(PREPARED_HOTCUE_FADE_LEAD * output_rate / 44100)) + 1;
+}
+
+static double queued_loop_preview_phase(const tdj_engine *e, const deck *d, uint64_t target, unsigned fade_length) {
+    // Use the same queued beat and lead-in on the reference clock.
+    double scale = 44100 / e->rate;
+    scratch_flux_clock master = scratch_flux_master_clock(e);
+    double reference_target = round(master.frame) + ceil((d->target - master.beat) * 60 / e->bpm * 44100 - 1e-6);
+    uint64_t fade_start = target - (fade_length - 1);
+    double late = round((double)(e->frame - fade_start) * scale);
+    return reference_target - PREPARED_HOTCUE_FADE_LEAD + late - (double)e->frame * scale;
 }
 
 static uint64_t saved_loop_tempo_lead(double output_rate) {
@@ -3489,6 +3508,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
                                           : released && slot->released);
     d->position = entry;
     d->prepared_end_speed = 0;
+    t->saved_loop_preview_phase = 0;
     if (released && e->rate != 44100)
         t->saved_loop_report_phase = saved_loop_tempo_phase(e, change->deadline, length);
     consume_saved_loop_tempo_changes(d, 1, change->incoming_speed);
@@ -3587,7 +3607,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     } else if (e->rate != 44100) {
         double now = (double)e->frame * 44100 / e->rate;
         transition->saved_loop_report_phase = round(now) - now;
-        if (synced_fixed_grid_exit(d) && deadline >= length - 1) {
+        if (synced_fixed_grid(d) && deadline >= length - 1) {
             double reference = d->tempo_change.prior_release_deadline
                 ? (double)deadline * 44100 / e->rate : promoted_exit_reference_frame(e, index);
             if (round(reference * e->rate / 44100) == (double)deadline) {
@@ -3600,6 +3620,7 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     }
     transition->preview_fade = 0;
     transition->preview_started = false;
+    transition->saved_loop_preview_phase = 0;
     transition->preview_retiring = false;
     transition->preview_silent_until = 0;
     transition->pending = false;
@@ -8053,8 +8074,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             bool ended_pad_scratch = d->state == TDJ_ENDED && transition->pad_scratch_tail;
             if (playing)
                 d->has_started = true;
-            if (playing && transition->preview_fade)
+            if (playing && transition->preview_fade) {
+                if (!transition->preview_started && transition->saved_loop_audition && preview_lead &&
+                    e->rate != 44100 && d->keylock && d->position >= 0 && synced_fixed_grid(d) &&
+                    target_frames[i] >= preview_fade_length - 1) {
+                    transition->saved_loop_preview_phase = queued_loop_preview_phase(e, d, target_frames[i],
+                                                                                    preview_fade_length);
+                }
                 transition->preview_started = true;
+            }
             if (playing != transition->playing && !ended_scratch_fade && !ended_pad_scratch) {
                 if (!transition->preview_fade) {
                     if (!playing || !unlooped_preview_cache(e, i))

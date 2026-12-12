@@ -1007,6 +1007,7 @@ static void check_saved_loop_tempo_edit() {
         double source_frame;
         double last_cache_offset = -1;
         float first_fade_left = 0;
+        double preview_cache_offset = -1;
     };
     const Burst three{{64, 128}, 1920, 45753.75};
     const Burst dense{{16, 32, 48}, 1840, 45268.75};
@@ -1023,6 +1024,7 @@ static void check_saved_loop_tempo_edit() {
     const Burst after_release_96{{}, 8774, 49002.76823, -1, 0.4f * 555 / 556};
     const Burst after_synced_release_96{{140, 279}, 62093, 66405.57422};
     const Burst across_release_96{{140, 279, 418, 558, 697}, 8635, 47360.36821};
+    const Burst after_synced_preview_48{{70, 139}, 31045, 66406.14844, -1, 0, 4949.34375};
     struct TempoCase {
         double old_speed, new_speed;
         unsigned block;
@@ -1112,6 +1114,7 @@ static void check_saved_loop_tempo_edit() {
         {1.25, 0.8, 128, 0, true, 0, false, false, 48482, 8074, 1536, 0, 0, 8213, &after_release_96, 0, false, false, rate, 96000},
         {0.8, 1.25, 128, 0, true, 0, false, true, 66150, 61114, 1536, 0, 0, 61253, &after_synced_release_96, 0, false, false, rate, 96000},
         {0.8, 1.25, 128, 0, true, 0, false, false, 46813, 8074, 1536, 0, 0, 7377, &across_release_96, 0, false, false, rate, 96000},
+        {0.8, 1.25, 70, 0, true, 0, false, true, 66150, 30556, 1536, 0, 0, 30626, &after_synced_preview_48, 0, false, false, rate, 48000},
     };
     std::vector<float> pcm(3 * 96000 * 2);
     for (size_t frame = 0; frame < pcm.size(); frame += 2) {
@@ -1175,6 +1178,7 @@ static void check_saved_loop_tempo_edit() {
 
         const bool prepared_release_burst = test.prepared && test.release_edit_frame && test.burst;
         const bool check_cache_phase = prepared_release_burst && test.burst->last_cache_offset >= 0;
+        const bool check_preview_phase = prepared_release_burst && test.burst->preview_cache_offset >= 0;
         constexpr float cache_left_step = 0x1p-18f, cache_right_step = -0x1p-19f;
         float left[128], right[128];
         float last_left = 0, last_right = 0;
@@ -1223,8 +1227,8 @@ static void check_saved_loop_tempo_edit() {
             constexpr unsigned cache_frames = 32000;
             std::vector<float> cache(2 * cache_frames);
             for (size_t frame = 0; frame < cache.size(); frame += 2) {
-                cache[frame] = 0.4f;
-                cache[frame + 1] = -0.2f;
+                cache[frame] = 0.4f + (check_preview_phase ? cache_left_step * (frame / 2) : 0);
+                cache[frame + 1] = -0.2f + (check_preview_phase ? cache_right_step * (frame / 2) : 0);
             }
             if (test.compare_prepared_release) {
                 const auto excluded = static_cast<uint64_t>(static_cast<float>(loop_end) /
@@ -1269,6 +1273,11 @@ static void check_saved_loop_tempo_edit() {
         if (test.release_edit_frame) {
             const auto lift_output_frame = static_cast<unsigned>(std::lround(lift_frame * output_scale));
             render(lift_output_frame);
+            if (check_preview_phase) {
+                const double offset = test.burst->preview_cache_offset;
+                assert(std::abs(last_left - (0.4f + cache_left_step * offset)) < 1e-7);
+                assert(std::abs(last_right - (-0.2f + cache_right_step * offset + peer_level)) < 1e-7);
+            }
             release();
             unsigned elapsed = test.release_edit_frame;
             render(elapsed - lift_output_frame, true);

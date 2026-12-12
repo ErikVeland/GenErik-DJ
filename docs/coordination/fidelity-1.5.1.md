@@ -740,6 +740,28 @@ Both new native cases reproduced the errors before their fixes. The native
 renderer, 35 focused Swift scenarios and iOS ARM64 syntax check passed.
 Evidence is in `TestBuilds/r994-sync-reference/`.
 
+### R994 Prepared preview phase through Flux lift
+
+The synced saved-loop preview starts on the 44.1 kHz reference clock. At
+48 kHz output, the old cache read could lead that clock by about 0.4 of a
+reference sample. The outgoing tail carried the same shift into Flux lift.
+The renderer now uses the preview's reference phase for both the live cache
+read and the captured tail. The playhead still advances on the source clock.
+
+Across 26 prepared music comparisons per rate, all 14 synced cases improved
+and the 12 unsynced cases kept their PCM. At 48 kHz, median relative RMS error
+fell from 0.95% to 0.38% and the largest error fell from 8.14% to 0.95%.
+At 96 kHz the median fell from 0.31% to 0.25% and the largest error fell
+from 1.57% to 1.31%. The reference is the same prepared audio on the
+resampled 44.1 kHz host control.
+
+The resident and streamed output match. The cold and 44.1 kHz controls
+reproduce their previous PCM. The 120 tagged comparisons keep their
+first reads and deadlines. The native test reads a known stereo cache
+sample before lift. It failed before the change and passed after it.
+The native renderer, 35 focused Swift scenarios and iOS ARM64 syntax check
+passed. Evidence is in `TestBuilds/r994-preview-phase/`.
+
 ### R994 Saved-loop tempo changes with 48 and 96 kHz sources
 
 GenErik now schedules fixed-grid tempo fades for saved-loop recall at native file
