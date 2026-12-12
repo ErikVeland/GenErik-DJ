@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December prepared-rate recall benchmark
+
+The frozen 40-case benchmark on local `main` at `363d44f58e3429d3a809bf4b67bfde4e42237749` recorded **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. All 37 selected host tests passed and all 12 scored ARM groups completed. Every case kept its earlier classification. The source, logs and per-case results are in `TestBuilds/r994-main-rubric-363d44f5/`.
+
+The focused recall check verified that GenErik reuses an available cache at the earlier rate. T05 stays open for genuinely cold Key Lock audio and other recall paths. [Prepared-rate recall evidence](#r994-recall-at-an-earlier-prepared-rate)
+
 ### 13 December saved-loop benchmark
 
 The frozen 40-case benchmark on local `main` at `1148f8bda5d5dff229519571783070e5598e7709` recorded **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. All 37 selected host tests passed and all 12 scored ARM groups completed. Every case kept its earlier classification. The source, logs and per-case results are in `TestBuilds/r994-main-rubric-1148f8bd/`.
