@@ -229,7 +229,7 @@ typedef struct {
     _Atomic uint64_t *expected_ticket;
     tdj_saved_loop_cache_request request;
     double source_frames_per_cache_frame;
-    uint32_t frames;
+    uint32_t frames, loop_in, loop_out;
     bool released, has_chunk_overlaps, waiting_for_tempo;
     uint8_t packed_sample_bytes;
     float pcm[];
@@ -590,6 +590,16 @@ static bool publish_saved_loop_pcm(tdj_engine *e, unsigned index, unsigned slot_
         : request.speed * request.source_rate / 44100;
     slot->frames = frames;
     slot->packed_sample_bytes = (uint8_t)sample_bytes;
+    slot->loop_in = slot->loop_out = 0;
+    if (request.loop_end && !request.loop_prefix) {
+        float speed = (float)slot->source_frames_per_cache_frame;
+        double first = truncf((float)request.loop_start / speed) - request.first_frame;
+        double end = truncf((float)request.loop_end / speed) - request.first_frame;
+        if (first >= 0 && end > first && end < frames) {
+            slot->loop_in = (uint32_t)first;
+            slot->loop_out = (uint32_t)end;
+        }
+    }
     slot->has_chunk_overlaps = cache_rate != 1 && request.first_frame % TDJ_KEYLOCK_CACHE_HOP == 0 &&
         frames > TDJ_KEYLOCK_CACHE_RECORD && frames % TDJ_KEYLOCK_CACHE_HOP == TDJ_KEYLOCK_CACHE_OVERLAP;
     ready = atomic_load_explicit(&entry->ticket, memory_order_acquire) == request.ticket;
@@ -1094,6 +1104,16 @@ static inline void read_saved_loop_cache_frame(const saved_loop_cache *slot, uns
     *right = tdj_packed_loop_sample(pcm + width, width) * scale;
 }
 
+static inline void read_saved_loop_cache_seam(const saved_loop_cache *slot, double offset, float *left, float *right) {
+    unsigned last = slot->loop_out - 1;
+    float next_l, next_r;
+    read_saved_loop_cache_frame(slot, last, left, right);
+    read_saved_loop_cache_frame(slot, slot->loop_in, &next_l, &next_r);
+    float fraction = (float)(offset - last);
+    *left += (next_l - *left) * fraction;
+    *right += (next_r - *right) * fraction;
+}
+
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
     if (!(offset >= 0 && offset < slot->frames - 1))
         return false;
@@ -1208,6 +1228,20 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
         double offset = saved_loop_cache_offset(slot, d->position, e->rate);
         offset = align_saved_loop_cache_offset(slot, offset, transition->saved_loop_preview_phase);
+        if (reference_step != 1 && slot->loop_out && offset >= slot->loop_out - 1) {
+            if (offset >= slot->loop_out)
+                offset = tdj_loop_wrap_position(offset, slot->loop_in, slot->loop_out);
+            if (offset >= slot->loop_out - 1) {
+                read_saved_loop_cache_seam(slot, offset, left, right);
+                if (slot->has_chunk_overlaps && reference_step < 1) {
+                    double age = (render_age % segment_frames) * reference_step;
+                    float gain = resampled_cache_overlap_gain(offset, age, slot->loop_in, slot->loop_out);
+                    *left *= gain;
+                    *right *= gain;
+                }
+                return 1;
+            }
+        }
         if (read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
             return slot->request.loop_prefix ? saved_loop_cache_tail_gain(slot, offset) : 1;
@@ -2303,12 +2337,9 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                 /**
                  * The retiring loop wraps before the exclusive cache index at Loop Out.
                  */
-                float speed = (float)slot->source_frames_per_cache_frame;
-                double first = truncf((float)d->loop_start / speed) - slot->request.first_frame;
-                double end = truncf((float)d->loop_end / speed) - slot->request.first_frame;
-                if (first >= 0 && end > first && end < slot->frames && cursor < slot->frames) {
-                    cache_loop_start = (unsigned)first;
-                    cache_loop_end = (unsigned)end;
+                if (slot->loop_out && cursor < slot->frames) {
+                    cache_loop_start = slot->loop_in;
+                    cache_loop_end = slot->loop_out;
                 }
             }
             double preview_phase = prepared_preview || prepared_exit ? 0 : transition->saved_loop_preview_phase;
@@ -2335,12 +2366,7 @@ static hotcue_transition playing_voice_tail_at_gain(tdj_engine *e, int index, un
                 }
                 if (cache_loop_end && e->rate != 44100 && offset >= cache_loop_end - 1) {
                     // The second interpolation tap wraps to Loop In.
-                    float last_l, last_r, first_l, first_r;
-                    read_saved_loop_cache_frame(slot, cache_loop_end - 1, &last_l, &last_r);
-                    read_saved_loop_cache_frame(slot, cache_loop_start, &first_l, &first_r);
-                    float fraction = (float)(offset - (cache_loop_end - 1));
-                    tail->left[i] = last_l + (first_l - last_l) * fraction;
-                    tail->right[i] = last_r + (first_r - last_r) * fraction;
+                    read_saved_loop_cache_seam(slot, offset, &tail->left[i], &tail->right[i]);
                 } else if (blending_prefix) {
                     // Retire the blend already playing as the cache runs out.
                     float cached_l, cached_r;

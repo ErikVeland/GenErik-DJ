@@ -2011,7 +2011,63 @@ static void check_saved_loop_release_clock_anchor() {
     tdj_asset_destroy(asset);
 }
 
+static void check_resampled_saved_loop_seam() {
+    constexpr unsigned rate = 44100, block = 128, cache_frames = 43000;
+    constexpr double speed = 0.625, loop_start = rate, loop_end = 1.5 * rate;
+    constexpr unsigned first_frame = 68200, loop_in = unsigned(loop_start / speed) - first_frame;
+    constexpr unsigned seam = unsigned((loop_end - loop_start) / speed) + 408;
+    std::vector<float> source(2 * 3 * rate, 0.05f), cache(2 * cache_frames, 0.125f);
+    for (unsigned index = 0; index < 16; ++index)
+        cache[2 * (loop_in + index)] = 0.625f;
+    auto *asset = tdj_asset_create(source.data(), 3 * rate, rate);
+    assert(asset);
+
+    auto render_seam = [&](unsigned output_rate) {
+        auto *engine = tdj_engine_create(output_rate, 1);
+        assert(engine);
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = 8, .generation = 1, .value2 = 120,
+            .load_loop_start = loop_start, .load_loop_end = loop_end, .asset = asset}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+        tdj_render(engine, 0, nullptr, nullptr);
+        tdj_saved_loop_cache_expect(engine, 0, 7);
+        assert(tdj_publish_saved_loop_cache(engine, 0, {7, 1, first_frame, speed, loop_start, loop_end},
+                                            cache.data(), cache_frames));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
+            .generation = 1, .value = loop_start, .saved_loop_cache_ticket = 7}));
+        const double scale = double(output_rate) / rate;
+        const unsigned start = std::floor((seam - 8) * scale);
+        const unsigned stop = std::ceil((seam + 8) * scale);
+        std::vector<float> left(stop - start), right(stop - start);
+        for (unsigned at = 0; at < start;) {
+            float discard_l[block], discard_r[block];
+            const unsigned length = std::min(block, start - at);
+            tdj_render(engine, length, discard_l, discard_r);
+            at += length;
+        }
+        tdj_render(engine, stop - start, left.data(), right.data());
+        tdj_engine_destroy(engine);
+        return std::pair{start, left};
+    };
+
+    const auto [start, reference] = render_seam(rate);
+    assert(reference[7] < 0.2f && reference[8] > 0.5f);
+    for (unsigned output_rate : {32000u, 48000u, 96000u}) {
+        const auto [first, audio] = render_seam(output_rate);
+        for (unsigned at = 1; at + 1 < audio.size(); ++at) {
+            const double offset = double(first + at) * rate / output_rate - start;
+            const unsigned index = (unsigned)offset;
+            if (index + 1 >= reference.size())
+                break;
+            const double fraction = offset - index;
+            const double expected = reference[index] + (reference[index + 1] - reference[index]) * fraction;
+            assert(std::abs(audio[at] - expected) < 2e-5);
+        }
+    }
+    tdj_asset_destroy(asset);
+}
+
 int main() {
+    check_resampled_saved_loop_seam();
     check_saved_loop_release_clock_anchor();
     check_saved_loop_cache();
     check_queued_saved_loop_cache();

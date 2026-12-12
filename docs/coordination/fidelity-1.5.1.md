@@ -328,6 +328,14 @@ The production worker and renderer completed 184 paired host replays against TDJ
 
 The focused Swift tests passed, including ten loop cases across 44.1 and 48 kHz output. The native renderer and iOS ARM64 syntax checks passed. Two streamed Flux lifts passed AddressSanitizer and UndefinedBehaviorSanitizer. Across eight Mac trials at 128 frames, the median 95th-percentile render time was 18.73 microseconds with packed PCM and 18.75 microseconds with float PCM. Physical acceptance remains deferred. Source digests and results are in `TestBuilds/r994-packed-saved-loop-production/`.
 
+### R994 Prepared loop seams at other output rates
+
+At fractional output positions just before Loop Out, the held voice read its second interpolation sample from the audio beyond the loop. TDJ1's reference output returns to Loop In at that point. The renderer now prepares the two cache offsets when it publishes PCM. The held voice and outgoing Flux voice use the same interpolation from the last loop sample into Loop In.
+
+The host replay compared 432 cases at 44.1, 48 and 96 kHz output. It used two 44.1 kHz excerpts and four- and six-beat loops at 0.5× and 0.625×. The higher-rate comparisons linearly resampled TDJ1's 44.1 kHz mix from matched absolute clock times. The largest held seam error fell from 14.13% to 0.044% relative stereo RMS at 48 kHz and from 11.85% to 0.037% at 96 kHz. The 144 cases at 44.1 kHz reproduced their previous PCM byte for byte. All 336 Flux lifts kept the reference deadline and source destination. Resident and streamed playback matched with zero missed source reads.
+
+One synced six-beat lift at 48 kHz still showed 9.34% handoff error. Both renderers reproduced it. An isolated trial measured the late start from absolute reference frames and reduced that case to 0.025%. This clock change still needs broader verification. The seam fix passed the native regression at 32, 48 and 96 kHz, five focused Swift tests and the iOS ARM64 syntax check. Physical acceptance remains deferred. Inputs, regressions and replay data are in `TestBuilds/r994-packed-output-rates/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
