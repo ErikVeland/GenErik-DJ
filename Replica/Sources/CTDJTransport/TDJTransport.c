@@ -85,7 +85,7 @@ typedef struct {
     uint64_t scratch_resume_at, stopped_report_frame, grid_reset_request_frame, grid_reset_command;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     uint64_t pad_preview_return_frame;
-    double pad_preview_return_position, pad_preview_return_step;
+    double pad_preview_return_position, pad_preview_return_step, pad_preview_reference_start;
     unsigned pad_preview_retire_age;
     prepared_scratch_return scratch_prime;
     int64_t scratch_encoder_position;
@@ -432,6 +432,7 @@ static void end_deck_source(deck *d) {
     d->pad_preview_cached_return = false;
     d->pad_preview_terminal_return = false;
     d->pad_preview_return_frame = 0;
+    d->pad_preview_reference_start = 0;
     d->promoted_exit_frame = 0;
     clear_saved_loop_tempo_changes(d);
     d->terminal_flux_end = 0;
@@ -577,6 +578,10 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
         e->transitions[index].hotcue.prepared_release = false;
         e->transitions[index].prepared_end.active = false;
         e->decks[index].prepared_end_speed = 0;
+        if (e->decks[index].pad_preview_reference_start) {
+            e->decks[index].pad_preview_reference_start = 0;
+            e->decks[index].pad_preview_retire_age = 0;
+        }
         return_saved_loop_cache(slot);
     }
 }
@@ -3281,25 +3286,39 @@ static bool mix_cached_pad_preroll(tdj_engine *e, int index, uint64_t remaining,
 }
 
 static void mix_terminal_pad_preroll(tdj_engine *e, int index, unsigned length, bool segment_boundary,
-                                      bool incoming_ready, dry_transition *scratch, double *left, double *right) {
+                                      double reference_age, bool incoming_ready, dry_transition *scratch,
+                                      double *left, double *right) {
     deck *d = &e->decks[index];
     uint64_t remaining = d->pad_preview_return_frame - e->frame;
-    unsigned age = length - 1 - (unsigned)remaining;
+    double age = (double)(length - 1) - remaining;
     double position = d->pad_preview_return_position - remaining * d->pad_preview_return_step;
-    if (segment_boundary && age && !d->pad_preview_retire_age) {
+    double gain_length = length;
+    if (d->pad_preview_reference_start) {
+        const double step = d->pad_preview_return_step * e->rate / 44100;
+        position += (reference_age - age * 44100 / e->rate) * step;
+        age = reference_age;
+        gain_length = PREPARED_HOTCUE_FADE_LEAD + 1;
+        if (segment_boundary && !d->pad_preview_retire_age) {
+            const double poll_age = round(age);
+            const double scale = d->asset->rate / 44100;
+            const double poll_position = position + (poll_age - age) * step;
+            const double report = round(poll_position / scale) + PREPARED_HOTCUE_FADE_LEAD - poll_age;
+            if (poll_age > 0 && report > d->asset->frames / scale)
+                d->pad_preview_retire_age = (unsigned)poll_age;
+        }
+    } else if (segment_boundary && age > 0 && !d->pad_preview_retire_age) {
         // The source report includes the part of the incoming fade that remains.
-        double report = round(position) + remaining * d->asset->rate / e->rate;
-        if (report > d->asset->frames)
-            d->pad_preview_retire_age = age;
+        if (round(position) + remaining * d->asset->rate / e->rate > d->asset->frames)
+            d->pad_preview_retire_age = (unsigned)age;
     }
-    double outgoing = (double)remaining / length;
+    double outgoing = fmin(1, (double)remaining / length);
     *left *= outgoing;
     *right *= outgoing;
     if (scratch)
         scratch_filter_pair(scratch, left, right, SCRATCH_GAIN_ONE + 1);
     unsigned retire_age = d->pad_preview_retire_age;
-    unsigned incoming = retire_age ? (unsigned)fmax(0, 2.0 * retire_age - age) : age;
-    if (!incoming || !incoming_ready)
+    double incoming = retire_age ? fmin(age, 2.0 * retire_age - age) : age;
+    if (incoming <= 0 || !incoming_ready)
         return;
     saved_loop_cache *slot = d->pad_preview_cached_return ? pad_preview_cache(e, index) : NULL;
     float cached_l, cached_r;
@@ -3310,8 +3329,8 @@ static void mix_terminal_pad_preroll(tdj_engine *e, int index, unsigned length, 
     } else if (!read_jump_preroll(d, position, d->loop_enabled, &incoming_l, &incoming_r)) {
         return;
     }
-    *left += incoming_l * (incoming / (double)length);
-    *right += incoming_r * (incoming / (double)length);
+    *left += incoming_l * (incoming / gain_length);
+    *right += incoming_r * (incoming / gain_length);
 }
 
 double tdj_prepared_hotcue_preroll(double loop_in, double sample_rate, double speed, bool keylock) {
@@ -6437,6 +6456,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
                 proposed.pad_preview_terminal_return = terminal;
                 proposed.pad_preview_retire_age = 0;
                 proposed.pad_preview_cached_return = cached;
+                proposed.pad_preview_reference_start = terminal && cached && e->rate > 44100 && !d->map.count && !d->groove.mode
+                    ? scratch_flux_clock_frame(scratch_flux_master_clock(e), deadline * 4096) - PREPARED_HOTCUE_FADE_LEAD : 0;
                 if (stretched) {
                     if (!terminal)
                         proposed.jump_frame = position;
@@ -8201,8 +8222,22 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             bool terminal_pad = d->pad_preview_terminal_return && d->pad_preview_drag && d->jump_pending &&
                 d->pad_preview_return_frame;
-            if (terminal_pad && segment_boundary && d->position >= d->asset->frames &&
-                d->pad_preview_return_frame >= e->frame + preview_fade_length - 1) {
+            bool terminal_poll = segment_boundary;
+            bool terminal_before_fade = d->pad_preview_return_frame >= e->frame + preview_fade_length - 1;
+            double terminal_reference_age = 0;
+            if (terminal_pad && d->pad_preview_reference_start) {
+                const double reference_frame = (double)e->frame * cache_reference_step;
+                terminal_reference_age = reference_frame - d->pad_preview_reference_start;
+                terminal_before_fade = terminal_reference_age <= 0;
+                if (f && !d->pad_preview_retire_age) {
+                    // An extra output sample at the end of a callback is part of its last reference segment.
+                    const double callback = round((double)(e->frame - f) * cache_reference_step);
+                    const double segment = round((reference_frame - callback) / HOTCUE_SEGMENT_FRAMES);
+                    const double boundary = callback + segment * HOTCUE_SEGMENT_FRAMES;
+                    terminal_poll = segment > 0 && round(boundary / cache_reference_step) == (double)e->frame;
+                }
+            }
+            if (terminal_pad && terminal_poll && terminal_before_fade && d->position >= d->asset->frames) {
                 // The file-end report cancels a return that has not started in this segment.
                 d->continuing = d->position = d->asset->frames;
                 transition->pad_scratch_tail = preview_fade_length;
@@ -8834,12 +8869,15 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 uint64_t remaining = d->pad_preview_return_frame > e->frame
                     ? d->pad_preview_return_frame - e->frame : 0;
                 bool mixed = false;
-                if (d->jump_pending && (incoming_ready || terminal_pad) && remaining && remaining < preview_fade_length) {
-                    unsigned age = preview_fade_length - 1 - (unsigned)remaining;
+                bool reference_lead = terminal_pad && terminal_reference_age > 0;
+                if (d->jump_pending && (incoming_ready || terminal_pad) && remaining &&
+                    (remaining < preview_fade_length || reference_lead)) {
+                    unsigned age = remaining < preview_fade_length ? preview_fade_length - 1 - (unsigned)remaining : 0;
                     dry_transition *scratch = pad_filtered_on_entry ? NULL : transition;
                     // Select one incoming voice for the fade.
                     if (terminal_pad) {
-                        mix_terminal_pad_preroll(e, i, preview_fade_length, segment_boundary, incoming_ready, scratch, &dl, &dr);
+                        mix_terminal_pad_preroll(e, i, preview_fade_length, terminal_poll, terminal_reference_age,
+                                                  incoming_ready, scratch, &dl, &dr);
                         mixed = true;
                     } else if (d->pad_preview_cached_return)
                         mixed = mix_cached_pad_preroll(e, i, remaining, age, preview_fade_length, scratch, &dl, &dr);

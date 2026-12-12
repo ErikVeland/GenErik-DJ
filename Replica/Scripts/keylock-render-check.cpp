@@ -479,10 +479,11 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
     constexpr unsigned press = 128 + lead, lift = press + drag_frames;
     bool prepared = kind == FreezeEof::clippedPrepared || kind == FreezeEof::settledPrepared;
     bool settled = kind == FreezeEof::settledRaw || kind == FreezeEof::settledPrepared;
+    const bool clipped_reference = kind == FreezeEof::clippedPrepared && output_rate != rate;
     unsigned file_frames = 132650;
     if (kind == FreezeEof::scratch)
         file_frames = 132610;
-    else if (kind == FreezeEof::settledRaw)
+    else if (kind == FreezeEof::settledRaw || clipped_reference)
         file_frames = 132850;
     else if (kind == FreezeEof::settledPrepared)
         file_frames = 133400;
@@ -507,7 +508,8 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 1,
                                                .value2 = 120, .asset = peer}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 1}));
-        std::array<float, capture_frames * 3> left{}, right{};
+        const unsigned output_frames = output_frame(lift + capture_frames) - output_frame(lift);
+        std::vector<float> left(output_frames), right(output_frames);
         tdj_render(engine, output_frame(128), left.data(), right.data());
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .generation = 1,
                                                .value2 = 120, .asset = asset}));
@@ -543,13 +545,21 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
             checking = true;
             tdj_render(engine, count, left.data() + offset, right.data() + offset);
             checking = false;
-            if (!settled && frame + block == 384) {
+            if (!settled && !clipped_reference && frame + block == 384) {
                 tdj_snapshot fading{};
                 assert(tdj_read_snapshot(engine, &fading));
                 assert(fading.a.state == (clipped_return ? TDJ_PLAYING : TDJ_ENDED) && fading.a.source_frame == file_frames);
             }
         }
-        if (output_rate != rate) {
+        if (clipped_reference) {
+            for (unsigned frame = output_frame(lift + 248); frame < output_frame(lift + 264); ++frame) {
+                const double reference_frame = frame / scale;
+                const double gain = std::max(0.0, 5 - std::abs(reference_frame - lift - 256)) / 256;
+                const double cache_frame = 165824 - 165000 + reference_frame - 907;
+                const double expected = 0.125 + (0.125 + cache_slope * cache_frame) * gain;
+                assert(std::abs(right[frame - output_frame(lift)] - expected) < 1e-7);
+            }
+        } else if (output_rate != rate) {
             // TDJ1 reads cache frame 165,824 at reference frame 907.
             const unsigned check_frame = output_frame(lift + 640);
             const double offset = 165824 - 165000 + check_frame / scale - 907;
@@ -1892,6 +1902,8 @@ int main() {
         check_freeze_drag_at_file_end(kind);
     for (unsigned output_rate : {48000u, 96000u})
         check_freeze_drag_at_file_end(FreezeEof::settledPrepared, output_rate);
+    for (unsigned output_rate : {48000u, 96000u, 192000u})
+        check_freeze_drag_at_file_end(FreezeEof::clippedPrepared, output_rate);
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
