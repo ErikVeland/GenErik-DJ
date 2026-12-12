@@ -143,7 +143,6 @@ def check_resampling(trace, archive_hops, model_hops, speed):
 
 def check_cache(trace, records, predicted):
     previous = None
-    errors = []
     for chunk, pointers, archive in records:
         reference = np.zeros_like(archive)
         candidate = np.zeros_like(archive)
@@ -172,9 +171,8 @@ def check_cache(trace, records, predicted):
         assert np.array_equal(reference, archive), ("cache integer PCM", chunk)
         error = float(np.linalg.norm(candidate.astype(np.float64) - archive) / np.linalg.norm(archive.astype(np.float64)))
         assert error < 5e-5, ("independent cache PCM", chunk, error)
-        errors.append(error)
         previous = (reference, candidate)
-    return errors
+        yield candidate, error
 
 
 def main():
@@ -211,7 +209,7 @@ def main():
             records.append((chunk, *cache_record(replay, chunk, args.speed)))
         archive_hops, model_hops = check_overlap(tracer)
         predicted, skipped = check_resampling(tracer, archive_hops, model_hops, args.speed)
-        errors = check_cache(tracer, records, predicted)
+        errors = [error for _, error in check_cache(tracer, records, predicted)]
     finally:
         replay.close()
         tracer.close()

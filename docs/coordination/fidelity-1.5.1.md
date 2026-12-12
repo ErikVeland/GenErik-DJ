@@ -117,7 +117,15 @@ The stereo decode uses `(primary + side) / 1.2` for left and `(primary - side) /
 
 Across 12 replays, the weighting and overlap-add matched all 192 stereo blocks. The stereo decode and resampler matched all 160 output blocks. Using the archive's inverse FFT samples, the replay rebuilt all 48 integer cache records exactly, including the 36 shared boundaries. All 48 records also matched their untraced controls.
 
-Starting from the captured forward FFTs, the independent model rebuilt the cache with maximum relative RMS error of `1.48e-5`. The maximum on the two music excerpts was `2.47e-6`. The replay supplies the archive's pre-roll and cache fill schedule. The complete saved-loop handoff in the GenErik mixer still needs comparison. Physical iPad acceptance stays deferred. The traces and input digests are in `TestBuilds/r994-keylock-ola.IL3aZs/`. [Cache synthesis replay](../../tools/fidelity/arm_key_lock_synthesis.py)
+Starting from the captured forward FFTs, the independent model rebuilt the cache with maximum relative RMS error of `1.48e-5`. The maximum on the two music excerpts was `2.47e-6`. The replay supplies the archive's pre-roll and cache fill schedule. The [host mixer replay](#r994-saved-loop-key-lock-cache-backed-handoff) uses this PCM for the saved-loop handoff. Physical iPad acceptance stays deferred. The traces and input digests are in `TestBuilds/r994-keylock-ola.IL3aZs/`. [Cache synthesis replay](../../tools/fidelity/arm_key_lock_synthesis.py)
+
+### R994 Saved-loop Key Lock cache-backed handoff
+
+The host probe selects precomputed cache samples on GenErik's source clock. It supplies them to the active Key Lock voice and to the outgoing tail at release. The four controls use current playback, TDJ1's cache with GenErik's existing fade, the reconstructed cache with the existing fade, and the reconstructed cache with complementary linear gains. Each GenErik render checks resident and streamed playback, the peer deck and the requested source and deadline. [Host mixer replay](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+The 64-frame replay covered 24 lifts and 24 hold controls across both excerpts, three rates, Sync off and on, and two lift times. One excerpt added 24 lifts and 24 hold controls at 96 and 128 frames. Across all 48 lift cases, the worst handoff level error fell from 8.44 to 1.47 dB with precomputed cache PCM and the existing fade. The linear fade reduced it to 0.031 dB. Its deepest release-to-hold dip matched TDJ1 at 10.55 dB. The two cache sources produced the same handoff measures to the reported precision. All source requests and deadlines matched. The measured windows contained no silent stereo frames.
+
+The probe uses the existing transport and reads prepared audio from a host fixture. Live cache generation, bounded delivery to the renderer and the device acceptance gates remain open. The four fresh runs, failed build logs and input digests are in `TestBuilds/r994-keylock-mixer.DEgEYE/`.
 
 ### R994 session clip lookup
 

@@ -31,10 +31,10 @@ POSTROLL = 4096
 class StereoSavedLoop(SavedLoopKeyLock):
     stereo_pcm = True
 
-    def __init__(self, archive, pcm):
+    def __init__(self, archive, pcm, stretched=None):
         samples = unpack(f"<{PROBE_FRAMES * 2}h", pcm)
         self.channels = samples[::2], samples[1::2]
-        self.stretched = {speed: stretched_chunks(archive, speed) for speed in RATES}
+        self.stretched = {speed: stretched_chunks(archive, speed) for speed in RATES} if stretched is None else stretched
         super().__init__(archive)
 
     def cache_block(self, index, chunk, speed, tag):
