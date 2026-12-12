@@ -14,6 +14,8 @@ import numpy as np
 
 from arm_key_lock_cache import CHUNK_FRAMES, OVERLAP_FRAMES, CacheReplay
 from arm_key_lock_synthesis import cache_record
+from arm_hotcue_launch import beat, deck
+from arm_saved_loop_keylock import CLOCK, LOOP_OUT, ORIGIN, PREVIEW, SavedLoopKeyLock
 from compare_native_key_lock_cache import native_records
 from compare_saved_loop_stereo import (
     ArchiveStretch, POSTROLL, PROBE_FRAMES, RATE, RATES, StereoSavedLoop, compare_window, host_music, release_level,
@@ -38,11 +40,24 @@ def cache_path(folder, track, speed, variant):
     return folder / f"{track}-{speed}.{variant}.i32"
 
 
-def prepare(folder, track, pcm, speed, native_library=None):
+def prepare(folder, track, pcm, speed, native_library=None, first_preview_request=False):
     archive = ArchiveStretch(pcm)
-    worker = CacheReplay(archive)
     first = int(30_000 / speed) // CHUNK_FRAMES
     end = int(75_000 / speed) // CHUNK_FRAMES + 4
+    if first_preview_request:
+        preview = SavedLoopKeyLock(archive)
+        chunks = []
+        for delay in (0, 512):
+            preview.prepare(speed, True, bool(delay), True, 64, ORIGIN + delay)
+            archive.call(PREVIEW, deck, CLOCK, 20 * beat, 0, stack_args=(0, 0, 0, 0, 0))
+            lead, loop_in = preview.source_requests()
+            assert lead[1] < loop_in[1]
+            chunks.append(max(0, lead[1]) // CHUNK_FRAMES)
+        assert chunks[0] == chunks[1]
+        first = chunks[0]
+        last = int(np.ceil(LOOP_OUT / speed)) + 2 + POSTROLL
+        end = (last + CHUNK_FRAMES - 1) // CHUNK_FRAMES
+    worker = CacheReplay(archive)
     records = []
     try:
         for chunk in range(first, end):
@@ -137,7 +152,7 @@ def cache_chunks(path, first):
     }
 
 
-def compare(reference, probes, path, manifests, block, verify_delivery=False):
+def compare(reference, probes, path, manifests, block, verify_delivery=False, first_preview_request=False):
     folder, track = path.parent, path.stem
     for speed, synced, lift in product(manifests, (False, True), (16 * block, 42 * block)):
         archive, source, deadline = reference.music(speed, synced, True, block, lift)
@@ -148,13 +163,14 @@ def compare(reference, probes, path, manifests, block, verify_delivery=False):
                        settled=(boundary + 384, boundary + POSTROLL))
         case = dict(speed=speed, sync=synced, block=block, lift=lift, source=source, deadline=deadline,
                     reference_release_vs_hold=release_level(archive, archive_hold, *windows["handoff"]))
-        variants = [
-            ("current", None, probes["current"]),
-            ("archive_cache", "archive", probes["cache"]),
-            ("reconstructed_cache", "model", probes["cache"]),
-            ("reconstructed_linear", "model", probes["linear"]),
-        ]
-        if verify_delivery:
+        variants = [("current", None, probes["current"])]
+        if not first_preview_request:
+            variants.extend((
+                ("archive_cache", "archive", probes["cache"]),
+                ("reconstructed_cache", "model", probes["cache"]),
+                ("reconstructed_linear", "model", probes["linear"]),
+            ))
+        if verify_delivery or first_preview_request:
             variants.append(("published_preview", "model", probes["current"]))
         fixture_preview = None
         for label, variant, binary in variants:
@@ -169,7 +185,7 @@ def compare(reference, probes, path, manifests, block, verify_delivery=False):
                 held, _, _ = host_music(binary, path, speed, synced, False, block, lift)
             assert (frame, due) == (source, deadline)
             assert all(play[:lift] == hold[:lift] for play, hold in zip(rendered, held))
-            if verify_delivery and label in ("reconstructed_cache", "published_preview"):
+            if verify_delivery and not first_preview_request and label in ("reconstructed_cache", "published_preview"):
                 start, end = windows["preview"]
                 pcm = tuple(channel[start:end] for channel in rendered)
                 if label == "reconstructed_cache":
@@ -181,8 +197,9 @@ def compare(reference, probes, path, manifests, block, verify_delivery=False):
                     case["published_preview_max_sample_difference"] = preview_difference
             release = {name: compare_window(archive, rendered, *span) for name, span in windows.items()}
             assert all(row["native_silent_frames"] == row["archive_silent_frames"] == 0 for row in release.values())
-            if verify_delivery and label == "published_preview":
-                for phase in ("handoff", "settled"):
+            if label == "published_preview":
+                phases = ("preview", "handoff", "settled") if first_preview_request else ("handoff", "settled")
+                for phase in phases:
                     error = release[phase]["level_difference_db"]
                     assert abs(error) <= 0.04, ("published release level", phase, speed, synced, lift, error)
             case[label] = dict(release=release, release_vs_hold=release_level(rendered, held, *windows["handoff"]))
@@ -198,6 +215,8 @@ def main():
     parser.add_argument("--slow-rates", action="store_true", help="run the 0.5× and 0.625× replay cases")
     parser.add_argument("--native-cache-library", type=Path, help="use the compiled native cache for the candidate PCM")
     parser.add_argument("--verify-delivery", action="store_true", help="check the transport's published preview and release")
+    parser.add_argument("--first-preview-request", action="store_true",
+                        help="start the cache at TDJ1's first cold preview request")
     parser.add_argument("--prepare-rate", type=float, choices=RATES + SLOW_RATES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     folder = args.output.resolve()
@@ -205,13 +224,15 @@ def main():
     track = args.wave.stem
     pcm = source_pcm(args.wave)
     if args.prepare_rate is not None:
-        data = prepare(folder, track, pcm, args.prepare_rate, args.native_cache_library)
+        data = prepare(folder, track, pcm, args.prepare_rate, args.native_cache_library, args.first_preview_request)
         print(json.dumps(data))
         return
 
     probes = build_probes(folder)
     manifests = {}
     candidate = ["--native-cache-library", args.native_cache_library.resolve()] if args.native_cache_library else []
+    if args.first_preview_request:
+        candidate.append("--first-preview-request")
     for speed in SLOW_RATES if args.slow_rates else RATES:
         result = run([sys.executable, Path(__file__).resolve(), args.archive.resolve(), args.wave.resolve(), "--output",
                       folder, "--prepare-rate", str(speed), *candidate], check=True, stdout=PIPE, text=True)
@@ -223,7 +244,7 @@ def main():
     archive = ArchiveStretch(pcm)
     try:
         cases = list(compare(StereoSavedLoop(archive, pcm, entries), probes, path, manifests, args.callback,
-                             verify_delivery=args.verify_delivery))
+                             verify_delivery=args.verify_delivery, first_preview_request=args.first_preview_request))
     finally:
         archive.accelerate.close()
     print(json.dumps(dict(source_pcm_sha256=sha256(pcm).hexdigest(), cache=manifests, cases=cases), indent=2, allow_nan=False))

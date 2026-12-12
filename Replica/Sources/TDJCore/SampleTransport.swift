@@ -165,10 +165,18 @@ private final class PCMAssetDisposal: @unchecked Sendable {
     }
 }
 
-private final class GridResetPCMReader {
+final class TransportPCMReader {
     let read: (UInt64, Int, UnsafeMutablePointer<Float>) throws -> Void
     init(_ asset: PCMAsset) throws {
         read = try asset.liveVocalReader()
+    }
+    static let copy: tdj_grid_reset_read_frames = { context, first, count, stereo in
+        guard let context, let stereo else { return false }
+        let reader = Unmanaged<TransportPCMReader>.fromOpaque(context).takeUnretainedValue()
+        do {
+            try reader.read(first, Int(count), stereo)
+            return true
+        } catch { return false }
     }
 }
 
@@ -487,6 +495,14 @@ public final class SampleTransport: @unchecked Sendable {
     private var reservedLoads: [UInt64: tdj_command] = [:]
     private var pendingPreparations: [UInt64: [SourcePreparation]] = [:]
     private var optionalWarmings: [UInt64: SourcePreparation] = [:]
+    private struct SavedLoopPreparation {
+        let plan: SavedLoopKeylockPlan
+        let ticket: UInt64
+        let work: Task<Bool, Never>
+    }
+    private static let savedLoopWorker = AnalysisWorker(label: "org.generikdj.saved-loop-keylock", qos: .background)
+    private var savedLoopPreparations: [DeckID: SavedLoopPreparation] = [:]
+    private var nextSavedLoopTicket: UInt64 = 0
     private var retiredStreaming = PCMStreamingSummary()
     public let sampleRate: Double
     public private(set) var configuredMaximumOutputFrames: UInt32 = 0
@@ -615,23 +631,63 @@ public final class SampleTransport: @unchecked Sendable {
             loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
         return Task.detached(priority: .utility) { [self, asset] in
             await GridResetPreparationWorker.shared.prepare { [self, asset] in
-                guard let reader = try? GridResetPCMReader(asset) else { return false }
+                guard let reader = try? TransportPCMReader(asset) else { return false }
                 return withExtendedLifetime(reader) {
                     tdj_prepare_grid_reset_voice(
-                        pointer, UInt32(deck.transportIndex), asset.pointer, request,
-                        { context, first, count, stereo in
-                            guard let context, let stereo else { return false }
-                            let reader = Unmanaged<GridResetPCMReader>.fromOpaque(context).takeUnretainedValue()
-                            do {
-                                try reader.read(first, Int(count), stereo)
-                                return true
-                            } catch {
-                                return false
-                            }
-                        }, Unmanaged.passUnretained(reader).toOpaque())
+                        pointer, UInt32(deck.transportIndex), asset.pointer, request, TransportPCMReader.copy,
+                        Unmanaged.passUnretained(reader).toOpaque())
                 }
             }
         }
+    }
+    @MainActor @discardableResult
+    package func prepareSavedLoopCache(deck: DeckID, snapshot: PlaybackSnapshot) -> Task<Bool, Never>? {
+        let state = snapshot[deck]
+        let index = UInt32(deck.transportIndex)
+        let asset = assets[state.generation]
+        let plan = asset.flatMap { SavedLoopKeylockPlan(state: state, asset: $0) }
+        if let old = savedLoopPreparations[deck] {
+            if old.plan == plan { return old.work }
+            cancelSavedLoopPreparation(deck)
+        }
+        guard !snapshot.anyDeckActive, !snapshot.clockRunning, !state.touchActive, !performanceWorkGate.isProtected,
+            let plan, let asset
+        else { return nil }
+        nextSavedLoopTicket += 1
+        let ticket = nextSavedLoopTicket
+        tdj_saved_loop_cache_expect(pointer, index, ticket)
+        let work = Task { [self, asset] in
+            do {
+                return try await Self.savedLoopWorker.run { check in
+                    func checkWork() throws {
+                        try check()
+                        guard !self.performanceWorkGate.isProtected,
+                            tdj_saved_loop_cache_can_prepare(self.pointer, index, ticket)
+                        else { throw CancellationError() }
+                    }
+                    guard let prepared = try plan.generate(asset: asset, check: checkWork) else { return false }
+                    try checkWork()
+                    return prepared.pcm.withUnsafeBufferPointer {
+                        tdj_publish_saved_loop_cache(self.pointer, index, plan.request(ticket: ticket), $0.baseAddress,
+                                                      prepared.frames)
+                    }
+                }
+            } catch is CancellationError {
+                if savedLoopPreparations[deck]?.ticket == ticket {
+                    savedLoopPreparations[deck] = nil
+                    tdj_saved_loop_cache_expect(pointer, index, 0)
+                }
+                return false
+            } catch { return false }
+        }
+        savedLoopPreparations[deck] = .init(plan: plan, ticket: ticket, work: work)
+        return work
+    }
+
+    private func cancelSavedLoopPreparation(_ deck: DeckID) {
+        guard let old = savedLoopPreparations.removeValue(forKey: deck) else { return }
+        tdj_saved_loop_cache_expect(pointer, UInt32(deck.transportIndex), 0)
+        old.work.cancel()
     }
     public func streamingSummary() -> PCMStreamingSummary {
         var result = retiredStreaming
@@ -651,6 +707,11 @@ public final class SampleTransport: @unchecked Sendable {
         _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?
     ) throws -> UInt64 {
         var command = control.command
+        if case .cueRecall(let deck, let generation, _, nil, _, true) = control,
+            let prepared = savedLoopPreparations[deck], prepared.plan.generation == generation
+        {
+            command.saved_loop_cache_ticket = prepared.ticket
+        }
         if let sliceDeadline {
             command.slice_deadline = sliceDeadline
             command.has_slice_deadline = true
@@ -1243,6 +1304,11 @@ public final class SampleTransport: @unchecked Sendable {
         guard tdj_submit(pointer, command) else {
             Self.release(preparations)
             throw TransportError.queueFull
+        }
+        if command.kind == TDJ_LOAD || command.kind == TDJ_EJECT,
+            DeckID.allCases.indices.contains(Int(command.deck))
+        {
+            cancelSavedLoopPreparation(DeckID.allCases[Int(command.deck)])
         }
         if let began {
             firstSubmission = NativeControlSubmissionTiming(

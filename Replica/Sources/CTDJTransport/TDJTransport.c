@@ -332,6 +332,12 @@ void tdj_saved_loop_cache_expect(tdj_engine *e, unsigned index, uint64_t ticket)
         atomic_store_explicit(&e->saved_loop_cache_ticket[index], ticket, memory_order_release);
 }
 
+bool tdj_saved_loop_cache_can_prepare(const tdj_engine *e, unsigned index, uint64_t ticket) {
+    return e && index < TDJ_DECK_COUNT && ticket &&
+        !atomic_load_explicit(&e->published_running, memory_order_acquire) &&
+        atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire) == ticket;
+}
+
 bool tdj_publish_saved_loop_cache(tdj_engine *e, unsigned index, tdj_saved_loop_cache_request request,
                                   const float *pcm, uint32_t frames) {
     if (!e || index >= TDJ_DECK_COUNT || !valid_deck_command(e, index) || !request.ticket || !request.generation ||
@@ -381,7 +387,9 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
     if (slot) {
         e->active_saved_loop_cache[index] = NULL;
         e->transitions[index].hotcue.prepared_release = false;
-        atomic_store_explicit(&slot->state, SAVED_LOOP_CACHE_IDLE, memory_order_release);
+        uint64_t expected = atomic_load_explicit(&e->saved_loop_cache_ticket[index], memory_order_acquire);
+        int state = expected == slot->request.ticket ? SAVED_LOOP_CACHE_READY : SAVED_LOOP_CACHE_IDLE;
+        atomic_store_explicit(&slot->state, state, memory_order_release);
     }
 }
 
@@ -728,10 +736,8 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         if (!wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
             read_saved_loop_cache(slot, d->position, e->rate, left, right)) {
             double remaining = slot->frames - 1 - saved_loop_cache_offset(slot, d->position, e->rate);
-            if (remaining >= SAVED_LOOP_CACHE_RETURN_FRAMES)
-                return 1;
-            return transition_curve(SAVED_LOOP_CACHE_RETURN_FRAMES + 1,
-                                    SAVED_LOOP_CACHE_RETURN_FRAMES + 1 - (unsigned)remaining);
+            double gain = fmin(1, remaining / SAVED_LOOP_CACHE_RETURN_FRAMES);
+            return gain * gain * (3 - 2 * gain);
         }
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end &&
                read_saved_loop_cache(slot, d->position, e->rate, left, right)) {
@@ -2480,12 +2486,13 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, unsigned length, 
         tail.incoming_preroll = entry;
     }
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
-    if (slot && e->rate == 44100 && tail.tail_count == length && entry >= 0 && !d->recovery_armed &&
+    if (slot && tail.tail_count == length && entry >= 0 && !d->recovery_armed &&
         saved_loop_cache_matches(e, d, slot)) {
         // Reserve prepared audio for the return fade after the handoff.
         double first = saved_loop_cache_offset(slot, entry, e->rate);
-        if (first >= 0 && first + length + SAVED_LOOP_CACHE_RETURN_FRAMES + 1 < slot->frames &&
-            entry + length * slot->request.speed < d->asset->frames) {
+        double elapsed = ceil(length * 44100.0 / e->rate);
+        if (first >= 0 && first + elapsed + SAVED_LOOP_CACHE_RETURN_FRAMES + 1 < slot->frames &&
+            entry + elapsed * slot->request.speed < d->asset->frames) {
             slot->released = true;
             tail.prepared_release = true;
         }

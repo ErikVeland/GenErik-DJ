@@ -90,7 +90,7 @@
   - Match the ticket, generation, speed and loop bounds. Require PCM coverage from the preview lead-in through Loop Out.
   - Read complete prepared spans on the existing source clock. Use the prepared preview for the outgoing release tail. Keep the existing incoming processor and fade through this step.
   - In `check-keylock-render.sh`, check ready, cold, cancelled, stale, short and late publications. Keep the peer deck audible and retain the original launch clock.
-- [ ] Schedule preparation through `SampleTransport` and the saved-loop command path. Cancel old work on asset replacement or a new rate or loop.
+- [x] Schedule a bounded cache for a parked, armed loop through `SampleTransport` and the saved-loop command path. Cancel old work on asset replacement or a new rate or loop. [App preparation evidence](../../coordination/fidelity-1.5.1.md#r994-automatic-saved-loop-key-lock-preparation)
 - [x] Use the prepared incoming release voice when the 44.1 kHz cache covers both voices, the handoff and the return fade. Verify the linear fade, deadline and source frames with paired host replays. [Release evidence](../../coordination/fidelity-1.5.1.md#r994-saved-loop-key-lock-release)
 - [ ] Verify rate changes, non-44.1 kHz files, file-end behaviour and the remaining recall paths. Keep physical iPad acceptance deferred until Erik starts it.
 

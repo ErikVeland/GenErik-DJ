@@ -183,6 +183,18 @@ The streaming check and iOS ARM64 syntax check passed. The transport transition 
 
 The host fixture still supplies the cache ticket and PCM. Automatic preparation in the app, spans beyond the cache limit, other sample rates, rate changes and the remaining recall paths stay open. Physical iPad acceptance stays deferred.
 
+### R994 Automatic saved-loop Key Lock preparation
+
+The playback controller starts preparation for a parked, armed loop while both decks are idle. A serial background worker reads the loaded asset and produces 44.1 kHz PCM. It checks for cancellation and an active clock between native worker steps. The producer cancels preparation for a replaced source, rate or loop. The renderer can reuse a completed cache for the same track, rate and loop.
+
+Pad press submits through the existing recall path with the optional ticket. A cold or invalid cache uses live Key Lock at the existing launch time. The release uses the output rate to read both prepared voices and measures the return fade on the cache clock. [Preparation source](../../Replica/Sources/TDJCore/SavedLoopKeylockPreparation.swift) · [Transport integration](../../Replica/Sources/TDJCore/SampleTransport.swift)
+
+The first app plan started earlier than the archived preview request. In a replay against a cache with different history, the worst handoff level difference was 6.83 dB. The cold replay traced the original first request at five speeds with Sync on and off. The app now starts at the chunk for that request. With both workers starting there, all 40 paired releases kept the source frame and deadline. The largest level differences were 0.034 dB in preview and 0.025 dB at the handoff. [Cold-start comparison](../../tools/fidelity/compare_saved_loop_cache_handoff.py)
+
+Six focused Mac cases checked the launch, rate-change cancellation and release at 44.1 and 48 kHz output. The playback-controller case warmed both a streamed and a resident asset. Their preview and release samples matched. The earlier 40 paired releases with identical prepared history also reproduced exactly. The logs and input digests are in `TestBuilds/r994-keylock-app.XurxIU/`. [Host launch check](../../Replica/Tests/TDJCoreTests/KeylockTests.swift) · [Controller integration check](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+Longer loops, other source rates, changes during playback, other recall paths and matching the archive's full cache history remain open. Physical iPad acceptance stays deferred.
+
 ### R994 session clip lookup
 
 The TDJ1 ARMv7 replay adds 72 saved-session cases (B04). The original decoder reads the saved clip and requests a local-library lookup with its full 64-bit ID. The fixture supplies the lookup result. All 36 resolved clips reached the load request for the specified deck. All 36 missing clips skipped the load. The original 96 snapshot cases reproduced byte-for-byte. [Archive replay](../../tools/fidelity/arm_session_snapshot.py)

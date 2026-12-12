@@ -61,6 +61,62 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     }
 }
 
+@Test(arguments: [44100.0, 48000.0])
+@MainActor func parkedSavedLoopPreparationKeepsItsLaunchClock(outputRate: Double) async throws {
+    let sourceRate = 44100.0
+    let asset = try tonalAsset(rate: sourceRate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: sourceRate)
+    let loop = 44100.0..<66150
+
+    func parkedTransport() throws -> (SampleTransport, UInt64) {
+        let core = try SampleTransport(sampleRate: outputRate)
+        let generation = try core.reserveLoad(
+            asset, deck: .a, grid: grid, synced: false, keylock: true, loop: loop, fluxEnabled: true)
+        try core.submitPreparedLoad(generation: generation)
+        try core.setFreeRate(0.8, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+        return (core, generation)
+    }
+
+    let (warm, warmGeneration) = try parkedTransport()
+    let (cold, coldGeneration) = try parkedTransport()
+    let original = try #require(warm.snapshot())
+    let superseded = try #require(warm.prepareSavedLoopCache(deck: .a, snapshot: original))
+    for (core, generation) in [(warm, warmGeneration), (cold, coldGeneration)] {
+        try core.setFreeRate(0.625, deck: .a, generation: generation)
+        core.processControlsWhileIdle()
+    }
+    let changed = try #require(warm.snapshot())
+    #expect(SavedLoopKeylockPlan(state: changed.a, asset: asset)?.firstChunk == 31)
+    let preparation = try #require(warm.prepareSavedLoopCache(deck: .a, snapshot: changed))
+    let supersededResult = await superseded.value
+    let preparedResult = await preparation.value
+    #expect(!supersededResult)
+    #expect(preparedResult)
+
+    func preview(_ core: SampleTransport, _ generation: UInt64) throws -> [Float] {
+        try core.submit(.cueRecall(.a, generation, frame: loop.lowerBound, loopEnd: nil, quantum: 0, preview: true))
+        return core.renderOffline(frames: 2048).left
+    }
+
+    let prepared = try preview(warm, warmGeneration)
+    let fallback = try preview(cold, coldGeneration)
+    #expect(prepared != fallback)
+    #expect(warm.snapshot()?.a.lastStartOutputFrame == cold.snapshot()?.a.lastStartOutputFrame)
+    #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
+
+    for (core, generation) in [(warm, warmGeneration), (cold, coldGeneration)] {
+        try core.submit(.promoteHotcue(.a, generation, frame: loop.lowerBound, quantum: 0))
+        try core.submit(.releasePromotedHotcue(.a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
+    }
+    let preparedRelease = warm.renderOffline(frames: 3072).left
+    let fallbackRelease = cold.renderOffline(frames: 3072).left
+    #expect(Array(preparedRelease.suffix(256)) != Array(fallbackRelease.suffix(256)))
+    #expect(preparedRelease.allSatisfy { $0.isFinite })
+    #expect(warm.snapshot()?.a.loopEnabled == false)
+    #expect(warm.snapshot()?.a.sourceFrame == cold.snapshot()?.a.sourceFrame)
+}
+
 @Test func unityKeylockBypassIsSampleIdentical() throws {
     let (locked, _) = try preparedTone(speed: 1, keylock: true)
     let (unlocked, _) = try preparedTone(speed: 1, keylock: false)

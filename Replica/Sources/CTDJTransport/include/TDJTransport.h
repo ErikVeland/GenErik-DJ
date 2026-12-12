@@ -282,6 +282,10 @@ typedef struct {
  */
 void tdj_saved_loop_cache_expect(tdj_engine *, unsigned deck, uint64_t ticket);
 /**
+ * Checks whether optional preparation can continue between worker steps.
+ */
+bool tdj_saved_loop_cache_can_prepare(const tdj_engine *, unsigned deck, uint64_t ticket);
+/**
  * Copies prepared, interleaved 44.1 kHz PCM on the preparation worker.
  * A matching preview can take ownership at command application.
  * The caller retains the engine and PCM until this call returns.

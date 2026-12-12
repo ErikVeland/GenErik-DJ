@@ -1094,7 +1094,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         maintainControlState()
         let result = messages
         messages.removeAll(keepingCapacity: true)
-        return (core.snapshot(), result)
+        let snapshot = core.snapshot()
+        if let snapshot, preparationTasks.isEmpty, recorder == nil, recordingStartTask == nil,
+            !interrupted, !mediaServicesUnavailable
+        {
+            for deck in snapshot.deckIDs { core.prepareSavedLoopCache(deck: deck, snapshot: snapshot) }
+        }
+        return (snapshot, result)
     }
     /// Ownership acknowledgements and recorder failures must progress without visual polling.
     func maintainControlState() {
