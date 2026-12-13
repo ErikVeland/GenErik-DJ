@@ -101,6 +101,14 @@ Reuse the scoped read, bookmark and media check from the rekordbox path. Keep th
 - [x] Connect the Traktor Pro reader to the shared provider file access. Keep stale and revoked access visible.
 - [x] Verify the focused Traktor Pro and rekordbox provider tests. Merge into local `main`.
 
+### Task 2c. Review and save the first track links
+
+Use an inspected collection revision and explicit record and media selections. Reuse the shared checkpoint rules for fields that agree. This step provides the setup logic for the qualification workflow.
+
+- [x] Test that a reviewed link reopens after saving. Reject a changed collection, wrong or duplicate audio, and a second save.
+- [x] Add `TraktorProLinkSetup` to inspect the collection, prepare the review and recheck it before saving.
+- [x] Run the focused Traktor Pro, rekordbox and shared sync tests. Merge into local `main`.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

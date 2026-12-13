@@ -20,6 +20,7 @@ package struct TraktorProNMLDocument: Sendable {
         package let raw: TraktorNMLElement
         package let locationKey: String
         package let nativeID: String?
+        package let fileName: String
 
         fileprivate init(raw: TraktorNMLElement) throws {
             self.raw = raw
@@ -28,6 +29,7 @@ package struct TraktorProNMLDocument: Sendable {
                 let volume = fields["VOLUME"], let directory = fields["DIR"],
                 let filename = fields["FILE"], !filename.isEmpty
             else { throw TraktorProNMLReadError.invalidLocation }
+            fileName = filename
             let location = [volume, directory, filename].map { "\($0.utf8.count):\($0)" }.joined()
             let locationKey = ExternalLibraryRevision(data: Data(location.utf8)).digest
             self.locationKey = locationKey

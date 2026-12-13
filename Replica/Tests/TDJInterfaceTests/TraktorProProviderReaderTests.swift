@@ -170,3 +170,82 @@ private struct TraktorProProviderFixture {
     #expect(released.withLock { $0 })
     #expect(try Data(contentsOf: fixture.reviewed) == fixture.audio)
 }
+
+@Test func traktorProLinkSetupSavesOnlyVerifiedAgreementsAndReopens() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = TraktorProLinkSetup(access: access)
+    let selection = try await setup.inspect(fixture.collection, checkWorkAllowed: {})
+    #expect(selection.records.map(\.fileName) == ["one.wav", "two.wav"])
+    var library = fixture.library
+    let grid = try BeatGrid(bpm: 126, anchorFrame: 12_000, sampleRate: 48_000)
+    library.tracks[0].preparation.grid = grid
+    let review = try await setup.prepare(
+        selection, mediaByNativeID: [fixture.nativeID: fixture.reviewed],
+        library: library, performance: .init(), completeHotCueExport: true, checkWorkAllowed: {})
+    #expect(review.matches.map(\.localTitle) == ["Reviewed"])
+    #expect(review.matches.map(\.nativeID) == [fixture.nativeID])
+    #expect(review.matches.map(\.fileName) == ["one.wav"])
+
+    let store = try ExternalLibrarySyncStore(root: fixture.root.appendingPathComponent("sync"))
+    #expect(try store.savedLinks(kind: .traktorPro, checkWorkAllowed: {}).isEmpty)
+    let saved = try await setup.save(
+        review, in: store, library: library, performance: .init(), checkWorkAllowed: {})
+    let reloaded = try #require(try store.load(kind: .traktorPro, libraryID: saved.libraryID))
+    #expect(reloaded == saved)
+    #expect(saved.commonSnapshot.tracks.map(\.beatGrid) == [.value(.init(fixed: grid))])
+    #expect(saved.commonSnapshot.tracks.map(\.cues) == [.unknown])
+    let reread = try await TraktorProProviderReader(access: access).readSaved(
+        state: reloaded, library: library, completeHotCueExport: true, checkWorkAllowed: {})
+    #expect(
+        reread.tracks.first?.cues
+            == .value([
+                0: .init(frame: 48_000, loopEnd: 144_000, kind: .loop, sectionName: "Saved loop")
+            ]))
+    await #expect(throws: TraktorProLinkSetupError.alreadyLinked) {
+        try await setup.save(review, in: store, library: library, performance: .init(), checkWorkAllowed: {})
+    }
+    #expect(try store.load(kind: .traktorPro, libraryID: saved.libraryID) == saved)
+    #expect(try Data(contentsOf: fixture.collection) == fixture.nml)
+}
+
+@Test func traktorProLinkSetupRejectsChangedSelectionsAndDuplicateAudio() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = TraktorProLinkSetup(access: access)
+    let selection = try await setup.inspect(fixture.collection, checkWorkAllowed: {})
+    let otherID = try #require(selection.records.last?.id)
+
+    await #expect(throws: TraktorProLinkSetupError.unmatchedTrack) {
+        try await setup.prepare(
+            selection, mediaByNativeID: [fixture.nativeID: fixture.unlinked],
+            library: fixture.library, performance: .init(), checkWorkAllowed: {})
+    }
+    await #expect(throws: TraktorProLinkSetupError.ambiguousTrack) {
+        try await setup.prepare(
+            selection, mediaByNativeID: [fixture.nativeID: fixture.reviewed, otherID: fixture.unlinked],
+            library: fixture.library, performance: .init(), checkWorkAllowed: {})
+    }
+
+    let review = try await setup.prepare(
+        selection, mediaByNativeID: [fixture.nativeID: fixture.reviewed],
+        library: fixture.library, performance: .init(), checkWorkAllowed: {})
+    let store = try ExternalLibrarySyncStore(root: fixture.root.appendingPathComponent("sync"))
+    try Data(repeating: 0x66, count: fixture.audio.count).write(to: fixture.reviewed)
+    await #expect(throws: TraktorProLinkSetupError.staleReview) {
+        try await setup.save(review, in: store, library: fixture.library, performance: .init(), checkWorkAllowed: {})
+    }
+    try fixture.audio.write(to: fixture.reviewed)
+    try (fixture.nml + Data("\n".utf8)).write(to: fixture.collection)
+    await #expect(throws: TraktorProLinkSetupError.staleReview) {
+        try await setup.prepare(
+            selection, mediaByNativeID: [fixture.nativeID: fixture.reviewed],
+            library: fixture.library, performance: .init(), checkWorkAllowed: {})
+    }
+    await #expect(throws: TraktorProLinkSetupError.staleReview) {
+        try await setup.save(review, in: store, library: fixture.library, performance: .init(), checkWorkAllowed: {})
+    }
+    #expect(try store.savedLinks(kind: .traktorPro, checkWorkAllowed: {}).isEmpty)
+}

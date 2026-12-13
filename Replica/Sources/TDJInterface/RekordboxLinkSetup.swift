@@ -201,32 +201,12 @@ struct RekordboxLinkSetup: Sendable {
         guard external.sourceRevision == state.externalRevision else { throw RekordboxLinkSetupError.staleReview }
         return try await work.run {
             Result {
-                let cues = try ExternalLibraryLocalCueSync(state: state).capture(
-                    library: library, performance: performance, checkWorkAllowed: checkWorkAllowed)
-                let grid = try ExternalLibraryLocalPreparationSync(state: state).capture(
-                    library: library, checkWorkAllowed: checkWorkAllowed)
-                let externalTracks = try ExternalLibrarySyncMerger.trackMap(external)
-                let localGrids = try ExternalLibrarySyncMerger.trackMap(grid)
-                let tracks = try cues.tracks.map { local in
-                    try checkWorkAllowed()
-                    guard let remote = externalTracks[local.identity], remote.mediaIdentity == local.mediaIdentity,
-                        let localGrid = localGrids[local.identity]
-                    else { throw RekordboxLinkSetupError.staleReview }
-                    return ExternalLibraryTrackSnapshot(
-                        identity: local.identity, mediaIdentity: local.mediaIdentity,
-                        beatGrid: localGrid.beatGrid == remote.beatGrid ? remote.beatGrid : .unknown,
-                        cues: local.cues == remote.cues ? remote.cues : .unknown,
-                        memoryMarks: local.memoryMarks == remote.memoryMarks ? remote.memoryMarks : .unknown)
-                }
-                let common = ExternalLibrarySnapshot(
-                    kind: state.kind, libraryID: state.libraryID, sourceRevision: external.sourceRevision,
-                    tracks: tracks, playlists: [])
-                let revision = ExternalLibraryRevision(data: Data((cues.sourceRevision + grid.sourceRevision).utf8))
-                return .init(
-                    kind: state.kind, libraryID: state.libraryID, commonSnapshot: common,
-                    localRevision: revision.digest,
-                    externalRevision: external.sourceRevision, trackLinks: state.trackLinks,
-                    documentBookmark: state.documentBookmark, collectionLinks: state.collectionLinks)
+                guard
+                    let verified = try ExternalLibraryInitialLink.checkpoint(
+                        state: state, external: external, library: library, performance: performance,
+                        checkWorkAllowed: checkWorkAllowed)
+                else { throw RekordboxLinkSetupError.staleReview }
+                return verified
             }
         }.get()
     }

@@ -350,6 +350,16 @@ The reader fingerprints audio only for records that still match the saved link. 
 
 All 114 focused Swift tests passed. They cover reopening saved links, revoked access, changed audio, a replacement record and a pause during fingerprinting. The host tests use simulated scope grants. Evidence is in `TestBuilds/r994-traktor-pro-provider-read/`.
 
+### Review and save the first Traktor Pro track links
+
+The qualification setup lists entries with a usable native identity. A review pairs each selected record with a file of the same name. The selected bytes must match one prepared GenErik track. Two selected records cannot claim the same track.
+
+The setup reopens the collection and fingerprints the selected files before review and again before saving. A changed source revision or audio file invalidates the review. The first save records the reviewed links and bookmarks for the collection and audio. Only matching grids, cues and memory marks enter the common checkpoint.
+
+All 116 focused Swift tests passed. The setup tests use a synthetic collection and simulated file access. Evidence is in `TestBuilds/r994-traktor-pro-link-setup/`.
+
+Settings integration, actual iPad provider access and vendor write-back remain open.
+
 ## R994 Serato SQLite qualification
 
 Serato documents `Subcrates` in the `_Serato_` folder and includes it in export backups. Its migration guide separately requires the user’s Serato `Library` folder. Capture both locations to determine which files the installed version uses for crate membership and order. [Folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Library migration and backup](https://support.serato.com/hc/en-us/articles/202305054-Backing-up-and-moving-your-library-to-a-new-computer)
