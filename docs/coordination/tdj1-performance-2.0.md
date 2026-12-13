@@ -7,7 +7,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
-| Performance gestures and waveform | Build 359's host replay matched all nine Inspector Norse colour starts to bar lines. The reported hot-cue freeze remains open. | Use live Hot Cue inside and outside an active loop. Compare waveform drag, stripe jump, finger handoff and loop release during the mix. |
+| Performance gestures and waveform | Build 359 source passed ten overlap and touch handoff checks on the Mac. Its colour replay matched all nine Inspector Norse starts to bar lines. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | A10X qualification remains open. | Add recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect. |
 | Frozen 40-case rubric | Build 349 source had 15 matches, seven differences and 18 unverified cases. The local reference executable matches the rubric hash. | Recover the original collection for P05. Refresh the full rubric after the performance passes. |
 
@@ -18,6 +18,14 @@ The initial source is `ceb086d9`, signed as build 359. Keep each result tied to 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce. The A10X paired run is the next check.
 
 The scoped Mac replays also passed all seven cold-load and recording cases and 12 Z1 interruption cases. The recording check needed access to macOS Core Audio outside the sandbox. The package test command stopped during compilation after these replays passed. Retain both attempts in `TestBuilds/r994-build-359-performance/`.
+
+### Build 359 touch and waveform handoff
+
+The hash-verified TDJ1 executable delivered only the contacts that UIKit ended or cancelled in all 12 cases. The archive also passed 24 EQ releases, 12 crossfader contact sequences and 12 Freeze pinch and handoff cases.
+
+Ten build 359 source checks passed using the existing test fixtures and the Mac renderer. They cover a moved loop with the crossfader held, a stripe pinch with either finger lifted, and EQ while the loop moves and the Z1 sends input. The checks cover resident and streamed playback for the waveform and stripe. The peer cue stayed sample-identical in the overlap checks. The stripe jumped on its scheduled beat after the surviving finger panned the viewport.
+
+W04 still needs the paired physical gesture check. W05 still needs measured frame presentation and touch timing under load. The archived replay verified 60, 30 and 20 Hz timer settings across its platform classes. Those settings do not measure the pace of displayed frames on the iPad. Logs are in `TestBuilds/r994-build-359-performance/`. [Cancellation reference](fidelity-1.5.1.md#uikit-cancellation-of-waveform-contacts) · [Display reference](../../Analysis/Traktor-DJ-1x/README.md#binary-evidence-for-the-display-update-loop)
 
 ## First A10X pass
 
