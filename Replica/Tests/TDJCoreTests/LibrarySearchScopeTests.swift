@@ -95,7 +95,7 @@ private func searchScopeItem(_ id: String, title: String, availability: MusicLib
         tracks: [], suggestionIDs: nil, search: "", sort: nil, category: .playlists, group: "music:mixed",
         playlists: .init(), catalog: catalog)
     #expect(mixed.groups.map(\.id) == ["music:mixed"])
-    #expect(mixed.entries.map(\.id) == [available.id])
+    #expect(mixed.entries.map(\.membershipID) == [available.id])
 }
 
 @Test func clearingLibrarySearchRestoresRecommendationRankAndPlaylistMembership() async throws {

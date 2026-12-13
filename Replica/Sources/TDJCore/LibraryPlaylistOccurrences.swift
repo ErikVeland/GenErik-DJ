@@ -17,10 +17,13 @@ public enum LibraryPlaylistOccurrences {
             if index & 255 == 0 { try checkCancellation() }
             let ordinal = counts[id, default: 0]
             counts[id] = ordinal + 1
-            let rowID = "playlist:\(playlistID.utf8.count):\(playlistID):\(id.utf8.count):\(id):\(ordinal)"
-            result.append(.init(id: rowID, membershipID: id))
+            result.append(.init(id: rowID(playlistID: playlistID, itemID: id, ordinal: ordinal), membershipID: id))
         }
         try checkCancellation()
         return result
+    }
+
+    static func rowID(playlistID: String, itemID: String, ordinal: Int) -> String {
+        "playlist:\(playlistID.utf8.count):\(playlistID):\(itemID.utf8.count):\(itemID):\(ordinal)"
     }
 }

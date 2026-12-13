@@ -93,6 +93,28 @@ private func unifiedProjection(
     #expect(result.entries[0].nativeItem?.id == a.id && result.entries[0].track?.id == prepared.id)
 }
 
+@Test func unifiedCustomPlaylistKeepsReviewedOccurrencesAndFolderPath() async throws {
+    let raw = unifiedItem("raw")
+    let file = try unifiedTrack(1)
+    var playlists = CollectionPlaylists()
+    let folder = try playlists.addFolder(named: "Live")
+    let child = try playlists.addFolder(named: "Late", parentFolderID: folder)
+    try playlists.add(trackIDs: [file.id], name: "Opening")
+    let existing = playlists.playlists[0]
+    let order = [file.id, raw.id, file.id, raw.id]
+    try playlists.applyReviewedPlaylist(existing, trackIDs: order, parentFolderID: child)
+    let result = try await unifiedProjection(
+        tracks: [file], catalog: .init(items: [raw], playlists: []), category: .playlists,
+        group: existing.id.uuidString, playlists: playlists)
+    #expect(result.entries.map(\.membershipID) == order)
+    #expect(Set(result.entries.map(\.id)).count == 4)
+    #expect(result.entries.prefix(2).map(\.id) == [file.id, raw.id])
+    #expect(result.entries.allSatisfy { $0.canLoad })
+    #expect(result.selectedGroup?.name == "Live / Late / Opening")
+    let targets = try await LibraryGroupProjection.build(source: result.playlistTargets, search: "Late")
+    #expect(targets.groups.map(\.id) == [existing.id.uuidString])
+}
+
 @Test func unifiedUnavailableNativeUsesManagedCopyAndPreservesPreparedDisplay() throws {
     let missing = unifiedItem("missing", availability: .notDownloaded)
     var track = try unifiedTrack(1, sources: [missing.source])

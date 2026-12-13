@@ -43,7 +43,7 @@ public struct CollectionProjection: Sendable {
             let groups: [CollectionGroup]
             if category == .playlists {
                 groups =
-                    playlists.playlists.map { .init(id: $0.id.uuidString, name: $0.name, isAppPlaylist: true) }
+                    try playlists.playlistGroups(checkCancellation: check)
                     + (catalog?.playlists.map { .init(id: "music:" + $0.id, name: $0.name) } ?? [])
             } else if category == .songs {
                 groups = []

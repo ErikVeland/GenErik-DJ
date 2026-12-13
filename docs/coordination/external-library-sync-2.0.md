@@ -80,6 +80,14 @@ The public v6 database and XML share a playlist path with two native candidates.
 
 All 72 rekordbox capture and fixture tests passed. Six related Serato database capture tests also passed.
 
+### Preserve local playlist order and folder placement
+
+The collection file can store nested folders with stable UUIDs and repeated track occurrences in one playlist. Older flat playlists reopen at the root. A reviewed edit keeps the playlist UUID and name, and replaces only its member order and parent folder. A stale playlist or a missing target folder stops the edit. The ordinary **Add to playlist** action still avoids adding duplicate tracks.
+
+The browser keeps the stored order in playlist view and gives repeated tracks separate rows. The playlist list and picker show the folder path. Vendor playlist linking and write-back still require qualified captures. [Collection storage](../../Replica/Sources/TDJCore/CollectionPlaylists.swift) · [Browser projection](../../Replica/Sources/TDJCore/LibraryBrowserProjection.swift)
+
+All 51 focused host tests passed. They cover save and reopen, existing flat lists, stale edits, invalid folder cycles, repeated rows and browser filtering. Evidence is in `TestBuilds/r994-local-playlist-fidelity/`.
+
 ### Native rekordbox beatgrid evidence
 
 The native comparison can also inspect the analysis files that contain individual beat positions. Use the analysis roots that match the closed database captures. For each root, select the folder that contains `PIONEER/USBANLZ`. [Native analysis path](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html) · [Beatgrid data](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/anlz.html#_beat_grid_tag)

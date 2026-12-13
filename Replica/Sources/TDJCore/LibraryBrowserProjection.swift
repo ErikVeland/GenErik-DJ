@@ -117,11 +117,7 @@ public struct LibraryBrowserProjection: Sendable {
             try tick()
             if let entry = canonical(track) { all.append(entry) }
         }
-        var playlistTargets: [CollectionGroup] = []
-        for playlist in playlists.playlists {
-            try tick()
-            playlistTargets.append(.init(id: playlist.id.uuidString, name: playlist.name, isAppPlaylist: true))
-        }
+        let playlistTargets = try playlists.playlistGroups(checkCancellation: tick)
         let groups: [CollectionGroup]
         if category == .playlists {
             var values = playlistTargets
@@ -143,22 +139,17 @@ public struct LibraryBrowserProjection: Sendable {
                 return a.localizedStandardCompare(b) == .orderedAscending
             }.map { .init(id: $0, name: $0.isEmpty ? "Unknown" : $0) }
         }
-        func resolve(_ ids: [String], nativeOnly: Bool = false) throws -> [LibraryBrowserEntry] {
+        func resolveEntry(_ id: String) throws -> LibraryBrowserEntry? {
+            if let track = byTrack[id] { return canonical(track) }
+            if let native = try nativeEntry(id) { return native }
+            return bySourceID[id].flatMap(canonical)?.withOccurrenceID(id)
+        }
+        func resolve(_ ids: [String]) throws -> [LibraryBrowserEntry] {
             var result: [LibraryBrowserEntry] = []
             var seen: Set<String> = []
             for id in ids {
                 try tick()
-                let entry: LibraryBrowserEntry?
-                if !nativeOnly, let track = byTrack[id] {
-                    entry = canonical(track)
-                } else if let native = try nativeEntry(id) {
-                    entry = native
-                } else if !nativeOnly, let track = bySourceID[id], let canonicalEntry = canonical(track) {
-                    entry = canonicalEntry.withOccurrenceID(id)
-                } else {
-                    entry = nil
-                }
-                if let entry, seen.insert(entry.id).inserted { result.append(entry) }
+                if let entry = try resolveEntry(id), seen.insert(entry.id).inserted { result.append(entry) }
             }
             return result
         }
@@ -183,7 +174,23 @@ public struct LibraryBrowserProjection: Sendable {
                     }
                     candidates = rows
                 } else {
-                    candidates = try resolve(playlists.playlists.first { $0.id.uuidString == group }?.trackIDs ?? [])
+                    let ids = playlists.playlists.first { $0.id.uuidString == group }?.trackIDs ?? []
+                    var rows: [LibraryBrowserEntry] = []
+                    rows.reserveCapacity(ids.count)
+                    var counts: [String: Int] = [:]
+                    for id in ids {
+                        try tick()
+                        guard let entry = try resolveEntry(id) else { continue }
+                        let ordinal = counts[entry.id, default: 0]
+                        counts[entry.id] = ordinal + 1
+                        if ordinal == 0 {
+                            rows.append(entry)
+                        } else {
+                            let rowID = LibraryPlaylistOccurrences.rowID(playlistID: group, itemID: entry.id, ordinal: ordinal)
+                            rows.append(entry.withOccurrenceID(rowID))
+                        }
+                    }
+                    candidates = rows
                 }
             } else if category != .songs {
                 candidates = try all.filter { entry in
