@@ -141,6 +141,124 @@ private struct TraktorProReaderFixture {
     #expect(track.memoryMarks != .unknown)
 }
 
+private let proPlaylistID = "0123456789abcdef0123456789abcdef"
+private let otherProPlaylistID = "abcdef0123456789abcdef0123456789"
+private let proTrackPrimaryKey = "Fixture/:Collection/:track.wav"
+
+private func proMembership(_ kind: String, key: String = proTrackPrimaryKey) -> String {
+    """
+    <ENTRY><PRIMARYKEY TYPE="\(kind)" KEY="\(key)"/></ENTRY>
+    """
+}
+
+private func proPlaylist(
+    _ id: String = proPlaylistID, name: String = "Set", entries: [String], statedCount: Int? = nil
+) -> String {
+    """
+    <NODE TYPE="PLAYLIST" NAME="\(name)"><PLAYLIST UUID="\(id)" TYPE="LIST" ENTRIES="\(statedCount ?? entries.count)">
+    \(entries.joined())
+    </PLAYLIST></NODE>
+    """
+}
+
+private func proFolder(_ name: String, _ children: [String]) -> String {
+    """
+    <NODE TYPE="FOLDER" NAME="\(name)"><SUBNODES COUNT="\(children.count)">\(children.joined())</SUBNODES></NODE>
+    """
+}
+
+private func proNMLWithPlaylists(_ children: [String], tracks: [String] = [proEntry(contents: proTrackPreparation)])
+    -> Data
+{
+    let original = String(decoding: proNML(tracks), as: UTF8.self)
+    return Data(
+        original.replacingOccurrences(
+            of: #"<PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"/></PLAYLISTS>"#,
+            with: "<PLAYLISTS>\(proFolder("$ROOT", children))</PLAYLISTS>"
+        ).utf8)
+}
+
+private func proPlaylistLinks(_ fixture: TraktorProReaderFixture, _ ids: [String]) -> ExternalLibrarySyncState {
+    let state = fixture.state
+    let playlists = ids.map {
+        ExternalLibraryPlaylistSnapshot(identity: .init(libraryID: state.libraryID, nativeID: $0), name: "Set")
+    }
+    let common = ExternalLibrarySnapshot(
+        kind: state.kind, libraryID: state.libraryID, sourceRevision: state.externalRevision, tracks: [],
+        playlists: playlists)
+    return .init(
+        kind: state.kind, libraryID: state.libraryID, commonSnapshot: common, localRevision: state.localRevision,
+        externalRevision: state.externalRevision, trackLinks: state.trackLinks,
+        collectionLinks: .init(playlists: playlists.map { .init(identity: $0.identity, localID: UUID()) }, folders: []))
+}
+
+@Test func traktorProNMLPlaylistOrderKeepsRepeatedTrackIDsAndIdentityAcrossAMove() throws {
+    let fixture = try TraktorProReaderFixture()
+    let member = proMembership("TRACK")
+    let before = proNMLWithPlaylists([
+        proFolder("Archive", [proPlaylist(proPlaylistID.uppercased(), entries: [member, member])]),
+        proPlaylist(otherProPlaylistID, entries: []),
+    ])
+    let after = proNMLWithPlaylists([
+        proPlaylist(proPlaylistID, name: "Current set", entries: [member, member]),
+        proPlaylist(otherProPlaylistID, entries: []),
+    ])
+    let state = proPlaylistLinks(fixture, [proPlaylistID, otherProPlaylistID])
+    let reader = try TraktorProNMLReader(state: state, library: fixture.library) { _ in fixture.mediaRevision }
+    let beforeDocument = try TraktorProNMLDocument.read(before, includePlaylists: true)
+    #expect(beforeDocument.playlists?.map(\.folderPath) == [["Archive"], []])
+    #expect(beforeDocument.source == before)
+    #expect(try TraktorProNMLDocument.read(before).playlists == nil)
+    let previous = try reader.read(beforeDocument)
+    let current = try reader.read(after)
+    let nativeID = try #require(fixture.document.records.first?.nativeID)
+    #expect(previous.playlists.map(\.identity) == current.playlists.map(\.identity))
+    #expect(current.playlists.map(\.name) == ["Current set", "Set"])
+    #expect(previous.playlists.map(\.orderedTrackIDs) == [.value([nativeID, nativeID]), .value([])])
+    #expect(current.playlists.map(\.orderedTrackIDs) == previous.playlists.map(\.orderedTrackIDs))
+    #expect(previous.playlists.map(\.parentFolderID) == [.unknown, .cleared])
+    #expect(current.playlists.map(\.parentFolderID) == [.cleared, .cleared])
+}
+
+@Test func traktorProNMLPlaylistLeavesIncompleteOrAmbiguousOrderUnknown() throws {
+    let fixture = try TraktorProReaderFixture()
+    let member = proMembership("TRACK")
+    let stem = proMembership("STEM")
+    let missing = proMembership("TRACK", key: "Fixture/:Collection/:absent.wav")
+    let mixed = proNMLWithPlaylists([
+        proPlaylist(entries: [member, stem, missing]),
+        proPlaylist(otherProPlaylistID, entries: [member], statedCount: 2),
+    ])
+    let document = try TraktorProNMLDocument.read(mixed, includePlaylists: true)
+    #expect(document.playlists?.first?.members?.map(\.kind) == ["TRACK", "STEM", "TRACK"])
+    #expect(document.playlists?.last?.members == nil)
+    let state = proPlaylistLinks(fixture, [proPlaylistID, otherProPlaylistID])
+    let reader = try TraktorProNMLReader(state: state, library: fixture.library) { _ in fixture.mediaRevision }
+    #expect(try reader.read(document).playlists.map(\.orderedTrackIDs) == [.unknown, .unknown])
+
+    let collision = proEntry(audioID: "replacement", contents: proTrackPreparation).replacingOccurrences(
+        of: #"VOLUME="Fixture" DIR="/:Collection/:""#,
+        with: #"VOLUME="Fixture/" DIR=":Collection/:""#)
+    let ambiguous = proNMLWithPlaylists([proPlaylist(entries: [member])], tracks: [proEntry(), collision])
+    #expect(try reader.read(ambiguous).playlists.map(\.orderedTrackIDs) == [.unknown])
+    let unlinked = try TraktorProNMLReader(state: fixture.state, library: fixture.library) { _ in fixture.mediaRevision
+    }
+    #expect(try unlinked.read(document).playlists.isEmpty)
+}
+
+@Test func traktorProNMLPlaylistRejectsDuplicateIdentityAndKeepsLargeOrder() throws {
+    let duplicate = proNMLWithPlaylists([
+        proPlaylist(entries: []), proFolder("Archive", [proPlaylist(proPlaylistID.uppercased(), entries: [])]),
+    ])
+    #expect(throws: TraktorProPlaylistReadError.ambiguousIdentity) {
+        try TraktorProNMLDocument.read(duplicate, includePlaylists: true)
+    }
+    #expect(try TraktorProNMLDocument.read(duplicate).summary.entryCount == 1)
+    let members = Array(repeating: proMembership("TRACK"), count: 600)
+    let large = proNMLWithPlaylists([proPlaylist(entries: members)])
+    #expect(try TraktorProNMLDocument.read(large, includePlaylists: true).playlists?.first?.members?.count == 600)
+}
+
 @Test func traktorProNMLReaderLeavesUnverifiedOrAmbiguousPreparationUnknown() throws {
     let fixture = try TraktorProReaderFixture()
     let initial = try fixture.reader().read(fixture.document.source)

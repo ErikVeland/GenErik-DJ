@@ -312,3 +312,49 @@ private struct TraktorProProviderFixture {
     model.preparingPlayback = []
     #expect(try await settings.savedLinks().isEmpty)
 }
+
+@Test func traktorProProviderReadsSavedPlaylistOrderOnlyWithVerifiedMedia() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let playlistID = "0123456789abcdef0123456789abcdef"
+    let nml = String(decoding: fixture.nml, as: UTF8.self).replacingOccurrences(
+        of: "</NML>",
+        with: """
+            <PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"><SUBNODES COUNT="1">
+              <NODE TYPE="PLAYLIST" NAME="Set"><PLAYLIST TYPE="LIST" UUID="\(playlistID)" ENTRIES="2">
+                <ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Fixture/:Music/:one.wav"/></ENTRY>
+                <ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Fixture/:Music/:one.wav"/></ENTRY>
+              </PLAYLIST></NODE>
+            </SUBNODES></NODE></PLAYLISTS></NML>
+            """)
+    try Data(nml.utf8).write(to: fixture.collection)
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let reader = TraktorProProviderReader(access: access)
+    let identity = ExternalPlaylistIdentity(libraryID: fixture.state.libraryID, nativeID: playlistID)
+    let common = ExternalLibrarySnapshot(
+        kind: .traktorPro, libraryID: fixture.state.libraryID, sourceRevision: fixture.state.externalRevision,
+        tracks: [], playlists: [.init(identity: identity, name: "Set")])
+    let state = ExternalLibrarySyncState(
+        kind: .traktorPro, libraryID: common.libraryID, commonSnapshot: common,
+        localRevision: fixture.state.localRevision, externalRevision: common.sourceRevision,
+        trackLinks: fixture.state.trackLinks,
+        collectionLinks: .init(playlists: [.init(identity: identity, localID: UUID())], folders: []))
+    let authorised = try await reader.authoriseSelectedFiles(
+        collection: fixture.collection, mediaByNativeID: [fixture.nativeID: fixture.reviewed],
+        state: state, checkWorkAllowed: {})
+    let store = try ExternalLibrarySyncStore(root: fixture.root.appendingPathComponent("sync"))
+    try store.save(authorised)
+    let saved = try #require(try store.load(kind: .traktorPro, libraryID: state.libraryID))
+    let snapshot = try await reader.readSaved(
+        state: saved, library: fixture.library, includePlaylists: true, checkWorkAllowed: {})
+    #expect(snapshot.playlists.map(\.identity) == [identity])
+    #expect(snapshot.playlists.map(\.orderedTrackIDs) == [.value([fixture.nativeID, fixture.nativeID])])
+    let ordinaryRead = try await reader.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    #expect(ordinaryRead.playlists.isEmpty)
+
+    try Data(repeating: 0x23, count: fixture.audio.count).write(to: fixture.reviewed)
+    let unavailable = try await reader.readSaved(
+        state: saved, library: fixture.library, includePlaylists: true, checkWorkAllowed: {})
+    #expect(unavailable.playlists.map(\.orderedTrackIDs) == [.unknown])
+    #expect(try Data(contentsOf: fixture.collection) == Data(nml.utf8))
+}

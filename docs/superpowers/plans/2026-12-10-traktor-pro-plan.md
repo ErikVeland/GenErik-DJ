@@ -127,6 +127,14 @@ Reuse the cue comparison, local save and checkpoint read-back from rekordbox. Re
 - [x] Open cue review from Traktor Pro links and verify the focused host checks.
 - [x] Verify [signed iPad test build 334](../../testing/builds/334.json).
 
+### Task 2f. Read linked playlist order
+
+Use playlist UUIDs from the captured NML. Retain folder paths as evidence and verify every ordered media link before offering a playlist order.
+
+- [x] Test UUIDs across a rename and move, repeated members, and unavailable or ambiguous track keys.
+- [x] Map linked playlist order through the bounded reader and saved provider access.
+- [x] Verify the focused tests and compare results with the pinned public captures.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

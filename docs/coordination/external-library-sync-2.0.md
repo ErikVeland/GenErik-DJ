@@ -336,7 +336,7 @@ The qualification reader checks for a Traktor Pro 4 NML version 20 header, one d
 
 After a saved link and audio revision match, the reader can map the numeric key and a single fixed grid. The grid uses the BPM on its marker. Multiple grid markers stay in the raw capture. Traktor Pro uses grid markers to divide a flexible grid into tempo zones. [Traktor Pro 4 manual](https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/Traktor-Pro-4-Manual-English-170724.pdf#page=97)
 
-When the caller confirms coverage, the reader maps ordinary Hot Cues, saved loops and ordered memory marks. It converts the marker times from milliseconds to source frames. Missing or ambiguous data stays unknown. Playlist mapping, flexible grid mapping and vendor write-back remain open. The original TDJ1 preparation importer continues to use its version 17 profile. [NML timing reference](https://github.com/kLOsk/dub/blob/main/docs/spec/LIBRARY-FORMATS.md)
+When the caller confirms coverage, the reader maps ordinary Hot Cues, saved loops and ordered memory marks. It converts the marker times from milliseconds to source frames. Missing or ambiguous data stays unknown. Playlist link setup, flexible grid mapping and vendor write-back remain open. The original TDJ1 preparation importer continues to use its version 17 profile. [NML timing reference](https://github.com/kLOsk/dub/blob/main/docs/spec/LIBRARY-FORMATS.md)
 
 All 86 focused Swift core tests and nine Traktor comparator tests passed. A compiled probe mapped fixed grids and Hot Cues for all 16 tracks in the pinned samples and found the one changed grid at the same record identity. The probe used simulated audio revisions and clocks. Evidence is in `TestBuilds/r994-traktor-pro-linked-reader/`.
 
@@ -375,6 +375,16 @@ The review checks the collection, selected audio and GenErik preparation again b
 If a grid occupies a Hot Cue slot, the reader leaves the Hot Cue group unverified. The grid and memory marks still have separate checks.
 
 All 122 focused Swift tests passed. The offline replay parked at source frame 551,360.25 and kept the loop end at 617,510.25. Playback kept both bounds and produced audible samples. Evidence is in `TestBuilds/r994-traktor-pro-cue-review/`.
+
+### Read linked Traktor Pro playlist order
+
+An optional playlist read preserves ordinary playlist UUIDs, folder paths and ordered member positions. The reader checks each track key against the exact collection location. It reports an order only if every member has a current verified audio link. Repeated tracks keep their positions. Missing, ambiguous or stem keys leave the order unknown.
+
+The folder path records where the playlist appears in the capture. The reader identifies playlists at the root. Nested folders still need a stable identity before the app can compare or apply moves.
+
+The Swift reader matched an independent comparison of the three pinned captures. The captures contain 13 ordinary playlists and 36 member positions. One of nine track keys resolves to a collection entry. Twenty-seven positions use stem keys. The original files kept their SHA-256 digests. Evidence is in `TestBuilds/r994-traktor-pro-playlist-read/`.
+
+All 132 focused Swift tests passed. The new cases cover a move with the same UUID, repeated tracks, incomplete order and changed bookmarked audio. Playlist link setup in Settings and write-back remain open.
 
 ## R994 Serato SQLite qualification
 

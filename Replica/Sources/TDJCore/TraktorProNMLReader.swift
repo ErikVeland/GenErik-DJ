@@ -22,6 +22,12 @@ package struct TraktorProNMLDocument: Sendable {
         package let nativeID: String?
         package let fileName: String
 
+        var playlistKey: Data {
+            let attributes = raw.children.first(where: { $0.name == "LOCATION" })?.attributes
+            let key = ["VOLUME", "DIR", "FILE"].compactMap { attributes?[$0] }.joined()
+            return Data(key.utf8)
+        }
+
         fileprivate init(raw: TraktorNMLElement) throws {
             self.raw = raw
             let locations = raw.children.filter { $0.name == "LOCATION" }
@@ -45,20 +51,29 @@ package struct TraktorProNMLDocument: Sendable {
     package let sourceRevision: String
     package let summary: TraktorNMLReferenceSummary
     package let records: [Record]
+    package let playlists: [TraktorProPlaylist]?
 
     package static func read(
-        _ data: Data, checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
+        _ data: Data, includePlaylists: Bool = false, checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) throws -> Self {
         var records: [Record] = []
         var locations = Set<String>()
-        let summary = try TraktorNMLReferenceReader.scanPro4(data, checkCancellation: checkWorkAllowed) { entry in
+        var playlistSection: TraktorNMLElement?
+        let capturePlaylists: ((TraktorNMLElement) throws -> Void)? =
+            includePlaylists ? { playlistSection = $0 } : nil
+        let summary = try TraktorNMLReferenceReader.scanPro4(
+            data, checkCancellation: checkWorkAllowed, playlists: capturePlaylists
+        ) { entry in
             let record = try Record(raw: entry)
             guard locations.insert(record.locationKey).inserted else { throw TraktorProNMLReadError.ambiguousLocation }
             records.append(record)
         }
+        let playlists = try playlistSection.map {
+            try TraktorProPlaylist.read($0, tracks: records, checkWorkAllowed: checkWorkAllowed)
+        }
         let revision = ExternalLibraryRevision(data: data).digest
         try checkWorkAllowed()
-        return .init(source: data, sourceRevision: revision, summary: summary, records: records)
+        return .init(source: data, sourceRevision: revision, summary: summary, records: records, playlists: playlists)
     }
 }
 
@@ -67,6 +82,7 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
     private let libraryID: String
     private let library: LibrarySnapshot
     private let links: [String: ExternalLibraryTrackLink]
+    private let playlistIDs: Set<String>
     private let completeHotCueExport: Bool
     private let completeMemoryMarkExport: Bool
     private let externalMediaRevision: @Sendable (String) -> ExternalLibraryRevision?
@@ -79,6 +95,7 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
         guard state.kind == .traktorPro else { throw ExternalLibrarySyncStoreError.invalidState }
         libraryID = state.libraryID
         links = try state.validatedTrackLinks()
+        playlistIDs = Set(state.collectionLinks?.playlists.map(\.identity.nativeID) ?? [])
         self.library = links.isEmpty ? library : library.preparingTrackLookup()
         self.completeHotCueExport = completeHotCueExport
         self.completeMemoryMarkExport = completeMemoryMarkExport
@@ -86,7 +103,7 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
     }
 
     package func read(_ data: Data) throws -> ExternalLibrarySnapshot {
-        try read(TraktorProNMLDocument.read(data))
+        try read(TraktorProNMLDocument.read(data, includePlaylists: !playlistIDs.isEmpty))
     }
 
     package func read(
@@ -117,9 +134,38 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
             }
             return track
         }
+        let playlists = try mapPlaylists(document.playlists ?? [], tracks: tracks, checkWorkAllowed: checkWorkAllowed)
         return .init(
             kind: .traktorPro, libraryID: libraryID, sourceRevision: document.sourceRevision, tracks: tracks,
-            playlists: [])
+            playlists: playlists)
+    }
+
+    private func mapPlaylists(
+        _ playlists: [TraktorProPlaylist], tracks: [ExternalLibraryTrackSnapshot], checkWorkAllowed: () throws -> Void
+    ) throws -> [ExternalLibraryPlaylistSnapshot] {
+        guard !playlists.isEmpty, !playlistIDs.isEmpty else { return [] }
+        var verifiedTracks = Set<String>()
+        for track in tracks {
+            try checkWorkAllowed()
+            if case .value = track.mediaIdentity { verifiedTracks.insert(track.identity.nativeID) }
+        }
+        return try playlists.compactMap { playlist in
+            try checkWorkAllowed()
+            guard playlistIDs.contains(playlist.nativeID) else { return nil }
+            let identity = ExternalPlaylistIdentity(libraryID: libraryID, nativeID: playlist.nativeID)
+            let parent: ExternalFieldState<String> = playlist.folderPath.isEmpty ? .cleared : .unknown
+            var snapshot = ExternalLibraryPlaylistSnapshot(
+                identity: identity, name: playlist.name, parentFolderID: parent)
+            guard let members = playlist.members else { return snapshot }
+            var order: [String] = []
+            for member in members {
+                try checkWorkAllowed()
+                guard let id = member.trackID, verifiedTracks.contains(id) else { return snapshot }
+                order.append(id)
+            }
+            snapshot.orderedTrackIDs = .value(order)
+            return snapshot
+        }
     }
 
     private static func grid(_ marks: [TraktorNMLElement], analysis: AudioAnalysis) -> BeatGrid? {

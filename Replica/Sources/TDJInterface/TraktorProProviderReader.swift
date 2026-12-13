@@ -34,7 +34,8 @@ struct TraktorProProviderReader: Sendable {
 
     func readSaved(
         state: ExternalLibrarySyncState, library: LibrarySnapshot, completeHotCueExport: Bool = false,
-        completeMemoryMarkExport: Bool = false, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+        completeMemoryMarkExport: Bool = false, includePlaylists: Bool = false,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> ExternalLibrarySnapshot {
         try await CoordinatedExternalLibraryFileAccess.withReadCheck(checkWorkAllowed) { check in
             guard state.kind == .traktorPro else { throw ExternalLibrarySyncStoreError.invalidState }
@@ -42,7 +43,7 @@ struct TraktorProProviderReader: Sendable {
             guard let bookmark = state.documentBookmark,
                 let url = await work.run({ CoordinatedExternalLibraryFileAccess.resolveBookmark(bookmark) })
             else { throw TraktorProProviderAccessError.savedCollectionUnavailable }
-            let document = try await readDocument(at: url, checkWorkAllowed: check)
+            let document = try await readDocument(at: url, includePlaylists: includePlaylists, checkWorkAllowed: check)
             var media: [String: ExternalLibraryRevision] = [:]
             for record in document.records {
                 try check()
@@ -68,7 +69,7 @@ struct TraktorProProviderReader: Sendable {
     }
 
     private func readDocument(
-        at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+        at url: URL, includePlaylists: Bool = false, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> TraktorProNMLDocument {
         guard url.isFileURL else { throw TraktorProProviderAccessError.savedCollectionUnavailable }
         do {
@@ -76,7 +77,10 @@ struct TraktorProProviderReader: Sendable {
                 at: url, maximumBytes: TraktorNMLReadLimits().maximumBytes, requireScope: true,
                 checkWorkAllowed: checkWorkAllowed)
             return try await work.run {
-                Result { try TraktorProNMLDocument.read(bytes, checkWorkAllowed: checkWorkAllowed) }
+                Result {
+                    try TraktorProNMLDocument.read(
+                        bytes, includePlaylists: includePlaylists, checkWorkAllowed: checkWorkAllowed)
+                }
             }.get()
         } catch ExternalLibraryFileAccessError.scopeUnavailable {
             throw TraktorProProviderAccessError.savedCollectionUnavailable

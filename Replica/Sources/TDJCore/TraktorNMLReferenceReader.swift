@@ -48,19 +48,25 @@ public enum TraktorNMLReferenceReader {
         checkCancellation: @escaping @Sendable () throws -> Void = {},
         entry: @escaping (TraktorNMLElement) throws -> Void
     ) throws -> TraktorNMLReferenceSummary {
-        try scan(data, limits: limits, requirePro4: false, checkCancellation: checkCancellation, entry: entry)
+        try scan(
+            data, limits: limits, requirePro4: false, checkCancellation: checkCancellation, playlists: nil, entry: entry
+        )
     }
 
     package static func scanPro4(
         _ data: Data, checkCancellation: @escaping @Sendable () throws -> Void,
+        playlists: ((TraktorNMLElement) throws -> Void)? = nil,
         entry: @escaping (TraktorNMLElement) throws -> Void
     ) throws -> TraktorNMLReferenceSummary {
-        try scan(data, limits: .init(), requirePro4: true, checkCancellation: checkCancellation, entry: entry)
+        try scan(
+            data, limits: .init(), requirePro4: true, checkCancellation: checkCancellation, playlists: playlists,
+            entry: entry)
     }
 
     private static func scan(
         _ data: Data, limits: TraktorNMLReadLimits, requirePro4: Bool,
         checkCancellation: @escaping @Sendable () throws -> Void,
+        playlists: ((TraktorNMLElement) throws -> Void)?,
         entry: @escaping (TraktorNMLElement) throws -> Void
     ) throws -> TraktorNMLReferenceSummary {
         try checkCancellation()
@@ -84,7 +90,7 @@ public enum TraktorNMLReferenceReader {
         }
         try checkCancellation()
         let delegate = NMLReferenceDelegate(
-            limits: limits, requirePro4: requirePro4, check: checkCancellation, entry: entry)
+            limits: limits, requirePro4: requirePro4, check: checkCancellation, playlists: playlists, entry: entry)
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
@@ -103,20 +109,24 @@ private final class NMLReferenceDelegate: NSObject, XMLParserDelegate {
     let limits: TraktorNMLReadLimits
     let requirePro4: Bool
     let check: @Sendable () throws -> Void
+    let playlists: ((TraktorNMLElement) throws -> Void)?
     let entry: (TraktorNMLElement) throws -> Void
     var path: [String] = []
     var nodes: [TraktorNMLElement] = []
     var version: String?, program: String?, declaredCount: Int?
     var collectionSeen = false
+    var playlistsSeen = false
     var count = 0, nodeCount = 0, textBytes = 0, headCount = 0
     var failure: (any Error)?
     init(
         limits: TraktorNMLReadLimits, requirePro4: Bool, check: @escaping @Sendable () throws -> Void,
+        playlists: ((TraktorNMLElement) throws -> Void)?,
         entry: @escaping (TraktorNMLElement) throws -> Void
     ) {
         self.limits = limits
         self.requirePro4 = requirePro4
         self.check = check
+        self.playlists = playlists
         self.entry = entry
     }
     func run(_ parser: XMLParser, _ work: () throws -> Void) {
@@ -161,23 +171,33 @@ private final class NMLReferenceDelegate: NSObject, XMLParserDelegate {
             }
             if path == ["NML", "COLLECTION"], name == "ENTRY" {
                 guard count < limits.maximumEntries else { throw TraktorNMLReadError.limitExceeded }
-                nodeCount = 0
-                textBytes = 0
-                nodes.append(.init(name: name, attributes: attributes, text: "", children: []))
-                nodeCount += 1
+                startCapture(name, attributes: attributes)
+            } else if path == ["NML"], name == "PLAYLISTS", playlists != nil {
+                guard !playlistsSeen else { throw TraktorNMLReadError.invalidDocument }
+                playlistsSeen = true
+                startCapture(name, attributes: attributes)
             } else if !nodes.isEmpty {
-                guard nodeCount < limits.maximumNodesPerEntry else { throw TraktorNMLReadError.limitExceeded }
+                let maximumNodes =
+                    nodes.first?.name == "PLAYLISTS" ? limits.maximumEntries : limits.maximumNodesPerEntry
+                guard nodeCount < maximumNodes else { throw TraktorNMLReadError.limitExceeded }
                 nodes.append(.init(name: name, attributes: attributes, text: "", children: []))
                 nodeCount += 1
             }
             path.append(name)
         }
     }
+    private func startCapture(_ name: String, attributes: [String: String]) {
+        nodeCount = 1
+        textBytes = 0
+        nodes.append(.init(name: name, attributes: attributes, text: "", children: []))
+    }
+
     func parser(_ parser: XMLParser, foundCharacters value: String) {
         run(parser) {
             guard !nodes.isEmpty else { return }
             let size = value.utf8.count
-            guard size <= limits.maximumTextBytesPerEntry - textBytes else { throw TraktorNMLReadError.limitExceeded }
+            let maximumText = nodes.first?.name == "PLAYLISTS" ? limits.maximumBytes : limits.maximumTextBytesPerEntry
+            guard size <= maximumText - textBytes else { throw TraktorNMLReadError.limitExceeded }
             textBytes += size
             nodes[nodes.count - 1].text += value
         }
@@ -196,8 +216,12 @@ private final class NMLReferenceDelegate: NSObject, XMLParserDelegate {
             if !nodes.isEmpty {
                 let node = nodes.removeLast()
                 if nodes.isEmpty {
-                    try entry(node)
-                    count += 1
+                    if node.name == "PLAYLISTS" {
+                        try playlists?(node)
+                    } else {
+                        try entry(node)
+                        count += 1
+                    }
                 } else {
                     nodes[nodes.count - 1].children.append(node)
                 }
