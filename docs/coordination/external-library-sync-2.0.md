@@ -96,7 +96,15 @@ The untouched public desktop and USB pairs passed with 257 and 368 beats. The 11
 
 TDJCore can now read rekordbox 1.0.0 XML into vendor records. It retains the original bytes, track attributes, each tempo marker, Hot Cue, memory cue, and loop. It resolves both playlist key types and retains folder paths, order and repeated memberships. Ambiguous track identities, invalid references and malformed records stop the read. The parser limits documents to 32 MiB, 400,000 elements, 32 levels and 64 attributes per element. [AlphaTheta XML format](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf)
 
-The reader accepted the pinned 5.8.6 and 6.6.2 exports and all 16 disposable harness inputs. A separate 6.6.2 fixture failed because its declared playlist counts disagreed with the file. Each accepted case retained its original source bytes. The 33 focused Swift tests and the iOS ARM64 type check passed. The evidence is in `TestBuilds/r994-rekordbox-xml-reader/`. Mapping the vendor records into shared sync fields and qualifying the write path remain open. [Reader](../../Replica/Sources/TDJCore/RekordboxXMLDocument.swift)
+The reader accepted the pinned 5.8.6 and 6.6.2 exports and all 16 disposable harness inputs. A separate 6.6.2 fixture failed because its declared playlist counts disagreed with the file. Each accepted case retained its original source bytes. The 33 focused Swift tests and the iOS ARM64 type check passed. The evidence is in `TestBuilds/r994-rekordbox-xml-reader/`. [Reader](../../Replica/Sources/TDJCore/RekordboxXMLDocument.swift)
+
+### Map linked collection records
+
+The sync reader assigns the exact XML digest as the source revision. An existing audio link supplies identity, sample rate and playable bounds. The reader maps keys using the declared notation. It maps fixed and adaptive 4/4 grids, retaining each supported marker at its source time. A final segment retains the following tempo. Inconsistent bar phase, timing, meter and audio bounds leave the grid unknown.
+
+The reader maps a complete Hot Cue report into the eight sync-owned slots, including loop bounds and labels. An empty, incomplete or unsupported report leaves the cue map unknown. Memory marks remain in the raw XML. Existing playlist and folder links supply IDs. Members retain order and repeats. If a member has no native track ID, the order stays unknown.
+
+The two pinned exports reproduced all 20 adaptive marker positions and bar phases using clocks derived from the fixture metadata. All 37 focused Swift tests passed. They cover separate tempo segments, different file clocks, missing source links, unsupported grids, out-of-bounds loops and incomplete playlist order. Evidence is in `TestBuilds/r994-rekordbox-sync-reader/`. The production write path and application restart check remain open. [Sync reader](../../Replica/Sources/TDJCore/RekordboxXMLReader.swift)
 
 ## R994 Traktor Pro NML qualification
 
