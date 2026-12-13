@@ -1,0 +1,16 @@
+{
+  "notes": "R994. A saved-loop Flux return fades into prepared audio if the cache arrives during or after the handoff. Playback keeps its position and release timing. Physical acceptance remains deferred.",
+  "sourceCommit": "9e11efd8a1ef189ae22bedb5ae9d14460267d53d",
+  "sourceSHA256": "9126ddb87ad1eec46f0a8c9b37bc25523eca293f09d8bdbaf7057ba5c6d08fae",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 14.18,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-337.log",
+  "build": 337,
+  "app": "TestBuilds/ipad/337/GenErikDJ.app",
+  "appSHA256": "bc648c57f2fccdeae7efb9f9a6fb846bef5e4d9f5c8218957c735f9f704d9c40",
+  "state": "ready",
+  "createdUTC": "2026-12-13T06:16:26.922350+00:00"
+}
