@@ -686,8 +686,8 @@ public actor LibraryService {
         return try updatePreparation(trackID: trackID, preparation: grid.applying(to: track))
     }
 
-    package func applyReviewedExternalGrids(
-        _ proposal: ExternalLibrarySyncProposal, using adapter: ExternalLibraryLocalGridSync,
+    package func applyReviewedExternalPreparation(
+        _ proposal: ExternalLibrarySyncProposal, using adapter: ExternalLibraryLocalPreparationSync,
         protectedTracks: Set<String> = [], checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
     ) throws -> LibrarySnapshot {
         let check = {
@@ -695,8 +695,9 @@ public actor LibraryService {
             try checkWorkAllowed()
         }
         try check()
-        guard let changed = try adapter.stage(
-            proposal, library: library, protectedTracks: protectedTracks, checkWorkAllowed: check)
+        guard
+            let changed = try adapter.stage(
+                proposal, library: library, protectedTracks: protectedTracks, checkWorkAllowed: check)
         else { return library }
         library = try store.save(changed, checkWorkAllowed: check)
         return library
@@ -705,15 +706,7 @@ public actor LibraryService {
     public func updatePreparation(trackID: String, preparation: Preparation) throws -> LibrarySnapshot {
         guard let index = library.tracks.firstIndex(where: { $0.id == trackID }) else { throw CoreError.staleContext }
         var changed = library
-        changed.tracks[index].preparation = preparation
-        if library.tracks[index].preparation.correctedKey != preparation.correctedKey
-            || library.tracks[index].preparation.correctedKeyAuthority != preparation.correctedKeyAuthority
-        {
-            var state = changed.tracks[index].keyGovernance ?? .init()
-            state.events.append(
-                .init(action: "preparationEdit", observationID: nil, decision: changed.tracks[index].keyDecision))
-            changed.tracks[index].keyGovernance = state
-        }
+        changed.tracks[index].applyPreparationRecordingKeyChange(preparation)
         changed.revision += 1
         library = try store.save(changed)
         return library

@@ -20,19 +20,19 @@ enum RekordboxSettingsReviewError: LocalizedError, Equatable {
 
 struct RekordboxSettingsReview: Sendable {
     enum Source: Sendable {
-        case grids(RekordboxGridReview)
+        case preparation(RekordboxPreparationReview)
         case cues(RekordboxCueReview)
 
         var proposal: ExternalLibrarySyncProposal {
             switch self {
-            case .grids(let review): review.proposal
+            case .preparation(let review): review.proposal
             case .cues(let review): review.proposal
             }
         }
 
         var trackLinks: [ExternalLibraryTrackLink] {
             switch self {
-            case .grids(let review): review.trackLinks
+            case .preparation(let review): review.trackLinks
             case .cues(let review): review.trackLinks
             }
         }
@@ -65,7 +65,15 @@ struct RekordboxSettingsReview: Sendable {
     let localChanges: [Change]
     let externalChanges: [Change]
     let conflicts: [Conflict]
-    var canApply: Bool { conflicts.isEmpty && !localChanges.isEmpty }
+    var canConfirmMatches: Bool {
+        if case .preparation(let review) = source { return review.canConfirmMatches }
+        return false
+    }
+    var hasVerifiedKeys: Bool? {
+        if case .preparation(let review) = source { return review.hasVerifiedKeys }
+        return nil
+    }
+    var canApply: Bool { conflicts.isEmpty && (!localChanges.isEmpty || canConfirmMatches) }
 
     init(source: Source, library: LibrarySnapshot, checkWorkAllowed: () throws -> Void) throws {
         self.source = source
@@ -93,6 +101,7 @@ struct RekordboxSettingsReview: Sendable {
                         value: Self.describe(value, rate: track.sampleRate)))
             }
             if write.fields.beatGrid != .unknown { append(.beatGrid, value: .beatGrid(write.fields.beatGrid)) }
+            if write.fields.key != .unknown { append(.key, value: .key(write.fields.key)) }
             if write.fields.cues != .unknown { append(.cues, value: .cues(write.fields.cues)) }
             if write.fields.memoryMarks != .unknown {
                 append(.memoryMarks, value: .memoryMarks(write.fields.memoryMarks))

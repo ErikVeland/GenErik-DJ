@@ -268,6 +268,19 @@ public enum KeyGovernancePolicy {
 extension Track {
     public var keyDecision: KeyDecision { KeyGovernancePolicy.decide(self) }
 
+    /// Updates preparation and records changes to the key or its authority.
+    mutating func applyPreparationRecordingKeyChange(_ updated: Preparation) {
+        let previous = preparation
+        preparation = updated
+        guard
+            previous.correctedKey != updated.correctedKey
+                || previous.correctedKeyAuthority != updated.correctedKeyAuthority
+        else { return }
+        var state = keyGovernance ?? .init()
+        state.events.append(.init(action: "preparationEdit", observationID: nil, decision: keyDecision))
+        keyGovernance = state
+    }
+
     mutating func recordKeyAnalysisChange(from previous: AudioAnalysis) {
         guard
             previous.key != analysis.key || previous.configurationID != analysis.configurationID

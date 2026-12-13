@@ -53,11 +53,20 @@ import TDJCore
     }
 
     func reviewGrids(libraryID: String) async throws -> RekordboxSettingsReview {
+        try await reviewPreparation(libraryID: libraryID, keyNotation: nil)
+    }
+
+    func reviewKeys(libraryID: String, notation: KeyNotation) async throws -> RekordboxSettingsReview {
+        try await reviewPreparation(libraryID: libraryID, keyNotation: notation)
+    }
+
+    private func reviewPreparation(libraryID: String, keyNotation: KeyNotation?) async throws -> RekordboxSettingsReview
+    {
         let check = try checkIdle()
         let store = try await syncStore()
-        let review = try await model.reviewSavedRekordboxGrids(
-            libraryID: libraryID, in: store, using: reader, checkWorkAllowed: check)
-        return try await describeReview(.grids(review), checkWorkAllowed: check)
+        let review = try await model.reviewSavedRekordboxPreparation(
+            libraryID: libraryID, in: store, using: reader, keyNotation: keyNotation, checkWorkAllowed: check)
+        return try await describeReview(.preparation(review), checkWorkAllowed: check)
     }
 
     func reviewCues(libraryID: String, coverage: RekordboxCueCoverage) async throws -> RekordboxSettingsReview {
@@ -75,7 +84,8 @@ import TDJCore
         guard review.canApply else { return }
         let check = try checkIdle()
         switch review.source {
-        case .grids(let grid): try await model.applyReviewedRekordboxGrids(grid, using: reader, checkWorkAllowed: check)
+        case .preparation(let preparation):
+            try await model.applyReviewedRekordboxPreparation(preparation, using: reader, checkWorkAllowed: check)
         case .cues(let cue): try await model.applyReviewedRekordboxCues(cue, using: reader, checkWorkAllowed: check)
         }
     }

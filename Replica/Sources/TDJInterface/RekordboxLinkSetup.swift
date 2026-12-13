@@ -203,7 +203,7 @@ struct RekordboxLinkSetup: Sendable {
             Result {
                 let cues = try ExternalLibraryLocalCueSync(state: state).capture(
                     library: library, performance: performance, checkWorkAllowed: checkWorkAllowed)
-                let grid = try ExternalLibraryLocalGridSync(state: state).capture(
+                let grid = try ExternalLibraryLocalPreparationSync(state: state).capture(
                     library: library, checkWorkAllowed: checkWorkAllowed)
                 let externalTracks = try ExternalLibrarySyncMerger.trackMap(external)
                 let localGrids = try ExternalLibrarySyncMerger.trackMap(grid)

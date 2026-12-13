@@ -1,4 +1,5 @@
 import SwiftUI
+import TDJCore
 
 struct RekordboxCueCoverageControls: View {
     @Binding var coverage: RekordboxCueCoverage
@@ -12,6 +13,7 @@ struct RekordboxCueCoverageControls: View {
 struct RekordboxSettingsReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var coverage = RekordboxCueCoverage()
+    @State private var keyNotation: KeyNotation?
     @State private var review: RekordboxSettingsReview?
     @State private var operation: Task<Void, Never>?
     @State private var progress: String?
@@ -28,6 +30,20 @@ struct RekordboxSettingsReviewView: View {
                     Button("Review beat grids") {
                         run("Comparing beat grids…") { review = try await settings.reviewGrids(libraryID: libraryID) }
                     }
+                }.disabled(operation != nil)
+                Section("Musical keys") {
+                    Picker("Export key notation", selection: $keyNotation) {
+                        Text("Select notation").tag(nil as KeyNotation?)
+                        Text("Musical key").tag(KeyNotation.musical as KeyNotation?)
+                        Text("Camelot").tag(KeyNotation.camelot as KeyNotation?)
+                        Text("Open Key").tag(KeyNotation.openKey as KeyNotation?)
+                    }
+                    Button("Review keys") {
+                        guard let keyNotation else { return }
+                        run("Comparing keys…") {
+                            review = try await settings.reviewKeys(libraryID: libraryID, notation: keyNotation)
+                        }
+                    }.disabled(keyNotation == nil)
                 }.disabled(operation != nil)
                 Section("Cue coverage") {
                     RekordboxCueCoverageControls(coverage: $coverage)
@@ -50,23 +66,25 @@ struct RekordboxSettingsReviewView: View {
         .onChange(of: coverage) { _, _ in
             if case .cues? = review?.source { review = nil }
         }
+        .onChange(of: keyNotation) { _, _ in
+            if case .preparation(let preparation)? = review?.source, preparation.keyNotation != nil { review = nil }
+        }
         .onDisappear { operation?.cancel() }
     }
 
     @ViewBuilder private func results(_ review: RekordboxSettingsReview) -> some View {
-        if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
+        if review.hasVerifiedKeys == false {
+            Text("No linked tracks have a readable key in this notation.").foregroundStyle(.secondary)
+        } else if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
             Text("No changes in the fields reviewed.").foregroundStyle(.secondary)
+        }
+        if review.canConfirmMatches {
+            Button("Record matching keys") { apply(review) }.disabled(operation != nil)
         }
         if !review.localChanges.isEmpty {
             Section("Proposed changes in GenErik") {
                 ForEach(review.localChanges) { changeRow($0) }
-                Button("Apply to GenErik") {
-                    run("Applying reviewed changes…") {
-                        try await settings.apply(review)
-                        self.review = nil
-                        message = "Saved changes in GenErik. Compare again to see any remaining changes."
-                    }
-                }.disabled(operation != nil || !review.canApply)
+                Button("Apply to GenErik") { apply(review) }.disabled(operation != nil || !review.canApply)
             }
         }
         if !review.externalChanges.isEmpty {
@@ -86,6 +104,17 @@ struct RekordboxSettingsReviewView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func apply(_ review: RekordboxSettingsReview) {
+        run("Applying review…") {
+            try await settings.apply(review)
+            self.review = nil
+            message =
+                review.canConfirmMatches
+                ? "Recorded the matching keys."
+                : "Saved changes in GenErik. Compare again to see any remaining changes."
         }
     }
 

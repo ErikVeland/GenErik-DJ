@@ -6,7 +6,7 @@ The [2.0 milestone](https://github.com/ErikVeland/GenErik-DJ/milestone/1) and [t
 
 | Library | Verified starting point | First open comparison |
 | --- | --- | --- |
-| rekordbox | AlphaTheta documents XML collection export and playlist import. The exchange format carries track references, playlist order, grid markers and cue or loop positions. GenErik DJ has no rekordbox adapter. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
+| rekordbox | Developer settings link verified audio and review keys, beat grids, Hot Cues, memory cues and loops from a saved collection XML. They apply reviewed changes to GenErik. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
 | Traktor Pro | The reference reader and capture checker read Traktor Pro 4 NML version 20 samples. The app catalogue importer supports original Traktor DJ NML version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
 | Serato DJ | Serato documents crate exports, a separate library backup and file-based cues. An independent 5.0.0 check found that Serato carried SQLite crate changes into its aggregate on restart. | Compare both SQLite files in an exact-version capture. Qualify crate order, grid modes, cue and loop storage on a disposable library. |
 
@@ -154,6 +154,14 @@ Applying uses the existing revision and performance checks. GenErik saves the re
 
 All 113 focused host tests passed. They verify the exact grid preview, the saved memory-loop bounds, pending changes for rekordbox and rejection of competing cue edits. The test log is in `TestBuilds/r994-rekordbox-review-controls/green.log`.
 
+### Review musical keys from a linked export
+
+In **Review changes**, choose the export notation and review its keys. GenErik compares readable keys on verified tracks with the last agreed values. Use **Record matching keys** to establish agreement on an existing link when both libraries report the same key. This action records the agreement without editing the tracks.
+
+Approve an incoming change to save a key correction in GenErik. The correction uses the existing key edit history. The review preserves grid locks and cue preparation, and requires the affected tracks to be unloaded. It keeps outgoing keys pending and shows competing values as conflicts. A missing or unreadable key remains unknown. Vendor write-back and physical iPad review remain open.
+
+All 129 focused tests passed. The host checks cover notation, loaded-track protection, existing links, read-back and key conflicts. The test log is in `TestBuilds/r994-rekordbox-key-review/green.log`.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.
@@ -194,7 +202,7 @@ All 96 focused Swift tests and the iOS ARM64 syntax check passed. The host tests
 
 The local sync adapter compares linked beat grids with the last common snapshot. A reviewed update replaces the whole fixed or adaptive grid. It keeps the adaptive anchors, source clock and bar phase from the reviewed map. The library service preserves unrelated track preparation and records a deliberate clear as a manual correction. An unobserved grid supplies no update.
 
-The service validates the latest local grid revision, linked audio clock and every target before it saves the batch. A locked grid, protected track, invalid update or closed performance gate stops the batch. The save uses the existing atomic workspace writer. App review controls, vendor write-back and physical playback acceptance remain open. [Local grid sync](../../Replica/Sources/TDJCore/ExternalLibraryLocalGridSync.swift)
+The service validates the latest local grid revision, linked audio clock and every target before it saves the batch. A locked grid, protected track, invalid update or closed performance gate stops the batch. The save uses the existing atomic workspace writer. App review controls, vendor write-back and physical playback acceptance remain open. [Local grid sync](../../Replica/Sources/TDJCore/ExternalLibraryLocalPreparationSync.swift)
 
 All 103 focused Swift tests and the iOS ARM64 syntax check passed. The host cases save and reopen fixed and adaptive grids, preserve an explicit clear, and reject an unsafe two-track batch. They cover a locked grid, a newer edit, a busy gate, a mismatched clock and a protected track. Evidence is in `TestBuilds/r994-reviewed-external-grids/`.
 
@@ -202,7 +210,7 @@ All 103 focused Swift tests and the iOS ARM64 syntax check passed. The host case
 
 The app model opens the saved export and compares its linked grids with GenErik and the last common snapshot. Applying a review repeats the comparison before requesting a library save. Tracks on a deck and tracks with pending preparation remain protected. A deck load or replacement during staging invalidates the protection check before the save.
 
-The app reads the saved library and verified export again before it updates the last common grid values. It records only matching grids on matching linked media. Cue and key history stay in the common snapshot. App review controls, vendor write-back and physical playback acceptance remain open. [App grid review](../../Replica/Sources/TDJInterface/RekordboxGridReview.swift)
+The app reads the saved library and verified export again before it updates the last common grid values. It records only matching grids on matching linked media. Cue and key history stay in the common snapshot. App review controls, vendor write-back and physical playback acceptance remain open. [App grid review](../../Replica/Sources/TDJInterface/RekordboxPreparationReview.swift)
 
 All 105 focused Swift tests and the iOS ARM64 syntax check passed. The host tests apply a fixed grid and then an adaptive grid for the same record. They verify exact anchor positions after reopening the library and reject a stale export and a newly loaded target. Evidence is in `TestBuilds/r994-saved-rekordbox-grids/`.
 

@@ -85,14 +85,14 @@ private struct ExternalGridFixture {
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let store = try fixture.store()
     let service = try LibraryService(store: store)
-    let adapter = try ExternalLibraryLocalGridSync(state: fixture.state)
+    let adapter = try ExternalLibraryLocalPreparationSync(state: fixture.state)
     let review = try adapter.compare(with: fixture.vendor, library: fixture.library)
     #expect(review.conflicts.isEmpty)
     #expect(review.writes.map(\.target) == [.local, .local])
     var keyChange = fixture.library.tracks[0].preparation
     keyChange.correctedKey = .init(tonic: 6, mode: .major)
     let current = try await service.updatePreparation(trackID: fixture.library.tracks[0].id, preparation: keyChange)
-    let saved = try await service.applyReviewedExternalGrids(review, using: adapter)
+    let saved = try await service.applyReviewedExternalPreparation(review, using: adapter)
     let reopened = try store.load(includeWaveforms: false)
     #expect(saved.revision == current.revision + 1)
     #expect(reopened.tracks[0].preparation.gridMode == .adaptive)
@@ -112,13 +112,13 @@ private struct ExternalGridFixture {
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let store = try fixture.store()
     let service = try LibraryService(store: store)
-    let adapter = try ExternalLibraryLocalGridSync(state: fixture.state)
+    let adapter = try ExternalLibraryLocalPreparationSync(state: fixture.state)
     var reports = fixture.vendor.tracks
     reports[0].beatGrid = .cleared
     reports[1].beatGrid = .unknown
     let review = try adapter.compare(with: fixture.external(reports), library: fixture.library)
     #expect(review.writes.count == 1 && review.conflicts.isEmpty)
-    _ = try await service.applyReviewedExternalGrids(review, using: adapter)
+    _ = try await service.applyReviewedExternalPreparation(review, using: adapter)
     let reopened = try store.load(includeWaveforms: false)
     #expect(reopened.tracks[0].timing == nil)
     #expect(try adapter.capture(library: reopened).tracks[0].beatGrid == .cleared)
@@ -134,7 +134,7 @@ func externalLibraryRejectsTheWholeReviewedGridBatchWhenAChangeIsUnsafe(protecti
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let store = try fixture.store()
     let service = try LibraryService(store: store)
-    let adapter = try ExternalLibraryLocalGridSync(state: fixture.state)
+    let adapter = try ExternalLibraryLocalPreparationSync(state: fixture.state)
     var reports = fixture.vendor.tracks
     if protection == .invalidClock {
         reports[1].beatGrid = .value(.init(fixed: try BeatGrid(bpm: 110, anchorFrame: 500, sampleRate: 44_100)))
@@ -148,11 +148,11 @@ func externalLibraryRejectsTheWholeReviewedGridBatchWhenAChangeIsUnsafe(protecti
     }
     let before = try Data(contentsOf: store.libraryURL)
     do {
-        _ = try await service.applyReviewedExternalGrids(
+        _ = try await service.applyReviewedExternalPreparation(
             review, using: adapter, protectedTracks: protection == .protectedTrack ? [second.id] : [],
             checkWorkAllowed: { if protection == .busy { throw CancellationError() } })
         Issue.record("The grid batch should have stopped before saving.")
-    } catch let error as ExternalLibraryLocalGridSyncError {
+    } catch let error as ExternalLibraryLocalPreparationSyncError {
         switch protection {
         case .locked, .protectedTrack: #expect(error == .protectedGrid)
         case .changed: #expect(error == .staleRevision)
