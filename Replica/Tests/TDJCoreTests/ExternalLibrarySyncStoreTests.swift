@@ -7,9 +7,11 @@ import Testing
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try ExternalLibrarySyncStore(root: root)
+    let adaptive = try ExternalLibraryBeatGrid(
+        adaptive: .init(anchors: [.init(beat: 0, frame: 0), .init(beat: 1, frame: 24_000)], sampleRate: 48_000))
     let track = ExternalLibraryTrackSnapshot(
         identity: .init(libraryID: "library", nativeID: "track-1"),
-        mediaIdentity: .value("media-1"), key: .cleared)
+        mediaIdentity: .value("media-1"), key: .cleared, beatGrid: .value(adaptive))
     let common = ExternalLibrarySnapshot(
         kind: .rekordbox, libraryID: "library", sourceRevision: "external-r1", tracks: [track], playlists: [])
     let state = ExternalLibrarySyncState(
@@ -22,6 +24,7 @@ import Testing
 
     #expect(reloaded == state)
     #expect(reloaded.commonSnapshot.tracks.first?.key == .cleared)
+    #expect(reloaded.commonSnapshot.tracks.first?.beatGrid == .value(adaptive))
 }
 
 @Test func externalLibrarySyncStoreUsesStableLibraryScopedLocation() throws {

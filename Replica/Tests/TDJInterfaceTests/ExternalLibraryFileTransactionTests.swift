@@ -112,6 +112,43 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
         try JSONLibraryAdapter().read(files.currentBytes).tracks.first?.key == .value(.init(tonic: 4, mode: .minor)))
 }
 
+@Test(arguments: [false, true])
+func externalLibraryFileTransactionVerifiesAdaptiveAnchorsBeforeReplacement(_ flatten: Bool) async throws {
+    let original = try libraryData(key: .unknown)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    let fixed = ExternalLibraryBeatGrid(fixed: try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000))
+    let adaptive = try ExternalLibraryBeatGrid(
+        adaptive: .init(
+            anchors: [.init(beat: 0, frame: 0), .init(beat: 4, frame: 96_000), .init(beat: 8, frame: 186_000)],
+            sampleRate: 48_000))
+    let adapter = JSONLibraryAdapter { tracks in
+        guard flatten else { return tracks }
+        return tracks.map {
+            var track = $0
+            track.beatGrid = .value(fixed)
+            return track
+        }
+    }
+    let transaction = makeTransaction(files, adapter: adapter, recovery: recovery)
+    let revision = ExternalLibraryRevision(data: original)
+    let proposal = libraryProposal(revision: revision, key: .unknown, beatGrid: .value(adaptive))
+    let url = URL(fileURLWithPath: "/library.xml")
+    if flatten {
+        await #expect(throws: ExternalLibraryFileTransactionError.readBackMismatch) {
+            _ = try await transaction.commit(proposal, to: url, expectedRevision: revision)
+        }
+        #expect(files.replacementCount == 0)
+        #expect(files.currentBytes == original)
+    } else {
+        _ = try await transaction.commit(proposal, to: url, expectedRevision: revision)
+        let updated = try adapter.read(files.currentBytes)
+        #expect(files.replacementCount == 1)
+        #expect(updated.tracks.first?.beatGrid == .value(adaptive))
+    }
+}
+
 @Test func externalLibraryFileTransactionPreservesSourceWhenRevisionChangesBeforeCommit() async throws {
     let original = try libraryData(key: .unknown)
     let changed = Data("changed elsewhere".utf8)
@@ -481,10 +518,12 @@ private func makeTransaction(
 }
 
 private func libraryProposal(
-    revision: ExternalLibraryRevision, key: ExternalFieldState<MusicalKey>
+    revision: ExternalLibraryRevision, key: ExternalFieldState<MusicalKey>,
+    beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown
 ) -> ExternalLibrarySyncProposal {
     var fields = ExternalLibraryWriteFields()
     fields.key = key
+    fields.beatGrid = beatGrid
     return ExternalLibrarySyncProposal(
         localRevision: "local", externalRevision: revision.digest,
         writes: [

@@ -8,14 +8,14 @@ private let syncPlaylistIdentity = ExternalPlaylistIdentity(libraryID: "rekordbo
 private let syncBaseKey = MusicalKey(tonic: 0, mode: .major)
 private let syncLocalKey = MusicalKey(tonic: 2, mode: .minor)
 private let syncExternalKey = MusicalKey(tonic: 4, mode: .minor)
-private let syncBaseGrid = try! BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
-private let syncExternalGrid = try! BeatGrid(bpm: 123, anchorFrame: 20, sampleRate: 48_000)
+private let syncBaseGrid = ExternalLibraryBeatGrid(fixed: try! BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000))
+private let syncExternalGrid = ExternalLibraryBeatGrid(fixed: try! BeatGrid(bpm: 123, anchorFrame: 20, sampleRate: 48_000))
 
 private func syncTrack(
     identity: ExternalTrackIdentity = syncTrackIdentity,
     mediaIdentity: ExternalFieldState<String> = .value("sha256:media-42"),
     key: ExternalFieldState<MusicalKey> = .unknown,
-    beatGrid: ExternalFieldState<BeatGrid> = .unknown,
+    beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown,
     cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
 ) -> ExternalLibraryTrackSnapshot {
     .init(identity: identity, mediaIdentity: mediaIdentity, key: key, beatGrid: beatGrid, cues: cues)
@@ -59,6 +59,28 @@ private func syncSnapshot(
     #expect(proposal.conflicts[0].itemIdentity == .track(syncTrackIdentity))
     #expect(proposal.conflicts[0].field == .key)
     #expect(proposal.writes.isEmpty)
+}
+
+@Test func externalSyncTreatsAdaptiveGridAndItsFixedReplacementAsOneField() throws {
+    let adaptive = try ExternalLibraryBeatGrid(
+        adaptive: .init(
+            anchors: [.init(beat: 0, frame: 2_000), .init(beat: 4, frame: 98_000), .init(beat: 8, frame: 188_000)],
+            sampleRate: 48_000))
+    let base = syncSnapshot(revision: "base", tracks: [syncTrack(beatGrid: .value(syncBaseGrid))])
+    let local = syncSnapshot(revision: "local", tracks: [syncTrack(beatGrid: .value(syncBaseGrid))])
+    let external = syncSnapshot(revision: "external", tracks: [syncTrack(beatGrid: .value(adaptive))])
+
+    let transfer = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    let write = try #require(transfer.writes.first)
+    #expect(transfer.conflicts.isEmpty)
+    #expect(transfer.writes.count == 1 && write.target == .local)
+    #expect(write.fields.beatGrid == .value(adaptive))
+
+    let changedLocal = syncSnapshot(revision: "local-edit", tracks: [syncTrack(beatGrid: .value(syncExternalGrid))])
+    let conflict = try ExternalLibrarySyncMerger.propose(base: base, local: changedLocal, external: external)
+    #expect(conflict.writes.isEmpty)
+    #expect(conflict.conflicts.map(\.field) == [.beatGrid])
+    #expect(conflict.conflicts.first?.external == .beatGrid(.value(adaptive)))
 }
 
 @Test func externalSyncTransfersExplicitClearAndLeavesUnknownFieldUnchanged() throws {

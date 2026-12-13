@@ -22,7 +22,7 @@ public enum ExternalLibrarySyncField: String, Codable, Equatable, Sendable {
 
 public enum ExternalLibraryFieldValue: Codable, Equatable, Sendable {
     case key(ExternalFieldState<MusicalKey>)
-    case beatGrid(ExternalFieldState<BeatGrid>)
+    case beatGrid(ExternalFieldState<ExternalLibraryBeatGrid>)
     case cues(ExternalFieldState<[Int: PerformanceCue]>)
     case mediaIdentity(ExternalFieldState<String>)
     case orderedTrackIDs(ExternalFieldState<[String]>)
@@ -32,7 +32,7 @@ public enum ExternalLibraryFieldValue: Codable, Equatable, Sendable {
 
 public struct ExternalLibraryWriteFields: Codable, Equatable, Sendable {
     public var key: ExternalFieldState<MusicalKey> = .unknown
-    public var beatGrid: ExternalFieldState<BeatGrid> = .unknown
+    public var beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown
     public var cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
     public var orderedTrackIDs: ExternalFieldState<[String]> = .unknown
     public var parentFolderID: ExternalFieldState<String> = .unknown

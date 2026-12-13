@@ -31,3 +31,33 @@ import Testing
     #expect(snapshot.tracks.count == 2)
     #expect(snapshot.tracks.map(\.identity) == [identity, identity])
 }
+
+@Test func externalBeatGridReadsAndReencodesTheLegacyFixedState() throws {
+    let fixed = try BeatGrid(bpm: 123, anchorFrame: 12_000, sampleRate: 48_000, downbeatOffset: 2)
+    let original = try JSONEncoder.sorted.encode(ExternalFieldState<BeatGrid>.value(fixed))
+    let state = try JSONDecoder().decode(ExternalFieldState<ExternalLibraryBeatGrid>.self, from: original)
+
+    #expect(state == .value(ExternalLibraryBeatGrid(fixed: fixed)))
+    #expect(try JSONEncoder.sorted.encode(state) == original)
+}
+
+@Test func externalBeatGridRoundTripsAdaptiveAnchorsAndRejectsAnInvalidMap() throws {
+    let map = BeatGridMap(
+        anchors: [.init(beat: 0, frame: 12_000), .init(beat: 4, frame: 108_000), .init(beat: 8, frame: 198_000)],
+        sampleRate: 48_000, downbeatOffset: 2)
+    let value = try ExternalLibraryBeatGrid(adaptive: map, frameCount: 200_000)
+    let state = ExternalFieldState<ExternalLibraryBeatGrid>.value(value)
+    let bytes = try JSONEncoder.sorted.encode(state)
+
+    #expect(value.timing == .adaptive(map))
+    #expect(try JSONDecoder().decode(ExternalFieldState<ExternalLibraryBeatGrid>.self, from: bytes) == state)
+    #expect(throws: CoreError.invalidGrid) {
+        _ = try ExternalLibraryBeatGrid(adaptive: map, frameCount: 198_000)
+    }
+    let invalid = Data(
+        #"{"adaptive":{"sampleRate":48000,"downbeatOffset":0,"anchors":[{"beat":0,"frame":0},{"beat":0,"frame":48000}]}}"#
+            .utf8)
+    #expect(throws: CoreError.invalidGrid) {
+        _ = try JSONDecoder().decode(ExternalLibraryBeatGrid.self, from: invalid)
+    }
+}

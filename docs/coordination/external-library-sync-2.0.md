@@ -144,6 +144,25 @@ Six synthetic tests passed. They cover same-record edits, replacement IDs, an un
 
 The current-version native capture, the GenErik-to-Serato write and access through the iPad document picker remain open.
 
+## R994 Shared adaptive beatgrids
+
+The shared sync model now stores either a fixed beatgrid or a validated
+adaptive map. The map retains the source sample rate, downbeat offset and
+every anchor. The three-way merge compares the complete grid as one field.
+It reports a conflict when both sides make different edits to that field.
+
+Existing fixed-grid snapshots keep their original encoding. Adaptive grids
+use the same anchor bounds as the local engine. The transaction checks the
+complete grid during staged read-back. A test adapter that replaces an
+adaptive map with a fixed grid fails before the external file is replaced.
+All 45 focused Swift checks and the iOS ARM64 syntax check passed.
+Evidence is in `TestBuilds/r994-adaptive-sync-grid/`.
+
+The public rekordbox XML examples each contain a track with multiple tempo
+markers. The older export also has eight memory marks without Hot Cue slots.
+Mapping those vendor fields, testing app read-back after restart and
+qualifying the iPad provider remain open. [Pinned public XML exports](https://github.com/dylanljones/pyrekordbox/tree/50b4604d98dfd52740aa9e76d80c3a32dfa451ba/.testdata)
+
 ## R994 Staged single-document validation
 
 The transaction checks the adapter's proposed document before it stages or
