@@ -177,6 +177,67 @@ private struct RekordboxProviderFixture {
     #expect(try await setup.savedLinks().isEmpty)
 }
 
+@Test @MainActor func rekordboxProviderSettingsReviewsExactGridBeforeApplyingIt() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, _, state, reader) = try await savedGridReviewFixture(source)
+    try ExternalLibrarySyncStore(root: model.store.root.appendingPathComponent("external-library-sync")).save(state)
+    let settings = RekordboxLinkSettings(model: model, reader: reader)
+    let review = try await settings.reviewGrids(libraryID: state.libraryID)
+    #expect(review.canApply && review.conflicts.isEmpty)
+    #expect(review.localChanges.map(\.field) == [.beatGrid])
+    #expect(review.localChanges.first?.track.title == "One")
+    #expect(review.localChanges.first?.value.contains("0.125 s") == true)
+    let id = source.library.tracks[0].id
+    #expect(try model.store.load(includeWaveforms: false).track(id: id)?.grid?.anchorFrame == 0)
+    try await settings.apply(review)
+    #expect(try model.store.load(includeWaveforms: false).track(id: id)?.grid?.anchorFrame == 6_000)
+}
+
+@Test @MainActor func rekordboxProviderSettingsReviewsCueCoverageAndKeepsOutgoingChangesPending() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, _, state, reader) = try await savedCueReviewFixture(source)
+    try ExternalLibrarySyncStore(root: model.store.root.appendingPathComponent("external-library-sync")).save(state)
+    let settings = RekordboxLinkSettings(model: model, reader: reader)
+    await #expect(throws: RekordboxSettingsReviewError.coverageRequired) {
+        try await settings.reviewCues(libraryID: state.libraryID, coverage: .init())
+    }
+    let coverage = RekordboxCueCoverage(hotCues: true, memoryMarks: true)
+    let id = source.library.tracks[0].id
+    model.performance.cues[id]?[0]?.frame = 15_000
+    let export = try Data(contentsOf: source.xml)
+    let review = try await settings.reviewCues(libraryID: state.libraryID, coverage: coverage)
+    #expect(review.canApply)
+    #expect(review.localChanges.map(\.field) == [.memoryMarks])
+    #expect(review.localChanges.first?.value.contains("1.000 s") == true)
+    #expect(review.externalChanges.map(\.field) == [.cues])
+    #expect(review.externalChanges.first?.value.contains("Slot 1") == true)
+    try await settings.apply(review)
+    #expect(model.performance.memoryMarksByTrack?[id]?.first?.frame == 48_000)
+    #expect(try Data(contentsOf: source.xml) == export)
+    let remaining = try await settings.reviewCues(libraryID: state.libraryID, coverage: coverage)
+    #expect(remaining.localChanges.isEmpty && remaining.externalChanges.map(\.field) == [.cues])
+}
+
+@Test @MainActor func rekordboxProviderSettingsExposesCompetingCueValuesAndBlocksApply() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, _, state, reader) = try await savedCueReviewFixture(source)
+    try ExternalLibrarySyncStore(root: model.store.root.appendingPathComponent("external-library-sync")).save(state)
+    let settings = RekordboxLinkSettings(model: model, reader: reader)
+    let id = source.library.tracks[0].id
+    let manual = PerformanceCue(frame: 4_800, kind: .cue, sectionName: "Manual")
+    model.performance.memoryMarksByTrack?[id] = [manual]
+    let review = try await settings.reviewCues(libraryID: state.libraryID, coverage: .init(memoryMarks: true))
+    #expect(!review.canApply)
+    #expect(review.conflicts.first?.field == .memoryMarks)
+    #expect(review.conflicts.first?.local.contains("Manual") == true)
+    #expect(review.conflicts.first?.external.contains("Loop") == true)
+    await #expect(throws: RekordboxSettingsReviewError.unresolvedConflicts) { try await settings.apply(review) }
+    #expect(model.performance.memoryMarksByTrack?[id] == [manual])
+}
+
 @MainActor private func savedGridReviewFixture(_ source: RekordboxProviderFixture) async throws
     -> (ReplicaModel, ExternalLibrarySyncStore, ExternalLibrarySyncState, RekordboxProviderReader)
 {
@@ -455,9 +516,9 @@ enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
 @MainActor private func savedCueReviewFixture(_ source: RekordboxProviderFixture) async throws
     -> (ReplicaModel, ExternalLibrarySyncStore, ExternalLibrarySyncState, RekordboxProviderReader)
 {
-    let model = try ReplicaModel(
-        root: source.root.appendingPathComponent("application"), playback: PlaybackController(offline: true))
-    model.library = source.library
+    let workspace = try WorkspaceStore(root: source.root.appendingPathComponent("application"))
+    try workspace.save(source.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
     let audioID = source.library.tracks[0].id
     let libraryID = source.state.libraryID
     let old = PerformanceCue(frame: 24_000, loopEnd: 72_000, kind: .loop, sectionName: "Earlier")

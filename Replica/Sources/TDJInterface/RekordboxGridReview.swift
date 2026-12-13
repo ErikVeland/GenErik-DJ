@@ -16,6 +16,7 @@ enum RekordboxGridReviewError: LocalizedError, Equatable {
 
 struct RekordboxGridReview: Sendable {
     let proposal: ExternalLibrarySyncProposal
+    var trackLinks: [ExternalLibraryTrackLink] { state.trackLinks }
     fileprivate let store: ExternalLibrarySyncStore
     fileprivate let state: ExternalLibrarySyncState
     fileprivate let adapter: ExternalLibraryLocalGridSync

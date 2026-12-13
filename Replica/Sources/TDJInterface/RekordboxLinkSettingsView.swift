@@ -27,6 +27,8 @@ struct RekordboxLinkSettingsView: View {
     @State private var selectedRecord: RekordboxExportSelection.Record?
     @State private var media: [String: SelectedMedia] = [:]
     @State private var preview: RekordboxLinkReview?
+    @State private var cueCoverage = RekordboxCueCoverage()
+    @State private var reviewingLink: ExternalLibrarySavedLink?
     @State private var pickingRecord = false
     @State private var presentingImporter = false
     @State private var importTarget = ImportTarget.export
@@ -47,6 +49,8 @@ struct RekordboxLinkSettingsView: View {
                         Text(link.title).font(.subheadline)
                         LabeledContent("Linked tracks", value: String(link.trackCount))
                             .font(.caption).foregroundStyle(.secondary)
+                        Button("Review changes", systemImage: "checklist") { reviewingLink = link }
+                            .disabled(operation != nil)
                     }
                 }
             }
@@ -75,10 +79,12 @@ struct RekordboxLinkSettingsView: View {
                     }
                 }
                 if let selection, !media.isEmpty {
+                    RekordboxCueCoverageControls(coverage: $cueCoverage)
                     Button("Review matches", systemImage: "checklist") {
                         let files = media.mapValues(\.url)
+                        let coverage = cueCoverage
                         run("Checking audio matches…") {
-                            preview = try await settings.prepare(selection, mediaByNativeID: files)
+                            preview = try await settings.prepare(selection, mediaByNativeID: files, coverage: coverage)
                         }
                     }
                 }
@@ -107,6 +113,10 @@ struct RekordboxLinkSettingsView: View {
             do { saved = try await settings.savedLinks() } catch is CancellationError {} catch { show(error) }
         }
         .onDisappear { operation?.cancel() }
+        .onChange(of: cueCoverage) { _, _ in preview = nil }
+        .sheet(item: $reviewingLink) { link in
+            RekordboxSettingsReviewView(title: link.title, libraryID: link.id, settings: settings)
+        }
         .fileImporter(isPresented: $presentingImporter, allowedContentTypes: [importTarget.contentType]) { result in
             switch result {
             case .success(let url): imported(url)
@@ -135,6 +145,7 @@ struct RekordboxLinkSettingsView: View {
                 selectedRecord = nil
                 media = [:]
                 preview = nil
+                cueCoverage = .init()
             }
         case .media(let record):
             media[record.id] = .init(record: record, url: url)

@@ -142,9 +142,17 @@ All 108 focused Swift tests and the iOS ARM64 syntax check passed. The host test
 
 The developer iPad build opens **rekordbox links** from **Library & Preparation**. Select an XML export, choose one or more records and select the audio file for each record. **Review matches** checks the selected files and shows their matching GenErik tracks. **Save links** confirms the pairings. The page lists saved exports and their linked-track counts when opened again.
 
-The settings workflow checks the export revision shown when the tracks were selected. A changed export requires a fresh selection. It uses a private sync store in the workspace. Setup yields during playback or recording. Cue and grid change controls and vendor write-back remain open. [Settings workflow](../../Replica/Sources/TDJInterface/RekordboxLinkSettings.swift)
+The settings workflow checks the export revision shown when the tracks were selected. A changed export requires a fresh selection. It uses a private sync store in the workspace. Setup yields during playback or recording. [Settings workflow](../../Replica/Sources/TDJInterface/RekordboxLinkSettings.swift)
 
 All 110 focused Swift tests and the iOS ARM64 syntax check passed. The host tests exercise export selection, match review, confirmation, reopening saved links and rejecting an export edit after the records were listed. The physical iPad picker and page remain unverified. Evidence is in `TestBuilds/r994-rekordbox-setup-controls/`.
+
+### Review linked grids and cues in Settings
+
+**Review changes** opens a saved export from the developer settings page. Compare beat grids or confirm the cue fields covered by the export before comparing cues and loops. The review shows tracks, proposed values and any conflicts. It shows changes for rekordbox as pending. A conflict blocks **Apply to GenErik**.
+
+Applying uses the existing revision and performance checks. GenErik saves the reviewed local changes and records agreement after read-back. Coverage choices also apply during first-link setup, so the common snapshot can record cue fields that agree at setup. Physical iPad review and vendor write-back remain open. [Review page](../../Replica/Sources/TDJInterface/RekordboxSettingsReviewView.swift)
+
+All 113 focused host tests passed. They verify the exact grid preview, the saved memory-loop bounds, pending changes for rekordbox and rejection of competing cue edits. The test log is in `TestBuilds/r994-rekordbox-review-controls/green.log`.
 
 ### Retain memory cues and loops
 

@@ -36,8 +36,8 @@ package struct ExternalLibraryProviderBookmark: Codable, Equatable, Sendable {
 package struct ExternalLibraryTrackLink: Codable, Equatable, Sendable {
     private static let emptyLocation = analysisDigest(Data())
 
-    let identity: ExternalTrackIdentity
-    let trackID: String
+    package let identity: ExternalTrackIdentity
+    package let trackID: String
     let contentSHA256: String
     let externalMediaRevision: ExternalLibraryRevision
     fileprivate let externalLocationSHA256: String

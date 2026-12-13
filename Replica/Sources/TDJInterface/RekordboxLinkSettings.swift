@@ -5,10 +5,12 @@ import TDJCore
     private static let fileWork = BackgroundFileWork(label: "org.generikdj.rekordbox-link-settings")
     private let model: ReplicaModel
     private let links: RekordboxLinkSetup
+    private let reader: RekordboxProviderReader
 
-    init(model: ReplicaModel, links: RekordboxLinkSetup = .init()) {
+    init(model: ReplicaModel, links: RekordboxLinkSetup = .init(), reader: RekordboxProviderReader = .init()) {
         self.model = model
         self.links = links
+        self.reader = reader
     }
 
     func inspect(_ url: URL) async throws -> RekordboxExportSelection {
@@ -25,7 +27,9 @@ import TDJCore
         }.get()
     }
 
-    func prepare(_ selection: RekordboxExportSelection, mediaByNativeID: [String: URL]) async throws
+    func prepare(
+        _ selection: RekordboxExportSelection, mediaByNativeID: [String: URL], coverage: RekordboxCueCoverage = .init()
+    ) async throws
         -> RekordboxLinkReview
     {
         let workspace = try await model.service
@@ -33,6 +37,7 @@ import TDJCore
         let check = try checkIdle()
         let preview = try await links.prepare(
             export: selection.url, mediaByNativeID: mediaByNativeID, library: library, performance: model.performance,
+            completeHotCueExport: coverage.hotCues, completeMemoryMarkExport: coverage.memoryMarks,
             checkWorkAllowed: check)
         guard preview.exportRevision == selection.revision else { throw RekordboxLinkSetupError.staleReview }
         return preview
@@ -40,12 +45,58 @@ import TDJCore
 
     func save(_ preview: RekordboxLinkReview) async throws {
         let workspace = try await model.service
-        let directory = storeDirectory
-        let store = try await Self.fileWork.run { Result { try ExternalLibrarySyncStore(root: directory) } }.get()
+        let store = try await syncStore()
         let library = await workspace.snapshot()
         let check = try checkIdle()
         _ = try await links.save(
             preview, in: store, library: library, performance: model.performance, checkWorkAllowed: check)
+    }
+
+    func reviewGrids(libraryID: String) async throws -> RekordboxSettingsReview {
+        let check = try checkIdle()
+        let store = try await syncStore()
+        let review = try await model.reviewSavedRekordboxGrids(
+            libraryID: libraryID, in: store, using: reader, checkWorkAllowed: check)
+        return try await describeReview(.grids(review), checkWorkAllowed: check)
+    }
+
+    func reviewCues(libraryID: String, coverage: RekordboxCueCoverage) async throws -> RekordboxSettingsReview {
+        guard coverage.includesCues else { throw RekordboxSettingsReviewError.coverageRequired }
+        let check = try checkIdle()
+        let store = try await syncStore()
+        let review = try await model.reviewSavedRekordboxCues(
+            libraryID: libraryID, in: store, using: reader, completeHotCueExport: coverage.hotCues,
+            completeMemoryMarkExport: coverage.memoryMarks, checkWorkAllowed: check)
+        return try await describeReview(.cues(review), checkWorkAllowed: check)
+    }
+
+    func apply(_ review: RekordboxSettingsReview) async throws {
+        guard review.conflicts.isEmpty else { throw RekordboxSettingsReviewError.unresolvedConflicts }
+        guard review.canApply else { return }
+        let check = try checkIdle()
+        switch review.source {
+        case .grids(let grid): try await model.applyReviewedRekordboxGrids(grid, using: reader, checkWorkAllowed: check)
+        case .cues(let cue): try await model.applyReviewedRekordboxCues(cue, using: reader, checkWorkAllowed: check)
+        }
+    }
+
+    private func describeReview(
+        _ source: RekordboxSettingsReview.Source, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> RekordboxSettingsReview {
+        let workspace = try await model.service
+        let library = BackgroundOwnedValue(await workspace.snapshot())
+        return try await Self.fileWork.run {
+            library.withValue { library in
+                Result {
+                    try RekordboxSettingsReview(source: source, library: library, checkWorkAllowed: checkWorkAllowed)
+                }
+            }
+        }.get()
+    }
+
+    private func syncStore() async throws -> ExternalLibrarySyncStore {
+        let directory = storeDirectory
+        return try await Self.fileWork.run { Result { try ExternalLibrarySyncStore(root: directory) } }.get()
     }
 
     private var storeDirectory: URL {
