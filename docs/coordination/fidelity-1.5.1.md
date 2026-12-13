@@ -757,6 +757,35 @@ and 10 focused Swift tests passed. Replay evidence is in
 `TestBuilds/r994-late-cache-at-flux/`. Physical iPad acceptance is pending.
 [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
+### R994 Cache delivery after the Flux fade starts
+
+The host replay used `main` at `82425f8c` and the supplied TDJ1 1.6.8.67 ARMv7
+executable. The transport source matches signed build 336. The replay delivered the
+same prepared cache at four points around the Flux fade.
+The 64 cases cover two stereo excerpts, 0.8× and 1.25×, both Sync settings, and 64- and
+128-frame callbacks at 44.1 kHz.
+
+All GenErik release destinations and deadlines matched TDJ1. Each resident render
+matched its streamed render. The checked handoff windows had no silent frames or
+missed source reads. The ready and cold controls reported identical source and
+continuing positions at every publication point.
+
+| Publication point | Result |
+| --- | --- |
+| 41–127 frames before fade start | All 16 GenErik renders used the prepared return. The largest settled error against TDJ1 was 0.000042% relative stereo RMS. |
+| 1–87 frames into the fade | TDJ1 resumed prepared audio one frame after publication. All 16 GenErik renders stayed on live Key Lock. |
+| After the release deadline or after the fade settled | TDJ1 also resumed prepared audio one frame after publication. All 32 GenErik renders stayed on live Key Lock. |
+
+In all 48 later cases, TDJ1 settled to its ready-cache audio. GenErik matched the
+empty-cache control and differed from TDJ1 by up to 187.78% relative stereo RMS.
+The renderer clears both recall tickets when the Flux fade starts, so it cannot
+claim a matching cache afterwards. The equal source positions support testing a
+blend at the running position without a second playhead jump.
+
+Preserve the audible live return while the cache is unavailable. T05 stays open
+for this transition and physical iPad acceptance stays deferred. Scripts, paired
+results and source hashes are in `TestBuilds/r994-flux-cache-after-fade-start/`.
+
 ### R994 Unity-rate saved-loop EOF taper
 
 TDJ1 goes directly from the last readable sample to silence. For a fixed-grid saved-loop release at unity rate with Key Lock on, GenErik now applies its existing two-millisecond taper within the file. The taper also applies to readable incoming pre-roll for destinations at or beyond EOF. The outgoing handoff fade keeps its own gain. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
