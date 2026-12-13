@@ -456,9 +456,15 @@ The original TDJ1 replay gives the retiring and incoming voices separate stereo 
 
 In 456 music replays the largest fade error fell from 1.94% to 0.53% relative stereo RMS at 11.025 kHz. At 48 kHz it fell from 0.416% to 0.275%. Nine individual windows rose by at most 0.035 percentage points. All replays kept their tempo deadlines, Flux destinations and measured settled error. The native regression verifies each voice at half and quarter reference rate. All ten focused Swift tests, the native renderer check and the ARM64 iOS syntax check passed.
 
-The four overlapping-fade controls reproduce their previous output. At 32 kHz the difference from TDJ1 reaches 28.54% with fixed 128-frame callbacks and stays below 0.27% with callbacks mapped from the reference clock. A separate tail-length prototype reduces the 24 kHz overlap error from 24.45% to 11.37%. The overlapping mix still needs work.
-
 The 12 replays that lacked the alternate cache kept audio and completed Flux. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-held-loop-reference-gain/`.
+
+### R994 Reference timing for overlapping held-loop tempo fades
+
+TDJ1 starts to retire the middle voice one reference frame before the third voice enters. In a 32 kHz replay with 128-frame callbacks, GenErik started that retirement 58 output samples early. The renderer now schedules the retirement on the TDJ1 reference clock and captures a full prepared tail when two fades overlap. The native regression uses a distinct stereo tag for the middle voice and checks the two callback schedules.
+
+The archived ARMv7 binary replay covered two stereo excerpts, 0.5× and 0.625× tempo, Sync on and off, and edits 128 reference frames apart. Across 48 comparisons, the largest fade error fell from 34.97% to 0.40% at 24 kHz, from 34.28% to 0.72% at 32 kHz, and from 12.53% to 0.47% at 48 kHz. The figures use relative stereo RMS. Individual windows rose by at most 0.35 percentage points. All comparisons matched the projected TDJ1 deadlines and Flux destinations. Resident and streamed sources produced identical captures. The measured windows outside the tempo fades reproduced their previous results.
+
+The 456 isolated-fade controls reproduced their audio samples. In four further comparisons with 256 reference frames between edits, the largest error at 24 kHz fell from 0.98% to 0.55%. Both 32 kHz comparisons reproduced their audio samples. The 12 replays without an alternate cache kept audio and completed Flux. The native renderer check, ten focused Swift tests with Xcode and the ARM64 iOS syntax check passed. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-overlapping-held-loop-clock/`.
 
 ### R994 Saved-loop recall at the file boundaries
 

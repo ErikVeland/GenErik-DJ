@@ -3235,6 +3235,10 @@ static bool held_saved_loop_uses_reference_clock(double output_rate) {
     return output_rate != 44100 && output_rate >= 44100.0 / (2 * INT16_MAX);
 }
 
+static double held_loop_reference_deadline(saved_loop_tempo_change change, double output_rate) {
+    return round((double)change.deadline * 44100 / output_rate) + change.reference_deadline_delta;
+}
+
 static uint64_t saved_loop_tempo_lead(double output_rate) {
     return (uint64_t)round(SAVED_LOOP_TEMPO_LEAD * output_rate / 44100);
 }
@@ -3842,7 +3846,9 @@ static hotcue_transition overlapping_saved_loop_tempo_tail(tdj_engine *e, int in
     memcpy(overlap->left, samples->left, bytes);
     memcpy(overlap->right, samples->right, bytes);
     t->hotcue.length = 0;
-    unsigned prepared_frames = d->tempo_change.follows_exit ? prior.length : 0;
+    bool reference_held = d->tempo_change.keeps_loop && !d->tempo_change.starts_past_loop &&
+        held_saved_loop_uses_reference_clock(e->rate);
+    unsigned prepared_frames = d->tempo_change.follows_exit || reference_held ? prior.length : 0;
     hotcue_transition tail = playing_voice_tail_at_gain(e, index, prepared_frames, 0);
     // The combined file-end tail has more than one cache cursor.
     if (d->tempo_change.follows_exit && t->prepared_end.active)
@@ -4004,8 +4010,11 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     }
     bool postroll_overlap = postroll && overlapping && d->promoted_exit == PROMOTED_EXIT_MIXING;
     bool released = change->follows_exit;
+    bool held = change->keeps_loop;
+    bool reference_held = held && held_saved_loop_uses_reference_clock(e->rate) && !change->starts_past_loop;
+    unsigned prepared_frames = released || (reference_held && following_overlap) ? length : 0;
     hotcue_transition tail = overlapping ? overlapping_saved_loop_tempo_tail(e, index, postroll_overlap, segment_age)
-                                         : playing_voice_tail_at_gain(e, index, released ? length : 0, 0);
+                                         : playing_voice_tail_at_gain(e, index, prepared_frames, 0);
     tail.length = length;
     tail.continuous = true;
     tail.tempo_fade = true;
@@ -4013,16 +4022,14 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     tail.retire_eof_tail = postroll_overlap;
     tail.stop_step = change->outgoing_speed * d->asset->rate / e->rate;
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
-    bool held = change->keeps_loop;
     bool prepared_outgoing = slot && (held ? saved_loop_cache_matches(e, d, slot)
                                           : released && slot->released);
     d->position = entry;
     d->prepared_end_speed = 0;
     double preview_phase = 0;
-    bool reference_held = held && held_saved_loop_uses_reference_clock(e->rate) && !change->starts_past_loop;
     if (reference_held) {
         // Recover the reference deadline before its output-frame rounding.
-        double reference_deadline = round((double)change->deadline * 44100 / e->rate) + change->reference_deadline_delta;
+        double reference_deadline = held_loop_reference_deadline(*change, e->rate);
         preview_phase = reference_deadline - PREPARED_HOTCUE_FADE_LEAD - (double)e->frame * 44100 / e->rate;
     }
     t->saved_loop_preview_phase = 0;
@@ -8457,6 +8464,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
         }
     }
     unsigned preview_fade_length = prepared_hotcue_fade_length(e->rate);
+    const bool reference_held_fade = held_saved_loop_uses_reference_clock(e->rate);
+    const uint64_t retire_lead = (uint64_t)ceil((PREPARED_HOTCUE_FADE_LEAD + 1) * e->rate / 44100);
     uint64_t target_frames[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     uint64_t waveform_leads[TDJ_DECK_COUNT] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     unsigned waveform_begin[TDJ_DECK_COUNT] = {0};
@@ -8919,7 +8928,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 cr += zero_r * cue;
                 continue;
             }
-            bool can_retire_tempo_voice = segment_boundary && fade->weighted_tempo_tail && fade->length;
+            bool can_retire_tempo_voice = fade->weighted_tempo_tail && fade->length &&
+                (reference_held_fade ? e->frame + retire_lead >= d->tempo_change.deadline : segment_boundary);
             if (d->tempo_change.keeps_loop &&
                 (e->frame + preview_fade_length > d->tempo_change.deadline || can_retire_tempo_voice) &&
                 (d->promoted_exit == PROMOTED_EXIT_IDLE ||
@@ -8929,13 +8939,21 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 if (segment_deadline > d->tempo_change.deadline) {
                     unsigned skip = coalesced_saved_loop_tempo_changes(d, segment_deadline, exit_frames[i],
                                                                        preview_fade_length);
-                    /**
-                     * TDJ1 starts only the last replacement due in this segment.
-                     * The current voice starts fading at the segment boundary.
-                     */
+                    // TDJ1 starts only the last replacement due in this segment.
                     saved_loop_tempo_change selected = skip ? queued_saved_loop_tempo(d, skip - 1) : d->tempo_change;
-                    if (can_retire_tempo_voice && selected.overlaps_fade && !selected.starts_past_loop)
-                        fade->tempo_retire_age = fade->age + 1;
+                    if (can_retire_tempo_voice && selected.overlaps_fade && !selected.starts_past_loop) {
+                        if (!reference_held_fade) {
+                            fade->tempo_retire_age = fade->age + 1;
+                        } else if (!fade->tempo_retire_age) {
+                            // The retire ramp starts one reference frame before the incoming ramp.
+                            double deadline = held_loop_reference_deadline(selected, e->rate);
+                            uint64_t retire = (uint64_t)round((deadline - PREPARED_HOTCUE_FADE_LEAD - 1) * e->rate / 44100);
+                            if (e->frame >= retire) {
+                                uint64_t late = e->frame - retire;
+                                fade->tempo_retire_age = fade->age - (late < fade->age ? (unsigned)late : fade->age) + 1;
+                            }
+                        }
+                    }
                     if (e->frame + preview_fade_length > d->tempo_change.deadline) {
                         if (skip)
                             consume_saved_loop_tempo_changes(d, skip, d->tempo_change.outgoing_speed);

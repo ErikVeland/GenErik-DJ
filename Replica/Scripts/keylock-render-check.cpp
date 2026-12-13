@@ -1926,26 +1926,32 @@ static void check_prepared_tempo_reference_gain() {
     auto *asset = tdj_asset_create(source.data(), 3 * rate, rate);
     assert(asset);
 
-    for (unsigned step : {2u, 4u}) {
-        auto *engine = tdj_engine_create(rate / step, 1);
+    auto prepare_engine = [&](unsigned output_rate) {
+        auto *engine = tdj_engine_create(output_rate, 1);
         assert(engine);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = 8, .generation = 1, .value2 = 120,
             .load_loop_start = loop_in, .load_loop_end = loop_out, .asset = asset}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = 0.5}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_KEYLOCK, .flag = 1, .generation = 1}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FLUX, .flag = 1, .generation = 1}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 2, .value2 = 120, .asset = asset}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 2}));
         tdj_render(engine, 0, nullptr, nullptr);
 
         constexpr unsigned alternate = TDJ_SAVED_LOOP_ALTERNATE_SLOT;
         tdj_saved_loop_cache_expect_at(engine, 0, 0, 10);
-        assert(tdj_publish_saved_loop_cache_at(engine, 0, 0, {10, 1, 87000, 0.5, loop_in, loop_out},
+        assert(tdj_publish_saved_loop_cache_at(engine, 0, 0, {10, 1, 85800, 0.5, loop_in, loop_out},
                                                prior.data(), cache_frames));
         tdj_saved_loop_cache_expect_at(engine, 0, alternate, 11);
-        assert(tdj_publish_saved_loop_cache_at(engine, 0, alternate, {11, 1, 69500, 0.625, loop_in, loop_out},
+        assert(tdj_publish_saved_loop_cache_at(engine, 0, alternate, {11, 1, 68200, 0.625, loop_in, loop_out},
                                                next.data(), cache_frames));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
             .generation = 1, .value = loop_in, .saved_loop_cache_ticket = 10, .saved_loop_alternate_ticket = 11}));
+        return engine;
+    };
 
+    for (unsigned step : {2u, 4u}) {
+        auto *engine = prepare_engine(rate / step);
         unsigned rendered = 0;
         auto advance = [&](unsigned frame) {
             while (rendered < frame) {
@@ -1969,6 +1975,43 @@ static void check_prepared_tempo_reference_gain() {
         assert(std::abs(left) < 1e-5 && std::abs(right - 0.25f) < 1e-5);
         tdj_engine_destroy(engine);
     }
+
+    constexpr unsigned output_rate = 32000, block = 128, overlap_edit = 4096;
+    auto output_frame = [](unsigned reference) { return (reference * output_rate + rate / 2) / rate; };
+    auto render_overlap = [&](bool mapped) {
+        auto *engine = prepare_engine(output_rate);
+        const unsigned end = output_frame(overlap_edit + 8 * block);
+        std::vector<float> left(end), right(end);
+        unsigned frame = 0, reference = 0;
+        auto advance = [&](unsigned reference_end) {
+            const unsigned target = output_frame(reference_end);
+            for (unsigned next = reference + block; frame < target; next += block) {
+                const unsigned boundary = mapped ? output_frame(next) : frame + block;
+                const unsigned count = std::min(boundary, target) - frame;
+                tdj_render(engine, count, left.data() + frame, right.data() + frame);
+                frame += count;
+            }
+            reference = reference_end;
+        };
+        auto set_rate = [&](double speed) {
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+            tdj_render(engine, 0, nullptr, nullptr);
+        };
+        advance(overlap_edit);
+        set_rate(0.625);
+        advance(overlap_edit + block);
+        set_rate(0.5);
+        advance(overlap_edit + 8 * block);
+        tdj_engine_destroy(engine);
+        assert(*std::max_element(right.begin(), right.end()) > 0.025f);
+        assert(std::abs(left.back() - 0.25f) < 1e-5 && std::abs(right.back()) < 1e-5);
+        return right;
+    };
+    const auto mapped = render_overlap(true);
+    const auto fixed = render_overlap(false);
+    for (unsigned frame = 0; frame < mapped.size(); ++frame)
+        assert(std::abs(mapped[frame] - fixed[frame]) < 1e-5);
+
     tdj_asset_destroy(asset);
 }
 
