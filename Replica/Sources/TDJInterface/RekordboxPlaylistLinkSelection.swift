@@ -1,18 +1,6 @@
 import Foundation
 import TDJCore
 
-enum RekordboxPlaylistLinkError: LocalizedError, Equatable {
-    case selectionUnavailable
-    case staleReview
-
-    var errorDescription: String? {
-        switch self {
-        case .selectionUnavailable: "Select an available record from each library."
-        case .staleReview: "Review the playlist or folder link again."
-        }
-    }
-}
-
 struct RekordboxPlaylistLinkSelection: Sendable {
     enum Kind: String, CaseIterable, Identifiable {
         case playlist = "Playlist"
@@ -21,19 +9,14 @@ struct RekordboxPlaylistLinkSelection: Sendable {
         var id: Self { self }
     }
 
-    struct Candidate<ID: Hashable & Sendable>: Identifiable, Sendable {
-        let id: ID
-        let title: String
-    }
-
     let reportURL: URL
     let state: ExternalLibrarySyncState
     let collection: CollectionPlaylists
     let exportRevision: String
-    let vendorPlaylists: [Candidate<String>]
-    let vendorFolders: [Candidate<String>]
-    let localPlaylists: [Candidate<UUID>]
-    let localFolders: [Candidate<UUID>]
+    let vendorPlaylists: [ExternalLibraryLinkCandidate<String>]
+    let vendorFolders: [ExternalLibraryLinkCandidate<String>]
+    let localPlaylists: [ExternalLibraryLinkCandidate<UUID>]
+    let localFolders: [ExternalLibraryLinkCandidate<UUID>]
     private let nativeRecords: [String: RekordboxPlaylistIdentityCapture.Mapping.Identity]
 
     init(
@@ -50,12 +33,12 @@ struct RekordboxPlaylistLinkSelection: Sendable {
         let linkedNativeIDs = Set(linkedPlaylists.map(\.identity.nativeID) + linkedFolders.map(\.nativeID))
         let linkedLocalIDs = Set(linkedPlaylists.map(\.localID) + linkedFolders.map(\.localID))
         func candidates(_ records: [[String]: RekordboxPlaylistIdentityCapture.Mapping.Identity]) throws
-            -> [Candidate<String>]
+            -> [ExternalLibraryLinkCandidate<String>]
         {
             try records.compactMap { path, record in
                 try checkWorkAllowed()
                 guard !linkedNativeIDs.contains(record.nativeID) else { return nil }
-                return Candidate(id: record.nativeID, title: path.joined(separator: " / "))
+                return ExternalLibraryLinkCandidate(id: record.nativeID, title: path.joined(separator: " / "))
             }.sorted { ($0.title, $0.id) < ($1.title, $1.id) }
         }
         vendorPlaylists = try candidates(mapping.playlists)
@@ -66,13 +49,13 @@ struct RekordboxPlaylistLinkSelection: Sendable {
             })
 
         let folderPaths = try collection.folderPaths(checkWorkAllowed: checkWorkAllowed)
-        localPlaylists = try Self.availableLocalRecords(
+        localPlaylists = try ExternalLibraryLinkCandidate<UUID>.availableLocalRecords(
             collection.playlists, id: \.id, excluding: linkedLocalIDs, checkWorkAllowed: checkWorkAllowed
         ) { playlist in
             let path = playlist.parentFolderID.flatMap { folderPaths[$0] } ?? []
             return (path + [playlist.name]).joined(separator: " / ")
         }
-        localFolders = try Self.availableLocalRecords(
+        localFolders = try ExternalLibraryLinkCandidate<UUID>.availableLocalRecords(
             collection.folders, id: \.id, excluding: linkedLocalIDs, checkWorkAllowed: checkWorkAllowed
         ) { folder in
             (folderPaths[folder.id] ?? [folder.name]).joined(separator: " / ")
@@ -84,47 +67,21 @@ struct RekordboxPlaylistLinkSelection: Sendable {
         let local = kind == .playlist ? localPlaylists : localFolders
         guard vendor.contains(where: { $0.id == nativeID }), local.contains(where: { $0.id == localID }),
             let record = nativeRecords[nativeID]
-        else { throw RekordboxPlaylistLinkError.selectionUnavailable }
+        else { throw ExternalLibraryPlaylistLinkError.selectionUnavailable }
 
-        var playlists = state.collectionLinks?.playlists ?? []
-        var folders = state.collectionLinks?.folders ?? []
-        let base = state.commonSnapshot
-        var commonPlaylists = base.playlists
-        switch kind {
-        case .playlist:
+        if kind == .playlist {
             guard let name = collection.playlists.first(where: { $0.id == localID })?.name else {
-                throw RekordboxPlaylistLinkError.selectionUnavailable
+                throw ExternalLibraryPlaylistLinkError.selectionUnavailable
             }
-            let identity = ExternalPlaylistIdentity(libraryID: state.libraryID, nativeID: nativeID)
-            commonPlaylists.append(.init(identity: identity, name: name))
-            playlists.append(.init(identity: identity, localID: localID, recordFingerprint: record.fingerprint))
-        case .folder:
-            folders.append(.init(nativeID: nativeID, localID: localID, recordFingerprint: record.fingerprint))
+            return state.stagingPlaylistLink(
+                nativeID: nativeID, localID: localID, name: name, recordFingerprint: record.fingerprint)
         }
+        var folders = state.collectionLinks?.folders ?? []
+        folders.append(.init(nativeID: nativeID, localID: localID, recordFingerprint: record.fingerprint))
         return .init(
-            kind: state.kind, libraryID: state.libraryID,
-            commonSnapshot: .init(
-                kind: base.kind, libraryID: base.libraryID, sourceRevision: base.sourceRevision,
-                tracks: base.tracks, playlists: commonPlaylists),
+            kind: state.kind, libraryID: state.libraryID, commonSnapshot: state.commonSnapshot,
             localRevision: state.localRevision, externalRevision: state.externalRevision, trackLinks: state.trackLinks,
-            documentBookmark: state.documentBookmark, collectionLinks: .init(playlists: playlists, folders: folders))
-    }
-
-    private static func availableLocalRecords<Record>(
-        _ records: [Record], id: KeyPath<Record, UUID>, excluding linked: Set<UUID>,
-        checkWorkAllowed: () throws -> Void,
-        title: (Record) throws -> String
-    ) throws -> [Candidate<UUID>] {
-        let records = try records.compactMap { record -> Candidate<UUID>? in
-            try checkWorkAllowed()
-            let id = record[keyPath: id]
-            guard !linked.contains(id) else { return nil }
-            return .init(id: id, title: try title(record))
-        }
-        let byTitle = Dictionary(grouping: records, by: \.title)
-        return records.map { record in
-            guard byTitle[record.title, default: []].count > 1 else { return record }
-            return .init(id: record.id, title: "\(record.title) (\(record.id.uuidString))")
-        }.sorted { $0.title < $1.title }
+            documentBookmark: state.documentBookmark,
+            collectionLinks: .init(playlists: state.collectionLinks?.playlists ?? [], folders: folders))
     }
 }

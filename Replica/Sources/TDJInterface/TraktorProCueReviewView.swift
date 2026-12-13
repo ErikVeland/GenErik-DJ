@@ -27,7 +27,18 @@ struct TraktorProCueReviewView: View {
                         }
                     }.disabled(!coverage.includesCues)
                 }.disabled(operation != nil)
-                if let review { results(review).disabled(operation != nil) }
+                if let review {
+                    TraktorProReviewResults(
+                        review: review,
+                        apply: {
+                            run("Applying review…") {
+                                try await settings.applyCues(review)
+                                self.review = nil
+                                message = "Saved the reviewed changes in GenErik DJ."
+                            }
+                        }, chooseConflict: { chosenConflict = $0 }
+                    ).disabled(operation != nil)
+                }
                 if let progress { ProgressView(progress) }
                 if let message { Text(message).foregroundStyle(.secondary) }
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
@@ -58,51 +69,6 @@ struct TraktorProCueReviewView: View {
             Button("Cancel", role: .cancel) {}
         } message: { conflict in
             Text("Replace \(ExternalLibrarySettingsReview.title(for: conflict.field)) on \(conflict.track.title).")
-        }
-    }
-
-    @ViewBuilder private func results(_ review: ExternalLibrarySettingsReview) -> some View {
-        if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
-            Text("No changes in the fields reviewed.").foregroundStyle(.secondary)
-        }
-        if !review.localChanges.isEmpty {
-            Section("Proposed changes in GenErik DJ") {
-                ForEach(review.localChanges) { changeRow($0) }
-                Button("Apply to GenErik DJ") {
-                    run("Applying review…") {
-                        try await settings.applyCues(review)
-                        self.review = nil
-                        message = "Saved the reviewed changes in GenErik DJ."
-                    }
-                }.disabled(!review.canApply)
-            }
-        }
-        if !review.externalChanges.isEmpty {
-            Section("Pending changes in Traktor Pro") { ForEach(review.externalChanges) { changeRow($0) } }
-        }
-        if !review.conflicts.isEmpty {
-            Section("Conflicts") {
-                ForEach(review.conflicts) { conflict in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(conflict.track.title).font(.headline)
-                        Text(ExternalLibrarySettingsReview.title(for: conflict.field)).foregroundStyle(.secondary)
-                        LabeledContent("Last agreed", value: conflict.common)
-                        LabeledContent("GenErik DJ", value: conflict.local)
-                        LabeledContent("Traktor Pro", value: conflict.external)
-                        if conflict.canUseExternal {
-                            Button("Use Traktor Pro value") { chosenConflict = conflict }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func changeRow(_ change: ExternalLibrarySettingsReview.Change) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(change.track.title).font(.headline)
-            Text(ExternalLibrarySettingsReview.title(for: change.field)).foregroundStyle(.secondary)
-            Text(change.value).font(.subheadline.monospacedDigit())
         }
     }
 

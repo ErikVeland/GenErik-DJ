@@ -17,7 +17,7 @@ struct ExternalLibrarySettingsReview: Sendable {
     enum Source: Sendable {
         case preparation(RekordboxPreparationReview)
         case cues(ExternalLibraryCueReview)
-        case playlists(RekordboxPlaylistReview)
+        case playlists(ExternalLibraryPlaylistReview)
 
         var proposal: ExternalLibrarySyncProposal {
             switch self {
@@ -35,7 +35,7 @@ struct ExternalLibrarySettingsReview: Sendable {
             }
         }
 
-        var playlistReview: RekordboxPlaylistReview? {
+        var playlistReview: ExternalLibraryPlaylistReview? {
             if case .playlists(let review) = self { return review }
             return nil
         }

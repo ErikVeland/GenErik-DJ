@@ -135,6 +135,14 @@ Use playlist UUIDs from the captured NML. Retain folder paths as evidence and ve
 - [x] Map linked playlist order through the bounded reader and saved provider access.
 - [x] Verify the focused tests and compare results with the pinned public captures.
 
+### Task 2g. Link and review playlist order in Settings
+
+Pair ordinary Traktor playlists with existing GenErik playlists. Reuse the shared comparison, local save and read-back. Check playlist order independently of folder placement.
+
+- [x] Test stale pairing, explicit conflict choices and order read-back with the local folder intact.
+- [x] Add the developer Settings controls and run the focused host checks.
+- [ ] Verify the signed iPad test build.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

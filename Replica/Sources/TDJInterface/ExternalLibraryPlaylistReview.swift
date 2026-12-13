@@ -1,11 +1,11 @@
 import Foundation
 import TDJCore
 
-struct RekordboxPlaylistReview: Sendable {
+struct ExternalLibraryPlaylistReview: Sendable {
     let proposal: ExternalLibrarySyncProposal
     let state: ExternalLibrarySyncState
     let store: ExternalLibrarySyncStore
-    let reportURL: URL
+    let reportURL: URL?
     let canConfirmMatches: Bool
     let hasUnlinkedDestination: Bool
     let availableConflictChoices: Set<Int>
@@ -15,8 +15,8 @@ struct RekordboxPlaylistReview: Sendable {
     private let trackTitles: [String: String]
 
     init(
-        state: ExternalLibrarySyncState, store: ExternalLibrarySyncStore, reportURL: URL,
-        external: ExternalLibrarySnapshot, mapping: RekordboxPlaylistIdentityCapture.Mapping,
+        state: ExternalLibrarySyncState, store: ExternalLibrarySyncStore, reportURL: URL? = nil,
+        external: ExternalLibrarySnapshot, vendorFolderPaths: [String: [String]] = [:],
         library: LibrarySnapshot, collection: CollectionPlaylists, checkWorkAllowed: () throws -> Void
     ) throws {
         self.state = state
@@ -42,11 +42,10 @@ struct RekordboxPlaylistReview: Sendable {
             return paths[link.localID].map { (link.nativeID, $0.joined(separator: " / ")) }
         }
         self.localFolders = Dictionary(uniqueKeysWithValues: localFolders)
-        vendorFolders = Dictionary(
-            uniqueKeysWithValues: try mapping.folders.map { path, record in
-                try checkWorkAllowed()
-                return (record.nativeID, path.joined(separator: " / "))
-            })
+        vendorFolders = try vendorFolderPaths.mapValues { path in
+            try checkWorkAllowed()
+            return path.joined(separator: " / ")
+        }
         let folderIDs = Set(localFolders.map(\.0))
         hasUnlinkedDestination = proposal.writes.contains { write in
             guard write.target == .local, case .value(let id) = write.fields.parentFolderID else { return false }

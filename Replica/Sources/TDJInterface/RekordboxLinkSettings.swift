@@ -83,14 +83,16 @@ import TDJCore
                 state: staged, reportURL: selection.reportURL, checkWorkAllowed: check)
             guard mapping.exportRevision == selection.exportRevision,
                 mapping.folders.values.contains(where: { $0.nativeID == nativeID })
-            else { throw RekordboxPlaylistLinkError.staleReview }
+            else { throw ExternalLibraryPlaylistLinkError.staleReview }
             external = nil
         case .playlist:
             let service = try await model.service
             let saved = try await reader.readSaved(
                 state: staged, library: await service.snapshot(), playlistIdentityCaptureURL: selection.reportURL,
                 linkingPlaylistID: nativeID, checkWorkAllowed: check)
-            guard saved.sourceRevision == selection.exportRevision else { throw RekordboxPlaylistLinkError.staleReview }
+            guard saved.sourceRevision == selection.exportRevision else {
+                throw ExternalLibraryPlaylistLinkError.staleReview
+            }
             external = saved
         }
 
@@ -98,7 +100,7 @@ import TDJCore
         let workspace = model.store
         let store = try await syncStore()
         try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
-            guard collection == selection.collection else { throw RekordboxPlaylistLinkError.staleReview }
+            guard collection == selection.collection else { throw ExternalLibraryPlaylistLinkError.staleReview }
             let state: ExternalLibrarySyncState
             if let external {
                 let library = try workspace.load(includeWaveforms: false)
@@ -112,7 +114,7 @@ import TDJCore
             do {
                 try store.save(state, replacing: selection.state, checkWorkAllowed: verify)
             } catch ExternalLibrarySyncStoreError.staleState {
-                throw RekordboxPlaylistLinkError.staleReview
+                throw ExternalLibraryPlaylistLinkError.staleReview
             }
         }
     }
@@ -165,8 +167,14 @@ import TDJCore
             }
             return try library.withValue { library in
                 Result {
-                    let review = try RekordboxPlaylistReview(
-                        state: state, store: store, reportURL: reportURL, external: external, mapping: mapping,
+                    let folderPaths = Dictionary(
+                        uniqueKeysWithValues: try mapping.folders.map { path, identity in
+                            try verify()
+                            return (identity.nativeID, path)
+                        })
+                    let review = try ExternalLibraryPlaylistReview(
+                        state: state, store: store, reportURL: reportURL, external: external,
+                        vendorFolderPaths: folderPaths,
                         library: library, collection: collection, checkWorkAllowed: verify)
                     return try ExternalLibrarySettingsReview(
                         source: .playlists(review), library: library, checkWorkAllowed: verify)
@@ -199,13 +207,14 @@ import TDJCore
             try await model.applyReviewedRekordboxCues(
                 cue, using: reader, acceptingConflict: index, checkWorkAllowed: check)
         case .playlists(let playlists):
+            guard let reportURL = playlists.reportURL else { throw ExternalLibraryLocalPlaylistSyncError.staleReview }
             let workspace = try await model.service
             try await model.applyReviewedLocalPlaylistEdits(
                 playlists.proposal, state: playlists.state, in: playlists.store, acceptingConflict: index,
                 readExternal: { [reader] verify in
                     try await reader.readSaved(
                         state: playlists.state, library: await workspace.snapshot(),
-                        playlistIdentityCaptureURL: playlists.reportURL, checkWorkAllowed: verify)
+                        playlistIdentityCaptureURL: reportURL, checkWorkAllowed: verify)
                 }, checkWorkAllowed: check)
         }
     }

@@ -241,7 +241,7 @@ private struct RekordboxProviderFixture {
     #expect(folderReview.vendorFolders.first?.title == "Música / 夜")
     #expect(folderReview.localFolders.first?.title == "Local folder")
     try await settings.savePlaylistLink(folderReview, kind: .folder, nativeID: "folder-a", localID: folderID)
-    await #expect(throws: RekordboxPlaylistLinkError.staleReview) {
+    await #expect(throws: ExternalLibraryPlaylistLinkError.staleReview) {
         try await settings.savePlaylistLink(folderReview, kind: .folder, nativeID: "folder-a", localID: folderID)
     }
 

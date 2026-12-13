@@ -313,10 +313,7 @@ private struct TraktorProProviderFixture {
     #expect(try await settings.savedLinks().isEmpty)
 }
 
-@Test func traktorProProviderReadsSavedPlaylistOrderOnlyWithVerifiedMedia() async throws {
-    let fixture = try TraktorProProviderFixture()
-    defer { try? FileManager.default.removeItem(at: fixture.root) }
-    let playlistID = "0123456789abcdef0123456789abcdef"
+private func traktorProPlaylistCapture(_ fixture: TraktorProProviderFixture, playlistID: String) -> Data {
     let nml = String(decoding: fixture.nml, as: UTF8.self).replacingOccurrences(
         of: "</NML>",
         with: """
@@ -327,7 +324,15 @@ private struct TraktorProProviderFixture {
               </PLAYLIST></NODE>
             </SUBNODES></NODE></PLAYLISTS></NML>
             """)
-    try Data(nml.utf8).write(to: fixture.collection)
+    return Data(nml.utf8)
+}
+
+@Test func traktorProProviderReadsSavedPlaylistOrderOnlyWithVerifiedMedia() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let playlistID = "0123456789abcdef0123456789abcdef"
+    let nml = traktorProPlaylistCapture(fixture, playlistID: playlistID)
+    try nml.write(to: fixture.collection)
     let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
     let reader = TraktorProProviderReader(access: access)
     let identity = ExternalPlaylistIdentity(libraryID: fixture.state.libraryID, nativeID: playlistID)
@@ -356,5 +361,61 @@ private struct TraktorProProviderFixture {
     let unavailable = try await reader.readSaved(
         state: saved, library: fixture.library, includePlaylists: true, checkWorkAllowed: {})
     #expect(unavailable.playlists.map(\.orderedTrackIDs) == [.unknown])
-    #expect(try Data(contentsOf: fixture.collection) == Data(nml.utf8))
+    #expect(try Data(contentsOf: fixture.collection) == nml)
+}
+
+@Test @MainActor func traktorProSettingsLinksAndAppliesPlaylistOrderWithoutMovingThePlaylist() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let playlistID = "0123456789abcdef0123456789abcdef"
+    let nml = traktorProPlaylistCapture(fixture, playlistID: playlistID)
+    try nml.write(to: fixture.collection)
+    let workspace = try WorkspaceStore(root: fixture.root.appendingPathComponent("application"))
+    try workspace.save(fixture.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let settings = TraktorProLinkSettings(model: model, access: access)
+    let collection = try await settings.inspect(fixture.collection)
+    let tracks = try await settings.prepare(collection, mediaByNativeID: [fixture.nativeID: fixture.reviewed])
+    try await settings.save(tracks)
+    let savedLinks = try await settings.savedLinks()
+    let libraryID = try #require(savedLinks.first?.id)
+
+    let trackID = fixture.library.tracks[0].id
+    var local = CollectionPlaylists()
+    let folderID = try local.addFolder(named: "Local folder")
+    try local.add(trackIDs: [trackID], name: "Current set")
+    let playlist = try #require(local.playlists.first)
+    try local.applyReviewedPlaylist(playlist, trackIDs: [trackID], parentFolderID: folderID)
+    let savedCollection = local
+    try await model.collectionPlaylists.update { _, _ in savedCollection }
+
+    let pair = try await settings.inspectPlaylistLinks(libraryID: libraryID)
+    #expect(pair.vendorPlaylists.map(\.title) == ["Set"])
+    #expect(pair.localPlaylists.map(\.title) == ["Local folder / Current set"])
+    try (nml + Data("<!-- changed -->".utf8)).write(to: fixture.collection)
+    await #expect(throws: ExternalLibraryPlaylistLinkError.staleReview) {
+        try await settings.savePlaylistLink(pair, nativeID: playlistID, localID: playlist.id)
+    }
+    try nml.write(to: fixture.collection)
+    try await settings.savePlaylistLink(pair, nativeID: playlistID, localID: playlist.id)
+    let next = try await settings.inspectPlaylistLinks(libraryID: libraryID)
+    #expect(next.vendorPlaylists.isEmpty && next.localPlaylists.isEmpty)
+    #expect(model.collectionPlaylists.value == savedCollection)
+
+    let review = try await settings.reviewPlaylists(libraryID: libraryID)
+    #expect(review.conflicts.map(\.field) == [.orderedTrackIDs])
+    let conflict = try #require(review.conflicts.first)
+    #expect(conflict.canUseExternal)
+    try await settings.applyPlaylistReview(review, acceptingConflict: conflict.id)
+    let updated = try #require(model.collectionPlaylists.value.playlists.first)
+    #expect(updated.id == playlist.id && updated.parentFolderID == folderID)
+    #expect(updated.trackIDs == [trackID, trackID])
+    let replay = try await settings.reviewPlaylists(libraryID: libraryID)
+    #expect(replay.conflicts.isEmpty && replay.localChanges.isEmpty && replay.externalChanges.isEmpty)
+    let syncStore = try ExternalLibrarySyncStore(root: workspace.root.appendingPathComponent("external-library-sync"))
+    let link = try syncStore.load(kind: .traktorPro, libraryID: libraryID)
+    #expect(link?.commonSnapshot.playlists.first?.orderedTrackIDs == .value([fixture.nativeID, fixture.nativeID]))
+    #expect(link?.commonSnapshot.playlists.first?.parentFolderID == .unknown)
+    #expect(try Data(contentsOf: fixture.collection) == nml)
 }

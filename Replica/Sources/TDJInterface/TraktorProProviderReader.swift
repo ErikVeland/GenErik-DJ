@@ -32,17 +32,23 @@ struct TraktorProProviderReader: Sendable {
             state: state, checkWorkAllowed: checkWorkAllowed)
     }
 
+    func inspectSavedPlaylists(
+        state: ExternalLibrarySyncState, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> TraktorProNMLDocument {
+        try await CoordinatedExternalLibraryFileAccess.withReadCheck(checkWorkAllowed) { check in
+            let url = try await savedCollectionURL(state: state, checkWorkAllowed: check)
+            return try await readDocument(at: url, includePlaylists: true, checkWorkAllowed: check)
+        }
+    }
+
     func readSaved(
         state: ExternalLibrarySyncState, library: LibrarySnapshot, completeHotCueExport: Bool = false,
         completeMemoryMarkExport: Bool = false, includePlaylists: Bool = false,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> ExternalLibrarySnapshot {
         try await CoordinatedExternalLibraryFileAccess.withReadCheck(checkWorkAllowed) { check in
-            guard state.kind == .traktorPro else { throw ExternalLibrarySyncStoreError.invalidState }
+            let url = try await savedCollectionURL(state: state, checkWorkAllowed: check)
             let links = try state.validatedTrackLinks()
-            guard let bookmark = state.documentBookmark,
-                let url = await work.run({ CoordinatedExternalLibraryFileAccess.resolveBookmark(bookmark) })
-            else { throw TraktorProProviderAccessError.savedCollectionUnavailable }
             let document = try await readDocument(at: url, includePlaylists: includePlaylists, checkWorkAllowed: check)
             var media: [String: ExternalLibraryRevision] = [:]
             for record in document.records {
@@ -66,6 +72,17 @@ struct TraktorProProviderReader: Sendable {
                 }
             }.get()
         }
+    }
+
+    private func savedCollectionURL(
+        state: ExternalLibrarySyncState, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> URL {
+        guard state.kind == .traktorPro else { throw ExternalLibrarySyncStoreError.invalidState }
+        guard let bookmark = state.documentBookmark,
+            let url = await work.run({ CoordinatedExternalLibraryFileAccess.resolveBookmark(bookmark) })
+        else { throw TraktorProProviderAccessError.savedCollectionUnavailable }
+        try checkWorkAllowed()
+        return url
     }
 
     private func readDocument(

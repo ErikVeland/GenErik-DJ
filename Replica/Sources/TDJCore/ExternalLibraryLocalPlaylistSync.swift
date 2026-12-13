@@ -12,7 +12,7 @@ package enum ExternalLibraryLocalPlaylistSyncError: LocalizedError, Equatable {
         case .unverifiedMember: "Verify the linked tracks before replacing the playlist order."
         case .unverifiedFolder: "Link the destination folder before moving the playlist."
         case .unverifiedSave: "Could not verify the saved playlist changes."
-        case .conflictValueUnavailable: "Select a playlist conflict with a verified rekordbox value."
+        case .conflictValueUnavailable: "Select a playlist conflict with a verified library value."
         }
     }
 }
@@ -41,6 +41,7 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
     private let playlistLinks: [ExternalLibraryCollectionLinks.Playlist]
     private let folderLinks: [ExternalLibraryCollectionLinks.Folder]
     private let trackLinks: [ExternalLibraryTrackLink]
+    private var comparesFolderPlacement: Bool { state.kind != .traktorPro }
 
     package init(state: ExternalLibrarySyncState) throws {
         _ = try state.validatedTrackLinks()
@@ -234,7 +235,9 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
                 }
                 if allVerified { agreement.orderedTrackIDs = local.orderedTrackIDs }
             }
-            if local.parentFolderID == vendor.parentFolderID { agreement.parentFolderID = local.parentFolderID }
+            if comparesFolderPlacement, local.parentFolderID == vendor.parentFolderID {
+                agreement.parentFolderID = local.parentFolderID
+            }
             agreements[local.identity] = agreement
         }
         return agreements
@@ -284,7 +287,9 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
             let order: ExternalFieldState<[String]> =
                 mapped.count == playlist.trackIDs.count ? .value(mapped) : .unknown
             let parent: ExternalFieldState<String>
-            if let id = playlist.parentFolderID {
+            if !comparesFolderPlacement {
+                parent = .unknown
+            } else if let id = playlist.parentFolderID {
                 parent = nativeFolders[id].map(ExternalFieldState.value) ?? .unknown
             } else {
                 parent = .cleared
@@ -331,6 +336,7 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
                 guard identities.contains(playlist.identity) else { return nil }
                 var entry = playlist
                 entry.orderedTrackIDs = Self.order(entry.orderedTrackIDs)
+                if !comparesFolderPlacement { entry.parentFolderID = .unknown }
                 return entry
             }
             return .init(

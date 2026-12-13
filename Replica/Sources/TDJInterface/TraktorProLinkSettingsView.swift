@@ -36,6 +36,7 @@ struct TraktorProLinkSettingsView: View {
     @State private var review: TraktorProLinkSetup.Review?
     @State private var choosingRecord = false
     @State private var reviewingCues: ExternalLibrarySavedLink?
+    @State private var reviewingPlaylists: ExternalLibrarySavedLink?
     @State private var showingImporter = false
     @State private var importTarget: ImportTarget = .collection
     @State private var operation: Task<Void, Never>?
@@ -71,6 +72,9 @@ struct TraktorProLinkSettingsView: View {
         .sheet(item: $reviewingCues) { link in
             TraktorProCueReviewView(link: link, settings: settings)
         }
+        .sheet(item: $reviewingPlaylists) { link in
+            TraktorProPlaylistLinksView(link: link, settings: settings)
+        }
     }
 
     private var savedCollections: some View {
@@ -92,6 +96,7 @@ struct TraktorProLinkSettingsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Button("Review cues and loops", systemImage: "waveform.path") { reviewingCues = link }
+                    Button("Link and review playlists", systemImage: "music.note.list") { reviewingPlaylists = link }
                 }
             }
         }.disabled(operation != nil)
