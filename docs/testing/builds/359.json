@@ -1,0 +1,21 @@
+{
+  "notes": "R1049. Align saved and fresh section colours to the displayed bars. Use saturated colours for each section and its cue.",
+  "sourceCommit": "ceb086d9c415f7dbc4cebed34a531ed110b14ace",
+  "sourceSHA256": "2cce9eb131d3335aaaca0c3e5ef1c8a0650b3afd14cf4fe7807f63dad9345e02",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 180.09,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-359.log",
+  "build": 359,
+  "app": "TestBuilds/ipad/359/GenErikDJ.app",
+  "appSHA256": "96a3e31f52abcf5b6fdc8b0823cb504d814a42faf56ac1e9d4a8b948283e1b58",
+  "state": "ready",
+  "createdUTC": "2026-12-13T11:24:47.297849+00:00",
+  "requestIDs": [
+    "R1049"
+  ],
+  "verification": "The Mac replay matched all nine colour starts in Inspector Norse's saved iPad cache to displayed bar lines. The first internal transition moved 94.57 ms earlier. The adaptive grid replay aligned sections and suggested markers, retained the manual marker position and removed a collapsed section. All eight colours exceeded 3:1 contrast against black at the faintest waveform opacity. The A10X visual check remains open.",
+  "acceptance": "Open Inspector Norse on the A10X. Check that the first internal colour change starts on the first beat of its bar in the overview and detailed waveform. Check colour readability with the deck stopped and playing."
+}

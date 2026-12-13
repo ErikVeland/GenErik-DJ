@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** is signed iPad test build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 358** puts automatic section colours and intelligent markers on the bar. Each live hot cue recalls its own position. A cue outside an active loop ends that loop. The Inspector Norse freeze remains an A10X release blocker until Erik retests it. [Build record](../testing/builds/358.json)
+**Build 359** draws saved and newly analysed section colours on the displayed bar grid and brightens every section colour. A Mac replay of Inspector Norse's iPad cache matched all nine colour starts to bar lines. The A10X visual check remains open. [Build record](../testing/builds/359.json)
+
+**Build 358** aligns newly generated sections and intelligent markers to bars. Each live hot cue recalls its own position. A cue outside an active loop ends that loop. The Inspector Norse freeze remains an A10X release blocker until Erik retests it. [Build record](../testing/builds/358.json)
 
 **Build 352** uses reference Key Lock audio around the selected bar and blends back to live Key Lock. The paired replays verify the incoming fade, peer continuity and late preparation fallback. [Replay evidence](fidelity-1.5.1.md#r994-prepared-reference-audio-for-spectral-stripe-jumps) · [Build record](../testing/builds/352.json)
 
