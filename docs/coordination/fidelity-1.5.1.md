@@ -4479,6 +4479,14 @@ A host renderer prototype brings the three ready onsets to within two output fra
 
 Six additional cases deliver the destination during the pre-bar fade. TDJ1 fades the outgoing voice before it can play the destination. The minimum combined gain ranges from 7.5% to 57.5% in the constant-signal fixture. GenErik and the prototype keep the outgoing audio until the existing transition at the bar. The prototype is outside the app source. A mid-window handoff, active loops and spectral Key Lock still need paired checks. The source and replay hashes are in `TestBuilds/r994-stripe-ready-fade/`. [RC 4 build](../testing/builds/349.json)
 
+### R994 Continuous stripe crossfade before the bar
+
+A queued bar jump on a fixed grid can mix the prepared destination during the last 255 reference frames before the bar. The new voice reaches the selected source frame at the bar. With at least 2 ms left to fade, a mid-window delivery uses the remaining time. A later delivery keeps the existing transition at the bar or starts as soon as it is ready after the bar.
+
+In 18 paired replays at 44.1 kHz, the three ready jumps began within two output frames of TDJ1. The two mid-window jumps with time to fade matched the TDJ1 onset. The other 13 PCM captures matched build 349 byte for byte. The seeking deck stayed audible, the peer matched uninterrupted playback, and the final source positions matched. The 12 additional spectral Key Lock controls at 1.25× also matched build 349 byte for byte. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+All 26 cases across five serial Swift tests passed. They cover resident and streamed playback, 44.1 and 48 kHz output, cancellation, loop exit, track end and delivery before and after the bar. The concurrent run reported a PCM capacity error. The serial run uses a compact stream pool for the fade fixture. The logs and paired PCM hashes are in `TestBuilds/r994-stripe-prebar-crossfade/`. Physical A10X acceptance stays deferred.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

@@ -249,7 +249,12 @@ extension SourceControl {
                 let frame = timing.frame(atBeat: plan.source_beat + downbeat)
                 let low = state.loopEnabled && !exitLoop ? max(0, state.loopStart) : 0
                 let high = state.loopEnabled && !exitLoop ? min(Double(frames), state.loopEnd) : Double(frames)
-                if frame.isFinite, frame >= low, frame < high { target.position = frame }
+                if frame.isFinite, frame >= low, frame < high {
+                    target.position = frame
+                    target.gridResetPreroll = barQuantized && state.synced && plan.reference_beat > snapshot.masterBeat
+                        && state.adaptiveMap == nil && !state.touchActive && !state.braking
+                        && (!state.keylock || abs(state.speed - 1) <= 1e-12)
+                }
             }
         case .playingHotcue(let position, _, _):
             preservePending = state.touchActive && state.jumpPending && !state.pendingJumpIsLoop &&

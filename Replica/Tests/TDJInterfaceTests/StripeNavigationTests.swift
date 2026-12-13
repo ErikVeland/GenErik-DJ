@@ -125,6 +125,91 @@ func coldStripeJumpKeepsItsRequestedBar(preparationDelay: Int) async throws {
     await model.finishForShutdown()
 }
 
+@Test(.serialized, .timeLimit(.minutes(1)), arguments: [
+    (44_100.0, false, 512, false), (44_100.0, true, 512, false), (48_000.0, true, 512, false),
+    (44_100.0, true, 128, false), (48_000.0, true, 32, false), (44_100.0, true, 512, true),
+]) @MainActor
+func stripeJumpFadesBeforeTheBarWithoutMovingItsPlayhead(
+    scenario: (outputRate: Double, streamed: Bool, remaining: Int, cancel: Bool)
+) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(prepared: true, outputRate: scenario.outputRate)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    let core = playback.core
+    let rate = track.analysis.sampleRate
+    let frames = Int(track.analysis.frameCount)
+    // Separate the outgoing and incoming signals by channel.
+    let samples = (0..<frames).flatMap { frame -> [Float] in
+        frame < Int(4 * rate) ? [0, 0.25] : [0.25, 0]
+    }
+    let asset: PCMAsset
+    if scenario.streamed {
+        let file = root.appendingPathComponent("stripe-fade.pcm")
+        try samples.withUnsafeBytes { try Data($0).write(to: file) }
+        asset = try PCMAsset(streamedFile: file, frames: UInt64(frames), sampleRate: rate,
+                             outputSampleRate: scenario.outputRate, maximumOutputFrames: 512, compactPool: true)
+    } else {
+        asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+    }
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.125), 0],
+        count: 3 * Int(scenario.outputRate)).flatMap { $0 }, sampleRate: scenario.outputRate)
+    let peerID = try core.load(peer, deck: .b, grid: nil, synced: false, keylock: false)
+    try core.play(deck: .b, generation: peerID)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    playback.setBeatLockEnabled(false)
+    let initial = try #require(core.snapshot())
+    let bar = initial.masterBeat + 4
+    renderStripeFrames(Int(scenario.outputRate) * 2 - 1024, model: model)
+    try await playback.load(track: track, store: model.store, deck: .a, preparedAsset: asset,
+                            sourceFrame: 8 * rate, recalledKeylock: false)
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    let steady = core.renderBusesOffline(frames: 512)
+    let peerLevel = try #require(steady.cueLeft.last)
+    let outgoingLevel = try #require(steady.left.last)
+    try #require(peerLevel > 0 && outgoingLevel > 0 && steady.right.last == 0)
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.a.synced && !before.a.keylock)
+    try #require(abs((bar - before.masterBeat) * scenario.outputRate / 2 - 512) < 0.001)
+
+    if scenario.remaining < 512 {
+        playback.sourcePreparedCheckpoint = { [weak playback] control in
+            guard case .stripePreviewJump(_, .a, _, _, _) = control, let playback else { return }
+            playback.sourcePreparedCheckpoint = nil
+            let waiting = core.renderBusesOffline(frames: 512 - scenario.remaining)
+            #expect(waiting.right.allSatisfy { $0 == 0 })
+            #expect(waiting.cueLeft.allSatisfy { $0 == peerLevel })
+        }
+    }
+    let destination = 2 * rate
+    try playback.performStripePreviewJump(to: destination, deck: .a, barQuantized: true)
+    await playback.flushSourcePreparations()
+    let queued = try #require(core.snapshot())
+    try #require(queued.a.jumpPending && queued.a.pendingJumpFrame == destination && queued.a.pendingJumpBeat == bar)
+    try #require(abs((bar - queued.masterBeat) * scenario.outputRate / 2 - Double(scenario.remaining)) < 0.001)
+    let beforeBar = core.renderBusesOffline(frames: scenario.remaining - (scenario.cancel ? 128 : 0))
+    #expect(beforeBar.cueLeft.allSatisfy { $0 == peerLevel })
+    #expect(zip(beforeBar.left, beforeBar.right).allSatisfy { $0 + $1 > 0.99 * outgoingLevel })
+    #expect(beforeBar.right.contains { $0 > 0 } == (scenario.remaining >= 128))
+    let atBar = try #require(core.snapshot())
+    #expect(atBar.a.jumpPending && atBar.a.sourceFrame > 8 * rate)
+
+    if scenario.cancel {
+        try playback.play(.a)
+        await playback.flushSourcePreparations()
+        _ = core.renderBusesOffline(frames: 256)
+        let cancelled = try #require(core.snapshot())
+        #expect(!cancelled.a.jumpPending && cancelled.a.phase == .paused && cancelled.a.sourceFrame == atBar.a.sourceFrame)
+    } else {
+        let landing = core.renderBusesOffline(frames: 1)
+        let landed = try #require(core.snapshot())
+        #expect(!landed.a.jumpPending && abs(landed.a.sourceFrame - destination - rate / scenario.outputRate) < 0.001)
+        #expect(landing.cueLeft == [peerLevel])
+    }
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func stoppedWaveformTapIgnoresFingerJitterAndCommitsAtRelease() async throws {
     let (model, root, track) = try await loadPlayheadFixture()
     defer { try? FileManager.default.removeItem(at: root) }
