@@ -124,6 +124,58 @@ private actor PlaylistSyncReadGate {
     #expect(reads.withLock { $0 } == 2)
 }
 
+@Test @MainActor func collectionPlaylistWriterCreatesNestedFoldersAndMovesOnlyPlacement() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let fixture = try PlaylistSyncPersistenceFixture(root: root)
+    let writer = fixture.model.collectionPlaylists
+    let initial = try await writer.folderChoices(for: fixture.playlistID)
+    #expect(initial.folders.isEmpty)
+    #expect(initial.playlist?.name == "Opening")
+    #expect(initial.playlist?.parentFolderID == nil)
+
+    try await writer.addFolder(named: "  Sets  ")
+    let parent = try #require(writer.value.folders.first?.id)
+    try await writer.addFolder(named: "Morning", parentFolderID: parent)
+    let choices = try await writer.folderChoices(for: fixture.playlistID)
+    #expect(choices.folders.map(\.title) == ["Sets", "Sets / Morning"])
+    let destination = try #require(choices.folders.last?.id)
+    let reviewed = try #require(choices.playlist)
+
+    let trackID = fixture.trackID
+    try await writer.update { collection, _ in
+        let playlist = try #require(collection.playlists.first)
+        var changed = collection
+        try changed.applyReviewedPlaylist(playlist, trackIDs: [trackID, trackID], parentFolderID: nil)
+        return changed
+    }
+    let beforeMove = writer.version
+    async let adding: Void = writer.add(trackIDs: ["later-track"], to: fixture.playlistID)
+    async let moving: Void = writer.movePlaylist(reviewed, to: destination)
+    _ = try await (adding, moving)
+    let moved = try CollectionPlaylists.load(from: fixture.file)
+    #expect(moved == writer.value)
+    #expect(writer.version != beforeMove)
+    #expect(moved.playlists.first?.id == fixture.playlistID)
+    #expect(moved.playlists.first?.parentFolderID == destination)
+    #expect(moved.playlists.first?.trackIDs == [trackID, trackID, "later-track"])
+    #expect(try fixture.syncStore.load(kind: .rekordbox, libraryID: fixture.state.libraryID) == fixture.state)
+
+    await #expect(throws: CoreError.staleContext) { try await writer.movePlaylist(reviewed, to: nil) }
+    let refreshed = try await writer.folderChoices(for: fixture.playlistID)
+    let placed = try #require(refreshed.playlist)
+    await #expect(throws: CoreError.invalidWorkspace("Select an existing playlist folder.")) {
+        try await writer.movePlaylist(placed, to: UUID())
+    }
+    #expect(try CollectionPlaylists.load(from: fixture.file) == moved)
+
+    try await writer.movePlaylist(placed, to: nil)
+    let reopened = try await LibraryCollectionPlaylists(root: root).folderChoices(for: fixture.playlistID)
+    #expect(reopened.folders.map(\.id) == choices.folders.map(\.id))
+    #expect(reopened.playlist?.parentFolderID == nil)
+    #expect(writer.value.playlists.first?.trackIDs == moved.playlists.first?.trackIDs)
+}
+
 @Test @MainActor func collectionPlaylistWriterKeepsABrowserEditThatArrivesDuringSyncReview() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -58,6 +58,15 @@ public struct CollectionPlaylists: Codable, Equatable, Sendable {
         return folder.id
     }
 
+    /// Changes placement while retaining the current membership and track order.
+    package mutating func movePlaylist(id: UUID, from expectedParentID: UUID?, to parentFolderID: UUID?) throws {
+        guard let index = playlists.firstIndex(where: { $0.id == id }),
+            playlists[index].parentFolderID == expectedParentID
+        else { throw CoreError.staleContext }
+        try checkParent(parentFolderID)
+        playlists[index].parentFolderID = parentFolderID
+    }
+
     /// Applies the exact reviewed membership and placement to an existing playlist.
     package mutating func applyReviewedPlaylist(
         _ reviewed: CollectionPlaylist, trackIDs: [String], parentFolderID: UUID?

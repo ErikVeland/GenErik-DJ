@@ -189,6 +189,16 @@ Keep `playlist-identities.json` with the exact `after.xml` export. Use the pair 
 
 If the playlist has a parent folder, link the two parent folders first to record matching placement. Use previously linked audio tracks to record matching member order. Record the selected pairs and the fields that agree.
 
+### Create local playlist folders on iPad
+
+1. Open **Playlists** in the library browser.
+2. Open **Playlist folders** and choose **New folder**.
+3. Enter the folder name.
+4. Select **Root** or an existing parent folder.
+5. Select **Create**.
+
+To move an existing GenErik playlist, select it in **Playlists**. Open **Playlist folders** and choose **Move selected playlist**. Select the destination folder or **Root**, then select **Move**.
+
 ### Review linked playlist changes
 
 1. Open **Review changes** for the saved export.

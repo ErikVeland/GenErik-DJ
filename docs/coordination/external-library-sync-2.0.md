@@ -116,7 +116,7 @@ All 47 focused host tests passed. They cover concurrent browser adds, save and r
 
 For a saved rekordbox export, **Link playlists and folders** lists records verified by the selected report. It shows both folder paths and requires an explicit pair. The app rechecks the export, the native identity, the saved collection and the saved links before it records the pair. [Link procedure](../testing/rekordbox-roundtrip.md#check-native-playlist-identity)
 
-The first playlist checkpoint records matching order only when the audio links verify every member. It records matching placement through saved folder links or at the root. Other fields remain unknown. Link setup saves the association and the agreed fields. Local folder management in the browser and vendor restart qualification remain open.
+The first playlist checkpoint records matching order only when the audio links verify every member. It records matching placement through saved folder links or at the root. Other fields remain unknown. Link setup saves the association and the agreed fields. Vendor restart qualification remains open.
 
 All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings test covers matching and differing member order, a stale export and a repeated save. Evidence is in `TestBuilds/r994-rekordbox-playlist-link-setup/`.
 
@@ -124,9 +124,17 @@ All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings 
 
 **Review playlist changes** compares the selected report and saved export with GenErik's collection and the last agreed state. The review shows track order and destination folder paths. It keeps outgoing changes visible as pending. A conflict or an unlinked destination folder blocks apply. [Review procedure](../testing/rekordbox-roundtrip.md#review-linked-playlist-changes)
 
-**Apply to GenErik** checks both libraries again and saves the approved local changes through the same writer as the browser. The checkpoint advances after read-back. **Record matching playlist fields** records new agreement when the two libraries already match. Local folder management, playlist conflict choices and vendor write-back remain open.
+**Apply to GenErik** checks both libraries again and saves the approved local changes through the same writer as the browser. The checkpoint advances after read-back. **Record matching playlist fields** records new agreement when the two libraries already match. Playlist conflict choices and vendor write-back remain open.
 
 All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings test covers a stale export, a conflicting order, a pending outgoing move, matching placement and an approved move into a linked folder. Evidence is in `TestBuilds/r994-rekordbox-playlist-review/`.
+
+### Create folders and move playlists on iPad
+
+The Playlists pane has a **Playlist folders** menu. Use **New folder** to create a folder at the root or inside an existing folder. Use **Move selected playlist** to change the placement of a GenErik playlist. [Folder setup steps](../testing/rekordbox-roundtrip.md#create-local-playlist-folders-on-ipad)
+
+The shared writer checks the current placement and destination before it saves a move. It keeps the playlist ID and its current members, including repeated tracks and concurrent additions. A move leaves the last agreed sync state intact. The next comparison can show the local placement as a pending change.
+
+All 152 focused Swift tests passed. The folder test covers nested creation, moves to and from the root, concurrent additions, stale placement and a missing destination. Evidence is in `TestBuilds/r994-ipad-playlist-folders/`.
 
 ### Native rekordbox beatgrid evidence
 

@@ -100,6 +100,15 @@ Use the saved export, playlist identity report and shared collection writer.
 - [x] Re-read both libraries before applying the approved GenErik changes. Advance the checkpoint only after read-back.
 - [x] Run the focused settings and sync checks. Merge into local `main`.
 
+### Task 2c. Set up local playlist folders on iPad
+
+Use the Playlists pane and the shared collection file writer.
+
+- [x] Test nested folder creation, folder placement, concurrent playlist additions and stale placement selection.
+- [x] Let the user create a folder and move the selected GenErik playlist between a folder and the root.
+- [x] Keep the same playlist ID and membership through a move. Check the current placement and destination before saving.
+- [x] Run the focused playlist and sync tests. Merge into local `main`.
+
 ### Task 3: Write updates to existing rekordbox entries
 
 **Files:**

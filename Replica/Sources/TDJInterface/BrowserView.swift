@@ -1,5 +1,8 @@
 import SwiftUI
 import TDJCore
+#if os(iOS)
+    import UIKit
+#endif
 
 private let deckBlue = PerformancePalette.cyan
 private let surface = PerformancePalette.panel
@@ -91,6 +94,7 @@ struct BrowserView: View {
     @State private var section = BrowserSection.songs
     private var displayedSection: BrowserSection { hasSearchQuery ? .songs : section }
     @State private var newPlaylistPresented = false
+    @State private var folderEdit: LibraryPlaylistFolderEditor.Action?
     @State private var detailTab = DetailTab.match
     enum DetailTab { case match, queue }
     private var displayedDetailTab: DetailTab { model.queuedIDs.isEmpty ? .match : detailTab }
@@ -293,6 +297,8 @@ struct BrowserView: View {
                     adding = false
                 }
             }.padding(24).frame(minWidth: 320)
+        }.sheet(item: $folderEdit) { action in
+            LibraryPlaylistFolderEditor(action: action, playlists: model.collectionPlaylists)
         }
     }
     #if os(iOS)
@@ -546,6 +552,9 @@ extension BrowserView {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
+                #if os(iOS)
+                    if UIDevice.current.userInterfaceIdiom == .pad { playlistFolderMenu }
+                #endif
                 Button {
                     newPlaylistPresented = true
                 } label: {
@@ -567,6 +576,20 @@ extension BrowserView {
             Button("Cancel", role: .cancel) { playlistName = "" }
         }
     }
+
+    private var playlistFolderMenu: some View {
+        let selectedID = group.flatMap { UUID(uuidString: $0) }
+        return Menu {
+            Button("New folder", systemImage: "folder.badge.plus") { folderEdit = .create }
+            Button("Move selected playlist", systemImage: "folder") {
+                if let selectedID { folderEdit = .move(selectedID) }
+            }.disabled(selectedID == nil)
+        } label: {
+            Image(systemName: "folder").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44)
+                .bevelPanel(cornerRadius: 4)
+        }.accessibilityLabel("Playlist folders")
+    }
+
     private func createEmptyPlaylist() {
         let name = playlistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
