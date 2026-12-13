@@ -5619,6 +5619,14 @@ Before R638, three iPad recommendation host cases passed. The original archive r
 
 Prepare identical, labelled real-track pairs for BPM, key, downbeat and energy. Use hashes to bind each annotation to its audio. Compare ranked candidate lists before and after performed transitions and after restart. Keep automatic detection results separate from manual corrections. [Analysis benchmark](../../Analysis/Traktor-DJ-1x/18-music-analysis-fidelity.md#executable-acceptance-benchmark) · [Performer policy](../../Replica/PerformerSuggestions.md) · [Recommendation cases](../../Analysis/Traktor-DJ-1x/16-next-track-suggestion-fidelity.md#reference-comparisons).
 
+### Check TDJ1 preparation at each analysis pass
+
+On `2cb218a9`, the three saved-track cases failed an equality check after all passes had run. The only changed field was the deep-beat result from Pass 2. Pass 1 reuse requires equality before Pass 2 starts.
+
+The revised check compares the saved analysis and preparation at the end of Pass 1. It then verifies that Pass 2 adds valid deep evidence and retains the imported grid, key and loop. A forced Pass 3 failure leaves the imported loop and a locally saved loop intact.
+
+All 28 focused host tests passed, including all four reuse variants. The baseline and verification logs are in `TestBuilds/r994-tdj1-preparation-reuse/`.
+
 ### R994 Paired recommendation order
 
 The archived candidate loop calls the scorer at `0x1cc120` for every track

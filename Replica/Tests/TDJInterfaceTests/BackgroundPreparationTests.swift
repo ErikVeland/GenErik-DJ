@@ -320,7 +320,10 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
     let prepared = fixture != .newMatch
     let inbox = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".nml")
     defer { try? FileManager.default.removeItem(at: inbox) }
-    try collectionXML(bpm: 127, persistentHex: "0000000000001234").write(to: inbox)
+    let xml = String(decoding: collectionXML(bpm: 127, persistentHex: "0000000000001234"), as: UTF8.self)
+    let collection = xml.replacingOccurrences(
+        of: "</ENTRY>", with: #"<CUE_V2 HOTCUE="2" TYPE="5" START="1250" LEN="1250"/></ENTRY>"#)
+    try Data(collection.utf8).write(to: inbox)
     let item = clockItem(String(0x1234), duration: 16)
     let provider = ClockMusicLibrary([item])
     let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -345,23 +348,50 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
         }
         model.adoptLibrary(try await model.service.updatePreparation(trackID: track.id, preparation: preparation))
     }
-    let initialAnalysis = model.preparedTrack(for: item)?.analysis
+    let importedLoop = PerformanceCue(frame: 55_125, loopEnd: 110_250, kind: .loop)
+    let savedLoop = PerformanceCue(frame: 88_200.5, loopEnd: 132_300.5, kind: .loop)
+    let initial = model.preparedTrack(for: item)
+    if let initial {
+        model.performance.cues[initial.id] = [2: savedLoop]
+        await model.flushPerformanceWrites()
+    }
+    var afterMatching: Track?
     var passTitles: [String] = []
     provider.beforePreparation = { _ in
         let title = model.analysisProgress?.title ?? ""
         passTitles.append(title)
-        if title.hasSuffix("Analysing structure and cues") { throw MusicLibraryError.missingAudio }
+        if title.hasSuffix(NativeMusicAnalysisQueue.Pass.deep.title) {
+            afterMatching = model.preparedTrack(for: item)
+        }
+        if title.hasSuffix(NativeMusicAnalysisQueue.Pass.structure.title) { throw MusicLibraryError.missingAudio }
     }
     await model.openNativeMusicLibrary()
     await model.flushNativeMusicAnalysis()
     let track = try #require(model.preparedTrack(for: item))
-    #expect(track.traktorPreparation?.normalized.grid?.bpm == 127)
-    #expect(track.traktorPreparation?.normalized.key != nil)
+    let matched = try #require(afterMatching)
+    if let initial {
+        #expect(matched.analysis == initial.analysis)
+        #expect(matched.preparation == initial.preparation)
+        let savedPerformance = try PerformancePreparation.loadExisting(
+            from: workspace.appendingPathComponent("performance.json"))
+        #expect(savedPerformance.cues[track.id]?[2] == savedLoop)
+        #expect(model.performance.cues[track.id]?[2] == savedLoop)
+    }
+    let imported = try #require(matched.traktorPreparation)
+    #expect(imported.normalized.grid?.bpm == 127)
+    #expect(imported.normalized.key != nil)
+    #expect(imported.normalized.cues[2] == importedLoop)
+    #expect(track.traktorPreparation == imported)
+    #expect(track.preparation == matched.preparation)
     #expect(track.analysis.musicalAnalysisDeferred == true)
     #expect(!track.needsCurrentLibraryAnalysis)
     let laterPasses = ["Pass 2 of 3 · Deep beat and downbeat analysis", "Pass 3 of 3 · Analysing structure and cues"]
     #expect(passTitles == (prepared ? laterPasses : ["Pass 1 of 3 · Analysing beats and key"] + laterPasses))
-    if let initialAnalysis { #expect(track.analysis == initialAnalysis) }
+    let deep = try #require(track.analysis.deepBeatAnalysis)
+    try deep.validate(matching: matched.analysis)
+    var baseAnalysis = track.analysis
+    baseAnalysis.deepBeatAnalysis = matched.analysis.deepBeatAnalysis
+    #expect(baseAnalysis == matched.analysis)
 
     var changed = track
     changed.nativeSourceNeedsAnalysis = true
@@ -389,6 +419,7 @@ func firstPassReusesValidatedTraktorPreparation(fixture: TraktorReuseFixture) as
     #expect(matching.cacheHits.contains("savedMatching") == prepared)
     #expect(matching.stageCalls["decodeWaveform"] == (prepared ? nil : 1))
     #expect(matching.stageCalls["beatThisInference"] == nil)
+    #expect(measurements.first { $0.pass == "deep" }?.outcome == "success")
     #expect(measurements.first { $0.pass == "structure" }?.outcome == "failed")
     provider.beforePreparation = nil
     await model.finishForShutdown()

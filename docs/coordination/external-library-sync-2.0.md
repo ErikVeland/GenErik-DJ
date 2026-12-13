@@ -340,7 +340,7 @@ When the caller confirms coverage, the reader maps ordinary Hot Cues, saved loop
 
 All 86 focused Swift core tests and nine Traktor comparator tests passed. A compiled probe mapped fixed grids and Hot Cues for all 16 tracks in the pinned samples and found the one changed grid at the same record identity. The probe used simulated audio revisions and clocks. Evidence is in `TestBuilds/r994-traktor-pro-linked-reader/`.
 
-The wider host run found three existing failures in `firstPassReusesValidatedTraktorPreparation`. The saved-track cases fail the same analysis-equality check on starting revision `e4b2b694`. The evidence folder includes both logs.
+The wider host run found three analysis-equality failures on starting revision `e4b2b694`. The later check traced these failures to deep evidence added after the matching pass. The revised test checks each pass and verifies saved-loop retention. [Test evidence](fidelity-1.5.1.md#check-tdj1-preparation-at-each-analysis-pass)
 
 ### Reopen selected Traktor Pro provider files
 
