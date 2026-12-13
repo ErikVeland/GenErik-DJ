@@ -146,7 +146,9 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
     private static func cues(_ slots: [(Int, TraktorNMLElement)], analysis: AudioAnalysis) -> [Int: PerformanceCue]? {
         var result: [Int: PerformanceCue] = [:]
         for (slot, mark) in slots where slot >= 0 {
-            guard let cue = cue(mark, analysis: analysis), result.updateValue(cue, forKey: slot) == nil else {
+            guard let cue = cue(mark, analysis: analysis), cue.category != .grid,
+                result.updateValue(cue, forKey: slot) == nil
+            else {
                 return nil
             }
         }

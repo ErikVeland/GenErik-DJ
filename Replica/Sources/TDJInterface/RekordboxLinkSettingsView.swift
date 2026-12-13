@@ -29,7 +29,7 @@ struct RekordboxLinkSettingsView: View {
     @State private var selectedRecord: RekordboxExportSelection.Record?
     @State private var media: [String: SelectedMedia] = [:]
     @State private var preview: RekordboxLinkReview?
-    @State private var cueCoverage = RekordboxCueCoverage()
+    @State private var cueCoverage = ExternalLibraryCueCoverage()
     @State private var reviewingLink: ExternalLibrarySavedLink?
     @State private var pickingRecord = false
     @State private var presentingImporter = false

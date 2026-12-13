@@ -366,6 +366,16 @@ This page saves links in GenErik DJ. It leaves cue coverage unverified. Actual i
 
 All 118 focused Swift tests passed. The Settings tests use a disposable synthetic collection and simulated provider grants. They cover saving, reopening, revoked access and deferral during deck loading. Evidence is in `TestBuilds/r994-traktor-pro-link-settings/`.
 
+### Review and recall Traktor Pro saved loops
+
+Open **Review cues and loops** on a saved Traktor Pro link. Confirm the cue groups that the disposable collection includes. Compare them before applying a change. If the fields differ without a common baseline, select the incoming value on the affected track.
+
+The review checks the collection, selected audio and GenErik preparation again before applying the choice. It saves the approved value in GenErik DJ. The common checkpoint advances after both sources report the same value. Recall uses the deck's existing memory cue and loop menu.
+
+If a grid occupies a Hot Cue slot, the reader leaves the Hot Cue group unverified. The grid and memory marks still have separate checks.
+
+All 122 focused Swift tests passed. The offline replay parked at source frame 551,360.25 and kept the loop end at 617,510.25. Playback kept both bounds and produced audible samples. Evidence is in `TestBuilds/r994-traktor-pro-cue-review/`.
+
 ## R994 Serato SQLite qualification
 
 Serato documents `Subcrates` in the `_Serato_` folder and includes it in export backups. Its migration guide separately requires the user’s Serato `Library` folder. Capture both locations to determine which files the installed version uses for crate membership and order. [Folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Library migration and backup](https://support.serato.com/hc/en-us/articles/202305054-Backing-up-and-moving-your-library-to-a-new-computer)

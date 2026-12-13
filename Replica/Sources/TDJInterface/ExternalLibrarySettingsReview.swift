@@ -1,28 +1,22 @@
 import Foundation
 import TDJCore
 
-struct RekordboxCueCoverage: Sendable, Equatable {
-    var hotCues = false
-    var memoryMarks = false
-    var includesCues: Bool { hotCues || memoryMarks }
-}
-
-enum RekordboxSettingsReviewError: LocalizedError, Equatable {
+enum ExternalLibrarySettingsReviewError: LocalizedError, Equatable {
     case coverageRequired, unresolvedConflicts, conflictValueUnavailable
 
     var errorDescription: String? {
         switch self {
         case .coverageRequired: "Confirm which cues the export includes."
         case .unresolvedConflicts: "Resolve the conflicts before applying changes."
-        case .conflictValueUnavailable: "Select a conflict with a verified rekordbox value."
+        case .conflictValueUnavailable: "Select a conflict with a verified library value."
         }
     }
 }
 
-struct RekordboxSettingsReview: Sendable {
+struct ExternalLibrarySettingsReview: Sendable {
     enum Source: Sendable {
         case preparation(RekordboxPreparationReview)
-        case cues(RekordboxCueReview)
+        case cues(ExternalLibraryCueReview)
         case playlists(RekordboxPlaylistReview)
 
         var proposal: ExternalLibrarySyncProposal {
@@ -68,7 +62,7 @@ struct RekordboxSettingsReview: Sendable {
         let common: String
         let local: String
         let external: String
-        let canUseRekordbox: Bool
+        let canUseExternal: Bool
     }
 
     let source: Source
@@ -152,7 +146,7 @@ struct RekordboxSettingsReview: Sendable {
                 common: try describe(conflict.base, rate: track.sampleRate, target: .local),
                 local: try describe(conflict.local, rate: track.sampleRate, target: .local),
                 external: try describe(conflict.external, rate: track.sampleRate, target: .external),
-                canUseRekordbox: source.playlistReview?.availableConflictChoices.contains(index)
+                canUseExternal: source.playlistReview?.availableConflictChoices.contains(index)
                     ?? conflict.canAcceptExternalValue)
         }
     }

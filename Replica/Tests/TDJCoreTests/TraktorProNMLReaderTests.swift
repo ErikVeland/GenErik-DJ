@@ -130,6 +130,17 @@ private struct TraktorProReaderFixture {
     #expect(throws: CoreError.self) { try TraktorPreparationCatalog.read(original) }
 }
 
+@Test func traktorProNMLReaderKeepsASlottedGridOutOfHotCueEdits() throws {
+    let preparation = proTrackPreparation.replacingOccurrences(
+        of: "HOTCUE=\"-1\"><GRID", with: "HOTCUE=\"5\"><GRID")
+    let fixture = try TraktorProReaderFixture(preparation)
+    let result = try fixture.reader(completeMarks: true).read(fixture.document)
+    let track = try #require(result.tracks.first)
+    #expect(track.cues == .unknown)
+    #expect(track.beatGrid != .unknown)
+    #expect(track.memoryMarks != .unknown)
+}
+
 @Test func traktorProNMLReaderLeavesUnverifiedOrAmbiguousPreparationUnknown() throws {
     let fixture = try TraktorProReaderFixture()
     let initial = try fixture.reader().read(fixture.document.source)

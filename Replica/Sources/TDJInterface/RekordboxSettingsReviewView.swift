@@ -3,7 +3,7 @@ import TDJCore
 import UniformTypeIdentifiers
 
 struct RekordboxCueCoverageControls: View {
-    @Binding var coverage: RekordboxCueCoverage
+    @Binding var coverage: ExternalLibraryCueCoverage
 
     var body: some View {
         Toggle("Export includes all Hot Cues", isOn: $coverage.hotCues)
@@ -13,11 +13,11 @@ struct RekordboxCueCoverageControls: View {
 
 struct RekordboxSettingsReviewView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var coverage = RekordboxCueCoverage()
+    @State private var coverage = ExternalLibraryCueCoverage()
     @State private var keyNotation: KeyNotation?
-    @State private var review: RekordboxSettingsReview?
+    @State private var review: ExternalLibrarySettingsReview?
     @State private var choosingPlaylistReport = false
-    @State private var selectedConflict: RekordboxSettingsReview.Conflict?
+    @State private var selectedConflict: ExternalLibrarySettingsReview.Conflict?
     @State private var operation: Task<Void, Never>?
     @State private var progress: String?
     @State private var message: String?
@@ -104,13 +104,13 @@ struct RekordboxSettingsReviewView: View {
             Button("Cancel", role: .cancel) {}
         } message: { conflict in
             Text(
-                "Apply the rekordbox value for \(RekordboxSettingsReview.title(for: conflict.field)) on \(conflict.track.title)."
+                "Apply the rekordbox value for \(ExternalLibrarySettingsReview.title(for: conflict.field)) on \(conflict.track.title)."
             )
         }
         .onDisappear { operation?.cancel() }
     }
 
-    @ViewBuilder private func results(_ review: RekordboxSettingsReview) -> some View {
+    @ViewBuilder private func results(_ review: ExternalLibrarySettingsReview) -> some View {
         if review.hasVerifiedKeys == false {
             Text("No linked tracks have a readable key in this notation.").foregroundStyle(.secondary)
         } else if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
@@ -138,11 +138,11 @@ struct RekordboxSettingsReviewView: View {
                 ForEach(review.conflicts) { conflict in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(conflict.track.title).font(.headline)
-                        Text(RekordboxSettingsReview.title(for: conflict.field)).foregroundStyle(.secondary)
+                        Text(ExternalLibrarySettingsReview.title(for: conflict.field)).foregroundStyle(.secondary)
                         LabeledContent("Last agreed", value: conflict.common)
                         LabeledContent("GenErik", value: conflict.local)
                         LabeledContent("rekordbox", value: conflict.external)
-                        if conflict.canUseRekordbox {
+                        if conflict.canUseExternal {
                             Button("Use rekordbox value") { selectedConflict = conflict }.disabled(operation != nil)
                         }
                     }
@@ -151,7 +151,7 @@ struct RekordboxSettingsReviewView: View {
         }
     }
 
-    private func apply(_ review: RekordboxSettingsReview) {
+    private func apply(_ review: ExternalLibrarySettingsReview) {
         run("Applying review…") {
             try await settings.apply(review)
             self.review = nil
@@ -162,10 +162,10 @@ struct RekordboxSettingsReviewView: View {
         }
     }
 
-    private func changeRow(_ change: RekordboxSettingsReview.Change) -> some View {
+    private func changeRow(_ change: ExternalLibrarySettingsReview.Change) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(change.track.title).font(.headline)
-            Text(RekordboxSettingsReview.title(for: change.field)).foregroundStyle(.secondary)
+            Text(ExternalLibrarySettingsReview.title(for: change.field)).foregroundStyle(.secondary)
             Text(change.value).font(.subheadline.monospacedDigit())
         }
     }

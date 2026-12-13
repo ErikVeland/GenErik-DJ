@@ -9,6 +9,83 @@ import Testing
 @testable import TDJInterface
 
 @Suite(.serialized) struct StreamedPlaybackIntegrationTests {
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func traktorProSettingsReviewSavesAMemoryLoopForExactRecall() async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        var library = LibrarySnapshot()
+        library.tracks = [track]
+        try store.save(library)
+        let model = try ReplicaModel(root: root, playback: streamed)
+        model.loaded[.a] = track.id
+        let preservedCue = PerformanceCue(frame: 1_000, kind: .cue)
+        model.performance.cues[track.id] = [1: preservedCue]
+        let collection = root.appendingPathComponent("collection.nml")
+        let nml = """
+            <NML VERSION="20"><HEAD PROGRAM="Traktor Pro 4"/>
+              <COLLECTION ENTRIES="1"><ENTRY TITLE="Library track" AUDIO_ID="existing">
+                <LOCATION VOLUME="Fixture" DIR="/:Music/:" FILE="\(track.mediaFilename)"/>
+                <CUE_V2 TYPE="5" HOTCUE="-1" DISPL_ORDER="0" START="12502.5" LEN="1500" NAME="Initial"/>
+              </ENTRY></COLLECTION>
+            </NML>
+            """
+        try Data(nml.utf8).write(to: collection)
+        let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+        let settings = TraktorProLinkSettings(model: model, access: access)
+        let selection = try await settings.inspect(collection)
+        let record = try #require(selection.records.first)
+        let media = store.mediaDirectory.appendingPathComponent(track.mediaFilename)
+        let linkReview = try await settings.prepare(selection, mediaByNativeID: [record.id: media])
+        try await settings.save(linkReview)
+        let links = try await settings.savedLinks()
+        let link = try #require(links.first)
+
+        let initial = try await settings.reviewCues(libraryID: link.id, coverage: .init(memoryMarks: true))
+        let initialConflict = try #require(initial.conflicts.first)
+        #expect(initialConflict.field == .memoryMarks)
+        #expect(model.memoryMarksForRecall(deck: .a) == nil)
+
+        let revised = Data(nml.replacingOccurrences(of: "Initial", with: "Saved loop").utf8)
+        try revised.write(to: collection)
+        await #expect(throws: ExternalLibraryCueReviewError.staleReview) {
+            try await settings.useTraktorValue(for: initialConflict.id, in: initial)
+        }
+        #expect(model.memoryMarksForRecall(deck: .a) == nil)
+        let current = try await settings.reviewCues(libraryID: link.id, coverage: .init(memoryMarks: true))
+        let choice = try #require(current.conflicts.first)
+        try await settings.useTraktorValue(for: choice.id, in: current)
+        let saved = try PerformancePreparation.load(from: root.appendingPathComponent("performance.json"))
+        let expected = PerformanceCue(frame: 551_360.25, loopEnd: 617_510.25, kind: .loop, sectionName: "Saved loop")
+        #expect(saved.memoryMarksByTrack?[track.id] == [expected])
+        #expect(saved.cues[track.id] == [1: preservedCue])
+        let replay = try await settings.reviewCues(libraryID: link.id, coverage: .init(memoryMarks: true))
+        #expect(replay.conflicts.isEmpty && replay.localChanges.isEmpty && replay.externalChanges.isEmpty)
+        #expect(try Data(contentsOf: collection) == revised)
+
+        model.refreshPlayback()
+        let marks = try #require(model.memoryMarksForRecall(deck: .a))
+        let sync = try #require(streamed.core.snapshot()).a.synced
+        #expect(marks.marks == [expected])
+        #expect(model.recallMemoryMark(marks, index: 0, deck: .a))
+        let parked = try #require(streamed.core.snapshot()).a
+        #expect(parked.phase == .paused && parked.synced == sync && parked.loopEnabled)
+        #expect(parked.sourceFrame == expected.frame && parked.loopStart == expected.frame)
+        #expect(parked.loopEnd == expected.loopEnd)
+
+        try streamed.play(.a)
+        await streamed.flushSourcePreparations()
+        let audio = streamed.core.renderOffline(frames: 512)
+        let playing = try #require(streamed.core.snapshot()).a
+        #expect(playing.phase == .playing && playing.loopEnabled && playing.synced == sync)
+        #expect(playing.loopStart == expected.frame && playing.loopEnd == expected.loopEnd)
+        #expect(audio.left.contains { $0 != 0 })
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     @MainActor func memoryLoopParksAtItsExactBoundsAndPlaysOnDemand(wasPlaying: Bool) async throws {
         let (streamed, reference, root, track, _) = try await fixture()

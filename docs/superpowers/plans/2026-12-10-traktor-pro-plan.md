@@ -118,6 +118,15 @@ Use the developer Settings area and the existing record picker and playback gate
 - [x] Wire the Settings page and run the focused host checks.
 - [x] Verify that [signed iPad build 333](../../testing/builds/333.json) includes the Settings page.
 
+### Task 2e. Review and recall a saved loop
+
+Reuse the cue comparison, local save and checkpoint read-back from rekordbox. Require explicit coverage for a disposable Traktor collection.
+
+- [x] Test a reviewed memory loop from the linked NML through the local save and deck recall.
+- [x] Reject a stale review and keep a slotted grid marker outside ordinary Hot Cue edits.
+- [x] Open cue review from Traktor Pro links and verify the focused host checks.
+- [ ] Verify the signed iPad test build.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

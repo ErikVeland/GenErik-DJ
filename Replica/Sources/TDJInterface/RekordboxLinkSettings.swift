@@ -28,7 +28,8 @@ import TDJCore
     }
 
     func prepare(
-        _ selection: RekordboxExportSelection, mediaByNativeID: [String: URL], coverage: RekordboxCueCoverage = .init()
+        _ selection: RekordboxExportSelection, mediaByNativeID: [String: URL],
+        coverage: ExternalLibraryCueCoverage = .init()
     ) async throws
         -> RekordboxLinkReview
     {
@@ -116,15 +117,16 @@ import TDJCore
         }
     }
 
-    func reviewGrids(libraryID: String) async throws -> RekordboxSettingsReview {
+    func reviewGrids(libraryID: String) async throws -> ExternalLibrarySettingsReview {
         try await reviewPreparation(libraryID: libraryID, keyNotation: nil)
     }
 
-    func reviewKeys(libraryID: String, notation: KeyNotation) async throws -> RekordboxSettingsReview {
+    func reviewKeys(libraryID: String, notation: KeyNotation) async throws -> ExternalLibrarySettingsReview {
         try await reviewPreparation(libraryID: libraryID, keyNotation: notation)
     }
 
-    private func reviewPreparation(libraryID: String, keyNotation: KeyNotation?) async throws -> RekordboxSettingsReview
+    private func reviewPreparation(libraryID: String, keyNotation: KeyNotation?) async throws
+        -> ExternalLibrarySettingsReview
     {
         let check = try checkIdle()
         let store = try await syncStore()
@@ -133,8 +135,10 @@ import TDJCore
         return try await describeReview(.preparation(review), checkWorkAllowed: check)
     }
 
-    func reviewCues(libraryID: String, coverage: RekordboxCueCoverage) async throws -> RekordboxSettingsReview {
-        guard coverage.includesCues else { throw RekordboxSettingsReviewError.coverageRequired }
+    func reviewCues(libraryID: String, coverage: ExternalLibraryCueCoverage) async throws
+        -> ExternalLibrarySettingsReview
+    {
+        guard coverage.includesCues else { throw ExternalLibrarySettingsReviewError.coverageRequired }
         let check = try checkIdle()
         let store = try await syncStore()
         let review = try await model.reviewSavedRekordboxCues(
@@ -143,7 +147,7 @@ import TDJCore
         return try await describeReview(.cues(review), checkWorkAllowed: check)
     }
 
-    func reviewPlaylists(libraryID: String, reportURL: URL) async throws -> RekordboxSettingsReview {
+    func reviewPlaylists(libraryID: String, reportURL: URL) async throws -> ExternalLibrarySettingsReview {
         let check = try checkIdle()
         let store = try await syncStore()
         let state = try await loadSavedState(libraryID: libraryID, in: store, checkWorkAllowed: check)
@@ -164,28 +168,28 @@ import TDJCore
                     let review = try RekordboxPlaylistReview(
                         state: state, store: store, reportURL: reportURL, external: external, mapping: mapping,
                         library: library, collection: collection, checkWorkAllowed: verify)
-                    return try RekordboxSettingsReview(
+                    return try ExternalLibrarySettingsReview(
                         source: .playlists(review), library: library, checkWorkAllowed: verify)
                 }
             }.get()
         }
     }
 
-    func apply(_ review: RekordboxSettingsReview) async throws {
-        guard review.conflicts.isEmpty else { throw RekordboxSettingsReviewError.unresolvedConflicts }
+    func apply(_ review: ExternalLibrarySettingsReview) async throws {
+        guard review.conflicts.isEmpty else { throw ExternalLibrarySettingsReviewError.unresolvedConflicts }
         guard !review.hasUnlinkedDestination else { throw ExternalLibraryLocalPlaylistSyncError.unverifiedFolder }
         guard review.canApply else { return }
         try await apply(review, acceptingConflict: nil)
     }
 
-    func useRekordboxValue(for id: Int, in review: RekordboxSettingsReview) async throws {
-        guard review.conflicts.indices.contains(id), review.conflicts[id].canUseRekordbox else {
-            throw RekordboxSettingsReviewError.conflictValueUnavailable
+    func useRekordboxValue(for id: Int, in review: ExternalLibrarySettingsReview) async throws {
+        guard review.conflicts.indices.contains(id), review.conflicts[id].canUseExternal else {
+            throw ExternalLibrarySettingsReviewError.conflictValueUnavailable
         }
         try await apply(review, acceptingConflict: id)
     }
 
-    private func apply(_ review: RekordboxSettingsReview, acceptingConflict index: Int?) async throws {
+    private func apply(_ review: ExternalLibrarySettingsReview, acceptingConflict index: Int?) async throws {
         let check = try checkIdle()
         switch review.source {
         case .preparation(let preparation):
@@ -207,14 +211,15 @@ import TDJCore
     }
 
     private func describeReview(
-        _ source: RekordboxSettingsReview.Source, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
-    ) async throws -> RekordboxSettingsReview {
+        _ source: ExternalLibrarySettingsReview.Source, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySettingsReview {
         let workspace = try await model.service
         let library = BackgroundOwnedValue(await workspace.snapshot())
         return try await Self.fileWork.run {
             library.withValue { library in
                 Result {
-                    try RekordboxSettingsReview(source: source, library: library, checkWorkAllowed: checkWorkAllowed)
+                    try ExternalLibrarySettingsReview(
+                        source: source, library: library, checkWorkAllowed: checkWorkAllowed)
                 }
             }
         }.get()
