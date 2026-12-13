@@ -2140,7 +2140,7 @@ enum RecordingOutputIndicator {
             #else
             stationary(playback, map, bands, sections, center, span)
             #endif
-        }.task(id: track.id) {
+        }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id
             guard
                 let loaded = await BandWaveforms.shared.load(

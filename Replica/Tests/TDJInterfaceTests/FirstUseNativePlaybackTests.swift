@@ -300,6 +300,62 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test(arguments: [false, true]) @MainActor
+func savedNativeWaveformRepairsMissingOrShortColourCacheWhenIdle(shortCache: Bool) async throws {
+    var base = URL(fileURLWithPath: #filePath)
+    for _ in 0..<4 { base.deleteLastPathComponent() }
+    let source = base.appendingPathComponent("Analysis/Traktor-DJ-1x/fixtures/clock-a-120.wav")
+    let provider = DirectNativeLibrary(url: source)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorkspaceStore(root: root)
+    let analysis = try await AnalysisWorker.shared.waveformOnly(url: source)
+    var track = try Track(title: "Saved waveform", artist: "Fixture", mediaFilename: "clock.native", analysis: analysis)
+    track.nativeLibraryOnly = true
+    track.musicLibrarySources = [provider.item.source]
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+
+    let cache = BandWaveforms.cacheURL(track: track, store: store)
+    if shortCache {
+        try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0, count: 8).write(to: cache)
+    }
+    func cacheSize() -> Int64? {
+        (try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+    }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true), musicLibraryProvider: provider)
+    let core = model.playback.core
+    let peer = try PCMAsset(interleavedStereo: [Float](repeating: 0.25, count: 48_000 * 4), sampleRate: 48_000)
+    let generation = try core.load(peer, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    model.loadNativeMusic(provider.item, deck: .b)
+    await model.flushWrites()
+    #expect(model.track(.b)?.id == track.id)
+    #expect(model.track(.b)?.analysis.waveformDecodedFrames == nil)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(core.snapshot()?.a.phase == .playing)
+    #expect(cacheSize() == (shortCache ? 8 : nil))
+
+    try core.stopAll()
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    #expect(core.performanceWorkGate.isProtected)
+    await model.flushNativeWaveforms()
+    let repairedSize = cacheSize()
+    try #require(repairedSize == analysis.frameCount * 8)
+    let bands = await BandWaveforms().load(track: track, store: store, core: core, patience: 0)
+    #expect(bands != nil)
+    #expect(model.nativeWaveformCacheReady[.b] == model.loadIdentity(.b))
+    #expect(core.performanceWorkGate.isProtected)
+    #expect(model.track(.b)?.analysis.configurationID == analysis.configurationID)
+    #expect(model.track(.b)?.analysis.waveformDecodedFrames == nil)
+    await model.finishForShutdown()
+}
+
 func performanceZ1Report(buttons: UInt8) throws -> Z1InputReport {
     var controls = [UInt16](repeating: 2048, count: 14)
     controls[11] = 4095

@@ -104,6 +104,7 @@ struct ArrangementColourRegion {
         return track.id
             + (model.preparingPlayback.contains(deck)
                 ? "-loading" : track.analysis.waveform.isEmpty ? "-waiting" : "-ready")
+            + (model.nativeWaveformCacheReady[deck]?.uuidString ?? "")
     }
     private var currentColour: Color {
         guard let track = model.track(deck),

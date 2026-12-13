@@ -271,6 +271,7 @@ public struct NativePlaybackOpening: Sendable {
     }
     public func waveform(
         cache: URL, matching initial: AudioAnalysis,
+        includeWaveform: Bool = true,
         waitUntilIdle: @escaping @Sendable () async throws -> Void = {},
         progress: @escaping @Sendable (AudioAnalysis) -> Void
     ) async throws -> AudioAnalysis {
@@ -278,6 +279,8 @@ public struct NativePlaybackOpening: Sendable {
             try Task.checkCancellation()
             try await waitUntilIdle()
             let source = try decoder.duplicate()
+            guard includeWaveform || (source.frames == initial.frameCount && source.rate == initial.sampleRate)
+            else { throw PCMStreamingError.invalid }
             try FileManager.default.createDirectory(
                 at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
             let temporary = cache.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".partial")
@@ -298,10 +301,13 @@ public struct NativePlaybackOpening: Sendable {
                 try data.withUnsafeMutableBufferPointer {
                     try source.read(first: position, count: count, into: $0.baseAddress!)
                 }
-                bins.append(contentsOf: waveformBins(data, binFrames: bin))
+                if includeWaveform { bins.append(contentsOf: waveformBins(data, binFrames: bin)) }
+                try await waitUntilIdle()
                 try data.withUnsafeBytes { try handle.write(contentsOf: $0) }
                 position += Int64(count)
-                if position >= (initial.waveformDecodedFrames ?? 0), Date().timeIntervalSince(lastReport) >= 0.1 {
+                if includeWaveform, position >= (initial.waveformDecodedFrames ?? 0),
+                    Date().timeIntervalSince(lastReport) >= 0.1
+                {
                     var value = initial.replacingWaveform(bins)
                     value.waveformDecodedFrames = position
                     try await waitUntilIdle()
@@ -319,6 +325,7 @@ public struct NativePlaybackOpening: Sendable {
             } else {
                 try FileManager.default.moveItem(at: temporary, to: cache)
             }
+            guard includeWaveform else { return initial }
             return initial.replacingWaveform(
                 bins, configurationID: initial.configurationID + "-waveform", frameCount: source.frames,
                 decodedFrames: nil)

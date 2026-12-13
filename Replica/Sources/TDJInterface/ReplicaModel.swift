@@ -1093,6 +1093,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     private var nativeWaveformTasks: [DeckID: Task<Void, Never>] = [:]
     private var nativeWaveformTokens: [DeckID: UUID] = [:]
+    private(set) var nativeWaveformCacheReady: [DeckID: UUID] = [:]
     private var deckAnalysisTasks: [DeckID: Task<Void, Never>] = [:]
     private var deckAnalysisAttempts: [DeckID: UUID] = [:]
     private var loadTokens: [DeckID: UUID] = [:]
@@ -1921,18 +1922,29 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         return loadTask
     }
     private func prepareNativeWaveform(_ opening: NativePlaybackOpening, track: Track, deck: DeckID, token: UUID) {
-        guard track.nativePlaybackIdentity != nil, track.analysis.waveformDecodedFrames != nil else { return }
+        let includeWaveform = track.analysis.waveformDecodedFrames != nil
+        guard track.nativePlaybackIdentity != nil, includeWaveform || track.nativeLibraryOnly == true else { return }
         nativeWaveformTasks[deck]?.cancel()
         nativeWaveformTokens[deck] = token
         let cache = BandWaveforms.cacheURL(track: track, store: store)
         let core = playback.core
+        let scope: WaveformWork.Scope = includeWaveform ? .performance : .stoppedDecks
         nativeWaveformTasks[deck] = Task { [weak self] in
             guard let self else { return }
             defer { if self.nativeWaveformTokens[deck] == token { self.nativeWaveformTasks[deck] = nil } }
             do {
+                if !includeWaveform {
+                    try await WaveformWork.waitUntilIdle(core, scope: scope)
+                    let complete = await self.nativeMusic.files.run {
+                        BandWaveforms.hasCompleteCache(at: cache, frameCount: track.analysis.frameCount)
+                    }
+                    guard !complete else { return }
+                }
+                try Task.checkCancellation()
+                guard self.loadTokens[deck] == token else { return }
                 let full = try await opening.waveform(
-                    cache: cache, matching: track.analysis,
-                    waitUntilIdle: { try await WaveformWork.waitUntilIdle(core) }
+                    cache: cache, matching: track.analysis, includeWaveform: includeWaveform,
+                    waitUntilIdle: { try await WaveformWork.waitUntilIdle(core, scope: scope) }
                 ) { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.loadTokens[deck] == token, !WaveformWork.isPaused(core),
@@ -1943,8 +1955,12 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                         self.loadedWaveforms[track.id] = value
                     }
                 }
-                try await WaveformWork.waitUntilIdle(core)
+                try await WaveformWork.waitUntilIdle(core, scope: scope)
                 guard self.loadTokens[deck] == token else { return }
+                defer {
+                    if self.loadTokens[deck] == token { self.nativeWaveformCacheReady[deck] = token }
+                }
+                guard includeWaveform else { return }
                 let snapshot = try await self.service.updateNativeWaveform(trackID: track.id, analysis: full)
                 self.adoptLibrary(snapshot)
                 guard snapshot.track(id: track.id)?.analysis.configurationID == full.configurationID else { return }

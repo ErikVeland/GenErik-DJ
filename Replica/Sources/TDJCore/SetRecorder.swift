@@ -17,6 +17,7 @@ public final class RecordingBuffer: @unchecked Sendable {
     package func requestStop() { tdj_recording_request_stop(pointer) }
     func stop() { tdj_recording_stop(pointer) }
     public var hasFailed: Bool { tdj_recording_failed(pointer) }
+    public var isCapturing: Bool { tdj_recording_is_capturing(pointer) }
     func markWriteFailure() { tdj_recording_mark_failed(pointer) }
     public var capturedFrames: UInt64 { tdj_recording_captured(pointer) }
     public var droppedFrames: UInt64 { tdj_recording_dropped(pointer) }

@@ -56,6 +56,10 @@ actor BandWaveforms {
             track.id + "-stereo-f32-v1.pcm")
     }
 
+    static func hasCompleteCache(at url: URL, frameCount: Int64) -> Bool {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } == frameCount * 8
+    }
+
     /// Waits up to `patience` idle seconds for the playback cache, then builds.
     func load(track: Track, store: WorkspaceStore, core: SampleTransport, patience: Double = 30) async -> BandWaveform? {
         if let cached = cache[track.id] { return cached }
@@ -67,26 +71,25 @@ actor BandWaveforms {
         }
         let url = Self.cacheURL(track: track, store: store)
         let rate = track.analysis.sampleRate
-        let expected = Int64(track.analysis.frameCount) * 8
+        let frames = track.analysis.frameCount
+        let scope: WaveformWork.Scope = track.nativeLibraryOnly == true ? .stoppedDecks : .performance
         let task = Task.detached(priority: .background) { () -> BandWaveform? in
             var waited = 0.0
             while !Task.isCancelled {
                 do {
-                    try await WaveformWork.waitUntilIdle(core)
-                    if track.nativeLibraryOnly != true,
-                        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ Int64($0) }) != expected
-                    {
+                    try await WaveformWork.waitUntilIdle(core, scope: scope)
+                    if track.nativeLibraryOnly != true, !Self.hasCompleteCache(at: url, frameCount: frames) {
                         _ = try await PCMCache.prepareAsync(
                             track: track, store: store, checkWorkAllowed: { try WaveformWork.check(core) })
                     }
-                    while (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ Int64($0) }) != expected {
-                        try await WaveformWork.waitUntilIdle(core)
+                    while !Self.hasCompleteCache(at: url, frameCount: frames) {
+                        try await WaveformWork.waitUntilIdle(core, scope: scope)
                         guard waited < patience else { return nil }
                         try await Task.sleep(for: .milliseconds(250))
-                        if !WaveformWork.isPaused(core) { waited += 0.25 }
+                        if !WaveformWork.isPaused(core, scope: scope) { waited += 0.25 }
                     }
-                    try await WaveformWork.waitUntilIdle(core)
-                    return try BandWaveform.load(pcm: url, sampleRate: rate) { try WaveformWork.check(core) }
+                    try await WaveformWork.waitUntilIdle(core, scope: scope)
+                    return try BandWaveform.load(pcm: url, sampleRate: rate) { try WaveformWork.check(core, scope: scope) }
                 } catch is WaveformWorkPaused {
                     continue
                 } catch { return nil }
