@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Accept one verified rekordbox playlist conflict value. Read linked Traktor Pro NML tracks and reopen selected collection and media files. Vendor write-back and A10X acceptance remain open.",
+  "sourceCommit": "d55ce35efbbe2e6228713a0d1c78aae551c44a16",
+  "sourceSHA256": "d28996b6c764dc78e5468604946fbdd1705209d3f8637a9a073cdff4953795d2",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 151.01,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-332.log",
+  "build": 332,
+  "app": "TestBuilds/ipad/332/GenErikDJ.app",
+  "appSHA256": "6ac86bfbe794150ffa96e2cb4bb461f710830688d904c52a0026546be0a4a8ee",
+  "state": "ready",
+  "createdUTC": "2026-12-13T05:06:00.084441+00:00"
+}
