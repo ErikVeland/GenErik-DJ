@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Crossfade a queued stripe jump with prepared spectral Key Lock audio. Keep the selected source frame at the bar and hold the outgoing audio while the new voice prepares.",
+  "sourceCommit": "c9c72be493dc333488265f59008adc31e43c5265",
+  "sourceSHA256": "3897a2a17f956025b6e56d02c0f1c78ebb8109c99d5ea9ac387f83abba083608",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 102.77,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-351.log",
+  "build": 351,
+  "app": "TestBuilds/ipad/351/GenErikDJ.app",
+  "appSHA256": "37b1245fd57ca419de966b4b50b84a98b72ae9ec9b097cf9629797ca036161ee",
+  "state": "ready",
+  "createdUTC": "2026-12-13T08:54:14.198522+00:00"
+}

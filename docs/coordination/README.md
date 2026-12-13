@@ -2,6 +2,8 @@
 
 **GenErik DJ 2.0 RC 4** is signed iPad test build 349. A streamed stripe jump keeps its requested bar and starts when ready if the bar has passed. [Release notes](handover-2.0-rc4.md) · [Build record](../testing/builds/349.json)
 
+**Build 351** crossfades a prepared spectral Key Lock voice into a queued stripe jump. The selected source frame still lands at the bar. [Replay evidence](fidelity-1.5.1.md#r994-spectral-key-lock-stripe-crossfade) · [Build record](../testing/builds/351.json)
+
 **Build 350** crossfades a prepared stripe jump into the selected bar. It keeps the outgoing track audible during preparation. [Replay evidence](fidelity-1.5.1.md#r994-continuous-stripe-crossfade-before-the-bar) · [Build record](../testing/builds/350.json)
 
 **Build 348** aligns the prepared opening of a parked saved loop at higher output rates. It also corrects an exact Loop Out read after repeated wraps. [Replay evidence](fidelity-1.5.1.md#r994-prepared-loop-openings-on-the-play-clock) · [Build record](../testing/builds/348.json)

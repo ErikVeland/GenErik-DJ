@@ -4503,6 +4503,8 @@ In the production renderer, all six ready fades start within one output frame of
 
 When the probe withholds the prepared voice, all 24 PCM captures match build 350 byte for byte. All 68 cases across four serial Swift tests passed. The logs and evidence hashes are in `TestBuilds/r994-spectral-stripe-jump/`.
 
+Signed iPad test build 351 passed signature, embedded framework and checksum checks. The receipt binds the replay results to its app source. The source phase comparison on musical PCM and physical A10X acceptance remain open. [Build record](../testing/builds/351.json)
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
