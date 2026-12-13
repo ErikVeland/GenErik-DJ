@@ -11,9 +11,14 @@
   "build": 355,
   "app": "TestBuilds/ipad/355/GenErikDJ.app",
   "appSHA256": "5b1882a52285e30854fb31d6152d23bf8ea292502760080f770a7f4384e43952",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-13T10:12:52.561434+00:00",
-  "requestIDs": ["R1045"],
-  "verification": "Three focused Mac checks passed. The loaded track saved sections after both decks stopped with the performance session open. Saved sections, cues and the grid passed the edit checks.",
-  "acceptance": "Load Inspector Norse from Music and stop both decks. Leave the app open. Check that the app saves song sections and shows their colours."
+  "requestIDs": [
+    "R1045"
+  ],
+  "verification": "Three focused Mac checks passed. The loaded track saved sections after both decks stopped with the performance session open. Saved sections, cues and the grid passed the edit checks. A USB check on the A10X found a new version 6 arrangement for Inspector Norse with nine sections. Visual acceptance is open.",
+  "acceptance": "Load Inspector Norse from Music and stop both decks. Leave the app open. Check that the app saves song sections and shows their colours.",
+  "installedUTC": "2026-12-13T10:26:36.608091+00:00",
+  "launchedUTC": "2026-12-13T10:26:36.955970+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }
