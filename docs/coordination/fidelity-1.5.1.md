@@ -4,6 +4,16 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December build 345 source benchmark
+
+The reviewed 40-case rubric records **37.00 match points**, **15.60 difference points** and **47.40 unverified points**. There are 15 matches, six differences and 19 unverified cases. These results bound fidelity under the rubric at **37.00% to 84.40%**.
+
+The run used local `main` at `466dfc4c`, with app files identical to signed iPad build 345 source `aa5f1b19`. The automated run kept all 40 case classifications from the build 335 source benchmark. The stereo Play comparison changes T05 from unverified to different under the same one-source-frame tolerance. [Build 345](../testing/builds/345.json) · [Stereo Play comparison](#r994-stereo-music-on-play-from-a-parked-loop)
+
+All 12 archived probe groups completed. One queued-loop preparation reported a cold source during the concurrent host run. It passed in isolation, and all 37 host tests passed in the repeat. The automated result and test logs are in `TestBuilds/r994-build-345-rubric-repeat/`. The reviewed result is `reviewed-rubric.json` in `TestBuilds/r994-parked-play-stereo/`.
+
+P05 still needs the original 5,999-entry NML. The public release also needs same-record round trips after each vendor app restarts. Physical A10X acceptance stays deferred. [Vendor qualification](external-library-sync-2.0.md) · [Physical gates](release-gates.md)
+
 ### 13 December build 335 source benchmark
 
 The frozen 40-case benchmark records **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. It has 15 matches, five differences and 20 unverified cases. Every case kept its classification from `229606cc`.
@@ -313,6 +323,16 @@ GenErik starts live Key Lock on time when prepared audio is missing. The rendere
 The native regression checks immediate and queued Play, both cache slots, invalid bounds and continuous peer audio. It starts a long loop away from the warm file pages and checks that read-ahead restores prepared audio without stopping playback. The ARM replay, input digests and check logs are in `TestBuilds/r994-parked-play-late/`. Physical acceptance and wider music comparisons remain open. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
 
 The native renderer and iOS ARM64 syntax checks passed. Native SwiftPM passed all four focused playback-controller tests across seven cases. [Signed iPad build 345](../testing/builds/345.json)
+
+### R994 Stereo music on Play from a parked loop
+
+The build 345 source replay compares two stereo excerpts with TDJ1 1.6.8.67. Both engines use the same source and prepared PCM. The 44.1 kHz cases cover 0.8× and 1.25×, both Sync settings, and starts at Loop In or just before Loop Out. Each run plays one deck. The live peer and queued Sync path remain open for this music comparison.
+
+All 32 ready cases started audio at output frame one in both engines. In the 64 delayed cases, TDJ1 stayed silent until the prepared audio arrived. GenErik started with live Key Lock and blended into the cache. It measured zero silent stereo frames after the first frame in all 96 cases. Each engine settled to its own ready-case PCM.
+
+TDJ1 read 318 prepared frames before the selected position at 0.8× and 204 at 1.25×. Both leads are about 255 source frames, or 5.8 ms. GenErik started at the selected position. In 32 extended replays, the offset stayed within one output frame of that lead through at least two wraps. After alignment, all 224 measured windows had a relative RMS difference below 0.17%.
+
+T05 is a confirmed difference. The exact-frame Play contract still applies. Release acceptance needs a decision on whether saved-loop Play should keep that contract or use TDJ1's audio pre-roll. The replay and verification receipts are in `TestBuilds/r994-parked-play-stereo/`. [Transport contract](../../ARCHITECTURE.md#musical-state-must-remain-trustworthy)
 
 ### R994 Recall at an earlier prepared rate
 

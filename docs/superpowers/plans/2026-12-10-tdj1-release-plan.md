@@ -49,6 +49,7 @@
   - Use `tools/fidelity/run.sh` for the host build and replay. Include the original NML collection when available.
   - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
   - The build 335 source run kept all 40 case classifications from the previous benchmark. [Current result](../../coordination/fidelity-1.5.1.md#13-december-build-335-source-benchmark)
+  - The build 345 source run passed all 37 host tests on repeat. The stereo Play comparison confirms a T05 difference. [Reviewed result](../../coordination/fidelity-1.5.1.md#13-december-build-345-source-benchmark)
 - [ ] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
   - Do not classify an unverified case as a match.
@@ -93,6 +94,8 @@
 - [x] Replay ordinary Play with prepared audio available at the start, delayed, or absent. Check the launch and loop cursor.
 - [x] Check delayed delivery in the GenErik renderer. Keep the start, cursor and live audio, and reject an invalid cache. [Delayed Play evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-after-play-from-a-parked-loop)
 - [x] Verify the focused renderer and app checks. Record [signed iPad test build 345](../../testing/builds/345.json) and leave physical acceptance open.
+- [x] Compare stereo music with a ready or delayed cache at two rates and through repeated Loop Out transitions. [Stereo Play comparison](../../coordination/fidelity-1.5.1.md#r994-stereo-music-on-play-from-a-parked-loop)
+- [ ] Record the release decision on exact-frame Play and TDJ1's prepared audio pre-roll.
 
 - [x] Reproduce the loss of prepared audio after parking a second memory loop. Test return to the first loop with and without performance protection.
 - [x] Reuse the two existing cache slots across loop selections on the same track. Check the exact loop, playback rate and track generation at recall.
