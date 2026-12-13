@@ -143,7 +143,8 @@ private func instantLoadFixture(_ filename: String) -> URL {
     await reopened.finishForShutdown()
 }
 
-@Test @MainActor func deckRecallRestoresBothStoppedDecksAndTheirSessionSettings() async throws {
+@Test(arguments: [false, true]) @MainActor
+func deckRecallRestoresBothStoppedDecksAndKeepsSavedLoopInactive(streamed: Bool) async throws {
     let (first, root, track) = try await instantLoadModel()
     defer { try? FileManager.default.removeItem(at: root) }
     first.load(trackID: track.id, deck: .a)
@@ -167,7 +168,7 @@ private func instantLoadFixture(_ filename: String) -> URL {
     #expect(before.b.sourceFrame > 24_321.5)
     await first.prepareForBackground()
     let reopened = try ReplicaModel(
-        root: root, playback: PlaybackController(offline: true, streamingPlayback: true), deferWorkspaceLoad: true)
+        root: root, playback: PlaybackController(offline: true, streamingPlayback: streamed), deferWorkspaceLoad: true)
     #expect(reopened.pendingDeckRecall[.a]?.title == track.title)
     #expect(reopened.pendingDeckRecall[.b]?.title == track.title)
     #expect(reopened.playback.core.snapshot()?.a.phase == .empty)
@@ -189,7 +190,7 @@ private func instantLoadFixture(_ filename: String) -> URL {
     #expect(recalled.a.phase == .ready && recalled.b.phase == .ready)
     #expect(recalled.a.sourceFrame == before.a.sourceFrame)
     #expect(recalled.b.sourceFrame == before.b.sourceFrame)
-    #expect(recalled.a.loopEnabled && !recalled.b.loopEnabled)
+    #expect(!recalled.a.loopEnabled && !recalled.b.loopEnabled)
     #expect(recalled.a.loopStart == 22_050 && recalled.a.loopEnd == 44_100)
     #expect(!recalled.a.synced && recalled.b.synced)
     #expect(!recalled.a.keylock && recalled.b.keylock)
@@ -199,21 +200,18 @@ private func instantLoadFixture(_ filename: String) -> URL {
     #expect(silent.left.allSatisfy { $0 == 0 } && silent.right.allSatisfy { $0 == 0 })
     #expect(reopened.playback.core.snapshot()?.a.sourceFrame == recalled.a.sourceFrame)
     #expect(reopened.playback.core.snapshot()?.b.sourceFrame == recalled.b.sourceFrame)
+    await reopened.flushDeckRecallWrites()
+    #expect(DeckRecall.read(from: reopened.deckRecallURL)[.a]?.state?.loop?.bounds(frameCount: track.analysis.frameCount)
+        == 22_050..<44_100)
     reopened.pressPlay(deck: .a, vinylStop: false)
     await reopened.flushTransportRequests()
     #expect(reopened.playback.core.snapshot()?.a.sourceFrame == recalled.a.sourceFrame)
     let audible = reopened.playback.core.renderOffline(frames: 512)
     #expect(audible.left.contains { $0 != 0 })
-    let wrapped = try #require(reopened.playback.core.snapshot())
-    #expect(wrapped.a.phase == .playing && wrapped.a.loopEnabled)
-    #expect(wrapped.a.sourceFrame > recalled.a.loopStart && wrapped.a.sourceFrame < recalled.a.loopStart + 512)
-    #expect(wrapped.a.continuingFrame > recalled.a.loopEnd)
-    #expect(wrapped.b.phase == .ready && wrapped.b.sourceFrame == recalled.b.sourceFrame)
-    reopened.perform(.loop, deck: .a, enabled: false)
-    await reopened.playback.flushSourcePreparations()
-    let released = try #require(reopened.playback.core.snapshot()?.a)
-    #expect(released.phase == .playing && !released.loopEnabled)
-    #expect(released.sourceFrame == wrapped.a.continuingFrame)
+    let playing = try #require(reopened.playback.core.snapshot())
+    #expect(playing.a.phase == .playing && !playing.a.loopEnabled)
+    #expect(playing.a.sourceFrame > recalled.a.loopEnd)
+    #expect(playing.b.phase == .ready && playing.b.sourceFrame == recalled.b.sourceFrame)
     reopened.pressPlay(deck: .a, vinylStop: false)
     await reopened.flushTransportRequests()
 

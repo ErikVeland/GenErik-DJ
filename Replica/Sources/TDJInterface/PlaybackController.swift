@@ -387,7 +387,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         track: Track, store: WorkspaceStore, deck: DeckID, sourceURL: URL? = nil, preparedAsset: PCMAsset? = nil,
         opening: NativePlaybackOpening? = nil, synced: Bool = true,
         cloneSource: PCMAsset? = nil, sourceFrame: Double = 0,
-        loop: Range<Double>? = nil, recalledKeylock: Bool? = nil, fluxEnabled: Bool = false,
+        loop: Range<Double>? = nil, armLoop: Bool = true, recalledKeylock: Bool? = nil, fluxEnabled: Bool = false,
         committed: @escaping (UInt64) -> Void = { _ in }
     ) async throws {
         guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
@@ -443,14 +443,16 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             do {
                 try await submitLoad(
                     asset: asset, track: track, deck: deck, synced: synced, sourceFrame: sourceFrame,
-                    loop: loop, recalledKeylock: recalledKeylock, fluxEnabled: fluxEnabled, committed: committed)
+                    loop: loop, armLoop: armLoop, recalledKeylock: recalledKeylock, fluxEnabled: fluxEnabled,
+                    committed: committed)
                 return
             } catch TransportError.sourceCold where attempt < 2 { try Task.checkCancellation() }
         }
     }
     private func submitLoad(
         asset: PCMAsset, track: Track, deck: DeckID, synced: Bool, sourceFrame: Double,
-        loop: Range<Double>?, recalledKeylock: Bool?, fluxEnabled: Bool, committed: @escaping (UInt64) -> Void
+        loop: Range<Double>?, armLoop: Bool, recalledKeylock: Bool?, fluxEnabled: Bool,
+        committed: @escaping (UInt64) -> Void
     ) async throws {
         guard core.snapshot()?[deck].phase.active != true else { throw TransportError.protectedDeck }
         let keylock = recalledKeylock ?? requestedKeylock(deck)
@@ -460,7 +462,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let map = track.adaptiveMap
         let generation = try core.reserveLoad(
             asset, deck: deck, grid: grid, sourceFrame: sourceFrame, synced: synced, keylock: keylock, adaptiveMap: map,
-            resetMasterTempoWhenIdle: true, loop: loop, fluxEnabled: fluxEnabled)
+            resetMasterTempoWhenIdle: true, loop: loop, armLoop: armLoop, fluxEnabled: fluxEnabled)
+        let activeLoop = armLoop ? loop : nil
         var submitted = false
         var ownedTicket: UInt64 = 0
         defer {
@@ -481,8 +484,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         }
         ownedTicket = try await asset.prepareSource(
             .init(
-                position: sourceFrame, speed: preloadSpeed, loopStart: loop?.lowerBound ?? 0,
-                loopEnd: loop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && loop != nil),
+                position: sourceFrame, speed: preloadSpeed, loopStart: activeLoop?.lowerBound ?? 0,
+                loopEnd: activeLoop?.upperBound ?? 0, keylock: keylock, reserveContinuing: fluxEnabled && activeLoop != nil),
             generation: generation)
         let deadline = ContinuousClock.now + .seconds(2)
         while true {

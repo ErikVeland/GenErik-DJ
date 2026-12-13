@@ -24,7 +24,7 @@ struct DeckRecall: Codable, Equatable, Sendable {
         init(track: Track, playback: DeckPlaybackSnapshot) {
             audioIdentity = track.nativePlaybackIdentity ?? track.analysis.contentSHA256
             sourceFrame = playback.loopRolling || playback.touchActive ? playback.continuingFrame : playback.sourceFrame
-            loop = playback.loopEnabled && !playback.loopRolling
+            loop = playback.loopEnd > playback.loopStart && !playback.loopRolling
                 ? .init(start: playback.loopStart, end: playback.loopEnd) : nil
             synced = playback.synced
             keylock = playback.keylock

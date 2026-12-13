@@ -6883,7 +6883,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
     if (c.kind == TDJ_LOAD) {
         if (d->state == TDJ_PLAYING || d->state == TDJ_QUEUED)
             return TDJ_PROTECTED;
-        if (!c.asset || c.flag < 0 || c.flag > (15 | TDJ_LOAD_RESET_IDLE_TEMPO | TDJ_LOAD_FLUX) ||
+        if (!c.asset || c.flag < 0 || c.flag > (15 | TDJ_LOAD_RESET_IDLE_TEMPO | TDJ_LOAD_FLUX | TDJ_LOAD_INACTIVE_LOOP) ||
             !isfinite(c.value) || c.value < 0 ||
             c.value >= c.asset->frames || !isfinite(c.value2) || c.value2 < 0 || !isfinite(c.value3))
             return TDJ_INVALID;
@@ -6898,7 +6898,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                                .keylock = (c.flag & 8) != 0,
                                .flux_enabled = (c.flag & TDJ_LOAD_FLUX) != 0,
                                .position = c.value,
-                               .loop_enabled = loop,
+                               .loop_enabled = loop && !(c.flag & TDJ_LOAD_INACTIVE_LOOP),
                                .loop_start = c.load_loop_start,
                                .loop_end = c.load_loop_end,
                                .bpm = c.value2,

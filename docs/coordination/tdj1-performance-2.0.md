@@ -46,3 +46,9 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. P05 stays open for the current source.
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
+
+### First Play after relaunch
+
+Build 359 turns a saved active loop back on at launch. Its first Play can wrap at the old Loop Out. The TDJ1 replay retained the loop bounds and cleared the active flag for all 48 restored sessions. The 96 ordinary first-Play cases went past Loop Out. The 96 armed-loop controls wrapped.
+
+The 2.0 recall path now loads the saved bounds with the loop off. It prepares normal playback on the loaded deck. The saved source position and the existing session format still apply. The launch position after TDJ1's original media decoder becomes ready remains open under B04. [Original session comparison](fidelity-1.5.1.md#r994-first-play-after-session-recall)
