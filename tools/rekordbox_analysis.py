@@ -15,6 +15,8 @@ from rekordbox_roundtrip import HarnessError, contained_path
 MAX_BYTES = 16 * 1024 * 1024
 ENVELOPE = struct.Struct(">4sII")
 BEAT = struct.Struct(">HHI")
+EXTENDED_HEADER_SIZE = 56
+EXTENDED_GRID_LAYOUT = 0x01000002
 
 
 @dataclass
@@ -92,6 +94,22 @@ def primary_beats(header, tag):
     return beats
 
 
+def extended_fields(header, tag):
+    if header != EXTENDED_HEADER_SIZE or (len(tag) - header) % 2:
+        raise ValueError("Invalid extended beatgrid layout.")
+    layout, = struct.unpack_from(">I", tag, 16)
+    fields = {"layout": f"{layout:08x}", "grid_sha256": sha256(tag).hexdigest()}
+    if layout != EXTENDED_GRID_LAYOUT:
+        return fields
+    first = BEAT.unpack_from(tag, 24)
+    last = BEAT.unpack_from(tag, 32)
+    count, checksum = struct.unpack_from(">II", tag, 40)
+    if len(tag) - header != count * 2:
+        raise ValueError("Invalid extended beatgrid length.")
+    return {**fields, "beat_count": count, "first_beat": beat_receipt(first if any(first) else None),
+            "last_beat": beat_receipt(last if any(last) else None), "primary_checksum": checksum}
+
+
 def capture_grid(root, analysis_path, expected_media, normalise_media, extended=False):
     if not analysis_path:
         return unavailable("Native analysis path is missing.")
@@ -122,10 +140,7 @@ def capture_grid(root, analysis_path, expected_media, normalise_media, extended=
         header, tag = tags[grid_tag]
         receipt = {"file_sha256": sha256(data).hexdigest()}
         if extended:
-            # Compare the complete extended tag as bytes. Its beat data is not decoded here.
-            if header != 56 or (len(tag) - header) % 2:
-                raise ValueError("Invalid extended beatgrid layout.")
-            receipt["grid_sha256"] = sha256(tag).hexdigest()
+            receipt.update(extended_fields(header, tag))
             return GridCapture(receipt)
         beats = primary_beats(header, tag)
         receipt.update(beat_count=len(beats), grid_sha256=sha256(tag[header:]).hexdigest())
@@ -138,6 +153,23 @@ def beat_receipt(beat):
     if beat is None:
         return None
     return dict(zip(("bar_beat", "bpm_x100", "time_ms"), beat))
+
+
+def compare_grid_pair(primary, extended):
+    for capture in (primary, extended):
+        if "issue" in capture.receipt:
+            return {"status": "unverified", "issue": capture.receipt["issue"]}
+    if "primary_checksum" not in extended.receipt:
+        return {"status": "unverified", "issue": "Extended beatgrid layout is unsupported."}
+    beats = primary.beats
+    expected = {
+        "beat_count": len(beats),
+        "first_beat": beat_receipt(beats[0] if beats else None),
+        "last_beat": beat_receipt(beats[-1] if beats else None),
+        "primary_checksum": sum(sum(beat) for beat in beats) & 0xffffffff,
+    }
+    differences = [name for name, value in expected.items() if extended.receipt[name] != value]
+    return {"status": "different", "fields": differences} if differences else {"status": "consistent"}
 
 
 def compare_grids(before, after):

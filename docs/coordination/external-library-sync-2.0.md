@@ -86,6 +86,12 @@ The comparison requires the same native content ID, unique UUID and unique media
 
 A controlled edit in a public USB analysis copy moved the second of 368 beats by 11 ms. The checker found that change with identical database bytes and an unchanged extended grid. The public desktop sample had an unresolved media path and remained unverified. The test used synthetic database links and preserved the downloaded fixtures. All 64 focused rekordbox tests passed. The local receipt is in `TestBuilds/r994-rekordbox-analysis/`. Vendor read-back after restart remains open. [Pinned public fixtures](https://github.com/dylanljones/pyrekordbox/tree/50b4604d98dfd52740aa9e76d80c3a32dfa451ba/.testdata)
 
+### Primary and extended grid agreement
+
+The native comparison now reports `grid_pair` for each capture. For the observed `PQT2` layout it compares the declared beat count, first and last beats, and the primary-grid checksum with `PQTZ`. The whole-tag digest still records changes to the extended bytes. Matching fields establish consistency for these checks. The per-beat extended encoding remains opaque. Missing tags and other layouts leave the pair unverified. [Extended grid layout](https://pyrekordbox.readthedocs.io/en/latest/formats/anlz.html#pqt2-extended-nxs2-beat-grid-tag)
+
+The untouched public desktop and USB pairs passed with 257 and 368 beats. The 11 ms edit in the USB copy changed an interior beat. The checker reported a checksum mismatch after the edit because the original extended grid stayed in place. In a sample of 1,000 analysis pairs from the synthetic T5 export, every `.DAT` held a primary grid and no `.EXT` held an extended grid. The archive supplies primary-grid fixtures. Vendor read-back after restart still requires actual before and after exports. All 66 focused rekordbox tests passed. The receipts are in `TestBuilds/r994-rekordbox-grid-consistency/`.
+
 ## R994 Traktor Pro NML qualification
 
 Three public samples have NML version 20 and the program label `Traktor Pro 4`. The labels omit the patch version. All 16 collection entries have an `AUDIO_ID` and one `CUE_V2/GRID` marker with its own BPM. Each entry also carries a track-level `TEMPO`. [Pinned public samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)

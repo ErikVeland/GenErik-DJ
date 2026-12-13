@@ -32,8 +32,15 @@ def analysis_file(media, beats=None, extended=None):
         header = struct.pack(">III", 0, 0x80000, len(beats))
         data += tag(b"PQTZ", header, b"".join(struct.pack(">HHI", *beat) for beat in beats))
     if extended is not None:
-        data += tag(b"PQT2", bytes(44), extended)
+        data += tag(b"PQT2", extended[:44], extended[44:])
     return struct.pack(">4sII", b"PMAI", 28, 28 + len(data)) + bytes(16) + data
+
+
+def extended_grid(beats, layout=0x01000002):
+    anchors = b"".join(struct.pack(">HHI", *beat) for beat in (beats[0], beats[-1])) if beats else bytes(16)
+    checksum = sum(sum(beat) for beat in beats) & 0xffffffff
+    return (struct.pack(">III", 0, layout, 0) + anchors
+            + struct.pack(">IIII", len(beats), checksum, 0, 0) + bytes(2 * len(beats)))
 
 
 class RekordboxDatabaseCaptureTests(unittest.TestCase):
@@ -149,11 +156,10 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
     def test_binds_changed_beats_and_extended_grid_to_the_same_content(self):
         before, after = self.analysis_roots()
         beats = [(1, 12400, 375), (2, 12400, 858)]
-        for root, events, extended in ((before, beats, b"\x00\x01"),
-                                        (after, [beats[0], (3, 12600, 850)], b"\x00\x02")):
+        for root, events in ((before, beats), (after, [beats[0], (3, 12600, 850)])):
             path = root / ANALYSIS_PATH[1:]
             path.write_bytes(analysis_file(MEDIA_PATH, events))
-            path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=extended))
+            path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=extended_grid(events)))
         inputs = [path for root in (before, after) for path in root.rglob("ANLZ0000.*")]
         hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs]
         report, track = self.grid_report(before, after)
@@ -164,8 +170,46 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
             "after": {"bar_beat": 3, "bpm_x100": 12600, "time_ms": 850},
         })
         self.assertEqual(track["extended"]["status"], "changed")
+        self.assertEqual(track["extended"]["after"]["beat_count"], 2)
+        self.assertEqual(track["grid_pair"], {
+            "before": {"status": "consistent"},
+            "after": {"status": "consistent"},
+        })
         self.assertEqual([hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs], hashes)
         self.assertNotIn("Set A", json.dumps(report["analysis_grids"]))
+
+    def test_detects_an_outdated_extended_grid_when_only_an_interior_beat_moves(self):
+        before, after = self.analysis_roots()
+        original = [(1, 12400, 375), (2, 12400, 858), (3, 12400, 1342)]
+        edited = [original[0], (2, 12400, 870), original[-1]]
+        for root, beats in ((before, original), (after, edited)):
+            path = root / ANALYSIS_PATH[1:]
+            path.write_bytes(analysis_file(MEDIA_PATH, beats))
+            path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=extended_grid(original)))
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["primary"]["status"], "changed")
+        self.assertEqual(track["extended"]["status"], "unchanged")
+        self.assertEqual(track["grid_pair"], {
+            "before": {"status": "consistent"},
+            "after": {"status": "different", "fields": ["primary_checksum"]},
+        })
+
+    def test_checks_extended_grid_length_and_reports_an_unknown_layout(self):
+        before, after = self.analysis_roots()
+        path = after / ANALYSIS_PATH[1:]
+        beats = [(1, 12400, 375)]
+        path.write_bytes(analysis_file(MEDIA_PATH, beats))
+        ext = path.with_suffix(".EXT")
+        ext.write_bytes(analysis_file(MEDIA_PATH, extended=extended_grid(beats)[:-2]))
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["extended"]["after"]["issue"], "Invalid extended beatgrid length.")
+        self.assertEqual(track["grid_pair"]["after"]["status"], "unverified")
+        ext.write_bytes(analysis_file(MEDIA_PATH, extended=extended_grid(beats, layout=0xf0000002)))
+        _, track = self.grid_report(before, after)
+        self.assertIn("grid_sha256", track["extended"]["after"])
+        self.assertEqual(track["grid_pair"]["after"], {
+            "status": "unverified", "issue": "Extended beatgrid layout is unsupported."
+        })
 
     def test_checks_the_full_media_path_and_treats_missing_tags_as_unknown(self):
         before, after = self.analysis_roots()
@@ -200,7 +244,7 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
         _, track = self.grid_report(before, after)
         self.assertEqual(track["primary"]["status"], "unverified")
         self.assertEqual(track["primary"]["after"]["issue"], "Invalid analysis file header.")
-        path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=b"\0"))
+        path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=extended_grid([]) + b"\0"))
         _, track = self.grid_report(before, after)
         self.assertEqual(track["extended"]["after"]["issue"], "Invalid extended beatgrid layout.")
         self.edit_after("UPDATE djmdContent SET AnalysisDataPath = '/PIONEER/USBANLZ/../../other.DAT' WHERE ID = '10';")

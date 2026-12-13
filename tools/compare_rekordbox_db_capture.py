@@ -11,7 +11,7 @@ import re
 import sqlite3
 from typing import Optional
 
-from rekordbox_analysis import capture_grid, compare_grids
+from rekordbox_analysis import capture_grid, compare_grid_pair, compare_grids
 from rekordbox_roundtrip import HarnessError, file_url, location_key, read_xml_with_digest, snapshot
 from sqlite_capture import (
     SQLiteCaptureError as RekordboxCaptureError,
@@ -100,15 +100,21 @@ def compare_analysis(before, after, before_root, after_root):
         same_media = (left.media and left.media == right.media and all(counts[left.media] == 1 for counts in media))
         if not (same_uuid and same_media):
             issue = "Native UUID is missing, changed or ambiguous." if not same_uuid else "Native media path is missing, changed or ambiguous."
+            unverified = {"status": "unverified", "issue": issue}
             results.append({"id": key, "identity": "unverified", "issue": issue, "primary": {"status": "unverified"},
-                            "extended": {"status": "unverified"}})
+                            "extended": {"status": "unverified"}, "grid_pair": {"before": unverified, "after": unverified}})
             continue
-        result = {"id": key, "identity": "same"}
-        for kind, extended in (("primary", False), ("extended", True)):
-            captures = [capture_grid(root, track.path, track.media, native_location, extended=extended)
-                        for root, track in zip(roots, (left, right))]
-            result[kind] = compare_grids(*captures)
-        results.append(result)
+        primary = [capture_grid(root, track.path, track.media, native_location) for root, track in zip(roots, (left, right))]
+        extended = [capture_grid(root, track.path, track.media, native_location, extended=True)
+                    for root, track in zip(roots, (left, right))]
+        results.append({
+            "id": key,
+            "identity": "same",
+            "primary": compare_grids(*primary),
+            "extended": compare_grids(*extended),
+            "grid_pair": {phase: compare_grid_pair(pqtz, pqt2)
+                          for phase, pqtz, pqt2 in zip(("before", "after"), primary, extended)},
+        })
     return {"tracks": results, "added": sorted(second.keys() - first.keys()), "removed": sorted(first.keys() - second.keys())}
 
 
