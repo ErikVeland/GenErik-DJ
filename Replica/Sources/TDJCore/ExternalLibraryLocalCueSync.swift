@@ -78,10 +78,13 @@ package struct ExternalLibraryLocalCueSync: Sendable {
 
     /// Call with the latest state inside the local preparation writer's transaction.
     package func stage(
-        _ proposal: ExternalLibrarySyncProposal, library: LibrarySnapshot, performance: PerformancePreparation
+        _ proposal: ExternalLibrarySyncProposal, library: LibrarySnapshot, performance: PerformancePreparation,
+        checkWorkAllowed: () throws -> Void = {}
     ) throws -> PerformancePreparation {
+        try checkWorkAllowed()
         guard proposal.conflicts.isEmpty else { throw ExternalLibraryLocalCueSyncError.invalidProposal }
-        let state = try captureState(library: library, performance: performance)
+        let state = try captureState(library: library, performance: performance, checkWorkAllowed: checkWorkAllowed)
+        try checkWorkAllowed()
         guard try state.revision() == proposal.localRevision else {
             throw ExternalLibraryLocalCueSyncError.staleRevision
         }
@@ -89,6 +92,7 @@ package struct ExternalLibraryLocalCueSync: Sendable {
         var updated = performance
         var applied = Set<ExternalTrackIdentity>()
         for write in proposal.writes where write.target == .local {
+            try checkWorkAllowed()
             let fields = write.fields
             guard write.expectedRevision == proposal.localRevision, !fields.isEmpty,
                 fields.key == .unknown, fields.beatGrid == .unknown,
@@ -106,14 +110,18 @@ package struct ExternalLibraryLocalCueSync: Sendable {
                 updated.memoryMarksByTrack?[track.link.trackID] = marks
             }
         }
+        try checkWorkAllowed()
         return updated
     }
 
-    private func captureState(library: LibrarySnapshot, performance: PerformancePreparation) throws -> CapturedState {
+    private func captureState(
+        library: LibrarySnapshot, performance: PerformancePreparation, checkWorkAllowed: () throws -> Void = {}
+    ) throws -> CapturedState {
         guard !libraryID.isEmpty, Set(links.map(\.identity)).count == links.count,
             Set(links.map(\.trackID)).count == links.count
         else { throw ExternalLibraryLocalCueSyncError.invalidLink }
         let linkedTracks = try links.sorted { $0.identity.nativeID < $1.identity.nativeID }.map { link in
+            try checkWorkAllowed()
             guard link.identity.libraryID == libraryID, !link.identity.nativeID.isEmpty, !link.contentSHA256.isEmpty,
                 let track = library.track(id: link.trackID), track.analysis.contentSHA256 == link.contentSHA256,
                 track.analysis.sampleRate.isFinite, track.analysis.sampleRate > 0, track.analysis.frameCount > 0

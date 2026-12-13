@@ -118,7 +118,13 @@ The 5.8.6 export supplied eight memory cues. The 6.6.2 control supplied none and
 
 The local cue adapter captures the linked audio identity, clock, Hot Cues and memory lists. The revision also covers reserved grid slots. A reviewed edit applies to the latest preparation only when this revision matches. It preserves unrelated settings, rejects invalid loop bounds and keeps GenErik's grid cues out of the exported Hot Cue slots. A cleared Hot Cue list also protects its empty slots from later legacy imports.
 
-The staged result uses the existing `performance.json` storage. A save and reopen check preserves the memory-loop order and repeated entries. All 87 focused Swift tests passed. The evidence is in `TestBuilds/r994-local-cue-sync/`. The current adapter stages track cue fields. Live memory-loop recall, coordinator integration for local writes, other local fields and vendor restart checks remain open. [Local cue adapter](../../Replica/Sources/TDJCore/ExternalLibraryLocalCueSync.swift)
+The staged result uses the existing `performance.json` storage. A save and reopen check preserves the memory-loop order and repeated entries. All 87 focused Swift tests passed. The evidence is in `TestBuilds/r994-local-cue-sync/`. The current adapter stages track cue fields. [Local cue adapter](../../Replica/Sources/TDJCore/ExternalLibraryLocalCueSync.swift)
+
+### Apply reviewed local cue edits
+
+The app stages reviewed cue edits on its background queue. It checks the existing playback and touch gate during preparation and before publishing. If library or performance state changes during staging, it checks the proposal again against the latest state. A newer linked cue makes the proposal stale. Unrelated preparation changes remain in place.
+
+Accepted edits enter the app's ordinary performance save queue. The offline application checks cover a save and reopen, an unrelated setting changed in flight, a newer cue edit and playback protection activated during staging. All 77 focused Swift tests passed. Evidence is in `TestBuilds/r994-local-cue-apply/`. Live memory-loop recall, the qualified vendor workflow and restart checks remain open. [Application path](../../Replica/Sources/TDJInterface/PerformanceModel.swift)
 
 ## R994 Traktor Pro NML qualification
 

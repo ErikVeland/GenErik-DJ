@@ -155,6 +155,43 @@ extension ReplicaModel: PerformanceDisplayFrameClient {
 }
 
 extension ReplicaModel {
+    private static let localCueStaging = BackgroundFileWork(label: "org.generikdj.local-cue-staging")
+
+    /// Publish the reviewed local cue update, then queue the ordinary performance save.
+    func applyReviewedLocalCueEdits(
+        _ proposal: ExternalLibrarySyncProposal, using adapter: ExternalLibraryLocalCueSync,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}
+    ) async throws {
+        guard proposal.writes.contains(where: { $0.target == .local }) else { return }
+        let core = playback.core
+        let check: ExternalLibrarySyncCheck = {
+            try WaveformWork.check(core)
+            try checkWorkAllowed()
+        }
+        while true {
+            try check()
+            let generation = localCueInputGeneration
+            let librarySource = libraryReadSource()
+            let performanceSource = BackgroundOwnedValue(performance)
+            let result = await Self.localCueStaging.run {
+                librarySource.withValue { library in
+                    performanceSource.withValue { performance in
+                        Result {
+                            try adapter.stage(proposal, library: library, performance: performance,
+                                              checkWorkAllowed: check)
+                        }
+                    }
+                }
+            }
+            try check()
+            // Re-stage against the latest values if an edit arrived while the worker was busy.
+            guard generation == localCueInputGeneration else { continue }
+            performance = try result.get()
+            savePerformance()
+            return
+        }
+    }
+
     public func synchronizeGridCue(trackID: String, grid: BeatGrid) {
         guard let track = library.tracks.first(where: { $0.id == trackID }), grid.anchorFrame >= 0,
             grid.anchorFrame < Double(track.analysis.frameCount)

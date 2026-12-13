@@ -23,7 +23,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var arrangementTaskContexts: [String: MusicalStructureContext] = [:]
     @ObservationIgnored var arrangementTasks: [String: Task<ArrangementPreparationResult, Never>] = [:]
     @ObservationIgnored var arrangementWriters: [String: CoalescingFileWriter<ArrangementCache>] = [:]
-    public var performance = PerformancePreparation()
+    @ObservationIgnored private(set) var localCueInputGeneration: UInt64 = 0
+    public var performance = PerformancePreparation() {
+        didSet { localCueInputGeneration &+= 1 }
+    }
     var analysisConfiguration: AnalysisConfiguration { performance.tempoDetectionRange.configuration }
     let recoveryState = RecoveryState()
     public var frozen: Set<DeckID> = []
@@ -84,6 +87,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 if notify {
                     libraryObservation.withMutation(of: self, keyPath: \.library) {
                         storedLibrary = newValue
+                        localCueInputGeneration &+= 1
                         loadedTrackCache.removeAll(keepingCapacity: true)
                     }
                 } else {
@@ -96,6 +100,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             libraryObservation.access(self, keyPath: \.library)
             libraryObservation.willSet(self, keyPath: \.library)
             defer {
+                localCueInputGeneration &+= 1
                 loadedTrackCache.removeAll(keepingCapacity: true)
                 libraryObservation.didSet(self, keyPath: \.library)
             }
