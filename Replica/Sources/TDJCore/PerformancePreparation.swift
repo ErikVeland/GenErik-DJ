@@ -19,11 +19,21 @@ public struct PerformanceCue: Codable, Equatable, Sendable {
         self.sectionName = sectionName
         self.sectionColour = sectionColour
     }
+
+    func fits(before frameLimit: Double = .infinity) -> Bool {
+        guard frame.isFinite, frame >= 0, frame < frameLimit else { return false }
+        if category == .loop {
+            guard let loopEnd else { return false }
+            return loopEnd.isFinite && loopEnd > frame && loopEnd <= frameLimit
+        }
+        return loopEnd == nil
+    }
 }
 
 /// Independent performance state with separately retained imported-cue history.
 public struct PerformancePreparation: Codable, Sendable {
     public var cues: [String: [Int: PerformanceCue]] = [:]
+    package var memoryMarksByTrack: [String: [PerformanceCue]]? = nil
     public var sectionCueTracks: Set<String>? = nil
     public static let quantizeSizes: [Double] = [0.25, 0.5, 1, 4]
     public var quantize: Double = 0.5
@@ -140,11 +150,12 @@ public struct PerformancePreparation: Codable, Sendable {
             deckLoopBeats?.allSatisfy { DeckID(rawValue: $0.key) != nil && Self.loopSizes.contains($0.value) } ?? true,
             cues.values.allSatisfy({ slots in
                 slots.allSatisfy { slot, cue in
-                    (0..<8).contains(slot) && cue.frame.isFinite && cue.frame >= 0
-                        && (cue.loopEnd.map { $0.isFinite && $0 > cue.frame } ?? true)
-                        && (cue.category == .loop ? cue.loopEnd != nil : cue.loopEnd == nil)
+                    (0..<8).contains(slot) && cue.fits()
                 }
-            })
+            }),
+            memoryMarksByTrack?.values.allSatisfy({ marks in
+                marks.allSatisfy { $0.category != .grid && $0.fits() }
+            }) ?? true
         else { throw TransportError.invalid }
     }
 }

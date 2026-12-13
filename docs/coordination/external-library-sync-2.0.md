@@ -112,7 +112,13 @@ The shared model stores a complete memory cue and loop list in its own track fie
 
 The merge can apply a Hot Cue edit independently from a memory-loop edit. Different changes to the same memory list produce a conflict because the marks lack independent slot IDs. The transaction checks that a requested list was observed and that the staged document retains unrelated memory marks.
 
-The 5.8.6 export supplied eight memory cues. The 6.6.2 control supplied none and remained unknown. The disposable loop-edit input supplied four memory records, including two loops. Positions, bounds and labels survived mapping and JSON read-back. All 56 focused Swift tests passed. The receipts are in `TestBuilds/r994-sync-memory-marks/`. The local performance and vendor write paths still need integration and restart verification. [Snapshot model](../../Replica/Sources/TDJCore/ExternalLibrarySync.swift)
+The 5.8.6 export supplied eight memory cues. The 6.6.2 control supplied none and remained unknown. The disposable loop-edit input supplied four memory records, including two loops. Positions, bounds and labels survived mapping and JSON read-back. All 56 focused Swift tests passed. The receipts are in `TestBuilds/r994-sync-memory-marks/`. [Snapshot model](../../Replica/Sources/TDJCore/ExternalLibrarySync.swift)
+
+### Stage edits to local performance preparation
+
+The local cue adapter captures the linked audio identity, clock, Hot Cues and memory lists. The revision also covers reserved grid slots. A reviewed edit applies to the latest preparation only when this revision matches. It preserves unrelated settings, rejects invalid loop bounds and keeps GenErik's grid cues out of the exported Hot Cue slots. A cleared Hot Cue list also protects its empty slots from later legacy imports.
+
+The staged result uses the existing `performance.json` storage. A save and reopen check preserves the memory-loop order and repeated entries. All 87 focused Swift tests passed. The evidence is in `TestBuilds/r994-local-cue-sync/`. The current adapter stages track cue fields. Live memory-loop recall, coordinator integration for local writes, other local fields and vendor restart checks remain open. [Local cue adapter](../../Replica/Sources/TDJCore/ExternalLibraryLocalCueSync.swift)
 
 ## R994 Traktor Pro NML qualification
 
