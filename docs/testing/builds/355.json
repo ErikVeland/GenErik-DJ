@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 117.97,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-13",
+      "request": "R1045",
+      "report": "Erik confirmed that Inspector Norse shows section colours in the track overview on the A10X iPad."
+    }
+  ],
   "log": "TestBuilds/ipad/build-355.log",
   "build": 355,
   "app": "TestBuilds/ipad/355/GenErikDJ.app",
@@ -16,7 +22,7 @@
   "requestIDs": [
     "R1045"
   ],
-  "verification": "Three focused Mac checks passed. The loaded track saved sections after both decks stopped with the performance session open. Saved sections, cues and the grid passed the edit checks. A USB check on the A10X found a new version 6 arrangement for Inspector Norse with nine sections. Visual acceptance is open.",
+  "verification": "Three focused Mac checks passed. The loaded track saved sections after both decks stopped with the performance session open. Saved sections, cues and the grid passed the edit checks. A USB check on the A10X found a new version 6 arrangement for Inspector Norse with nine sections. Erik verified the section colours in the iPad overview.",
   "acceptance": "Load Inspector Norse from Music and stop both decks. Leave the app open. Check that the app saves song sections and shows their colours.",
   "installedUTC": "2026-12-13T10:26:36.608091+00:00",
   "launchedUTC": "2026-12-13T10:26:36.955970+00:00",
