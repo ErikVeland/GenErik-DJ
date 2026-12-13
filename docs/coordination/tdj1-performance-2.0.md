@@ -54,3 +54,9 @@ Build 359 turns a saved active loop back on at launch. Its first Play can wrap a
 The 2.0 recall path now loads the saved bounds with the loop off. It prepares normal playback on the loaded deck. The saved source position and the existing session format still apply. The launch position after TDJ1's original media decoder becomes ready remains open under B04. [Original session comparison](fidelity-1.5.1.md#r994-first-play-after-session-recall)
 
 Build 360 passed the resident and streamed relaunch replays. Both retained the loop bounds after saving again. The first Play continued past Loop Out. Legacy state decoding and both missing-track controls passed. The native armed-load control still wrapped. The affected Mac targets compiled on retry after a branch switch interrupted the first compile. Logs are in `TestBuilds/r994-inactive-loop-recall/`. [Build record](../testing/builds/360.json)
+
+### Choose a deck from the iPad library
+
+The archived iPad loader claims only contacts within 20 points of the handle centre. Build 360 loaded deck A or B from the two stationary touches outside that range. The iPad now applies the handle rule to release as well as drag. The phone and VoiceOver load actions retain their existing entry points. This updates the iPad edge-tap behaviour in R582.
+
+The host replay matched 126 of 126 directional load decisions and both outside-handle taps. Four additional iPad checks passed at compact and tall sizes. Three checks passed for the separate compact edge-tap behaviour. B02 is a host match for these vectors. Verify physical touch and queued-deck protection during the A10X mix. Logs are in `TestBuilds/r994-loader-contacts/`. [Archive loader replay](../../tools/fidelity/arm_loader.py)

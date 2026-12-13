@@ -49,6 +49,16 @@ import Testing
     #expect(destination == (start < 0.25 ? .a : start > 0.75 ? .b : nil))
 }
 
+@Test(arguments: [56.0, TallLoadSliderMetrics.height + 8], [0.125, 0.875])
+func iPadLoaderIgnoresTapsOutsideTheKnob(height: Double, position: Double) {
+    var session = LoadSliderGestureSession()
+    let point = SurfacePoint(id: 1, x: 0.5, y: position)
+    _ = session.handle(.init(phase: .began, points: [point], ending: []),
+        height: height, edgeTapThreshold: 0.25, requiresKnobContact: true)
+    #expect(session.handle(.init(phase: .ended, points: [point], ending: [1]),
+        height: height, edgeTapThreshold: 0.25, requiresKnobContact: true) == nil)
+}
+
 @Test(arguments: [-1.0, 1.0]) func tallLoadSliderFollowsTheFingerUntilItsEndpoint(direction: Double) {
     var session = LoadSliderGestureSession()
     func event(_ phase: SurfaceEvent.Phase, distance: Double) -> SurfaceEvent {

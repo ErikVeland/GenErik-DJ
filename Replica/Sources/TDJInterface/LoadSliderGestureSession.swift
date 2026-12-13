@@ -75,7 +75,7 @@ struct LoadSliderGestureSession {
             }
         }
         guard event.phase == .ended, event.ending.contains(owner) else { return nil }
-        let edgeTap = edgeTapThreshold.flatMap { threshold -> DeckID? in
+        let edgeTap = (requiresKnobContact ? nil : edgeTapThreshold).flatMap { threshold -> DeckID? in
             guard abs(distance) <= edgeTapMovementTolerance else { return nil }
             if originY <= threshold { return .a }
             if originY >= 1 - threshold { return .b }
