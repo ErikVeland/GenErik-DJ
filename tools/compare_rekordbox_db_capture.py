@@ -2,14 +2,16 @@
 """Compare closed, authorised plaintext rekordbox desktop database captures."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import sqlite3
 from typing import Optional
 
+from rekordbox_analysis import capture_grid, compare_grids
 from rekordbox_roundtrip import HarnessError, file_url, location_key, read_xml_with_digest, snapshot
 from sqlite_capture import (
     SQLiteCaptureError as RekordboxCaptureError,
@@ -66,6 +68,50 @@ def native_location(path):
     return location_key(file_url(path)) if path.startswith("/") else None
 
 
+@dataclass
+class AnalysisTrack:
+    uuid: str
+    media: Optional[str]
+    path: Optional[str]
+
+
+def analysis_tracks(connection):
+    columns = {row[1] for row in connection.execute("PRAGMA main.table_info(djmdContent)")}
+    if "AnalysisDataPath" not in columns:
+        raise RekordboxCaptureError("The native collection lacks an analysis path field.")
+    rows = connection.execute("SELECT ID, UUID, FolderPath, AnalysisDataPath FROM djmdContent NOT INDEXED")
+    return {key: AnalysisTrack(uuid, native_location(path), analysis)
+            for key, uuid, path, analysis in text_keyed_rows(rows)}
+
+
+def compare_analysis(before, after, before_root, after_root):
+    roots = (before_root.expanduser().resolve(), after_root.expanduser().resolve())
+    if not all(root.is_dir() for root in roots):
+        raise RekordboxCaptureError("Use two capture directories that contain the PIONEER folder.")
+    first, second = analysis_tracks(before), analysis_tracks(after)
+    collections = (first, second)
+    uuids = [Counter(track.uuid for track in tracks.values()) for tracks in collections]
+    media = [Counter(track.media for track in tracks.values()) for tracks in collections]
+    results = []
+    for key in sorted(first.keys() & second.keys()):
+        left, right = first[key], second[key]
+        same_uuid = (isinstance(left.uuid, str) and left.uuid and left.uuid == right.uuid
+                     and all(counts[left.uuid] == 1 for counts in uuids))
+        same_media = (left.media and left.media == right.media and all(counts[left.media] == 1 for counts in media))
+        if not (same_uuid and same_media):
+            issue = "Native UUID is missing, changed or ambiguous." if not same_uuid else "Native media path is missing, changed or ambiguous."
+            results.append({"id": key, "identity": "unverified", "issue": issue, "primary": {"status": "unverified"},
+                            "extended": {"status": "unverified"}})
+            continue
+        result = {"id": key, "identity": "same"}
+        for kind, extended in (("primary", False), ("extended", True)):
+            captures = [capture_grid(root, track.path, track.media, native_location, extended=extended)
+                        for root, track in zip(roots, (left, right))]
+            result[kind] = compare_grids(*captures)
+        results.append(result)
+    return {"tracks": results, "added": sorted(second.keys() - first.keys()), "removed": sorted(first.keys() - second.keys())}
+
+
 def compare_xml(connection, path):
     root, digest = read_xml_with_digest(path)
     export = snapshot(root)
@@ -96,9 +142,12 @@ def compare_xml(connection, path):
 
 
 def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path] = None,
-                     after_xml: Optional[Path] = None) -> dict:
+                     after_xml: Optional[Path] = None, before_analysis: Optional[Path] = None,
+                     after_analysis: Optional[Path] = None) -> dict:
     if sqlite3.sqlite_version_info < (3, 37, 0):
         raise RekordboxCaptureError("Use SQLite 3.37 or later to identify ordinary tables.")
+    if (before_analysis is None) != (after_analysis is None):
+        raise RekordboxCaptureError("Supply both analysis capture directories.")
     original, edited = original.resolve(), edited.resolve()
     states = {path: capture_state(path) for path in (original, edited)}
     for path in states:
@@ -114,11 +163,13 @@ def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path]
             if before_version != after_version or signature != schema_digest(after):
                 raise RekordboxCaptureError("The native database schemas differ.")
             tables, unavailable = compare_tables(before, after)
-            xml = {}
+            linked = {}
             if before_xml is not None:
-                xml["before_xml"] = compare_xml(before, before_xml)
+                linked["before_xml"] = compare_xml(before, before_xml)
             if after_xml is not None:
-                xml["after_xml"] = compare_xml(after, after_xml)
+                linked["after_xml"] = compare_xml(after, after_xml)
+            if before_analysis is not None:
+                linked["analysis_grids"] = compare_analysis(before, after, before_analysis, after_analysis)
     except (sqlite3.Error, HarnessError) as error:
         raise RekordboxCaptureError(f"Cannot compare the captures. {error}") from error
     if any(capture_state(path) != state for path, state in states.items()):
@@ -131,7 +182,7 @@ def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path]
         "tables": tables,
         "unavailable_tables": unavailable,
         "tracks_with_changed_uuid": [row["id"] for row in tables["djmdContent"]["changed"] if "UUID" in row["columns"]],
-        **xml,
+        **linked,
     }
 
 
@@ -141,9 +192,12 @@ def main():
     parser.add_argument("after", type=Path, help="Closed native capture from after the edit and restart.")
     parser.add_argument("--before-xml", type=Path, help="Collection XML from the first capture.")
     parser.add_argument("--after-xml", type=Path, help="Collection XML from the second capture.")
+    parser.add_argument("--before-analysis", type=Path, help="Folder that contains PIONEER from the first capture.")
+    parser.add_argument("--after-analysis", type=Path, help="Folder that contains PIONEER from the second capture.")
     args = parser.parse_args()
     try:
-        result = compare_captures(args.before, args.after, before_xml=args.before_xml, after_xml=args.after_xml)
+        result = compare_captures(args.before, args.after, before_xml=args.before_xml, after_xml=args.after_xml,
+                                  before_analysis=args.before_analysis, after_analysis=args.after_analysis)
     except (OSError, RekordboxCaptureError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

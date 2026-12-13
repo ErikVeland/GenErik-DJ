@@ -72,6 +72,20 @@ A controlled tempo edit on a copy of the public database changed one existing tr
 
 The public v7 fixture failed the plaintext header check. Current-version qualification still needs paired XML and native captures from a named desktop version and an app read-back after restart. [Pinned rbox fixtures](https://github.com/dylanljones/rbox/tree/6d16c7b0047e1338e644346499d9daba647875d8/.testdata/RBv7)
 
+### Native rekordbox beatgrid evidence
+
+The native comparison can also inspect the analysis files that contain individual beat positions. Use the analysis roots that match the closed database captures. For each root, select the folder that contains `PIONEER/USBANLZ`. [Native analysis path](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html) · [Beatgrid data](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/anlz.html#_beat_grid_tag)
+
+```sh
+python3 tools/compare_rekordbox_db_capture.py before.sqlite after.sqlite \
+  --before-xml before.xml --after-xml after.xml \
+  --before-analysis before/share --after-analysis after/share
+```
+
+The comparison requires the same native content ID, unique UUID and unique media path in both captures. The embedded `PPTH` path must also match the native media path. The `PQTZ` result includes the beat count, digest and first changed beat. The index starts at zero. The `PQT2` result compares the complete extended grid tag by digest. Missing files, unresolved paths and unsupported tag layouts remain unverified. An explicit empty grid has zero beats. [Analysis tags](https://pyrekordbox.readthedocs.io/en/latest/formats/anlz.html)
+
+A controlled edit in a public USB analysis copy moved the second of 368 beats by 11 ms. The checker found that change with identical database bytes and an unchanged extended grid. The public desktop sample had an unresolved media path and remained unverified. The test used synthetic database links and preserved the downloaded fixtures. All 64 focused rekordbox tests passed. The local receipt is in `TestBuilds/r994-rekordbox-analysis/`. Vendor read-back after restart remains open. [Pinned public fixtures](https://github.com/dylanljones/pyrekordbox/tree/50b4604d98dfd52740aa9e76d80c3a32dfa451ba/.testdata)
+
 ## R994 Traktor Pro NML qualification
 
 Three public samples have NML version 20 and the program label `Traktor Pro 4`. The labels omit the patch version. All 16 collection entries have an `AUDIO_ID` and one `CUE_V2/GRID` marker with its own BPM. Each entry also carries a track-level `TEMPO`. [Pinned public samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)

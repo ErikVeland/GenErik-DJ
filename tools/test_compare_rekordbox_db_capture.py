@@ -2,6 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import struct
 import tempfile
 import unittest
 
@@ -16,6 +17,23 @@ CREATE TABLE djmdPlaylist (ID TEXT PRIMARY KEY, ParentID TEXT, Name TEXT);
 CREATE TABLE djmdSongPlaylist (ID TEXT PRIMARY KEY, PlaylistID TEXT, ContentID TEXT, TrackNo INTEGER);
 CREATE TABLE djmdKey (ID TEXT PRIMARY KEY, ScaleName TEXT);
 """
+
+ANALYSIS_PATH = "/PIONEER/USBANLZ/123/example/ANLZ0000.DAT"
+MEDIA_PATH = "C:/Music/Set A/One.wav"
+
+
+def analysis_file(media, beats=None, extended=None):
+    def tag(code, header, payload):
+        return struct.pack(">4sII", code, 12 + len(header), 12 + len(header) + len(payload)) + header + payload
+
+    path = (media + "\0").encode("utf-16be")
+    data = tag(b"PPTH", struct.pack(">I", len(path)), path)
+    if beats is not None:
+        header = struct.pack(">III", 0, 0x80000, len(beats))
+        data += tag(b"PQTZ", header, b"".join(struct.pack(">HHI", *beat) for beat in beats))
+    if extended is not None:
+        data += tag(b"PQT2", bytes(44), extended)
+    return struct.pack(">4sII", b"PMAI", 28, 28 + len(data)) + bytes(16) + data
 
 
 class RekordboxDatabaseCaptureTests(unittest.TestCase):
@@ -114,6 +132,95 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
         self.edit_after("ALTER TABLE djmdCue ADD COLUMN AnotherField TEXT;")
         with self.assertRaisesRegex(RekordboxCaptureError, "schemas differ"):
             compare_captures(self.before, self.after)
+
+    def analysis_roots(self):
+        roots = (self.root / "analysis-before", self.root / "analysis-after")
+        for database, root in zip((self.before, self.after), roots):
+            with sqlite3.connect(database) as connection:
+                connection.execute("ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath TEXT")
+                connection.execute("UPDATE djmdContent SET AnalysisDataPath = ? WHERE ID = '10'", (ANALYSIS_PATH,))
+            (root / ANALYSIS_PATH[1:]).parent.mkdir(parents=True)
+        return roots
+
+    def grid_report(self, before_root, after_root):
+        report = compare_captures(self.before, self.after, before_analysis=before_root, after_analysis=after_root)
+        return report, next(track for track in report["analysis_grids"]["tracks"] if track["id"] == "10")
+
+    def test_binds_changed_beats_and_extended_grid_to_the_same_content(self):
+        before, after = self.analysis_roots()
+        beats = [(1, 12400, 375), (2, 12400, 858)]
+        for root, events, extended in ((before, beats, b"\x00\x01"),
+                                        (after, [beats[0], (3, 12600, 850)], b"\x00\x02")):
+            path = root / ANALYSIS_PATH[1:]
+            path.write_bytes(analysis_file(MEDIA_PATH, events))
+            path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=extended))
+        inputs = [path for root in (before, after) for path in root.rglob("ANLZ0000.*")]
+        hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs]
+        report, track = self.grid_report(before, after)
+        self.assertEqual(report["tables"]["djmdContent"]["changed"], [])
+        self.assertEqual(track["primary"]["status"], "changed")
+        self.assertEqual(track["primary"]["first_difference"], {
+            "index": 1, "before": {"bar_beat": 2, "bpm_x100": 12400, "time_ms": 858},
+            "after": {"bar_beat": 3, "bpm_x100": 12600, "time_ms": 850},
+        })
+        self.assertEqual(track["extended"]["status"], "changed")
+        self.assertEqual([hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs], hashes)
+        self.assertNotIn("Set A", json.dumps(report["analysis_grids"]))
+
+    def test_checks_the_full_media_path_and_treats_missing_tags_as_unknown(self):
+        before, after = self.analysis_roots()
+        (before / ANALYSIS_PATH[1:]).write_bytes(analysis_file(MEDIA_PATH, []))
+        path = after / ANALYSIS_PATH[1:]
+        for media in ("C:/Other/One.wav", "?/One.wav"):
+            with self.subTest(media=media):
+                path.write_bytes(analysis_file(media, []))
+                _, track = self.grid_report(before, after)
+                self.assertEqual(track["primary"]["status"], "unverified")
+                self.assertEqual(track["primary"]["after"]["issue"], "Analysis media path does not match the database.")
+        path.write_bytes(analysis_file(MEDIA_PATH))
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["primary"]["status"], "unverified")
+        self.assertEqual(track["primary"]["before"]["beat_count"], 0)
+        self.assertEqual(track["primary"]["after"]["issue"], "Primary beatgrid tag is missing.")
+        self.assertEqual(track["extended"]["status"], "unverified")
+
+    def test_refuses_an_ambiguous_or_replaced_native_identity(self):
+        before, after = self.analysis_roots()
+        self.edit_after("UPDATE djmdContent SET UUID = 'demo-content-b' WHERE ID = '10';")
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["identity"], "unverified")
+        self.assertEqual(track["primary"]["status"], "unverified")
+
+    def test_rejects_analysis_path_traversal_and_incomplete_tags(self):
+        before, after = self.analysis_roots()
+        baseline = analysis_file(MEDIA_PATH, [(1, 12400, 375)])
+        (before / ANALYSIS_PATH[1:]).write_bytes(baseline)
+        path = after / ANALYSIS_PATH[1:]
+        path.write_bytes(baseline[:-1])
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["primary"]["status"], "unverified")
+        self.assertEqual(track["primary"]["after"]["issue"], "Invalid analysis file header.")
+        path.with_suffix(".EXT").write_bytes(analysis_file(MEDIA_PATH, extended=b"\0"))
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["extended"]["after"]["issue"], "Invalid extended beatgrid layout.")
+        self.edit_after("UPDATE djmdContent SET AnalysisDataPath = '/PIONEER/USBANLZ/../../other.DAT' WHERE ID = '10';")
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["primary"]["after"]["issue"], "Analysis path is outside the capture layout.")
+
+    def test_does_not_follow_an_analysis_symlink_out_of_the_capture(self):
+        before, after = self.analysis_roots()
+        original = self.root / "outside.DAT"
+        original.write_bytes(analysis_file(MEDIA_PATH, [(1, 12400, 375)]))
+        (before / ANALYSIS_PATH[1:]).write_bytes(original.read_bytes())
+        (after / ANALYSIS_PATH[1:]).symlink_to(original)
+        _, track = self.grid_report(before, after)
+        self.assertEqual(track["primary"]["status"], "unverified")
+        self.assertEqual(track["primary"]["after"]["issue"], "Analysis file is inaccessible or unsafe.")
+
+    def test_requires_both_analysis_capture_roots(self):
+        before, _ = self.analysis_roots()
+        with self.assertRaisesRegex(RekordboxCaptureError, "both analysis capture directories"):
+            compare_captures(self.before, self.after, before_analysis=before)
 
 
 if __name__ == "__main__":
