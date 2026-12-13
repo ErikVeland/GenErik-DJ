@@ -6,12 +6,22 @@ The [request ledger](requests.md) controls scope. Follow the [iPad feedback loop
 
 Use the current signed iPad build, the original Z1 and headphones. Use two decks in Mix mode. Record the build number and the first reproducible fault.
 
-1. Play a prepared track on deck A. Sweep the Z1 crossfader to both ends and back. Listen for unexpected silence or crackle. Confirm that playback continues without a restart.
+1. Play a prepared track on deck A. Sweep the Z1 crossfader to both ends and back. Check that A returns immediately from the B end without a restart. Listen for crackle.
 2. Keep deck A playing. Load a long, uncached and unanalysed track on deck B. Check that the master stays clean, the waveform stays steady and Play responds promptly.
-3. During the load, check headphone cueing and repeat the crossfader sweep. Check that each touch still responds.
-4. Fix the first reproducible blocker. Repeat the same check on the next build.
+3. During the load, repeat the crossfader sweep. Check that each touch still responds.
+4. Return the crossfader to A. Cue B in the Z1 headphones and start it with Sync on. If B has no usable grid, check that the app shows this. Use a track with a valid grid to check the synced entry.
+5. Check that B enters on the expected beat. Blend it into the master. Check that the master and headphone feeds stay independent.
+6. Fix the first reproducible blocker. Repeat the complete mix on the next build.
 
 See the [original live-test feedback](live-test-144.md) and [long-track load checks](live-waveform-continuity.md).
+
+### 13 December 2026 baseline
+
+The A10X iPad was absent from the Mac device list. [Signed build 351](../testing/builds/351.json) is ready for this pass. It has no recorded install or feedback. The first fault in the physical mix is unknown.
+
+Seven focused Mac tests passed on checkout source `8bd027e6`. All seven cold-load variants kept deck A's master and headphone samples equal to the uninterrupted control. The Z1 channel mapping, crossfader return and synced starts also passed in host fixtures. Log: `TestBuilds/r155-build-351-mix/host-checkout.log`. These tests use a newer checkout than the signed app.
+
+Keep R155 first. Run the full mix when the iPad and original Z1 are available. Choose a product fix from the first reproducible interruption.
 
 ## Next on the A10X
 
