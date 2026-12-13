@@ -1,0 +1,20 @@
+{
+  "notes": "R1046. Separate landmark editor taps and reject invalid regions when adding a hot cue. Retest Inspector Norse on the A10X.",
+  "sourceCommit": "92a270df3d1ba3417344f1f2395378f62ce4c39d",
+  "sourceSHA256": "243a2933125534c065670d2f91effc477679f72973de96ad5e788ed5d18008f5",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 191.9,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-357.log",
+  "build": 357,
+  "app": "TestBuilds/ipad/357/GenErikDJ.app",
+  "appSHA256": "1b07918b9249310bdba19b19a28e920055048f060e9f7f88c5aa4dc97f676de7",
+  "state": "ready",
+  "createdUTC": "2026-12-13T11:08:06.817847+00:00",
+  "requestIDs": [
+    "R1046"
+  ],
+  "verification": "This archive contains independent Sections editor safeguards. Build and signing passed. The reported freeze occurs in live hot cue playback, which this build does not change."
+}

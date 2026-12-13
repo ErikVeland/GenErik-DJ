@@ -15,7 +15,7 @@
     {
       "date": "2026-12-13",
       "request": "R1046",
-      "report": "Erik reported that Inspector Norse froze on the A10X while tapping a landmark row or adding a hot cue. The iPad still had build 355. No matching crash or watchdog report was available."
+      "report": "Erik reported that the A10X froze when he pressed a hot cue button while Inspector Norse was already playing. The iPad still had build 355. No matching crash or watchdog report was available."
     }
   ],
   "log": "TestBuilds/ipad/build-355.log",
