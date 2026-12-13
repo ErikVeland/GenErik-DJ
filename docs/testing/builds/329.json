@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Link rekordbox exports and review beat grids, Hot Cues, memory cues and saved loops in developer settings. Apply reviewed changes to GenErik when there are no conflicts. Vendor write-back and physical iPad acceptance remain open.",
+  "sourceCommit": "4003ab7c847fa7d5f84e01068cdf9f1d27c59721",
+  "sourceSHA256": "132708c65df0123560e045f4522db7f6d93c98ec898bef1e9566ab72077f41d3",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 151.39,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-329.log",
+  "build": 329,
+  "app": "TestBuilds/ipad/329/GenErikDJ.app",
+  "appSHA256": "af8394160a7101a8f4bdc3ecc0fc3f9115742992ba2a4be505c9f9e748fd0cc9",
+  "state": "ready",
+  "createdUTC": "2026-12-13T03:12:40.442212+00:00"
+}
