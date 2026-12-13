@@ -37,6 +37,13 @@ COLLECTION = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def remove_cue(collection, index):
+    root = ET.fromstring(collection)
+    track = root.find("./COLLECTION/ENTRY")
+    track.remove(track.findall("CUE_V2")[index])
+    return ET.tostring(root, encoding="unicode")
+
+
 class TraktorCaptureTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -132,10 +139,10 @@ class TraktorCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(TraktorCaptureError, "depth limit"):
             self.compare_text(COLLECTION.replace("</PLAYLISTS>", deep + "</PLAYLISTS>"))
 
-    def verify_edit(self, staged, after, version="4.4.1"):
+    def verify_edit(self, staged, after, version="4.4.1", **cue_change):
         self.staged.write_text(staged, encoding="utf-8")
         self.after.write_text(after, encoding="utf-8")
-        return verify_restart_readback(self.before, self.staged, self.after, version)
+        return verify_restart_readback(self.before, self.staged, self.after, version, **cue_change)
 
     def test_readback_matches_an_exact_grid_and_cue_edit_on_the_same_entry(self):
         staged = COLLECTION.replace('GRID BPM="126"', 'GRID BPM="127"').replace('START="2000"', 'START="2125"')
@@ -179,6 +186,86 @@ class TraktorCaptureTests(unittest.TestCase):
         staged = COLLECTION.replace('VALUE="5"', 'VALUE="7"')
         with self.assertRaisesRegex(TraktorCaptureError, "exact Traktor Pro 4 version"):
             self.verify_edit(staged, staged, "Traktor Pro 4")
+
+    def test_clears_or_restores_the_selected_hot_cue_or_loop(self):
+        for index, kind, slot in ((2, "cue", 0), (3, "loop", 1)):
+            cleared = remove_cue(COLLECTION, index)
+            for operation, before, staged, option in (
+                ("clear", COLLECTION, cleared, "clear_cue_index"),
+                ("add", cleared, COLLECTION, "add_cue_index"),
+            ):
+                with self.subTest(kind=kind, operation=operation):
+                    self.before.write_text(before, encoding="utf-8")
+                    report = self.verify_edit(staged, staged, **{option: index})
+                    self.assertTrue(report["matches_expected"])
+                    self.assertEqual(report["cue_change"], {
+                        "operation": operation, "index": index, "kind": kind, "hotcue": slot,
+                    })
+                    self.assertEqual(report["proposal"]["changed_tracks"][0]["fields"], ["CUE_V2"])
+                    self.assertEqual(report["proposal"]["before"]["grid_markers"], 2)
+                    self.assertEqual(report["proposal"]["unchanged_tracks"], 1)
+                    self.assertEqual(report["proposal"]["changed_sections"], [])
+                    self.assertEqual(self.before.read_text(encoding="utf-8"), before)
+                    self.assertEqual(self.staged.read_text(encoding="utf-8"), staged)
+                    self.assertEqual(self.after.read_text(encoding="utf-8"), staged)
+                    self.assertNotIn("private", json.dumps(report).lower())
+
+    def test_selects_a_memory_loop_by_index_and_checks_its_display_order(self):
+        memory = COLLECTION.replace('HOTCUE="1"', 'HOTCUE="-1" DISPL_ORDER="2"')
+        self.before.write_text(memory, encoding="utf-8")
+        staged = remove_cue(memory, 3)
+        receipt = self.verify_edit(staged, staged, clear_cue_index=3)["cue_change"]
+        self.assertEqual(receipt, {"operation": "clear", "index": 3, "kind": "loop",
+                                   "hotcue": -1, "display_order": 2})
+
+    def test_requires_one_explicit_index_and_preserves_all_other_fields(self):
+        cleared = remove_cue(COLLECTION, 3)
+        with self.assertRaisesRegex(TraktorCaptureError, "numeric edits"):
+            self.verify_edit(cleared, cleared)
+        for staged, options in (
+            (cleared, {"clear_cue_index": 2}),
+            (cleared, {"clear_cue_index": -1}),
+            (cleared, {"clear_cue_index": 4}),
+            (cleared, {"clear_cue_index": 3, "add_cue_index": 2}),
+            (remove_cue(COLLECTION, 0), {"clear_cue_index": 0}),
+            (remove_cue(cleared, 2), {"clear_cue_index": 3}),
+            (cleared.replace('GRID BPM="126"', 'GRID BPM="128"'), {"clear_cue_index": 3}),
+            (cleared.replace('UNKNOWN="retain"', 'UNKNOWN="changed"'), {"clear_cue_index": 3}),
+            (cleared.replace('NAME="Private playlist"', 'NAME="Different playlist"'), {"clear_cue_index": 3}),
+        ):
+            with self.subTest(options=options, staged=staged), self.assertRaises(TraktorCaptureError):
+                self.verify_edit(staged, staged, **options)
+
+    def test_rejects_invalid_cues_and_ambiguous_hot_cue_or_memory_positions(self):
+        for old, new in (
+            ('LEN="2000"', 'LEN="0"'),
+            ('LEN="2000"', 'LEN="NaN"'),
+            ('START="3000"', 'START="-1"'),
+            ('HOTCUE="1"', 'HOTCUE="8"'),
+            ('HOTCUE="1"', 'HOTCUE="-1"'),
+            ('HOTCUE="1"', 'HOTCUE="00"'),
+            ('HOTCUE="-1"><GRID BPM="126"', 'HOTCUE="1"><GRID BPM="126"'),
+            ('HOTCUE="1"/>', 'HOTCUE="1"><VENDOR_EXTENSION/></CUE_V2>'),
+            ('HOTCUE="0"/>\n      <CUE_V2 TYPE="5" START="3000" LEN="2000" HOTCUE="1"',
+             'HOTCUE="-1" DISPL_ORDER="2"/>\n      <CUE_V2 TYPE="5" START="3000" LEN="2000" HOTCUE="-1" DISPL_ORDER="2"'),
+        ):
+            with self.subTest(new=new), self.assertRaises(TraktorCaptureError):
+                before = COLLECTION.replace(old, new)
+                self.assertNotEqual(before, COLLECTION)
+                self.before.write_text(before, encoding="utf-8")
+                staged = remove_cue(before, 3)
+                self.verify_edit(staged, staged, clear_cue_index=3)
+
+    def test_rejects_ignored_removal_or_restore_and_an_unintended_replacement(self):
+        cleared = remove_cue(COLLECTION, 3)
+        for after in (COLLECTION, remove_cue(COLLECTION, 2),
+                      cleared.replace('AUDIO_ID="first fingerprint"', 'AUDIO_ID="different identity"')):
+            with self.subTest(after=after):
+                self.assertFalse(self.verify_edit(cleared, after, clear_cue_index=3)["matches_expected"])
+        self.before.write_text(cleared, encoding="utf-8")
+        for after in (cleared, COLLECTION.replace('LEN="2000"', 'LEN="2001"')):
+            with self.subTest(after=after):
+                self.assertFalse(self.verify_edit(COLLECTION, after, add_cue_index=3)["matches_expected"])
 
 
 if __name__ == "__main__":

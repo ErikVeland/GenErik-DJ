@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import re
 from stat import S_ISREG
+from typing import Optional
 from xml.etree import ElementTree as ET
 
 
@@ -213,10 +214,58 @@ def preserves_collection(report):
                 or report["collection_order_changed"] or report["changed_sections"])
 
 
-def verify_restart_readback(original: Path, staged: Path, restarted: Path, version: str) -> dict:
+def integer_attribute(element, name):
+    value = element.get(name, "")
+    if not re.fullmatch(r"[+-]?[0-9]+", value):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def verify_cue_change(full_track, reduced_track, index, operation):
+    """Verify that the selected cue is the only difference between two entries."""
+    marks = full_track.findall("CUE_V2")
+    if type(index) is not int or not 0 <= index < len(marks):
+        raise TraktorCaptureError("Use a zero-based index from the track's CUE_V2 elements.")
+    mark = marks[index]
+    kind = {"0": "cue", "5": "loop"}.get(mark.get("TYPE"))
+    start = mark.get("START")
+    length = mark.get("LEN", Decimal(0))
+    slot = integer_attribute(mark, "HOTCUE")
+    valid_length = isinstance(length, Decimal) and (length > 0 if kind == "loop" else length == 0)
+    if (kind is None or len(mark) or significant(mark.text) or significant(mark.tail)
+            or not isinstance(start, Decimal) or start < 0 or not valid_length or slot is None or not -1 <= slot < 8):
+        raise TraktorCaptureError("Select a supported cue or saved loop with valid timing and slot.")
+
+    result = {"operation": operation, "index": index, "kind": kind, "hotcue": slot}
+    peers = [peer for peer in marks if peer is not mark and integer_attribute(peer, "HOTCUE") == slot]
+    if slot == -1:
+        order = integer_attribute(mark, "DISPL_ORDER")
+        if order is None or order < 0 or any(
+            integer_attribute(peer, "TYPE") in {0, 5} and integer_attribute(peer, "DISPL_ORDER") == order
+            for peer in peers
+        ):
+            raise TraktorCaptureError("Select a memory cue or loop with a unique display order.")
+        result["display_order"] = order
+    elif peers:
+        raise TraktorCaptureError("Select a cue or loop with a unique Hot Cue slot.")
+
+    without_mark = deepcopy(full_track)
+    without_mark.remove(without_mark.findall("CUE_V2")[index])
+    if shape(without_mark) != shape(reduced_track):
+        raise TraktorCaptureError("Stage only the selected cue or saved-loop addition or removal.")
+    return result
+
+
+def verify_restart_readback(original: Path, staged: Path, restarted: Path, version: str, *,
+                            clear_cue_index: Optional[int] = None, add_cue_index: Optional[int] = None) -> dict:
     """Compare a disposable in-place edit with its post-restart capture."""
     if not re.fullmatch(r"4\.[0-9]+\.[0-9]+", version):
         raise TraktorCaptureError("Record the exact Traktor Pro 4 version from the application.")
+    if clear_cue_index is not None and add_cue_index is not None:
+        raise TraktorCaptureError("Select either one cue to clear or one cue to add.")
     before = read_capture(original, normalise_numbers=True)
     expected = read_capture(staged, normalise_numbers=True)
     proposal = compare_capture_values(before, expected)
@@ -230,17 +279,25 @@ def verify_restart_readback(original: Path, staged: Path, restarted: Path, versi
     if (not audio_id or audio_id != updated.get("AUDIO_ID")
             or sum(entry.get("AUDIO_ID") == audio_id for entry in before.tracks.values()) != 1):
         raise TraktorCaptureError("Keep the edited track's unique audio identity.")
-    if protected_track_shape(track) != protected_track_shape(updated):
+    cue_change = None
+    if clear_cue_index is not None:
+        cue_change = verify_cue_change(track, updated, clear_cue_index, "clear")
+    elif add_cue_index is not None:
+        cue_change = verify_cue_change(updated, track, add_cue_index, "add")
+    elif protected_track_shape(track) != protected_track_shape(updated):
         raise TraktorCaptureError("Stage only numeric edits to existing tempo, key, grid or cue fields.")
 
     observed = read_capture(restarted, normalise_numbers=True)
     readback = compare_capture_values(expected, observed)
-    return {
+    receipt = {
         "reported_traktor_version": version,
         "matches_expected": preserves_collection(readback) and not readback["changed_tracks"],
         "proposal": proposal,
         "readback": readback,
     }
+    if cue_change is not None:
+        receipt["cue_change"] = cue_change
+    return receipt
 
 
 def main():
@@ -249,12 +306,18 @@ def main():
     parser.add_argument("after", type=Path, help="Copy from after the edit and restart.")
     parser.add_argument("--expected", type=Path, help="Staged copy containing the intended edit.")
     parser.add_argument("--traktor-version", help="Exact version from the application.")
+    cue_change = parser.add_mutually_exclusive_group()
+    cue_change.add_argument("--clear-cue-index", type=int, help="Zero-based CUE_V2 index in the original track.")
+    cue_change.add_argument("--add-cue-index", type=int, help="Zero-based CUE_V2 index in the staged track.")
     args = parser.parse_args()
     if bool(args.expected) != bool(args.traktor_version):
         parser.error("Use --expected and --traktor-version together.")
+    if (args.clear_cue_index is not None or args.add_cue_index is not None) and not args.expected:
+        parser.error("Use --expected and --traktor-version for a cue addition or removal.")
     try:
         if args.expected:
-            result = verify_restart_readback(args.before, args.expected, args.after, args.traktor_version)
+            result = verify_restart_readback(args.before, args.expected, args.after, args.traktor_version,
+                                             clear_cue_index=args.clear_cue_index, add_cue_index=args.add_cue_index)
         else:
             result = compare_captures(args.before, args.after)
     except (OSError, TraktorCaptureError) as error:

@@ -361,6 +361,20 @@ used fixture files with a test version label. Qualification still needs the exac
 version, the corresponding UI read-back and the reverse-direction capture. Evidence is in
 `TestBuilds/r994-traktor-restart-receipt/`.
 
+### Check an explicit Traktor cue or loop change
+
+Use `--clear-cue-index` to select the mark in the original entry. Use `--add-cue-index` to select the mark in the staged entry. Count the entry's direct `CUE_V2` elements from zero, including grid markers. The selected mark must be an ordinary cue or a saved loop.
+
+```sh
+python3 tools/compare_traktor_capture.py before/collection.nml restarted/collection.nml \
+    --expected staged/collection.nml --traktor-version "$traktor_version" \
+    --clear-cue-index "$cue_index"
+```
+
+The staged file can add or remove one selected mark on an existing track. Keep the surviving marks, the grid and their order. The check requires a unique Hot Cue slot or a unique display order for a memory mark. The receipt records the operation, mark type, index, slot and three file hashes. An ignored edit fails the read-back check. [Traktor cue and loop controls](https://docs.native-instruments.com/online-guides/traktor-pro-manual/en/traktor-overview.html)
+
+All 18 focused tests passed. The pinned Pro 4 capture supported a Hot Cue clear and restore on a track with a grid and playlist link. A synthetic saved loop passed both directions on the same track. Both ignored edits failed. The fixture receipts and file hashes are in `TestBuilds/r994-traktor-cue-readback/`. Native restart and writable iPad provider access remain open.
+
 ### Read linked tracks from a Traktor Pro capture
 
 The qualification reader checks for a Traktor Pro 4 NML version 20 header, one declared collection and unique locations. It keeps the exact document bytes. The record key combines the exact `VOLUME`, `DIR` and `FILE` values with `AUDIO_ID`. A move or replacement changes the key, and a missing `AUDIO_ID` leaves the record unpaired. [Pinned version 20 samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)

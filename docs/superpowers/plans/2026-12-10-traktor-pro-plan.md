@@ -55,6 +55,13 @@ Three public version 20 samples establish the reference reader shape and a test 
   - If Traktor replaces the file or the record is detached, stop before the writer and return to the design gate.
 - [ ] **Step 5: Commit the sanitised fixture and qualification receipt**
 
+#### Verify an explicit cue or saved-loop clear or restore
+
+- [x] In `tools/test_compare_traktor_capture.py`, test an explicit clear and restore on one existing track. Reject ambiguous slots, grid changes and missing read-back.
+- [x] Run the focused Python tests and confirm that the new cases fail before implementation.
+- [x] In `tools/compare_traktor_capture.py`, add `--clear-cue-index` and `--add-cue-index`. Verify that the selected `CUE_V2` is the only change on the track.
+- [x] Run the focused tests. Replay a Hot Cue from the pinned Pro 4 capture and a synthetic saved loop in both directions. Keep the receipts and document the native restart requirement. [Fixture verification](../../coordination/external-library-sync-2.0.md#check-an-explicit-traktor-cue-or-loop-change)
+
 ### Task 2: Parse Traktor Pro without changing the Traktor DJ importer
 
 **Files:**
