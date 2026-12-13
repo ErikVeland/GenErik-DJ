@@ -93,6 +93,14 @@ Use the pinned version 20 samples and keep this read path in qualification. Task
 - [x] Map supported fields for reviewed track links. Keep unobserved or ambiguous fields unknown.
 - [x] Run the focused Pro and original Traktor DJ reader tests. Merge into local `main`. Record the existing background-preparation test failures separately.
 
+### Task 2b. Read a selected collection through saved provider access
+
+Reuse the scoped read, bookmark and media check from the rekordbox path. Keep the connector in qualification while Task 1 remains open.
+
+- [x] Test saved collection access, linked media, replaced records, changed audio and a pause during a media read.
+- [x] Connect the Traktor Pro reader to the shared provider file access. Keep stale and revoked access visible.
+- [x] Verify the focused Traktor Pro and rekordbox provider tests. Merge into local `main`.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

@@ -1,0 +1,87 @@
+import Foundation
+import TDJCore
+
+enum TraktorProProviderAccessError: LocalizedError, Equatable {
+    case savedCollectionUnavailable
+
+    var errorDescription: String? { "Select the Traktor Pro collection again." }
+}
+
+/// Reads a selected Traktor Pro collection and verifies media for its existing links.
+struct TraktorProProviderReader: Sendable {
+    private let access: CoordinatedExternalLibraryFileAccess
+    private let work = BackgroundFileWork(label: "org.generikdj.traktor-pro-read")
+
+    init(access: CoordinatedExternalLibraryFileAccess = .init()) {
+        self.access = access
+    }
+
+    func inspect(_ url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> TraktorProNMLDocument
+    {
+        try await CoordinatedExternalLibraryFileAccess.withReadCheck(checkWorkAllowed) { check in
+            try await readDocument(at: url, checkWorkAllowed: check)
+        }
+    }
+
+    func authoriseSelectedFiles(
+        collection: URL, mediaByNativeID: [String: URL], state: ExternalLibrarySyncState,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySyncState {
+        try await access.authoriseSelectedFiles(
+            kind: .traktorPro, document: collection, mediaByNativeID: mediaByNativeID,
+            state: state, checkWorkAllowed: checkWorkAllowed)
+    }
+
+    func readSaved(
+        state: ExternalLibrarySyncState, library: LibrarySnapshot, completeHotCueExport: Bool = false,
+        completeMemoryMarkExport: Bool = false, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySnapshot {
+        try await CoordinatedExternalLibraryFileAccess.withReadCheck(checkWorkAllowed) { check in
+            guard state.kind == .traktorPro else { throw ExternalLibrarySyncStoreError.invalidState }
+            let links = try state.validatedTrackLinks()
+            guard let bookmark = state.documentBookmark,
+                let url = await work.run({ CoordinatedExternalLibraryFileAccess.resolveBookmark(bookmark) })
+            else { throw TraktorProProviderAccessError.savedCollectionUnavailable }
+            let document = try await readDocument(at: url, checkWorkAllowed: check)
+            var media: [String: ExternalLibraryRevision] = [:]
+            for record in document.records {
+                try check()
+                guard let id = record.nativeID, let link = links[id],
+                    link.matches(externalLocation: record.locationKey),
+                    let bookmark = link.providerBookmark,
+                    let url = await work.run({ CoordinatedExternalLibraryFileAccess.resolveBookmark(bookmark) })
+                else { continue }
+                media[record.locationKey] = try await access.fingerprintIfAvailable(
+                    at: url, requireScope: true, checkWorkAllowed: check)
+            }
+            let revisions = media
+            return try await work.run {
+                Result {
+                    try check()
+                    return try TraktorProNMLReader(
+                        state: state, library: library, completeHotCueExport: completeHotCueExport,
+                        completeMemoryMarkExport: completeMemoryMarkExport
+                    ) { revisions[$0] }.read(document, checkWorkAllowed: check)
+                }
+            }.get()
+        }
+    }
+
+    private func readDocument(
+        at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> TraktorProNMLDocument {
+        guard url.isFileURL else { throw TraktorProProviderAccessError.savedCollectionUnavailable }
+        do {
+            let bytes = try await access.read(
+                at: url, maximumBytes: TraktorNMLReadLimits().maximumBytes, requireScope: true,
+                checkWorkAllowed: checkWorkAllowed)
+            return try await work.run {
+                Result { try TraktorProNMLDocument.read(bytes, checkWorkAllowed: checkWorkAllowed) }
+            }.get()
+        } catch ExternalLibraryFileAccessError.scopeUnavailable {
+            throw TraktorProProviderAccessError.savedCollectionUnavailable
+        } catch ExternalLibraryFileAccessError.sizeLimitExceeded {
+            throw TraktorNMLReadError.limitExceeded
+        }
+    }
+}

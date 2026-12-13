@@ -342,6 +342,14 @@ All 86 focused Swift core tests and nine Traktor comparator tests passed. A comp
 
 The wider host run found three existing failures in `firstPassReusesValidatedTraktorPreparation`. The saved-track cases fail the same analysis-equality check on starting revision `e4b2b694`. The evidence folder includes both logs.
 
+### Reopen selected Traktor Pro provider files
+
+The Traktor Pro qualification reader can inspect a selected collection through the same coordinated file access as rekordbox. A reviewed link can retain bookmarks for the collection and its selected audio files. Each read requests fresh access and checks that the saved bookmarks still resolve to the selected locations.
+
+The reader fingerprints audio only for records that still match the saved link. If an audio file changes or its scope is revoked, its preparation fields remain unknown. A moved or revoked collection requires selection again. Playback deferral stops the read and releases the scope. Settings integration and verification through the iPad document picker remain open.
+
+All 114 focused Swift tests passed. They cover reopening saved links, revoked access, changed audio, a replacement record and a pause during fingerprinting. The host tests use simulated scope grants. Evidence is in `TestBuilds/r994-traktor-pro-provider-read/`.
+
 ## R994 Serato SQLite qualification
 
 Serato documents `Subcrates` in the `_Serato_` folder and includes it in export backups. Its migration guide separately requires the user’s Serato `Library` folder. Capture both locations to determine which files the installed version uses for crate membership and order. [Folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Library migration and backup](https://support.serato.com/hc/en-us/articles/202305054-Backing-up-and-moving-your-library-to-a-new-computer)

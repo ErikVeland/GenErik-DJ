@@ -1,0 +1,172 @@
+import Foundation
+import Testing
+import os
+
+@testable import TDJCore
+@testable import TDJInterface
+
+private struct TraktorProProviderFixture {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let audio = Data(repeating: 0x54, count: 3 * 1_048_576 + 17)
+    let library: LibrarySnapshot
+    let state: ExternalLibrarySyncState
+    let nativeID: String
+    let nml = Data(
+        """
+        <NML VERSION="20"><HEAD PROGRAM="Traktor Pro 4"/>
+          <COLLECTION ENTRIES="2">
+            <ENTRY TITLE="Reviewed" AUDIO_ID="pro-audio-a">
+              <LOCATION VOLUME="Fixture" DIR="/:Music/:" FILE="one.wav"/>
+              <CUE_V2 TYPE="4" START="250" LEN="0" HOTCUE="-1"><GRID BPM="126"/></CUE_V2>
+              <CUE_V2 TYPE="5" START="1000" LEN="2000" HOTCUE="0" NAME="Saved loop"/>
+            </ENTRY>
+            <ENTRY TITLE="Unlinked" AUDIO_ID="pro-audio-b">
+              <LOCATION VOLUME="Fixture" DIR="/:Music/:" FILE="two.wav"/>
+            </ENTRY>
+          </COLLECTION>
+        </NML>
+        """.utf8)
+
+    var collection: URL { root.appendingPathComponent("collection.nml") }
+    var reviewed: URL { root.appendingPathComponent("one.wav") }
+    var unlinked: URL { root.appendingPathComponent("two.wav") }
+
+    init() throws {
+        let revision = ExternalLibraryRevision(data: audio)
+        let track = try Track(
+            title: "Reviewed", mediaFilename: "one.wav",
+            analysis: .init(
+                implementation: "fixture", configurationID: "fixture", contentSHA256: revision.digest,
+                sampleRate: 48_000, frameCount: 480_000, channelCount: 2, waveformFramesPerBin: 512, waveform: [],
+                bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: []))
+        var library = LibrarySnapshot()
+        library.tracks = [track]
+        self.library = library
+        let document = try TraktorProNMLDocument.read(nml)
+        let record = try #require(document.records.first)
+        let id = try #require(record.nativeID)
+        nativeID = id
+        let common = ExternalLibrarySnapshot(
+            kind: .traktorPro, libraryID: "tp:provider", sourceRevision: document.sourceRevision,
+            tracks: [], playlists: [])
+        state = .init(
+            kind: .traktorPro, libraryID: common.libraryID, commonSnapshot: common, localRevision: "local",
+            externalRevision: common.sourceRevision,
+            trackLinks: [
+                .init(
+                    identity: .init(libraryID: common.libraryID, nativeID: id), trackID: track.id,
+                    contentSHA256: revision.digest, externalLocation: record.locationKey,
+                    externalMediaRevision: revision)
+            ])
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try nml.write(to: collection)
+        try audio.write(to: reviewed)
+        try audio.write(to: unlinked)
+    }
+}
+
+@Test func traktorProProviderReaderReopensOnlyReviewedFilesAndRejectsReplacement() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let opened = OSAllocatedUnfairLock(initialState: [String]())
+    let revoked = OSAllocatedUnfairLock(initialState: String?.none)
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { url in
+                let name = url.lastPathComponent
+                opened.withLock { $0.append(name) }
+                return revoked.withLock { $0 != name }
+            }, stop: { _ in }))
+    let reader = TraktorProProviderReader(access: access)
+    let inspected = try await reader.inspect(fixture.collection, checkWorkAllowed: {})
+    #expect(inspected.records.count == 2)
+    let unrelatedID = try #require(inspected.records.last?.nativeID)
+    await #expect(throws: ExternalLibrarySyncStoreError.invalidState) {
+        try await reader.authoriseSelectedFiles(
+            collection: fixture.collection, mediaByNativeID: [unrelatedID: fixture.unlinked],
+            state: fixture.state, checkWorkAllowed: {})
+    }
+    let authorised = try await reader.authoriseSelectedFiles(
+        collection: fixture.collection, mediaByNativeID: [fixture.nativeID: fixture.reviewed],
+        state: fixture.state, checkWorkAllowed: {})
+    let store = try ExternalLibrarySyncStore(root: fixture.root.appendingPathComponent("sync"))
+    try store.save(authorised)
+    let loaded = try store.load(kind: .traktorPro, libraryID: authorised.libraryID)
+    let saved = try #require(loaded)
+    let reopened = TraktorProProviderReader(access: access)
+    opened.withLock { $0.removeAll() }
+
+    let snapshot = try await reopened.readSaved(
+        state: saved, library: fixture.library, completeHotCueExport: true, checkWorkAllowed: {})
+    #expect(snapshot.sourceRevision == ExternalLibraryRevision(data: fixture.nml).digest)
+    #expect(opened.withLock { $0 } == ["collection.nml", "one.wav"])
+    #expect(snapshot.tracks.first?.mediaIdentity == .value(fixture.library.tracks[0].id))
+    #expect(
+        snapshot.tracks.first?.cues
+            == .value([0: .init(frame: 48_000, loopEnd: 144_000, kind: .loop, sectionName: "Saved loop")]))
+    #expect(snapshot.tracks.last?.mediaIdentity == .unknown)
+    #expect(try Data(contentsOf: fixture.collection) == fixture.nml)
+
+    revoked.withLock { $0 = "one.wav" }
+    let noAudio = try await reopened.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    #expect(noAudio.tracks.first?.mediaIdentity == .unknown && noAudio.tracks.first?.beatGrid == .unknown)
+    revoked.withLock { $0 = "collection.nml" }
+    await #expect(throws: TraktorProProviderAccessError.savedCollectionUnavailable) {
+        try await reopened.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    }
+    revoked.withLock { $0 = nil }
+
+    try Data(repeating: 0x66, count: fixture.audio.count).write(to: fixture.reviewed)
+    let replacement = try await reopened.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    #expect(replacement.tracks.first?.mediaIdentity == .unknown)
+
+    let changed = String(decoding: fixture.nml, as: UTF8.self).replacingOccurrences(
+        of: "pro-audio-a", with: "another-record")
+    try Data(changed.utf8).write(to: fixture.collection)
+    opened.withLock { $0.removeAll() }
+    let changedRecord = try await reopened.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    #expect(changedRecord.tracks.first?.identity.nativeID != fixture.nativeID)
+    #expect(opened.withLock { $0 } == ["collection.nml"])
+
+    try FileManager.default.moveItem(at: fixture.collection, to: fixture.root.appendingPathComponent("moved.nml"))
+    await #expect(throws: TraktorProProviderAccessError.savedCollectionUnavailable) {
+        try await reopened.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    }
+}
+
+@Test func traktorProProviderReaderYieldsDuringMediaVerificationAndReleasesScope() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let mediaChecks = OSAllocatedUnfairLock(initialState: Int?.none)
+    let released = OSAllocatedUnfairLock(initialState: false)
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { url in
+                if url.lastPathComponent == "one.wav" { mediaChecks.withLock { $0 = 0 } }
+                return true
+            },
+            stop: { url in
+                if url.lastPathComponent == "one.wav" { released.withLock { $0 = true } }
+            }))
+    let reader = TraktorProProviderReader(access: access)
+    let authorised = try await reader.authoriseSelectedFiles(
+        collection: fixture.collection, mediaByNativeID: [fixture.nativeID: fixture.reviewed],
+        state: fixture.state, checkWorkAllowed: {})
+    mediaChecks.withLock { $0 = nil }
+    released.withLock { $0 = false }
+
+    await #expect(throws: WaveformWorkPaused.self) {
+        try await reader.readSaved(
+            state: authorised, library: fixture.library,
+            checkWorkAllowed: {
+                let pause = mediaChecks.withLock { count in
+                    guard let value = count else { return false }
+                    count = value + 1
+                    return value >= 5
+                }
+                if pause { throw WaveformWorkPaused() }
+            })
+    }
+    #expect(released.withLock { $0 })
+    #expect(try Data(contentsOf: fixture.reviewed) == fixture.audio)
+}
