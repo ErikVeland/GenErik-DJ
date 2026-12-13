@@ -37,7 +37,7 @@ void operator delete[](void *p, size_t) noexcept {
     std::free(p);
 }
 
-enum class SavedLoopCase { cold, ready, cancelled, staleGeneration, shortSpan, staleRate, late, staleTicket, wrongBounds };
+enum class SavedLoopCase { cold, ready, cancelled, staleGeneration, shortSpan, staleRate, late, lateShortSpan, staleTicket, wrongBounds };
 enum class FluxChange { none, tempo, jump, load };
 
 struct LateFluxPublication {
@@ -76,7 +76,8 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
     tdj_saved_loop_cache_request request{};
     request.ticket = 7;
     request.generation = test == SavedLoopCase::staleGeneration ? 2 : 1;
-    request.first_frame = chunked ? 8800 : test == SavedLoopCase::shortSpan ? 12500 : preview_only_span ? 10600 : 8000;
+    const bool short_span = test == SavedLoopCase::shortSpan || test == SavedLoopCase::lateShortSpan;
+    request.first_frame = chunked ? 8800 : short_span ? 12500 : preview_only_span ? 10600 : 8000;
     request.speed = test == SavedLoopCase::staleRate ? 0.9 : 0.8;
     request.loop_start = 8820;
     request.loop_end = loop_end + (test == SavedLoopCase::wrongBounds ? 2 : 0);
@@ -88,7 +89,7 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
     if (test == SavedLoopCase::cancelled) {
         tdj_saved_loop_cache_expect_at(engine, 0, delivery.slot, 8);
         assert(!publish());
-    } else if (test != SavedLoopCase::cold && test != SavedLoopCase::late) {
+    } else if (test != SavedLoopCase::cold && test != SavedLoopCase::late && test != SavedLoopCase::lateShortSpan) {
         assert(publish());
     }
     if (test == SavedLoopCase::staleTicket)
@@ -112,7 +113,8 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
         tdj_render(engine, block, left, right);
         checking = false;
         audio.insert(audio.end(), left, left + block);
-        if (test == SavedLoopCase::late && call == 0 && !delivery.block)
+        if ((test == SavedLoopCase::late && call == 0 && !delivery.block) ||
+            (test == SavedLoopCase::lateShortSpan && call == 24))
             assert(publish());
     }
     tdj_snapshot snapshot{};
@@ -206,9 +208,13 @@ static void check_saved_loop_cache() {
     auto cold = saved_loop_preview(asset, SavedLoopCase::cold);
     auto prepared = saved_loop_preview(asset, SavedLoopCase::ready);
     for (auto fallback : {SavedLoopCase::cancelled, SavedLoopCase::staleGeneration, SavedLoopCase::shortSpan,
-                          SavedLoopCase::staleRate, SavedLoopCase::late, SavedLoopCase::staleTicket,
+                          SavedLoopCase::staleRate, SavedLoopCase::staleTicket,
                           SavedLoopCase::wrongBounds})
         assert(saved_loop_preview(asset, fallback) == cold);
+    auto late_held = saved_loop_preview(asset, SavedLoopCase::late);
+    assert(std::equal(late_held.begin(), late_held.begin() + 129, cold.begin()));
+    assert(late_held[2048] == prepared[2048]);
+    assert(saved_loop_preview(asset, SavedLoopCase::lateShortSpan) == cold);
     assert(prepared[2048] > cold[2048] + 0.2f);
     assert(prepared.back() > cold.back() + 0.2f);
     const auto chunked = saved_loop_preview(asset, SavedLoopCase::ready, false, false, true);
@@ -223,7 +229,7 @@ static void check_saved_loop_cache() {
     auto short_release = saved_loop_preview(asset, SavedLoopCase::ready, true, true);
     assert(std::abs(short_release[2048]) < 0.1f);
     const auto cold_release = saved_loop_preview(asset, SavedLoopCase::cold, true);
-    const auto late_release = saved_loop_preview(asset, SavedLoopCase::late, true);
+    const auto late_release = saved_loop_preview(asset, SavedLoopCase::late, true, false, false, {1});
     assert(late_release[2048] > cold_release[2048] + 0.2f);
     assert(late_release.front() == cold_release.front());
     for (size_t frame = 1; frame < late_release.size(); ++frame)
@@ -256,7 +262,7 @@ static void check_saved_loop_cache() {
     assert(saved_loop_preview(asset, SavedLoopCase::wrongBounds, true) == cold_release);
     assert(allocations == 0);
     tdj_asset_destroy(asset);
-    std::puts("One saved-loop cache stayed immutable through wrap. Seven fallback cases reproduced cold PCM.");
+    std::puts("Prepared audio stayed immutable through wrap. Short and stale caches left the live audio in place.");
     std::puts("The promoted release retained its prepared PCM and blended back to live Key Lock.");
     std::puts("A preview-only span used live Key Lock for the incoming release.");
 }
@@ -339,17 +345,22 @@ static void check_queued_saved_loop_cache() {
             assert(ready != cold);
             assert(render_preview(Arrival::before_lead, slot, output_rate) == ready);
             assert(render_preview(Arrival::cancelled, slot, output_rate) == cold);
-            assert(render_preview(Arrival::after_lead, slot, output_rate) == cold);
             assert(render_preview(Arrival::before_lead, slot, output_rate, true) == ready);
             assert(render_preview(Arrival::cancelled, slot, output_rate, true) == cold);
             assert(render_preview(Arrival::replaced, slot, output_rate, true) == cold);
-            assert(render_preview(Arrival::after_lead, slot, output_rate, true) == cold);
+            const unsigned wait = std::lround(512 * output_rate / rate);
+            const unsigned arrival = (wait + block - 1) / block * block;
+            for (bool alternate : {false, true}) {
+                auto late = render_preview(Arrival::after_lead, slot, output_rate, alternate);
+                assert(std::equal(late.begin(), late.begin() + arrival + 1, cold.begin()));
+                assert(std::equal(late.begin() + arrival + 256, late.end(), ready.begin() + arrival + 256));
+            }
         }
     }
     assert(allocations == 0);
     tdj_asset_destroy(asset);
     tdj_asset_destroy(reference);
-    std::puts("Queued saved loops use matching audio ready at preview start and keep live audio after it starts.");
+    std::puts("Saved loops retain live audio until the matching cache can take over at the current phase.");
 }
 
 static void check_early_freeze_pad_fade(double speed) {

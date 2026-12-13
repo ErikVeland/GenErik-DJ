@@ -736,6 +736,32 @@ capacity limit when its tests ran in parallel. The paired replay uses
 acceptance stays deferred. Evidence is in
 `TestBuilds/r994-saved-loop-pre-start-cache/`.
 
+### R994 Prepared audio while the saved loop stays held
+
+TDJ1 used the prepared audio one frame after publication in all 48 held-loop replays.
+The test traced the original read head and delivered the cache early in the hold or one
+callback before or after the first wrap. Every replay kept the same Flux destination and
+deadline. The fixtures use two stereo excerpts, 0.8× and 1.25×, both Sync settings, and
+64- and 128-frame callbacks at 44.1 kHz.
+
+GenErik now blends from live Key Lock to the prepared cache over 2 ms at the running
+loop phase. The cache must cover Loop In. The renderer keeps the blend in the retiring
+voice if a fade takes over while the blend is still in progress. The preparation worker
+keeps its playback gate.
+
+All 48 delayed runs matched the ready GenErik audio from the measured settled point
+through pad lift, including the first wrap in the early-publication runs. The largest
+settled error against TDJ1 fell from 187.23% to 0.000011% relative stereo RMS. The 80
+resident and streamed pairs matched and kept the TDJ1 release destinations and deadlines.
+There were zero silent frames after publication and zero missed source reads. All 64
+earlier Flux publication comparisons reproduced their previous results.
+
+The native regression failed before the change and passed after it. The checks cover
+both cache slots, cancelled and short caches, and 44.1, 48 and 96 kHz output. Nine focused
+Swift cases and the iOS ARM64 syntax check passed. The paired music replay controls
+publication at 44.1 kHz. Further T05 cases and physical iPad acceptance remain open.
+Evidence is in `TestBuilds/r994-late-held-loop-cache/`.
+
 ### R994 Prepared audio at the Flux handoff
 
 In all 16 TDJ1 ARMv7 replays, a cache published at pad lift supplied the
