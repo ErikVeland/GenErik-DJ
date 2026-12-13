@@ -237,6 +237,180 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor
+    func z1TwoDeckMixKeepsAudioContinuousFromColdLoadThroughSync() async throws {
+        let (streamed, reference, root, playing, store) = try await fixture(streamReference: true, tailFrames: 0)
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sourceRate = 44_100.0
+        let seconds = 1200
+        let incomingURL = store.mediaDirectory.appendingPathComponent("cold-peer.wav")
+        do {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sourceRate, channels: 2))
+            let frames = AVAudioFrameCount(sourceRate)
+            let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            pcm.frameLength = frames
+            let channels = try #require(pcm.floatChannelData)
+            channels[0].initialize(repeating: 0, count: Int(frames))
+            channels[1].initialize(repeating: 0.25, count: Int(frames))
+            var settings = format.settings
+            settings[AVLinearPCMBitDepthKey] = 16
+            settings[AVLinearPCMIsFloatKey] = false
+            settings[AVLinearPCMIsNonInterleaved] = false
+            let file = try AVAudioFile(forWriting: incomingURL, settings: settings,
+                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+            for _ in 0..<seconds { try file.write(from: pcm) }
+        }
+        let analysis = AudioAnalysis(
+            implementation: "opening", configurationID: "two-deck-mix", contentSHA256: try AudioAnalyzer.sha256(url: incomingURL),
+            sampleRate: sourceRate, frameCount: Int64(seconds) * Int64(sourceRate), channelCount: 2,
+            waveformFramesPerBin: 441, waveform: [], bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0,
+            key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        let incoming = try Track(title: "Unprepared peer", mediaFilename: incomingURL.lastPathComponent, analysis: analysis)
+        var library = LibrarySnapshot()
+        library.tracks = [playing, incoming]
+        try store.save(library)
+        let model = try ReplicaModel(root: root, playback: streamed, automaticTraktorSources: [])
+        try #require(await model.prepareWorkspaceForUse())
+        model.loaded[.a] = playing.id
+        let calibration = try Z1CrossfaderCalibration(minimum: 0, maximum: 4095)
+        model.configureZ1Bridge(calibration)
+        var controlMapper = Z1ControlMapper(calibration: calibration)
+        let z1 = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1")
+        for controller in [streamed, reference] {
+            controller.updateOutputDevice([z1])
+            controller.setBeatLockEnabled(true)
+            try controller.setMasterBPM(120)
+            try controller.setSync(true, deck: .a)
+            try controller.setMixer(.master, value: 1)
+            try controller.setMixer(.monitor, value: 1)
+            try controller.setMixer(.cueBlend, value: 0)
+            try controller.setMixer(.cue, value: 0, deck: .a)
+            try controller.play(.a)
+            await controller.flushSourcePreparations()
+        }
+        model.refreshPlayback()
+
+        func fader(_ position: UInt16, compare: Bool = true) throws {
+            var controls = [UInt16](repeating: 2048, count: 14)
+            controls[10] = 0
+            controls[11] = 4095
+            controls[12] = 4095
+            controls[13] = position
+            let bytes = controls.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }
+            let report = try Z1InputReport(bytes: [1] + bytes + [0])
+            model.receiveZ1(report)
+            if compare {
+                for case let .mixer(parameter, value, deck) in controlMapper.consume(report) {
+                    try reference.setMixer(parameter, value: value, deck: deck)
+                }
+            }
+        }
+
+        func compareMaster(_ stage: String, frames: Int = 512, cue: Bool = false) throws -> Bool {
+            let actual = streamed.core.renderBusesOffline(frames: frames)
+            let control = reference.core.renderBusesOffline(frames: frames)
+            try #require(actual.left == control.left && actual.right == control.right, "Master differs during \(stage)")
+            try #require(streamed.core.snapshot()?.a.sourceFrame == reference.core.snapshot()?.a.sourceFrame)
+            return (cue ? actual.cueRight : actual.left).contains { $0 != 0 }
+        }
+
+        try fader(0)
+        _ = try compareMaster("start")
+        try fader(4095)
+        _ = try compareMaster("close fader", frames: 1024)
+        #expect(try !compareMaster("closed fader"))
+        try fader(0)
+        #expect(try compareMaster("reopen fader"))
+
+        var sweptDuringLoad = false
+        streamed.loadCheckpoint = { checkpoint in
+            if case .decoded = checkpoint {
+                try fader(4095)
+                _ = try compareMaster("close fader during load", frames: 1024)
+                #expect(try !compareMaster("closed fader during load"))
+                try fader(0)
+                #expect(try compareMaster("reopen fader during load"))
+                sweptDuringLoad = true
+            }
+        }
+        defer { streamed.loadCheckpoint = nil }
+        model.showLibrary()
+        model.load(trackID: incoming.id, deck: .b)
+        _ = try compareMaster("open peer")
+        await model.flushWrites()
+        try #require(sweptDuringLoad, "Cold load did not reach its decode checkpoint")
+        let loaded = try #require(streamed.core.snapshot()?.b)
+        try #require(loaded.phase == .ready && loaded.sourceFrame == 0 && loaded.timing == nil)
+        try #require(streamed.core.streamingSummary().activeAssets == 2)
+
+        let grid = try BeatGrid(bpm: 128, anchorFrame: 0, sampleRate: sourceRate)
+        model.saveGrid(grid, deck: .b)
+        await streamed.flushSourcePreparations()
+        model.setSync(true, deck: .b)
+        model.toggleHeadphoneCue(deck: .b)
+        try #require(streamed.core.snapshot()?.b.grid == grid)
+        let state = try #require(streamed.core.snapshot())
+        let bar = floor(state.masterBeat / 4) * 4
+        let tap = bar + (state.masterBeat < bar + 1.25 ? 1.25 : 5.25)
+        var toTap = Int(((tap - state.masterBeat) * 60 * state.sampleRate / state.masterBPM).rounded(.up))
+        while toTap > 0 {
+            let count = min(512, toTap)
+            _ = try compareMaster("cue before Play", frames: count)
+            toTap -= count
+        }
+        model.refreshPlayback()
+        model.pressPlay(deck: .b)
+        await streamed.flushSourcePreparations()
+        let queued = try #require(streamed.core.snapshot())
+        try #require(queued.b.synced && queued.b.phase == .queued)
+        let beat = try #require(queued.b.targetBeat)
+        let framesToEntry = Int(ceil((beat - queued.masterBeat) * 60 * queued.sampleRate / queued.masterBPM - 1e-6))
+        try #require((1...Int(2 * queued.sampleRate)).contains(framesToEntry))
+        var remaining = framesToEntry
+        while remaining > 0 {
+            let count = min(512, remaining)
+            #expect(try !compareMaster("queued peer", frames: count, cue: true))
+            remaining -= count
+        }
+        #expect(try compareMaster("synced entry", cue: true))
+        let playingBoth = try #require(streamed.core.snapshot())
+        #expect(playingBoth.a.phase == .playing && playingBoth.b.phase == .playing)
+        #expect(playingBoth.b.lastStartOutputFrame == queued.outputFrame + UInt64(framesToEntry))
+
+        try fader(2048, compare: false)
+        let blend = streamed.core.renderBusesOffline(frames: 1024)
+        let outgoing = reference.core.renderBusesOffline(frames: 1024)
+        let middle = try #require(streamed.core.snapshot()?.crossfader)
+        try #require((0.5...0.501).contains(middle))
+        let outgoingGain = Float(2 * (1 - middle))
+        let cueGain: Float = 0.85
+        var mixError: Float = 0
+        for index in 896..<1024 {
+            mixError = max(mixError, abs(blend.left[index] - outgoing.left[index] * outgoingGain - blend.cueLeft[index] / cueGain))
+            mixError = max(mixError, abs(blend.right[index] - outgoing.right[index] * outgoingGain - blend.cueRight[index] / cueGain))
+        }
+        #expect(mixError < 2e-6)
+        #expect(outgoing.left.suffix(128).contains { $0 != 0 } && blend.cueRight.suffix(128).contains { $0 > 0 })
+        try fader(4095, compare: false)
+        _ = streamed.core.renderBusesOffline(frames: 1024)
+        let peer = streamed.core.renderBusesOffline(frames: 128)
+        #expect(zip(peer.left, peer.cueLeft).allSatisfy { abs(cueGain * $0 - $1) < 1e-6 })
+        #expect(zip(peer.right, peer.cueRight).allSatisfy { abs(cueGain * $0 - $1) < 1e-6 })
+        model.toggleHeadphoneCue(deck: .b)
+        _ = streamed.core.renderBusesOffline(frames: 1024)
+        let cueOff = streamed.core.renderBusesOffline(frames: 128)
+        #expect(cueOff.cueLeft.allSatisfy { $0 == 0 } && cueOff.cueRight.allSatisfy { $0 == 0 })
+        #expect(cueOff.right.contains { $0 > 0 })
+        #expect(streamed.core.snapshot()?.a.phase == .playing && streamed.core.snapshot()?.b.phase == .playing)
+        #expect(!streamed.core.streamingSummary().continuityFailed && streamed.sourcePreparationFailures == 0)
+        print("Z1 mix: \(seconds)s cold track, \(Int(queued.sampleRate)) Hz output, entry frame \(playingBoth.b.lastStartOutputFrame), max mix error \(mixError)")
+        await model.finishForShutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor
     func persistentSyncStreamedJumpsAndReleasesMatchPreparedAudio() async throws {
         let (streamed, reference, root, _, _) = try await fixture()
         defer {

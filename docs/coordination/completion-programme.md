@@ -23,6 +23,14 @@ Seven focused Mac tests passed on checkout source `8bd027e6`. All seven cold-loa
 
 Keep R155 first. Use the physical mix on build 351 to choose a product fix from the first reproducible interruption.
 
+### Build 352 host mix replay
+
+The host replay runs at 48 kHz on the source of [signed build 352](../testing/builds/352.json). It uses Z1 input reports, a continuous signal on deck A and a cold, unanalysed 20-minute track on deck B.
+
+The master matched the independent deck A control through the fader sweeps, the cold load and the synced entry. Deck B started at output frame 96,000. The endpoint and headphone cue assertions passed. The expected two-deck sum at the centre differed by 0.15323 peak sample amplitude. Check the test's gain assumptions before treating this as a mixer defect.
+
+All seven focused cold-load variants and the Z1 channel-label check passed. The combined check remains open at the centre mix. See `TestBuilds/r155-build-352-mix/host-final.log`.
+
 ## Next on the A10X
 
 1. Compare waveform drag and throw, preview-strip navigation, beat jumps, two-finger loop sizing and pane resizing with TDJ1. Check simultaneous controls and the load swipe in two-deck mode. Check grid alignment after release while Sync is on.
