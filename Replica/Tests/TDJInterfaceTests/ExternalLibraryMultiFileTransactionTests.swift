@@ -155,6 +155,52 @@ import os
 }
 
 @Test(arguments: [false, true])
+func multiFileTransactionRecoversFromTheSelectedFileBookmark(bookmarkMoved: Bool) async throws {
+    let fixture = try BatchFixture()
+    defer { fixture.cleanUp() }
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let receipt: ExternalLibraryMultiFileReceipt
+    do {
+        _ = try await fixture.transaction(access).apply([fixture.writes[0]]) {
+            if try Data(contentsOf: fixture.first) == fixture.updated { throw WaveformWorkPaused() }
+        }
+        Issue.record("Expected recovery after the replacement.")
+        return
+    } catch ExternalLibraryMultiFileTransactionError.recoveryRequired(let pending) {
+        receipt = pending
+    }
+    #expect(try Data(contentsOf: fixture.first) == fixture.updated)
+
+    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: receipt.journalURL))
+    var journal = try #require(json as? [String: Any])
+    var entries = try #require(journal["entries"] as? [[String: Any]])
+    let encodedBookmark = try #require(entries[0]["recoveryBookmark"] as? String)
+    let bookmark = try #require(Data(base64Encoded: encodedBookmark))
+    var stale = false
+    let selected = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
+    #expect(selected.standardizedFileURL == fixture.first.standardizedFileURL)
+
+    if bookmarkMoved {
+        try fixture.updated.write(to: fixture.second)
+        let moved = try fixture.second.bookmarkData(options: .minimalBookmark)
+        entries[0]["recoveryBookmark"] = moved.base64EncodedString()
+        journal["entries"] = entries
+        try JSONSerialization.data(withJSONObject: journal).write(to: receipt.journalURL, options: .atomic)
+    }
+
+    let unresolved = await fixture.transaction().recoverPending()
+    if bookmarkMoved {
+        #expect(unresolved.map(\.reason) == [.targetChanged])
+        #expect(try Data(contentsOf: fixture.first) == fixture.updated)
+        #expect(try Data(contentsOf: fixture.second) == fixture.updated)
+        #expect(try Data(contentsOf: receipt.files[0].recoveryURL) == fixture.original)
+    } else {
+        #expect(unresolved.isEmpty)
+        #expect(try Data(contentsOf: fixture.first) == fixture.original)
+    }
+}
+
+@Test(arguments: [false, true])
 func multiFileTransactionVerifiesRollbackReadBack(hasNewerEdit: Bool) async throws {
     let fixture = try BatchFixture()
     defer { fixture.cleanUp() }

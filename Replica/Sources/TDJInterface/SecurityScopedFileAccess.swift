@@ -14,9 +14,16 @@ final class SecurityScopedFileAccess: Sendable {
     @MainActor func withAccess<Value: Sendable>(to url: URL, operation: @MainActor () async throws -> Value)
         async throws -> Value
     {
+        try await withAccessStatus(to: url) { _ in try await operation() }
+    }
+
+    @MainActor func withAccessStatus<Value: Sendable>(
+        to url: URL, operation: @MainActor (Bool) async throws -> Value
+    ) async throws -> Value
+    {
         let scoped = await files.run { self.start(url) }
         let outcome: Result<Value, any Error>
-        do { outcome = .success(try await operation()) } catch { outcome = .failure(error) }
+        do { outcome = .success(try await operation(scoped)) } catch { outcome = .failure(error) }
         // Release remains owned and awaited after errors or cancellation.
         if scoped { await files.run { self.stop(url) } }
         return try outcome.get()

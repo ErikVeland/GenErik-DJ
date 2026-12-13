@@ -155,7 +155,7 @@ The shared transaction uses coordinated revision checks for each replacement and
 
 The host checks cover validation before the first write, duplicate targets, backups, late failure, loss of an acknowledgement, a newer edit, a corrupt backup and deferral during performance. All 36 focused sync checks passed in the host runner and the SwiftPM release run, including nine batch transaction checks. A separate process exited immediately after the first replacement. The next process restored the first file from disk and left the untouched second file in place. The host logs are in `TestBuilds/r994-batch-recovery.deTcFZ/`.
 
-Process restart recovery uses the recorded target URL and depends on access through the connector. Qualify stable track identity and writable provider access before enabling recovery for actual vendor libraries. The transaction does not qualify any vendor format or tag writer.
+Process restart recovery resolves the stored bookmark for a file selected from a provider. Local files and older journals use the recorded URL. Qualify stable track identity and writable provider access before enabling recovery for a vendor library. [Selected file access](#restore-access-to-a-selected-file)
 
 ### Batch verification before completion
 
@@ -203,6 +203,16 @@ Provider writes prepare a temporary file on the destination volume. The app veri
 One host process exited after the first staging block. Recovery removed the partial payload and kept the original file and backup. A second process exited after the coordinated replacement. Recovery paused during playback. It restored the original bytes and kept the backup after playback stopped.
 
 All 65 focused Swift tests and the iOS ARM64 syntax check passed. The host checks cover a pause and a source edit during staging. They also verify the file permissions after replacement. iPad provider access and replacement timing remain open. Evidence is in `TestBuilds/r994-yield-during-library-write/`.
+
+#### Restore access to a selected file
+
+The journal saves a bookmark while it holds the file picker’s security scope. It saves the bookmark before the first attempt to replace the file. Recovery resolves the bookmark without opening a picker. It checks the resolved path and current file revision before it restores the backup. [Apple’s file picker bookmark guidance](https://developer.apple.com/documentation/uikit/providing-access-to-directories)
+
+On the Mac, atomic replacement made the original bookmark stale even when it still resolved to the selected path. Recovery accepts that path and checks the file revision. An unreadable bookmark or a path mismatch preserves the current file and its backup.
+
+The restart probe exits after the coordinated write and before verification. A fresh process restores the original bytes from the journal. A second run damages the bookmark before recovery. The recovery reports the file as unavailable and keeps both the current file and the backup.
+
+All 66 focused Swift tests passed. The test that resolves the bookmark to a different file verifies that both files keep their current bytes. The changed Swift sources pass the ARM64 iOS type check. The host tests simulate the file picker grant. Renewed access through the iPad provider remains open. Evidence is in `TestBuilds/r994-recovery-bookmarks/`.
 
 ### Verify new playlist members
 

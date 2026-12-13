@@ -5,10 +5,20 @@ import os
 
 protocol ExternalLibraryFileAccess: Sendable {
     func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data
+    func readForRecovery(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> (data: Data, bookmark: Data?)
     func replace(
         _ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws
+}
+
+extension ExternalLibraryFileAccess {
+    func readForRecovery(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> (data: Data, bookmark: Data?)
+    {
+        (try await read(at: url, checkWorkAllowed: checkWorkAllowed), nil)
+    }
 }
 
 struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
@@ -59,8 +69,19 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
     }
 
     func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data {
-        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check in
+        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, _ in
             try Self.coordinatedRead(url, check: check)
+        }
+    }
+
+    func readForRecovery(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> (data: Data, bookmark: Data?)
+    {
+        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, scoped in
+            let original = try Self.coordinatedRead(url, check: check)
+            let bookmark = try scoped ? url.bookmarkData(options: .minimalBookmark) : nil
+            try check()
+            return (original, bookmark)
         }
     }
 
@@ -68,7 +89,7 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         _ data: Data, at url: URL, expectedRevision: ExternalLibraryRevision,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws {
-        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check in
+        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, _ in
             try Self.coordinatedWrite(url) { coordinatedURL in
                 try check()
                 let files = FileManager.default
@@ -97,7 +118,7 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
 
     private func withProviderAccess<Value: Sendable>(
         to url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck,
-        operation: @escaping @Sendable (ExternalLibrarySyncCheck) throws -> Value
+        operation: @escaping @Sendable (ExternalLibrarySyncCheck, Bool) throws -> Value
     ) async throws -> Value {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         let check: ExternalLibrarySyncCheck = {
@@ -108,11 +129,11 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         }
         return try await withTaskCancellationHandler {
             try check()
-            return try await securityScope.withAccess(to: url) {
+            return try await securityScope.withAccessStatus(to: url) { scoped in
                 try await self.files.run {
                     Result {
                         try check()
-                        return try operation(check)
+                        return try operation(check, scoped)
                     }
                 }.get()
             }

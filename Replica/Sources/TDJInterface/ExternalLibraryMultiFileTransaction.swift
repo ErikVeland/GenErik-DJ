@@ -57,6 +57,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             let target: URL
             let original: ExternalLibraryRevision
             let proposed: ExternalLibraryRevision
+            var recoveryBookmark: Data?
             var attempted = false
         }
 
@@ -111,7 +112,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             for index in writes.indices {
                 let entry = journal.entries[index]
                 try Self.check(checkWorkAllowed)
-                let original = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
+                let (original, bookmark) = try await access.readForRecovery(at: entry.target, checkWorkAllowed: checkWorkAllowed)
                 try Self.check(checkWorkAllowed)
                 guard await revision(of: original) == entry.original else {
                     throw ExternalLibraryFileAccessError.sourceChanged
@@ -121,6 +122,10 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                 try Self.check(checkWorkAllowed)
                 try await storePayload(writes[index].replacement, at: stageURL(journal.id, index),
                                        checkWorkAllowed: checkWorkAllowed)
+                if let bookmark {
+                    journal.entries[index].recoveryBookmark = bookmark
+                    journal.version = 2
+                }
             }
 
             for index in journal.entries.indices {
@@ -210,7 +215,8 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
             let reason: ExternalLibraryRecoveryItem.Reason
             do {
                 try check()
-                let current = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
+                let target = try await recoveryTarget(entry, check: check)
+                let current = try await access.read(at: target, checkWorkAllowed: checkWorkAllowed)
                 try check()
                 let currentRevision = await revision(of: current)
                 if currentRevision == entry.proposed {
@@ -221,9 +227,9 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
                     }
                     try check()
                     try await access.replace(
-                        data, at: entry.target, expectedRevision: entry.proposed, checkWorkAllowed: checkWorkAllowed)
+                        data, at: target, expectedRevision: entry.proposed, checkWorkAllowed: checkWorkAllowed)
                     try check()
-                    let readBack = try await access.read(at: entry.target, checkWorkAllowed: checkWorkAllowed)
+                    let readBack = try await access.read(at: target, checkWorkAllowed: checkWorkAllowed)
                     try check()
                     let restoredRevision = await revision(of: readBack)
                     guard restoredRevision == entry.original else {
@@ -261,6 +267,24 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
         return unresolved
     }
 
+    private func recoveryTarget(_ entry: Journal.Entry, check: ExternalLibrarySyncCheck) async throws -> URL {
+        guard let bookmark = entry.recoveryBookmark else { return entry.target }
+        let resolved = try await files.run {
+            Result {
+                var stale = false
+                return try URL(
+                    resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting, .withoutImplicitStartAccessing],
+                    bookmarkDataIsStale: &stale)
+            }
+        }.get()
+        try check()
+        // Replacement can make the bookmark stale. Require the recorded path and verify the bytes.
+        guard resolved.isFileURL, resolved.standardizedFileURL.path == entry.target.standardizedFileURL.path else {
+            throw ExternalLibraryFileAccessError.sourceChanged
+        }
+        return resolved
+    }
+
     private func validTargets(_ targets: [URL]) -> Bool {
         let paths = targets.map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
         return !targets.isEmpty && targets.allSatisfy(\.isFileURL) && Set(paths).count == targets.count
@@ -290,7 +314,7 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
         let url = directory.appendingPathComponent("journal.json")
         do {
             let journal = try JSONDecoder().decode(Journal.self, from: await data(at: url))
-            guard journal.version == 1, journal.id == UUID(uuidString: directory.lastPathComponent),
+            guard (1...2).contains(journal.version), journal.id == UUID(uuidString: directory.lastPathComponent),
                 validTargets(journal.entries.map(\.target))
             else { throw ExternalLibraryMultiFileTransactionError.journalUnavailable(url) }
             return journal
@@ -307,7 +331,8 @@ final class ExternalLibraryMultiFileTransaction: Sendable {
         let staging = destination.appendingPathExtension("preparing")
         try await files.run {
             Result {
-                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+                try FileManager.default.createDirectory(
+                    at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
                 do {
                     try data.write(to: staging.appendingPathComponent("journal.json"), options: .atomic)
                     try FileManager.default.moveItem(at: staging, to: destination)
