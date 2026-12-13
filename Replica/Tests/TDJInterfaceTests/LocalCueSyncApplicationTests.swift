@@ -41,9 +41,18 @@ private final class LocalCueStagingGate: @unchecked Sendable {
             chroma: [], timbre: [])
         model.library.tracks = [try Track(title: "Fixture", mediaFilename: "fixture.wav", analysis: analysis)]
         model.performance.cues[audioID] = [0: cue]
-        let adapter = ExternalLibraryLocalCueSync(
-            kind: .rekordbox, libraryID: identity.libraryID,
-            links: [.init(identity: identity, trackID: audioID, contentSHA256: audioID)])
+        let common = ExternalLibrarySnapshot(
+            kind: .rekordbox, libraryID: identity.libraryID, sourceRevision: "e1", tracks: [], playlists: [])
+        let adapter = try ExternalLibraryLocalCueSync(
+            state: .init(
+                kind: common.kind, libraryID: common.libraryID, commonSnapshot: common, localRevision: "l1",
+                externalRevision: common.sourceRevision,
+                trackLinks: [
+                    .init(
+                        identity: identity, trackID: audioID, contentSHA256: audioID,
+                        externalLocation: "/Music/fixture.wav",
+                        externalMediaRevision: .init(data: Data("external fixture".utf8)))
+                ]))
         let before = try adapter.capture(library: model.library, performance: model.performance)
         var incoming = before.tracks[0]
         incoming.cues = .cleared

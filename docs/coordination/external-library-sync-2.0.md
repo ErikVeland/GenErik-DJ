@@ -106,6 +106,14 @@ The reader maps a complete Hot Cue report into the eight sync-owned slots, inclu
 
 The two pinned exports reproduced all 20 adaptive marker positions and bar phases using clocks derived from the fixture metadata. All 37 focused Swift tests passed. They cover separate tempo segments, different file clocks, missing source links, unsupported grids, out-of-bounds loops and incomplete playlist order. Evidence is in `TestBuilds/r994-rekordbox-sync-reader/`. The production write path and application restart check remain open. [Sync reader](../../Replica/Sources/TDJCore/RekordboxXMLReader.swift)
 
+### Keep reviewed track links across restarts
+
+The sync store keeps reviewed track links with the last common snapshot. Each link binds the vendor record ID and a digest of its canonical location to a local track ID. It also keeps the expected media fingerprint for each side. Older sync records open with no links. The store rejects ambiguous links and links from another collection before it replaces saved state.
+
+The rekordbox reader checks the native ID, location and current provider fingerprint before it uses the local track's verified analysis and clock. A missing fingerprint, reused ID, moved path or changed audio leaves the media link unknown. The local cue adapter uses the same reviewed links. Provider access and fingerprint collection on iPad, vendor write-back and post-restart read-back still need qualification. [Sync store](../../Replica/Sources/TDJCore/ExternalLibrarySyncStore.swift)
+
+All 86 focused Swift tests passed, along with the iOS ARM64 syntax and Swift formatting checks. The reopen tests cover older records, ambiguous links, changed media at the same path, a changed vendor ID and a changed local fingerprint. Evidence is in `TestBuilds/r994-saved-track-links/`.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.

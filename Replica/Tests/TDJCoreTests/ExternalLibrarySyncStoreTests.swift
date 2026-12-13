@@ -25,6 +25,10 @@ import Testing
     #expect(reloaded == state)
     #expect(reloaded.commonSnapshot.tracks.first?.key == .cleared)
     #expect(reloaded.commonSnapshot.tracks.first?.beatGrid == .value(adaptive))
+    #expect(reloaded.trackLinks.isEmpty)
+    let url = try #require(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first)
+    let legacyObject = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    #expect(legacyObject["trackLinks"] == nil)
 }
 
 @Test func externalLibrarySyncStoreUsesStableLibraryScopedLocation() throws {
@@ -41,4 +45,47 @@ import Testing
 
     #expect(try store.load(kind: .serato, libraryID: snapshot.libraryID) == state)
     #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).count == 1)
+}
+
+@Test func externalLibrarySyncStoreKeepsReviewedLinksScopedAndUnambiguous() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try ExternalLibrarySyncStore(root: root)
+    let libraryID = "rk:links"
+    let common = ExternalLibrarySnapshot(
+        kind: .rekordbox, libraryID: libraryID, sourceRevision: "r1", tracks: [], playlists: [])
+    let mediaRevision = ExternalLibraryRevision(data: Data("external audio".utf8))
+    let localSHA = ExternalLibraryRevision(data: Data("local audio".utf8)).digest
+    func link(
+        _ nativeID: String, localID: String, location: String, library: String? = nil, contentSHA: String? = nil
+    ) -> ExternalLibraryTrackLink {
+        .init(
+            identity: .init(libraryID: library ?? libraryID, nativeID: nativeID), trackID: localID,
+            contentSHA256: contentSHA ?? localSHA, externalLocation: location, externalMediaRevision: mediaRevision)
+    }
+    func state(_ links: [ExternalLibraryTrackLink]) -> ExternalLibrarySyncState {
+        .init(
+            kind: .rekordbox, libraryID: libraryID, commonSnapshot: common, localRevision: "l1",
+            externalRevision: "r1", trackLinks: links)
+    }
+    let first = link("101", localID: "local-one", location: "/Music/One.wav")
+    let accepted = state([first, link("202", localID: "local-two", location: "/Music/Two.wav")])
+    try store.save(accepted)
+    let reopened = try ExternalLibrarySyncStore(root: root)
+    #expect(try reopened.load(kind: .rekordbox, libraryID: libraryID) == accepted)
+    #expect(try reopened.load(kind: .traktorPro, libraryID: libraryID) == nil)
+    #expect(try reopened.load(kind: .rekordbox, libraryID: "rk:other") == nil)
+
+    let invalidLinks = [
+        link("101", localID: "local-two", location: "/Music/Two.wav"),
+        link("202", localID: "local-one", location: "/Music/Two.wav"),
+        link("202", localID: "local-two", location: "/Music/One.wav"),
+        link("202", localID: "local-two", location: "/Music/Two.wav", library: "rk:other"),
+        link("202", localID: "local-two", location: "/Music/Two.wav", contentSHA: "invalid"),
+        link("202", localID: "local-two", location: ""),
+    ]
+    for invalid in invalidLinks {
+        #expect(throws: ExternalLibrarySyncStoreError.invalidState) { try store.save(state([first, invalid])) }
+        #expect(try reopened.load(kind: .rekordbox, libraryID: libraryID) == accepted)
+    }
 }

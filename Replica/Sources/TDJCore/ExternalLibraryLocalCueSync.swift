@@ -15,20 +15,8 @@ package enum ExternalLibraryLocalCueSyncError: Error, Equatable, LocalizedError 
 
 /// Captures and stages the local cue fields of existing linked tracks.
 package struct ExternalLibraryLocalCueSync: Sendable {
-    package struct Link: Encodable, Sendable {
-        let identity: ExternalTrackIdentity
-        let trackID: String
-        let contentSHA256: String
-
-        package init(identity: ExternalTrackIdentity, trackID: String, contentSHA256: String) {
-            self.identity = identity
-            self.trackID = trackID
-            self.contentSHA256 = contentSHA256
-        }
-    }
-
     private struct LinkedTrack: Encodable {
-        let link: Link
+        let link: ExternalLibraryTrackLink
         let mediaFilename: String
         let sampleRate: Double
         let frameCount: Int64
@@ -59,12 +47,13 @@ package struct ExternalLibraryLocalCueSync: Sendable {
 
     private let kind: ExternalLibraryKind
     private let libraryID: String
-    private let links: [Link]
+    private let links: [ExternalLibraryTrackLink]
 
-    package init(kind: ExternalLibraryKind, libraryID: String, links: [Link]) {
-        self.kind = kind
-        self.libraryID = libraryID
-        self.links = links
+    package init(state: ExternalLibrarySyncState) throws {
+        _ = try state.validatedTrackLinks()
+        kind = state.kind
+        libraryID = state.libraryID
+        links = state.trackLinks
     }
 
     package func capture(library: LibrarySnapshot, performance: PerformancePreparation) throws
@@ -117,15 +106,11 @@ package struct ExternalLibraryLocalCueSync: Sendable {
     private func captureState(
         library: LibrarySnapshot, performance: PerformancePreparation, checkWorkAllowed: () throws -> Void = {}
     ) throws -> CapturedState {
-        guard !libraryID.isEmpty, Set(links.map(\.identity)).count == links.count,
-            Set(links.map(\.trackID)).count == links.count
-        else { throw ExternalLibraryLocalCueSyncError.invalidLink }
+        guard !libraryID.isEmpty else { throw ExternalLibraryLocalCueSyncError.invalidLink }
+        let library = links.isEmpty ? library : library.preparingTrackLookup()
         let linkedTracks = try links.sorted { $0.identity.nativeID < $1.identity.nativeID }.map { link in
             try checkWorkAllowed()
-            guard link.identity.libraryID == libraryID, !link.identity.nativeID.isEmpty, !link.contentSHA256.isEmpty,
-                let track = library.track(id: link.trackID), track.analysis.contentSHA256 == link.contentSHA256,
-                track.analysis.sampleRate.isFinite, track.analysis.sampleRate > 0, track.analysis.frameCount > 0
-            else { throw ExternalLibraryLocalCueSyncError.invalidLink }
+            guard let track = link.localTrack(in: library) else { throw ExternalLibraryLocalCueSyncError.invalidLink }
             let frameLimit = Double(track.analysis.frameCount)
             let slots = performance.cues[link.trackID] ?? [:]
             let memoryMarks = performance.memoryMarksByTrack?[link.trackID] ?? []

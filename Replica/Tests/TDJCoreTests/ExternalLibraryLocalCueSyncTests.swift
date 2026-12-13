@@ -22,9 +22,18 @@ import Testing
         var performance = PerformancePreparation()
         performance.cues[audioID] = [0: oldHotCue, 3: gridCue]
         performance.traktorCueHistory = [audioID: .init(protectedEmptySlots: [5])]
-        let sync = ExternalLibraryLocalCueSync(
-            kind: .rekordbox, libraryID: identity.libraryID,
-            links: [.init(identity: identity, trackID: audioID, contentSHA256: audioID)])
+        let common = ExternalLibrarySnapshot(
+            kind: .rekordbox, libraryID: identity.libraryID, sourceRevision: "e1", tracks: [], playlists: [])
+        let sync = try ExternalLibraryLocalCueSync(
+            state: .init(
+                kind: common.kind, libraryID: common.libraryID, commonSnapshot: common, localRevision: "l1",
+                externalRevision: common.sourceRevision,
+                trackLinks: [
+                    .init(
+                        identity: identity, trackID: audioID, contentSHA256: audioID,
+                        externalLocation: "/Music/fixture.wav",
+                        externalMediaRevision: .init(data: Data("external fixture".utf8)))
+                ]))
         return (sync, library, performance)
     }
 

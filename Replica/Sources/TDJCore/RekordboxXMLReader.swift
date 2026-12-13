@@ -50,6 +50,29 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
         self.folderID = folderID
     }
 
+    /// Resolves reviewed links using media revisions from the current provider capture.
+    package init(
+        state: ExternalLibrarySyncState, library: LibrarySnapshot, keyNotation: KeyNotation?,
+        completeHotCueExport: Bool = false, completeMemoryMarkExport: Bool = false,
+        externalMediaRevision: @escaping @Sendable (String) -> ExternalLibraryRevision?
+    ) throws {
+        guard state.kind == .rekordbox else { throw ExternalLibrarySyncStoreError.invalidState }
+        let links = try state.validatedTrackLinks()
+        let library = links.isEmpty ? library : library.preparingTrackLookup()
+        self.init(
+            libraryID: state.libraryID, keyNotation: keyNotation,
+            mediaLink: { id, location in
+                guard let link = links[String(id)], link.matches(externalLocation: location),
+                    let track = link.localTrack(in: library),
+                    externalMediaRevision(location) == link.externalMediaRevision
+                else { return nil }
+                return .init(
+                    identity: link.contentSHA256, sampleRate: track.analysis.sampleRate,
+                    frameCount: track.analysis.frameCount, completeHotCueExport: completeHotCueExport,
+                    completeMemoryMarkExport: completeMemoryMarkExport)
+            })
+    }
+
     package func read(_ data: Data) throws -> ExternalLibrarySnapshot {
         let document = try RekordboxXMLDocument.read(data)
         var trackIDs: [String: String] = [:]

@@ -125,6 +125,75 @@ import Testing
         #expect(linked.tracks.first?.cues == .unknown)
     }
 
+    @Test func reopeningALinkRequiresTheSameRecordLocationAndAudioOnBothSides() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let libraryID = "rk:test"
+        let externalMedia = ExternalLibraryRevision(data: Data("vendor audio".utf8))
+        let changedMedia = ExternalLibraryRevision(data: Data("replacement audio".utf8))
+        let localSHA = ExternalLibraryRevision(data: Data("local audio".utf8)).digest
+        func analysis(_ audioSHA: String) -> AudioAnalysis {
+            .init(
+                implementation: "fixture", configurationID: "fixture", contentSHA256: audioSHA,
+                sampleRate: 48_000, frameCount: 1_536_000, channelCount: 2, waveformFramesPerBin: 512,
+                waveform: [], bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0,
+                chroma: [], timbre: [])
+        }
+        let track = try Track(title: "One", mediaFilename: "one.wav", analysis: analysis(localSHA))
+        var library = LibrarySnapshot()
+        library.tracks = [track]
+        let common = ExternalLibrarySnapshot(
+            kind: .rekordbox, libraryID: libraryID, sourceRevision: "r1", tracks: [], playlists: [])
+        let state = ExternalLibrarySyncState(
+            kind: .rekordbox, libraryID: libraryID, commonSnapshot: common, localRevision: "l1", externalRevision: "r1",
+            trackLinks: [
+                .init(
+                    identity: .init(libraryID: libraryID, nativeID: "101"), trackID: track.id,
+                    contentSHA256: localSHA, externalLocation: "/Music/One.wav", externalMediaRevision: externalMedia)
+            ])
+        try ExternalLibrarySyncStore(root: root).save(state)
+        let saved = try ExternalLibrarySyncStore(root: root).load(kind: .rekordbox, libraryID: libraryID)
+        let loaded = try #require(saved)
+        let reader = try RekordboxXMLReader(state: loaded, library: library, keyNotation: .musical) { _ in externalMedia
+        }
+        let accepted = try reader.read(Data(Self.xml.utf8))
+        #expect(accepted.tracks[0].mediaIdentity == .value(localSHA))
+        #expect(accepted.tracks[0].beatGrid != .unknown)
+        #expect(accepted.tracks[0].cues == .unknown && accepted.tracks[0].memoryMarks == .unknown)
+        #expect(accepted.tracks[1].mediaIdentity == .unknown)
+
+        let completeReader = try RekordboxXMLReader(
+            state: loaded, library: library, keyNotation: nil, completeHotCueExport: true,
+            completeMemoryMarkExport: true
+        ) { _ in externalMedia }
+        let complete = try completeReader.read(Data(Self.xml.utf8))
+        #expect(complete.tracks[0].cues != .unknown && complete.tracks[0].memoryMarks != .unknown)
+        let local = try ExternalLibraryLocalCueSync(state: loaded)
+            .capture(library: library, performance: PerformancePreparation())
+        #expect(local.tracks.map(\.identity) == [complete.tracks[0].identity])
+        #expect(local.tracks[0].mediaIdentity == complete.tracks[0].mediaIdentity)
+
+        for version in [
+            Self.xml.replacingOccurrences(of: "/Music/One.wav", with: "/Music/Replacement.wav"),
+            Self.xml.replacingOccurrences(of: "TrackID=\"101\"", with: "TrackID=\"303\"")
+                .replacingOccurrences(of: "Key=\"101\"", with: "Key=\"303\""),
+        ] {
+            let rejected = try reader.read(Data(version.utf8))
+            #expect(rejected.tracks[0].mediaIdentity == .unknown)
+            #expect(rejected.tracks[0].beatGrid == .unknown)
+        }
+        let bytes = Data(Self.xml.utf8)
+        for revision in [nil, changedMedia] {
+            let unverified = try RekordboxXMLReader(state: loaded, library: library, keyNotation: nil) { _ in revision }
+            #expect(try unverified.read(bytes).tracks[0].mediaIdentity == .unknown)
+        }
+        library.tracks[0].analysis = analysis(changedMedia.digest)
+        let changedLocal = try RekordboxXMLReader(state: loaded, library: library, keyNotation: nil) { _ in
+            externalMedia
+        }
+        #expect(try changedLocal.read(bytes).tracks[0].mediaIdentity == .unknown)
+    }
+
     @Test(arguments: [
         #"Inizio="16.125" Bpm="126" Metro="4/4" Battito="3""#,
         #"Inizio="16.220" Bpm="126" Metro="4/4" Battito="2""#,
