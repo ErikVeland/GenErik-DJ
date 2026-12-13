@@ -178,7 +178,16 @@ python3 -c 'import json, sys; json.dump(json.load(sys.stdin)["after_xml"]["playl
   < native-report.json > playlist-identities.json
 ```
 
-Keep `playlist-identities.json` with the exact `after.xml` export. Use the pair from the same disposable library state. Prepare a new report if you export the library again. The settings path for selecting these files and reviewing new links is still open.
+Keep `playlist-identities.json` with the exact `after.xml` export. Use the pair from the same disposable library state. Prepare a new report if you export the library again.
+
+1. Open **Library & Preparation** in the developer settings.
+2. Open **Review changes** for the saved export.
+3. Select **Link playlists and folders**.
+4. Choose the playlist identity report for the saved export.
+5. Select the record type and the existing record in each library.
+6. Check the two paths before you select **Save link**.
+
+If the playlist has a parent folder, link the two parent folders first to record matching placement. Use previously linked audio tracks to record matching member order. Record the selected pairs and the fields that agree.
 
 ### 6. Record the result
 

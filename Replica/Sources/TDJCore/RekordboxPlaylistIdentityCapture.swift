@@ -19,8 +19,14 @@ package enum RekordboxPlaylistIdentityError: LocalizedError, Equatable {
 /// Pairs current XML paths with existing playlist and folder records from a native capture.
 package struct RekordboxPlaylistIdentityCapture: Decodable, Sendable {
     package struct Mapping: Sendable {
-        package let playlists: [[String]: String]
-        package let folders: [[String]: String]
+        package struct Identity: Equatable, Sendable {
+            package let nativeID: String
+            package let fingerprint: String
+        }
+
+        package let exportRevision: String
+        package let playlists: [[String]: Identity]
+        package let folders: [[String]: Identity]
     }
 
     private struct Record: Decodable, Sendable {
@@ -28,6 +34,8 @@ package struct RekordboxPlaylistIdentityCapture: Decodable, Sendable {
         let recordFingerprint: String
         let pathFingerprint: String
         let memberCount: Int?
+
+        var identity: Mapping.Identity { .init(nativeID: nativeID, fingerprint: recordFingerprint) }
 
         private enum CodingKeys: String, CodingKey {
             case nativeID = "native_id"
@@ -66,7 +74,6 @@ package struct RekordboxPlaylistIdentityCapture: Decodable, Sendable {
         }
         try state.collectionLinks?.validate(libraryID: state.libraryID, commonSnapshot: state.commonSnapshot)
         let links = state.collectionLinks?.playlists ?? []
-        let linkedIDs = Set(links.map(\.identity.nativeID))
         var byID: [String: Record] = [:]
         var byPath: [String: Record] = [:]
         for record in playlists + folders {
@@ -94,24 +101,24 @@ package struct RekordboxPlaylistIdentityCapture: Decodable, Sendable {
             }
         }
 
-        var playlistIDs: [[String]: String] = [:]
-        var folderIDs: [[String]: String] = [:]
+        var playlistIDs: [[String]: Mapping.Identity] = [:]
+        var folderIDs: [[String]: Mapping.Identity] = [:]
         for playlist in document.playlists {
             try checkWorkAllowed()
             guard let record = byPath.removeValue(forKey: Self.fingerprint(playlist.path)) else { continue }
             guard record.memberCount == playlist.trackLocations.count else {
                 throw RekordboxPlaylistIdentityError.invalidCapture
             }
-            if linkedIDs.contains(record.nativeID) { playlistIDs[playlist.path] = record.nativeID }
+            playlistIDs[playlist.path] = record.identity
         }
         for path in document.folderPaths {
             try checkWorkAllowed()
             guard let record = byPath.removeValue(forKey: Self.fingerprint(path)) else { continue }
             guard record.memberCount == nil else { throw RekordboxPlaylistIdentityError.invalidCapture }
-            folderIDs[path] = record.nativeID
+            folderIDs[path] = record.identity
         }
         guard byPath.isEmpty else { throw RekordboxPlaylistIdentityError.invalidCapture }
-        return .init(playlists: playlistIDs, folders: folderIDs)
+        return .init(exportRevision: xmlSHA256, playlists: playlistIDs, folders: folderIDs)
     }
 
     private static func fingerprint(_ parts: [String]) -> String {

@@ -114,6 +114,37 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
         guard proposal.conflicts.isEmpty, external.kind == state.kind, external.libraryID == state.libraryID,
             external.sourceRevision == proposal.externalRevision
         else { throw ExternalLibraryLocalPlaylistSyncError.staleReview }
+        let agreements = try agreements(
+            external: external, library: library, savedCollection: savedCollection, checkWorkAllowed: checkWorkAllowed)
+        for write in proposal.writes where write.target == .local {
+            try checkWorkAllowed()
+            guard case .playlist(let identity) = write.itemIdentity, let agreement = agreements[identity],
+                write.fields.orderedTrackIDs == .unknown
+                    || Self.order(write.fields.orderedTrackIDs) == agreement.orderedTrackIDs,
+                write.fields.parentFolderID == .unknown || write.fields.parentFolderID == agreement.parentFolderID
+            else { throw ExternalLibraryLocalPlaylistSyncError.unverifiedSave }
+        }
+        return try recordAgreements(agreements, checkWorkAllowed: checkWorkAllowed)
+    }
+
+    /// Starts the checkpoint for one new link using fields that already agree.
+    package func establishAgreement(
+        for identity: ExternalPlaylistIdentity, external: ExternalLibrarySnapshot, library: LibrarySnapshot,
+        savedCollection: CollectionPlaylists, checkWorkAllowed: () throws -> Void
+    ) throws -> ExternalLibrarySyncState {
+        guard external.kind == state.kind, external.libraryID == state.libraryID else {
+            throw ExternalLibraryLocalPlaylistSyncError.staleReview
+        }
+        let agreements = try agreements(
+            external: external, library: library, savedCollection: savedCollection, checkWorkAllowed: checkWorkAllowed)
+        guard let agreement = agreements[identity] else { throw ExternalLibraryLocalPlaylistSyncError.staleReview }
+        return try recordAgreements([identity: agreement], checkWorkAllowed: checkWorkAllowed)
+    }
+
+    private func agreements(
+        external: ExternalLibrarySnapshot, library: LibrarySnapshot, savedCollection: CollectionPlaylists,
+        checkWorkAllowed: () throws -> Void
+    ) throws -> [ExternalPlaylistIdentity: ExternalLibraryWriteFields] {
         let saved = try capture(library: library, collection: savedCollection, checkWorkAllowed: checkWorkAllowed)
         let verified = try verifiedTracks(local: saved.tracks, external: external, checkWorkAllowed: checkWorkAllowed)
         let externalPlaylists = try ExternalLibrarySyncMerger.playlistMap(external)
@@ -138,14 +169,12 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
             if local.parentFolderID == vendor.parentFolderID { agreement.parentFolderID = local.parentFolderID }
             agreements[local.identity] = agreement
         }
-        for write in proposal.writes where write.target == .local {
-            try checkWorkAllowed()
-            guard case .playlist(let identity) = write.itemIdentity, let agreement = agreements[identity],
-                write.fields.orderedTrackIDs == .unknown
-                    || Self.order(write.fields.orderedTrackIDs) == agreement.orderedTrackIDs,
-                write.fields.parentFolderID == .unknown || write.fields.parentFolderID == agreement.parentFolderID
-            else { throw ExternalLibraryLocalPlaylistSyncError.unverifiedSave }
-        }
+        return agreements
+    }
+
+    private func recordAgreements(
+        _ agreements: [ExternalPlaylistIdentity: ExternalLibraryWriteFields], checkWorkAllowed: () throws -> Void
+    ) throws -> ExternalLibrarySyncState {
         let base = state.commonSnapshot
         let playlists = try base.playlists.map { previous in
             try checkWorkAllowed()

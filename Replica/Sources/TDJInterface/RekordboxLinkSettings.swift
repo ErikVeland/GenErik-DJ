@@ -52,6 +52,78 @@ import TDJCore
             preview, in: store, library: library, performance: model.performance, checkWorkAllowed: check)
     }
 
+    func inspectPlaylistLinks(libraryID: String, reportURL: URL) async throws -> RekordboxPlaylistLinkSelection {
+        let check = try checkIdle()
+        let store = try await syncStore()
+        let state = try await Self.fileWork.run {
+            Result {
+                try check()
+                guard let saved = try store.load(kind: .rekordbox, libraryID: libraryID) else {
+                    throw RekordboxProviderAccessError.savedExportUnavailable
+                }
+                return saved
+            }
+        }.get()
+        let mapping = try await reader.inspectSavedPlaylistIdentities(
+            state: state, reportURL: reportURL, checkWorkAllowed: check)
+        return try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
+            try .init(
+                reportURL: reportURL, state: state, collection: collection, mapping: mapping, checkWorkAllowed: verify)
+        }
+    }
+
+    func savePlaylistLink(
+        _ selection: RekordboxPlaylistLinkSelection, kind: RekordboxPlaylistLinkSelection.Kind,
+        nativeID: String, localID: UUID
+    ) async throws {
+        let check = try checkIdle()
+        let staged = try await Self.fileWork.run {
+            Result {
+                try check()
+                return try selection.adding(kind: kind, nativeID: nativeID, localID: localID)
+            }
+        }.get()
+        let external: ExternalLibrarySnapshot?
+        switch kind {
+        case .folder:
+            let mapping = try await reader.inspectSavedPlaylistIdentities(
+                state: staged, reportURL: selection.reportURL, checkWorkAllowed: check)
+            guard mapping.exportRevision == selection.exportRevision,
+                mapping.folders.values.contains(where: { $0.nativeID == nativeID })
+            else { throw RekordboxPlaylistLinkError.staleReview }
+            external = nil
+        case .playlist:
+            let service = try await model.service
+            let saved = try await reader.readSaved(
+                state: staged, library: await service.snapshot(), playlistIdentityCaptureURL: selection.reportURL,
+                linkingPlaylistID: nativeID, checkWorkAllowed: check)
+            guard saved.sourceRevision == selection.exportRevision else { throw RekordboxPlaylistLinkError.staleReview }
+            external = saved
+        }
+
+        _ = try checkIdle()
+        let workspace = model.store
+        let store = try await syncStore()
+        try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
+            guard collection == selection.collection else { throw RekordboxPlaylistLinkError.staleReview }
+            let state: ExternalLibrarySyncState
+            if let external {
+                let library = try workspace.load(includeWaveforms: false)
+                let identity = ExternalPlaylistIdentity(libraryID: staged.libraryID, nativeID: nativeID)
+                state = try ExternalLibraryLocalPlaylistSync(state: staged).establishAgreement(
+                    for: identity, external: external, library: library, savedCollection: collection,
+                    checkWorkAllowed: verify)
+            } else {
+                state = staged
+            }
+            do {
+                try store.save(state, replacing: selection.state, checkWorkAllowed: verify)
+            } catch ExternalLibrarySyncStoreError.staleState {
+                throw RekordboxPlaylistLinkError.staleReview
+            }
+        }
+    }
+
     func reviewGrids(libraryID: String) async throws -> RekordboxSettingsReview {
         try await reviewPreparation(libraryID: libraryID, keyNotation: nil)
     }

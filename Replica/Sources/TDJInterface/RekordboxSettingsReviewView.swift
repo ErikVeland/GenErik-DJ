@@ -54,6 +54,9 @@ struct RekordboxSettingsReviewView: View {
                         }
                     }.disabled(!coverage.includesCues)
                 }.disabled(operation != nil)
+                NavigationLink("Link playlists and folders") {
+                    RekordboxPlaylistLinksView(libraryID: libraryID, settings: settings)
+                }.disabled(operation != nil)
                 if let review { results(review) }
                 if let progress { ProgressView(progress) }
                 if let message { Text(message).foregroundStyle(.secondary) }

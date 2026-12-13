@@ -177,6 +177,97 @@ private struct RekordboxProviderFixture {
     #expect(try await setup.savedLinks().isEmpty)
 }
 
+@Test(arguments: [true, false]) @MainActor func rekordboxProviderSettingsLinksExistingPlaylistsAndFolders(
+    matchingOrder: Bool
+) async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let workspace = try WorkspaceStore(root: source.root.appendingPathComponent("application"))
+    try workspace.save(source.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let reader = RekordboxProviderReader(access: access)
+    let settings = RekordboxLinkSettings(model: model, links: .init(access: access), reader: reader)
+
+    let tree = """
+        <NODE Type="0" Name="ROOT" Count="1">
+          <NODE Type="0" Name="Música / 夜" Count="1">
+            <NODE Type="1" Name="Private list" KeyType="0" Entries="2"><TRACK Key="101"/><TRACK Key="101"/></NODE>
+          </NODE>
+        </NODE>
+        """
+    let template = try String(contentsOf: source.xml, encoding: .utf8)
+    let xml = Data(
+        template.replacingOccurrences(of: "<NODE Type=\"0\" Name=\"ROOT\" Count=\"0\"/>", with: tree).utf8)
+    try xml.write(to: source.xml)
+    let report: [String: Any] = [
+        "schema_version": 1, "xml_sha256": ExternalLibraryRevision(data: xml).digest,
+        "playlists": [
+            [
+                "native_id": "list-1", "member_count": 2,
+                "record_fingerprint": "ad363838619263f1978569fdb5fd404cc078be4635fc84a66784c5e7f9db241c",
+                "path_fingerprint": "1aec8849d6887ffcabfd846cda060aab999c9e4d4a3b59d79d4691541ed96b8a",
+            ]
+        ],
+        "folders": [
+            [
+                "native_id": "folder-a",
+                "record_fingerprint": "fb9da195b2f419fbeeccd13d3bd8ce7a02a9853ba003d6751bac5c7c7ab3b186",
+                "path_fingerprint": "c42a1978cf2772ef1511df07e187a867b87a0c8d9be4ff8c8e4ee0009128d1b2",
+            ]
+        ],
+    ]
+    let reportURL = source.root.appendingPathComponent("playlist-identities.json")
+    try JSONSerialization.data(withJSONObject: report).write(to: reportURL)
+    let inspectedTracks = try await settings.inspect(source.xml)
+    let reviewedTracks = try await settings.prepare(inspectedTracks, mediaByNativeID: ["101": source.reviewed])
+    try await settings.save(reviewedTracks)
+    let links = try await settings.savedLinks()
+    let libraryID = try #require(links.first?.id)
+    let syncStore = try ExternalLibrarySyncStore(root: workspace.root.appendingPathComponent("external-library-sync"))
+    let before = try syncStore.load(kind: .rekordbox, libraryID: libraryID)
+
+    let trackID = source.library.tracks[0].id
+    var local = CollectionPlaylists()
+    let folderID = try local.addFolder(named: "Local folder")
+    try local.add(trackIDs: [trackID], name: "Local set")
+    let playlist = try #require(local.playlists.first)
+    let localMembers = matchingOrder ? [trackID, trackID] : [trackID]
+    try local.applyReviewedPlaylist(playlist, trackIDs: localMembers, parentFolderID: folderID)
+    let localCollection = local
+    try await model.collectionPlaylists.update { _, _ in localCollection }
+
+    let folderReview = try await settings.inspectPlaylistLinks(libraryID: libraryID, reportURL: reportURL)
+    #expect(folderReview.vendorFolders.first?.title == "Música / 夜")
+    #expect(folderReview.localFolders.first?.title == "Local folder")
+    try await settings.savePlaylistLink(folderReview, kind: .folder, nativeID: "folder-a", localID: folderID)
+    await #expect(throws: RekordboxPlaylistLinkError.staleReview) {
+        try await settings.savePlaylistLink(folderReview, kind: .folder, nativeID: "folder-a", localID: folderID)
+    }
+
+    let review = try await settings.inspectPlaylistLinks(libraryID: libraryID, reportURL: reportURL)
+    #expect(review.vendorPlaylists.first?.title == "Música / 夜 / Private list")
+    #expect(review.localPlaylists.first?.title == "Local folder / Local set")
+    #expect(review.vendorFolders.isEmpty)
+    try (xml + Data("<!-- refreshed -->".utf8)).write(to: source.xml)
+    await #expect(throws: RekordboxPlaylistIdentityError.staleExport) {
+        try await settings.savePlaylistLink(review, kind: .playlist, nativeID: "list-1", localID: playlist.id)
+    }
+    try xml.write(to: source.xml)
+    try await settings.savePlaylistLink(review, kind: .playlist, nativeID: "list-1", localID: playlist.id)
+    let result = try syncStore.load(kind: .rekordbox, libraryID: libraryID)
+    let saved = try #require(result)
+    #expect(saved.trackLinks == before?.trackLinks)
+    #expect(saved.commonSnapshot.tracks == before?.commonSnapshot.tracks)
+    #expect(saved.collectionLinks?.playlists.first?.localID == playlist.id)
+    let expectedOrder: ExternalFieldState<[String]> = matchingOrder ? .value(["101", "101"]) : .unknown
+    #expect(saved.commonSnapshot.playlists.first?.orderedTrackIDs == expectedOrder)
+    #expect(saved.commonSnapshot.playlists.first?.parentFolderID == .value("folder-a"))
+    let next = try await settings.inspectPlaylistLinks(libraryID: libraryID, reportURL: reportURL)
+    #expect(next.vendorPlaylists.isEmpty)
+    #expect(model.collectionPlaylists.value == localCollection)
+}
+
 @Test @MainActor func rekordboxProviderSettingsReviewsExactGridBeforeApplyingIt() async throws {
     let source = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: source.root) }

@@ -82,6 +82,15 @@ Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
+### Task 2a. Link existing playlists and folders
+
+Use the existing saved export, verified identity report and shared collection file. Keep the controls in Library & Preparation.
+
+- [x] Add a settings test for explicit playlist and folder pairs, agreement on repeated members, stale evidence and repeated save.
+- [x] List available records with their current folder paths. Require an explicit selection from both libraries.
+- [x] Check the selected export, report, local collection and saved links again before saving. Keep the last agreed track fields and record only verified playlist agreement.
+- [x] Check the focused settings and sync tests. Merge the change into local `main`.
+
 ### Task 3: Write updates to existing rekordbox entries
 
 **Files:**

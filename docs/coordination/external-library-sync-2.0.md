@@ -84,7 +84,7 @@ All 72 rekordbox capture and fixture tests passed. Six related Serato database c
 
 The capture comparison can export the XML digest and opaque native record fingerprints. The provider reader uses that report to resolve the current paths of already linked playlists and folders. It checks the exact XML bytes, the stored record fingerprints and the member count. A folder move can keep the same playlist ID. A reused ID with a different fingerprint stops the read. [Capture and report steps](../testing/rekordbox-roundtrip.md#check-native-playlist-identity)
 
-The saved link keeps its native record fingerprint across reloads. The reader preserves repeated members in their exported order. The settings path for approving new playlist and folder links, vendor restart checks and write-back remain open.
+The saved link keeps its native record fingerprint across reloads. The reader preserves repeated members in their exported order. Vendor restart checks and write-back remain open.
 
 The host checks passed 150 Swift tests and 73 rekordbox fixture tests. They cover a saved link reopened after a folder move, repeated tracks, a stale export and a replacement record. Evidence is in `TestBuilds/r994-rekordbox-playlist-identity/`.
 
@@ -100,7 +100,7 @@ All 51 focused host tests passed. They cover save and reopen, existing flat list
 
 The sync store can retain reviewed links from native playlist and folder IDs to GenErik UUIDs. The local adapter compares the current order and folder placement with the vendor snapshot and the last agreed values. Before staging a local edit, it compares the inputs again and checks that the requested members and destination exist through the recorded links. It can clear the membership, preserve repeated tracks or move an existing playlist to a linked folder.
 
-The adapter checks the saved collection against the vendor snapshot before it advances the agreed order or folder. An outgoing edit stays pending until both sides report the same value. The current path stages local data for an existing link. Vendor link setup, write-back and app restart qualification remain open. [Playlist adapter](../../Replica/Sources/TDJCore/ExternalLibraryLocalPlaylistSync.swift)
+The adapter checks the saved collection against the vendor snapshot before it advances the agreed order or folder. An outgoing edit stays pending until both sides report the same value. The current path stages local data for an existing link. Write-back and app restart qualification remain open. [Playlist adapter](../../Replica/Sources/TDJCore/ExternalLibraryLocalPlaylistSync.swift)
 
 All 147 focused host tests passed. A save and reopen retained the same playlist UUID, the repeated members and the destination folder. The checks also cover deliberate clears, stale inputs, duplicate links, unverified members and independent outgoing changes. Evidence is in `TestBuilds/r994-local-playlist-sync/`.
 
@@ -108,9 +108,17 @@ All 147 focused host tests passed. A save and reopen retained the same playlist 
 
 Both browser layouts use the same collection and serial file queue. Each add or reviewed sync edit starts from the latest saved file. GenErik publishes the edited playlist after the atomic save and checks the vendor snapshot again before it updates the last agreed state.
 
-A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. The settings path still needs to connect the reader, link review and save. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
+A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. The settings path still needs to expose change comparison and apply. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
 
 All 47 focused host tests passed. They cover concurrent browser adds, save and read-back, stale reviews, a changed vendor export, protected playback, shutdown and browser scroll state. Evidence is in `TestBuilds/r994-playlist-writer-integration/`.
+
+### Link existing playlists and folders in Settings
+
+For a saved rekordbox export, **Link playlists and folders** lists records verified by the selected report. It shows both folder paths and requires an explicit pair. The app rechecks the export, the native identity, the saved collection and the saved links before it records the pair. [Link procedure](../testing/rekordbox-roundtrip.md#check-native-playlist-identity)
+
+The first playlist checkpoint records matching order only when the audio links verify every member. It records matching placement through saved folder links or at the root. Other fields remain unknown. Link setup saves the association and the agreed fields. Playlist comparison, local folder management in the browser and vendor restart qualification remain open.
+
+All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings test covers matching and differing member order, a stale export and a repeated save. Evidence is in `TestBuilds/r994-rekordbox-playlist-link-setup/`.
 
 ### Native rekordbox beatgrid evidence
 
