@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Reuse prepared Key Lock audio when returning to a parked memory loop. Keep the existing two cache slots and idle preparation gate.",
+  "sourceCommit": "8f3615c71e45e7905f516a110c3c9609c16ce59a",
+  "sourceSHA256": "672484eff2980f2a048a1f3200a69461100ececd6c43ec3b3089cee6141486a8",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 53.17,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-342.log",
+  "build": 342,
+  "app": "TestBuilds/ipad/342/GenErikDJ.app",
+  "appSHA256": "4f53613bf00e969a5ab8ee7f3b26daa0eb756ff570e97df9a5dd4bcba15ede7e",
+  "state": "ready",
+  "createdUTC": "2026-12-13T07:03:04.732987+00:00"
+}

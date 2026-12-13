@@ -2,6 +2,8 @@
 
 **GenErik DJ 2.0 RC 1** is signed iPad test build 340. Vendor restart checks, TDJ1 fidelity comparisons and physical A10X acceptance remain open. [Release notes](handover-2.0-rc1.md) · [Build record](../testing/builds/340.json)
 
+**Build 342** retains prepared audio when Erik returns to an earlier parked memory loop. Eight focused host tests passed. [Memory-loop evidence](fidelity-1.5.1.md#r994-reuse-prepared-audio-when-returning-to-a-memory-loop) · [Build record](../testing/builds/342.json)
+
 **Build 341** adds flexible beat grid review for linked Traktor Pro tracks. The host checks passed. Native restart and physical iPad acceptance remain open. [Grid evidence](external-library-sync-2.0.md#review-traktor-pro-flexible-beat-grids) · [Build record](../testing/builds/341.json)
 
 **R650–R656 fidelity follow-up.** The host benchmark confirms 34.60 match points across the eight weighted workflows. New WAV exports carry the XML tracklist. The focused host run covers audible history, centre-range overlap and queued load warnings. Human and device testing remain open. [Verification and remaining comparisons](fidelity-1.5.1.md#offline-fidelity-follow-up).
