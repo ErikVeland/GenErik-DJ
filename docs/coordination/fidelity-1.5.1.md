@@ -4505,6 +4505,16 @@ When the probe withholds the prepared voice, all 24 PCM captures match build 350
 
 Signed iPad test build 351 passed signature, embedded framework and checksum checks. The receipt binds the replay results to its app source. The source phase comparison on musical PCM and physical A10X acceptance remain open. [Build record](../testing/builds/351.json)
 
+### R994 Spectral stripe phase on musical PCM
+
+The 12 ready-jump replays use two stereo music excerpts at 44.1 kHz, two Key Lock rates and three callback sizes. TDJ1's stretch worker generated the reference cache from the same source PCM used by build 351. The GenErik captures match between resident and streamed playback. The peer matches its separate control sample for sample, and the seeking deck has no silent stereo frames. [Build 351](../testing/builds/351.json)
+
+An archive control changes only the incoming cache cursor. It moves 62 cache frames ahead at 0.8× and 52 back at 1.25× to land on the selected frame at the bar. The control keeps the original fade timing and outgoing PCM. Against this control, build 351 has 151% to 218% relative stereo RMS error in the settled windows. A search of sample offsets up to 128 frames in either direction leaves at least 44% gain-normalised error against the original archive in those windows.
+
+GenErik's reference cache generator matches all 68 incoming and outgoing TDJ1 cache records within 0.000033% relative stereo RMS. An offline incoming-voice replay uses those records at the selected source frame and applies GenErik's fade. Its error against the exact-position archive control is below 0.45% through the incoming fade and below 0.000010% after it. The bounded replay of the incoming span retains one 19,640-byte stereo record after processing three earlier records. The two rates use 11 and 17 worker steps in these fixtures.
+
+The offline result covers the incoming voice. The app still uses the live Key Lock algorithm for that voice. The production handoff from prepared reference PCM to continued playback, the outgoing voice's musical comparison and physical A10X acceptance remain open. Inputs, outputs and hashes are in `TestBuilds/r994-spectral-stripe-music/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

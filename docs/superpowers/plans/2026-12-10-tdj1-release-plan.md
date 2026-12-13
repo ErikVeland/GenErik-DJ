@@ -98,7 +98,9 @@
 - [x] Verify [signed iPad test build 350](../../testing/builds/350.json).
 - [x] Compare spectral Key Lock onset and continuity with TDJ1 at 0.8× and 1.25×. Use the prepared voice when there is time to fade. [Spectral crossfade](../../coordination/fidelity-1.5.1.md#r994-spectral-key-lock-stripe-crossfade)
 - [x] Verify [signed iPad test build 351](../../testing/builds/351.json).
-- [ ] Compare the rendered spectral phase on musical PCM and verify physical playback.
+- [x] Compare rendered phase on musical PCM. Check the exact-position archive control and the native reference cache. [Musical replay](../../coordination/fidelity-1.5.1.md#r994-spectral-stripe-phase-on-musical-pcm)
+- [ ] Admit the prepared reference PCM through the stripe jump path. Verify the fade, continued playback and the fallback when preparation misses the bar.
+- [ ] Verify sustained physical playback and touch response.
 
 #### Native fixed-rate Key Lock cache
 
