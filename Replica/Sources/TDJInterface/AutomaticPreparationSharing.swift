@@ -143,7 +143,7 @@ extension ReplicaModel {
         guard archive.automaticAnalysis == true, archive.matches(track), let data = archive.arrangement else { return }
         let decoded = await nativeMusic.files.run { try? JSONDecoder().decode(ArrangementCache.self, from: data) }
         guard let incoming = decoded,
-            incoming.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre))
+            incoming.isCurrent(for: track.analysis, context: .init(track: track))
         else { return }
         try await saveSharedArrangement(incoming, track: track)
     }
@@ -155,7 +155,7 @@ extension ReplicaModel {
             (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ArrangementCache.self, from: $0) }
         }
         if let previous,
-            previous.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre)),
+            previous.isCurrent(for: track.analysis, context: .init(track: track)),
             previous.automaticCues != nil
         {
             return
@@ -170,7 +170,7 @@ extension ReplicaModel {
         try Task.checkCancellation()
         guard cloudPlaybackIsIdle, !sharedAnalysisTrackIsProtected(track.id), nativeMusic.loadOwners.isEmpty,
             let current = library.track(id: track.id),
-            incoming.isCurrent(for: current.analysis, context: .init(title: current.title, genre: current.genre))
+            incoming.isCurrent(for: current.analysis, context: .init(track: current))
         else {
             throw CancellationError()
         }

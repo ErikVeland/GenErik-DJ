@@ -195,7 +195,7 @@ extension ReplicaModel {
                     let url = CloudPreparationVault.arrangementURL(root: root, trackID: track.id)
                     guard let data = try? Data(contentsOf: url),
                         let existing = try? JSONDecoder().decode(ArrangementCache.self, from: data),
-                        existing.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre)),
+                        existing.isCurrent(for: track.analysis, context: .init(track: track)),
                         existing.automaticCues != nil,
                         existing.arrangement.isValid(fileEnd: Double(track.analysis.frameCount))
                     else { return true }
@@ -264,7 +264,7 @@ extension ReplicaModel {
                     else { continue }
                     let cache = ArrangementCache(
                         version: incoming.version, content: track.analysis.contentSHA256,
-                        configuration: track.analysis.configurationID, context: .init(title: track.title, genre: track.genre),
+                        configuration: track.analysis.configurationID, context: .init(track: track),
                         arrangement: incoming.arrangement, automaticCues: [:],
                         rhythmProfile: track.analysis.acceptedDeepBeatAnalysis?.profile.id)
                     try await saveSharedArrangement(cache, track: track)

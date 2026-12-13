@@ -92,7 +92,7 @@ enum MacArrangementBackfill {
         }
         let arrangement = try await OfflineArrangementPreparation.analyze(
             source: source.audio, pcm: scratch.appendingPathComponent("structure.pcm"), analysis: track.analysis,
-            context: .init(title: track.title, genre: track.genre))
+            context: .init(track: track))
         return (try SharedTrackArrangement(analysis: track.analysis, arrangement: arrangement).encoded(), false)
     }
 

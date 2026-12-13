@@ -6,9 +6,46 @@ import SoundAnalysis
 public struct MusicalStructureContext: Codable, Equatable, Sendable {
     public var title: String
     public var genre: String?
+    public var timing: BeatTiming?
+    private var usesFullTrackGrid: Bool?
+
     public init(title: String = "", genre: String? = nil) {
         self.title = title
         self.genre = genre
+    }
+
+    public init(track: Track) {
+        self.init(title: track.title, genre: track.genre)
+        timing = track.timing
+        usesFullTrackGrid = track.preparation.gridIsManual || track.preparation.gridLocked
+            || track.preparation.gridWasEditedByUser == true ? true : nil
+    }
+
+    /// Use the grid shown on the deck and limit a detected opening grid to its analysed range.
+    func barGrid(for analysis: AudioAnalysis) -> (timing: BeatTiming, frames: Range<Double>)? {
+        let end = Double(analysis.frameCount)
+        let opening = analysis.configurationID.hasSuffix(AnalysisConfiguration.mixOpeningSuffix)
+        let grid = timing ?? detectedTiming(for: analysis, opening: opening)
+        guard let grid, end > 0 else { return nil }
+        if opening, grid.adaptive == nil, usesFullTrackGrid != true {
+            let start = max(0, grid.fixed.anchorFrame)
+            let finish = min(end, BeatThisAnalyzer.mixOpeningSeconds * analysis.sampleRate)
+            return start < finish ? (grid, start..<finish) : nil
+        }
+        return (grid, 0..<end)
+    }
+
+    private func detectedTiming(for analysis: AudioAnalysis, opening: Bool) -> BeatTiming? {
+        guard analysis.tempoConfidence >= 0.6, !opening || analysis.detectedDownbeatOffset != nil,
+            let bpm = analysis.bpm, let anchor = analysis.beatAnchorFrame,
+            let fixed = try? BeatGrid(
+                bpm: bpm, anchorFrame: anchor, sampleRate: analysis.sampleRate,
+                downbeatOffset: analysis.detectedDownbeatOffset ?? 0)
+        else { return nil }
+        let adaptive = analysis.adaptiveCandidate.flatMap { map in
+            (try? map.validate(frameCount: analysis.frameCount)) != nil ? map : nil
+        }
+        return BeatTiming(fixed: fixed, adaptive: adaptive)
     }
     var prefersRhythmicEdges: Bool {
         func matches(_ text: String, _ pattern: String) -> Bool {
@@ -57,7 +94,7 @@ public struct MusicalStructureFrame: Sendable, Equatable {
 
 /// Runs on cached PCM at utility priority. Playback never calls this analyser.
 public enum MusicalStructureAnalyzer {
-    public static let version = 6
+    public static let version = 7
 
     public static func analyze(
         pcm url: URL, analysis: AudioAnalysis, checkCancellation: () throws -> Void = { try Task.checkCancellation() }
@@ -275,31 +312,16 @@ extension TrackArrangement {
         }
         guard rate > 0, frames.count >= 8, frames.count == input.count,
             zip(frames, frames.dropFirst()).allSatisfy({ $0.end <= $1.start })
-        else { return prepare(analysis: a) }
+        else { return prepare(analysis: a, context: context) }
         let peak = frames.map(\.rms).max() ?? 0
-        guard peak > 0.0001 else { return prepare(analysis: a) }
+        guard peak > 0.0001 else { return prepare(analysis: a, context: context) }
         let audible = frames.filter { $0.rms > max(0.0001, peak * 0.015) }
         let musicalEnd = audible.last?.end ?? fileEnd
-        let openingGrid = a.configurationID.hasSuffix(AnalysisConfiguration.mixOpeningSuffix)
-        let grid =
-            (a.tempoConfidence >= 0.6 && (!openingGrid || a.detectedDownbeatOffset != nil)
-                ? a.bpm.flatMap {
-                    try? BeatGrid(
-                        bpm: $0, anchorFrame: a.beatAnchorFrame ?? 0, sampleRate: rate,
-                        downbeatOffset: a.detectedDownbeatOffset ?? 0)
-                } : nil)
-        let timing = grid.map { BeatTiming(fixed: $0, adaptive: a.adaptiveCandidate) }
+        let bars = context.barGrid(for: a)
+        let timing = bars?.timing
         func aligned(_ frame: Double) -> Double {
-            guard let timing else { return frame }
-            let beat = timing.beat(atFrame: frame)
-            let offset = Double(timing.downbeatOffset)
-            let target = timing.frame(atBeat: ((beat - offset) / 4).rounded() * 4 + offset)
-            if openingGrid && a.adaptiveCandidate == nil {
-                guard min(frame, target) >= (a.beatAnchorFrame ?? 0),
-                    max(frame, target) < BeatThisAnalyzer.mixOpeningSeconds * rate
-                else { return frame }
-            }
-            return abs(target - frame) <= rate * 2 ? min(fileEnd, max(0, target)) : frame
+            guard let bars, bars.frames.contains(frame) else { return frame }
+            return bars.timing.nearestDownbeatFrame(to: frame, within: bars.frames) ?? frame
         }
         func mean(_ slice: ArraySlice<MusicalStructureFrame>) -> MusicalStructureFrame {
             let n = Double(max(1, slice.count))

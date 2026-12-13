@@ -43,7 +43,7 @@ extension ReplicaModel {
 
     func hasCurrentLibraryArrangement(_ track: Track) async -> Bool {
         guard let cache = await readArrangementCache(track: track) else { return false }
-        return cache.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre))
+        return cache.isCurrent(for: track.analysis, context: .init(track: track))
             && cache.automaticCues != nil
     }
 
@@ -151,7 +151,7 @@ extension ReplicaModel {
         let id = track.id
         let analysis = track.analysis
         let canonical = library.track(id: id) ?? track
-        let context = MusicalStructureContext(title: canonical.title, genre: canonical.genre)
+        let context = MusicalStructureContext(track: canonical)
         if let value = arrangements[id], arrangementVersions[id] == MusicalStructureAnalyzer.version,
             arrangementContexts[id] == context
         {
@@ -167,7 +167,7 @@ extension ReplicaModel {
                 arrangementVersions[id] =
                     old.configuration == analysis.configurationID && old.context == context ? old.version : 1
             } else if !analysis.waveform.isEmpty {
-                arrangements[id] = TrackArrangement.prepare(analysis: analysis)
+                arrangements[id] = TrackArrangement.prepare(analysis: analysis, context: context)
                 arrangementVersions[id] = 1
             }
         }
@@ -224,7 +224,7 @@ extension ReplicaModel {
         }
         defer { if finishedTask { startNativeMusicAnalysis() } }
         guard !Task.isCancelled, !task.isCancelled, !loadedArrangementIsPaused, loaded[deck] == id,
-            self.track(deck).map({ MusicalStructureContext(title: $0.title, genre: $0.genre) }) == context
+            self.track(deck).map({ MusicalStructureContext(track: library.track(id: $0.id) ?? $0) }) == context
         else { return }
         switch result {
         case .ready(var value):
@@ -351,6 +351,7 @@ extension ReplicaModel {
         }
         corrected.landmarks.sort { $0.frame < $1.frame }
         corrected.sections = sorted
+        corrected.distinguishAdjacentSectionColours()
         arrangements[track.id] = corrected
         persistArrangement(trackID: track.id)
         installSectionCues(corrected, trackID: track.id)
@@ -409,7 +410,7 @@ public enum OfflineArrangementPreparation {
 
     public static func saved(_ data: Data, matching track: Track) -> TrackArrangement? {
         guard let cache = try? JSONDecoder().decode(ArrangementCache.self, from: data),
-            cache.isCurrent(for: track.analysis, context: .init(title: track.title, genre: track.genre)),
+            cache.isCurrent(for: track.analysis, context: .init(track: track)),
             cache.automaticCues != nil
         else { return nil }
         return cache.arrangement
