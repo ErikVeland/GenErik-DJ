@@ -330,6 +330,29 @@ The Swift reference reader retained all 16 nested BPM markers. Nine synthetic co
 
 A disposable capture from the installed version still needs to show multiple flexible grid markers, saved-loop storage and native playlist links. The write from GenErik DJ and the return edit both need read-back after restart. Writable access through the iPad document picker remains open. [Traktor Pro 4.5.1 release notes](https://support.native-instruments.com/support/solutions/articles/69000881602-what-s-new-in-traktor-pro-4-5-1)
 
+### Check a staged Traktor Pro edit after restart
+
+Keep three disposable copies for a single track edit. Save the original NML, the staged
+NML and the capture that Traktor Pro writes after restart. Record the exact application
+version in `traktor_version`. Run the comparison on these copies.
+
+```sh
+python3 tools/compare_traktor_capture.py before/collection.nml restarted/collection.nml \
+    --expected staged/collection.nml --traktor-version "$traktor_version"
+```
+
+The staged copy can change numeric tempo, key, grid and cue or loop values on one existing
+entry. Its location, unique audio identity and other fields must agree with the original.
+The comparison checks that the restarted capture retains the staged values, other tracks,
+collection order and playlists. Equivalent decimal spellings compare equal. A mismatch
+produces a report and a nonzero exit status. The report includes the three input hashes.
+
+The 13 focused tests passed. The command accepted the controlled grid edit in the pinned
+Pro 4 reference fixture and rejected the unchanged original as a read-back. Those checks
+used fixture files with a test version label. Qualification still needs the exact vendor
+version, the corresponding UI read-back and the reverse-direction capture. Evidence is in
+`TestBuilds/r994-traktor-restart-receipt/`.
+
 ### Read linked tracks from a Traktor Pro capture
 
 The qualification reader checks for a Traktor Pro 4 NML version 20 header, one declared collection and unique locations. It keeps the exact document bytes. The record key combines the exact `VOLUME`, `DIR` and `FILE` values with `AUDIO_ID`. A move or replacement changes the key, and a missing `AUDIO_ID` leaves the record unpaired. [Pinned version 20 samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)

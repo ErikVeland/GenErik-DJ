@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from xml.etree import ElementTree as ET
 
-from compare_traktor_capture import MAX_BYTES, MAX_DEPTH, TraktorCaptureError, compare_captures
+from compare_traktor_capture import MAX_BYTES, MAX_DEPTH, TraktorCaptureError, compare_captures, verify_restart_readback
 
 
 COLLECTION = """<?xml version="1.0" encoding="UTF-8"?>
@@ -43,6 +43,7 @@ class TraktorCaptureTests(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.before = Path(self.folder.name) / "before.nml"
         self.after = Path(self.folder.name) / "after.nml"
+        self.staged = Path(self.folder.name) / "staged.nml"
         self.before.write_text(COLLECTION, encoding="utf-8")
 
     def compare_text(self, edited):
@@ -130,6 +131,54 @@ class TraktorCaptureTests(unittest.TestCase):
         deep = "<NODE>" * MAX_DEPTH + "</NODE>" * MAX_DEPTH
         with self.assertRaisesRegex(TraktorCaptureError, "depth limit"):
             self.compare_text(COLLECTION.replace("</PLAYLISTS>", deep + "</PLAYLISTS>"))
+
+    def verify_edit(self, staged, after, version="4.4.1"):
+        self.staged.write_text(staged, encoding="utf-8")
+        self.after.write_text(after, encoding="utf-8")
+        return verify_restart_readback(self.before, self.staged, self.after, version)
+
+    def test_readback_matches_an_exact_grid_and_cue_edit_on_the_same_entry(self):
+        staged = COLLECTION.replace('GRID BPM="126"', 'GRID BPM="127"').replace('START="2000"', 'START="2125"')
+        after = staged.replace('GRID BPM="127"', 'GRID BPM="127.000000"').replace('START="2125"', 'START="2125.0"')
+        report = self.verify_edit(staged, after)
+        self.assertTrue(report["matches_expected"])
+        self.assertEqual(report["reported_traktor_version"], "4.4.1")
+        self.assertEqual(report["proposal"]["changed_tracks"][0]["fields"], ["CUE_V2", "CUE_V2/GRID"])
+        self.assertEqual(report["readback"]["changed_tracks"], [])
+        self.assertEqual(self.before.read_text(encoding="utf-8"), COLLECTION)
+        self.assertEqual(self.staged.read_text(encoding="utf-8"), staged)
+        self.assertEqual(self.after.read_text(encoding="utf-8"), after)
+
+    def test_wrong_values_replacement_tracks_and_playlist_edits_fail_readback(self):
+        staged = COLLECTION.replace('VALUE="5"', 'VALUE="7"')
+        for after in (COLLECTION, staged.replace('VALUE="7"', 'VALUE="8"'),
+                      staged.replace('VALUE="7"', 'VALUE="0_7"'),
+                      staged.replace('DIR="/:Set A/:"', 'DIR="/:Moved/:"'),
+                      staged.replace('AUDIO_ID="first fingerprint"', 'AUDIO_ID="new fingerprint"'),
+                      staged.replace('NAME="Private playlist"', 'NAME="Different playlist"')):
+            with self.subTest(after=after):
+                self.assertFalse(self.verify_edit(staged, after)["matches_expected"])
+
+    def test_rejects_a_proposal_without_one_unique_entry_and_an_owned_edit(self):
+        staged = COLLECTION.replace('GRID BPM="126"', 'GRID BPM="127"')
+        invalid = (COLLECTION, COLLECTION.replace('GRID BPM="126"', 'GRID BPM="126.0"'),
+                   staged.replace('AUDIO_ID="first fingerprint"', 'AUDIO_ID="edited fingerprint"'),
+                   staged.replace('second fingerprint', 'first fingerprint'),
+                   staged.replace('GRID BPM="127"', 'GRID BPM="127" UNKNOWN="changed"'),
+                   staged.replace('UNKNOWN="retain"', 'UNKNOWN="changed"'),
+                   staged.replace('NAME="Private playlist"', 'NAME="Different playlist"'))
+        for proposal in invalid:
+            with self.subTest(proposal=proposal), self.assertRaises(TraktorCaptureError):
+                self.verify_edit(proposal, proposal)
+        with self.assertRaisesRegex(TraktorCaptureError, "unique audio identity"):
+            duplicate = COLLECTION.replace('second fingerprint', 'first fingerprint')
+            self.before.write_text(duplicate, encoding="utf-8")
+            self.verify_edit(duplicate.replace('GRID BPM="126"', 'GRID BPM="127"'), duplicate)
+
+    def test_requires_an_exact_reported_version(self):
+        staged = COLLECTION.replace('VALUE="5"', 'VALUE="7"')
+        with self.assertRaisesRegex(TraktorCaptureError, "exact Traktor Pro 4 version"):
+            self.verify_edit(staged, staged, "Traktor Pro 4")
 
 
 if __name__ == "__main__":

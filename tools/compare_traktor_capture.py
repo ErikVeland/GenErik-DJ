@@ -3,7 +3,9 @@
 
 import argparse
 from collections import Counter, defaultdict
+from copy import deepcopy
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -18,6 +20,8 @@ PROGRAM = "Traktor Pro 4"
 MAX_BYTES = 16 * 1024 * 1024
 MAX_DEPTH = 32
 LOCATION_FIELDS = ("VOLUME", "DIR", "FILE")
+EDITABLE_ATTRIBUTES = {"TEMPO": ("BPM",), "MUSICAL_KEY": ("VALUE",), "CUE_V2": ("START", "LEN")}
+DECIMAL_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 Location = tuple[str, str, str]
 
 
@@ -85,7 +89,41 @@ def fields(element, children, distinguish_grid=False):
     return values
 
 
-def read_capture(path):
+def editable_attributes(entry):
+    for child in entry:
+        if child.tag == "CUE_V2" and child.get("TYPE") not in {"0", "4", "5"}:
+            continue
+        for name in EDITABLE_ATTRIBUTES.get(child.tag, ()):
+            if name in child.attrib:
+                yield child, name
+        if child.tag == "CUE_V2" and child.get("TYPE") == "4":
+            for grid in child.findall("GRID"):
+                if "BPM" in grid.attrib:
+                    yield grid, "BPM"
+
+
+def normalise_editable_numbers(entry):
+    for element, name in editable_attributes(entry):
+        value = element.attrib[name]
+        if not DECIMAL_TEXT.fullmatch(value):
+            continue
+        try:
+            number = Decimal(value)
+        except InvalidOperation:
+            continue
+        if number.is_finite():
+            element.attrib[name] = number
+
+
+def protected_track_shape(entry):
+    protected = deepcopy(entry)
+    for element, name in editable_attributes(protected):
+        if isinstance(element.attrib[name], Decimal):
+            element.attrib[name] = None
+    return shape(protected)
+
+
+def read_capture(path, *, normalise_numbers=False):
     root, digest = read_document(path)
     heads, collections = root.findall("HEAD"), root.findall("COLLECTION")
     if (root.tag != "NML" or root.get("VERSION") != VERSION
@@ -106,6 +144,8 @@ def read_capture(path):
         location = tuple(locations[0].attrib[field] for field in LOCATION_FIELDS)
         if not location[2] or location in tracks:
             raise TraktorCaptureError("The collection has an empty filename or duplicate location.")
+        if normalise_numbers:
+            normalise_editable_numbers(entry)
         tracks[location] = entry
 
     audio_ids = Counter(entry.get("AUDIO_ID") for entry in entries if entry.get("AUDIO_ID"))
@@ -141,7 +181,10 @@ def location_digest(location):
 
 
 def compare_captures(original: Path, edited: Path) -> dict:
-    before, after = read_capture(original), read_capture(edited)
+    return compare_capture_values(read_capture(original), read_capture(edited))
+
+
+def compare_capture_values(before: Capture, after: Capture) -> dict:
     common = before.tracks.keys() & after.tracks.keys()
     changes = []
     for location in sorted(common):
@@ -165,16 +208,60 @@ def compare_captures(original: Path, edited: Path) -> dict:
     }
 
 
+def preserves_collection(report):
+    return not (report["added_tracks"] or report["removed_tracks"]
+                or report["collection_order_changed"] or report["changed_sections"])
+
+
+def verify_restart_readback(original: Path, staged: Path, restarted: Path, version: str) -> dict:
+    """Compare a disposable in-place edit with its post-restart capture."""
+    if not re.fullmatch(r"4\.[0-9]+\.[0-9]+", version):
+        raise TraktorCaptureError("Record the exact Traktor Pro 4 version from the application.")
+    before = read_capture(original, normalise_numbers=True)
+    expected = read_capture(staged, normalise_numbers=True)
+    proposal = compare_capture_values(before, expected)
+    if not preserves_collection(proposal) or len(proposal["changed_tracks"]) != 1:
+        raise TraktorCaptureError("Stage a single existing track edit and preserve the rest of the collection.")
+    target = proposal["changed_tracks"][0]["location_sha256"]
+    location = next(location for location in before.tracks if location_digest(location) == target)
+    track = before.tracks[location]
+    updated = expected.tracks[location]
+    audio_id = track.get("AUDIO_ID")
+    if (not audio_id or audio_id != updated.get("AUDIO_ID")
+            or sum(entry.get("AUDIO_ID") == audio_id for entry in before.tracks.values()) != 1):
+        raise TraktorCaptureError("Keep the edited track's unique audio identity.")
+    if protected_track_shape(track) != protected_track_shape(updated):
+        raise TraktorCaptureError("Stage only numeric edits to existing tempo, key, grid or cue fields.")
+
+    observed = read_capture(restarted, normalise_numbers=True)
+    readback = compare_capture_values(expected, observed)
+    return {
+        "reported_traktor_version": version,
+        "matches_expected": preserves_collection(readback) and not readback["changed_tracks"],
+        "proposal": proposal,
+        "readback": readback,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="Copy from before the edit.")
     parser.add_argument("after", type=Path, help="Copy from after the edit and restart.")
+    parser.add_argument("--expected", type=Path, help="Staged copy containing the intended edit.")
+    parser.add_argument("--traktor-version", help="Exact version from the application.")
     args = parser.parse_args()
+    if bool(args.expected) != bool(args.traktor_version):
+        parser.error("Use --expected and --traktor-version together.")
     try:
-        result = compare_captures(args.before, args.after)
+        if args.expected:
+            result = verify_restart_readback(args.before, args.expected, args.after, args.traktor_version)
+        else:
+            result = compare_captures(args.before, args.after)
     except (OSError, TraktorCaptureError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))
+    if args.expected and not result["matches_expected"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

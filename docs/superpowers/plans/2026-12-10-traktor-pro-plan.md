@@ -49,6 +49,7 @@ Three public version 20 samples establish the reference reader shape and a test 
 - [ ] **Step 3: Test the supported collection write path**
   - Update a grid and cue, close and reopen Traktor Pro, then inspect the same record.
   - Repeat one edit from Traktor Pro and import it into GenErik DJ.
+  - Compare the original, staged and restarted captures. Keep the JSON report with each app read-back. [Read-back check](../../coordination/external-library-sync-2.0.md#check-a-staged-traktor-pro-edit-after-restart)
 - [ ] **Step 4: Record the result and version**
   - Expected: both directions update the same records and preserve unrelated tags and playlist order.
   - If Traktor replaces the file or the record is detached, stop before the writer and return to the design gate.
