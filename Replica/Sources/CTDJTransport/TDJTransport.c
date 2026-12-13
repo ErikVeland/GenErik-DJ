@@ -50,6 +50,7 @@ enum { PROMOTED_EXIT_IDLE, PROMOTED_EXIT_QUEUED, PROMOTED_EXIT_MIXING };
 typedef struct {
     uint64_t deadline, resume_at_loop_in, prior_release_deadline;
     double outgoing_speed, incoming_speed, cue;
+    int16_t reference_deadline_delta;
     bool keeps_loop, follows_exit, starts_past_loop, overlaps_fade, needs_postroll, adjacent_reference;
 } saved_loop_tempo_change;
 
@@ -57,7 +58,8 @@ typedef struct {
 typedef struct {
     double incoming_speed, cue;
     uint32_t deadline_low;
-    uint32_t prior_release_lead : 26;
+    // A held edit stores its reference correction. A release edit stores its earlier release lead.
+    uint32_t timing_offset : 26;
     uint32_t adjacent_reference : 1;
     uint32_t keeps_loop : 1;
     uint32_t follows_exit : 1;
@@ -391,9 +393,10 @@ static saved_loop_tempo_change queued_saved_loop_tempo(const deck *d, unsigned a
     uint64_t deadline = queued_saved_loop_deadline(d, change);
     return (saved_loop_tempo_change){
         .deadline = deadline,
-        .prior_release_deadline = change->prior_release_lead ? deadline - change->prior_release_lead : 0,
+        .prior_release_deadline = !change->keeps_loop && change->timing_offset ? deadline - change->timing_offset : 0,
         .incoming_speed = change->incoming_speed,
         .cue = change->cue,
+        .reference_deadline_delta = change->keeps_loop ? (int16_t)((int)change->timing_offset + INT16_MIN) : 0,
         .keeps_loop = change->keeps_loop,
         .follows_exit = change->follows_exit,
         .starts_past_loop = change->starts_past_loop,
@@ -3209,11 +3212,8 @@ static double adjacent_reference_frame(double frame) {
 }
 
 static bool held_saved_loop_uses_reference_clock(double output_rate) {
-    if (output_rate >= 44100)
-        return output_rate > 44100;
-    // The lower output clock must preserve the reference frames on both sides of the lead.
-    double step = 44100 / output_rate;
-    return step == floor(step) && fmod(SAVED_LOOP_TEMPO_LEAD, step) == 0;
+    // Half an output sample must fit in the stored reference correction.
+    return output_rate != 44100 && output_rate >= 44100.0 / (2 * INT16_MAX);
 }
 
 static uint64_t saved_loop_tempo_lead(double output_rate) {
@@ -3278,8 +3278,10 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     unsigned fade_length = prepared_hotcue_fade_length(e->rate);
     double reference = (double)e->frame * 44100 / e->rate;
     double closest = round(reference);
-    uint64_t deadline = held && e->rate > 44100
-        ? (uint64_t)round((closest + SAVED_LOOP_TEMPO_LEAD) * e->rate / 44100)
+    bool reference_held = held && held_saved_loop_uses_reference_clock(e->rate);
+    double reference_deadline = closest + SAVED_LOOP_TEMPO_LEAD;
+    uint64_t deadline = reference_held
+        ? (uint64_t)round(reference_deadline * e->rate / 44100)
         : e->frame + saved_loop_tempo_lead(e->rate);
     uint64_t queued_deadline = queued_exit ? promoted_exit_output_frame(e, index) : 0;
     uint64_t one_reference_frame = (uint64_t)round(e->rate / 44100);
@@ -3304,8 +3306,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     double source_scale = d->asset->rate / 44100;
     double position = d->position / source_scale;
     saved_loop_cache *preview_slot = e->active_saved_loop_cache[index];
-    bool prepared_held = held && held_saved_loop_uses_reference_clock(e->rate) &&
-        preview_slot && saved_loop_cache_matches(e, d, preview_slot);
+    bool prepared_held = reference_held && preview_slot && saved_loop_cache_matches(e, d, preview_slot);
     if (prepared_held) {
         position = saved_loop_cache_reference_position(preview_slot, d->position, e->rate, e->frame,
                                                        t->saved_loop_preview_phase) / source_scale;
@@ -3327,6 +3328,8 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     double cue = cache_frame * next_speed * source_scale;
     saved_loop_tempo_change change = {.deadline = deadline, .outgoing_speed = outgoing_speed,
                                       .incoming_speed = speed, .cue = cue, .keeps_loop = held, .follows_exit = follows_exit};
+    if (reference_held && e->rate < 44100)
+        change.reference_deadline_delta = (int16_t)(reference_deadline - round((double)deadline * 44100 / e->rate));
     if (e->rate < 44100 && queued_exit && synced_fixed_grid(d)) {
         saved_loop_cache *slot = e->active_saved_loop_cache[index];
         if (slot && saved_loop_cache_matches(e, d, slot)) {
@@ -3396,7 +3399,7 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
         .incoming_speed = change.incoming_speed,
         .cue = change.cue,
         .deadline_low = (uint32_t)deadline,
-        .prior_release_lead = (uint32_t)prior_release_lead,
+        .timing_offset = held ? (uint32_t)(change.reference_deadline_delta - INT16_MIN) : (uint32_t)prior_release_lead,
         .keeps_loop = change.keeps_loop,
         .follows_exit = change.follows_exit,
         .starts_past_loop = change.starts_past_loop,
@@ -3998,7 +4001,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     double preview_phase = 0;
     if (held && held_saved_loop_uses_reference_clock(e->rate) && !change->starts_past_loop) {
         // Recover the reference deadline before its output-frame rounding.
-        double reference_deadline = round((double)change->deadline * 44100 / e->rate);
+        double reference_deadline = round((double)change->deadline * 44100 / e->rate) + change->reference_deadline_delta;
         preview_phase = reference_deadline - PREPARED_HOTCUE_FADE_LEAD - (double)e->frame * 44100 / e->rate;
     }
     t->saved_loop_preview_phase = 0;
@@ -4926,9 +4929,7 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         bool reference_projection = d->keylock && !d->map.count;
         if (reference_projection && !d->synced && d->state == TDJ_PLAYING) {
             saved_loop_cache *slot = e->active_saved_loop_cache[c->deck];
-            bool reference_head = e->rate > 44100 ||
-                (transition->saved_loop_preview_phase && held_saved_loop_uses_reference_clock(e->rate));
-            if (reference_head && slot && saved_loop_cache_matches(e, d, slot))
+            if (held_saved_loop_uses_reference_clock(e->rate) && slot && saved_loop_cache_matches(e, d, slot))
                 report = saved_loop_cache_reference_position(slot, report, e->rate, e->frame,
                                                              transition->saved_loop_preview_phase);
             else

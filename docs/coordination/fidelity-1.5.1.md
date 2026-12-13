@@ -424,9 +424,21 @@ The 96 stereo comparisons use two excerpts, both Sync settings and two callback 
 
 All 216 controls from 44.1 to 192 kHz reproduced the previous audio, deadlines and positions. At 88.2 and 192 kHz the host replays also match the TDJ1 deadlines and Flux destinations. Their largest settled errors are 0.104% and 0.128%.
 
-The broader prototype still needs work at 16, 24 and 32 kHz. At 24 kHz two reference command frames can map to the same output sample. The prototype selected an earlier read and increased the largest Flux destination difference from six to eleven source frames.
+The initial 16, 24 and 32 kHz comparisons used different reference command frames in some cases. The [matched command replays](#r994-matched-command-timing-at-16-24-and-32-khz) separate that difference from the prepared read phase.
 
 The Swift stereo regression failed before the fix. All ten focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Eight replays that lacked the alternate cache kept audible playback and completed Flux. A fresh run of the supplied ARMv7 executable produced the same stereo reference bytes in the before-wrap case. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-long-tempo-additional-rates/`.
+
+### R994 Matched command timing at 16, 24 and 32 kHz
+
+At these rates one output sample can represent multiple TDJ1 reference frames. The replay uses the nearest 44.1 kHz frame for the output sample that received each tempo edit or lift. This moved 82 of 216 commands by one reference frame. All 24 archive cases that kept their command times reproduced the previous PCM byte for byte.
+
+GenErik now schedules the held-loop edit on the same reference clock. It records the correction when it rounds the deadline to an output sample. Queued edits keep that correction until the prepared voice starts. The queue keeps its previous capacity.
+
+All 144 stereo replays match the 288 tempo deadlines and 144 Flux deadlines and source positions. Across the three rates the largest settled error fell from 75.74% to 0.231% relative stereo RMS. The largest fade error fell from 67.77% to 4.98%. All four closely spaced tempo replays matched their deadlines and Flux destinations.
+
+Two 16 kHz lifts without a tempo change now match the TDJ1 destination. Their largest settled error fell from 72.15% to 0.114%. The other 46 lifts and all 312 earlier output-rate controls reproduced the previous audio and positions.
+
+The new Swift regression caught a five-frame destination difference at 32 kHz. All ten focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Playback stayed audible and completed Flux in all 12 replays without the alternate cache. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-long-tempo-canonical/`.
 
 ### R994 Saved-loop recall at the file boundaries
 

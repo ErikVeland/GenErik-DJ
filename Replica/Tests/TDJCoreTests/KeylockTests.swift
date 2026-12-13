@@ -381,10 +381,10 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     #expect(state.sourceFrame == 48_384.375)
 }
 
-@Test(arguments: [48_000.0, 96_000.0])
-@MainActor func longSavedLoopTempoReturnKeepsFluxDestination(outputRate: Double) async throws {
+@Test(arguments: [(16_000.0, 48_708.0), (24_000, 48_697), (32_000, 48_708), (48_000, 48_708), (96_000, 48_708)])
+@MainActor func longSavedLoopTempoReturnKeepsFluxDestination(outputRate: Double, referenceExit: Double) async throws {
     let result = try await renderLongSavedLoopTempoReturn(outputRate: outputRate)
-    #expect(result.exit == 48_708)
+    #expect(result.exit == referenceExit)
 }
 
 @Test @MainActor func longSavedLoopTempoReturnKeepsPreparedPhaseAtHalfReferenceRate() async throws {
