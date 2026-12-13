@@ -762,6 +762,18 @@ Swift cases and the iOS ARM64 syntax check passed. The paired music replay contr
 publication at 44.1 kHz. Further T05 cases and physical iPad acceptance remain open.
 Evidence is in `TestBuilds/r994-late-held-loop-cache/`.
 
+### R994 Late saved-loop cache at slow and fast rates
+
+The host replay used `83eb8461` and the supplied TDJ1 1.6.8.67 ARMv7 payload. The app source matches signed iPad build 341. The replay used the same prepared PCM in both renderers. [Build record](../testing/builds/341.json)
+
+The 96 replays cover two stereo excerpts, one-beat loops and speeds of 0.5×, 0.625× and 1.5×. They use both Sync settings and 64- and 128-frame callbacks at 44.1 kHz. The cache arrives early in the hold, on either side of the first wrap, or on the final held callback.
+
+TDJ1 resumed prepared audio one frame after publication in every case. GenErik kept live Key Lock through the first frame of its blend. All 72 earlier arrivals matched the ready control after the blend and through pad lift. Of the 24 final-callback arrivals, 12 gave the blend only 64 frames before lift.
+
+Every Flux destination and deadline matched TDJ1. The largest settled return error was 0.000028% relative stereo RMS. All 144 resident and streamed pairs matched. There were no missed source reads or silent stereo frames from publication through the measured return.
+
+All five focused Swift tests passed. Input hashes, the replay scripts and results are in `TestBuilds/r994-late-cache-rate-sweep/`. T05 still needs live cache delivery, longer loops and physical acceptance evidence.
+
 ### R994 Prepared audio at the Flux handoff
 
 In all 16 TDJ1 ARMv7 replays, a cache published at pad lift supplied the
