@@ -92,6 +92,16 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func landmarkPromotionRejectsAnInvertedRegion() async throws {
+    let (model, root, track) = try await arrangementFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let saved = model.performance.cues[track.id]
+    let invalid = ArrangementLandmark(frame: 100, end: 50, name: "Invalid region", kind: .mixIn)
+    model.promoteLandmark(invalid, deck: .a)
+    #expect(model.performance.cues[track.id] == saved)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func arrangementSnapshotShowsPreparedSections() async throws {
     guard let output = ProcessInfo.processInfo.environment["TDJ_ARRANGEMENT_SNAPSHOT"] else { return }
     let (model, root, track) = try await arrangementFixture()

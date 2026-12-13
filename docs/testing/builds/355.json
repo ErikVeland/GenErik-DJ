@@ -11,6 +11,11 @@
       "date": "2026-12-13",
       "request": "R1045",
       "report": "Erik confirmed that Inspector Norse shows section colours in the track overview on the A10X iPad."
+    },
+    {
+      "date": "2026-12-13",
+      "request": "R1046",
+      "report": "Erik reported that Inspector Norse froze on the A10X while tapping a landmark row or adding a hot cue. The iPad still had build 355. No matching crash or watchdog report was available."
     }
   ],
   "log": "TestBuilds/ipad/build-355.log",

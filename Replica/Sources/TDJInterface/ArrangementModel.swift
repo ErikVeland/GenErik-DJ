@@ -357,13 +357,20 @@ extension ReplicaModel {
         return true
     }
     func promoteLandmark(_ landmark: ArrangementLandmark, deck: DeckID) {
-        guard let track = track(deck), let slot = (0..<8).first(where: { performance.cues[track.id]?[$0] == nil })
+        guard let track = track(deck), landmark.state != .dismissed else { return }
+        let cue = PerformanceCue(frame: landmark.frame, loopEnd: landmark.end)
+        let lastFrame = Double(track.analysis.frameCount)
+        guard cue.fits(before: lastFrame),
+            (cue.loopEnd ?? 0) <= lastFrame
         else {
+            status = "Keep the landmark inside the track and place a region end after its start."
+            return
+        }
+        guard let slot = (0..<8).first(where: { performance.cues[track.id]?[$0] == nil }) else {
             status = "All hot cue slots are in use."
             return
         }
-        // Preserve audible pickups exactly. Promotion never snaps to the beat grid.
-        performance.cues[track.id, default: [:]][slot] = .init(frame: landmark.frame, loopEnd: landmark.end)
+        performance.cues[track.id, default: [:]][slot] = cue
         savePerformance()
         status = "Added \(landmark.name) to hot cue \(slot+1)."
     }
