@@ -8,12 +8,13 @@ struct RekordboxCueCoverage: Sendable, Equatable {
 }
 
 enum RekordboxSettingsReviewError: LocalizedError, Equatable {
-    case coverageRequired, unresolvedConflicts
+    case coverageRequired, unresolvedConflicts, conflictValueUnavailable
 
     var errorDescription: String? {
         switch self {
         case .coverageRequired: "Confirm which cues the export includes."
         case .unresolvedConflicts: "Resolve the conflicts before applying changes."
+        case .conflictValueUnavailable: "Select a conflict with a verified rekordbox value."
         }
     }
 }
@@ -59,6 +60,7 @@ struct RekordboxSettingsReview: Sendable {
         let common: String
         let local: String
         let external: String
+        let canUseRekordbox: Bool
     }
 
     let source: Source
@@ -116,7 +118,8 @@ struct RekordboxSettingsReview: Sendable {
                 id: index, track: track, field: conflict.field,
                 common: Self.describe(conflict.base, rate: track.sampleRate),
                 local: Self.describe(conflict.local, rate: track.sampleRate),
-                external: Self.describe(conflict.external, rate: track.sampleRate))
+                external: Self.describe(conflict.external, rate: track.sampleRate),
+                canUseRekordbox: conflict.canAcceptExternalValue)
         }
     }
 

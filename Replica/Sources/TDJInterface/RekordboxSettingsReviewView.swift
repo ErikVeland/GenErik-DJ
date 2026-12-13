@@ -15,6 +15,7 @@ struct RekordboxSettingsReviewView: View {
     @State private var coverage = RekordboxCueCoverage()
     @State private var keyNotation: KeyNotation?
     @State private var review: RekordboxSettingsReview?
+    @State private var selectedConflict: RekordboxSettingsReview.Conflict?
     @State private var operation: Task<Void, Never>?
     @State private var progress: String?
     @State private var message: String?
@@ -69,6 +70,26 @@ struct RekordboxSettingsReviewView: View {
         .onChange(of: keyNotation) { _, _ in
             if case .preparation(let preparation)? = review?.source, preparation.keyNotation != nil { review = nil }
         }
+        .alert(
+            "Use rekordbox value?",
+            isPresented: Binding(
+                get: { selectedConflict != nil }, set: { if !$0 { selectedConflict = nil } }),
+            presenting: selectedConflict
+        ) { conflict in
+            Button("Use rekordbox value") {
+                guard let review else { return }
+                run("Applying choice…") {
+                    try await settings.useRekordboxValue(for: conflict.id, in: review)
+                    self.review = nil
+                    message = "Saved the selected change in GenErik. Compare again to review other changes."
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { conflict in
+            Text(
+                "Apply the rekordbox value for \(RekordboxSettingsReview.title(for: conflict.field)) on \(conflict.track.title)."
+            )
+        }
         .onDisappear { operation?.cancel() }
     }
 
@@ -101,6 +122,9 @@ struct RekordboxSettingsReviewView: View {
                         LabeledContent("Last agreed", value: conflict.common)
                         LabeledContent("GenErik", value: conflict.local)
                         LabeledContent("rekordbox", value: conflict.external)
+                        if conflict.canUseRekordbox {
+                            Button("Use rekordbox value") { selectedConflict = conflict }.disabled(operation != nil)
+                        }
                     }
                 }
             }

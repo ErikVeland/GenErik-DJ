@@ -108,6 +108,33 @@ public struct ExternalLibrarySyncConflict: Codable, Equatable, Sendable {
         self.local = local
         self.external = external
     }
+
+    package var canAcceptExternalValue: Bool { incomingResolution != nil }
+
+    fileprivate var incomingResolution: ExternalLibraryWriteFields? {
+        guard case .track = itemIdentity else { return nil }
+        var fields = ExternalLibraryWriteFields()
+        switch (field, external) {
+        case (.key, .key(.value(let key))):
+            fields.key = .value(key)
+        case (.beatGrid, .beatGrid(let grid)) where grid != .unknown:
+            fields.beatGrid = grid
+        case (.cues, .cues(let cues)) where cues != .unknown:
+            fields.cues = cues
+            if case .cues(let baseline) = base, case .cues(.value(let localSlots)) = local,
+                case .value(let vendorSlots) = cues, let baseSlots = ExternalLibrarySyncMerger.hotCueSlots(baseline),
+                let merged = ExternalLibrarySyncMerger.mergeHotCueSlots(
+                    base: baseSlots, local: localSlots, external: vendorSlots, preferExternalOnConflict: true)
+            {
+                fields.cues = .value(merged)
+            }
+        case (.memoryMarks, .memoryMarks(let marks)) where marks != .unknown:
+            fields.memoryMarks = marks
+        default:
+            return nil
+        }
+        return fields
+    }
 }
 
 public struct ExternalLibrarySyncProposal: Codable, Equatable, Sendable {
@@ -126,6 +153,15 @@ public struct ExternalLibrarySyncProposal: Codable, Equatable, Sendable {
         self.externalRevision = externalRevision
         self.writes = writes
         self.conflicts = conflicts
+    }
+
+    /// Stages only the selected conflict. The caller must first compare the current libraries again.
+    package func acceptingExternalConflict(at index: Int) -> Self? {
+        guard conflicts.indices.contains(index), let fields = conflicts[index].incomingResolution else { return nil }
+        let conflict = conflicts[index]
+        let edit = ExternalLibraryWriteProposal(
+            target: .local, itemIdentity: conflict.itemIdentity, expectedRevision: localRevision, fields: fields)
+        return .init(localRevision: localRevision, externalRevision: externalRevision, writes: [edit], conflicts: [])
     }
 }
 
@@ -280,7 +316,15 @@ public enum ExternalLibrarySyncMerger {
         case conflict
     }
 
-    private typealias CueMap = [Int: PerformanceCue]
+    fileprivate typealias CueMap = [Int: PerformanceCue]
+
+    fileprivate static func hotCueSlots(_ state: ExternalFieldState<CueMap>) -> CueMap? {
+        switch state {
+        case .value(let slots): slots
+        case .cleared: [:]
+        case .unknown: nil
+        }
+    }
 
     private static func mergeCues(
         base: ExternalFieldState<CueMap>,
@@ -292,30 +336,38 @@ public enum ExternalLibrarySyncMerger {
         conflicts: inout [ExternalLibrarySyncConflict]
     ) {
         if local == external { return }
-        let baseSlots: CueMap?
-        switch base {
-        case .value(let slots): baseSlots = slots
-        case .cleared: baseSlots = [:]
-        case .unknown: baseSlots = nil
-        }
-        guard let baseSlots, case .value(let localSlots) = local, case .value(let externalSlots) = external else {
+        guard let baseSlots = hotCueSlots(base), case .value(let localSlots) = local,
+            case .value(let externalSlots) = external
+        else {
             mergeField(
                 base: base, local: local, external: external, field: .cues, identity: identity,
-                wrap: ExternalLibraryFieldValue.cues, setLocal: setLocal, setExternal: setExternal, conflicts: &conflicts)
+                wrap: ExternalLibraryFieldValue.cues, setLocal: setLocal, setExternal: setExternal,
+                conflicts: &conflicts)
             return
         }
 
-        var merged = localSlots
-        for slot in Set(baseSlots.keys).union(externalSlots.keys) where externalSlots[slot] != baseSlots[slot] {
-            guard localSlots[slot] == baseSlots[slot] || localSlots[slot] == externalSlots[slot] else {
-                conflicts.append(
-                    .init(itemIdentity: identity, field: .cues, base: .cues(base), local: .cues(local), external: .cues(external)))
-                return
-            }
-            merged[slot] = externalSlots[slot]
+        guard let merged = mergeHotCueSlots(base: baseSlots, local: localSlots, external: externalSlots) else {
+            conflicts.append(
+                .init(
+                    itemIdentity: identity, field: .cues, base: .cues(base), local: .cues(local),
+                    external: .cues(external)))
+            return
         }
         if merged != localSlots { setLocal(.value(merged)) }
         if merged != externalSlots { setExternal(.value(merged)) }
+    }
+
+    fileprivate static func mergeHotCueSlots(
+        base: CueMap, local: CueMap, external: CueMap, preferExternalOnConflict: Bool = false
+    ) -> CueMap? {
+        var merged = local
+        for slot in Set(base.keys).union(external.keys) where external[slot] != base[slot] {
+            guard preferExternalOnConflict || local[slot] == base[slot] || local[slot] == external[slot] else {
+                return nil
+            }
+            merged[slot] = external[slot]
+        }
+        return merged
     }
 
     private static func mergeField<Value: Equatable & Sendable>(

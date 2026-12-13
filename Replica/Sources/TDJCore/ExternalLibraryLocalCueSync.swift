@@ -104,6 +104,7 @@ package struct ExternalLibraryLocalCueSync: Sendable {
         let saved = try capture(library: library, performance: savedPerformance, checkWorkAllowed: checkWorkAllowed)
         let localTracks = try ExternalLibrarySyncMerger.trackMap(saved)
         let vendorTracks = try ExternalLibrarySyncMerger.trackMap(external)
+        var writtenCueTracks = Set<ExternalTrackIdentity>()
         for write in proposal.writes where write.target == .local {
             try checkWorkAllowed()
             guard case .track(let identity) = write.itemIdentity, let track = localTracks[identity],
@@ -113,6 +114,7 @@ package struct ExternalLibraryLocalCueSync: Sendable {
                     || Self.replacement(write.fields.memoryMarks, empty: [])
                         == Self.replacement(track.memoryMarks, empty: [])
             else { throw ExternalLibraryLocalCueSyncError.unverifiedSave }
+            if write.fields.cues != .unknown { writtenCueTracks.insert(identity) }
         }
 
         let base = syncState.commonSnapshot
@@ -123,10 +125,18 @@ package struct ExternalLibraryLocalCueSync: Sendable {
                 local.mediaIdentity == track.mediaIdentity, vendor.mediaIdentity == track.mediaIdentity
             else { return track }
             var updated = track
-            if includeHotCues, let value = Self.replacement(local.cues, empty: [:]),
-                value == Self.replacement(vendor.cues, empty: [:])
+            if includeHotCues, let localSlots = Self.replacement(local.cues, empty: [:]),
+                let vendorSlots = Self.replacement(vendor.cues, empty: [:])
             {
-                updated.cues = value.isEmpty ? .cleared : .value(value)
+                if localSlots == vendorSlots {
+                    updated.cues = localSlots.isEmpty ? .cleared : .value(localSlots)
+                } else if writtenCueTracks.contains(track.identity),
+                    var agreed = Self.replacement(track.cues, empty: [:])
+                {
+                    let slots = Set(agreed.keys).union(localSlots.keys).union(vendorSlots.keys)
+                    for slot in slots where localSlots[slot] == vendorSlots[slot] { agreed[slot] = localSlots[slot] }
+                    updated.cues = agreed.isEmpty ? .cleared : .value(agreed)
+                }
             }
             if includeMemoryMarks, let value = Self.replacement(local.memoryMarks, empty: []),
                 value == Self.replacement(vendor.memoryMarks, empty: [])

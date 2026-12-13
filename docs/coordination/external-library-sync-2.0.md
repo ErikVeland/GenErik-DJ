@@ -162,6 +162,14 @@ Approve an incoming change to save a key correction in GenErik. The correction u
 
 All 129 focused tests passed. The host checks cover notation, loaded-track protection, existing links, read-back and key conflicts. The test log is in `TestBuilds/r994-rekordbox-key-review/green.log`.
 
+### Accept a selected rekordbox conflict value
+
+**Use rekordbox value** applies the chosen key, grid, Hot Cue field or memory list to the linked GenErik track. It checks the export, local revision and saved link again. Missing values and unverified track links require a new comparison or an updated link.
+
+When both apps report complete Hot Cue maps and share a known prior map, the choice uses rekordbox for competing slots. GenErik keeps independent local slots and records agreement only where both apps report the same value on read-back. Other reviewed changes remain available for comparison. The source XML stays read-only.
+
+All 132 focused host tests passed. They cover key and memory-loop choices, independent Hot Cue slots, deliberate clears and rejection of a changed media file. The evidence is in `TestBuilds/r994-rekordbox-conflict-choice/`.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.

@@ -82,11 +82,25 @@ import TDJCore
     func apply(_ review: RekordboxSettingsReview) async throws {
         guard review.conflicts.isEmpty else { throw RekordboxSettingsReviewError.unresolvedConflicts }
         guard review.canApply else { return }
+        try await apply(review, acceptingConflict: nil)
+    }
+
+    func useRekordboxValue(for id: Int, in review: RekordboxSettingsReview) async throws {
+        guard review.conflicts.indices.contains(id), review.conflicts[id].canUseRekordbox else {
+            throw RekordboxSettingsReviewError.conflictValueUnavailable
+        }
+        try await apply(review, acceptingConflict: id)
+    }
+
+    private func apply(_ review: RekordboxSettingsReview, acceptingConflict index: Int?) async throws {
         let check = try checkIdle()
         switch review.source {
         case .preparation(let preparation):
-            try await model.applyReviewedRekordboxPreparation(preparation, using: reader, checkWorkAllowed: check)
-        case .cues(let cue): try await model.applyReviewedRekordboxCues(cue, using: reader, checkWorkAllowed: check)
+            try await model.applyReviewedRekordboxPreparation(
+                preparation, using: reader, acceptingConflict: index, checkWorkAllowed: check)
+        case .cues(let cue):
+            try await model.applyReviewedRekordboxCues(
+                cue, using: reader, acceptingConflict: index, checkWorkAllowed: check)
         }
     }
 

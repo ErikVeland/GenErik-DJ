@@ -3,13 +3,14 @@ import TDJCore
 import os
 
 enum RekordboxPreparationReviewError: LocalizedError, Equatable {
-    case savedStateUnavailable, staleReview, unresolvedConflicts
+    case savedStateUnavailable, staleReview, unresolvedConflicts, conflictValueUnavailable
 
     var errorDescription: String? {
         switch self {
         case .savedStateUnavailable: "Select a saved rekordbox library."
         case .staleReview: "The review is out of date. Compare the libraries again."
         case .unresolvedConflicts: "Resolve the conflicts before applying the review."
+        case .conflictValueUnavailable: "Select a conflict with a verified rekordbox value."
         }
     }
 }
@@ -85,17 +86,27 @@ extension ReplicaModel {
 
     func applyReviewedRekordboxPreparation(
         _ review: RekordboxPreparationReview, using reader: RekordboxProviderReader = .init(),
+        acceptingConflict index: Int? = nil,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}
     ) async throws {
-        guard review.proposal.conflicts.isEmpty else { throw RekordboxPreparationReviewError.unresolvedConflicts }
+        guard index != nil || review.proposal.conflicts.isEmpty else {
+            throw RekordboxPreparationReviewError.unresolvedConflicts
+        }
         let current = try await reviewSavedRekordboxPreparation(
             libraryID: review.state.libraryID, in: review.store, using: reader, keyNotation: review.keyNotation,
             checkWorkAllowed: checkWorkAllowed)
-        let matches = await Self.rekordboxPreparationWork.run {
-            current.state == review.state && current.proposal == review.proposal
-                && current.canConfirmMatches == review.canConfirmMatches
-        }
-        guard matches else { throw RekordboxPreparationReviewError.staleReview }
+        let proposal = try await Self.rekordboxPreparationWork.run {
+            Result {
+                guard current.state == review.state, current.proposal == review.proposal,
+                    current.canConfirmMatches == review.canConfirmMatches
+                else { throw RekordboxPreparationReviewError.staleReview }
+                guard let index else { return current.proposal }
+                guard let resolved = current.proposal.acceptingExternalConflict(at: index) else {
+                    throw RekordboxPreparationReviewError.conflictValueUnavailable
+                }
+                return resolved
+            }
+        }.get()
         let workspace = try await service
         try checkGridSyncIdle()
         let protected = gridSyncDeckProtection()
@@ -106,9 +117,9 @@ extension ReplicaModel {
             try protected.check()
         }
         let changed = try await workspace.applyReviewedExternalPreparation(
-            current.proposal, using: current.adapter, protectedTracks: protected.trackIDs, checkWorkAllowed: check)
+            proposal, using: current.adapter, protectedTracks: protected.trackIDs, checkWorkAllowed: check)
         adoptLibrary(changed)
-        try await confirmRekordboxPreparation(current, using: reader, checkWorkAllowed: check)
+        try await confirmRekordboxPreparation(current, applied: proposal, using: reader, checkWorkAllowed: check)
     }
 
     private func checkGridSyncIdle() throws {
@@ -119,7 +130,8 @@ extension ReplicaModel {
     }
 
     private func confirmRekordboxPreparation(
-        _ review: RekordboxPreparationReview, using reader: RekordboxProviderReader,
+        _ review: RekordboxPreparationReview, applied proposal: ExternalLibrarySyncProposal,
+        using reader: RekordboxProviderReader,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws {
         try checkGridSyncIdle()
@@ -134,7 +146,7 @@ extension ReplicaModel {
             state: review.state, library: library.withValue { $0 }, keyNotation: review.keyNotation,
             checkWorkAllowed: checkWorkAllowed)
         try checkGridSyncIdle()
-        guard external.sourceRevision == review.proposal.externalRevision else {
+        guard external.sourceRevision == proposal.externalRevision else {
             throw RekordboxPreparationReviewError.staleReview
         }
 
@@ -149,7 +161,7 @@ extension ReplicaModel {
                     Result {
                         try verify()
                         let checkpoint = try review.adapter.confirmedCheckpoint(
-                            for: review.proposal, external: external, savedLibrary: library, checkWorkAllowed: verify)
+                            for: proposal, external: external, savedLibrary: library, checkWorkAllowed: verify)
                         guard checkpoint != review.state else { return }
                         try review.store.save(checkpoint, replacing: review.state, checkWorkAllowed: verify)
                     }

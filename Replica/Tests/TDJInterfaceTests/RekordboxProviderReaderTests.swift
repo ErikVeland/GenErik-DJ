@@ -265,6 +265,14 @@ private struct RekordboxProviderFixture {
     #expect(!conflict.canApply && conflict.conflicts.map(\.field) == [.key])
     await #expect(throws: RekordboxSettingsReviewError.unresolvedConflicts) { try await settings.apply(conflict) }
     #expect(try model.store.load(includeWaveforms: false).tracks.first?.preparation.correctedKey == local.correctedKey)
+    let candidate = try #require(conflict.conflicts.first)
+    #expect(candidate.canUseRekordbox)
+    try await settings.useRekordboxValue(for: candidate.id, in: conflict)
+    let saved = try #require(model.store.load(includeWaveforms: false).tracks.first)
+    #expect(saved.preparation.correctedKey == .init(tonic: 9, mode: .minor))
+    #expect(saved.grid == local.grid)
+    let after = try await settings.reviewKeys(libraryID: state.libraryID, notation: .musical)
+    #expect(after.conflicts.isEmpty && after.localChanges.isEmpty)
 }
 
 @Test @MainActor func rekordboxProviderSettingsReviewsCueCoverageAndKeepsOutgoingChangesPending() async throws {
@@ -293,7 +301,7 @@ private struct RekordboxProviderFixture {
     #expect(remaining.localChanges.isEmpty && remaining.externalChanges.map(\.field) == [.cues])
 }
 
-@Test @MainActor func rekordboxProviderSettingsExposesCompetingCueValuesAndBlocksApply() async throws {
+@Test @MainActor func rekordboxProviderSettingsRequiresAChoiceForCompetingMemoryLoops() async throws {
     let source = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: source.root) }
     let (model, _, state, reader) = try await savedCueReviewFixture(source)
@@ -309,6 +317,80 @@ private struct RekordboxProviderFixture {
     #expect(review.conflicts.first?.external.contains("Loop") == true)
     await #expect(throws: RekordboxSettingsReviewError.unresolvedConflicts) { try await settings.apply(review) }
     #expect(model.performance.memoryMarksByTrack?[id] == [manual])
+    let conflict = try #require(review.conflicts.first)
+    #expect(conflict.canUseRekordbox)
+    let cues = model.performance.cues
+    try await settings.useRekordboxValue(for: conflict.id, in: review)
+    #expect(model.performance.memoryMarksByTrack?[id]?.first?.loopEnd == 96_000)
+    #expect(model.performance.cues == cues)
+    let remaining = try await settings.reviewCues(libraryID: state.libraryID, coverage: .init(memoryMarks: true))
+    #expect(remaining.conflicts.isEmpty && remaining.localChanges.isEmpty)
+}
+
+@Test @MainActor func rekordboxProviderSettingsHotCueConflictKeepsIndependentSlots() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, _, state, reader) = try await savedCueReviewFixture(source)
+    let store = try ExternalLibrarySyncStore(root: model.store.root.appendingPathComponent("external-library-sync"))
+    try store.save(state)
+    let settings = RekordboxLinkSettings(model: model, reader: reader)
+    let id = source.library.tracks[0].id
+    model.performance.cues[id]?[0]?.frame = 16_800
+    let localOnly = PerformanceCue(frame: 48_000, kind: .cue, sectionName: "Local")
+    model.performance.cues[id]?[2] = localOnly
+    let marks = model.performance.memoryMarksByTrack
+    let xml = try String(contentsOf: source.xml, encoding: .utf8)
+    let original = #"<POSITION_MARK Name="Hot" Type="0" Start="0.25" Num="0"/>"#
+    let changed = #"<POSITION_MARK Name="Hot" Type="0" Start="0.50" Num="0"/>"#
+    let added = #"<POSITION_MARK Name="Vendor" Type="0" Start="0.75" Num="1"/>"#
+    let export = Data(xml.replacingOccurrences(of: original, with: changed + added).utf8)
+    try export.write(to: source.xml)
+    let coverage = RekordboxCueCoverage(hotCues: true, memoryMarks: true)
+    let review = try await settings.reviewCues(libraryID: state.libraryID, coverage: coverage)
+    let conflict = try #require(review.conflicts.first)
+    #expect(conflict.field == .cues && conflict.canUseRekordbox)
+    #expect(review.localChanges.map(\.field) == [.memoryMarks])
+    try await settings.useRekordboxValue(for: conflict.id, in: review)
+
+    let saved = try #require(model.performance.cues[id])
+    #expect(saved[0]?.frame == 24_000 && saved[1]?.frame == 36_000)
+    #expect(saved[2] == localOnly && saved[3]?.category == .grid)
+    #expect(model.performance.memoryMarksByTrack == marks)
+    #expect(try Data(contentsOf: source.xml) == export)
+    let loaded = try store.load(kind: .rekordbox, libraryID: state.libraryID)
+    let checkpoint = try #require(loaded)
+    #expect(checkpoint.commonSnapshot.tracks.first?.cues == .value(saved.filter { $0.key < 2 }))
+    let remaining = try await settings.reviewCues(libraryID: state.libraryID, coverage: coverage)
+    #expect(remaining.conflicts.isEmpty)
+    #expect(remaining.externalChanges.map(\.field) == [.cues])
+    #expect(remaining.localChanges.map(\.field) == [.memoryMarks])
+}
+
+@Test @MainActor func rekordboxProviderSettingsRejectsAStaleOrUnverifiedConflictChoice() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, _, state, reader) = try await savedCueReviewFixture(source)
+    let store = try ExternalLibrarySyncStore(root: model.store.root.appendingPathComponent("external-library-sync"))
+    try store.save(state)
+    let settings = RekordboxLinkSettings(model: model, reader: reader)
+    let id = source.library.tracks[0].id
+    let manual = PerformanceCue(frame: 4_800, kind: .cue)
+    model.performance.memoryMarksByTrack?[id] = [manual]
+    let coverage = RekordboxCueCoverage(memoryMarks: true)
+    let review = try await settings.reviewCues(libraryID: state.libraryID, coverage: coverage)
+    let offered = try #require(review.conflicts.first)
+    try Data(repeating: 0, count: source.audio.count).write(to: source.reviewed)
+    await #expect(throws: RekordboxCueReviewError.staleReview) {
+        try await settings.useRekordboxValue(for: offered.id, in: review)
+    }
+    let unverified = try await settings.reviewCues(libraryID: state.libraryID, coverage: coverage)
+    let blocked = try #require(unverified.conflicts.first)
+    #expect(blocked.field == .mediaIdentity && !blocked.canUseRekordbox)
+    await #expect(throws: RekordboxSettingsReviewError.conflictValueUnavailable) {
+        try await settings.useRekordboxValue(for: blocked.id, in: unverified)
+    }
+    #expect(model.performance.memoryMarksByTrack?[id] == [manual])
+    #expect(try store.load(kind: .rekordbox, libraryID: state.libraryID) == state)
 }
 
 @MainActor private func savedGridReviewFixture(

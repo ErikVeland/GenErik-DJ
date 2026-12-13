@@ -3,13 +3,14 @@ import TDJCore
 import os
 
 enum RekordboxCueReviewError: LocalizedError, Equatable {
-    case savedStateUnavailable, staleReview, unresolvedConflicts
+    case savedStateUnavailable, staleReview, unresolvedConflicts, conflictValueUnavailable
 
     var errorDescription: String? {
         switch self {
         case .savedStateUnavailable: "Select a saved rekordbox library."
         case .staleReview: "The cue review is out of date. Compare the libraries again."
         case .unresolvedConflicts: "Resolve the cue conflicts before applying the review."
+        case .conflictValueUnavailable: "Select a conflict with a verified rekordbox value."
         }
     }
 }
@@ -75,27 +76,40 @@ extension ReplicaModel {
     /// Apply the reviewed local changes after checking the saved state and sources again.
     func applyReviewedRekordboxCues(
         _ review: RekordboxCueReview, using reader: RekordboxProviderReader = .init(),
+        acceptingConflict index: Int? = nil,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}
     ) async throws {
-        guard review.proposal.conflicts.isEmpty else { throw RekordboxCueReviewError.unresolvedConflicts }
+        guard index != nil || review.proposal.conflicts.isEmpty else {
+            throw RekordboxCueReviewError.unresolvedConflicts
+        }
         guard review.completeHotCueExport || review.completeMemoryMarkExport else { return }
         let current = try await reviewSavedRekordboxCues(
             libraryID: review.state.libraryID, in: review.store, using: reader,
             completeHotCueExport: review.completeHotCueExport,
             completeMemoryMarkExport: review.completeMemoryMarkExport,
             checkWorkAllowed: checkWorkAllowed)
-        let matches = await Self.rekordboxCueWork.run {
-            current.state == review.state && current.proposal == review.proposal
-        }
-        guard matches else { throw RekordboxCueReviewError.staleReview }
+        let proposal = try await Self.rekordboxCueWork.run {
+            Result {
+                guard current.state == review.state, current.proposal == review.proposal else {
+                    throw RekordboxCueReviewError.staleReview
+                }
+                guard let index else { return current.proposal }
+                guard let resolved = current.proposal.acceptingExternalConflict(at: index) else {
+                    throw RekordboxCueReviewError.conflictValueUnavailable
+                }
+                return resolved
+            }
+        }.get()
         try await applyReviewedLocalCueEdits(
-            review.proposal, using: current.adapter, checkWorkAllowed: checkWorkAllowed)
+            proposal, using: current.adapter, checkWorkAllowed: checkWorkAllowed)
         await performancePersistence.flush()
-        try await saveConfirmedCueCheckpoint(current, using: reader, checkWorkAllowed: checkWorkAllowed)
+        try await saveConfirmedCueCheckpoint(
+            current, applied: proposal, using: reader, checkWorkAllowed: checkWorkAllowed)
     }
 
     private func saveConfirmedCueCheckpoint(
-        _ review: RekordboxCueReview, using reader: RekordboxProviderReader,
+        _ review: RekordboxCueReview, applied proposal: ExternalLibrarySyncProposal,
+        using reader: RekordboxProviderReader,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws {
         let core = playback.core
@@ -113,7 +127,7 @@ extension ReplicaModel {
             completeHotCueExport: review.completeHotCueExport,
             completeMemoryMarkExport: review.completeMemoryMarkExport, checkWorkAllowed: check)
         try check()
-        guard external.sourceRevision == review.proposal.externalRevision, generation == localCueInputGeneration else {
+        guard external.sourceRevision == proposal.externalRevision, generation == localCueInputGeneration else {
             throw RekordboxCueReviewError.staleReview
         }
 
@@ -124,7 +138,7 @@ extension ReplicaModel {
                     Result {
                         try check()
                         guard FileManager.default.fileExists(atPath: url.path) else {
-                            if review.proposal.writes.contains(where: { $0.target == .local }) {
+                            if proposal.writes.contains(where: { $0.target == .local }) {
                                 throw ExternalLibraryLocalCueSyncError.unverifiedSave
                             }
                             return
@@ -133,7 +147,7 @@ extension ReplicaModel {
                             throw ExternalLibraryLocalCueSyncError.unverifiedSave
                         }
                         let checkpoint = try review.adapter.confirmedCheckpoint(
-                            for: review.proposal, external: external, library: library, savedPerformance: saved,
+                            for: proposal, external: external, library: library, savedPerformance: saved,
                             includeHotCues: review.completeHotCueExport,
                             includeMemoryMarks: review.completeMemoryMarkExport,
                             checkWorkAllowed: check)

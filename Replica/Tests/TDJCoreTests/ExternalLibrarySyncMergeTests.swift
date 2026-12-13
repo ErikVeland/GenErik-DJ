@@ -86,6 +86,25 @@ private func syncSnapshot(
     #expect(proposal.writes.isEmpty)
 }
 
+@Test func externalSyncConflictChoiceDistinguishesKnownClearsAndUnknownValues() throws {
+    let original = PerformanceCue(frame: 12_000, kind: .cue)
+    let other = PerformanceCue(frame: 24_000, kind: .cue)
+    let base = syncSnapshot(revision: "base", tracks: [syncTrack(memoryMarks: .value([original]))])
+    let local = syncSnapshot(revision: "local", tracks: [syncTrack(memoryMarks: .value([other]))])
+    let external = syncSnapshot(revision: "vendor", tracks: [syncTrack(memoryMarks: .cleared)])
+    let compared = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    let resolved = try #require(compared.acceptingExternalConflict(at: 0))
+    #expect(resolved.localRevision == "local" && resolved.externalRevision == "vendor")
+    #expect(resolved.conflicts.isEmpty && resolved.writes.map(\.target) == [.local])
+    #expect(resolved.writes.first?.fields.memoryMarks == .cleared)
+    #expect(compared.acceptingExternalConflict(at: -1) == nil)
+
+    let unknown = syncSnapshot(revision: "unknown", tracks: [syncTrack(memoryMarks: .unknown)])
+    let missing = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: unknown)
+    #expect(missing.conflicts.map(\.field) == [.memoryMarks])
+    #expect(missing.acceptingExternalConflict(at: 0) == nil)
+}
+
 @Test func externalSyncTreatsAdaptiveGridAndItsFixedReplacementAsOneField() throws {
     let adaptive = try ExternalLibraryBeatGrid(
         adaptive: .init(
