@@ -490,6 +490,8 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
     bool prepared = kind == FreezeEof::clippedPrepared || kind == FreezeEof::settledPrepared;
     bool settled = kind == FreezeEof::settledRaw || kind == FreezeEof::settledPrepared;
     const bool clipped_reference = kind == FreezeEof::clippedPrepared && output_rate != rate;
+    const bool check_scratch_delay = clipped_reference && output_rate < rate;
+    constexpr double ramp_centre = 132500, ramp_slope = 1.0 / 4096;
     unsigned file_frames = 132650;
     if (kind == FreezeEof::scratch)
         file_frames = 132610;
@@ -500,7 +502,9 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
     double report = prepared ? 132354 : 132289;
     std::vector<float> source(file_frames * 2), reference(rate * 2);
     for (unsigned frame = 0; frame < file_frames; ++frame) {
-        source[2 * frame] = 0.25f;
+        source[2 * frame] = check_scratch_delay
+            ? std::clamp(0.25 + (frame - ramp_centre) * ramp_slope, -0.5, 0.5)
+            : 0.25;
         // Tag the returning read. The outgoing scratch passes this range before the lift fade.
         if (!prepared && frame >= 132515 && frame < 132560)
             source[2 * frame + 1] = 0.125f;
@@ -569,6 +573,14 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
                 assert(tdj_read_snapshot(engine, &fading));
                 assert(fading.a.state == (clipped_return ? TDJ_PLAYING : TDJ_ENDED) && fading.a.source_frame == file_frames);
             }
+        }
+        if (check_scratch_delay) {
+            // TDJ1's left scratch sample at reference offset 96 in the linear ramp.
+            constexpr double archived = 0.2703273296356201;
+            constexpr double archived_position = 132508.6 + 96 * speed;
+            const unsigned offset = output_frame(lift + 96) - output_frame(lift);
+            const double position = lift_position + offset * speed / scale;
+            assert(std::abs(left[offset] - (archived + (position - archived_position) * ramp_slope)) < 0.000002);
         }
         if (clipped_reference) {
             for (unsigned frame = output_frame(lift + 248); frame < output_frame(lift + 264); ++frame) {

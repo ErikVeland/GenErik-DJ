@@ -2026,7 +2026,7 @@ static void smooth_loop_seam(tdj_engine *e, int index, double step) {
     }
 }
 
-static void scratch_filter_update(scratch_filter *filter, double speed, double rate) {
+static void scratch_filter_update(scratch_filter *filter, double speed, double rate, bool match_reference_delay) {
     float normalized = (float)fmax(0.2, fmin(1, fabs(speed)));
     if (filter->speed != normalized) {
         filter->speed = normalized;
@@ -2039,7 +2039,14 @@ static void scratch_filter_update(scratch_filter *filter, double speed, double r
     if (cutoff == filter->cutoff)
         return;
     filter->cutoff = cutoff;
-    double angle = fmin(6.283185307179586 * cutoff / rate, 3.125962885079467);
+    const double pi = 3.141592653589793;
+    double angle = 2 * pi * cutoff / rate;
+    if (match_reference_delay && rate < 44100) {
+        // Preserve the low-frequency delay of the 44.1 kHz scratch filter.
+        double reference = tan(pi * cutoff / 44100);
+        angle = 2 * atan(reference * (44100 / rate));
+    }
+    angle = fmin(angle, 3.125962885079467);
     double c = cos(angle), s = sin(angle), a0 = 1 + s;
     filter->b0 = (int32_t)((1 - c) * 0.5 / a0 * SCRATCH_FILTER_SCALE);
     filter->b1 = (int32_t)((1 - c) / a0 * SCRATCH_FILTER_SCALE);
@@ -5938,7 +5945,7 @@ static void start_pad_preview_drag(tdj_engine *e, int index, deck *d, double fir
     d->pad_preview_drag = true;
     dry_transition *transition = &e->transitions[index];
     transition->scratch = (scratch_filter){0};
-    scratch_filter_update(&transition->scratch, source_rate(e, d), e->rate);
+    scratch_filter_update(&transition->scratch, source_rate(e, d), e->rate, true);
     transition->motion = (scratch_motion){.gain = SCRATCH_GAIN_ONE};
     if (tail.read_outgoing || tail.tail_count >= tail.length) {
         transition->pending = false;
@@ -8867,7 +8874,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 double source_step = d->asset->rate / e->rate;
                 double reserve_rate = held_scratch ? d->scratch_reserve_rate : fade->scratch_reserve_rate;
                 scratch_segment(motion, platter, fmax(4 * speed, reserve_rate), source_step, frames);
-                scratch_filter_update(&transition->scratch, platter, e->rate);
+                scratch_filter_update(&transition->scratch, platter, e->rate, false);
                 float read_step = (float)(motion->read_rate * source_step);
                 double position = held_scratch ? d->position : fade->outgoing_frame;
                 if (motion->signed_head && position == 0)

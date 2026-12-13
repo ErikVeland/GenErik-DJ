@@ -2557,6 +2557,31 @@ waveform still differs, especially at lower output rates. Physical
 acceptance stays deferred. Evidence is in
 `TestBuilds/r994-freeze-scratch-retirement/`.
 
+### R994 Freeze scratch filter delay below 44.1 kHz
+
+The TDJ1 ramp replay measures the delay of the outgoing scratch filter at
+44.1 kHz. At 16 kHz, GenErik's filter advanced the ramp by 0.85 reference
+frames. GenErik now adjusts the filter coefficients at lower output rates
+to preserve the reference delay at low frequencies. This applies during a
+held Freeze pad scratch with Key Lock on or off. The measured delay matches
+within 0.005 reference frames at 0.625×, 0.8× and 1.25× tempo.
+
+All 160 music comparisons before the return fade improved when the two
+scratch contacts were placed at the same point in the captured waveform.
+The largest stereo RMS error at 16 kHz fell from 9.63% to 6.11% in this
+comparison. In the original lifts, the largest 16 kHz scratch error fell
+from 18.96% to 9.68%. Across five contact placements at 22.05 kHz, the
+largest error rose from 8.40% to 11.05% when the comparison included
+command rounding. The complete scratch waveform still differs from TDJ1.
+
+All 384 lower-rate music replays improved. The 480 controls from 44.1 to
+192 kHz and the 192 isolated lower-rate replacements retain their PCM.
+All 864 resident and streamed pairs agree. The return deadlines, deck
+retirement callbacks and final positions reproduce
+their previous results. The native regression, 40 focused Swift tests and
+the iOS ARM64 syntax check passed. Physical acceptance stays deferred.
+Evidence is in `TestBuilds/r994-freeze-scratch-low-phase/`.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)
