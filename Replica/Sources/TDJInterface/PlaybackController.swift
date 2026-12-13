@@ -2185,7 +2185,7 @@ extension PlaybackController {
             switch tracked.control {
             case .grid(_, let deck, _, .reset, _), .stripePreviewJump(_, let deck, _, true, _):
                 core.prepareScheduledGridReset(deck, commandID: message.commandID)
-            case .performance(.touch, let deck, _, let value, _, false, _, _, _, _, _)
+            case .performance(.touch, let deck, _, let value, _, false, _, _, _, _, _, _)
                 where value == SourceControl.restartPadPreviewValue:
                 core.prepareScheduledGridReset(deck, commandID: message.commandID)
             case .performance(.loop, let deck, _, _, _, false, 1, _, _, _, _, _):
