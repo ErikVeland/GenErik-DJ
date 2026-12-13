@@ -2534,6 +2534,29 @@ the fix. All 76 app gesture cases and the iOS ARM64 syntax check passed.
 Replay inputs, logs and comparison receipts are in
 `TestBuilds/r994-freeze-scratch-tail/`. Physical acceptance stays deferred.
 
+### R994 Freeze scratch decay through the mixer segment
+
+TDJ1 continues to run the outgoing scratch filter with zero input after the
+prepared return takes over. It retires the filter at the end of that mixer
+segment. The ARMv7 replay kept six decay samples at 44.1 kHz with 32-, 128-
+and 256-frame callbacks. Splitting the last callback after two decay samples
+retired the old voice there and produced the same replacement audio.
+
+GenErik now keeps the filter for the remainder of that segment. The four
+callback replays match the archived decay to within one 24-bit mixer step.
+Across the 44.1 kHz source replays, the last audible scratch sample at
+−90 dBFS now agrees at 44.1 kHz output. The largest difference at 192 kHz
+fell from 22 to four output samples.
+
+All 576 resident and streamed pairs agree. The return deadlines, deck
+retirement callbacks and final positions reproduce their previous results.
+All 288 cases with Key Lock disabled and 288 isolated replacement renders
+retain their PCM. The native regression, 40
+focused Swift tests and the iOS ARM64 syntax check passed. The full scratch
+waveform still differs, especially at lower output rates. Physical
+acceptance stays deferred. Evidence is in
+`TestBuilds/r994-freeze-scratch-retirement/`.
+
 ### R994 Initial Freeze pad admission
 
 The offline app plays 1,024 frames from a held Freeze waveform before the saved-loop pad takes over. The TDJ1 replay sends the corresponding packets through the original dispatcher, then mixes both voice requests with ready Key Lock caches. Both request waveform frame 22,050 and saved cue frame 132,300. The test compares Key Lock at 0.8× and 1.25×, with two stereo excerpts at 44.1 kHz and 64-, 128- and 256-frame callbacks. [Onset replay](../../tools/fidelity/compare_freeze_pad_onset.py)

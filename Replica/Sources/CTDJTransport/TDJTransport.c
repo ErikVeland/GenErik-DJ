@@ -2243,6 +2243,14 @@ static inline void scratch_filter_pair(dry_transition *transition, double *left,
     *right = scratch_filter_sample(filter, &filter->right, *right, gain, entry_gain);
 }
 
+static inline void mix_pad_scratch_tail(dry_transition *transition, double *left, double *right) {
+    double tail_l = 0, tail_r = 0;
+    scratch_filter_pair(transition, &tail_l, &tail_r, SCRATCH_GAIN_ONE + 1);
+    *left += tail_l;
+    *right += tail_r;
+    --transition->pad_scratch_tail;
+}
+
 static uint32_t loop_resample_step(tdj_engine *e, deck *d) {
     float step = (float)(source_rate(e, d) * d->asset->rate / e->rate) * LOOP_RESAMPLE_ONE;
     return step >= 1 && step < 0x1p31f ? (uint32_t)step : 0;
@@ -8897,13 +8905,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 int pair = mic.z2 ? i : i - 2;
                 double zero_l = line ? live[pair * 2] : 0;
                 double zero_r = line ? live[pair * 2 + 1] : 0;
-                if (ended_pad_scratch) {
-                    double tail_l = 0, tail_r = 0;
-                    scratch_filter_pair(transition, &tail_l, &tail_r, SCRATCH_GAIN_ONE + 1);
-                    zero_l += tail_l;
-                    zero_r += tail_r;
-                    --transition->pad_scratch_tail;
-                }
+                if (ended_pad_scratch)
+                    mix_pad_scratch_tail(transition, &zero_l, &zero_r);
                 if (ended_scratch_fade)
                     mix_hotcue(transition, fade, &e->hotcue_tails[i], d, count - f, f, hotcue_segment_frames,
                                0, segment_boundary, true, &zero_l, &zero_r);
@@ -9096,7 +9099,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     rate = d->pending_touch_rate;
                     d->pending_touch_rate_valid = false;
                 }
+                unsigned scratch_tail = finished_pad_preroll ? transition->pad_scratch_tail : 0;
                 reposition_pad_preview(e, i, rate, pad_cache);
+                transition->pad_scratch_tail = scratch_tail;
                 transition->pad_preview_returned = finished_pad_preroll;
                 if (use_prepared_reset) {
                     tdj_keylock *old = e->keylocks[i];
@@ -9402,11 +9407,19 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     if (!mixed)
                         mixed = mix_jump_preroll(d, d->pad_preview_return_position, remaining, age, preview_fade_length,
                                                 d->pad_preview_return_step, scratch, &dl, &dr);
-                    if (mixed)
+                    if (mixed) {
                         transition->pad_preview_mixed_through = e->frame + 1;
+                        if (scratch && d->pad_preview_cached_return && remaining == 1) {
+                            // The outgoing filter runs with zero input through this mixer segment.
+                            unsigned end = next_hotcue_segment < count ? next_hotcue_segment : count;
+                            transition->pad_scratch_tail = end - f - 1;
+                        }
+                    }
                 }
                 if (!mixed && !pad_filtered_on_entry)
                     scratch_filter_pair(transition, &dl, &dr, SCRATCH_GAIN_ONE + 1);
+            } else if (transition->pad_scratch_tail) {
+                mix_pad_scratch_tail(transition, &dl, &dr);
             }
             transition_sample(transition, &dl, &dr);
             if (d->terminal_flux_end && e->frame >= d->terminal_flux_fade_start) {

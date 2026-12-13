@@ -480,7 +480,7 @@ static void check_freeze_file_start_source_clock() {
 
 enum class FreezeEof { scratch, clippedRaw, clippedPrepared, settledRaw, settledPrepared };
 
-static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate = 44100) {
+static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate = 44100, bool split_tail = false) {
     constexpr unsigned rate = 44100, drag_frames = 512, capture_frames = 1792, lead = 16;
     constexpr double speed = 0.8;
     constexpr float cache_slope = 0x1p-18f;
@@ -555,7 +555,14 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
             const unsigned count = output_frame(lift + frame + block) - start;
             const unsigned offset = start - output_frame(lift);
             checking = true;
-            tdj_render(engine, count, left.data() + offset, right.data() + offset);
+            const unsigned split = output_frame(lift + 508);
+            if (split_tail && split > start && split < start + count) {
+                const unsigned first = split - start;
+                tdj_render(engine, first, left.data() + offset, right.data() + offset);
+                tdj_render(engine, count - first, left.data() + offset + first, right.data() + offset + first);
+            } else {
+                tdj_render(engine, count, left.data() + offset, right.data() + offset);
+            }
             checking = false;
             if (!settled && !clipped_reference && frame + block == 384) {
                 tdj_snapshot fading{};
@@ -612,6 +619,12 @@ static void check_freeze_drag_at_file_end(FreezeEof kind, unsigned output_rate =
                 assert(left[200] > 0.24f && std::abs(left[232]) < 0.00001f);
             }
             assert(std::abs(left[300]) < 0.00001f);
+        }
+        if (kind == FreezeEof::settledPrepared) {
+            const unsigned tail_end = output_frame(lift + (split_tail ? 508 : 512)) - output_frame(lift);
+            const unsigned decay = output_frame(lift + 506) - output_frame(lift);
+            assert(left[decay] > 0.0001f && left[tail_end - 1] > 0.00001f);
+            assert(left[tail_end] == 0 && left[tail_end + 1] == 0);
         }
         assert(std::all_of(right.begin() + output_frame(lift + 1664) - output_frame(lift),
                            right.begin() + output_frame(lift + capture_frames) - output_frame(lift),
@@ -2223,6 +2236,7 @@ int main() {
         check_freeze_drag_at_file_end(FreezeEof::settledPrepared, output_rate);
     for (unsigned output_rate : {16000u, 22050u, 24000u, 32000u, 48000u, 96000u, 192000u})
         check_freeze_drag_at_file_end(FreezeEof::clippedPrepared, output_rate);
+    check_freeze_drag_at_file_end(FreezeEof::settledPrepared, 44100, true);
     std::puts("File-end Freeze lifts complete the scratch fade with the peer audible, including the bounded return.");
     check_queued_freeze_waveform();
     check_saved_loop_release_during_file_preroll();
