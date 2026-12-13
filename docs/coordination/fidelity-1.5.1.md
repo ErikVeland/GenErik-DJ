@@ -450,6 +450,16 @@ All 456 music replays match the previous tempo deadlines and Flux destinations. 
 
 The native regression places a distinct sample immediately before Loop In. The settled repeat at half and quarter reference rate now matches the samples at 44.1 kHz. All ten focused Swift tests and the iOS ARM64 syntax check passed. Physical acceptance stays deferred. Evidence is in `TestBuilds/r994-held-loop-fade-phase/`.
 
+### R994 Reference gains for independent held-loop tempo fades
+
+The original TDJ1 replay gives the retiring and incoming voices separate stereo tags. The retiring voice starts to fade one reference frame before the new voice enters. At the deadline the old voice reaches zero and the new voice reaches full gain. GenErik now uses the 44.1 kHz clock to set those gains for an independent fade between two prepared voices. The test compares all 65 samples of the tagged fade at 11.025 kHz, including the deadline. Both gains match.
+
+In 456 music replays the largest fade error fell from 1.94% to 0.53% relative stereo RMS at 11.025 kHz. At 48 kHz it fell from 0.416% to 0.275%. Nine individual windows rose by at most 0.035 percentage points. All replays kept their tempo deadlines, Flux destinations and measured settled error. The native regression verifies each voice at half and quarter reference rate. All ten focused Swift tests, the native renderer check and the ARM64 iOS syntax check passed.
+
+The four overlapping-fade controls reproduce their previous output. At 32 kHz the difference from TDJ1 reaches 28.54% with fixed 128-frame callbacks and stays below 0.27% with callbacks mapped from the reference clock. A separate tail-length prototype reduces the 24 kHz overlap error from 24.45% to 11.37%. The overlapping mix still needs work.
+
+The 12 replays that lacked the alternate cache kept audio and completed Flux. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-held-loop-reference-gain/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)

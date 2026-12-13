@@ -1914,6 +1914,64 @@ static void check_saved_loop_tempo_edit() {
     std::puts("Saved-loop tempo edits preserved the held loop or replaced the queued Flux exit.");
 }
 
+static void check_prepared_tempo_reference_gain() {
+    constexpr unsigned rate = 44100, edit = 2048, cache_frames = 50000;
+    constexpr double loop_in = rate, loop_out = 1.5 * rate;
+    std::vector<float> source(3 * rate * 2);
+    std::vector<float> prior(cache_frames * 2), next(prior.size());
+    for (unsigned i = 0; i < cache_frames; ++i) {
+        prior[2 * i] = 0.25f;
+        next[2 * i + 1] = 0.25f;
+    }
+    auto *asset = tdj_asset_create(source.data(), 3 * rate, rate);
+    assert(asset);
+
+    for (unsigned step : {2u, 4u}) {
+        auto *engine = tdj_engine_create(rate / step, 1);
+        assert(engine);
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = 8, .generation = 1, .value2 = 120,
+            .load_loop_start = loop_in, .load_loop_end = loop_out, .asset = asset}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = 0.5}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 2, .value2 = 120, .asset = asset}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 2}));
+        tdj_render(engine, 0, nullptr, nullptr);
+
+        constexpr unsigned alternate = TDJ_SAVED_LOOP_ALTERNATE_SLOT;
+        tdj_saved_loop_cache_expect_at(engine, 0, 0, 10);
+        assert(tdj_publish_saved_loop_cache_at(engine, 0, 0, {10, 1, 87000, 0.5, loop_in, loop_out},
+                                               prior.data(), cache_frames));
+        tdj_saved_loop_cache_expect_at(engine, 0, alternate, 11);
+        assert(tdj_publish_saved_loop_cache_at(engine, 0, alternate, {11, 1, 69500, 0.625, loop_in, loop_out},
+                                               next.data(), cache_frames));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
+            .generation = 1, .value = loop_in, .saved_loop_cache_ticket = 10, .saved_loop_alternate_ticket = 11}));
+
+        unsigned rendered = 0;
+        auto advance = [&](unsigned frame) {
+            while (rendered < frame) {
+                float left[128], right[128];
+                const unsigned count = std::min(128u, frame - rendered);
+                tdj_render(engine, count, left, right);
+                rendered += count;
+            }
+        };
+        advance(edit / step);
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = 0.625}));
+        // TDJ1 retires the old voice one reference frame before the new voice enters.
+        advance((edit + 384) / step);
+        float left, right;
+        tdj_render(engine, 1, &left, &right);
+        ++rendered;
+        assert(std::abs(left - 128.0 / 1024) < 1e-5 && std::abs(right - 127.0 / 1024) < 1e-5);
+
+        advance((edit + 512) / step);
+        tdj_render(engine, 1, &left, &right);
+        assert(std::abs(left) < 1e-5 && std::abs(right - 0.25f) < 1e-5);
+        tdj_engine_destroy(engine);
+    }
+    tdj_asset_destroy(asset);
+}
+
 static void check_saved_loop_release_clock_anchor() {
     constexpr unsigned rate = 44100, block = 128, launch = 70560;
     constexpr double loop_start = rate;
@@ -2128,6 +2186,7 @@ int main() {
     check_saved_loop_release_phase();
     check_saved_loop_release_at_file_end();
     check_saved_loop_tempo_edit();
+    check_prepared_tempo_reference_gain();
     constexpr int rate = 48000, block = 128, calls = 3000;
     std::vector<float> samples(rate * 16 * 2), timings(calls);
     unsigned random = 61;

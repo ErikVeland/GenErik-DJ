@@ -2292,6 +2292,10 @@ static double held_tempo_retiring_steps(const hotcue_transition *fade) {
     return fade->tempo_retire_age ? 2.0 * (fade->tempo_retire_age - 1) - fade->age : (double)fade->age - 2;
 }
 
+static double held_tempo_reference_outgoing_gain(double age) {
+    return fmax(0, fmin(1, (PREPARED_HOTCUE_FADE_LEAD - age) / (PREPARED_HOTCUE_FADE_LEAD + 1)));
+}
+
 static double promoted_release_outgoing_gain(const hotcue_transition *fade, unsigned age, double phase) {
     if (fade->reference_fade_step && fade->tail_count &&
         (fade->reference_outgoing_gain || fade->promoted_outgoing_gain == (fade->length - 1.0) / fade->length)) {
@@ -2463,6 +2467,16 @@ static void mix_hotcue(dry_transition *transition, hotcue_transition *t, const h
             outgoing = 1 - incoming;
         else if (!t->scratch_press && !t->scratch_release && !t->linear_fade && t->age < t->first_block)
             incoming *= (double)t->age / t->first_block * (1 - 1.0 / t->length);
+        if (t->tempo_fade && !t->unlooped_outgoing && t->reference_fade_step) {
+            double age = t->age * t->reference_fade_step - transition->saved_loop_preview_phase;
+            if (!t->tempo_retire_age) {
+                // The incoming voice reaches full gain at the reference deadline.
+                double final_step = fmax(0, fmin(1, age - (PREPARED_HOTCUE_FADE_LEAD - 1)));
+                incoming = fmax(0, fmin(1, (age + final_step) / (PREPARED_HOTCUE_FADE_LEAD + 1)));
+            }
+            if (!t->weighted_tempo_tail)
+                outgoing = held_tempo_reference_outgoing_gain(age);
+        }
         const prepared_loop_end *end = &transition->prepared_end;
         if (t->retire_eof_tail && !t->weighted_tempo_tail && end->active && end->stop_gain) {
             // The old loop keeps its last gain step until its scheduled release.
@@ -3963,6 +3977,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     }
     bool overlapping = t->hotcue.length && (t->hotcue.tempo_fade ||
                                            (change->follows_exit && t->hotcue.promoted_release));
+    bool following_overlap = d->queued_tempo_changes.count && d->queued_tempo_changes.changes[0].overlaps_fade;
     if (change->follows_exit && t->hotcue.length && !overlapping)
         return;
     if (overlapping && !change->overlaps_fade)
@@ -4004,7 +4019,8 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     d->position = entry;
     d->prepared_end_speed = 0;
     double preview_phase = 0;
-    if (held && held_saved_loop_uses_reference_clock(e->rate) && !change->starts_past_loop) {
+    bool reference_held = held && held_saved_loop_uses_reference_clock(e->rate) && !change->starts_past_loop;
+    if (reference_held) {
         // Recover the reference deadline before its output-frame rounding.
         double reference_deadline = round((double)change->deadline * 44100 / e->rate) + change->reference_deadline_delta;
         preview_phase = reference_deadline - PREPARED_HOTCUE_FADE_LEAD - (double)e->frame * 44100 / e->rate;
@@ -4042,10 +4058,15 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
                 t->saved_loop_report_phase = reference - (double)e->frame * scale;
         }
     }
+    if (reference_held && !overlapping && !following_overlap && prepared_outgoing && prepared_incoming &&
+        tail.tail_count >= length - 1)
+        tail.reference_fade_step = 44100 / e->rate;
     if (!overlapping && prepared_outgoing && prepared_incoming && tail.tail_count == length) {
         hotcue_keylock_tail *pcm = &e->hotcue_tails[index];
         for (unsigned i = 0; i < length; ++i) {
-            double gain = (double)(length - i - 1) / length;
+            double gain = tail.reference_fade_step
+                ? held_tempo_reference_outgoing_gain(i * tail.reference_fade_step - preview_phase)
+                : (double)(length - i - 1) / length;
             pcm->left[i] *= gain;
             pcm->right[i] *= gain;
         }
