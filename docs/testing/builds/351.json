@@ -11,6 +11,9 @@
   "build": 351,
   "app": "TestBuilds/ipad/351/GenErikDJ.app",
   "appSHA256": "37b1245fd57ca419de966b4b50b84a98b72ae9ec9b097cf9629797ca036161ee",
-  "state": "ready",
-  "createdUTC": "2026-12-13T08:54:14.198522+00:00"
+  "state": "testing",
+  "createdUTC": "2026-12-13T08:54:14.198522+00:00",
+  "installedUTC": "2026-12-13T09:22:11.262891+00:00",
+  "launchedUTC": "2026-12-13T09:22:11.883067+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }
