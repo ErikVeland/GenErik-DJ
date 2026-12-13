@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Recall saved memory cues and loops from the deck loop menu. This build includes verified rekordbox XML parsing and local cue sync work. Physical iPad acceptance and vendor round trips are pending.",
+  "sourceCommit": "81d5cf98ce8b25d558a846d3193ac115a84ed675",
+  "sourceSHA256": "074569cdc031034c1d3e0dc71e622aa7ef6845d2ff455f69a932c7c39dd64780",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 150.16,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-328.log",
+  "build": 328,
+  "app": "TestBuilds/ipad/328/GenErikDJ.app",
+  "appSHA256": "929dc02b29193f705bf1383d46de8ade20341a6c58c6fda2ca52a235d6b8168b",
+  "state": "ready",
+  "createdUTC": "2026-12-13T02:05:40.736066+00:00"
+}
