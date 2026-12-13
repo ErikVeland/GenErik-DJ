@@ -6,7 +6,7 @@ import Testing
 
 @testable import TDJInterface
 
-@MainActor private func arrangementFixture() async throws -> (ReplicaModel, URL, Track) {
+@MainActor private func arrangementFixture(prepareSections: Bool = true) async throws -> (ReplicaModel, URL, Track) {
     var project = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 { project.deleteLastPathComponent() }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -16,8 +16,43 @@ import Testing
     model.load(trackID: track.id, deck: .a)
     await model.flushWrites()
     await model.flushWaveforms()
-    await model.prepareArrangement(deck: .a)
+    if prepareSections { await model.prepareArrangement(deck: .a) }
     return (model, root, track)
+}
+
+@Test @MainActor func loadedTrackPreparesSectionsWhenDecksStopWithPerformanceOpen() async throws {
+    let (model, root, track) = try await arrangementFixture(prepareSections: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let core = model.playback.core
+    let bands = await BandWaveforms().load(track: track, store: model.store, core: core)
+    try #require(bands != nil)
+    model.nativeMusic.wanted = true
+    let generation = try #require(model.playback.generations[.a])
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(core.snapshot()?.a.phase == .playing)
+    await model.prepareArrangement(deck: .a)
+    let url = model.arrangementURL(track.id)
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+
+    try core.stopAll()
+    _ = core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    #expect(core.performanceWorkGate.isProtected)
+    let deadline = ContinuousClock.now + .seconds(8)
+    while !FileManager.default.fileExists(atPath: url.path), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(100))
+    }
+    let exists = FileManager.default.fileExists(atPath: url.path)
+    #expect(exists)
+    if exists {
+        let saved = try JSONDecoder().decode(ArrangementCache.self, from: Data(contentsOf: url))
+        #expect(saved.version == MusicalStructureAnalyzer.version)
+        #expect(!saved.arrangement.sections.isEmpty)
+    }
+    #expect(core.performanceWorkGate.isProtected)
+    await model.finishForShutdown()
 }
 
 @Test @MainActor func arrangementEditsPersistWithoutChangingHotCuesOrGrid() async throws {

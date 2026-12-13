@@ -8,8 +8,13 @@ import whisper
 
 final class VocalInferenceCancellation: @unchecked Sendable {
     private let lock = NSLock()
+    private let shouldStop: @Sendable () -> Bool
     private var cancelled = false
     private var progress: AnalysisWorkProgress.Step?
+
+    init(shouldStop: @escaping @Sendable () -> Bool = { false }) {
+        self.shouldStop = shouldStop
+    }
 
     func setProgress(_ step: AnalysisWorkProgress.Step?) {
         lock.withLock { progress = step }
@@ -19,9 +24,7 @@ final class VocalInferenceCancellation: @unchecked Sendable {
         lock.withLock { progress?.advance(Int64(percent), of: 100) }
     }
     var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
+        lock.withLock { cancelled } || shouldStop()
     }
     func cancel() {
         lock.lock()

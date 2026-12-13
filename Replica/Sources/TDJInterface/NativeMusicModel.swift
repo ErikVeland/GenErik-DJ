@@ -214,7 +214,7 @@ extension ReplicaModel {
             }
         #endif
         guard state.wanted, !state.closed, !macSourceTransferActive, !arrangementPlaybackActive, libraryAnalysisPlaybackIsIdle,
-            !deckAnalysisIsRunning, !cloudBusy || cloudSyncIsAutomatic,
+            !deckAnalysisIsRunning, structureAnalyzing.isEmpty, !cloudBusy || cloudSyncIsAutomatic,
             !state.backgrounded || (state.backgroundRun != nil && libraryAnalysisPlaybackIsIdle),
             !importing, !musicLibraryRefreshing, libraryAnalysisOwner == nil, state.analyses.isEmpty,
             state.loadOwners.isEmpty, preparingPlayback.isEmpty,

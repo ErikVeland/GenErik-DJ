@@ -19,6 +19,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let queuePersistence = CoalescingFileWriter<[String]>()
     var arrangements: [String: TrackArrangement] = [:]
     var structureAnalyzing: Set<String> = []
+    @ObservationIgnored var loadedArrangementWasPaused = false
     @ObservationIgnored var arrangementVersions: [String: Int] = [:]
     @ObservationIgnored var arrangementContexts: [String: MusicalStructureContext] = [:]
     @ObservationIgnored var arrangementTaskContexts: [String: MusicalStructureContext] = [:]

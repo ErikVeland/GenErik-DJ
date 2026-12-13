@@ -177,7 +177,7 @@ extension ReplicaModel {
             installSectionCues(value, trackID: id, cachedCues: old?.automaticCues)
             return
         }
-        guard !nativeMusic.wanted, !playback.core.performanceWorkGate.isProtected, !arrangementPlaybackActive, !analysis.waveform.isEmpty else { return }
+        guard !loadedArrangementIsPaused, !analysis.waveform.isEmpty else { return }
         structureAnalyzing.insert(id)
         let task: Task<ArrangementPreparationResult, Never>
         if let pending = arrangementTasks[id], !pending.isCancelled, arrangementTaskContexts[id] == context {
@@ -185,18 +185,25 @@ extension ReplicaModel {
         } else {
             arrangementTasks[id]?.cancel()
             let pcm = BandWaveforms.cacheURL(track: track, store: store)
+            let core = playback.core
+            let libraryWork = Array(nativeMusic.analyses.values)
+            if !libraryWork.isEmpty { cancelNativeMusicAnalysis() }
             task = Task.detached(priority: .utility) {
+                for work in libraryWork { await work.value }
+                let playbackIsBusy: @Sendable () -> Bool = {
+                    WaveformWork.isPaused(core, scope: .stoppedDecks)
+                }
                 let deadline = Date().addingTimeInterval(30)
-                while (try? pcm.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ Int64($0) }) != analysis
-                    .frameCount * 8
-                {
-                    guard !Task.isCancelled, Date() < deadline else {
+                while !BandWaveforms.hasCompleteCache(at: pcm, frameCount: analysis.frameCount) {
+                    guard !Task.isCancelled, !playbackIsBusy() else { return .cancelled }
+                    guard Date() < deadline else {
                         return .failed(
                             "The audio cache is not ready. Reload the track to retry musical structure analysis.")
                     }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
-                return await ArrangementPreparationQueue.shared.prepare(pcm: pcm, analysis: analysis, context: context)
+                return await ArrangementPreparationQueue.shared.prepare(
+                    pcm: pcm, analysis: analysis, context: context, shouldStop: playbackIsBusy)
             }
             arrangementTasks[id] = task
             arrangementTaskContexts[id] = context
@@ -209,12 +216,14 @@ extension ReplicaModel {
                 task.cancel()
             }
         }
-        if arrangementTasks[id] == task {
+        let finishedTask = arrangementTasks[id] == task
+        if finishedTask {
             arrangementTasks[id] = nil
             arrangementTaskContexts[id] = nil
             structureAnalyzing.remove(id)
         }
-        guard !Task.isCancelled, !task.isCancelled, !playback.core.performanceWorkGate.isProtected, !arrangementPlaybackActive, loaded[deck] == id,
+        defer { if finishedTask { startNativeMusicAnalysis() } }
+        guard !Task.isCancelled, !task.isCancelled, !loadedArrangementIsPaused, loaded[deck] == id,
             self.track(deck).map({ MusicalStructureContext(title: $0.title, genre: $0.genre) }) == context
         else { return }
         switch result {
@@ -238,14 +247,30 @@ extension ReplicaModel {
             playbackSnapshot?[$0].phase.active == true || playbackSnapshot?[$0].touchActive == true
         }
     }
+    private var loadedArrangementIsPaused: Bool {
+        if nativeMusic.closed || nativeMusic.backgrounded || playback.isRecording || playback.recordingFinishing
+            || !playWhenReady.isEmpty
+        { return true }
+        #if os(iOS)
+            if playback.s2MicrophoneActive || playback.s3ExtEnabled || playback.s4InputChannels > 0
+                || playback.core.previewGeneration != 0 || s2SampleLoad != nil
+            { return true }
+        #endif
+        return WaveformWork.isPaused(playback.core, scope: .stoppedDecks)
+    }
+
     func updateArrangementScheduling(wasPlaying: Bool) {
-        if playback.core.performanceWorkGate.isProtected || arrangementPlaybackActive {
+        let wasPaused = loadedArrangementWasPaused
+        loadedArrangementWasPaused = loadedArrangementIsPaused
+        if loadedArrangementWasPaused {
             for task in arrangementTasks.values { task.cancel() }
-            for task in gridDetectionTasks.values { task.cancel() }
-        } else if wasPlaying {
+        } else if wasPlaying || wasPaused {
             for deck in DeckID.primary where loaded[deck] != nil {
                 Task { [weak self] in await self?.prepareArrangement(deck: deck) }
             }
+        }
+        if playback.core.performanceWorkGate.isProtected || arrangementPlaybackActive {
+            for task in gridDetectionTasks.values { task.cancel() }
         }
     }
     private func installSectionCues(
@@ -394,10 +419,11 @@ enum ArrangementPreparationResult: Sendable {
 /// Serial preparation keeps two deck loads from running classifiers together.
 private actor ArrangementPreparationQueue {
     static let shared = ArrangementPreparationQueue()
-    func prepare(pcm: URL, analysis: AudioAnalysis, context: MusicalStructureContext) async
+    func prepare(pcm: URL, analysis: AudioAnalysis, context: MusicalStructureContext,
+                 shouldStop: @escaping @Sendable () -> Bool = { false }) async
         -> ArrangementPreparationResult
     {
-        let cancellation = VocalInferenceCancellation()
+        let cancellation = VocalInferenceCancellation(shouldStop: shouldStop)
         return await withTaskCancellationHandler {
             do {
                 try Task.checkCancellation()
