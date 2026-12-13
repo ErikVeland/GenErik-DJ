@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Use matching prepared Key Lock audio when it arrives after Play from an armed parked loop. Keep live audio and the current loop position during the handoff.",
+  "sourceCommit": "aa5f1b1949a8d40093be12052686ac07882ba776",
+  "sourceSHA256": "51e4a0e6f72b832608072bf83d6ef7b5ede3a8ea57232d8a91588160edde22b8",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 27.3,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-345.log",
+  "build": 345,
+  "app": "TestBuilds/ipad/345/GenErikDJ.app",
+  "appSHA256": "caa69b9b0773961fdb1372bd69cab41e05400cf616ea875bf408f8f6c484f1fd",
+  "state": "ready",
+  "createdUTC": "2026-12-13T07:24:22.950020+00:00"
+}
