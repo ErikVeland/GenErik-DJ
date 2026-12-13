@@ -1,3 +1,4 @@
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ SCHEMA = """
 CREATE TABLE djmdContent (ID TEXT PRIMARY KEY, UUID TEXT, FolderPath TEXT, BPM INTEGER);
 CREATE TABLE djmdCue (ID TEXT PRIMARY KEY, ContentID TEXT, InMsec INTEGER);
 CREATE TABLE contentCue (ID TEXT PRIMARY KEY, ContentID TEXT, Cues TEXT);
-CREATE TABLE djmdPlaylist (ID TEXT PRIMARY KEY, ParentID TEXT, Name TEXT);
+CREATE TABLE djmdPlaylist (ID TEXT PRIMARY KEY, UUID TEXT, ParentID TEXT, Name TEXT, Attribute INTEGER);
 CREATE TABLE djmdSongPlaylist (ID TEXT PRIMARY KEY, PlaylistID TEXT, ContentID TEXT, TrackNo INTEGER);
 CREATE TABLE djmdKey (ID TEXT PRIMARY KEY, ScaleName TEXT);
 """
@@ -50,7 +51,7 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
         self.root = Path(folder.name)
         self.before = self.root / "before.sqlite"
         self.after = self.root / "after.sqlite"
-        with sqlite3.connect(self.before) as connection:
+        with closing(sqlite3.connect(self.before)) as connection, connection:
             connection.executescript(SCHEMA)
             connection.executemany("INSERT INTO djmdContent VALUES (?, ?, ?, ?)", [
                 ("10", "demo-content-a", r"C:\Music\Set A\One.wav", 12400),
@@ -58,23 +59,129 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
             ])
             connection.execute("INSERT INTO djmdCue VALUES ('cue-1', '10', 1000)")
             connection.execute("INSERT INTO contentCue VALUES ('mirror-1', '10', 'before')")
-            connection.execute("INSERT INTO djmdPlaylist VALUES ('list-1', 'root', 'Private list')")
+            connection.executemany("INSERT INTO djmdPlaylist VALUES (?, ?, ?, ?, ?)", [
+                ("folder-a", "demo-folder-a", "root", "First folder", 1),
+                ("folder-b", "demo-folder-b", "root", "Second folder", 1),
+                ("list-1", "demo-playlist", "folder-a", "Private list", 0),
+            ])
             connection.executemany("INSERT INTO djmdSongPlaylist VALUES (?, 'list-1', ?, ?)",
                                    [("member-1", "10", 1), ("member-2", "2", 2)])
         self.after.write_bytes(self.before.read_bytes())
 
     def edit_after(self, sql):
-        with sqlite3.connect(self.after) as connection:
+        with closing(sqlite3.connect(self.after)) as connection, connection:
             connection.executescript(sql)
 
-    def xml(self, *entries):
+    def xml(self, *entries, playlist_tree='<NODE Type="0" Name="ROOT" Count="0"/>'):
         tracks = "".join(f'<TRACK TrackID="{key}" Location="{url}"/>' for key, url in entries)
         path = self.root / "export.xml"
         path.write_text('<DJ_PLAYLISTS><PRODUCT Name="rekordbox" Version="6.6.2"/>'
                         f'<COLLECTION Entries="{len(entries)}">{tracks}</COLLECTION>'
-                        '<PLAYLISTS><NODE Type="0" Name="ROOT" Count="0"/></PLAYLISTS></DJ_PLAYLISTS>',
+                        f'<PLAYLISTS>{playlist_tree}</PLAYLISTS></DJ_PLAYLISTS>',
                         encoding="utf-8")
         return path
+
+    def playlist_report(self):
+        return compare_captures(self.before, self.after)["native_playlists"]
+
+    def test_verifies_the_same_playlist_after_a_folder_move_and_member_reorder(self):
+        self.edit_after("""
+            UPDATE djmdPlaylist SET ParentID = 'folder-b' WHERE ID = 'list-1';
+            UPDATE djmdSongPlaylist SET TrackNo = 3 - TrackNo;
+            INSERT INTO djmdSongPlaylist VALUES ('member-3', 'list-1', '10', 3);
+        """)
+        report = self.playlist_report()
+        saved = next(entry for entry in report["entries"] if entry["id"] == "list-1")
+        self.assertEqual(saved["identity"], "same")
+        self.assertEqual(saved["folder_placement"], "changed")
+        self.assertEqual(saved["member_order"], {"status": "changed", "before_count": 2, "after_count": 3})
+        self.assertEqual(report["added"], [])
+        self.assertEqual(report["removed"], [])
+        for protected in ("Private list", "First folder", "Second folder", "demo-playlist"):
+            self.assertNotIn(protected, json.dumps(report))
+
+    def test_reports_identity_replacement_even_when_the_playlist_name_matches(self):
+        self.edit_after("UPDATE djmdPlaylist SET UUID = 'replacement' WHERE ID = 'list-1';")
+        report = self.playlist_report()
+        saved = next(entry for entry in report["entries"] if entry["id"] == "list-1")
+        self.assertEqual(saved["identity"], "unverified")
+        self.assertEqual(saved["member_order"]["status"], "unverified")
+        self.assertEqual(saved["folder_placement"], "unverified")
+
+        self.edit_after("UPDATE djmdPlaylist SET ID = 'list-2' WHERE ID = 'list-1';")
+        report = self.playlist_report()
+        self.assertEqual(report["added"], ["list-2"])
+        self.assertEqual(report["removed"], ["list-1"])
+
+    def test_flags_ambiguous_track_order_folder_cycles_and_member_replacements(self):
+        self.edit_after("""
+            UPDATE djmdPlaylist SET ParentID = 'folder-a' WHERE ID = 'folder-a';
+            UPDATE djmdSongPlaylist SET TrackNo = 1;
+        """)
+        saved = next(entry for entry in self.playlist_report()["entries"] if entry["id"] == "list-1")
+        self.assertEqual(saved["identity"], "same")
+        self.assertEqual(saved["member_order"]["status"], "unverified")
+        self.assertEqual(saved["folder_placement"], "unverified")
+
+        self.edit_after("""
+            UPDATE djmdPlaylist SET ParentID = 'root' WHERE ID = 'folder-a';
+            UPDATE djmdSongPlaylist SET TrackNo = 2 WHERE ID = 'member-2';
+            UPDATE djmdContent SET UUID = 'replacement-content' WHERE ID = '10';
+        """)
+        saved = next(entry for entry in self.playlist_report()["entries"] if entry["id"] == "list-1")
+        self.assertEqual(saved["member_order"]["status"], "unverified")
+        self.assertEqual(saved["folder_placement"], "unchanged")
+
+        self.edit_after("""
+            UPDATE djmdContent SET ID = '99', UUID = 'demo-content-a' WHERE ID = '10';
+            UPDATE djmdSongPlaylist SET ContentID = '99' WHERE ID = 'member-1';
+        """)
+        saved = next(entry for entry in self.playlist_report()["entries"] if entry["id"] == "list-1")
+        self.assertEqual(saved["member_order"]["status"], "unverified")
+
+    def test_pairs_xml_playlists_only_when_path_and_order_agree(self):
+        tree = ('<NODE Type="0" Name="ROOT" Count="1"><NODE Type="0" Name="First folder" Count="1">'
+                '<NODE Type="1" Name="Private list" KeyType="0" Entries="2">'
+                '<TRACK Key="101"/><TRACK Key="202"/></NODE></NODE></NODE>')
+        xml = self.xml(("101", "file://localhost/C:/Music/Set%20A/One.wav"),
+                       ("202", "file:///Music/Set%20B/One.wav"), playlist_tree=tree)
+        paired = compare_captures(self.before, self.after, before_xml=xml)["before_xml"]["playlists"]
+        self.assertEqual([entry["native_playlist_id"] for entry in paired["matches"]], ["list-1"])
+        self.assertEqual(paired["matches"][0]["member_count"], 2)
+        self.assertNotIn("Private list", json.dumps(paired))
+
+        self.edit_after("UPDATE djmdSongPlaylist SET TrackNo = 3 - TrackNo;")
+        reversed_order = compare_captures(self.before, self.after, after_xml=xml)["after_xml"]["playlists"]
+        self.assertEqual(reversed_order["matches"], [])
+        self.assertEqual(reversed_order["unverified"], 1)
+
+        self.edit_after("INSERT INTO djmdPlaylist VALUES ('other', 'other-uuid', 'folder-a', 'Private list', 0);")
+        duplicate = compare_captures(self.before, self.after, after_xml=xml)["after_xml"]["playlists"]
+        self.assertEqual(duplicate["matches"], [])
+        self.assertEqual(duplicate["ambiguous"], 1)
+
+    def test_missing_native_playlist_identity_fields_are_unavailable(self):
+        for database in (self.before, self.after):
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute("ALTER TABLE djmdPlaylist DROP COLUMN UUID")
+        self.assertEqual(self.playlist_report()["status"], "unavailable")
+
+    def test_counts_deleted_members_and_playlists_as_removed_from_active_state(self):
+        for database in (self.before, self.after):
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.executescript("""
+                    ALTER TABLE djmdPlaylist ADD COLUMN rb_local_deleted INTEGER DEFAULT 0;
+                    ALTER TABLE djmdSongPlaylist ADD COLUMN rb_local_deleted INTEGER DEFAULT 0;
+                    INSERT INTO djmdPlaylist VALUES ('retired', 'retired-uuid', 'root', 'Retired list', 0, 0);
+                """)
+        self.edit_after("""
+            UPDATE djmdSongPlaylist SET rb_local_deleted = 1 WHERE ID = 'member-2';
+            UPDATE djmdPlaylist SET rb_local_deleted = 1 WHERE ID = 'retired';
+        """)
+        report = self.playlist_report()
+        self.assertEqual(report["removed"], ["retired"])
+        saved = next(entry for entry in report["entries"] if entry["id"] == "list-1")
+        self.assertEqual(saved["member_order"], {"status": "changed", "before_count": 2, "after_count": 1})
 
     def test_compares_text_keys_cue_tables_and_membership_positions_without_values(self):
         self.edit_after("""
@@ -143,7 +250,7 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
     def analysis_roots(self):
         roots = (self.root / "analysis-before", self.root / "analysis-after")
         for database, root in zip((self.before, self.after), roots):
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 connection.execute("ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath TEXT")
                 connection.execute("UPDATE djmdContent SET AnalysisDataPath = ? WHERE ID = '10'", (ANALYSIS_PATH,))
             (root / ANALYSIS_PATH[1:]).parent.mkdir(parents=True)

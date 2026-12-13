@@ -156,6 +156,21 @@ For reverse clears, restore seed between cases, remove the specified mark or pla
 
 This establishes what the installed rekordbox version reads back after its own edits. Importing those changes into GenErik DJ and writing them back through a production adapter remain separate work.
 
+### Check native playlist identity
+
+1. Take a closed plaintext database capture and an XML export from the same disposable library state.
+2. Move an existing playlist or change its track order in rekordbox.
+3. Restart rekordbox and check the playlist in the application.
+4. Take the second capture and export from that state.
+5. Compare the captures.
+
+```sh
+python3 tools/compare_rekordbox_db_capture.py before.sqlite after.sqlite \
+  --before-xml before.xml --after-xml after.xml
+```
+
+Check the playlist in `native_playlists`. Require `identity` to be `same`. Check the expected change to `folder_placement` or `member_order`. Check that both XML reports list the same native playlist ID. Record unpaired, ambiguous and unverified entries in the observation record. [Native playlist comparison](../coordination/external-library-sync-2.0.md#native-playlist-identity-and-order)
+
 ### 6. Record the result
 
 Keep pre-import.xml, all raw exports, all reports and a short observation record together. Record:

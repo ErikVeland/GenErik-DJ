@@ -66,11 +66,19 @@ python3 tools/compare_rekordbox_db_capture.py before.sqlite after.sqlite \
   --before-xml before.xml --after-xml after.xml
 ```
 
-The command opens authorised plaintext captures in read-only mode. It checks native track IDs and UUID changes, both cue tables, key fields, folders and playlist membership rows. Optional XML exports link to native records only through unique full locations. The report retains unmatched and ambiguous counts and identifies missing tables. Use closed backups with matching schemas and no pending SQLite journal.
+The command opens authorised plaintext captures in read-only mode. It checks native track IDs and UUID changes, both cue tables, key fields, folders and playlist membership rows. Optional XML exports link tracks through unique full media paths. The report retains unmatched and ambiguous counts and identifies missing tables. Use closed backups with matching schemas and no pending SQLite journal.
 
 A controlled tempo edit on a copy of the public database changed one existing track. The other five tracks and the other compared rows kept their values. Six new capture tests, 52 rekordbox XML tests and six Serato capture tests passed. The local receipt and fixture hashes are in `TestBuilds/r994-rekordbox-native-reference/`.
 
 The public v7 fixture failed the plaintext header check. Current-version qualification still needs paired XML and native captures from a named desktop version and an app read-back after restart. [Pinned rbox fixtures](https://github.com/dylanljones/rbox/tree/6d16c7b0047e1338e644346499d9daba647875d8/.testdata/RBv7)
+
+### Native playlist identity and order
+
+The native report compares ordinary playlists and folders by native ID and unique UUID. It checks folder ancestry separately from member order, keeps repeated track occurrences and treats an ambiguous order as unverified. An XML playlist links to a native playlist only when its full folder path is unique and its ordered members match the native records in the same capture. [Rekordbox v6 database fields](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html)
+
+The public v6 database and XML share a playlist path with two native candidates. The report leaves the link ambiguous. A controlled edit on copies of that database retained the playlist ID and UUID through a folder move and changed its order from two to three occurrences. Both generated XML exports linked to the same record. The captures and public source retained their file digests. Receipts are in `TestBuilds/r994-rekordbox-native-playlists/`. Actual rekordbox restart and iPad provider access remain open.
+
+All 72 rekordbox capture and fixture tests passed. Six related Serato database capture tests also passed.
 
 ### Native rekordbox beatgrid evidence
 

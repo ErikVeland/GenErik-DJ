@@ -12,6 +12,7 @@ import sqlite3
 from typing import Optional
 
 from rekordbox_analysis import capture_grid, compare_grid_pair, compare_grids
+from rekordbox_playlists import compare_playlists, pair_export_playlists, read_playlists
 from rekordbox_roundtrip import HarnessError, file_url, location_key, read_xml_with_digest, snapshot
 from sqlite_capture import (
     SQLiteCaptureError as RekordboxCaptureError,
@@ -118,7 +119,7 @@ def compare_analysis(before, after, before_root, after_root):
     return {"tracks": results, "added": sorted(second.keys() - first.keys()), "removed": sorted(first.keys() - second.keys())}
 
 
-def compare_xml(connection, path):
+def compare_xml(connection, path, playlists):
     root, digest = read_xml_with_digest(path)
     export = snapshot(root)
     product = root.find("PRODUCT")
@@ -136,6 +137,7 @@ def compare_xml(connection, path):
         elif ids:
             ambiguous += 1
     matches.sort(key=lambda match: (match["xml_track_id"] or "", match["native_content_id"]))
+    unique_locations = {location: ids[0] for location, ids in by_location.items() if len(ids) == 1}
     return {
         "sha256": digest,
         "product": {key: product.get(key) for key in ("Name", "Version")} if product is not None else None,
@@ -144,6 +146,7 @@ def compare_xml(connection, path):
         "matching_ids": sum(match["xml_track_id"] == match["native_content_id"] for match in matches),
         "ambiguous_xml_tracks": ambiguous,
         "unmatched_xml_tracks": len(export["tracks"]) - len(matches) - ambiguous,
+        "playlists": pair_export_playlists(playlists, export["playlists"], unique_locations),
     }
 
 
@@ -169,11 +172,15 @@ def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path]
             if before_version != after_version or signature != schema_digest(after):
                 raise RekordboxCaptureError("The native database schemas differ.")
             tables, unavailable = compare_tables(before, after)
+            old_lists = new_lists = None
+            if {"djmdPlaylist", "djmdSongPlaylist"} <= tables.keys():
+                old_lists, new_lists = read_playlists(before), read_playlists(after)
+            native_playlists = compare_playlists(old_lists, new_lists)
             linked = {}
             if before_xml is not None:
-                linked["before_xml"] = compare_xml(before, before_xml)
+                linked["before_xml"] = compare_xml(before, before_xml, old_lists)
             if after_xml is not None:
-                linked["after_xml"] = compare_xml(after, after_xml)
+                linked["after_xml"] = compare_xml(after, after_xml, new_lists)
             if before_analysis is not None:
                 linked["analysis_grids"] = compare_analysis(before, after, before_analysis, after_analysis)
     except (sqlite3.Error, HarnessError) as error:
@@ -187,6 +194,7 @@ def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path]
         "after_sha256": digests[edited],
         "tables": tables,
         "unavailable_tables": unavailable,
+        "native_playlists": native_playlists,
         "tracks_with_changed_uuid": [row["id"] for row in tables["djmdContent"]["changed"] if "UUID" in row["columns"]],
         **linked,
     }
