@@ -99,7 +99,7 @@
 - [x] Map the two-deck Play replay to 48 and 96 kHz output. Verify the timing, peer continuity and delayed cache handoff. Record the prepared PCM phase difference and cover the three rates in the native check. [Output-rate comparison](../../coordination/fidelity-1.5.1.md#r994-parked-loop-play-at-48-and-96-khz-output)
 - [x] Expose the fractional read error across a non-integer loop length. Compare ready and late cache delivery with resampled 44.1 kHz output.
 - [x] Align ordinary Play cache reads to the original Play clock. Keep the musical cursor and use the reference samples on both sides of Loop Out.
-- [ ] Repeat the native check and music replay. Keep the existing controls for launch, peer continuity and missing cache fallback.
+- [x] Repeat the native check and music replay. Keep the existing controls for launch, peer continuity and missing cache fallback. [Phase comparison and build](../../coordination/fidelity-1.5.1.md#r994-reference-sample-phase-during-parked-loop-play)
 - [ ] Record the release decision on exact-frame Play and TDJ1's prepared audio pre-roll.
 
 - [x] Reproduce the loss of prepared audio after parking a second memory loop. Test return to the first loop with and without performance protection.

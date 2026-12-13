@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Use the 44.1 kHz reference clock for prepared audio during Play from a parked saved loop. Preserve the selected source frame and queued Play time at higher output rates.",
+  "sourceCommit": "5c10fcb66b5b562dc3b52afba515256a2959804c",
+  "sourceSHA256": "8fed3f8b669e1e3a7a38f26bdca903e864a35209883adecc253bad99a6c55d68",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 15.83,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-347.log",
+  "build": 347,
+  "app": "TestBuilds/ipad/347/GenErikDJ.app",
+  "appSHA256": "c56ae8ab733aa6a836b37e6539f84b10759232d2214c13dd3461293fc33c0256",
+  "state": "ready",
+  "createdUTC": "2026-12-13T08:02:36.334800+00:00"
+}
