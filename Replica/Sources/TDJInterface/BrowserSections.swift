@@ -366,6 +366,9 @@ struct SettingsBrowser: View {
                         SettingsPageLink("rekordbox links", detail: "Review and save track matches") {
                             SettingsDetailPage("rekordbox links") { RekordboxLinkSettingsView(model: model) }
                         }
+                        SettingsPageLink("Traktor Pro links", detail: "Check access to a test collection") {
+                            SettingsDetailPage("Traktor Pro links") { TraktorProLinkSettingsView(model: model) }
+                        }
                     }
                     SettingsPageLink("Global analysis pool", detail: "Reuse and contribute track analysis") {
                         SharedAnalysisSettings(model: model)

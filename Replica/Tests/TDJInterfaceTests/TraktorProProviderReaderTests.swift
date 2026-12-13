@@ -249,3 +249,66 @@ private struct TraktorProProviderFixture {
     }
     #expect(try store.savedLinks(kind: .traktorPro, checkWorkAllowed: {}).isEmpty)
 }
+
+@Test @MainActor func traktorProSettingsReviewSaveAndCheckLinkedAccess() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let workspace = try WorkspaceStore(root: fixture.root.appendingPathComponent("application"))
+    try workspace.save(fixture.library)
+    let initialTracks = try workspace.load(includeWaveforms: false).tracks
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let revoked = OSAllocatedUnfairLock(initialState: String?.none)
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { url in revoked.withLock { $0 != url.lastPathComponent } },
+            stop: { _ in }))
+    let settings = TraktorProLinkSettings(model: model, access: access)
+    #expect(try await settings.savedLinks().isEmpty)
+    let collection = try await settings.inspect(fixture.collection)
+    let preview = try await settings.prepare(collection, mediaByNativeID: [fixture.nativeID: fixture.reviewed])
+    #expect(preview.matches.first?.localTitle == "Reviewed")
+    #expect(try await settings.savedLinks().isEmpty)
+    try await settings.save(preview)
+
+    let reopened = TraktorProLinkSettings(model: model, access: access)
+    let links = try await reopened.savedLinks()
+    let link = try #require(links.first)
+    #expect(links.map(\.title) == ["collection.nml"])
+    #expect(try await reopened.checkSavedLink(link.id) == .init(available: 1, total: 1))
+
+    revoked.withLock { $0 = fixture.reviewed.lastPathComponent }
+    #expect(try await reopened.checkSavedLink(link.id) == .init(available: 0, total: 1))
+    revoked.withLock { $0 = fixture.collection.lastPathComponent }
+    await #expect(throws: TraktorProProviderAccessError.savedCollectionUnavailable) {
+        try await reopened.checkSavedLink(link.id)
+    }
+    #expect(try workspace.load(includeWaveforms: false).tracks == initialTracks)
+    #expect(try Data(contentsOf: fixture.collection) == fixture.nml)
+}
+
+@Test @MainActor func traktorProSettingsDefersLinkWorkWhilePreparingADeck() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let workspace = try WorkspaceStore(root: fixture.root.appendingPathComponent("application"))
+    try workspace.save(fixture.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let opened = OSAllocatedUnfairLock(initialState: false)
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { _ in
+                opened.withLock { $0 = true }
+                return true
+            }, stop: { _ in }))
+    let settings = TraktorProLinkSettings(model: model, access: access)
+    let selection = try await settings.inspect(fixture.collection)
+    let preview = try await settings.prepare(selection, mediaByNativeID: [fixture.nativeID: fixture.reviewed])
+    opened.withLock { $0 = false }
+    model.preparingPlayback = [.a]
+
+    await #expect(throws: WaveformWorkPaused.self) {
+        try await settings.save(preview)
+    }
+    #expect(!opened.withLock { $0 })
+    model.preparingPlayback = []
+    #expect(try await settings.savedLinks().isEmpty)
+}

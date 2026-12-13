@@ -240,21 +240,10 @@ import TDJCore
     }
 
     private var storeDirectory: URL {
-        model.store.root.appendingPathComponent("external-library-sync", isDirectory: true)
+        model.externalLibrarySyncDirectory
     }
 
     private func checkIdle() throws -> ExternalLibrarySyncCheck {
-        let core = model.playback.core
-        try WaveformWork.check(core)
-        guard model.preparingTrack.isEmpty, !model.recordingStarting, !model.recordingFinishing,
-            !model.playback.isRecording
-        else {
-            throw WaveformWorkPaused()
-        }
-        let selection = model.gridSyncDeckProtection()
-        return {
-            try WaveformWork.check(core)
-            try selection.check()
-        }
+        try model.externalLibrarySyncCheck()
     }
 }

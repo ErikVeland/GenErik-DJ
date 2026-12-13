@@ -27,7 +27,7 @@ struct TraktorProLinkSetup: Sendable {
         }
 
         let records: [Record]
-        fileprivate let collection: URL
+        let collection: URL
         fileprivate let revision: String
     }
 

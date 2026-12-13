@@ -7,7 +7,7 @@ The [2.0 milestone](https://github.com/ErikVeland/GenErik-DJ/milestone/1) and [t
 | Library | Verified starting point | First open comparison |
 | --- | --- | --- |
 | rekordbox | Developer settings review keys, beat grids, Hot Cues, memory cues and loops for linked tracks. They also review order and folder placement for linked playlists. GenErik can apply approved local changes. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
-| Traktor Pro | The reference reader and capture checker read Traktor Pro 4 NML version 20 samples. The app catalogue importer supports original Traktor DJ NML version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
+| Traktor Pro | Developer Settings can review, save and check audio access for links from a Pro 4 NML version 20 collection. The app catalogue importer supports original Traktor DJ NML version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
 | Serato DJ | Serato documents crate exports, a separate library backup and file-based cues. An independent 5.0.0 check found that Serato carried SQLite crate changes into its aggregate on restart. | Compare both SQLite files in an exact-version capture. Qualify crate order, grid modes, cue and loop storage on a disposable library. |
 
 The [rekordbox developer format](https://rekordbox.com/en/support/developer/) defines the first exchange fixture. The [rekordbox 7 manual](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=46) documents playlist import. An XML file round trip alone cannot fulfil automatic sync with the existing collection. Qualify writes by reading the edited entry back from the DJ application after restart. [Traktor collection recovery](https://support.native-instruments.com/support/solutions/articles/69000879494-how-to-restore-the-traktor-track-collection-from-a-backup) · [Serato library files](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points)
@@ -336,7 +336,7 @@ The qualification reader checks for a Traktor Pro 4 NML version 20 header, one d
 
 After a saved link and audio revision match, the reader can map the numeric key and a single fixed grid. The grid uses the BPM on its marker. Multiple grid markers stay in the raw capture. Traktor Pro uses grid markers to divide a flexible grid into tempo zones. [Traktor Pro 4 manual](https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/Traktor-Pro-4-Manual-English-170724.pdf#page=97)
 
-When the caller confirms coverage, the reader maps ordinary Hot Cues, saved loops and ordered memory marks. It converts the marker times from milliseconds to source frames. Missing or ambiguous data stays unknown. Settings integration, playlist mapping, flexible grid mapping and vendor write-back remain open. The original TDJ1 preparation importer continues to use its version 17 profile. [NML timing reference](https://github.com/kLOsk/dub/blob/main/docs/spec/LIBRARY-FORMATS.md)
+When the caller confirms coverage, the reader maps ordinary Hot Cues, saved loops and ordered memory marks. It converts the marker times from milliseconds to source frames. Missing or ambiguous data stays unknown. Playlist mapping, flexible grid mapping and vendor write-back remain open. The original TDJ1 preparation importer continues to use its version 17 profile. [NML timing reference](https://github.com/kLOsk/dub/blob/main/docs/spec/LIBRARY-FORMATS.md)
 
 All 86 focused Swift core tests and nine Traktor comparator tests passed. A compiled probe mapped fixed grids and Hot Cues for all 16 tracks in the pinned samples and found the one changed grid at the same record identity. The probe used simulated audio revisions and clocks. Evidence is in `TestBuilds/r994-traktor-pro-linked-reader/`.
 
@@ -346,7 +346,7 @@ The wider host run found three existing failures in `firstPassReusesValidatedTra
 
 The Traktor Pro qualification reader can inspect a selected collection through the same coordinated file access as rekordbox. A reviewed link can retain bookmarks for the collection and its selected audio files. Each read requests fresh access and checks that the saved bookmarks still resolve to the selected locations.
 
-The reader fingerprints audio only for records that still match the saved link. If an audio file changes or its scope is revoked, its preparation fields remain unknown. A moved or revoked collection requires selection again. Playback deferral stops the read and releases the scope. Settings integration and verification through the iPad document picker remain open.
+The reader fingerprints audio only for records that still match the saved link. If an audio file changes or its scope is revoked, its preparation fields remain unknown. A moved or revoked collection requires selection again. Playback deferral stops the read and releases the scope. Verification through the iPad document picker remains open.
 
 All 114 focused Swift tests passed. They cover reopening saved links, revoked access, changed audio, a replacement record and a pause during fingerprinting. The host tests use simulated scope grants. Evidence is in `TestBuilds/r994-traktor-pro-provider-read/`.
 
@@ -358,7 +358,13 @@ The setup reopens the collection and fingerprints the selected files before revi
 
 All 116 focused Swift tests passed. The setup tests use a synthetic collection and simulated file access. Evidence is in `TestBuilds/r994-traktor-pro-link-setup/`.
 
-Settings integration, actual iPad provider access and vendor write-back remain open.
+### Check Traktor Pro links in Settings
+
+In a developer build, open **Library & Preparation → Traktor Pro links**. Select a disposable Pro 4 collection and assign audio files to its existing records. Review the matches before saving. **Check saved access** reopens the collection and reports how many linked audio files still match.
+
+This page saves links in GenErik DJ. It leaves cue coverage unverified. Actual iPad file access and vendor write-back remain open.
+
+All 118 focused Swift tests passed. The Settings tests use a disposable synthetic collection and simulated provider grants. They cover saving, reopening, revoked access and deferral during deck loading. Evidence is in `TestBuilds/r994-traktor-pro-link-settings/`.
 
 ## R994 Serato SQLite qualification
 

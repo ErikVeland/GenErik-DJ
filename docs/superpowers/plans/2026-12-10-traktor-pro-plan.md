@@ -109,6 +109,15 @@ Use an inspected collection revision and explicit record and media selections. R
 - [x] Add `TraktorProLinkSetup` to inspect the collection, prepare the review and recheck it before saving.
 - [x] Run the focused Traktor Pro, rekordbox and shared sync tests. Merge into local `main`.
 
+### Task 2d. Open the qualification flow in Library & Preparation
+
+Use the developer Settings area and the existing record picker and playback gate. Check reopened access with the saved bookmarks.
+
+- [x] Test collection selection, review, save and reopen through the Settings controller.
+- [x] Test missing media access and a busy deck through that controller.
+- [x] Wire the Settings page and run the focused host checks.
+- [ ] Verify that the signed iPad build includes the Settings page.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

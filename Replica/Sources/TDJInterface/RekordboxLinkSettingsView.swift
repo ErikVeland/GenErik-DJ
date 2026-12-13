@@ -2,6 +2,8 @@ import SwiftUI
 import TDJCore
 import UniformTypeIdentifiers
 
+extension RekordboxExportSelection.Record: ExternalLibraryTrackRecord {}
+
 struct RekordboxLinkSettingsView: View {
     private enum ImportTarget {
         case export
@@ -125,7 +127,7 @@ struct RekordboxLinkSettingsView: View {
         }
         .sheet(isPresented: $pickingRecord) {
             if let selection {
-                RekordboxTrackPicker(records: selection.records) { selectedRecord = $0 }
+                ExternalLibraryTrackPicker(libraryName: "rekordbox", records: selection.records) { selectedRecord = $0 }
             }
         }
     }
@@ -172,48 +174,5 @@ struct RekordboxLinkSettingsView: View {
             error is WaveformWorkPaused
             ? "Finish playback, loading or recording, then try again."
             : error.localizedDescription
-    }
-}
-
-private struct RekordboxTrackPicker: View {
-    private static let searchWork = BackgroundFileWork(label: "org.generikdj.rekordbox-record-search")
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-    @State private var matches: [RekordboxExportSelection.Record] = []
-    let records: [RekordboxExportSelection.Record]
-    let select: (RekordboxExportSelection.Record) -> Void
-
-    var body: some View {
-        NavigationStack {
-            List(matches) { record in
-                Button {
-                    select(record)
-                    dismiss()
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(record.title)
-                        if record.fileName != record.title {
-                            Text(record.fileName).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }.buttonStyle(.plain)
-            }
-            .navigationTitle("Choose a rekordbox record")
-            .searchable(text: $search, prompt: "Track name or file name")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-        }
-        .task(id: search) {
-            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-            let records = records
-            let filtered = await Self.searchWork.run {
-                guard !query.isEmpty else { return records }
-                return records.filter {
-                    $0.title.localizedStandardContains(query) || $0.fileName.localizedStandardContains(query)
-                }
-            }
-            if !Task.isCancelled { matches = filtered }
-        }
     }
 }
