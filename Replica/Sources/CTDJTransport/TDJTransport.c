@@ -3372,8 +3372,12 @@ tdj_synced_play_entry tdj_grid_reset_alignment_plan(double source_beat, double c
     return (tdj_synced_play_entry){target, deadline};
 }
 
+bool tdj_playing_hotcue_exits_loop(double frame, bool ordinary_loop, double loop_start, double loop_end) {
+    return ordinary_loop && (frame < loop_start || frame >= loop_end);
+}
+
 double tdj_playing_hotcue_frame(double frame, bool loop_enabled, double loop_start, double loop_end) {
-    return loop_enabled && (frame < loop_start || frame >= loop_end) ? loop_start : frame;
+    return tdj_playing_hotcue_exits_loop(frame, loop_enabled, loop_start, loop_end) ? loop_start : frame;
 }
 
 double tdj_playing_hotcue_preroll(double cue, double sample_rate) {
@@ -7514,6 +7518,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
         bool requested_bar = c.flag == TDJ_JUMP_STRIPE_PREVIEW_REQUESTED_BAR;
         bool stripe = c.flag == TDJ_JUMP_STRIPE_PREVIEW || requested_bar;
         bool exit_loop = stripe && d->loop_enabled && !d->touch_active;
+        bool exit_hotcue_loop = hotcue && tdj_playing_hotcue_exits_loop(
+            c.value, d->loop_enabled && !d->loop_rolling && !d->touch_active, d->loop_start, d->loop_end);
         if (hotcue && d->state != TDJ_PLAYING)
             return TDJ_UNRESOLVED;
         if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames || !isfinite(c.value2) || c.value2 < 0 ||
@@ -7562,13 +7568,17 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 proposed.stutter.count = 0;
                 proposed.performance_rate = 1;
             }
+            if (exit_hotcue_loop) {
+                proposed.loop_enabled = false;
+                proposed.hotcue_loop_tail = false;
+            }
             bool held_slice = d->touch_active && proposed.touch_end > proposed.touch_start;
-            proposed.position = tdj_playing_hotcue_frame(c.value, held_slice || d->loop_enabled,
+            proposed.position = tdj_playing_hotcue_frame(c.value, held_slice || proposed.loop_enabled,
                 held_slice ? proposed.touch_start : d->loop_start, held_slice ? proposed.touch_end : d->loop_end);
             if (preroll_hotcue) {
-                hotcue_entry = d->loop_enabled && c.value == d->loop_end ? c.value : proposed.position;
+                hotcue_entry = proposed.loop_enabled && c.value == d->loop_end ? c.value : proposed.position;
                 proposed.position = tdj_playing_hotcue_preroll(hotcue_entry, d->asset->rate);
-                proposed.hotcue_loop_tail = d->loop_enabled && d->loop_end < d->asset->frames &&
+                proposed.hotcue_loop_tail = proposed.loop_enabled && d->loop_end < d->asset->frames &&
                     (!d->keylock || fabs(source_rate(e, d) - 1) <= 1e-12);
             }
             if (held_slice && proposed.stutter.count) {
@@ -7659,6 +7669,10 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 d->keylock_enable_pending = d->keylock;
             } else {
                 transition_request(e, c.deck, 0);
+            }
+            if (exit_hotcue_loop) {
+                d->loop_enabled = d->hotcue_loop_tail = false;
+                d->continuing = destination;
             }
             d->position = destination;
             d->stutter_index = proposed.stutter_index;
