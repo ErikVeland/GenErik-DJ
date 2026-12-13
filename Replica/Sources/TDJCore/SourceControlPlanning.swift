@@ -11,7 +11,8 @@ extension SourceControl {
             .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
-            .parkSlicingHotcue(let deck, _, _, _), .releasePromotedHotcue(let deck, _, _, _, _),
+            .parkSlicingHotcue(let deck, _, _, _), .parkMemoryMark(let deck, _, _, _),
+            .releasePromotedHotcue(let deck, _, _, _, _),
             .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _, _):
             deck
         }
@@ -26,7 +27,8 @@ extension SourceControl {
             .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
-            .parkSlicingHotcue(_, let generation, _, _), .releasePromotedHotcue(_, let generation, _, _, _),
+            .parkSlicingHotcue(_, let generation, _, _), .parkMemoryMark(_, let generation, _, _),
+            .releasePromotedHotcue(_, let generation, _, _, _),
             .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _, _):
             generation
         }
@@ -297,7 +299,7 @@ extension SourceControl {
         case .promoteHotcue(_, _, let position, let quantum, let loopEnd):
             guard state.phase != .playing && state.phase != .queued else { return [] }
             prepareHotcueEntry(at: position, quantum: quantum, loopEnd: loopEnd, promoted: true)
-        case .parkSlicingHotcue:
+        case .parkSlicingHotcue, .parkMemoryMark:
             return []
         case .releasePromotedHotcue(_, _, let start, let end, let keepLoop):
             let (loopStart, loopEnd) = keepLoop ? slicingHotcueBounds(start, end) : (start, end)

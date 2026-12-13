@@ -717,6 +717,13 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     func parkSlicingHotcue(deck: DeckID, generation: UInt64, cue: Double, loopEnd: Double) throws {
         try finishContact(.parkSlicingHotcue(deck, generation, frame: cue, loopEnd: loopEnd), deck: deck)
     }
+    func parkMemoryMark(_ mark: PerformanceCue, deck: DeckID, generation: UInt64) throws {
+        guard generations[deck] == generation else { throw TransportError.stale }
+        invalidateSource(.play(deck))
+        cancelPerformancePreparations(deck: deck)
+        try submitSource(.parkMemoryMark(deck, generation, frame: mark.frame, loopEnd: mark.loopEnd), canPrepare: false)
+        if !outputActive { core.processControlsWhileIdle() }
+    }
     func releasePromotedHotcue(deck: DeckID, generation: UInt64, loop: Range<Double>, keepLoop: Bool = false) throws {
         try submitSource(.releasePromotedHotcue(
             deck, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound, keepLoop: keepLoop))
@@ -1855,6 +1862,7 @@ extension PlaybackController {
                 self = .performance(deck, PerformanceAction.touch.rawValue)
             case .cueRecall(let deck, _, _, _, _, let preview):
                 self = preview ? .performance(deck, PerformanceAction.touch.rawValue) : .recall(deck)
+            case .parkMemoryMark(let deck, _, _, _): self = .recall(deck)
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .parkSlicingHotcue(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _):
                 self = .touchRelease(deck)

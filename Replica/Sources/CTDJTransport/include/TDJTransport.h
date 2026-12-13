@@ -105,6 +105,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_CUE_RECALL 16
 #define TDJ_CUE_RECALL_PREVIEW 1
 #define TDJ_CUE_RECALL_PARK_SLICING 2
+#define TDJ_CUE_RECALL_PARK_MEMORY 3
 #define TDJ_SYNC_RESTORE 17
 #define TDJ_FREE_RATE 18
 #define TDJ_ADAPTIVE_GRID 19

@@ -124,7 +124,13 @@ The staged result uses the existing `performance.json` storage. A save and reope
 
 The app stages reviewed cue edits on its background queue. It checks the existing playback and touch gate during preparation and before publishing. If library or performance state changes during staging, it checks the proposal again against the latest state. A newer linked cue makes the proposal stale. Unrelated preparation changes remain in place.
 
-Accepted edits enter the app's ordinary performance save queue. The offline application checks cover a save and reopen, an unrelated setting changed in flight, a newer cue edit and playback protection activated during staging. All 77 focused Swift tests passed. Evidence is in `TestBuilds/r994-local-cue-apply/`. Live memory-loop recall, the qualified vendor workflow and restart checks remain open. [Application path](../../Replica/Sources/TDJInterface/PerformanceModel.swift)
+Accepted edits enter the app's ordinary performance save queue. The offline application checks cover a save and reopen, an unrelated setting changed in flight, a newer cue edit and playback protection activated during staging. All 77 focused Swift tests passed. Evidence is in `TestBuilds/r994-local-cue-apply/`. [Application path](../../Replica/Sources/TDJInterface/PerformanceModel.swift)
+
+### Recall stored memory cues and loops
+
+The loop-length menu in the existing deck utility strip offers stored memory points when the loaded track has them. Choose **Park at memory cue or loop** to pause that deck at the stored source frame. A memory loop keeps its exact start and end for the next Play. A memory cue clears the previous loop. The menu retains the saved order and repeated entries. Deck reloads and newer mark edits invalidate stale menu selections. [rekordbox memory call](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=140) · [Deck controls](../../Replica/Sources/TDJInterface/PerformanceControls.swift)
+
+The renderer uses the existing Stop path and retains Sync. Play requests source preparation at the parked location. An active Hot Cue contact retains ownership of the deck. In the native two-deck probe, the other deck advanced 4,096 frames with audible output in every block while the selected deck parked. All seven focused Swift tests passed, along with the Key Lock renderer check and iOS ARM64 syntax check. Evidence is in `TestBuilds/r994-memory-recall/`. The vendor write workflow, restart checks and physical iPad acceptance remain open. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
 ## R994 Traktor Pro NML qualification
 

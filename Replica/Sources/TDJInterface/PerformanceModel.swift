@@ -513,6 +513,47 @@ extension ReplicaModel {
         return true
     }
 
+    struct MemoryMarkList {
+        let trackID: String
+        let generation: UInt64
+        let sourceSampleRate: Double
+        let marks: [PerformanceCue]
+    }
+
+    func memoryMarksForRecall(deck: DeckID) -> MemoryMarkList? {
+        guard pendingNativeSelection[deck] == nil, let track = track(deck),
+            let generation = playback.generations[deck],
+            let marks = performance.memoryMarksByTrack?[track.id], !marks.isEmpty
+        else { return nil }
+        return .init(trackID: track.id, generation: generation, sourceSampleRate: track.analysis.sampleRate, marks: marks)
+    }
+
+    @discardableResult func recallMemoryMark(_ selection: MemoryMarkList, index: Int, deck: DeckID) -> Bool {
+        guard !preparingTrack.contains(deck), !preparingPlayback.contains(deck), !editing.contains(deck),
+            !frozen.contains(deck), pendingNativeSelection[deck] == nil, hotcuePreviewContacts[deck] == nil,
+            let track = track(deck), track.id == selection.trackID,
+            let state = playback.core.snapshot()?[deck], state.generation == selection.generation,
+            state.generation == playback.generations[deck], state.phase != .empty, state.phase != .queued,
+            !state.touchActive, !state.braking, !state.loopRolling,
+            let current = performance.memoryMarksByTrack?[track.id],
+            selection.marks.indices.contains(index), current.indices.contains(index),
+            current[index] == selection.marks[index]
+        else { return false }
+        let mark = current[index]
+        guard mark.category != .grid, mark.fits(before: Double(track.analysis.frameCount)),
+            mark.loopEnd.map({ $0 - mark.frame >= 1 }) ?? true
+        else { return false }
+        do {
+            try playback.parkMemoryMark(mark, deck: deck, generation: selection.generation)
+            previewing.remove(deck)
+            refreshPlayback()
+            return true
+        } catch {
+            status = error.localizedDescription
+            return false
+        }
+    }
+
     public func cue(slot: Int, deck: DeckID, delete: Bool = false, quantized: Bool = true) {
         guard (0..<8).contains(slot), let track = track(deck), let state = playbackSnapshot?[deck] else { return }
         if delete {

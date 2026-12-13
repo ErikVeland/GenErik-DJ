@@ -65,6 +65,7 @@ public enum SourceControl: Sendable {
     case slicePreparationPlay(DeckID, UInt64, enabled: Bool, cancelAudition: Bool = false)
     case promoteHotcue(DeckID, UInt64, frame: Double, quantum: Double, loopEnd: Double? = nil)
     case parkSlicingHotcue(DeckID, UInt64, frame: Double, loopEnd: Double)
+    case parkMemoryMark(DeckID, UInt64, frame: Double, loopEnd: Double?)
     case releasePromotedHotcue(DeckID, UInt64, loopStart: Double, loopEnd: Double, keepLoop: Bool = false)
     case brake(VinylBrakeAction, Double, DeckID, UInt64)
     case tempo(Double, reference: DeckID? = nil, generation: UInt64 = 0)
@@ -236,6 +237,12 @@ public enum SourceControl: Sendable {
             result.flag = TDJ_CUE_RECALL_PARK_SLICING
             result.value = frame
             result.value2 = loopEnd
+            deck(id, generation)
+        case .parkMemoryMark(let id, let generation, let frame, let loopEnd):
+            result.kind = TDJ_CUE_RECALL
+            result.flag = TDJ_CUE_RECALL_PARK_MEMORY
+            result.value = frame
+            result.value2 = loopEnd ?? 0
             deck(id, generation)
         case .tempo(let bpm, let reference, let generation):
             result.kind = TDJ_TEMPO

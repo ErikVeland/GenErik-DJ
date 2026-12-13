@@ -20,7 +20,7 @@ public struct PerformanceCue: Codable, Equatable, Sendable {
         self.sectionColour = sectionColour
     }
 
-    func fits(before frameLimit: Double = .infinity) -> Bool {
+    package func fits(before frameLimit: Double = .infinity) -> Bool {
         guard frame.isFinite, frame >= 0, frame < frameLimit else { return false }
         if category == .loop {
             guard let loopEnd else { return false }

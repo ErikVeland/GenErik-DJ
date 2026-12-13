@@ -6701,6 +6701,24 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
     if (d->braking && !waveform_drop && (c.kind == TDJ_TOUCH || c.kind == TDJ_RATE || c.kind == TDJ_JUMP || c.kind == TDJ_LOOP ||
                        c.kind == TDJ_FLUX || c.kind == TDJ_FREE_RATE || c.kind == TDJ_KEYLOCK || c.kind == TDJ_GRID))
         return TDJ_ACTIVE_PERFORMANCE;
+    if (c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_MEMORY) {
+        if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames ||
+            !isfinite(c.value2) || c.value2 < 0 || c.value2 > d->asset->frames ||
+            (c.value2 > 0 && c.value2 - c.value < 1))
+            return TDJ_INVALID;
+        if (d->state == TDJ_QUEUED || d->touch_active || d->braking || d->slice_play_preparing)
+            return TDJ_ACTIVE_PERFORMANCE;
+        // Park the stored file position. Play prepares audio when the DJ starts the deck.
+        stop_deck_playback(e, c.deck, d);
+        d->position = d->continuing = c.value;
+        d->stopped_report_frame = 0;
+        d->jump_loop = false;
+        d->loop_enabled = c.value2 > 0;
+        d->loop_start = d->loop_enabled ? c.value : 0;
+        d->loop_end = c.value2;
+        reset_deck_keylock(e, c.deck);
+        return TDJ_OK;
+    }
     bool slicing_park = c.kind == TDJ_CUE_RECALL && c.flag == TDJ_CUE_RECALL_PARK_SLICING;
     if (c.kind == TDJ_CUE_RECALL && !slicing_park) {
         bool waiting = waiting_for_slice(d);

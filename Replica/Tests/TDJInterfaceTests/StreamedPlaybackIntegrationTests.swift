@@ -9,6 +9,91 @@ import Testing
 @testable import TDJInterface
 
 @Suite(.serialized) struct StreamedPlaybackIntegrationTests {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @MainActor func memoryLoopParksAtItsExactBoundsAndPlaysOnDemand(wasPlaying: Bool) async throws {
+        let (streamed, reference, root, track, _) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed)
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let start = 12.0 * 44100 + 123.25
+        let end = start + 12031.5
+        let hotCue = PerformanceCue(frame: 1_000, kind: .cue)
+        let memoryLoop = PerformanceCue(frame: start, loopEnd: end, kind: .loop)
+        model.performance.cues[track.id] = [0: hotCue]
+        model.performance.memoryMarksByTrack = [track.id: [memoryLoop, memoryLoop]]
+        if wasPlaying {
+            try streamed.play(.a)
+            _ = streamed.core.renderOffline(frames: 512)
+            #expect(streamed.core.snapshot()?.a.phase == .playing)
+        }
+        model.refreshPlayback()
+        let sync = try #require(streamed.core.snapshot()).a.synced
+        let selection = try #require(model.memoryMarksForRecall(deck: .a))
+        if wasPlaying {
+            model.hotcuePreviewContacts[.a] = .init(
+                slot: 0, generation: selection.generation, frame: hotCue.frame, quantum: 0,
+                loop: nil, slicingLoopEnd: nil, promoted: true)
+            #expect(!model.recallMemoryMark(selection, index: 1, deck: .a))
+            #expect(streamed.core.snapshot()?.a.phase == .playing)
+            model.hotcuePreviewContacts[.a] = nil
+        }
+        #expect(model.recallMemoryMark(selection, index: 1, deck: .a))
+        let parked = try #require(streamed.core.snapshot()?.a)
+        #expect(parked.phase == .paused && parked.loopEnabled)
+        #expect(parked.sourceFrame == start && parked.loopStart == start && parked.loopEnd == end)
+        #expect(parked.synced == sync)
+        #expect(model.performance.cues[track.id] == [0: hotCue])
+        #expect(model.performance.memoryMarksByTrack?[track.id] == [memoryLoop, memoryLoop])
+        _ = streamed.core.renderOffline(frames: 512)
+        #expect(streamed.core.renderOffline(frames: 512).left.allSatisfy { $0 == 0 })
+
+        try streamed.play(.a)
+        await streamed.flushSourcePreparations()
+        let played = streamed.core.renderOffline(frames: 512)
+        let playing = try #require(streamed.core.snapshot()?.a)
+        #expect(playing.phase == .playing && playing.loopEnabled)
+        #expect(playing.loopStart == start && playing.loopEnd == end)
+        #expect(played.left.contains { $0 != 0 })
+        await model.finishForShutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func memoryCueDropsThePriorLoopAndRefusesAStaleSelection() async throws {
+        let (streamed, reference, root, track, store) = try await fixture()
+        defer {
+            streamed.stopAudio()
+            reference.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed)
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let loop = PerformanceCue(frame: 44_111.25, loopEnd: 66_103.75)
+        let cue = PerformanceCue(frame: 170_000.5)
+        model.performance.memoryMarksByTrack = [track.id: [loop, cue]]
+        model.refreshPlayback()
+        let initial = try #require(model.memoryMarksForRecall(deck: .a))
+        #expect(model.recallMemoryMark(initial, index: 0, deck: .a))
+        #expect(streamed.core.snapshot()?.a.loopEnabled == true)
+        model.performance.memoryMarksByTrack?[track.id]?.swapAt(0, 1)
+        #expect(!model.recallMemoryMark(initial, index: 1, deck: .a))
+        let reordered = try #require(model.memoryMarksForRecall(deck: .a))
+        #expect(model.recallMemoryMark(reordered, index: 0, deck: .a))
+        let parked = try #require(streamed.core.snapshot()?.a)
+        #expect(parked.phase == .paused && parked.sourceFrame == cue.frame && !parked.loopEnabled)
+
+        try await streamed.load(track: track, store: store, deck: .a)
+        model.refreshPlayback()
+        #expect(!model.recallMemoryMark(reordered, index: 0, deck: .a))
+        #expect(streamed.core.snapshot()?.a.sourceFrame == 0)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor
     func streamedCrossfaderSweepsSurviveQueuePressureWithoutRestart() async throws {
         let (streamed, reference, root, _, _) = try await fixture()

@@ -91,6 +91,20 @@ struct PerformanceControls: View {
                 ForEach(PerformancePreparation.loopSizes, id: \.self) { beats in
                     Button("\(PerformancePreparation.loopSizeLabel(beats)) beats") { setLoopSize(beats) }
                 }
+                if let selection = model.memoryMarksForRecall(deck: deck) {
+                    Menu("Park at memory cue or loop") {
+                        ForEach(selection.marks.indices, id: \.self) { index in
+                            let mark = selection.marks[index]
+                            Button {
+                                model.recallMemoryMark(selection, index: index, deck: deck)
+                            } label: {
+                                Label(
+                                    memoryMarkLabel(mark, sampleRate: selection.sourceSampleRate),
+                                    systemImage: mark.category == .loop ? "repeat" : "flag")
+                            }
+                        }
+                    }
+                }
             } label: {
                 LoopSizeReadout(beats: model.performance.loopBeats(for: deck)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
@@ -105,6 +119,17 @@ struct PerformanceControls: View {
                 RoundedRectangle(cornerRadius: 4).strokeBorder(PerformancePalette.secondaryText.opacity(0.5))
                     .allowsHitTesting(false)
             }
+    }
+    private func memoryMarkLabel(_ mark: PerformanceCue, sampleRate: Double) -> String {
+        func timestamp(_ frame: Double) -> String {
+            guard let milliseconds = Int(exactly: (frame * 1000 / sampleRate).rounded()), milliseconds >= 0
+            else { return "–" }
+            return String(format: "%d:%02d.%03d", milliseconds / 60000, milliseconds / 1000 % 60, milliseconds % 1000)
+        }
+        let label = mark.sectionName.flatMap { $0.isEmpty ? nil : $0 } ?? (mark.category == .loop ? "Loop" : "Cue")
+        let start = timestamp(mark.frame)
+        let position = mark.loopEnd.map { "\(start)–\(timestamp($0))" } ?? start
+        return "\(label)  \(position)"
     }
     private func setLoopSize(direction: Int) {
         model.stepLoopSizeFromButton(direction: direction, deck: deck)
