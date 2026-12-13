@@ -33,7 +33,7 @@ private final class LiveSyncReadGate: @unchecked Sendable {
             owner.release()
             throw TransportError.allocation
         }
-        return PCMAsset(streamPointer: pointer, frames: frames, sampleRate: rate) {
+        return PCMAsset(streamPointer: pointer, frames: frames, sampleRate: rate, savedLoopPCMInput: .referenceRateOnly) {
             _, _, _ in throw TransportError.invalid
         }
     }
