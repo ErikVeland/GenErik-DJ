@@ -1,0 +1,16 @@
+{
+  "notes": "R994. First GenErik DJ 2.0 iPad test candidate. Includes current saved-loop fidelity work and developer library review. Vendor round trips and physical A10X acceptance remain open.",
+  "sourceCommit": "ef4e65a16b503fe0d565fc91a2fab865c4861025",
+  "sourceSHA256": "3da7ff70f366497d45aecce2101da139b4c31106175c522d54e890d342a4d3fd",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 10.84,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-340.log",
+  "build": 340,
+  "app": "TestBuilds/ipad/340/GenErikDJ.app",
+  "appSHA256": "29c5ac06b013ee98406aa625b2d73fdb8033323f919de5eb808e251db1184551",
+  "state": "ready",
+  "createdUTC": "2026-12-13T06:43:39.707858+00:00"
+}

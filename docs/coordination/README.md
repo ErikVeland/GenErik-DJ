@@ -1,6 +1,6 @@
 # Current work
 
-**GenErik DJ 2.0** tracks automatic two-way sync with existing external DJ libraries alongside TDJ1 fidelity. The build 335 source benchmark recorded 37.00 match points across 40 weighted cases. Vendor restart checks and physical A10X acceptance remain open. [Current fidelity benchmark](fidelity-1.5.1.md#13-december-build-335-source-benchmark) · [Vendor scope and acceptance](external-library-sync-2.0.md)
+**GenErik DJ 2.0 RC 1** is signed iPad test build 340. Vendor restart checks, TDJ1 fidelity comparisons and physical A10X acceptance remain open. [Release notes](handover-2.0-rc1.md) · [Build record](../testing/builds/340.json)
 
 **R650–R656 fidelity follow-up.** The host benchmark confirms 34.60 match points across the eight weighted workflows. New WAV exports carry the XML tracklist. The focused host run covers audible history, centre-range overlap and queued load warnings. Human and device testing remain open. [Verification and remaining comparisons](fidelity-1.5.1.md#offline-fidelity-follow-up).
 
