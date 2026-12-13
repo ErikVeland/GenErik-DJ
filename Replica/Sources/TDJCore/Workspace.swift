@@ -31,6 +31,10 @@ public struct WorkspaceStore: Sendable {
         return hydrated.preparingTrackLookup()
     }
     @discardableResult public func save(_ snapshot: LibrarySnapshot) throws -> LibrarySnapshot {
+        try save(snapshot, checkWorkAllowed: {})
+    }
+
+    fileprivate func save(_ snapshot: LibrarySnapshot, checkWorkAllowed: () throws -> Void) throws -> LibrarySnapshot {
         let span = AnalysisMeasurement.begin("persistence")
         defer { span?.finish() }
         var compact = try metadataSnapshot(snapshot)
@@ -38,12 +42,14 @@ public struct WorkspaceStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(compact)
+        try checkWorkAllowed()
         let backup = root.appendingPathComponent("library.before-waveform-storage.json")
         if snapshot.schemaVersion == 1, FileManager.default.fileExists(atPath: libraryURL.path),
             !FileManager.default.fileExists(atPath: backup.path)
         {
             try FileManager.default.copyItem(at: libraryURL, to: backup)
         }
+        try checkWorkAllowed()
         try data.write(to: libraryURL, options: .atomic)
         AnalysisMeasurement.current?.count("libraryBytesWritten", Int64(data.count))
         return compact
@@ -678,6 +684,22 @@ public actor LibraryService {
             throw SharedGridError.protectedGrid
         }
         return try updatePreparation(trackID: trackID, preparation: grid.applying(to: track))
+    }
+
+    package func applyReviewedExternalGrids(
+        _ proposal: ExternalLibrarySyncProposal, using adapter: ExternalLibraryLocalGridSync,
+        protectedTracks: Set<String> = [], checkWorkAllowed: @escaping @Sendable () throws -> Void = {}
+    ) throws -> LibrarySnapshot {
+        let check = {
+            try Task.checkCancellation()
+            try checkWorkAllowed()
+        }
+        try check()
+        guard let changed = try adapter.stage(
+            proposal, library: library, protectedTracks: protectedTracks, checkWorkAllowed: check)
+        else { return library }
+        library = try store.save(changed, checkWorkAllowed: check)
+        return library
     }
 
     public func updatePreparation(trackID: String, preparation: Preparation) throws -> LibrarySnapshot {

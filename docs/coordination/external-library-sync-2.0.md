@@ -166,6 +166,14 @@ The update keeps pending cue differences, unrelated fields and the whole-library
 
 All 96 focused Swift tests and the iOS ARM64 syntax check passed. The host tests cover two successive incoming loop edits, a pending outgoing Hot Cue, save failure and retry, and a newer checkpoint written by another store instance. Evidence is in `TestBuilds/r994-confirm-cue-checkpoints/`.
 
+### Apply reviewed local beat grids
+
+The local sync adapter compares linked beat grids with the last common snapshot. A reviewed update replaces the whole fixed or adaptive grid. It keeps the adaptive anchors, source clock and bar phase from the reviewed map. The library service preserves unrelated track preparation and records a deliberate clear as a manual correction. An unobserved grid supplies no update.
+
+The service validates the latest local grid revision, linked audio clock and every target before it saves the batch. A locked grid, protected track, invalid update or closed performance gate stops the batch. The save uses the existing atomic workspace writer. App review controls, vendor write-back and physical playback acceptance remain open. [Local grid sync](../../Replica/Sources/TDJCore/ExternalLibraryLocalGridSync.swift)
+
+All 103 focused Swift tests and the iOS ARM64 syntax check passed. The host cases save and reopen fixed and adaptive grids, preserve an explicit clear, and reject an unsafe two-track batch. They cover a locked grid, a newer edit, a busy gate, a mismatched clock and a protected track. Evidence is in `TestBuilds/r994-reviewed-external-grids/`.
+
 ### Recall stored memory cues and loops
 
 The loop-length menu in the existing deck utility strip offers stored memory points when the loaded track has them. Choose **Park at memory cue or loop** to pause that deck at the stored source frame. A memory loop keeps its exact start and end for the next Play. A memory cue clears the previous loop. The menu retains the saved order and repeated entries. Deck reloads and newer mark edits invalidate stale menu selections. [rekordbox memory call](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=140) · [Deck controls](../../Replica/Sources/TDJInterface/PerformanceControls.swift)
