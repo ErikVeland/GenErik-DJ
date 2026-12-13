@@ -97,9 +97,8 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     model.setMixer(.filterY, value: 0.65, deck: .a)
-    var lists = CollectionPlaylists()
-    try lists.add(trackIDs: [], name: "Saved at shutdown")
-    model.persistCollectionPlaylists(lists)
+    try await model.collectionPlaylists.add(trackIDs: [], name: "Saved at shutdown")
+    let lists = model.collectionPlaylists.value
     await model.toggleRecording()
     _ = model.playback.core.renderOffline(frames: 2048)
     async let first: Void = model.playback.finishRecording()

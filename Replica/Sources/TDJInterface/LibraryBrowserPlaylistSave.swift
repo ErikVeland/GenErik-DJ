@@ -8,7 +8,7 @@ import Observation
 
     @discardableResult func start(
         resolve: @escaping @Sendable () async throws -> [String],
-        commit: @escaping @MainActor ([String]) throws -> Void, failed: @escaping @MainActor (Error) -> Void
+        commit: @escaping @MainActor ([String]) async throws -> Void, failed: @escaping @MainActor (Error) -> Void
     ) -> Task<Void, Never>? {
         guard !isSaving else { return nil }
         let token = UUID()
@@ -19,7 +19,7 @@ import Observation
                 let members = try await resolve()
                 try Task.checkCancellation()
                 guard self?.token == token else { return }
-                try commit(members)
+                try await commit(members)
             } catch is CancellationError {} catch {
                 guard self?.token == token else { return }
                 failed(error)

@@ -11,6 +11,7 @@ struct LibraryBrowserRequest: Hashable {
     let category: CollectionCategory
     let group: String?
     let suggestionIDs: [String]?
+    var hintsVersion: UInt64 = 0
 
     func resetsScroll(comparedTo previous: Self?) -> Bool {
         guard let previous else { return true }

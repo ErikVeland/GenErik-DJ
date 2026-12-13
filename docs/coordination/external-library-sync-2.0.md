@@ -96,6 +96,14 @@ The adapter checks the saved collection against the vendor snapshot before it ad
 
 All 147 focused host tests passed. A save and reopen retained the same playlist UUID, the repeated members and the destination folder. The checks also cover deliberate clears, stale inputs, duplicate links, unverified members and independent outgoing changes. Evidence is in `TestBuilds/r994-local-playlist-sync/`.
 
+### Save reviewed playlists through the shared collection writer
+
+Both browser layouts use the same collection and serial file queue. Each add or reviewed sync edit starts from the latest saved file. GenErik publishes the edited playlist after the atomic save and checks the vendor snapshot again before it updates the last agreed state.
+
+A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. The app path awaits a qualified vendor playlist reader and links. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
+
+All 47 focused host tests passed. They cover concurrent browser adds, save and read-back, stale reviews, a changed vendor export, protected playback, shutdown and browser scroll state. Evidence is in `TestBuilds/r994-playlist-writer-integration/`.
+
 ### Native rekordbox beatgrid evidence
 
 The native comparison can also inspect the analysis files that contain individual beat positions. Use the analysis roots that match the closed database captures. For each root, select the folder that contains `PIONEER/USBANLZ`. [Native analysis path](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html) · [Beatgrid data](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/anlz.html#_beat_grid_tag)

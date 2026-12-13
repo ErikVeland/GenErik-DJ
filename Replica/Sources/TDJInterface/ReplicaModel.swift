@@ -523,7 +523,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         }
     }
     private let mixerPersistence = CoalescingFileWriter<MixerPreferences>()
-    private let collectionPersistence = CoalescingFileWriter<CollectionPlaylists>()
+    let collectionPlaylists: LibraryCollectionPlaylists
     @ObservationIgnored let performanceHealth = PerformanceHealthRecorder()
     @ObservationIgnored let performanceHealthWriter = CoalescingFileWriter<PerformanceHealthReport>()
     public internal(set) var performanceReportAvailable = false
@@ -534,15 +534,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
         mixerPersistence.enqueue(
             mixerPreferences, write: { try $0.save(to: url) }, reportError: { [weak self] in self?.status = $0 })
     }
-    public func persistCollectionPlaylists(_ value: CollectionPlaylists) {
-        let url = store.root.appendingPathComponent("collection-playlists.json")
-        collectionPersistence.enqueue(
-            value, write: { try $0.save(to: url) }, reportError: { [weak self] in self?.status = $0 })
-    }
     public func flushPreferenceWrites() async {
         await flushDeckRecallWrites()
         await mixerPersistence.flush()
-        await collectionPersistence.flush()
+        await collectionPlaylists.flush()
         await recommendationHistoryWriter.flush()
         await iPadHistoryOpening?.value
         await iPadHistoryWriter.flush()
@@ -1127,6 +1122,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
             ?? LocalMusicLibrary(diagnosticsURL: root.appendingPathComponent("music-library-access.log"))
         store = try WorkspaceStore(root: root)
         storeAccess = StoreAccess(root: root)
+        collectionPlaylists = LibraryCollectionPlaylists(root: root)
         let hintsURL = root.appendingPathComponent("native-analysis.json")
         if deferWorkspaceLoad {
             storedLibrary = .init()

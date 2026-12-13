@@ -94,13 +94,11 @@ struct BrowserView: View {
     @State private var detailTab = DetailTab.match
     enum DetailTab { case match, queue }
     private var displayedDetailTab: DetailTab { model.queuedIDs.isEmpty ? .match : detailTab }
-    @State private var playlists = CollectionPlaylists()
     @State private var selecting = false
     @State private var selection = Set<String>()
     @State private var adding = false
     @State private var playlistName = ""
     @State private var playlistError: String?
-    private var playlistURL: URL { model.store.root.appendingPathComponent("collection-playlists.json") }
     @Environment(\.snapshotCollectionProjection) private var snapshotProjection
     @State private var projection: LibraryBrowserProjection?
     @State private var projectionToken = UUID()
@@ -124,14 +122,13 @@ struct BrowserView: View {
         guard let projection else { return [] }
         return Array(projection.entries[range])
     }
-    @State private var collectionVersion = UUID()
     @State private var searching = true
     @State private var displayedRequest: LibraryBrowserRequest?
     private var request: LibraryBrowserRequest {
         .init(
-            revision: model.library.revision, version: collectionVersion,
+            revision: model.library.revision, version: model.collectionPlaylists.version,
             catalogueVersion: model.musicLibraryCatalogVersion, query: query, sort: displayedSort, reversed: reverseSort,
-            category: category, group: group, suggestionIDs: nil)
+            category: category, group: group, suggestionIDs: nil, hintsVersion: model.browserHintsVersion)
     }
     #if os(iOS)
         @State private var s2ScrollID: String?
@@ -243,17 +240,14 @@ struct BrowserView: View {
             if let snapshotProjection {
                 snapshotGroups = LibraryGroupSource(groups: snapshotProjection.groups, sortByName: false)
             }
-            let url = playlistURL
             do {
-                playlists = try await Task.detached(priority: .utility) { try CollectionPlaylists.load(from: url) }
-                    .value
+                try await model.collectionPlaylists.load()
+                playlistError = nil
+            } catch is CancellationError {
             } catch {
                 model.status = error.localizedDescription
                 playlistError = error.localizedDescription
             }
-        }.onChange(of: playlists) { _, _ in collectionVersion = UUID() }.onChange(of: model.browserHintsVersion) {
-            _, _ in
-            collectionVersion = UUID()
         }.onReceive(model.browserPresentationRequests) { _ in
             open(.songs)
             if model.suggestionDestination != nil {
@@ -270,7 +264,7 @@ struct BrowserView: View {
                 let result = try await LibraryBrowserProjection.build(
                     librarySource: librarySource, catalogSource: catalogSource, suggestionIDs: current.suggestionIDs,
                     search: current.query, sort: current.sort, reversed: current.reversed, category: current.category, group: current.group,
-                    playlists: playlists, previous: projection, hints: hints)
+                    playlists: model.collectionPlaylists.value, previous: projection, hints: hints)
                 guard !Task.isCancelled, current == request else { return }
                 if current.resetsScroll(comparedTo: displayedRequest) { projectionToken = UUID() }
                 displayedRequest = current
@@ -481,10 +475,8 @@ struct BrowserView: View {
             },
             commit: { members in
                 guard selection == selected else { return }
-                var changed = playlists
-                try changed.add(trackIDs: members, to: id, name: name)
-                model.persistCollectionPlaylists(changed)
-                playlists = changed
+                try await model.collectionPlaylists.add(trackIDs: members, to: id, name: name)
+                guard !Task.isCancelled, selection == selected else { return }
                 adding = false
                 selecting = false
                 selection = []
@@ -578,13 +570,11 @@ extension BrowserView {
     private func createEmptyPlaylist() {
         let name = playlistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        var changed = playlists
-        do {
-            try changed.add(trackIDs: [], to: nil, name: name)
-            model.persistCollectionPlaylists(changed)
-            playlists = changed
-        } catch { model.status = error.localizedDescription }
         playlistName = ""
+        Task {
+            do { try await model.collectionPlaylists.add(trackIDs: [], name: name) }
+            catch { model.status = error.localizedDescription }
+        }
     }
     private func railButton(_ symbol: String, _ label: String, active: Bool, action: @escaping () -> Void) -> some View
     {
@@ -979,7 +969,7 @@ extension BrowserView {
         let libraryKey = library.map {
             "\(displayedRequest?.revision ?? 0)|\($0.revision)|\($0.catalogueVersion)|\($0.nativeCatalogIsCurrent)"
         } ?? ""
-        return "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(collectionVersion)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)|\(libraryKey)"
+        return "\(decks)|\(model.suggestionDestination?.rawValue ?? "-")|\(model.selectedTrackID ?? "")|\(projectionToken)|\(model.collectionPlaylists.version)|\(model.browserHintsVersion)|\(catalogue)|\(history)|\(tempo ?? 0)|\(libraryKey)"
     }
     fileprivate func refreshRecommendations() async {
         if model.usesIPadRecommendationHistory, !model.browserVisible { return }
