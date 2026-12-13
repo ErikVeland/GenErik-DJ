@@ -150,6 +150,14 @@ The app stages reviewed cue edits on its background queue. It checks the existin
 
 Accepted edits enter the app's ordinary performance save queue. The offline application checks cover a save and reopen, an unrelated setting changed in flight, a newer cue edit and playback protection activated during staging. All 77 focused Swift tests passed. Evidence is in `TestBuilds/r994-local-cue-apply/`. [Application path](../../Replica/Sources/TDJInterface/PerformanceModel.swift)
 
+### Review cues from a saved rekordbox export
+
+The app model compares a saved export with GenErik's current cues and the last common snapshot. The comparison uses the recorded links and the cue fields whose export coverage the caller has verified. It reports proposed changes in both directions and records conflicts. Opening a review makes no changes.
+
+Before applying reviewed GenErik changes, the model opens the saved export again, rechecks the media and compares the current proposal against the review. Changed inputs require a new review. Accepted cues use the ordinary performance writer. Outgoing changes and advancement of the last common snapshot still require the qualified vendor write and read-back workflow. [Review and apply code](../../Replica/Sources/TDJInterface/RekordboxCueReview.swift)
+
+All 94 focused Swift tests, Swift formatting and iOS ARM64 syntax checks passed. The host fixture verifies that a reviewed memory loop survives a save and reopen. Four stale-review cases cover changed XML, media, local cues and saved state. Evidence is in `TestBuilds/r994-review-rekordbox-cues/`.
+
 ### Recall stored memory cues and loops
 
 The loop-length menu in the existing deck utility strip offers stored memory points when the loaded track has them. Choose **Park at memory cue or loop** to pause that deck at the stored source frame. A memory loop keeps its exact start and end for the next Play. A memory cue clears the previous loop. The menu retains the saved order and repeated entries. Deck reloads and newer mark edits invalidate stale menu selections. [rekordbox memory call](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=140) · [Deck controls](../../Replica/Sources/TDJInterface/PerformanceControls.swift)

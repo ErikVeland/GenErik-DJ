@@ -234,3 +234,97 @@ private struct RekordboxProviderFixture {
         try await reader.readSaved(state: authorised, library: fixture.library, checkWorkAllowed: {})
     }
 }
+
+@MainActor private func savedCueReviewFixture(_ source: RekordboxProviderFixture) async throws
+    -> (ReplicaModel, ExternalLibrarySyncStore, ExternalLibrarySyncState, RekordboxProviderReader)
+{
+    let model = try ReplicaModel(
+        root: source.root.appendingPathComponent("application"), playback: PlaybackController(offline: true))
+    model.library = source.library
+    let audioID = source.library.tracks[0].id
+    let libraryID = source.state.libraryID
+    let old = PerformanceCue(frame: 24_000, loopEnd: 72_000, kind: .loop, sectionName: "Earlier")
+    model.performance.memoryMarksByTrack = [audioID: [old]]
+    model.performance.cues[audioID] = [3: .init(frame: 0, kind: .grid)]
+    let baseline = ExternalLibrarySnapshot(
+        kind: .rekordbox, libraryID: libraryID, sourceRevision: "common-export",
+        tracks: [
+            .init(
+                identity: .init(libraryID: libraryID, nativeID: "101"), mediaIdentity: .value(audioID),
+                key: .value(.init(tonic: 9, mode: .minor)), memoryMarks: .value([old])),
+            .init(identity: .init(libraryID: libraryID, nativeID: "202"), mediaIdentity: .value("unlinked")),
+        ], playlists: [])
+    let state = ExternalLibrarySyncState(
+        kind: baseline.kind, libraryID: libraryID, commonSnapshot: baseline, localRevision: "l1",
+        externalRevision: baseline.sourceRevision, trackLinks: source.state.trackLinks)
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let reader = RekordboxProviderReader(access: access)
+    let authorised = try await reader.authoriseSelectedFiles(
+        export: source.xml, mediaByNativeID: ["101": source.reviewed], state: state, checkWorkAllowed: {})
+    let store = try ExternalLibrarySyncStore(root: source.root.appendingPathComponent("sync-state"))
+    try store.save(authorised)
+    return (model, store, authorised, reader)
+}
+
+@Test @MainActor func rekordboxProviderReviewsAndSavesLinkedMemoryLoopsWithoutAdvancingTheBaseline() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, store, baseline, reader) = try await savedCueReviewFixture(source)
+    let audioID = source.library.tracks[0].id
+    let before = model.performance
+    let bytes = try Data(contentsOf: source.xml)
+    let review = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeMemoryMarkExport: true)
+    #expect(review.proposal.conflicts.isEmpty)
+    #expect(review.proposal.writes.map(\.target) == [.local])
+    #expect(review.proposal.writes.first?.fields.beatGrid == .unknown)
+    #expect(review.proposal.writes.first?.fields.key == .unknown)
+    #expect(model.performance.memoryMarksByTrack == before.memoryMarksByTrack && model.performance.cues == before.cues)
+
+    model.performance.freezeOnLoad = true
+    try await model.applyReviewedRekordboxCues(review, using: reader)
+    await model.performancePersistence.flush()
+    let saved = try PerformancePreparation.load(from: model.store.root.appendingPathComponent("performance.json"))
+    #expect(
+        saved.memoryMarksByTrack?[audioID] == [.init(frame: 48_000, loopEnd: 96_000, kind: .loop, sectionName: "Loop")])
+    #expect(saved.cues[audioID] == before.cues[audioID] && saved.freezeOnLoad)
+    #expect(try Data(contentsOf: source.xml) == bytes)
+    #expect(try store.load(kind: .rekordbox, libraryID: baseline.libraryID) == baseline)
+
+    let replay = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeMemoryMarkExport: true)
+    #expect(replay.proposal.writes.isEmpty && replay.proposal.conflicts.isEmpty)
+}
+
+enum RekordboxReviewChange: CaseIterable { case xml, media, localCue, savedState }
+
+@Test(arguments: RekordboxReviewChange.allCases)
+@MainActor func rekordboxProviderRejectsAReviewAfterItsInputsChange(change: RekordboxReviewChange) async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, store, baseline, reader) = try await savedCueReviewFixture(source)
+    let review = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeMemoryMarkExport: true)
+    switch change {
+    case .xml:
+        let text = try String(contentsOf: source.xml, encoding: .utf8)
+        try Data(text.replacingOccurrences(of: "Name=\"Loop\"", with: "Name=\"Lift\"").utf8).write(to: source.xml)
+    case .media:
+        try Data(repeating: 0x23, count: source.audio.count).write(to: source.reviewed)
+    case .localCue:
+        model.performance.memoryMarksByTrack?[source.library.tracks[0].id] = [.init(frame: 4_800, kind: .cue)]
+    case .savedState:
+        try store.save(
+            .init(
+                kind: baseline.kind, libraryID: baseline.libraryID, commonSnapshot: baseline.commonSnapshot,
+                localRevision: "updated-common-state", externalRevision: baseline.externalRevision,
+                trackLinks: baseline.trackLinks, documentBookmark: baseline.documentBookmark))
+    }
+    let current = model.performance
+    await #expect(throws: RekordboxCueReviewError.staleReview) {
+        try await model.applyReviewedRekordboxCues(review, using: reader)
+    }
+    #expect(
+        model.performance.memoryMarksByTrack == current.memoryMarksByTrack && model.performance.cues == current.cues)
+    #expect(!FileManager.default.fileExists(atPath: model.store.root.appendingPathComponent("performance.json").path))
+}

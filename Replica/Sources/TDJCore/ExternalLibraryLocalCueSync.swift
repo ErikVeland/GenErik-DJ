@@ -48,21 +48,52 @@ package struct ExternalLibraryLocalCueSync: Sendable {
     private let kind: ExternalLibraryKind
     private let libraryID: String
     private let links: [ExternalLibraryTrackLink]
+    private let commonSnapshot: ExternalLibrarySnapshot
 
     package init(state: ExternalLibrarySyncState) throws {
         _ = try state.validatedTrackLinks()
         kind = state.kind
         libraryID = state.libraryID
         links = state.trackLinks
+        commonSnapshot = state.commonSnapshot
     }
 
-    package func capture(library: LibrarySnapshot, performance: PerformancePreparation) throws
+    package func capture(
+        library: LibrarySnapshot, performance: PerformancePreparation, checkWorkAllowed: () throws -> Void = {}
+    ) throws
         -> ExternalLibrarySnapshot
     {
-        let state = try captureState(library: library, performance: performance)
+        let state = try captureState(library: library, performance: performance, checkWorkAllowed: checkWorkAllowed)
         return .init(
             kind: kind, libraryID: libraryID, sourceRevision: try state.revision(),
             tracks: state.tracks.map(\.snapshot), playlists: [])
+    }
+
+    package func compare(
+        with external: ExternalLibrarySnapshot, library: LibrarySnapshot, performance: PerformancePreparation,
+        includeHotCues: Bool, includeMemoryMarks: Bool, checkWorkAllowed: () throws -> Void
+    ) throws -> ExternalLibrarySyncProposal {
+        try checkWorkAllowed()
+        let local = try capture(library: library, performance: performance, checkWorkAllowed: checkWorkAllowed)
+        let linkedIDs = Set(local.tracks.map(\.identity))
+        func cueFields(in source: ExternalLibrarySnapshot) throws -> ExternalLibrarySnapshot {
+            let tracks = try source.tracks.compactMap { track -> ExternalLibraryTrackSnapshot? in
+                try checkWorkAllowed()
+                guard linkedIDs.contains(track.identity) else { return nil }
+                return .init(
+                    identity: track.identity, mediaIdentity: track.mediaIdentity,
+                    cues: includeHotCues ? track.cues : .unknown,
+                    memoryMarks: includeMemoryMarks ? track.memoryMarks : .unknown)
+            }
+            return .init(
+                kind: source.kind, libraryID: source.libraryID, sourceRevision: source.sourceRevision,
+                tracks: tracks, playlists: [])
+        }
+
+        let proposal = try ExternalLibrarySyncMerger.propose(
+            base: cueFields(in: commonSnapshot), local: cueFields(in: local), external: cueFields(in: external))
+        try checkWorkAllowed()
+        return proposal
     }
 
     /// Call with the latest state inside the local preparation writer's transaction.
