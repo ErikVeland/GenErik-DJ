@@ -13,7 +13,7 @@ extension SourceControl {
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .parkMemoryMark(let deck, _, _, _),
             .releasePromotedHotcue(let deck, _, _, _, _),
-            .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _), .performance(_, let deck, _, _, _, _, _, _, _, _, _, _):
             deck
         }
     }
@@ -29,7 +29,7 @@ extension SourceControl {
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .parkMemoryMark(_, let generation, _, _),
             .releasePromotedHotcue(_, let generation, _, _, _),
-            .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _, _):
+            .controllerScratchMotion(_, let generation, _, _, _, _), .controllerScratchResume(_, let generation, _, _, _, _, _), .performance(_, _, let generation, _, _, _, _, _, _, _, _, _):
             generation
         }
     }
@@ -44,7 +44,8 @@ extension SourceControl {
         preparationTargets(snapshot: snapshot, deck: deck, frames: frames, sliceDeadline: nil)
     }
     package func preparationTargets(
-        snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64, sliceDeadline: Double?
+        snapshot: PlaybackSnapshot, deck: DeckID, frames: UInt64, sliceDeadline: Double?,
+        playRetry: ColdSyncedPlay? = nil
     ) -> [PCMSourceTarget] {
         guard self.deck == nil || self.deck == deck || gridPeers[deck] != nil, frames > 0 else { return [] }
         let state = snapshot[deck]
@@ -66,6 +67,8 @@ extension SourceControl {
         var alternateCuePosition: Double?
         var stripeExitPosition: Double?
         var resetAlignmentPosition: Double?
+        var retainedLoop: PCMSourceTarget?
+        var stutterExit: PCMSourceTarget?
         var hotcueOutgoing: PCMSourceTarget?
         var hotcueLoopOut: Double?
         var alignmentBeat: Double?
@@ -139,12 +142,17 @@ extension SourceControl {
                 }
             }
         case .restoreSync(_, _, let bar):
+            if bar && snapshot.allowsLiveSyncClockTakeover(on: deck) {
+                target.speed = 1
+                break
+            }
             guard let grid = state.timing else { return [] }
             let lower = state.loopEnabled ? max(0, state.loopStart) : 0
             let upper = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
+            let reference = bar ? snapshot.barSyncReference(deck) : snapshot.masterBeat
             guard lower < upper,
                 let position = grid.nearestPhaseAlignedFrame(
-                    to: state.sourceFrame, masterBeat: bar ? snapshot.barSyncReference(deck) : snapshot.masterBeat,
+                    to: state.sourceFrame, masterBeat: reference,
                     within: lower..<upper, period: bar ? 4 : 1)
             else { return [] }
             target.position = position
@@ -444,7 +452,7 @@ extension SourceControl {
             hotcueOutgoing = outgoing
             preservePending = false
         case .performance(
-            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter, _):
+            let action, _, _, let value, let end, let enabled, let quantum, let touchRate, let followsPosition, let stutter, _, let restoresRetainedLoop):
             switch action {
             case .jump:
                 target.position = bounded(value)
@@ -454,7 +462,26 @@ extension SourceControl {
                 preservePending = false
             case .loop, .loopRoll:
                 preservePending = false
-                if enabled {
+                if action == .loop, !enabled, state.stutterContact == true, state.touchWasPlaying,
+                    state.phase == .playing {
+                    target.loopStart = 0
+                    target.loopEnd = 0
+                    target.stutter = nil
+                    target.reserveContinuing = false
+                    target.performanceRate = 1
+                    if let origin = state.stutterPhaseOrigin, let heldRate = state.heldStutterRate,
+                        state.synced, state.adaptiveMap == nil, let grid = state.grid {
+                        let plan = tdj_stutter_loop_exit_plan(origin, snapshot.masterBeat)
+                        let position = grid.frame(atBeat: plan.source_beat)
+                        if position >= 0, position < Double(frames) {
+                            var incoming = target
+                            incoming.position = position
+                            incoming.gridResetPreroll = true
+                            stutterExit = incoming
+                            target.speed = max(target.speed, heldRate)
+                        }
+                    }
+                } else if enabled {
                     if quantum > 0 || target.position < value || target.position >= end {
                         target.position = bounded(value)
                     }
@@ -476,6 +503,19 @@ extension SourceControl {
                                 let position = loopExitPosition()
                                 guard position < Double(frames) else { return [] }
                                 target.position = position
+                            } else if quantum == 1, state.phase == .playing, state.synced, !state.loopRolling,
+                                !state.braking, state.performanceRate == 1, state.adaptiveMap == nil,
+                                let grid = state.grid, (state.loopStart..<state.loopEnd).contains(state.sourceFrame)
+                            {
+                                let clock = snapshot.masterBeat
+                                let deadline = max(clock, ceil(clock - 1e-9))
+                                let position = tdj_synced_loop_exit_frame(
+                                    state.sourceFrame, state.loopStart, state.loopEnd,
+                                    grid.framesPerBeat, grid.anchorFrame, clock, deadline)
+                                if position >= 0, position < Double(frames) {
+                                    target.position = position
+                                    target.gridResetPreroll = true
+                                }
                             }
                             target.continuingPosition = target.position
                         } else if state.fluxEnabled || state.loopRolling {
@@ -496,6 +536,14 @@ extension SourceControl {
             case .touch:
                 preservePending = false
                 if enabled {
+                    if restoresRetainedLoop, end > value, state.phase == .playing, !state.loopEnabled,
+                        state.loopStart >= 0, state.loopEnd <= Double(frames), state.loopEnd - state.loopStart >= 1
+                    {
+                        retainedLoop = PCMSourceTarget(
+                            position: tdj_loop_wrap_position(state.sourceFrame, state.loopStart, state.loopEnd), speed: state.speed,
+                            loopStart: state.loopStart, loopEnd: state.loopEnd, continuingPosition: state.sourceFrame,
+                            keylock: state.keylock, reserveContinuing: state.fluxEnabled)
+                    }
                     let keepsPosition = state.touchActive && touchRate != nil && !followsPosition
                         && !state.jumpPending && state.touchEnd == end
                         && (end == 0 || state.touchStart == value) && stutter == state.stutter
@@ -631,7 +679,7 @@ extension SourceControl {
                 let range = lower..<upper
                 if let aligned = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: beat, within: range) {
                     target.position = aligned
-                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _, _) = self,
+                } else if case .performance(.touch, _, _, _, _, false, _, _, _, _, _, _) = self,
                     let entry = timing.nearestPhaseAlignedFrame(to: target.position, masterBeat: 0, within: range)
                 {
                     target.position = entry
@@ -659,6 +707,8 @@ extension SourceControl {
             target.stutter = nil
         }
         var targets = [target]
+        if let stutterExit { targets.append(stutterExit) }
+        if let retainedLoop { targets.append(retainedLoop) }
         if let resetAlignmentPosition {
             var alignment = target
             alignment.position = resetAlignmentPosition
@@ -677,6 +727,15 @@ extension SourceControl {
             alternate.position = alternateCuePosition
             targets.append(alternate)
         }
+        if case .play = self, let playRetry, let grid = state.grid {
+            let elapsed = max(0, snapshot.masterBeat - playRetry.deadline)
+            let frame = playRetry.sourceFrame + elapsed * grid.framesPerBeat
+            if frame.isFinite, frame >= 0, frame < Double(frames) {
+                target.position = frame
+                target.continuingPosition = frame
+                return [target]
+            }
+        }
         if case .play = self, [.ready, .paused, .ended].contains(state.phase), state.synced,
             snapshot.deckIDs.contains(where: { $0 != deck && snapshot[$0].phase == .playing && snapshot[$0].timing != nil }),
             let timing = state.timing
@@ -685,7 +744,7 @@ extension SourceControl {
             let high = state.loopEnabled ? min(Double(frames), state.loopEnd) : Double(frames)
             let downbeat = Double(timing.downbeatOffset)
             let plan = tdj_synced_play_plan(
-                timing.beat(atFrame: target.position) - downbeat, snapshot.barSyncReference(deck))
+                timing.beat(atFrame: target.position) - downbeat, snapshot.barSyncReference(deck, forPlay: true))
             let frame = timing.frame(atBeat: plan.source_beat + downbeat)
             if frame.isFinite, frame >= low, frame < high, frame != target.position {
                 var entry = target
@@ -700,6 +759,7 @@ extension SourceControl {
             pending.position = bounded(state.pendingJumpFrame)
             pending.gridResetPreroll = state.pendingGridReset == true && !state.touchActive
             if state.pendingJumpIsLoop {
+                pending.gridResetPreroll = state.pendingLoopEnd == 0 && !state.touchActive
                 pending.loopStart = state.pendingLoopEnd > 0 ? state.pendingJumpFrame : 0
                 pending.loopEnd = state.pendingLoopEnd
                 pending.reserveContinuing = state.fluxEnabled && state.pendingLoopEnd > 0

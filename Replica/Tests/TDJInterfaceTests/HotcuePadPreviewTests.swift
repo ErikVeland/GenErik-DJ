@@ -205,6 +205,65 @@ func hotcuePreviewLiftReachesFirstCallbackUnderMixerLoad(
     await model.finishForShutdown()
 }
 
+@Test(arguments: [90.0, 120.0, 150.0], [false, true])
+@MainActor func steadyStutterLoopOffKeepsBothDeckRates(tempo: Double, flux: Bool) async throws {
+    let rate = 44_100.0
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let store = try WorkspaceStore(root: root)
+    let playback = try PlaybackController(offline: true, sampleRate: rate)
+    defer {
+        playback.stopAudio()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let primary = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.2), 0], count: 160_000).flatMap { $0 },
+                               sampleRate: rate)
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: [Float(0), -0.2], count: 160_000).flatMap { $0 },
+                            sampleRate: rate)
+    let analysis = AudioAnalysis(
+        implementation: "stutter-fixture", configurationID: "fixture", contentSHA256: String(repeating: "b", count: 64),
+        sampleRate: rate, frameCount: 160_000, channelCount: 2, waveformFramesPerBin: 80, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    let track = try Track(title: "Stutter fixture", mediaFilename: "stutter.wav", analysis: analysis)
+    try await playback.load(track: track, store: store, deck: .a, preparedAsset: primary, synced: true, recalledKeylock: false)
+    try await playback.load(track: track, store: store, deck: .b, preparedAsset: peer, synced: true, recalledKeylock: false)
+    playback.setBeatLockEnabled(false)
+    try playback.setMasterBPM(tempo)
+    try playback.setMixer(.crossfader, value: 0)
+    try playback.setMixer(.cueBlend, value: 0)
+    try playback.setMixer(.cue, value: 1, deck: .b)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.perform(.loop, deck: .a, value: 44_100, end: 66_150)
+    try playback.play(.a)
+    try playback.play(.b)
+    await playback.flushSourcePreparations()
+    for _ in 0..<8 { _ = playback.core.renderBusesOffline(frames: 128) }
+    try playback.perform(.touch, deck: .a, value: 57_881, end: 60_638, touchRate: 1, restoresRetainedLoop: true)
+    await playback.flushSourcePreparations()
+    for _ in 0..<4 { _ = playback.core.renderBusesOffline(frames: 128) }
+    let held = try #require(playback.core.snapshot())
+    try #require(held.a.touchActive && held.a.loopEnabled && held.a.synced && held.b.synced)
+    try playback.perform(.loop, deck: .a, enabled: false, quantum: 1)
+    await playback.flushSourcePreparations()
+    let atOff = try #require(playback.core.snapshot())
+    #expect(atOff.a.sourceFrame == held.a.sourceFrame && atOff.b.sourceFrame == held.b.sourceFrame)
+    #expect(!atOff.a.loopEnabled && !atOff.a.touchActive && !atOff.a.jumpPending)
+    let tailFrames = 65_536
+    for block in 0..<(tailFrames / 128) {
+        let audio = playback.core.renderBusesOffline(frames: 128)
+        #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 == 0 })
+        #expect(audio.cueLeft.allSatisfy { $0 == 0 } && audio.cueRight.allSatisfy { $0 < 0 })
+        if block == 0 {
+            try playback.perform(.touch, deck: .a, value: SourceControl.superSlicerReleaseValue, enabled: false)
+            await playback.flushSourcePreparations()
+        }
+    }
+    let end = try #require(playback.core.snapshot())
+    let expected = Double(tailFrames) * tempo / 120
+    #expect(abs(end.a.sourceFrame - atOff.a.sourceFrame - expected) < 1e-6)
+    #expect(abs(end.b.sourceFrame - atOff.b.sourceFrame - expected) < 1e-6)
+    #expect(end.a.phase == .playing && end.b.phase == .playing && end.a.synced && end.b.synced)
+}
+
 @Test(arguments: [false, true], [false, true])
 @MainActor func playingStoredLoopPadSeeksWithoutInstallingTheSavedBounds(frozen: Bool, flux: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1180,17 +1239,24 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
     await model.finishForShutdown()
 }
 
-@Test(arguments: [(0.5, 4000.0, [256, 512, 768, 1024, 1280]),
-                  (0.1, 4000.0, [170, 341, 512, 682, 853]),
-                  (0.1, 1000.0, [170, 341, 512, 682, 852])])
+@Test(arguments: [(0.5, 4000.0, 1.0, [256, 512, 768, 1024, 1280]),
+                  (0.1, 4000.0, 1.0, [170, 341, 512, 682, 853]),
+                  (0.1, 1000.0, 1.0, [170, 341, 512, 682, 852]),
+                  (0.5, 2000.0, 0.75, [128, 256, 384, 512, 640]),
+                  (0.5, 2000.0, 1.25, [256, 512, 768, 1024, 1280])])
 @MainActor func fractionalStutterAdvancesAtTheArchivedColumnDeadlines(
-    row: (y: Double, span: Double, ticks: [Int])
+    row: (y: Double, span: Double, speed: Double, ticks: [Int])
 ) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let (model, _) = try await hotcueFixture(root: root)
     let playback = model.playback
     model.performance.slicerQuantize = false
+    if row.speed != 1 {
+        try playback.setKeylock(true, deck: .a)
+        try playback.setMasterBPM(120 * row.speed)
+        try #require(playback.core.snapshot()?.a.speed == row.speed)
+    }
     try playback.perform(.loop, deck: .a, value: 8000, end: 8000 + row.span)
     model.refreshPlayback()
     model.selectSuperSlicerFamily(.loopStutter, deck: .a)
@@ -1204,12 +1270,12 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
     #expect(playback.core.snapshot()?.a.sourceFrame == 8000 + step)
     var rendered = 0
     for (column, tick) in zip([2, 3, 4, 5, 1], row.ticks) {
-        let deadline = Int(ceil(Double(tick) * 4000 / 4096))
+        let deadline = Int(ceil(Double(tick) * 4000 / (4096 * row.speed)))
         _ = playback.core.renderOffline(frames: deadline - rendered)
         rendered = deadline
         let entry = 8000 + Double(column) * step
         let position = try #require(playback.core.snapshot()?.a.sourceFrame)
-        #expect(position >= entry - 0.000001 && position < entry + 1.000001)
+        #expect(position >= entry - 0.000001 && position < entry + row.speed + 0.000001)
     }
     session.handle(.init(phase: .ended, points: [left, right], ending: [1]), model: model, deck: .a, span: row.span)
     let surviving = 8000 + 5 * step
@@ -1524,5 +1590,180 @@ func originalZ1StopKeepsTheHeldSliceParkedUntilItChangesColumn(
             #expect(playback.core.snapshot()?.a.sourceFrame == 9001)
         }
     }
+    await model.finishForShutdown()
+}
+
+enum RetainedStutterStart: CaseIterable {
+    case immediate, quantized, retargeted, cancelled
+}
+
+@Test(arguments: [false, true], RetainedStutterStart.allCases.flatMap { start in
+    [false, true].map { streamed in (start, streamed) }
+})
+@MainActor func playingStutterReenablesRetainedLoop(
+    flux: Bool, scenario: (RetainedStutterStart, Bool)
+) async throws {
+    let (start, streamed) = scenario
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var prepared: PCMAsset?
+    if streamed {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("stutter.pcm")
+        try [Float](repeating: 0.2, count: 64000).withUnsafeBytes { try Data($0).write(to: file) }
+        prepared = try PCMAsset(streamedFile: file, frames: 32000, sampleRate: 8000, outputSampleRate: 8000)
+    }
+    let (model, _) = try await hotcueFixture(root: root, preparedAsset: prepared)
+    let playback = model.playback
+    model.performance.slicerQuantize = start != .immediate
+    playback.core.setBeatLockEnabled(false)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    await playback.flushSourcePreparations()
+    try playback.perform(.loop, deck: .a, enabled: false)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let parked = try #require(playback.core.snapshot()?.a)
+    try #require(!parked.loopEnabled && parked.loopStart == 8000 && parked.loopEnd == 12000)
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    model.selectSuperSlicerFamily(.loopStutter, deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    let contact = SurfacePoint(id: 1, x: 0.6875, y: 0.5)
+    session.handle(.init(phase: .began, points: [contact], ending: []),
+                   model: model, deck: .a, span: 4000)
+    await playback.flushSourcePreparations()
+    let pressed = try #require(playback.core.snapshot()?.a)
+    #expect(pressed.phase == .playing && pressed.touchActive)
+    #expect(pressed.synced)
+    var contacts = [contact]
+    if start == .immediate {
+        #expect(pressed.loopEnabled && !pressed.jumpPending)
+    } else {
+        #expect(!pressed.loopEnabled && pressed.jumpPending)
+        if start == .retargeted {
+            contacts.append(SurfacePoint(id: 2, x: 0.8125, y: 0.5))
+            session.handle(.init(phase: .began, points: contacts, ending: []),
+                           model: model, deck: .a, span: 4000)
+            await playback.flushSourcePreparations()
+            let retargeted = try #require(playback.core.snapshot()?.a)
+            #expect(!retargeted.loopEnabled && retargeted.jumpPending && retargeted.pendingStutter != nil)
+        }
+        if start != .cancelled {
+            let audio = playback.core.renderBusesOffline(frames: 1024)
+            #expect(audio.left.allSatisfy { $0 > 0 })
+            let started = try #require(playback.core.snapshot()?.a)
+            #expect(started.loopEnabled && !started.jumpPending && started.touchActive)
+        }
+    }
+    session.handle(.init(phase: .ended, points: contacts, ending: Set(contacts.map(\.id))),
+                   model: model, deck: .a, span: 4000)
+    await playback.flushSourcePreparations()
+    let released = try #require(playback.core.snapshot()?.a)
+    #expect(released.phase == .playing && !released.touchActive)
+    #expect(released.loopEnabled == (start != .cancelled))
+    #expect(released.loopStart == 8000 && released.loopEnd == 12000)
+    #expect(released.synced)
+    let audio = playback.core.renderBusesOffline(frames: 4096)
+    #expect(audio.left.allSatisfy { $0 > 0 })
+    if released.loopEnabled {
+        let wrapped = try #require(playback.core.snapshot()?.a)
+        #expect((8000..<12000).contains(wrapped.sourceFrame))
+    }
+    #expect(!playback.core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true], [(120.0, 120.0), (150.0, 150.0), (120.0, 150.0), (150.0, 90.0)].flatMap { tempo in
+    [false, true].map { streamed in (tempo.0, tempo.1, streamed, false) }
+} + [(120.0, 150.0, false, true)])
+@MainActor func loopOffEndsHeldStutter(flux: Bool, scenario: (Double, Double, Bool, Bool)) async throws {
+    let (oldTempo, newTempo, streamed, singleContact) = scenario
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var prepared: PCMAsset?
+    if streamed {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("stutter.pcm")
+        try [Float](repeating: 0.2, count: 64000).withUnsafeBytes { try Data($0).write(to: file) }
+        prepared = try PCMAsset(streamedFile: file, frames: 32000, sampleRate: 8000, outputSampleRate: 8000)
+    }
+    let (model, _) = try await hotcueFixture(root: root, preparedAsset: prepared)
+    let playback = model.playback
+    model.performance.slicerQuantize = false
+    playback.core.setBeatLockEnabled(false)
+    if flux { try playback.perform(.flux, deck: .a) }
+    try playback.setMasterBPM(oldTempo)
+    try playback.perform(.loop, deck: .a, value: 8000, end: 12000)
+    await playback.flushSourcePreparations()
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 128)
+    model.refreshPlayback()
+    model.selectSuperSlicerFamily(.loopStutter, deck: .a)
+    model.viewport[.a] = 10000
+    let session = WaveformGestureSession()
+    var contacts = [SurfacePoint(id: 1, x: 0.625, y: 0.5)]
+    session.handle(.init(phase: .began, points: [contacts[0]], ending: []),
+                   model: model, deck: .a, span: 4000)
+    if !singleContact {
+        contacts.append(SurfacePoint(id: 2, x: 0.8125, y: 0.5))
+        session.handle(.init(phase: .began, points: contacts, ending: []),
+                       model: model, deck: .a, span: 4000)
+    }
+    await playback.flushSourcePreparations()
+    _ = playback.core.renderOffline(frames: 48)
+    model.refreshPlayback()
+    let held = try #require(playback.core.snapshot()?.a)
+    try #require(held.phase == .playing && held.touchActive && held.loopEnabled)
+    #expect((held.stutter == nil) == singleContact)
+    let atEdit = try #require(playback.core.snapshot())
+    let edited = oldTempo != newTempo
+    try playback.setMasterBPM(newTempo)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    model.toggleLoopFromButton(deck: .a, syncedExit: true)
+    await playback.flushSourcePreparations()
+    let atOff = try #require(playback.core.snapshot())
+    let off = atOff.a
+    #expect(!off.loopEnabled && off.phase == .playing)
+    #expect(!off.touchActive)
+    #expect(off.sourceFrame == held.sourceFrame)
+    #expect(off.jumpPending == edited)
+    if edited {
+        let sourceBeat = held.sourceFrame / 4000
+        let nextBeat = floor(sourceBeat) + 1
+        #expect(off.pendingJumpFrame == nextBeat * 4000)
+        #expect(abs(off.pendingJumpBeat - atEdit.masterBeat - nextBeat + sourceBeat) < 1e-9)
+    }
+    let first = playback.core.renderBusesOffline(frames: 96)
+    #expect(first.left.allSatisfy { $0 > 0 })
+    let beforeLift = try #require(playback.core.snapshot()?.a.sourceFrame)
+    session.handle(.init(phase: .ended, points: contacts, ending: Set(contacts.map(\.id))),
+                   model: model, deck: .a, span: 4000)
+    await playback.flushSourcePreparations()
+    let afterLift = try #require(playback.core.snapshot()?.a)
+    #expect(afterLift.sourceFrame == beforeLift)
+    #expect(abs(beforeLift - held.sourceFrame - 96 * oldTempo / 120) < 1e-6)
+    #expect(afterLift.jumpPending == edited)
+    #expect(afterLift.synced && !afterLift.loopEnabled && !afterLift.touchActive)
+    for offset in stride(from: 0, to: 6000, by: 128) {
+        let tail = playback.core.renderBusesOffline(frames: min(128, 6000 - offset))
+        #expect(tail.left.allSatisfy { $0 > 0 })
+        if streamed { try await Task.sleep(for: .milliseconds(2)) }
+    }
+    let settled = try #require(playback.core.snapshot()?.a)
+    #expect(settled.phase == .playing && !settled.jumpPending && !settled.touchActive && !settled.loopEnabled)
+    if edited {
+        let framesToCut = ceil((off.pendingJumpBeat - atOff.masterBeat) * 8000 * 60 / newTempo - 1e-6)
+        let expected = off.pendingJumpFrame + (6096 - framesToCut) * newTempo / 120
+        #expect(abs(settled.sourceFrame - expected) <= settled.speed)
+    } else {
+        #expect(abs(settled.sourceFrame - off.sourceFrame - 6096 * oldTempo / 120) < 1e-6)
+    }
+    #expect(!playback.core.streamingSummary().continuityFailed)
     await model.finishForShutdown()
 }

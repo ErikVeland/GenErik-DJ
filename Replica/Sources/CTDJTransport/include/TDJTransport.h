@@ -99,6 +99,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_TOUCH_S2MK2_CONTACT 8
 #define TDJ_TOUCH_S2MK2_ABSOLUTE_RATE 9
 #define TDJ_TOUCH_FIXED_RATE_SLICE 10
+#define TDJ_TOUCH_RESTORE_LOOP 11
 #define TDJ_RATE 14
 #define TDJ_FX 15
 #define TDJ_FX_FREE_DELAY 128
@@ -108,6 +109,10 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_CUE_RECALL_PARK_SLICING 2
 #define TDJ_CUE_RECALL_PARK_MEMORY 3
 #define TDJ_SYNC_RESTORE 17
+#define TDJ_SYNC_PHASE_FROM_POSITION 0
+#define TDJ_SYNC_PHASE_ALIGNED 1
+#define TDJ_SYNC_PHASE_OFFSET 2
+#define TDJ_SYNC_PHASE_WAVEFORM_RELEASE 3
 #define TDJ_FREE_RATE 18
 #define TDJ_ADAPTIVE_GRID 19
 #define TDJ_RECOVERY_REPLAY 20
@@ -201,11 +206,17 @@ double tdj_beatgrid_frame(tdj_beatgrid_map map, double beat);
 double tdj_beatgrid_beat(tdj_beatgrid_map map, double frame);
 
 typedef struct {
+    double source_frame, cue_frame, deadline;
+    bool valid;
+} tdj_play_retry;
+
+typedef struct {
     int32_t kind, deck, flag;
     uint64_t id, generation, reference_generation, scratch_resume_output_frame;
     double value, value2, value3;
     double touch_rate, slice_deadline;
     bool has_slice_deadline;
+    tdj_play_retry play_retry;
     int64_t scratch_encoder_position;
     bool scratch_encoder_position_valid;
     tdj_stutter_sequence stutter;
@@ -222,11 +233,13 @@ typedef struct {
     uint64_t command_id, generation;
     int32_t status;
     double cold_slice_deadline;
+    tdj_play_retry cold_play;
 } tdj_message;
 
 typedef struct {
     uint64_t generation, last_start_frame, last_master_audio_frame;
     int32_t state, synced, keylock, groove_sync;
+    uint8_t sync_phase;
     double source_frame, scratch_report_frame, scratch_reserve_rate, source_bpm, local_bpm, target_beat, source_rate, lead_in_source_frame;
     double prepared_preview_frame, early_preview_exit_frame, freeze_entry_report_frame;
     double source_sample_rate, grid_anchor;
@@ -240,7 +253,9 @@ typedef struct {
     double loop_start, loop_end, continuing_frame, performance_rate;
     double free_rate, touch_start, touch_end, touch_loop_frame, jump_frame, jump_beat, pending_touch_end, pending_loop_end;
     double pending_loop_position;
-    uint64_t grid_reset_command;
+    uint64_t splice_command;
+    bool stutter_contact;
+    double held_stutter_rate, stutter_phase_origin;
     int32_t touch_was_playing, jump_loop, jump_grid_reset, slice_play_promoted, slice_play_preparing, ordinary_freeze;
     double pending_touch_rate;
     int32_t pending_touch_rate_valid;
@@ -257,7 +272,7 @@ typedef struct {
     double sample_rate, master_bpm, master_beat;
     double crossfader, master_gain, monitor_gain, cue_blend;
     int32_t clock_running;
-    uint32_t beat_fix_clock_decks;
+    uint32_t beat_fix_clock_decks, live_sync_clock_decks;
     bool extra_decks;
     tdj_deck_snapshot a, b, c, d;
 } tdj_snapshot;
@@ -357,6 +372,7 @@ typedef struct {
 } tdj_loop_beat_bounds;
 // Beat coordinates are relative to each grid's downbeat.
 tdj_synced_play_entry tdj_synced_play_plan(double source_beat, double reference_beat);
+tdj_synced_play_entry tdj_stutter_loop_exit_plan(double origin, double clock);
 tdj_synced_play_entry tdj_hotcue_preview_plan(double cue_beat, double reference_beat, double quantum);
 double tdj_ordinary_freeze_beat(double region_beat, double subdivision);
 tdj_loop_beat_bounds tdj_slicing_hotcue_loop_plan(double cue_beat, double end_beat);
@@ -389,6 +405,8 @@ double tdj_loop_wrap_position(double frame, double start, double end);
 double tdj_slice_phase_position(double start, double end, double elapsed, double rate);
 double tdj_loop_display_position(double frame, double start, double end);
 double tdj_flux_exit_beat(double continuing_beat, double clock_beat);
+double tdj_synced_loop_exit_frame(double position, double start, double end, double frames_per_beat,
+                                  double anchor, double clock, double deadline);
 double tdj_promoted_hotcue_exit_beat(double source_beat, double loop_span);
 double tdj_promoted_hotcue_unsynced_delay(double elapsed, double bpm, double output_rate);
 double tdj_promoted_hotcue_unsynced_frame(double report, double source_rate, double speed,

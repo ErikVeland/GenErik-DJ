@@ -3512,6 +3512,236 @@ GenErik's live Sync button can align a playing deck and reset its Key Lock proce
 
 The host fixture compares both buses with a staggered control, including file-backed playback. It checks the accepted source positions and both decks' advance from those positions. All 64 focused Mac cases passed. The archive tempo and Synced Play regressions passed 16 and 1,462 cases. The iOS ARM64 C parse retained the existing loop recorder warning. Paired transition audio and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r989`.
 
+#### Rendered live Sync handoff
+
+R997 starts both TDJ1 setters at beat four on the same output clock. The replay runs the old source lookup at `0x176450` and the replacement planner and installer. The two source grids are 120 and 128 BPM. The mix clock runs at 96 or 150 BPM.
+
+The original retires each old voice at the start of the replacement fade, 781–782 output frames after the setter input. The replacement starts its fade at frames 780–782 and reaches its entry at frames 1,035–1,037. The small spread comes from the native tick and frame conversions. All 16 deck splices stayed audible with Key Lock on and off and with 64- and 128-frame callbacks. The fixture renders each archive deck's outgoing and incoming voices with prepared tagged PCM.
+
+GenErik's live `TDJ_SYNC` command keeps both source positions and changes the rendered signal within one frame. The R997 baseline aligned Deck A from frame 52,920 to 64,192, using the unsynced Deck B as a reference. Deck B held at 60,180 on acceptance. The first sample changed on both buses. Master and headphone cue stayed audible in all 16 host runs. The cue level differed from its held control by at most 0.31%. The 16 earlier archive setter cases also passed.
+
+The archive setter establishes the splice timing for its input. R998 follows the controller branch below. Music splices, cold cache and physical callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r997`. [Paired replay](../../tools/fidelity/arm_rendered_live_sync.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### Live Sync reference selection
+
+R998 replays `0x5D6CA` through the TDJ1 controller at `0x498BC`, the setter and the voice planner. With an eligible synced deck playing, Sync enable or re-align dispatches the selected deck again through `0x181BA0`. That branch requests old-voice retirement about 512 output frames after input. With no eligible synced peer, TDJ1 requests the selected deck as the reference through `0x40B68`. That path requests its tempo and sets the clock from its position.
+
+GenErik used any playing deck with a grid for live bar alignment. In the baseline, both the preparation target and the renderer landed 5,200 source frames from the existing shared-clock target when the peer had Sync off. The Sync button display, source preparation and renderer now require the peer to have Sync enabled. With no eligible peer, GenErik uses its existing shared clock. Synced Play keeps its separate reference rule.
+
+The 384 archive cases cover enable, re-align and disable, both deck orders, Key Lock and two tempos. They exercise the running clock and the stored beat tick. The replay supplies track metadata and records the requested clock update. The paired render regression kept both GenErik buses audible in 16 host runs. All 13 focused Mac cases passed, including the button, resident preparation and streamed restores. The iOS ARM64 syntax check retained the existing loop recorder warning.
+
+Exact clock adoption, cold cache and physical timing remain open. R999 renders the button splice below. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r998`. [Controller replay](../../tools/fidelity/arm_live_sync_button.py) · [Host reference test](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Rendered Sync button fade
+
+R999 starts at the archived `Press Sync Button` message `0x22` in the dispatcher at `0x51290`. It runs both controller requests through the original installer at `0x18F24A`. The second request retires the voices scheduled by the first. Across 48 tagged renders, the first replacement became audible at frames 253 to 257. The old voice remained audible through frames 507 to 510 at 44.1 kHz. Each selected deck and its peer stayed audible.
+
+GenErik previously held the last outgoing sample during its live bar-alignment fade. It now uses the existing two-voice fade and advances the outgoing voice at its pre-press rate. The accepted playhead still moves immediately. In 16 paired renders from two stereo music excerpts with Key Lock off, the peak sample step across the first 255 frames fell by 1.8% to 45.6%. The first mixed sample matched uninterrupted playback in every run. The isolated GenErik headphone cue stayed sample-exact against its held control.
+
+All 48 focused Mac cases passed, including 36 live rate and Key Lock budget cases. The original button starts its audible fade after about 5.8 ms. GenErik starts at acceptance. A paired music render with Key Lock on, an original clock takeover, a cold replacement read and A10X listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r999`. [Button render](../../tools/fidelity/arm_rendered_sync_button.py) · [Host probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### Live Sync button on stereo music with Key Lock
+
+R1035 uses the same two stereo excerpts, 44.1 kHz output and a command at master beat four. It tests both deck orders, 96 and 150 BPM and 64- and 128-frame callbacks. The archive button reaches the reschedule call at `0x181ba0`. Its voice planner at `0x177c98` queries the selected deck's source at the press frame plus 512. The fixture supplies PCM from the native stretch worker at the selected source's new rate. The outgoing voice and the peer use the original PCM. The Mac prepares its already-synced peer before the press so the selected deck is the only new Key Lock work at the event.
+
+All 16 paired music cases stayed audible and kept the peer sample-exact against its held control in each engine. TDJ1 starts changing the mix at frames 253–256 and reaches the entry deadline at frames 507–511. The replacement lands within 135 source frames of projected uninterrupted playback in this fixture. GenErik's live bar alignment changes the mix one frame after acceptance and seeks 10,568–11,272 source frames. Its rate-only Sync path leaves the source position in place. The largest adjacent sample steps were 0.053 in the archive fade and 0.366 in GenErik's first 255 frames with bar alignment. These steps include different passages of the music because the source landings differ.
+
+Both settings of the archive peer phase flag and both initial Sync states give the same selected-deck destination in the 16 scheduler probes. The remaining comparison needs normal playing voices with independent beat phases and a settled synced peer before the press. Verify the archive landing policy there before changing the GenErik button. All 48 tagged archive regressions and eight unlocked music pairs match their previous results. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1035/`. [Archive music replay](../../tools/fidelity/arm_rendered_sync_button.py) · [Mac probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### First live Sync press with a playing synced peer
+
+R1036 uses native Play at `0x1791e0` for both decks. Each renderer writes its own position and clock report before the Sync button reads them. Across 16 prepared stereo replays, shifting the synced peer's phase by 2.5 source beats leaves the selected deck's replacement position identical. The first enable advances the selected source by 374 to 642 frames at the replacement deadline. The peer matches its control sample for sample. The replay uses Key Lock off. R1035 covers the staged Key Lock music transition.
+
+GenErik's first Sync press on a playing deck now keeps its source frame if another playing deck has Sync and a timing grid. The button uses the existing rate-only command and source preparation. When no playing peer owns Sync, the existing clock takeover applies. An already synced deck still offers the explicit bar-alignment press. The protected paths for active touch and Brake still use the existing transport guards.
+
+All four Mac baseline cases moved the selected source. All 12 focused Mac cases passed after the change. They cover both deck orders, 96 and 150 BPM, the separate alignment press, the cold-read fade and queued Play cancellation. The 384 archived controller regressions match their saved output. Physical timing and the archived gesture that requests a deliberate re-align remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1036/`. [Native Play replay](../../tools/fidelity/arm_live_sync_playing_phases.py) · [Mac button checks](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
+
+#### Tablet Sync tap in Half-Sync
+
+R1037 follows the tablet emitter at `0x148250` through message `0x23` in the dispatcher at `0x51290`. This packet carries a deck identity. The dispatcher reads the playing state and phase flag before it calls the setter. All 16 cases agree on the rule. A playing deck with the phase flag clear sends Sync on. In the other cases the tap inverts the saved Sync state. [Tablet toggle replay](../../tools/fidelity/arm_live_sync_toggle_gesture.py) · [NI Half-Sync manual, section 5.2.3](../../Analysis/Traktor-DJ-1x/sources/traktor-kontrol-s4-mk2-manual-en.txt)
+
+The eight paired voice replays start both decks through ordinary Play and run the native phase reporter at `0x1810f0` on the selected deck. That clears the phase flag and queues a notification. The tablet tap keeps Sync on and reschedules the selected voice. The replacement advances 721 to 836 source frames from its reported position. Changing the aligned peer's source phase by 2.5 beats leaves the landing identical. The peer audio matches its held control sample for sample.
+
+This replay checks the initial tablet command and the first 2,048 output frames. The display transition after an actual scratch or Hot Cue remains open. GenErik keeps the explicit bar-alignment press. All six focused Mac cases passed. The 16 archived native Play cases match the R1036 results. The replay and executable checksum are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1037/`.
+
+#### Sync report after a playing Hot Cue
+
+R1038 starts two native Play voices, then sends an occupied off-grid Hot Cue to the pad handler at `0x34780`. The playing branch takes `0x36ed0` into the seek at `0x1806f4`. The renderer accepts the cue at source frame 96,469. The display at `0x17f468` reads the new position. The ordinary pad release leaves the phase flag as it was at contact. The replay supplies the two starting phase states and the deck-level Play latch. [Archive replay](../../tools/fidelity/arm_hotcue_sync_report.py)
+
+In 16 paired cases, the phase getter at `0x1865f6` reports the same state before the cue, while held and after release. The cases vary the deck, master tempo, Flux setting and starting phase state. The cue path never calls the phase reporter or the reference adoption function in these cases. An aligned state makes the next native tablet tap turn Sync off. Half-Sync keeps Sync on. The peer PCM matches the control that has no Sync tap across all 4,096 frames.
+
+GenErik sends an ordinary playing pad through `jumpToPlayingHotcue` and the renderer's `TDJ_JUMP_HOTCUE` command. The display and the next tap both read `syncButtonNeedsAlignment`, which calculates the current bar-phase error. The Mac fixture confirms the cue reaches the renderer on either deck. It records an expected failure for the archive's indicator and next-tap result. The next comparison is a tablet waveform scratch release that changes the archive phase flag. Use it to identify when an accepted transport action changes the indicator and the purpose of the next tap. [Host replay](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift) · [Renderer command](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The previous 16 tablet toggle cases, eight paired Half-Sync mixer cases and 16 native Play cases reproduce their saved results. Six focused Mac Sync regressions pass. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1038/`.
+
+#### Tablet Sync after a waveform drop
+
+R1039 sends native waveform touch, motion and lift packets `0x8f`, `0x90` and `0x93` through the handler at `0x2c268`. The replay varies the deck, direction, master tempo and Flux setting. TDJ1 keeps its phase flag during motion. Lift calls the phase reporter from `0x18184a` with Flux off and from `0x1806d4` with Flux on. The fixture supplies the initial phase flags and waveform anchor. [Waveform replay](../../tools/fidelity/arm_waveform_sync_report.py)
+
+All 16 tap and control pairs keep Sync on and retain Half-Sync after lift and after the tap. A playing, aligned peer holds the reference clock. Its mixed PCM matches the control sample for sample for 2,048 frames. The selected deck reports the same source time with and without the tap. Its mixer cursor differs by −1 to 0 frames with Flux off and advances by 193 to 323 frames with Flux on. The archive also reschedules the selected voice.
+
+GenErik's first tablet Sync tap after the drop moved the selected deck back 8,268.75 source frames in all four Mac baseline cases. A second tap turned Sync off. The renderer now marks an accepted, unlooped live waveform drop with Sync on and waveform snapping off. With an aligned peer playing and the selected deck in Half-Sync, the tablet tap keeps the exact source and leaves Sync on. A later accepted jump returns to the existing explicit alignment path. [Transport](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Tablet action](../../Replica/Sources/TDJInterface/PerformanceControls.swift) · [Host fixture](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
+
+All four Mac drop cases now retain the exact frame through two Sync taps. Twelve Mac regressions pass across the snap option, live Sync, explicit alignment and queued Play cancellation. The two Hot Cue cases retain their known indicator and tap differences. The iOS arm64 syntax check passes with the existing loop recorder warning. The held-drag indicator and the archive's small Flux-on mixer correction remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1039/`.
+
+#### Sync indicator during waveform motion and Hot Cue recall
+
+R1040 checks both deck indicators in the R1038 Hot Cue and R1039 waveform replays. The peer keeps its phase flag during contact, motion and release. The selected deck keeps its starting phase through the Hot Cue. A waveform lift can change the selected flag. [Hot Cue replay](../../tools/fidelity/arm_hotcue_sync_report.py) · [Waveform replay](../../tools/fidelity/arm_waveform_sync_report.py)
+
+For an ordinary playing Hot Cue or a live unlooped waveform drag, GenErik captures the phase indicators before the accepted transport action moves the source. Each deck publishes the saved indicator through its existing snapshot. A waveform drop returns the selected indicator to its existing phase calculation. Subsequent accepted transport actions can refresh it. The indicator remains stable while a source command waits for PCM or fails validation.
+
+The next tablet tap turns Sync off after an aligned Hot Cue. After a Hot Cue that starts in Half-Sync, it leaves Sync on and holds the source if the peer is aligned. This follows the archive's indicator and tap outcome. GenErik keeps the R1039 choice to avoid the archive's short reschedule. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Host tests](../../Replica/Tests/TDJInterfaceTests/WorkflowTests.swift)
+
+#### Cold replacement read during live Sync
+
+R1000 holds TDJ1 replacement PCM while the original Sync button runs through the dispatcher, voice installer and mixer. The replay uses Deck A, a synced peer, Key Lock, 96 and 150 BPM, and 64- or 128-frame callbacks. It withholds cache chunks outside both live voices. The archived mixer kept the peer steady in all 20 cases. The 48 warm replay results match R999 byte for byte.
+
+TDJ1 retires the outgoing voice on the original clock. When replacement PCM arrived 384 frames after input, the level fell to 48% of its starting level. At 512 frames, silence lasted 2 to 5 frames. At 640 and 1,024 frames, the gaps lasted 130 to 133 and 514 to 517 frames. The longest gap was 11.7 ms at 44.1 kHz.
+
+GenErik's renderer validates source coverage before it accepts the new playhead. A cold result sends the request to the source preparation worker while the old voice keeps playing. The host fixture stalls that worker's replacement read. In four cases, the master and isolated headphone cue matched uninterrupted controls sample for sample across 1,152 frames. After release, the accepted position, clock and both buses matched the resident reference. The cases include Key Lock at 1.25× and a full 127-command mixer queue before retry.
+
+All ten focused Mac cases passed. Keep GenErik's continuity policy. The original clock takeover, paired Key Lock music splices and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1000`. [Cold button replay](../../tools/fidelity/arm_cold_sync_button.py) · [Gated host fixture](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+#### Live Sync clock takeover with a parked follower
+
+R1001 runs the TDJ1 Sync button at `0x51290` with the other deck stopped and Sync enabled. The first setter schedules a voice update. The reference branch at `0x40B68` requests the selected deck's tempo through `0x416E8`. The phase setter at `0x181CA8` uses the installed voice offset to rebase the clock. The stopped follower keeps its cue through the offset update at `0x181F90`. Its next Play reads the new clock in the scheduler at `0x181338`.
+
+All 48 replay cases cover both deck orders, both Key Lock settings, two starting tempos, two archive clock input paths and three parked cues. At a parked cue of beat 2.197, the new clock phase within the bar was between beats 2.388 and 2.924. The TDJ1 scheduler selected a same-press start at that phase in every case for this cue. The earlier and later cues took the scheduler's rounded-beat path.
+
+The paired GenErik probe runs `TDJ_SYNC_RESTORE` at the same initial beat, source positions and tempos. It keeps the clock at beat 4 and the selected deck takes the nearest bar phase. For example, at 96 BPM Deck A moved from source frame 52,920 to 88,200. The follower stayed parked until Play, then queued source beat 2 for clock beat 6. The two products disagree on which clock the next Play uses.
+
+All five focused Mac cases passed. The 384 controller replays and 24 existing host probe runs matched their prior results.
+
+The replay observes the tempo request at the setter boundary. Native application of the tempo and the two-bus render through the takeover remain open. A renderer change also needs to account for an already queued start and active loop or Flux before changing the shared clock. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1001`. [Clock replay](../../tools/fidelity/arm_live_sync_clock.py) · [GenErik probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### Tempo application during live Sync takeover
+
+R1002 follows the tempo request from `0x416E8` through the native writer at `0x17398A`. TDJ1 stores the selected deck's tempo with the button's output frame. The active mixer clock keeps its previous tempo until the control pass at `0x4C084`. That pass consumes the request, calculates the clock at its frame plus 512, and reschedules the playing voice through the native voice installer.
+
+All 64 tagged renders stayed audible across both deck orders, Key Lock on and off, and 64- and 128-frame blocks. The starting master tempos were 96 and 150 BPM. The selected sources were 120 and 128 BPM. With the control pass held, replacement audio began at frames 781 to 783. When the pass ran with the press, replacement audio began at frame 257. When it ran 512 frames later, replacement audio began at frame 770. Running the pass at frame 1,024 preserved the earlier onset. Four or five further voice descriptors passed through the installer when the tempo request was consumed.
+
+After consumption, the sampled source advanced at unity with either Key Lock setting. Without consumption, the unlocked source kept the old master-to-source ratio. The locked fixture used prepared tagged cache data. It measures the voice handoff and cache reads. The control-pass times are explicit fixture inputs. The original application's normal control-pass cadence and the rendered response with a loop or another live contact remain open.
+
+GenErik's live bar Sync still aligns to the existing shared clock in this workflow. R1001 records the paired gap at the next Play. A production takeover must coordinate eligible reference selection, source preparation, shared clock acceptance and the audio transition at the renderer boundary. All 48 paired phase cases and 48 warm synced-peer replays matched their earlier results. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1002`. [Tempo and voice replay](../../tools/fidelity/arm_live_sync_tempo.py)
+
+#### GenErik clock takeover during live Sync
+
+R1003 applies the TDJ1 takeover rule to a playing deck with a fixed grid when no other synced deck is playing. The renderer checks the destination rate before it accepts the command. It keeps the playhead in place, adds the forward bar-phase correction and adopts the grid tempo. If the source rate changes, the existing crossfade carries the outgoing voice through the change. The source worker prepares the new rate around the live position.
+
+The archive clock projection at the press confirms that the phase correction adds to the running clock. In the paired Deck A case at 96 BPM, GenErik now keeps source frame 52,920 and adopts 120 BPM. The parked follower at beat 2.197 starts immediately in all 16 cases for that cue. It previously queued for beat 6. All 48 paired cases agree on whether Play starts immediately. The tested phase differs by at most 0.013 beats. TDJ1 measures its scheduled voice while GenErik uses the live source position.
+
+R1003 retains the shared clock for an already queued start and for active loop or adaptive-grid playback. R1004 extends takeover to ordinary loops below. A playing synced peer still supplies the bar reference. The active clock also stays in place during a waveform contact or when the Loop Recorder or patterns use it. The renderer makes this decision at acceptance. The same eligibility check guides preparation from the published snapshot.
+
+All 49 focused Mac cases passed. Streamed and resident renders matched sample for sample on master and cue through a 1.25× to 1× change with both Key Lock settings. The queued-start test retained the deadline and restored the cue on cancellation. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical A10X timing and the archive comparison for takeover inside an active loop remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1003`. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c) · [Paired probe](../../tools/fidelity/live_sync_render_probe.c)
+
+#### Live Sync takeover inside an ordinary loop
+
+R1004 uses TDJ1's native loop setup at `0x1799B0` before replaying the Sync button and the tempo consumer. The executable initializes its own loop-type table. All 16 cases adopt the selected track's tempo and retain the one-beat loop and its Flux setting. The eight Flux-off and Flux-on pairs produce the same voice schedule through takeover.
+
+GenErik previously required an existing shared-clock phase inside the loop. All four baseline cases returned no source preparation target because the phase fell outside their one-beat loop. Ordinary fixed-grid loops can now use the takeover path. The renderer prepares the rate at the live cursor and keeps the loop bounds and Flux continuation. Loop rolls, Hotcue tails, queued actions and active contacts still protect their existing clock.
+
+All 18 focused Mac cases passed. Both Key Lock settings kept master and headphone cue audible through an ordinary wrap. The streamed and resident renders matched sample for sample. Flux off exits at the audible position. Flux on exits at the continuing position in the one-beat fixture. All 64 non-loop archive regressions matched. The iOS ARM64 syntax check retained the existing Loop Recorder warning.
+
+The archive setup activates the loop immediately before the press. A separate attempt to warm the loop earlier left gaps in the replay. The controller evidence establishes tempo, bounds and scheduled voices. Exact original wrap audio and the Flux dismissal after takeover remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1004`. [Archive loop replay](../../tools/fidelity/arm_live_sync_loop.py) · [Renderer checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Flux clock and Loop Out after live Sync takeover
+
+R1005 seeds TDJ1's continuing Flux clock before a live Sync press. The takeover at `0x181CA8` uses that clock for the shared bar phase. With Flux off, the replay uses the reported voice position. The 128 archive cases vary deck order, prior master tempo, Key Lock, Flux, the time of Loop Out and the continuing position. Half the cases clear the renderer loop flag as a separate diagnostic.
+
+With Flux on, Loop Out at `0x183100` reads the continuing beat from `0x20C160` and passes it to the release voice at `0x1790E8`. All 32 Flux cases with the loop flag retained installed a voice within 1.33 source frames of that request. The first descriptor carried a deadline 523 to 527 output frames after the input at 44.1 kHz. The replay does not render that transition. The Flux-off setup did not supply a valid local clock for the same path, so the exact original Flux-off destination remains open.
+
+GenErik previously used the audible loop position as the new shared phase. All four Flux cases reproduced the phase error. The renderer now uses the continuing position during Flux takeover, and the Sync indicator reads the same position. GenErik still exits to the current continuing position with Flux on and to the audible position with Flux off. Its Loop Out command timing is unchanged.
+
+All 22 focused Mac cases passed. They cover half- and one-beat loops, both Key Lock settings, master and cue continuity, streamed preparation and a queued Play deadline. All 16 prior archive loop cases matched their saved output. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical timing and rendered TDJ1 fade onset remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1005`. [Archive replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Key Lock when both ordinary loops exit
+
+R1015 reruns 128 TDJ1 Loop Out cases through the native handler at `0x183100`. They match the R1005 results. In the 32 Flux-on cases with the renderer loop flag set, the handler reads the continuing clock at `0x20C160`. Its first replacement descriptor requests unity-cache audio at the projected position. The nominal deadline is 523 to 527 frames after Loop Out at 44.1 kHz. With Flux off and the loop flag set, the supplied local clock is invalid. The replay leaves the exact original landing and audible handoff open.
+
+GenErik previously rebuilt both Key Lock processors in the callback after the two ordinary Loop Out commands. This took 0.77 to 0.87 ms of Mac thread CPU across the eight short-callback cases. The transport now uses its existing rebuild limit for an ordinary loop release. At 64 and 128 frames it uses varispeed on the second deck for one callback as Key Lock rebuilds on the first deck. At 512 frames both rebuild in the same callback.
+
+The Mac fixture confirms both loops exit at command acceptance. Flux off resumes from the audible cursor. Flux on resumes from the continuing cursor in the phase-aligned fixture. Both output buses stay audible and match a staged control sample for sample. The first short callback now uses 0.38 to 0.46 ms of thread CPU on the rebuild. All 12 simultaneous exit cases and 36 focused Mac regressions passed. All eight TDJ1 loop Key Lock regressions also matched. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Native two-deck audio and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1015`. [Archive Loop Out replay](../../tools/fidelity/arm_live_sync_loop_out.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Native ordinary Loop Out with Flux off
+
+R1016 runs TDJ1's native Loop On at `0x183100` before the Sync press. It retains the ordinary loop flags at `voice+0x58` and `voice+0x59`. The earlier replay set `voice+0x144`, which selects the slice voice. That replay reached the local clock query without a valid clock. The ordinary Flux-off path bypasses that query.
+
+The controller rounds the current shared clock up to a whole beat. It queries the deck position at that future beat through the player vtable at `0x183362`. In the tested cases, it rounds the projected source beat down for loops through 2,456 ticks and up for longer loops. One beat is 4,096 ticks. The half-beat case selects Loop In. The one-beat case selects Loop Out. The two-beat case selects either Loop Out or the preceding source beat. The controller clears its loop indicator at the press. The separate voice descriptor carries the future replacement time.
+
+All 240 archive cases passed. They cover both decks, two prior master tempos, both Key Lock settings and six release times. The tested loop lengths include 2,456 and 2,457 ticks. The replay renders the first replacement voice with tagged unity-cache PCM. The new voice becomes audible 254 frames before its nominal deadline. This measures the incoming voice. Verify the outgoing mix and replay the specific tablet dismissal event before changing its timing.
+
+GenErik's waveform dismissal and Loop Out both send `TDJ_LOOP` with the enable flag clear. The immediate release retains the audible source position when Flux is off. All 29 focused Mac cases passed for the existing behavior. The new archive result establishes a difference in the synced controller path. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1016`. [Ordinary loop replay](../../tools/fidelity/arm_ordinary_loop_out.py) · [Transport cases](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Synced release from the Loop button
+
+R1017 sends Loop Off message `0x96` through TDJ1's dispatcher at `0x2A710` with the ordinary loop state active. The call at `0x2CBBA` reaches the same transport routine as R1016. All 240 tablet cases match the direct replay for the cut beat, source landing and incoming audio onset. The replay stops after the native transport call returns.
+
+GenErik's performance dock Loop button now schedules an ordinary fixed-grid exit on the next whole beat when Sync is on and Flux is off. The renderer projects the existing loop cursor to that beat and applies the measured source rounding rule. Source preparation uses the same calculation. The existing loop stays audible until the cut. The release uses the short-callback Key Lock rebuild limit when both decks qualify.
+
+The resident test reproduces the early release on the previous transport. After the change, the loop plays sample for sample against a held control through the deadline. The Mac check covers half-, one- and two-beat loops with Key Lock on and off. The streamed case uses the actual button action and reports no source preparation failures. All 33 focused Mac cases passed. The iOS ARM64 syntax check retained the existing Loop Recorder warning. The waveform dismissal still follows its existing release rule. The loop highlight follows the audible state. TDJ1's outgoing fade, tablet touch producer and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1017`. [Tablet message replay](../../tools/fidelity/arm_ordinary_loop_out.py) · [Renderer checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Outgoing audio at synced Loop Off
+
+R1018 replays the tablet Loop Off message and renders old and new voices separately through `0x194C40`. The original release retires the old group through `0x18E3B0` at the nominal deadline. The incoming voice starts 254 samples early at 44.1 kHz. The old voice ends one or two samples before the deadline. Both use linear gains. The combined tagged signal remained audible in all 96 cases. The fixture covers half-, one- and two-beat loops on both decks with Key Lock on and off after takeover. Both voices use unity-rate audio in this fixture.
+
+GenErik previously kept only the outgoing voice through the deadline. All six baseline cases show the missing pre-roll in the tagged master signal. The renderer now reads the incoming unlooped PCM during the 255-frame lead. It uses the observed gains and changes the playhead at the deadline. The existing smoothing applies when the pre-roll cannot complete. Source planning reserves the incoming lead before admitting the release. Combined master output stays audible and the other deck's isolated headphone signal stays stable.
+
+The host check covers 64-, 128- and 512-frame callbacks, both Key Lock settings at unity and a press 32 frames before the deadline. All 87 focused Mac cases passed. They include the streamed button case and 48 grid reset regressions. All 240 archived release deadlines matched the prior result. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Exact one-sample retirement variation, time-stretched Key Lock, the tablet waveform dismissal and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1018`. [Archive mix](../../tools/fidelity/arm_ordinary_loop_out_audio.py) · [Transport checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Time-stretched Key Lock at synced Loop Off
+
+R1019 changes the shared tempo at `0x416E8` and consumes the change at `0x4C084` before sending tablet Loop Off. Both voice requests use the stretched cache at the selected rate. The 48 archive mixes cover 0.75×, 0.8×, 1.171875× and 1.25× on both decks, three loop lengths, two press times and 64- and 128-frame callbacks. The outgoing voice and the incoming pre-roll overlap without silent frames. First incoming audio remains 254 samples before the deadline at 44.1 kHz. Gain deviates from the unity envelope by about one gain step in the tagged replay. All 96 unity cases matched the prior output.
+
+GenErik previously omitted the incoming pre-roll when Key Lock stretched the track. All four resident baseline cases lacked the prepared voice and the early incoming signal. The accepted Loop Off command now starts preparation on the same worker that prepares a scheduled grid reset. The worker uses the unlooped destination for the incoming voice. The renderer mixes the lead then adopts the prepared processor at the chosen source frame. If the worker misses the lead, the existing release smoothing still applies.
+
+The Mac fixture covers resident and streamed sources at 0.8× and 1.25×. It checks the incoming pre-roll, the source landing and the isolated headphone signal. No Key Lock rebuild begins for the exiting deck in the callback that cuts or in the following callback. All 87 focused Mac cases passed after a retry. One streamed grid reset first reported a cold source. Its isolated suite passed all 48 cases. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music, waveform dismissal and physical A10X acceptance remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1019`. [Archive replay](../../tools/fidelity/arm_ordinary_loop_out_audio.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Two-finger tap to end a waveform loop
+
+R1020 runs TDJ1's second-contact setup at `0xF51B6`, motion check at `0xF6590`, timer check at `0xEDD00` and release handler at `0xF5720`. A second finger that joins while the first timer is active starts a 108 ms tap window. Horizontal motion over 16 points on either finger clears the tap. The archive has 60 ms and 90 ms first-contact timer values. The replay supplies each timer before it runs the second-contact handler.
+
+Across 480 archive cases, 96 first lifts send Loop Off message `0x96`. The dispatcher passes it to the same ordinary Loop Off handler as the button. The surviving finger's release clears its contact record in the normal playback state. It issues no further Loop Off. The replay covers both lift orders, unrelated contact release, both timers and travel on either side of 16 points.
+
+GenErik now recognises a quick tap over an active ordinary waveform loop. It uses the 90 ms first-contact window and the measured second-contact limits. The first owned lift sends the same scheduled release as the Loop button. The existing downward swipe still waits for both contacts to lift. The baseline Mac test reproduces the missing queued exit on both lift orders.
+
+All 16 focused Mac cases passed. They cover the quick tap, downward swipe, Flux exit with streamed audio, loop motion and cancellation, and streamed release from the Loop button. The iOS ARM64 Swift parse passed. The physical first-contact timer selection and audio during simultaneous mixer use remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1020`. [Touch and dispatch replay](../../tools/fidelity/arm_waveform_loop_tap.py) · [GenErik gesture checks](../../Replica/Tests/TDJInterfaceTests/GestureWorkflowTests.swift)
+
+### Synced Play against an ordinary synced loop
+
+R1006 runs TDJ1's Play handler at `0x4CED8` after live Sync takeover inside an ordinary loop. The handler projects the shared mixer clock at the input frame through `0x1737C8`. It passes that clock tick to the deck scheduler at `0x181338`. Independent changes to the audible and continuing positions leave the planned entry the same.
+
+The 192 native cases cover both deck orders, both Key Lock settings, Flux on and off and two input times after takeover. Prior master tempo is 96 BPM. The replay records 64 immediate entries and 128 queued entries. The 24 archived second-press cases and 1,462 ordinary scheduler comparisons also passed.
+
+GenErik previously used the wrapped audible playhead to plan and time the entry. In both baseline deck orders, a cue at beat 0.25 queued for shared beat 6. A cue at beat 0.95 queued for beat 7. With the shared clock at beat 4.5, the first cue now enters immediately at source beat 0.5. The second cue rounds to source beat 1 and queues for shared beat 5.
+
+Source preparation and render acceptance use the shared clock when Play references an ordinary synced loop. All 59 focused Mac cases passed. The new fixture checks both start paths and cancellation at the queued deadline. The iOS ARM64 syntax check passed with the existing Loop Recorder warning. R1007 measures the [playback fade](#audible-start-and-late-cancellation-against-a-loop). Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1006`. [Archive replay](../../tools/fidelity/arm_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Audible start and late cancellation against a loop
+
+R1007 runs the TDJ1 Play handler through the voice installer at `0x18F24A` and the mixer at `0x194C40`. The 64 tagged renders cover both deck orders, Flux and Key Lock on and off, and 64- and 128-frame callbacks at 44.1 kHz. The reference loop stayed audible throughout. The Play command preserved its existing voice schedule.
+
+In all 32 queued cases the first nonzero sample arrived 254 frames before the installed deadline. In all 32 immediate cases it arrived one frame after the input. The gain checkpoints match a linear fade of about 256 samples.
+
+GenErik keeps ordinary queued Play silent through the wait. A second press can cancel at the deadline and restore the exact selected frame with no incoming audio. The normal start begins its existing short fade at the deadline. Keep this difference so late cancellation can remain silent. GenErik verifies the reference signal on the master and the isolated headphone cue during both paths.
+
+All 35 focused Mac cases passed. The 192 scheduler regression cases matched R1006. The archive fixture warms the cache with tagged PCM. R1008 checks [cold entry](#cold-synced-play-against-a-running-loop). Paired music and physical listening remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1007`. [Archive mixer replay](../../tools/fidelity/arm_rendered_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/SyncRestorationTests.swift)
+
+#### Cold Synced Play against a running loop
+
+R1008 withholds the incoming source cache and runs the TDJ1 mixer at `0x194C40`. The original voice keeps its planned source and deadline and advances silently during the missing read. It first becomes audible one sample after the fade can render from the ready cache. All 96 reference-loop renders stay audible. The cases include both deck orders, Flux, Key Lock and deliveries more than a beat after the deadline.
+
+Replanning at beat 5.25 queues a fresh Play for beat 8 in both warm controls. The renderer now sends the original source frame and deadline back with the cold response. Source preparation and the renderer retry use that plan. A cold Play scheduled for beat 4 still starts there if its cache arrives at beat 3.75. If the cache arrives at beat 5.25, the deck joins 1.25 beats into the original entry.
+
+The change covers a fixed-grid incoming deck without its own loop when Synced Play references an ordinary synced loop. All 38 focused Mac cases and 64 warm archive regressions passed. Both reference buses match the uninterrupted control while the incoming cache is cold. The iOS ARM64 syntax checks passed with the existing Loop Recorder warning. R1009 checks a [synced reference running without a loop](#cold-synced-play-against-an-unlooped-deck). Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1008`. [Archive mixer replay](../../tools/fidelity/arm_cold_synced_play_flux.py) · [GenErik checks](../../Replica/Tests/TDJInterfaceTests/ColdPlayCancellationTests.swift)
+
+#### Cold Synced Play against an unlooped deck
+
+R1009 runs the TDJ1 Play handler and mixer with a synced reference running without a loop. The 96 archive renders cover immediate and queued entries, both deck orders, Key Lock and two callback sizes. The incoming voice keeps its scheduled entry and advances silently during the cold read. The reference stays audible, including when the cache arrives more than one beat late.
+
+GenErik previously discarded the incoming plan when the reference had no active loop. A late source could therefore choose a later bar. The renderer now preserves the selected source frame and deadline with a steady, fixed-grid synced reference. For an unlooped reference, it converts the wait to the shared clock using the reference deck's playback rate. The host tests compare the cold retry with the source frame and deadline captured from a warm twin.
+
+All 45 focused Mac cases and 96 loop-reference archive regressions passed. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music and physical timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1009`. [Archive mixer replay](../../tools/fidelity/arm_cold_synced_play_unlooped.py) · [GenErik checks](../../Replica/Tests/TDJInterfaceTests/ColdPlayCancellationTests.swift)
+
 ### Second Play during an ordinary queued start
 
 R859 runs both presses through the archived button handler at `0x4ced8`, scheduler at `0x181338` and voice setup at `0x1791e0`. The mixer renders cached PCM between presses and after the second press. The display report at `0x17f468` runs before the second press. The fixture supplies a running reference clock, eligible reference deck, fixed grid and prepared source. [Archive sequence replay](../../tools/fidelity/arm_queued_play_sequence.py)
@@ -3602,6 +3832,36 @@ Live enables now share the short-callback budget with scratch returns. An enable
 
 The nine Mac cases compare master and isolated headphones sample for sample with a control, and check Sync and exact source advance. They cover resident and prepared file-backed audio. All 36 focused core cases, six interface cases, 48 archive cases and iOS ARM64 syntax checks passed. A parallel regression run exhausted the shared test stream pool. All Stop cases passed in the serial run. A10X callback cost, matched stretch audio and Key Lock changes at Loop Out remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r942`.
 
+#### Key Lock when both decks start together
+
+R1010 starts two TDJ1 voices at `0x1791E0` on the same mixer clock. Both request their stretch-cache entries before the first callback. With prepared entries, both first become audible one sample after the callback begins. All 12 native cases cover 96 and 150 BPM, 64-, 128- and 512-frame callbacks and both command orders. The archive fixture does not time the cache worker.
+
+GenErik's ordinary Play path bypassed the short-callback limit for Key Lock starts. In four 64- and 128-frame baseline cases, the two primes used a combined 0.75 to 0.87 ms of Mac thread CPU in one callback. Recording was active in half of those cases. Play now marks the processor as pending after it accepts the start. That sends the rebuild through the existing limit.
+
+Both decks still start and advance together. With 64- or 128-frame callbacks, the second deck uses varispeed at the requested tempo for the first callback. Its Key Lock processor starts in the next callback. At 512 frames both processors can start together. The Mac fixture compares master and isolated headphone output with a control that enables the second processor on that same callback. It also checks the recording frame count.
+
+The single primes used 0.37 to 0.42 ms of Mac thread CPU per short callback. The nine start cases cover resident and streamed sources and active recording. All 95 focused Mac cases passed. The 16 archive handoff regressions matched their prior results, and 12 archive recording checks passed. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical callback timing and paired music remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1010`. [Archive voice replay](../../tools/fidelity/arm_dual_key_lock_play.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Key Lock after simultaneous waveform drops
+
+R1011 runs two ordinary TDJ1 seeks through `0x1806F4` and the voice mixer at `0x194C40`. With both decks playing from prepared Key Lock caches, each seek requests unity-cache PCM at the destination and 255 frames before it. Both replacements become audible one sample after the callback starts. Both outgoing voices remain audible through sample 254. All 12 tagged cases stay continuous across both command orders, two tempos and three callback sizes. The replay supplies the resolved source positions.
+
+GenErik's waveform release sends a source drop through `PlaybackController.dropWaveform`. Both render commands preserve their exact fractional landing positions. In four short-callback baseline cases the two processor rebuilds consumed 0.77 to 0.85 ms of Mac thread CPU in one callback.
+
+Live waveform drops now use the existing Key Lock rebuild limit. Both decks land at their requested frame on acceptance. At 64 and 128 frames, the second deck keeps playing at the requested tempo through one bypass callback. Its processor starts in the next callback. The test compares master and isolated Cue sample for sample with a control that stages the second rebuild.
+
+All 79 distinct Mac cases and 346 archive regressions passed. In the focused rerun, the short callbacks each spent 0.41 to 0.44 ms of Mac thread CPU on one rebuild. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Physical touch timing, A10X callback cost and paired music remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1011`. [Archive seek replay](../../tools/fidelity/arm_dual_key_lock_seek.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Key Lock at simultaneous scheduled jumps
+
+R1012 runs TDJ1's Overview source and clock selection at `0x1808FE` and `0x4D8F0`, then passes both results through the deck scheduler at `0x181338`. Both replacements are installed for the same bar. They request the prepared stretch cache for their own tempo ratios. All 12 native cases begin replacement audio 254 samples before the scheduled beat. The outgoing voices remain audible through the sample before the beat. The cases cover both command orders, two tempos and three callback sizes.
+
+GenErik's normal quantized jumps and Overview jumps used both Key Lock rebuilds in the callback containing the cut. The four short baseline cases used 0.76 to 0.81 ms of Mac thread CPU for the two rebuilds. The renderer now applies the existing rebuild limit when an ordinary queued jump reaches its deadline.
+
+Both decks enter the requested source position at the original beat and keep advancing at the requested tempo. The second deck uses varispeed through the rest of a 64- or 128-frame callback. Its Key Lock processor starts in the next callback. The host fixture compares master and isolated Cue with a control that enables the second processor on the same callback.
+
+All 48 distinct Mac cases and 39 archive regressions passed. The focused run places the cut at callback start or 17 samples inside it. Both buses match the staged control sample for sample. Each short callback spent 0.36 to 0.42 ms of thread CPU on one rebuild. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music and physical timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1012`. [Archive jump replay](../../tools/fidelity/arm_dual_key_lock_stripe_jump.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 ### Key Lock during a full mixer command queue
 
 R981 fills the 127 standard render slots while both decks play. Deck A is synced at 1.25× on master. Deck B is isolated in the headphones. The fixture sends one or two Key Lock presses through the controller and checks the requested state, the renderer and the displayed control. All four resident baseline cases reject each press when the queue is full.
@@ -3609,6 +3869,14 @@ R981 fills the 127 standard render slots while both decks play. Deck A is synced
 Key Lock now uses the existing transport retry queue. A second press before delivery replaces the first request for that deck. The display follows the renderer's accepted state. All eight resident and file-backed cases pass. Both decks advance by the expected source frames. Deck B's isolated headphone PCM stays sample-exact and Deck A stays audible on master. All 28 focused Mac cases and the iOS ARM64 Swift parse passed.
 
 The TDJ1 replay follows the deck toggle at `0x186728` and the voice update at `0x17C668`. The selected archive profile schedules the handoff 27,170 frames after enable and 1,024 after disable at 44.1 kHz. All 16 tagged archive renders passed, including eight with a loop. GenErik keeps its existing blend timing and short-callback budget. The archive supplies prepared audio. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r981`. [Archive replay](../../tools/fidelity/arm_key_lock_handoff.py)
+
+### Live Key Lock transition on stereo music
+
+R994 feeds identical stereo PCM into the archived Key Lock cache and GenErik's production transport. TDJ1 runs its own stretch cache, toggle and voice mixer at `0x194C40`. GenErik renders the master and an independent headphone cue through the existing mixer. Each engine has a separate control that continues playback without the toggle. At the command, the two source cursors agree within 0.6 source frames. The fixture uses prepared archive PCM and resident GenErik PCM.
+
+All 16 pairs use two music excerpts, 128-frame callbacks, 0.8× and 1.25×, Key Lock on and off, and either ordinary playback or a one-beat loop. In the first 256 samples after the command, the TDJ1 renders match their held controls. GenErik changes the audio in that first window. Its level change ranges from −2.41 to +0.51 dB against the held controls. In the 255-frame archive mixer fade, TDJ1's level change ranges from −6.01 to +0.50 dB. These ranges use different response times and program material at each window.
+
+TDJ1's first sample change occurs 26,915 output frames after enable and 769 after disable. GenErik's first sample changes at the command frame. Both renders stayed audible from the toggle through the end of the capture. The GenErik headphone cue stayed sample-exact throughout. All 16 tagged archive regressions also passed. GenErik keeps its immediate blend. Paired listening, physical timing and the analogous live Sync and Stutter mixes remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r994`. [Paired replay](../../tools/fidelity/compare_key_lock_toggle.py)
 
 ### Live Key Lock changes at Loop Out
 
@@ -5043,6 +5311,16 @@ When the unity cache is ready on callback zero or one, the mix remains audible t
 
 Six Mac cases used a 440 Hz source at 0.8×, 1.25× and 1.5× with Key Lock on and off. Resident and streamed output agreed. With Key Lock on, the settled pitch after the cue stayed within 0.002 Hz of 440 Hz. GenErik currently fades from its last mixed sample when the outgoing voice is spectral. The original's later transport updates, paired musical pitch and processed audio on the A10X remain open. Per-case requests, mix measurements and diagnostic attempts are under `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-08-r790/`. [Key Lock Hotcue replay](../../tools/fidelity/arm_playing_hotcue_keylock.py)
 
+#### Key Lock when both playing Hotcues fire
+
+R1013 presses both TDJ1 pads through `0x34780` on one mixer clock. Both incoming voices request unity-cache PCM at the cue and 255 source frames before it. With a ready cache, both fade in from the first nonzero sample while the outgoing stretched voices continue through sample 254. Releasing both pads sends no further cache request and leaves Key Lock enabled. All 12 native cases cover two tempos, three callback sizes and both press orders.
+
+GenErik previously rebuilt both incoming Key Lock processors in one callback. Across the eight short-callback baseline cases, the two rebuilds took a combined 0.80 to 0.90 ms of Mac thread CPU. The accepted pad press now uses the same short-callback rebuild limit as an ordinary waveform drop.
+
+Both cues still dispatch on the same frame. The first callback at 64 or 128 frames uses varispeed for the second incoming voice while its outgoing tail fades as before. Key Lock starts on that incoming voice in the next callback. The host fixture checks the saved cue, the pre-roll cursor and both output buses with and without active loops.
+
+All 39 focused Mac cases and 52 archive regressions passed. The short callbacks each used 0.43 to 0.51 ms of thread CPU on one rebuild. Both buses matched the staged control sample for sample. The iOS ARM64 syntax check retained the existing Loop Recorder warning. Paired music and hardware timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1013`. [Archive pad replay](../../tools/fidelity/arm_dual_key_lock_hotcue.py) · [GenErik checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
 #### Rate updates after a playing Hotcue
 
 R791 extends the archived pad and mixer replay to 45,056 frames, about 1.02 seconds at 44.1 kHz. The six cases start at 0.8×, 1.25× or 1.5× with Key Lock on. Sync and Flux are either both off or both on. The source worker supplies tagged PCM and the mixer uses a fixed output clock multiplier.
@@ -5853,6 +6131,144 @@ The GenErik baseline starts both Key Lock processors in one short callback at to
 The Mac fixture checks every sample for an audible signal on master and isolated Cue. Master matches a single-deck control sample for sample, and both source positions match each expected column. The measured start cost in short callbacks fell from 0.72–0.84 ms of Mac thread CPU to 0.36–0.42 ms per callback.
 
 All 57 focused Mac cases passed, including four streamed Stutter regressions. The iOS ARM64 C syntax check passed with the existing loop recorder warning. Paired transition audio and A10X cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-09-r990`.
+
+#### Rendered fractional Stutter boundaries
+
+R995 captures the archived Stutter commands after the native beat-to-frame conversion. It supplies a 120 BPM output clock and runs the original install at `0x18F24A` and renderer at `0x194C40`. The replay loads tagged stereo PCM into the cache, then mixes all scheduled Stutter voices in order. GenErik renders the same tagged source in its production transport. The host supplies the fixed-grid ranges from the same cadence calculation used by the interface.
+
+The sixteen paired renders cover half and third repeats, two and five columns, both slice widths and 64- and 128-frame callbacks. Across 152 column changes and group wraps, neither mixer returned a silent stereo sample in the measured windows. At 128 frames after each deadline, GenErik's source read agrees with TDJ1 to within 0.875 frames. With a constant right channel, TDJ1's largest gain deviation from its settled level was 1.56%. GenErik kept that channel steady. The independent GenErik headphone cue stayed sample-exact.
+
+The fixture runs one Stutter deck at unity with a steady peer on the GenErik cue bus. The source comparison covers the settled frame. The level and silence checks cover the transition window. All 216 archive scheduler regressions and nine focused Mac cases passed. Simultaneous non-unity archive voices and music splices remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r995`. [Paired replay](../../tools/fidelity/arm_rendered_stutter.py)
+
+#### Fractional Stutter at changed tempos
+
+R996 keeps the source grid at 120 BPM. It sets the TDJ1 mix clock to 90 or 150 BPM and enables Key Lock. The planner at `0x1771A8` and the group threshold at `0x17A1CE` use the mix tempo to expand repeats below 650 output frames per column. Dispatch at `0x17B118` converts each tick deadline to a frame. The installer at `0x19414C` stores a stretch-cache cursor with a 255-frame output lead.
+
+At 150 BPM, a half repeat of a 256-tick column would take about 551 output frames. TDJ1 doubles it to about 1,103. GenErik's baseline missed four of five column transitions in the five-column test. `WaveformGestureSession` now takes the current renderer speed and converts the output minimum to source frames. It applies the same minimum to a single slice and to a group of slices.
+
+The archive replay used prepared tagged PCM and ran 32 cases across both tempos, two slice widths, two contact ranges and two callback sizes. All 304 windows across column changes and wraps stayed audible. The constant channel deviated by at most 1.97%. All 14 focused Mac cases passed. They cover the waveform-to-renderer deadlines, streamed slices and the Key Lock start budget.
+
+The paired unity replay passed all 152 boundaries, including the isolated GenErik cue. The changed-tempo audio replay covers one archive deck. Simultaneous non-unity decks, music splices and live tempo changes during a held Stutter remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r996`. [Archive replay](../../tools/fidelity/arm_rendered_stutter.py) · [Waveform fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift)
+
+#### Two Loop Stutter decks at changed tempos
+
+R1021 installs two groups of native Stutter descriptors through `0x18F24A`. The groups wrap after two and five columns. Both use one output clock and share prepared tagged PCM. The calls to `0x194C40` share an output buffer. The combined render equals the sum of two separate renders across 271,424 stereo frames.
+
+The GenErik fixture sends both holds through `TDJ_TOUCH` and renders with `tdj_render_buses`. Across 16 cases at 90 and 150 BPM, both selected signals stay audible through all 160 changes. Deck A's master audio matches a control with Deck B outside Stutter. Reversing Deck A's polarity leaves Deck B's headphone cue sample-exact over 104,412 frames. Across 2,466 position checks away from the cut, the largest difference is 2.017 source frames. The largest change in the constant channel is 1.97% in the archive and 0.58% in GenErik.
+
+All 152 paired unity boundaries and 304 single-deck changed-tempo boundaries reproduced byte for byte. Nine Mac regression cases passed. They cover streamed Stutter and Key Lock rebuilds across simultaneous wraps. The 64- and 128-frame callbacks each kept one rebuild per callback. The 512-frame callbacks ran both rebuilds together.
+
+The replay uses two- and five-column holds, half and third repeats, and 64- and 128-frame callbacks. It supplies prepared archive cache data and calls the archive voice mixer directly. Paired music splices, tempo edits during a held repeat, archive headphone routing for this case and A10X callback cost remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1021`. [Paired replay](../../tools/fidelity/arm_rendered_stutter.py) · [GenErik renderer fixture](../../tools/fidelity/stutter_render_probe.c)
+
+#### Tempo edit during a held Loop Stutter
+
+R1022 traces the native clock update at `0x4C898` to the deck method `0x182020`. The fixture runs the native clock rebase at `0x173838`, then feeds the old and new clocks to that deck method. The held Stutter branch in `0x176E10` calls `0x1771A8` again with the new tempo. It retains the registered group period and does not issue the ordinary outgoing-voice retirement call. The fixture supplies a renderer position at the edit tick to check the continuation of an active group.
+
+In the five-column half-repeat example, a change from 120 to 150 BPM retains a 640-tick group period. The new advance between columns grows from 128 to 256 ticks. The requested cycle plays three of the five columns and the last request overlaps the following wrap by five output frames. Over the full sweep the fixture captures 270 overlapping request pairs and also sees spacing between future requests. These are mixer requests. The replay does not recover the audio that every installed voice contributes through the edit.
+
+GenErik updates the playback rate and leaves the original source spans in place. At matched output frames, 885 of 954 checks differ from the archived Stutter requests by more than four source frames. The largest difference is 2,763.25 source frames. The baseline GenErik master and headphone cue stay audible through 1,127,686 frames. All 96 cases use a 120 BPM source grid. They cover two and five columns, two repeat fractions, two slice widths and four shared tempo changes.
+
+All 216 archive scheduler regressions passed. The 16 fixed-tempo two-deck comparisons reproduced byte for byte. The archive still needs a rendered handoff with any old voices that remain active across the edit. The production change remains open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1022`. [Tempo replay](../../tools/fidelity/arm_live_stutter_tempo.py) · [GenErik renderer fixture](../../tools/fidelity/stutter_render_probe.c)
+
+#### Archive Stutter audio across a tempo edit
+
+R1023 captures the full renderer commands before and after the tempo edit. It runs their native installer at `0x18F24A` and voice mixer at `0x194C40`. The same prepared PCM supplies both rates. The test uses 32 tempo and slice combinations with 64- and 128-frame callbacks. All 64 unchanged-clock controls stay audible.
+
+With old requests limited to deadlines before the tempo edit, 20 cases contain silent frames. With old requests retained until the first replacement cut, four cases contain silent frames. In a five-column half-repeat example at 120 to 150 BPM, retaining the additional old requests removes a 272-frame gap. The replay sets these admission limits explicitly. Neither limit establishes what the running app admits.
+
+The touch handler also sends a direct preview command. The voice updater at `0x17AF2A` queries its renderer at `0x18F6F2`. An advancing cursor keeps the direct voice active. With a pending comparison, an unchanged cursor retires it. An absent renderer clears the flag. The replay supplies each renderer report. The scheduled-voice mixes do not include this direct preview, so the measured gaps describe the replay conditions.
+
+The 96 paired timing cases, 16 unity renders and 16 paired fixed-tempo renders reproduced byte for byte. The production tempo path stays open until the renderer report and voice admission are tied to the same render clock. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1023`. [Mixer replay](../../tools/fidelity/arm_rendered_stutter_tempo.py) · [Tempo and voice replay](../../tools/fidelity/arm_live_stutter_tempo.py)
+
+#### Direct Stutter audio and replacement admission
+
+R1024 installs the direct preview command and renders it with the archived mixer. The tempo update goes through the native controller at `0x4C898` during that render. `0x18F6F2` reads the installed voice's source cursor for `0x17AF2A`. The fixture uses this same cursor for the tempo edit. The rebuilt group starts earlier on the beat clock than it did in the R1022 replay, which supplied elapsed group time as its report.
+
+All 64 cases cover two- or five-column half repeats at 120 to 150 BPM or 150 to 90 BPM. While the direct flag stays active, its audio and cursor reports match the unchanged-tempo control sample for sample. The direct voice stays audible after the initial fade starts and through a wrap. The native update at `0x176CD0` issues no replacements while the direct flag is active. A controlled double poll of the same rendered position retires the voice when a cursor comparison is pending. The following update issues replacement requests. The test captures those requests at the installer call. The first audible replacement remains open.
+
+The verified state is a direct preview with prepared tagged PCM. The GenErik timing baseline changes the held Stutter playback rate at the tempo edit. The archive's normal transition from direct to scheduled playback, the first audible replacement after retirement and the Key Lock path remain open. The 96 earlier timing cases and 64 staged mixer cases reproduced byte for byte. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1024`. [Direct voice replay](../../tools/fidelity/arm_direct_stutter_voice.py)
+
+#### Hold the Stutter rate through a shared tempo edit
+
+R1025 runs the archived touch path around `0x36584` and `0x36616`. With the deck's playing report set, four contact changes issue direct preview commands. They are the first touch, second touch, second-finger move and first lift. The final lift sends no new direct preview. With the report clear, these same contact changes send no direct preview. All 32 cases passed across both repeat fractions, Sync and Flux settings and two supplied quantize intervals.
+
+GenErik now keeps the audible rate of an active fractional Stutter on a playing, synced fixed-grid deck through a shared tempo edit. The edited shared clock still advances the peer deck and the underlying position that Flux uses. A new range takes the current rate when it starts. Lift keeps the existing Flux destination choice and resumes at the current rate. The stream request covers the held rate and the current transport rate.
+
+All eight resident baseline cases changed the held audio and playhead at the tempo edit. All 16 resident and prepared file-backed cases now keep the held master PCM and source positions sample-exact against their unchanged-tempo controls through wraps. They check Key Lock, Flux, retarget, release and audible headphone cue. All 45 closest regressions passed. The iOS ARM64 syntax check passed with the existing loop recorder conversion warning. The archived first scheduled replacement after natural direct voice retirement and physical A10X timing remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1025`. [Archive touch replay](../../tools/fidelity/arm_stutter_direct_launch.py) · [GenErik audio checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### First audio after the final Stutter lift
+
+R1026 replays the first lift to capture the remaining contact's preview command. It loads that command into TDJ1's renderer, applies the native shared tempo edit and invokes the final-lift transport handler at `0x183afa`. The loop update runs through `0x17e8c4`, `0x17a688` and `0x18f6b2` to the live renderer. The fixture supplies the playing report, the parent loop choice and tagged PCM.
+
+All 32 release comparisons passed at 44.1 kHz. Each compares the release with a hold on the same clock. The PCM and cursor match for the first 14–37 complete 64-frame blocks. With a parent loop, the existing renderer changes bounds and plays through the former slice edge without a silent sample. Four extended cases also passed through the parent loop wrap on the same renderer. Without a parent loop, the release clears the renderer's loop flag and its direct report retires near the former slice edge. Both Flux settings agree across the observed windows.
+
+GenErik drops the held rate on the release command. All 32 Mac cases passed with both immediate lift and retarget before lift. They check that GenErik uses the edited rate from its Flux-selected frame. The first run submitted the immediate release without a preparation ticket. Two streamed Key Lock cases failed. The passing run prepares the source with the release command's targets.
+
+All 64 earlier direct-voice cases also passed. The next archive comparison needs a scheduler call on the render clock after retirement without a parent loop. Advancing directly to the cached refresh frame produces requests with source frame zero in the current fixture. Those requests cannot establish the audible landing. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1026/`. [Archive renderer replay](../../tools/fidelity/arm_stutter_tempo_release.py) · [GenErik audio checks](../../Replica/Tests/TDJCoreTests/KeylockPrimeProbeTests.swift)
+
+#### Stutter reactivates the stored loop
+
+R1027 starts the archived Stutter gesture with stored loop bounds and the loop disabled. The first contact calls `0x18371c`. The deck setter at `0x182ada` enables the loop. The second contact and the first lift leave its bounds intact. Separate replays supplied zero bounds and two other stored ranges. The setter enabled the loop in each case and left those bounds in place.
+
+Eight release cases kept the loop flag from the actual gesture. They ran the native display update at `0x17f468` and scheduler at `0x176cd0` on the render clock. The same direct renderer played through the parent loop wrap with both Flux settings and both tempo directions. No replacement command was sent. Eight controls cleared the loop flag before release. The direct voice retired near the slice edge and the display playing report cleared on the next poll. These controls exercise an injected state. The normal first-touch path enables the loop.
+
+GenErik's waveform path submits the slice as a touch command. It keeps the existing loop flag. The Mac fixture creates and dismisses a loop, starts playback and then presses a Stutter slice. Both Flux cases reproduced the gap. The loop stayed off on press and lift. The fixture and failing run are preserved beside the 16 archived results and 36 passing renderer regressions in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1027/`. The next fix needs the renderer to admit the retained loop and touch together, with prepared audio for both. [Archive display and scheduler replay](../../tools/fidelity/arm_stutter_release_display.py) · [GenErik waveform input](../../Replica/Sources/TDJInterface/WaveformTouch.swift)
+
+#### Restore the retained loop when Stutter starts
+
+R1028 carries the Loop Stutter intent from the waveform gesture to the renderer. A playing deck can restore its valid retained bounds when it admits the slice. Source preparation includes both the slice and the loop return. Flux retains its existing return position within the loop. A quantized touch enables the loop at the slice deadline. Lifting before that deadline cancels the restore and leaves the current audio running.
+
+The R1027 Mac baseline reproduced four loop-state failures across both Flux settings. The 16 updated cases check resident and file-backed sources, immediate starts, quantized starts, a second finger before the deadline and early lifts. They verify continuous output, retained bounds, continued Sync and the loop wrap after release. All 59 focused Mac regressions and 16 archive cases passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning.
+
+Paired musical phase after a shared tempo edit and an explicit Loop Off during a held Stutter remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1028/`. [Mac waveform fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift) · [Archived loop activation](../../tools/fidelity/arm_stutter_release_display.py)
+
+#### Loop Off during a held Stutter
+
+R1029 sends the tablet Loop Off message `0x96` through `0x2a710` while the direct Stutter renderer plays. The handler at `0x183100` clears both the parent loop flag and the slice flag. The direct voice remains active through the old slice edge. The later final lift sends no mixer command. Leaving the finger held produces identical outgoing and incoming PCM in all eight paired replays.
+
+With a shared tempo edit, the scheduled voice starts three beats into the source, at frame 66,150 in the supplied 44.1 kHz fixture. Its deadline matches the rebased voice origin plus three source-grid beats within one tick. This precedes the next whole beat of the master clock. The first audible sample arrives 254 output frames before the deadline. Both Flux settings give the same result.
+
+Source tags on the outgoing voice stall near the former slice edge while its PCM remains nonzero. The steady-clock controls had no replacement in the observed window. Those controls start from a captured direct preview and need a native ordinary Play setup to establish the full resume path.
+
+GenErik leaves the Stutter touch active when its performance dock sends Loop Off. Both Mac cases reproduced that state. With Flux on, the final lift also moved playback from frame 10,644 to 272 in the fixture. Preserve the failing case when changing the production path. The audio handoff must keep moving through the slice edge and the release must avoid a second seek. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1029/`. [Archive mixer replay](../../tools/fidelity/arm_loop_off_held_stutter.py) · [GenErik Loop Off path](../../Replica/Sources/TDJInterface/PerformanceControls.swift)
+
+#### End held Stutter from Loop Off
+
+R1030 routes Loop Off on a playing Stutter deck through the deck's touch-release queue. When the transport accepts the command, it clears the loop and the slice together. The last lift leaves the playhead alone. The other deck and its cue route keep their existing control path.
+
+After a shared tempo edit, the renderer retains the old rate and unwrapped source cursor until the next beat of the rebased source grid. It prepares the incoming voice and uses the existing splice mix at the edited rate. The outgoing source keeps advancing through the former slice edge. With a steady clock, GenErik continues from its current source frame without scheduling a seek. The supplied archive steady-clock comparison still needs ordinary Play before the Stutter gesture to qualify its longer return.
+
+The R1029 Mac baseline reproduced three failures across two Flux settings. The updated fixture checks the pressed state, final lift, old-rate source movement and the new-rate landing in the production waveform and dock path. An oversized callback exceeded the stream renderer's capacity. The next unpaced run exhausted the cache before the reader could service a later block. The final fixture uses 128-frame callbacks and gives the file worker time between them.
+
+All 86 Mac cases and eight archive comparisons passed. The iOS ARM64 syntax check passed with the existing recorder conversion warning. Paired music and physical A10X qualification remain open. Evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1030/`. [Mac fixture](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift) · [Archive mixer comparison](../../tools/fidelity/arm_loop_off_held_stutter.py)
+
+#### Lift while Loop Off waits for a file read
+
+R1031 blocks the read for the rebased beat during Loop Off. The fixture lifts the final finger while the read is blocked. With Flux on and off, eight 128-frame callbacks match the held-slice control sample for sample on master and headphone cue. After the read completes, the renderer clears the loop and slice in the same update and schedules the jump to the rebased beat. The lift adds no seek. This check uses the R1030 production code.
+
+The saved Mac logs are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1031/`. The steady-clock archive comparison still needs ordinary Play before the gesture. [Mac streaming fixture](../../Replica/Tests/TDJInterfaceTests/StreamedPlaybackIntegrationTests.swift)
+
+#### The ordinary playback plan after a steady-tempo Stutter
+
+R1032 traces the TDJ1 track planner at `0x176e10` and the scheduler at `0x176cd0`. The capture used by R1029 starts inside the gesture. It has no ordinary voice events or track end. The native planner supplies 13 ordinary events and an end position. The replay adds both to the captured Stutter state. With only the event vector, the native display update can still clear Play when the source reaches the fixture's zero end position.
+
+After Loop Off, the steady 120 and 150 BPM cases dispatch a replacement only when the fixture has the ordinary plan and track end. The descriptor selects source frame 22,050. Its first audio arrives 25,264 output frames after Loop Off at 120 BPM and 20,135 frames after Loop Off at 150 BPM. Both are 254 frames before their descriptor deadlines. The final lift leaves the PCM identical to the held-contact control with Flux on and off. The outgoing buffer can contain nonzero samples while its source stops advancing.
+
+The steady-tempo landing is still open. The replay combines a native event vector with a captured gesture and its timing fields. A separate probe confirms that the native slice entry at `0x17b980` retires the ordinary voice before it starts the direct slice. A continuous session still needs the live Play and Stutter registration paths to share the same source and clock. GenErik's steady exit continues from the current frame. The assembled reference does not establish a basis for changing it. Logs and the executable checksum are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1032/`. [Archive scheduler replay](../../tools/fidelity/arm_loop_off_held_stutter.py)
+
+#### Steady-tempo Stutter exit from ordinary Play
+
+R1033 uses one TDJ1 clock for ordinary Play, Stutter registration, the direct slice and tablet Loop Off. It runs the native planner at `0x176e10`, then ordinary or loop playback at `0x1791e0` or `0x179638`. The replay supplies a 120 BPM source grid, the parent loop bounds and the arguments for one half-rate Stutter column. The native registration at `0x1799b0` and slice entry at `0x17b980` run after audible playback. No captured voice state is copied into the session.
+
+All 16 archive comparisons passed at master tempos of 120 and 150 BPM. The first audio after Loop Off comes from the live slice cursor. The same renderer advances at one source frame per output frame for all 8,192 checked frames and passes the old slice edge. None of these frames is silent. The final lift leaves the PCM identical to the held-contact control with Flux on and off. Both 64- and 128-frame callbacks show the same result. A separate run at 150 BPM with Flux on and looped Play confirms the same rate for 65,536 frames.
+
+GenErik clears the slice at Loop Off and continues from the current frame at the deck's synced rate. All 20 Mac cases passed. The steady cases check one source frame per output frame at 120 BPM and 1.25 at 150 BPM. The apps agree on the landing policy and differ on the sustained rate when the master tempo departs from the source grid. Keep GenErik's Sync rate in this comparison. A paired two-deck run must establish how long TDJ1 holds the direct rate and how it returns to the shared clock. The evidence is in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1033/`. [Archive replay](../../tools/fidelity/arm_steady_stutter_loop_off.py) · [Mac checks](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift)
+
+#### Two-deck phase after steady-tempo Stutter Loop Off
+
+R1034 plays two 120 BPM sources on one clock at master tempos of 90, 120 and 150 BPM. The TDJ1 replay reads the mix after each deck contributes to it. Deck B's contribution matches its solo control sample for sample through Loop Off and the final lift. With Key Lock off, TDJ1 keeps Deck A's slice voice running at 1× for the full 65,536-frame window. Deck B follows the master tempo. Deck A gains 0.73 beat at 90 BPM and loses 0.76 beat at 150 BPM. The endpoint difference at 120 BPM is 0.012 beat. Both Flux settings give the same result.
+
+The GenErik Mac fixture uses the same master and source tempos and renders the same number of output frames at 44.1 kHz with Key Lock off. It checks source travel on both decks and separates Deck A on master from Deck B in headphone cue. Both decks continue at the synced rate, so their source positions advance by the same amount. Keep that behavior to preserve the beat relationship during a mix. All 24 focused Mac cases passed. A paired physical check remains open. The evidence and earlier fixture failures are in `/Volumes/iTunes/GenErik DJ Analysis/fidelity-reruns/2026-12-10-r1034/`. [Archive replay](../../tools/fidelity/arm_steady_stutter_loop_off.py) · [Mac timing and routing test](../../Replica/Tests/TDJInterfaceTests/HotcuePadPreviewTests.swift)
 
 ### Original WAV tracklist
 

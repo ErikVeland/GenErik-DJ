@@ -28,6 +28,8 @@ The FX drawer exposes three selector tabs and one shared XY pad, following the H
 
 A downward two-finger loop-dismissal route follows the historical S24 tutorial instruction. It commits after both contacts release; cancellation restores the prior loop. Thresholds and target-build equivalence remain unverified. `Validation/gesture-reference-workflow-tests.log` records five passing menu, EQ, pad-ownership, loop-release and cancellation checks. `gesture-reference-settings-tests.log` separately covers cue-preserving preference migration and FX persistence.
 
+A quick two-finger tap ends an active ordinary waveform loop on the first owned lift. The tap uses a 90 ms join window, a 108 ms second-contact window and a 16-point horizontal motion limit. With Sync on and Flux off, eligible fixed-grid loops release at the next whole beat. [Archive replay and host checks](../docs/coordination/fidelity-1.5.1.md#two-finger-tap-to-end-a-waveform-loop).
+
 The [29 October primary-frame review](../Analysis/Traktor-DJ-1x/sources/loop-dismissal-primary-frames-2026-10-29/review.json) supports S24's downward motion but cannot settle contact count or release timing. Official S16 describes a two-finger tap and must not be cited as downward-swipe evidence. Neither demonstration establishes target 1.6.8 behavior. No gesture rule changed after this review.
 
 ## Validation

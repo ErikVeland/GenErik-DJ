@@ -47,7 +47,7 @@ import TDJCore
             ).accessibilityLabel("EQ and filter for deck \(deck.rawValue.uppercased())").dockTarget(
                 buttons[1], originX: geometry.workArea.width)
             Button {
-                model.toggleLoopFromButton(deck: deck)
+                model.toggleLoopFromButton(deck: deck, syncedExit: true)
             } label: {
                 Image(systemName: "repeat")
             }.foregroundStyle(

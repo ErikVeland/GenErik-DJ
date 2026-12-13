@@ -3,6 +3,112 @@ import Testing
 
 @testable import TDJCore
 
+private enum LoopedReferenceStart: CaseIterable {
+    case immediate, queued, cancelled
+}
+
+@Test(arguments: [(DeckID.a, false), (.a, true), (.b, false), (.b, true)], LoopedReferenceStart.allCases)
+private func syncedPlayUsesTheSharedClockDuringALoop(layout: (DeckID, Bool), start: LoopedReferenceStart) throws {
+    let (reference, flux) = layout
+    let queue = start != .immediate
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: [Float](repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let leader = try core.reserveLoad(asset, deck: reference, grid: grid, sourceFrame: 10_000,
+                                      synced: true, loop: 8_000..<12_000, fluxEnabled: flux)
+    try core.submitPreparedLoad(generation: leader)
+    try core.play(deck: reference, generation: leader)
+    let follower = reference.opposite
+    let parked = queue ? 3_800.0 : 1_000.0
+    let generation = try core.load(asset, deck: follower, grid: grid, sourceFrame: parked, synced: true)
+    _ = core.renderOffline(frames: 8_000)
+    let before = try #require(core.snapshot())
+    try #require(before.masterBeat == 4.5 && before[reference].sourceFrame == 10_000)
+    let play = SourceControl.play(follower, generation)
+    let prepared = play.preparationTargets(snapshot: before, deck: follower, frames: asset.frames)
+    let expectedSource = queue ? 4_000.0 : 2_000.0
+    #expect(prepared.contains { $0.position == expectedSource })
+    try core.submit(play)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after[follower].sourceFrame == expectedSource)
+    #expect(after[follower].phase == (queue ? .queued : .playing))
+    #expect(after[follower].targetBeat == (queue ? 5 : nil))
+    #expect(after[reference].sourceFrame == before[reference].sourceFrame)
+    #expect(after[reference].continuingFrame == before[reference].continuingFrame)
+    if queue {
+        _ = core.renderOffline(frames: 2_000)
+        try #require(core.snapshot()?[follower].phase == .queued)
+    }
+    if start == .cancelled {
+        try core.submit(.play(follower, generation, cancelQueued: true))
+        _ = core.renderOffline(frames: 128)
+        let cancelled = try #require(core.snapshot())
+        #expect(cancelled[follower].phase == .paused)
+        #expect(cancelled[follower].sourceFrame == parked && cancelled[follower].targetBeat == nil)
+    } else if start == .queued {
+        _ = core.renderOffline(frames: 1)
+        let started = try #require(core.snapshot())
+        #expect(started[follower].phase == .playing)
+        #expect(started[follower].lastStartOutputFrame == before.outputFrame + 2_000)
+        #expect(started[follower].sourceFrame == expectedSource + 1)
+    }
+}
+
+@Test(arguments: [(DeckID.a, false), (.a, true), (.b, false), (.b, true)], [64, 128])
+func syncedPlayFromALoopKeepsTheReferenceAudibleThroughLateCancellation(
+    layout: (DeckID, Bool), block: Int
+) throws {
+    let (reference, flux) = layout
+    let rate = 44_100.0
+    let beatFrames = 22_050
+    let wait = beatFrames / 2
+    let parked = Double(beatFrames) * 0.95
+    let follower = reference.opposite
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let referencePCM = Array(repeating: [0.125, 0] as [Float], count: 120_000).flatMap { $0 }
+    let incomingPCM = Array(repeating: [0, 0.125] as [Float], count: 120_000).flatMap { $0 }
+    let referenceAsset = try PCMAsset(interleavedStereo: referencePCM, sampleRate: rate)
+    let incomingAsset = try PCMAsset(interleavedStereo: incomingPCM, sampleRate: rate)
+
+    for cancel in [true, false] {
+        let core = try SampleTransport(sampleRate: rate)
+        core.setBeatLockEnabled(true)
+        try core.setMixer(.cueBlend, value: 0)
+        try core.setMixer(.cue, value: 1, deck: reference)
+        let leader = try core.reserveLoad(
+            referenceAsset, deck: reference, grid: grid, sourceFrame: 2.5 * Double(beatFrames),
+            synced: true, loop: Double(2 * beatFrames)..<Double(3 * beatFrames), fluxEnabled: flux)
+        try core.submitPreparedLoad(generation: leader)
+        let incoming = try core.load(incomingAsset, deck: follower, grid: grid, sourceFrame: parked, synced: true)
+        try core.play(deck: reference, generation: leader)
+        _ = core.renderBusesOffline(frames: 2 * beatFrames)
+        let before = try #require(core.snapshot())
+        try #require(before.masterBeat == 4.5)
+        try core.play(deck: follower, generation: incoming)
+        core.processControlsWhileIdle()
+        try #require(core.snapshot()?[follower].targetBeat == 5)
+        for offset in stride(from: 0, to: wait, by: block) {
+            let segment = core.renderBusesOffline(frames: min(block, wait - offset))
+            #expect(segment.left.allSatisfy { $0 > 0 } && segment.right.allSatisfy { $0 == 0 })
+            #expect(segment.cueLeft.allSatisfy { $0 > 0 } && segment.cueRight.allSatisfy { $0 == 0 })
+        }
+        if cancel { try core.play(deck: follower, generation: incoming) }
+        let output = core.renderBusesOffline(frames: 256)
+        let after = try #require(core.snapshot())
+        #expect(output.left.allSatisfy { $0 > 0 })
+        #expect(output.cueLeft.allSatisfy { $0 > 0 } && output.cueRight.allSatisfy { $0 == 0 })
+        if cancel {
+            #expect(after[follower].phase == .paused && after[follower].sourceFrame == parked)
+            #expect(output.right.allSatisfy { $0 == 0 })
+        } else {
+            #expect(after[follower].lastStartOutputFrame == before.outputFrame + UInt64(wait))
+            #expect(output.right.firstIndex { $0 > 0 } == 1)
+        }
+    }
+}
+
 @Test(arguments: [true, false])
 func syncedGridEditAppliesDownbeatAtTheRenderBoundary(paired: Bool) throws {
     let core = try SampleTransport(sampleRate: 8000)
@@ -540,10 +646,135 @@ private func syncRestorationRig(
     #expect(after.masterBeat == before.masterBeat && after.a == before.a)
 }
 
+@Test(arguments: [false, true])
+func liveBarSyncRequiresThePlayingPeerToShareSync(peerSynced: Bool) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(false)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let target = try core.load(asset, deck: .a, grid: grid, synced: false)
+    let peer = try core.load(asset, deck: .b, grid: grid, synced: false)
+    try core.setMasterBPM(120)
+    try core.play(deck: .a, generation: target)
+    try core.play(deck: .b, generation: peer)
+    _ = core.renderOffline(frames: 16_000)
+    try core.perform(.jump, deck: .a, generation: target, value: 9_600)
+    try core.perform(.jump, deck: .b, generation: peer, value: 10_800)
+    try core.setSync(peerSynced, deck: .b, generation: peer)
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    let targetPosition = peerSynced ? 10_800.0 : 9_600.0
+    let restore = SourceControl.restoreSync(.a, target, bar: true)
+    let prepared = try #require(restore.preparationTargets(snapshot: before, deck: .a, frames: 64_000).first)
+    #expect(abs(prepared.position - targetPosition) < 0.000001)
+    try core.submit(restore)
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.a.synced && abs(after.a.sourceFrame - targetPosition) < 0.000001)
+    #expect(!after.syncButtonNeedsAlignment(.a))
+    #expect(after.b == before.b)
+    #expect(abs(after.masterBeat - (peerSynced ? before.masterBeat : 6.4)) < 1e-9)
+    let audio = core.renderBusesOffline(frames: 128)
+    #expect(audio.left.allSatisfy { $0 > 0 } && audio.right.allSatisfy { $0 > 0 })
+}
+
+@Test(arguments: [false, true], [(false, 4000.0), (true, 4000.0), (false, 2000.0), (true, 2000.0)])
+func liveSyncTakesTheClockInsideAnOrdinaryLoop(flux: Bool, caseInput: (Bool, Double)) throws {
+    let (keylock, loopLength) = caseInput
+    let rate = 8000.0
+    let core = try SampleTransport(sampleRate: rate)
+    core.setBeatLockEnabled(false)
+    try core.setMasterBPM(96)
+    try core.setMixer(.crossfader, value: 0)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let samples: [Float] = (0..<128_000).map { $0.isMultiple(of: 2) ? 0.2 : 0 }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+    let cue = try PCMAsset(
+        interleavedStereo: samples.reversed().map { -$0 }, sampleRate: rate)
+    let bounds = 8000..<8000 + loopLength
+    let selected = try core.reserveLoad(asset, deck: .a, grid: grid, sourceFrame: bounds.upperBound - 200,
+                                        synced: false, keylock: keylock, loop: bounds, fluxEnabled: flux)
+    try core.submitPreparedLoad(generation: selected)
+    let peer = try core.load(cue, deck: .b, grid: grid, synced: false)
+    try core.play(deck: .a, generation: selected)
+    try core.play(deck: .b, generation: peer)
+    for _ in 0..<6 { _ = core.renderBusesOffline(frames: 128) }
+    let before = try #require(core.snapshot())
+    try #require(before.a.loopEnabled && before.a.continuingFrame > before.a.loopEnd)
+    let restore = SourceControl.restoreSync(.a, selected, bar: true)
+    let prepared = try #require(restore.preparationTargets(snapshot: before, deck: .a, frames: asset.frames).first)
+    #expect(prepared.position == before.a.sourceFrame && prepared.speed == 1)
+    try core.submit(restore)
+    core.processControlsWhileIdle()
+    let accepted = try #require(core.snapshot())
+    #expect(accepted.masterBPM == 120 && accepted.a.speed == 1 && accepted.a.synced)
+    #expect(accepted.a.sourceFrame == before.a.sourceFrame && accepted.a.continuingFrame == before.a.continuingFrame)
+    #expect(accepted.a.loopEnabled && accepted.a.fluxEnabled == flux && accepted.a.keylock == keylock)
+    #expect(accepted.a.loopStart == before.a.loopStart && accepted.a.loopEnd == before.a.loopEnd)
+    let phaseFrame = flux ? before.a.continuingFrame : before.a.sourceFrame
+    let phaseError = grid.beat(atFrame: phaseFrame) - accepted.masterBeat
+    #expect(abs(phaseError.remainder(dividingBy: 4)) < 1e-9)
+    #expect(!accepted.syncButtonNeedsAlignment(.a))
+    let span = 4096
+    var observedWrap = false
+    var previous = accepted.a.sourceFrame
+    for _ in 0..<(span / 128) {
+        let audio = core.renderBusesOffline(frames: 128)
+        #expect(audio.left.allSatisfy { $0 > 0.01 } && audio.right.allSatisfy { $0 == 0 })
+        #expect(audio.cueRight.allSatisfy { $0 < -0.01 } && audio.cueLeft.allSatisfy { $0 == 0 })
+        let state = try #require(core.snapshot())
+        observedWrap = observedWrap || state.a.sourceFrame < previous
+        previous = state.a.sourceFrame
+    }
+    let inLoop = try #require(core.snapshot())
+    #expect(observedWrap && inLoop.b.sourceFrame == before.b.sourceFrame + Double(span))
+    #expect(inLoop.a.continuingFrame == before.a.continuingFrame + Double(span))
+    if flux { #expect(!inLoop.syncButtonNeedsAlignment(.a)) }
+    try core.perform(.loop, deck: .a, generation: selected, enabled: false)
+    core.processControlsWhileIdle()
+    let exited = try #require(core.snapshot())
+    #expect(!exited.a.loopEnabled && exited.a.synced && exited.a.fluxEnabled == flux)
+    let exitFrame = flux ? inLoop.a.continuingFrame : inLoop.a.sourceFrame
+    #expect(abs(exited.a.sourceFrame - exitFrame) < 1e-7)
+}
+
+@Test func liveSyncKeepsAnAlreadyQueuedPlayDeadlineAndCue() throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(false)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 128_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    try core.setMasterBPM(96)
+    let selected = try core.load(asset, deck: .a, grid: grid, synced: false)
+    let cue = 4200.0
+    let follower = try core.load(asset, deck: .b, grid: grid, sourceFrame: cue, synced: true)
+    try core.play(deck: .a, generation: selected)
+    _ = core.renderOffline(frames: 20_000)
+    try core.perform(.jump, deck: .a, generation: selected, value: 9600)
+    core.processControlsWhileIdle()
+    core.setBeatLockEnabled(true)
+    try core.submit(.play(.b, follower))
+    core.processControlsWhileIdle()
+    let before = try #require(core.snapshot())
+    try #require(before.b.phase == .queued)
+    try core.submit(.restoreSync(.a, selected, bar: true))
+    core.processControlsWhileIdle()
+    let after = try #require(core.snapshot())
+    #expect(after.a.synced)
+    #expect(after.masterBPM == before.masterBPM && after.masterBeat == before.masterBeat)
+    #expect(after.b == before.b)
+    try core.submit(.play(.b, follower))
+    core.processControlsWhileIdle()
+    let cancelled = try #require(core.snapshot())
+    #expect(cancelled.b.phase == .paused && cancelled.b.sourceFrame == cue)
+}
+
 @Test func syncSnapshotDecodesWithoutTheNewGridMetadata() throws {
     let (core, _, _) = try syncRestorationRig()
     let original = try #require(core.snapshot())
     var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+    json.removeValue(forKey: "liveSyncClockDecks")
     for key in ["a", "b"] {
         var deck = try #require(json[key] as? [String: Any])
         deck.removeValue(forKey: "grid")

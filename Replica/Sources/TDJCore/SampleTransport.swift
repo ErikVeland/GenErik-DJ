@@ -315,6 +315,8 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public var loopRolling: Bool { rolling == true }
     public let fluxEnabled: Bool
     public let touchActive: Bool
+    package let releasedSyncedWaveform: Bool?
+    package let retainedSyncNeedsAlignment: Bool?
     public let jumpPending: Bool
     public let loopStart: Double
     public let loopEnd: Double
@@ -324,6 +326,9 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     public let touchStart: Double
     public let touchEnd: Double
     let stutter: StutterSequence?
+    package let stutterContact: Bool?
+    let heldStutterRate: Double?
+    let stutterPhaseOrigin: Double?
     let pendingStutter: StutterSequence?
     let touchLoopFrame: Double?
     private let promotedSlice: Bool?
@@ -356,7 +361,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
     let pendingLoopPosition: Double?
     public let pendingJumpIsLoop: Bool
     let pendingGridReset: Bool?
-    let gridResetCommand: UInt64?
+    let spliceCommand: UInt64?
     public let pendingTouchRate: Double
     public let pendingTouchRateValid: Bool
     public let generation: UInt64
@@ -406,6 +411,13 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         rolling = value.loop_rolling != 0
         fluxEnabled = value.flux_enabled != 0
         touchActive = value.touch_active != 0
+        let syncPhase = Int32(value.sync_phase)
+        releasedSyncedWaveform = syncPhase == TDJ_SYNC_PHASE_WAVEFORM_RELEASE ? true : nil
+        switch syncPhase {
+        case TDJ_SYNC_PHASE_ALIGNED: retainedSyncNeedsAlignment = false
+        case TDJ_SYNC_PHASE_OFFSET: retainedSyncNeedsAlignment = true
+        default: retainedSyncNeedsAlignment = nil
+        }
         jumpPending = value.jump_pending != 0
         loopStart = value.loop_start
         loopEnd = value.loop_end
@@ -419,6 +431,9 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         preparingSlicePlay = value.slice_play_preparing != 0 ? true : nil
         touchLoopFrame = (touchActive || preparingSlicePlay == true) && loopEnabled ? value.touch_loop_frame : nil
         touchWasPlaying = value.touch_was_playing != 0
+        stutterContact = value.stutter_contact ? true : nil
+        heldStutterRate = value.held_stutter_rate > 0 ? value.held_stutter_rate : nil
+        stutterPhaseOrigin = value.held_stutter_rate > 0 ? value.stutter_phase_origin : nil
         promotedSlice = value.slice_play_promoted != 0 ? true : nil
         ordinaryFreeze = value.ordinary_freeze != 0 ? true : nil
         pendingJumpFrame = value.jump_frame
@@ -427,7 +442,7 @@ public struct DeckPlaybackSnapshot: Codable, Equatable, Sendable {
         pendingLoopEnd = value.pending_loop_end
         pendingJumpIsLoop = value.jump_loop != 0
         pendingGridReset = value.jump_grid_reset != 0 ? true : nil
-        gridResetCommand = value.grid_reset_command > 0 ? value.grid_reset_command : nil
+        spliceCommand = value.splice_command > 0 ? value.splice_command : nil
         pendingLoopPosition = jumpPending && pendingJumpIsLoop ? value.pending_loop_position : nil
         pendingTouchRate = value.pending_touch_rate
         pendingTouchRateValid = value.pending_touch_rate_valid != 0
@@ -473,6 +488,7 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     public let cueBlend: Double
     public let clockRunning: Bool
     private let beatFixClockDecks: UInt32?
+    private let liveSyncClockDecks: UInt32?
     public let a: DeckPlaybackSnapshot
     public let b: DeckPlaybackSnapshot
     public let c: DeckPlaybackSnapshot?
@@ -493,6 +509,9 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
     func allowsSoloBeatFix(on deck: DeckID) -> Bool {
         (beatFixClockDecks ?? 0) & (1 << deck.transportIndex) != 0
     }
+    func allowsLiveSyncClockTakeover(on deck: DeckID) -> Bool {
+        (liveSyncClockDecks ?? 0) & (1 << deck.transportIndex) != 0
+    }
     fileprivate init(_ value: tdj_snapshot) {
         pairedFrames = value.paired_frames
         centredPairedFrames = value.centred_paired_frames
@@ -507,10 +526,27 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         masterBeat = value.master_beat
         clockRunning = value.clock_running != 0
         beatFixClockDecks = value.beat_fix_clock_decks
+        liveSyncClockDecks = value.live_sync_clock_decks
         a = .init(value.a)
         b = .init(value.b)
         c = value.extra_decks ? .init(value.c) : nil
         d = value.extra_decks ? .init(value.d) : nil
+    }
+}
+
+package struct ColdSyncedPlay: Sendable {
+    let sourceFrame: Double
+    let cueFrame: Double
+    let deadline: Double
+
+    init(_ value: tdj_play_retry) {
+        sourceFrame = value.source_frame
+        cueFrame = value.cue_frame
+        deadline = value.deadline
+    }
+
+    var commandValue: tdj_play_retry {
+        .init(source_frame: sourceFrame, cue_frame: cueFrame, deadline: deadline, valid: true)
     }
 }
 
@@ -520,18 +556,20 @@ public struct TransportAcknowledgement: Sendable {
     public let error: TransportError?
     package let retainsFreezePlay: Bool
     package let coldSliceDeadline: Double?
+    package let coldSyncedPlay: ColdSyncedPlay?
     public init(commandID: UInt64, generation: UInt64, error: TransportError?) {
         self.init(commandID: commandID, generation: generation, error: error, retainsFreezePlay: false)
     }
     fileprivate init(
         commandID: UInt64, generation: UInt64, error: TransportError?, retainsFreezePlay: Bool,
-        coldSliceDeadline: Double? = nil
+        coldSliceDeadline: Double? = nil, coldSyncedPlay: ColdSyncedPlay? = nil
     ) {
         self.commandID = commandID
         self.generation = generation
         self.error = error
         self.retainsFreezePlay = retainsFreezePlay
         self.coldSliceDeadline = coldSliceDeadline
+        self.coldSyncedPlay = coldSyncedPlay
     }
 }
 
@@ -695,25 +733,33 @@ public final class SampleTransport: @unchecked Sendable {
 
     @MainActor @discardableResult
     public func prepareScheduledGridReset(_ deck: DeckID, commandID: UInt64) -> Task<Bool, Never>? {
+        prepareScheduledSplice(deck, commandID: commandID, preparesStripeReference: true)
+    }
+
+    @MainActor @discardableResult
+    package func prepareScheduledSplice(
+        _ deck: DeckID, commandID: UInt64, preparesStripeReference: Bool = false
+    ) -> Task<Bool, Never>? {
         guard let snapshot = snapshot() else { return nil }
         let state = snapshot[deck]
         let framesUntilBeat = ceil((state.pendingJumpBeat - snapshot.masterBeat) * 60 * sampleRate / snapshot.masterBPM
                                    - 1e-6)
-        guard state.gridResetCommand == commandID, state.keylock, abs(state.speed - 1) > 1e-12,
+        guard state.spliceCommand == commandID, state.keylock, abs(state.speed - 1) > 1e-12,
               framesUntilBeat.isFinite, framesUntilBeat > 0, let asset = assets[state.generation], !asset.hasStems
         else { return nil }
+        let keepLoop = state.loopEnabled && state.pendingGridReset == true
         let request = tdj_grid_reset_voice_request(
             command: commandID, generation: state.generation, preparation_deadline: snapshot.outputFrame + UInt64(framesUntilBeat),
             position: state.pendingJumpFrame, speed: state.speed,
-            loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
-        let stripe = state.pendingGridReset != true
+            loop_start: keepLoop ? state.loopStart : 0, loop_end: keepLoop ? state.loopEnd : 0)
         let index = UInt32(deck.transportIndex)
         return Task.detached(priority: .utility) { [self, asset] in
             await GridResetPreparationWorker.shared.prepare { [self, asset] in
                 guard tdj_grid_reset_preparation_current(pointer, index, request) else { return false }
                 guard let reader = try? TransportPCMReader(asset) else { return false }
                 let context = Unmanaged.passUnretained(reader).toOpaque()
-                if stripe, let reference = stripeReferenceInput(asset, native: reader, check: { [self] in
+                if preparesStripeReference, state.pendingGridReset != true,
+                   let reference = stripeReferenceInput(asset, native: reader, check: { [self] in
                     guard tdj_grid_reset_preparation_current(pointer, index, request) else { throw CancellationError() }
                 }) {
                     return withExtendedLifetime((reader, reference.reader)) {
@@ -909,7 +955,8 @@ public final class SampleTransport: @unchecked Sendable {
         try submit(control, preparations: preparations, sliceDeadline: nil)
     }
     @discardableResult package func submit(
-        _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?
+        _ control: SourceControl, preparations: [SourcePreparation], sliceDeadline: Double?,
+        playRetry: ColdSyncedPlay? = nil
     ) throws -> UInt64 {
         var command = control.command
         if case .cueRecall(let deck, let generation, _, nil, _, true) = control {
@@ -930,6 +977,7 @@ public final class SampleTransport: @unchecked Sendable {
             command.slice_deadline = sliceDeadline
             command.has_slice_deadline = true
         }
+        if let playRetry { command.play_retry = playRetry.commandValue }
         var decks = Set<DeckID>()
         for preparation in preparations {
             guard preparation.ticket != 0, assets[preparation.generation] === preparation.asset,
@@ -1219,7 +1267,8 @@ public final class SampleTransport: @unchecked Sendable {
                 }
             result.append(.init(commandID: message.command_id, generation: message.generation, error: error,
                                 retainsFreezePlay: message.status == TDJ_FREEZE_PLAY_SOURCE_COLD,
-                                coldSliceDeadline: message.cold_slice_deadline.isFinite ? message.cold_slice_deadline : nil))
+                                coldSliceDeadline: message.cold_slice_deadline.isFinite ? message.cold_slice_deadline : nil,
+                                coldSyncedPlay: message.cold_play.valid ? .init(message.cold_play) : nil))
         }
         return result
     }

@@ -37,10 +37,10 @@ def source_pcm(percussive):
     return mono
 
 
-def stretched_chunks(archive, speed):
+def stretched_chunks(archive, speed, end_source=75_000):
     worker = CacheReplay(archive)
     start = int(30_000 / speed) // CHUNK_FRAMES
-    stop = int(75_000 / speed) // CHUNK_FRAMES + 4
+    stop = int(end_source / speed) // CHUNK_FRAMES + 4
     buffers = {}
     try:
         for chunk in range(start, stop):

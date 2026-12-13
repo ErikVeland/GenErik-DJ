@@ -784,7 +784,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         _ action: PerformanceAction, deck: DeckID, value: Double = 0, end: Double = 0, enabled: Bool = true,
         quantum: Double = 0, touchRate: Double? = nil, followsPosition: Bool = false, stutter: StutterSequence? = nil,
         freezeSubdivision: Double? = nil, retargetFreeze: Bool = false, s2MK2Scratch: Bool = false, scratchEncoderPosition: Int64? = nil,
-        absoluteScratchRate: Bool = false, fixedRateSlice: Bool = false
+        absoluteScratchRate: Bool = false, fixedRateSlice: Bool = false, restoresRetainedLoop: Bool = false
     ) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
         if action == .loop || action == .jump { invalidateSource(.recall(deck)) }
@@ -804,7 +804,8 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
                                       encoderPosition: scratchEncoderPosition)
         } else {
             .performance(action, deck, generation, value: value, end: end, enabled: enabled, quantum: quantum,
-                         touchRate: touchRate, followsPosition: followsPosition, stutter: stutter, fixedRateSlice: fixedRateSlice)
+                         touchRate: touchRate, followsPosition: followsPosition, stutter: stutter, fixedRateSlice: fixedRateSlice,
+                         restoresRetainedLoop: restoresRetainedLoop)
         }
         if action == .touch, var seek = stoppedPreviewSeeks[deck], seek.beforeFreeze, !seek.freezeExited,
             seek.generation == generation,
@@ -1868,7 +1869,7 @@ extension PlaybackController {
             case .releasePromotedHotcue(let deck, _, _, _, _): self = .performance(deck, PerformanceAction.loop.rawValue)
             case .parkSlicingHotcue(let deck, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _):
                 self = .touchRelease(deck)
-            case .performance(let action, let deck, _, let value, _, let enabled, _, _, _, _, _):
+            case .performance(let action, let deck, _, let value, _, let enabled, _, _, _, _, _, _):
                 switch (action, enabled) {
                 case (.touch, false) where value == SourceControl.restartPadPreviewValue
                     || value == SourceControl.beginPadPreviewDragValue:
@@ -1921,10 +1922,11 @@ extension PlaybackController {
     private struct TrackedSource: Sendable {
         let identity: UInt64
         let control: SourceControl
+        let lane: SourceLane
         let canPrepare: Bool
         let retryWhenFull: Bool
         var sliceDeadline: Double?
-        var lane: SourceLane { .init(control) }
+        var playRetry: ColdSyncedPlay?
         var retriesWhenFull: Bool { retryWhenFull || lane.retriesWhenFull }
         var stopsTransport: Bool {
             switch control {
@@ -2051,19 +2053,28 @@ extension PlaybackController {
         switch control {
         case .tempo, .keylock: break
         case .grid(_, _, _, _, let peers) where !peers.isEmpty: break
-        case .performance(.touch, let deck, _, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
+        case .performance(.touch, let deck, _, _, _, _, _, _, _, _, _, _), .parkSlicingHotcue(let deck, _, _, _),
              .controllerScratchMotion(let deck, _, _, _, _, _), .controllerScratchResume(let deck, _, _, _, _, _, _),
              .ordinaryFreeze(_, let deck, _, _, _, _):
             invalidateRecovery(deck: deck, submitCancellation: false)
         case .play, .stop, .slicePreparationPlay, .promoteHotcue: invalidateRecovery(submitCancellation: false)
         default: invalidateRecovery(deck: control.deck)
         }
-        let lane = SourceLane(control)
+        let lane: SourceLane
+        if case .performance(.loop, let deck, let generation, _, _, false, _, _, _, _, _, _) = control,
+            let state = core.snapshot()?[deck], state.generation == generation, state.phase == .playing,
+            state.stutterContact == true, state.touchWasPlaying
+        {
+            lane = .touchRelease(deck)
+            invalidateSource(.performance(deck, PerformanceAction.touch.rawValue), keepingSlicePlay: true)
+        } else {
+            lane = .init(control)
+        }
         let slice: (deck: DeckID, source: SliceSource)?
         switch control {
         case .ordinaryFreeze(_, let deck, let generation, _, _, _):
             slice = (deck, .init(generation: generation, ordinaryFreeze: true))
-        case .performance(.touch, let deck, let generation, let start, let end, true, _, _, _, _, _)
+        case .performance(.touch, let deck, let generation, let start, let end, true, _, _, _, _, _, _)
             where end > start || slicePreparationPlays[deck] != nil:
             slice = (deck, .init(generation: generation, ordinaryFreeze: false))
         default:
@@ -2073,7 +2084,7 @@ extension PlaybackController {
         if let slice { preparingSliceSources[slice.deck] = slice.source }
         nextSourceIdentity &+= 1
         let tracked = TrackedSource(
-            identity: nextSourceIdentity, control: control, canPrepare: canPrepare, retryWhenFull: retryWhenFull)
+            identity: nextSourceIdentity, control: control, lane: lane, canPrepare: canPrepare, retryWhenFull: retryWhenFull)
         latestSources[lane] = tracked.identity
         if let gridCommit { pendingGridCommits[tracked.identity] = gridCommit }
         switch control {
@@ -2112,7 +2123,8 @@ extension PlaybackController {
     @discardableResult private func submitTrackedSource(
         _ tracked: TrackedSource, preparations: [SourcePreparation] = []
     ) throws -> UInt64 {
-        let identifier = try core.submit(tracked.control, preparations: preparations, sliceDeadline: tracked.sliceDeadline)
+        let identifier = try core.submit(
+            tracked.control, preparations: preparations, sliceDeadline: tracked.sliceDeadline, playRetry: tracked.playRetry)
         sentSources[identifier] = tracked
         if let commit = pendingGridCommits.removeValue(forKey: tracked.identity) { gridCommits[identifier] = commit }
         if case .keylock(let enabled, let deck, _) = tracked.control {
@@ -2158,6 +2170,7 @@ extension PlaybackController {
             if tracked.canPrepare {
                 var retry = tracked
                 retry.sliceDeadline = message.coldSliceDeadline
+                retry.playRetry = message.coldSyncedPlay
                 startSourcePreparation(retry)
             } else {
                 invalidateSource(tracked.lane)
@@ -2175,6 +2188,8 @@ extension PlaybackController {
             case .performance(.touch, let deck, _, let value, _, false, _, _, _, _, _)
                 where value == SourceControl.restartPadPreviewValue:
                 core.prepareScheduledGridReset(deck, commandID: message.commandID)
+            case .performance(.loop, let deck, _, _, _, false, 1, _, _, _, _, _):
+                core.prepareScheduledSplice(deck, commandID: message.commandID)
             default:
                 break
             }
@@ -2256,7 +2271,8 @@ extension PlaybackController {
                     let generation = snapshot[deck].generation
                     guard let asset = core.asset(generation: generation), asset.isStreamed else { continue }
                     let targets = tracked.control.preparationTargets(
-                        snapshot: snapshot, deck: deck, frames: asset.frames, sliceDeadline: tracked.sliceDeadline)
+                        snapshot: snapshot, deck: deck, frames: asset.frames, sliceDeadline: tracked.sliceDeadline,
+                        playRetry: tracked.playRetry)
                     guard !targets.isEmpty else { continue }
                     let ticket = try await asset.prepareSources(targets, generation: generation, requireReserve: false)
                     preparations.append(.init(asset: asset, deck: deck, generation: generation, ticket: ticket))

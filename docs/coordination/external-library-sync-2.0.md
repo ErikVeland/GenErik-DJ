@@ -783,3 +783,22 @@ Apple's `afconvert` produced identical 32-bit PCM before and after each edit. Th
 The disposable fixtures and receipts are in `TestBuilds/r994-m4a-tag-proof/`.
 
 Serato qualification still requires the actual fields written by a named version, the same library entry after restart and iPad provider access.
+
+## Compare a rekordbox export
+
+Run the comparison on a disposable collection. Match the test media paths in the expected XML and in the export.
+
+1. Export the collection before the edit.
+2. Make the test edit in a copy of the XML.
+3. Import the edited copy into the disposable collection.
+4. Restart rekordbox.
+5. Export the collection again.
+6. Compare the expected XML with the new export.
+
+```sh
+python3 tools/check_rekordbox_roundtrip.py expected.xml exported-after-restart.xml
+```
+
+The checker compares keys, grid markers, position marks, and the playlist tree. It resolves playlist references before comparing media paths. The exit code is 0 for a match, 1 for a difference, or 2 for an input error.
+
+Seven host tests passed with synthetic XML. They cover track renumbering, both playlist reference formats, changed grid markers, cue clears, playlist order, and invalid input. The next check needs an installed copy of rekordbox and an export after restart. Automatic live-library writes remain open. [AlphaTheta XML format](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf).
