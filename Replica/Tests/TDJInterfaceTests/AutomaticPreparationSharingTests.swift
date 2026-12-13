@@ -72,7 +72,7 @@ import Testing
     let previous = ArrangementCache(
         version: MusicalStructureAnalyzer.version - 1,
         content: analysis.contentSHA256, configuration: analysis.configurationID,
-        context: .init(title: track.title, genre: track.genre),
+        context: .init(track: track),
         arrangement: .init(
             sections: [.init(start: 0, end: 441000, name: "User intro", locked: true)],
             landmarks: [], musicalEnd: 441000, rhythmicEnd: nil))

@@ -1,0 +1,22 @@
+{
+  "notes": "R1047 and R1048. Put new sections and intelligent markers on bar starts. Keep distinct adjacent colours. A live hot cue outside its loop exits the loop and plays the saved point.",
+  "sourceCommit": "442736ed2d6b2162951d1bdac9fb3de96232a6a6",
+  "sourceSHA256": "1990b7398350b8af61f6bd6067a27a83d6e55213fd2d6fb896b46cb18a371079",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 193.1,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-358.log",
+  "build": 358,
+  "app": "TestBuilds/ipad/358/GenErikDJ.app",
+  "appSHA256": "dadb6814d73dcbabeafd88fc0a797f294ad2d59551a3cad01901ede69b806fe8",
+  "state": "ready",
+  "createdUTC": "2026-12-13T11:14:27.232405+00:00",
+  "requestIDs": [
+    "R1047",
+    "R1048"
+  ],
+  "verification": "The native replay reproduced the old Loop In jump and verified five saved positions after the fix. The two cues inside the loop kept it active. The three outside, including Loop Out, ended it. The Swift replay checked matching incoming and outgoing preparation, the bar-aligned colour change and an automatic vocal marker. The A10X freeze reported under R1046 remains unconfirmed.",
+  "acceptance": "On the A10X, play Inspector Norse with a loop active. Press a hot cue inside the loop. Check that it keeps the loop. Press a different hot cue outside the loop. Check that it exits and plays from the saved cue without a stall. Stop both decks and check that new section colours and suggested markers start on the bar."
+}

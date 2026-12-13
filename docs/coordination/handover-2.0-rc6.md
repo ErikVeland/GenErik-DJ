@@ -21,6 +21,10 @@ The archived app matches the recorded source and archive hashes. The code signat
 
 The 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. The tracked repository check found ten existing absolute paths to local TDJ1 analysis captures. The candidate handover links resolve.
 
+## Signed follow-up
+
+Build 358 applies the bar grid to new automatic section colours and intelligent markers. It also recalls the saved hot cue during an active loop. The host replay verified the cue positions and loop state. The A10X check for the freeze remains open. [Build 358](../testing/builds/358.json)
+
 ## Public release gates
 
 - Resolve R1046. Erik reported a freeze when he pressed a hot cue while Inspector Norse played on A10X build 355. RC 6 has no device result for this action. [Device report](../testing/builds/355.json)
