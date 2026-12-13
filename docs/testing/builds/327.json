@@ -1,0 +1,16 @@
+{
+  "notes": "R994 iPad test release. Use prepared Key Lock audio at Flux lift when the matching cache is ready, with the live preview carried through the crossfade. Includes saved-loop tempo and low-rate Freeze fidelity fixes. Physical iPad acceptance and vendor round trips are pending.",
+  "sourceCommit": "865acc56adac29153512ae818f392f67a2476f62",
+  "sourceSHA256": "0d33e385d0941130bc10196d41abf78268b612472d4ba80ad8cd516d163170fc",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 148.71,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-327.log",
+  "build": 327,
+  "app": "TestBuilds/ipad/327/GenErikDJ.app",
+  "appSHA256": "9c5123f28a04b5bc4e4f6434acc9d6707eaa9397fcb566fb81bfe2dc3c336e89",
+  "state": "ready",
+  "createdUTC": "2026-12-13T01:18:06.220250+00:00"
+}
