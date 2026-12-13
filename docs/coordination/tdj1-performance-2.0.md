@@ -1,0 +1,38 @@
+# TDJ1 performance fidelity for 2.0
+
+Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default workflow. The final source also needs Erik's sustained A10X acceptance with the original Z1. Vendor round trips remain public release gates. [Frozen rubric](../../tools/fidelity/rubric.json) · [A10X gates](release-gates.md) · [Vendor qualification](external-library-sync-2.0.md#acceptance)
+
+## Workflow results
+
+| Workflow | Current evidence | Next check |
+| --- | --- | --- |
+| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
+| Performance gestures and waveform | Build 359's host replay matched all nine Inspector Norse colour starts to bar lines. The reported hot-cue freeze remains open. | Use live Hot Cue inside and outside an active loop. Compare waveform drag, stripe jump, finger handoff and loop release during the mix. |
+| Sustained set | A10X qualification remains open. | Add recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect. |
+| Frozen 40-case rubric | Build 349 source had 15 matches, seven differences and 18 unverified cases. The local reference executable matches the rubric hash. | Recover the original collection for P05. Refresh the full rubric after the performance passes. |
+
+The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 349 rubric](fidelity-1.5.1.md#13-december-build-349-source-benchmark)
+
+### Build 359 host mix
+
+The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce. The A10X paired run is the next check.
+
+## First A10X pass
+
+1. Use two prepared tracks with the same audio, starting bars, Sync and tempo in both apps.
+2. Play A on the master. Browse and load B. Cue B in the Z1 headphones, press Play with Sync on and blend through the centre.
+3. Repeat the load with a long uncached track on B while A plays. Check master continuity, cue isolation and waveform movement.
+4. While both decks play, check live Hot Cue, waveform drag, stripe jump, pinch and loop release. Note the first action that changes the mix or stalls.
+5. Compare Inspector Norse's first internal colour change with its bar line in the overview and detailed waveform.
+
+For a failed step, record the build, track, bar, gesture, audio or display result and repeatability. Retain a trace or recording when available. Apply one fix, then repeat the whole affected workflow. [Original mix procedure](completion-programme.md#first-test-on-the-a10x)
+
+## Reference and work order
+
+Use the retained TDJ1 traces for the first observed difference. The display traces cover tile reuse, input dispatch, presentation and overlay positions. They do not measure A10X latency. Use the original collection for P05. Keep cases open when matching evidence is missing. [Waveform traces](../../Analysis/Traktor-DJ-1x/README.md#binary-evidence-for-scrolling-waveform-tiles) · [Frozen runner](../../tools/fidelity/run.sh)
+
+On 14 December the local executable matched the frozen SHA-256. Its ARM replay passed 438 crossfader target checks and 48 headphone cue sweeps. TDJ1 gives both decks full crossfader gain at the centre. Its cue send uses 0.85 gain independently of the channel volume and crossfader. The replay logs are in `TestBuilds/r994-build-359-performance/`. [Crossfader response](fidelity-1.5.1.md#crossfader-response) · [Headphone cue](fidelity-1.5.1.md#deck-headphone-cue-switch)
+
+The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. P05 stays open for the current source.
+
+Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.

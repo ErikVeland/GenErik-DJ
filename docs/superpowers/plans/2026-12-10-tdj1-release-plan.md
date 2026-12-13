@@ -2,6 +2,8 @@
 
 > **For agentic workers:** Use `superpowers:executing-plans` to implement this plan task by task. Use checkbox steps for tracking.
 
+The [2.0 performance execution record](../../coordination/tdj1-performance-2.0.md) sets the current order. Start with the paired two-deck A10X test. Use the steps below to close the remaining cases and qualify the final release.
+
 **Goal:** Bind TDJ1 fidelity and A10X performance acceptance to the exact source and release build for 2.0.
 
 **Architecture:** Re-score the frozen rubric against current `main`, close every unsupported high-priority comparison, and keep device acceptance separate from host results. Release only after all three library plans pass.

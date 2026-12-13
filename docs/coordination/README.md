@@ -1,6 +1,6 @@
 # Current work
 
-**2.0 work order.** Start with a complete two-deck mix, then compare the core TDJ1 controls in use and prove one round trip per vendor. Use the first failure in each workflow to choose the next fix. [Workflow order and evidence](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md#start-with-complete-workflows)
+**2.0 work order.** Start with a complete two-deck mix. Compare the live controls and waveform with TDJ1 before working through the remaining fidelity cases. Require all 40 cases to match in the default workflow. [Fidelity execution record](tdj1-performance-2.0.md) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
 
 **GenErik DJ 2.0 RC 6** is signed iPad test build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
