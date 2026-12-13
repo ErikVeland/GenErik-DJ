@@ -162,3 +162,75 @@ private struct RekordboxProviderFixture {
             checkWorkAllowed: {})
     }
 }
+
+@Test func rekordboxProviderReopensSavedAccessAndRejectsAMovedExport() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let storeURL = fixture.root.appendingPathComponent("sync-state")
+    let store = try ExternalLibrarySyncStore(root: storeURL)
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let state = try await RekordboxProviderReader(access: access).authoriseSelectedFiles(
+        export: fixture.xml, mediaByNativeID: ["101": fixture.reviewed], state: fixture.state, checkWorkAllowed: {})
+    try store.save(state)
+    let loaded = try ExternalLibrarySyncStore(root: storeURL).load(kind: .rekordbox, libraryID: fixture.state.libraryID)
+    let saved = try #require(loaded)
+    let reopened = RekordboxProviderReader(access: access)
+    let snapshot = try await reopened.readSaved(
+        state: saved, library: fixture.library, completeMemoryMarkExport: true, checkWorkAllowed: {})
+    #expect(snapshot.tracks.first?.mediaIdentity == .value(fixture.library.tracks[0].id))
+    #expect(snapshot.tracks.first?.memoryMarks != .unknown)
+    #expect(snapshot.tracks.last?.mediaIdentity == .unknown)
+
+    let xml = try String(contentsOf: fixture.xml, encoding: .utf8)
+    let edited = Data(xml.replacingOccurrences(of: "Name=\"Loop\"", with: "Name=\"Lift\"").utf8)
+    let handle = try FileHandle(forWritingTo: fixture.xml)
+    try handle.write(contentsOf: edited)
+    try handle.close()
+    let refreshed = try await reopened.readSaved(
+        state: saved, library: fixture.library, completeMemoryMarkExport: true, checkWorkAllowed: {})
+    #expect(refreshed.sourceRevision != snapshot.sourceRevision)
+    #expect(
+        refreshed.tracks.first?.memoryMarks
+            == .value([.init(frame: 48_000, loopEnd: 96_000, kind: .loop, sectionName: "Lift")]))
+
+    let moved = fixture.root.appendingPathComponent("moved.xml")
+    try FileManager.default.moveItem(at: fixture.xml, to: moved)
+    await #expect(throws: RekordboxProviderAccessError.savedExportUnavailable) {
+        try await reopened.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    }
+}
+
+@Test func rekordboxProviderRequiresFreshScopesAndLimitsSavedMediaToReviewedLinks() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let revoked = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    let opened = OSAllocatedUnfairLock(initialState: [URL]())
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { url in
+                opened.withLock { $0.append(url) }
+                return revoked.withLock { $0?.standardizedFileURL.path != url.standardizedFileURL.path }
+            }, stop: { _ in }))
+    let reader = RekordboxProviderReader(access: access)
+    await #expect(throws: ExternalLibrarySyncStoreError.invalidState) {
+        try await reader.authoriseSelectedFiles(
+            export: fixture.xml, mediaByNativeID: ["202": fixture.unused], state: fixture.state, checkWorkAllowed: {})
+    }
+    #expect(opened.withLock { $0.isEmpty })
+    await #expect(throws: RekordboxProviderAccessError.savedExportUnavailable) {
+        try await reader.readSaved(state: fixture.state, library: fixture.library, checkWorkAllowed: {})
+    }
+    #expect(opened.withLock { $0.isEmpty })
+
+    let authorised = try await reader.authoriseSelectedFiles(
+        export: fixture.xml, mediaByNativeID: ["101": fixture.reviewed], state: fixture.state, checkWorkAllowed: {})
+    revoked.withLock { $0 = fixture.reviewed }
+    let snapshot = try await reader.readSaved(
+        state: authorised, library: fixture.library, completeMemoryMarkExport: true, checkWorkAllowed: {})
+    #expect(snapshot.tracks.first?.mediaIdentity == .unknown)
+    #expect(snapshot.tracks.first?.memoryMarks == .unknown)
+    revoked.withLock { $0 = fixture.xml }
+    await #expect(throws: RekordboxProviderAccessError.savedExportUnavailable) {
+        try await reader.readSaved(state: authorised, library: fixture.library, checkWorkAllowed: {})
+    }
+}

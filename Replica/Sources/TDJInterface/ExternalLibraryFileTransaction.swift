@@ -29,6 +29,7 @@ struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
 enum ExternalLibraryFileAccessError: Error, Equatable, Sendable {
     case sourceChanged
     case sizeLimitExceeded
+    case scopeUnavailable
 }
 
 /// The operation stopped at a gate check before it could change the provider file.
@@ -73,18 +74,32 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         try await read(at: url, maximumBytes: nil, checkWorkAllowed: checkWorkAllowed)
     }
 
-    func read(at url: URL, maximumBytes: Int?, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+    func read(
+        at url: URL, maximumBytes: Int?, requireScope: Bool = false, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws
         -> Data
     {
-        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, _ in
+        try await withProviderAccess(to: url, requiresScope: requireScope, checkWorkAllowed: checkWorkAllowed) { check, _ in
             try Self.coordinatedRead(url, maximumBytes: maximumBytes, check: check)
         }
     }
 
-    func fingerprint(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+    func bookmark(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> ExternalLibraryProviderBookmark
+    {
+        try await withProviderAccess(to: url, requiresScope: true, checkWorkAllowed: checkWorkAllowed) { check, _ in
+            let data = try url.bookmarkData(options: .minimalBookmark)
+            try check()
+            return .init(data: data, url: url)
+        }
+    }
+
+    func fingerprint(
+        at url: URL, requireScope: Bool = false, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws
         -> ExternalLibraryRevision
     {
-        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, _ in
+        try await withProviderAccess(to: url, requiresScope: requireScope, checkWorkAllowed: checkWorkAllowed) { check, _ in
             try Self.coordinatedRead(url) { coordinatedURL in
                 let before = try FileStamp(at: coordinatedURL)
                 var hash = SHA256()
@@ -146,7 +161,7 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
     }
 
     private func withProviderAccess<Value: Sendable>(
-        to url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck,
+        to url: URL, requiresScope: Bool = false, checkWorkAllowed: @escaping ExternalLibrarySyncCheck,
         operation: @escaping @Sendable (ExternalLibrarySyncCheck, Bool) throws -> Value
     ) async throws -> Value {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
@@ -159,7 +174,11 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         return try await withTaskCancellationHandler {
             try check()
             return try await securityScope.withAccessStatus(to: url) { scoped in
-                try await self.files.run {
+                guard !requiresScope || scoped else {
+                    try check()
+                    throw ExternalLibraryFileAccessError.scopeUnavailable
+                }
+                return try await self.files.run {
                     Result {
                         try check()
                         return try operation(check, scoped)

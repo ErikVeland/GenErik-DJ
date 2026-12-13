@@ -122,6 +122,14 @@ The provider read enforces the existing 32 MiB XML limit before parsing. File re
 
 All 90 focused Swift tests and the iOS ARM64 syntax check passed. Disposable files verify the correct scope, a changed file at the same location, replacement during hashing, playback deferral and the XML size limit. Evidence is in `TestBuilds/r994-rekordbox-provider-read/`. iPad provider access after restart and same-record changes in the vendor app remain open.
 
+### Reopen approved provider files
+
+The sync state can retain a bookmark for the selected rekordbox export and a bookmark for each reviewed media link. The reader creates bookmarks while it has file access. It resolves them without prompting or mounting a volume, checks the recorded location and starts a fresh access scope before it reads the file. Older sync records still open. Select an export before starting a saved comparison from one of those records.
+
+A stale, moved or revoked export requires selection again. A missing or inaccessible media grant leaves only that track unresolved. The reader still checks the reviewed native ID, XML location and current audio fingerprint. The scope opens independently for each file and closes after the read. [Provider reader](../../Replica/Sources/TDJInterface/RekordboxProviderReader.swift)
+
+All 92 focused Swift tests and the iOS ARM64 syntax check passed. The host tests reopen a saved state, reread an edited export and reject a moved export and revoked access. They use Apple bookmarks for disposable files and inject access decisions. iPad file-provider access after restart and vendor round trips still need qualification. Evidence is in `TestBuilds/r994-rekordbox-reopen/`.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.

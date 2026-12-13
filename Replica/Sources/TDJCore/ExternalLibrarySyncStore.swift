@@ -11,6 +11,25 @@ public struct ExternalLibraryRevision: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// A saved provider grant tied to the original selected file location.
+package struct ExternalLibraryProviderBookmark: Codable, Equatable, Sendable {
+    package let data: Data
+    private let location: ExternalLibraryRevision
+
+    package init(data: Data, url: URL) {
+        self.data = data
+        location = Self.location(of: url)
+    }
+
+    package func matches(_ url: URL) -> Bool {
+        url.isFileURL && location == Self.location(of: url)
+    }
+
+    private static func location(of url: URL) -> ExternalLibraryRevision {
+        .init(data: Data(url.standardizedFileURL.path.utf8))
+    }
+}
+
 /// A reviewed link between an existing vendor record and an existing local track.
 package struct ExternalLibraryTrackLink: Codable, Equatable, Sendable {
     private static let emptyLocation = analysisDigest(Data())
@@ -20,6 +39,7 @@ package struct ExternalLibraryTrackLink: Codable, Equatable, Sendable {
     let contentSHA256: String
     let externalMediaRevision: ExternalLibraryRevision
     fileprivate let externalLocationSHA256: String
+    package fileprivate(set) var providerBookmark: ExternalLibraryProviderBookmark?
 
     package init(
         identity: ExternalTrackIdentity, trackID: String, contentSHA256: String,
@@ -63,11 +83,12 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
     public let commonSnapshot: ExternalLibrarySnapshot
     public let localRevision: String
     public let externalRevision: String
+    package let documentBookmark: ExternalLibraryProviderBookmark?
     private let storedTrackLinks: [ExternalLibraryTrackLink]?
     package var trackLinks: [ExternalLibraryTrackLink] { storedTrackLinks ?? [] }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, kind, libraryID, commonSnapshot, localRevision, externalRevision
+        case schemaVersion, kind, libraryID, commonSnapshot, localRevision, externalRevision, documentBookmark
         case storedTrackLinks = "trackLinks"
     }
 
@@ -89,7 +110,8 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
         commonSnapshot: ExternalLibrarySnapshot,
         localRevision: String,
         externalRevision: String,
-        trackLinks: [ExternalLibraryTrackLink]
+        trackLinks: [ExternalLibraryTrackLink],
+        documentBookmark: ExternalLibraryProviderBookmark? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.kind = kind
@@ -97,7 +119,26 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
         self.commonSnapshot = commonSnapshot
         self.localRevision = localRevision
         self.externalRevision = externalRevision
+        self.documentBookmark = documentBookmark
         storedTrackLinks = trackLinks.isEmpty ? nil : trackLinks
+    }
+
+    package func withProviderBookmarks(
+        document: ExternalLibraryProviderBookmark, mediaByNativeID: [String: ExternalLibraryProviderBookmark]
+    ) throws -> Self {
+        let links = try validatedTrackLinks()
+        guard mediaByNativeID.keys.allSatisfy({ links[$0] != nil }) else {
+            throw ExternalLibrarySyncStoreError.invalidState
+        }
+        let updated = trackLinks.map { link in
+            guard let bookmark = mediaByNativeID[link.identity.nativeID] else { return link }
+            var link = link
+            link.providerBookmark = bookmark
+            return link
+        }
+        return .init(
+            kind: kind, libraryID: libraryID, commonSnapshot: commonSnapshot, localRevision: localRevision,
+            externalRevision: externalRevision, trackLinks: updated, documentBookmark: document)
     }
 
     package func validatedTrackLinks() throws -> [String: ExternalLibraryTrackLink] {

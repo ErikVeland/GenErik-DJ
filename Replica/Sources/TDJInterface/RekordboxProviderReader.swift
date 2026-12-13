@@ -2,6 +2,12 @@ import Foundation
 import TDJCore
 import os
 
+enum RekordboxProviderAccessError: LocalizedError, Equatable {
+    case savedExportUnavailable
+
+    var errorDescription: String? { "Select the rekordbox export again." }
+}
+
 /// Reads an existing export and verifies the media supplied for reviewed links.
 struct RekordboxProviderReader: Sendable {
     private let access: CoordinatedExternalLibraryFileAccess
@@ -11,9 +17,71 @@ struct RekordboxProviderReader: Sendable {
         self.access = access
     }
 
+    func authoriseSelectedFiles(
+        export: URL, mediaByNativeID: [String: URL], state: ExternalLibrarySyncState,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySyncState {
+        try Task.checkCancellation()
+        try checkWorkAllowed()
+        let links = try state.validatedTrackLinks()
+        guard state.kind == .rekordbox, export.isFileURL,
+            mediaByNativeID.allSatisfy({ links[$0.key] != nil && $0.value.isFileURL })
+        else { throw ExternalLibrarySyncStoreError.invalidState }
+
+        do {
+            let document = try await access.bookmark(at: export, checkWorkAllowed: checkWorkAllowed)
+            var media: [String: ExternalLibraryProviderBookmark] = [:]
+            for (id, url) in mediaByNativeID {
+                media[id] = try await access.bookmark(at: url, checkWorkAllowed: checkWorkAllowed)
+            }
+            try Task.checkCancellation()
+            try checkWorkAllowed()
+            return try state.withProviderBookmarks(document: document, mediaByNativeID: media)
+        } catch let deferred as ExternalLibraryFileWorkDeferred {
+            throw deferred.cause
+        }
+    }
+
+    func readSaved(
+        state: ExternalLibrarySyncState, library: LibrarySnapshot, keyNotation: KeyNotation? = nil,
+        completeHotCueExport: Bool = false, completeMemoryMarkExport: Bool = false,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySnapshot {
+        try Task.checkCancellation()
+        try checkWorkAllowed()
+        guard state.kind == .rekordbox else { throw ExternalLibrarySyncStoreError.invalidState }
+        guard let bookmark = state.documentBookmark else { throw RekordboxProviderAccessError.savedExportUnavailable }
+        let resolved = await work.run { Self.resolve(bookmark) }
+        try Task.checkCancellation()
+        try checkWorkAllowed()
+        guard let xmlURL = resolved else { throw RekordboxProviderAccessError.savedExportUnavailable }
+        do {
+            return try await read(
+                at: xmlURL, state: state, library: library, keyNotation: keyNotation,
+                completeHotCueExport: completeHotCueExport, completeMemoryMarkExport: completeMemoryMarkExport,
+                requireScope: true, resolveMediaURL: { link, _ in link.providerBookmark.flatMap(Self.resolve) },
+                checkWorkAllowed: checkWorkAllowed)
+        } catch ExternalLibraryFileAccessError.scopeUnavailable {
+            throw RekordboxProviderAccessError.savedExportUnavailable
+        }
+    }
+
     func read(
         at xmlURL: URL, state: ExternalLibrarySyncState, library: LibrarySnapshot, mediaURLs: [String: URL],
         keyNotation: KeyNotation? = nil, completeHotCueExport: Bool = false, completeMemoryMarkExport: Bool = false,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySnapshot {
+        try await read(
+            at: xmlURL, state: state, library: library, keyNotation: keyNotation,
+            completeHotCueExport: completeHotCueExport, completeMemoryMarkExport: completeMemoryMarkExport,
+            requireScope: false, resolveMediaURL: { _, location in mediaURLs[location] },
+            checkWorkAllowed: checkWorkAllowed)
+    }
+
+    private func read(
+        at xmlURL: URL, state: ExternalLibrarySyncState, library: LibrarySnapshot, keyNotation: KeyNotation?,
+        completeHotCueExport: Bool, completeMemoryMarkExport: Bool, requireScope: Bool,
+        resolveMediaURL: @escaping @Sendable (ExternalLibraryTrackLink, String) -> URL?,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> ExternalLibrarySnapshot {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
@@ -27,7 +95,8 @@ struct RekordboxProviderReader: Sendable {
                 guard state.kind == .rekordbox else { throw ExternalLibrarySyncStoreError.invalidState }
                 let links = try state.validatedTrackLinks()
                 let bytes = try await access.read(
-                    at: xmlURL, maximumBytes: RekordboxXMLDocument.maximumBytes, checkWorkAllowed: check)
+                    at: xmlURL, maximumBytes: RekordboxXMLDocument.maximumBytes, requireScope: requireScope,
+                    checkWorkAllowed: check)
                 let document = try await work.run {
                     Result { try RekordboxXMLDocument.read(bytes, checkWorkAllowed: check) }
                 }.get()
@@ -36,10 +105,11 @@ struct RekordboxProviderReader: Sendable {
                     try check()
                     guard let id = track.id, let link = links[String(id)],
                         link.matches(externalLocation: track.location),
-                        let url = mediaURLs[track.location], url.isFileURL
+                        let url = await work.run({ resolveMediaURL(link, track.location) }), url.isFileURL
                     else { continue }
                     do {
-                        media[track.location] = try await access.fingerprint(at: url, checkWorkAllowed: check)
+                        media[track.location] = try await access.fingerprint(
+                            at: url, requireScope: requireScope, checkWorkAllowed: check)
                     } catch let deferred as ExternalLibraryFileWorkDeferred {
                         throw deferred
                     } catch {
@@ -68,5 +138,16 @@ struct RekordboxProviderReader: Sendable {
         } onCancel: {
             cancelled.withLock { $0 = true }
         }
+    }
+
+    private static func resolve(_ bookmark: ExternalLibraryProviderBookmark) -> URL? {
+        var stale = false
+        guard
+            let url = try? URL(
+                resolvingBookmarkData: bookmark.data,
+                options: [.withoutUI, .withoutMounting, .withoutImplicitStartAccessing],
+                bookmarkDataIsStale: &stale), !stale, bookmark.matches(url)
+        else { return nil }
+        return url
     }
 }
