@@ -347,6 +347,16 @@ The core regression checks source preparation and Play against an audible peer w
 
 T05 remains different. A01 still needs paired streamed seeks and other loop transitions. Physical iPad acceptance stays deferred.
 
+### R994 Parked loop Play at 48 and 96 kHz output
+
+The RC 3 source replay added 384 host cases at 48 and 96 kHz output. It replayed the 192 earlier 44.1 kHz controls and used the archived TDJ1 mixer at its original rate. The replay mapped each callback boundary from the 44.1 kHz clock.
+
+At both rates, the peer matched its uninterrupted control sample for sample. Resident and streamed output matched, with zero missed reads or silent frames after onset. All 128 delayed cases settled to the ready-case PCM. At Loop In, the largest difference in queued launch time against TDJ1 was 33 microseconds. Near Loop Out, all 192 higher-rate cases kept the exact selected frame and started immediately.
+
+The prepared PCM still differs from the resampled 44.1 kHz GenErik control by up to 13.56% relative stereo RMS. A fractional reference-frame shift reduced the error below 0.42% in the four highest-error prepared cases at Loop In and near Loop Out. The fitted shifts were within 0.012 reference frames of the initial cache-frame rounding difference. The probe measured alignment on the captured audio. The renderer still uses fractional cache reads at higher output rates. [Cache reader](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The native check now covers all three output rates, both cache slots, immediate and queued starts, and delayed or invalid cache delivery. It verifies the source clock and each fade duration. The paired receipts, phase measurements and input digests are in `TestBuilds/r994-parked-play-output-rates/`. T05 stays different, and physical iPad acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [RC 3 build record](../testing/builds/346.json)
+
 ### R994 Recall at an earlier prepared rate
 
 A deck can retain prepared Key Lock audio for two rates. Recall carried only the ticket for the last selected rate. If the tempo returned to the earlier rate while the peer deck played, GenErik used live Key Lock even when the matching cache was ready.

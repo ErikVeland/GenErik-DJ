@@ -269,9 +269,11 @@ static void check_saved_loop_cache() {
     std::puts("A preview-only span used live Key Lock for the incoming release.");
 }
 
-static void check_parked_loop_play_cache() {
+static void check_parked_loop_play_cache(unsigned output_rate) {
     constexpr unsigned rate = 44100, block = 128, capture = 16 * block, cache_frames = 32000, delivery = 8 * block;
     constexpr double speed = 0.8, tempo = 96, loop_in = rate, loop_out = 3 * rate / 2;
+    const unsigned entry_fade = std::lround(255.0 * output_rate / rate) + 1;
+    const unsigned late_blend = std::ceil(0.002 * output_rate);
     std::vector<float> source(4 * rate * 2, 0.05f), peer(source.size()), cache(cache_frames * 2, 0.6f);
     for (size_t i = 1; i < peer.size(); i += 2)
         peer[i] = 0.125f;
@@ -280,7 +282,7 @@ static void check_parked_loop_play_cache() {
     assert(asset && reference);
 
     auto render = [&](bool queued, unsigned slot, SavedLoopCase preparation, bool delayed = false) {
-        auto *engine = tdj_engine_create(rate, 1);
+        auto *engine = tdj_engine_create(output_rate, 1);
         assert(engine);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TEMPO, .value = tempo}));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = queued ? 9 : 8, .generation = 1,
@@ -332,18 +334,19 @@ static void check_parked_loop_play_cache() {
         for (unsigned slot : {0u, unsigned(TDJ_SAVED_LOOP_ALTERNATE_SLOT)}) {
             const auto cold = render(queued, slot, SavedLoopCase::cold);
             const auto [ready, start, position] = render(queued, slot, SavedLoopCase::ready);
-            assert(start == std::get<1>(cold) && position == std::get<2>(cold) && start + 512 < capture);
-            assert(ready[start + 512] > std::get<0>(cold)[start + 512] + 0.2f);
+            assert(start == std::get<1>(cold) && position == std::get<2>(cold) && start + entry_fade < capture);
+            assert(std::abs(position - (loop_in + (capture - start) * speed * rate / output_rate)) < 1e-6);
+            assert(ready[start + entry_fade] > std::get<0>(cold)[start + entry_fade] + 0.2f);
             assert(ready[start] == 0 && ready[start + 1] > 0);
-            assert(std::abs(ready[start + 32] / ready[start + 512] - 32.0f / 256) < 1e-6f);
+            assert(std::abs(ready[start + 32] / ready[start + entry_fade] - 32.0f / entry_fade) < 1e-6f);
             assert(render(queued, slot, SavedLoopCase::cancelled) == cold);
             assert(render(queued, slot, SavedLoopCase::wrongBounds) == cold);
             const auto [late, late_start, late_position] = render(queued, slot, SavedLoopCase::ready, true);
             const auto &fallback = std::get<0>(cold);
             assert(late_start == start && late_position == position);
             assert(std::equal(late.begin(), late.begin() + delivery + 1, fallback.begin()));
-            assert(late[delivery + block] == ready[delivery + block]);
-            for (unsigned frame = delivery + 1; frame <= delivery + block; ++frame) {
+            assert(late[delivery + late_blend] == ready[start + entry_fade]);
+            for (unsigned frame = delivery + 1; frame <= delivery + late_blend; ++frame) {
                 assert(late[frame] > 0);
                 assert(std::abs(late[frame] - late[frame - 1]) < 0.012f);
             }
@@ -353,7 +356,7 @@ static void check_parked_loop_play_cache() {
     assert(allocations == 0);
     tdj_asset_destroy(reference);
     tdj_asset_destroy(asset);
-    std::puts("Parked loop Play used the matching prepared audio on the existing start frame.");
+    std::printf("Parked loop Play used the matching prepared audio on the existing start frame at %u Hz.\n", output_rate);
 }
 
 static void check_parked_play_waits_for_cache_pages() {
@@ -2455,7 +2458,8 @@ static void check_resampled_saved_loop_seam() {
 }
 
 int main() {
-    check_parked_loop_play_cache();
+    for (unsigned output_rate : {44100u, 48000u, 96000u})
+        check_parked_loop_play_cache(output_rate);
     check_parked_play_waits_for_cache_pages();
     check_resampled_saved_loop_seam();
     check_saved_loop_release_clock_anchor();

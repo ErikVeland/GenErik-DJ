@@ -96,6 +96,7 @@
 - [x] Verify the focused renderer and app checks. Record [signed iPad test build 345](../../testing/builds/345.json) and leave physical acceptance open.
 - [x] Compare stereo music with a ready or delayed cache at two rates and through repeated Loop Out transitions. [Stereo Play comparison](../../coordination/fidelity-1.5.1.md#r994-stereo-music-on-play-from-a-parked-loop)
 - [x] Replay and verify immediate and queued Synced Play with an audible peer. Cover the exact selected position when alignment falls outside the loop. [Two-deck Play comparison](../../coordination/fidelity-1.5.1.md#r994-synced-saved-loop-play-with-a-running-peer)
+- [x] Map the two-deck Play replay to 48 and 96 kHz output. Verify the timing, peer continuity and delayed cache handoff. Record the prepared PCM phase difference and cover the three rates in the native check. [Output-rate comparison](../../coordination/fidelity-1.5.1.md#r994-parked-loop-play-at-48-and-96-khz-output)
 - [ ] Record the release decision on exact-frame Play and TDJ1's prepared audio pre-roll.
 
 - [x] Reproduce the loss of prepared audio after parking a second memory loop. Test return to the first loop with and without performance protection.
