@@ -196,7 +196,7 @@ import TDJCore
             if let track = model.track(deck), model.pendingNativeSelection[deck] == nil {
                 WaveformView(
                     track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,
-                    visibleSeconds: track.analysis.duration, sections: model.arrangements[track.id]?.sections ?? []
+                    visibleSeconds: track.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: track)
                 ).equatable()
             }
         }

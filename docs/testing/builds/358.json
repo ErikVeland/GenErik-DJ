@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 193.1,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-13",
+      "request": "R1049",
+      "report": "Erik reported that Inspector Norse section colours still changed shortly after the bar. A read-only USB check found a version 6 section cache with a different grid from the saved deck grid. Erik also requested saturated and readable colours throughout the section palette."
+    }
+  ],
   "log": "TestBuilds/ipad/build-358.log",
   "build": 358,
   "app": "TestBuilds/ipad/358/GenErikDJ.app",

@@ -13,7 +13,7 @@ final class SectionCueAllocatorTests: XCTestCase {
         XCTAssertEqual(result[0], manual)
         XCTAssertEqual(result[1]?.frame, 0)
         XCTAssertEqual(result[2]?.sectionName, "VERSE")
-        XCTAssertEqual(result[3]?.sectionColour, 0xF6AF69)
+        XCTAssertEqual(result[3]?.sectionColour, 0xFF78B5)
     }
     func testEightSlotLimitAndExistingBoundaryCuesAreRespected() {
         let full = Dictionary(uniqueKeysWithValues: (0..<8).map { ($0, PerformanceCue(frame: Double($0))) })

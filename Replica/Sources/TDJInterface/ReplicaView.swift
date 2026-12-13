@@ -1003,7 +1003,7 @@ struct DeckRailButtonStyle: ButtonStyle {
         GeometryReader { geometry in
             WaveformView(
                 track: track, grid: nil, centerFrame: Double(track.analysis.frameCount) / 2,
-                visibleSeconds: track.analysis.duration, sections: model.arrangements[track.id]?.sections ?? []
+                visibleSeconds: track.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: track)
             ).equatable().overlay {
                 ArrangementWaveformOverlay(
                     model: model, deck: deck, track: track, center: Double(track.analysis.frameCount) / 2,
@@ -1107,7 +1107,7 @@ struct WaveformView: View, Equatable {
         for region in regions {
             var coloured = context
             coloured.clip(to: Path(region.rect))
-            for (path, opacity) in zip(paths, [0.55, 0.82, 1.0]) {
+            for (path, opacity) in zip(paths, [0.62, 0.83, 1.0]) {
                 coloured.fill(path, with: .color(region.colour.opacity(opacity)))
             }
         }
@@ -2047,7 +2047,7 @@ enum RecordingOutputIndicator {
                     WaveformView(
                         track: preview, grid: preview.grid, centerFrame: 0,
                         visibleSeconds: visibleSeconds, playheadFrame: 0,
-                        sections: model.arrangements[preview.id]?.sections ?? [])
+                        sections: model.sectionColourRanges(deck: deck, track: preview))
                 } else {
                     Color.black
                 }
@@ -2113,9 +2113,9 @@ enum RecordingOutputIndicator {
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         let playback = model.waveformPlayback(deck)
-        let map = model.editing.contains(deck) ? model.gridInspectionTiming(deck)?.adaptive : playback?.adaptiveMap
+        let timing = model.sectionColourTiming(deck: deck, track: track)
         let bands = band?.0 == track.id ? band?.1 : snapshotBands[track.id]
-        let sections = sectionColours ? model.arrangements[track.id]?.sections ?? [] : []
+        let sections = sectionColours ? model.sectionColourRanges(deck: deck, track: track) : []
         let span = visibleSeconds * track.analysis.sampleRate
         let center = model.viewport[deck] ?? 0
         Group {
@@ -2129,16 +2129,16 @@ enum RecordingOutputIndicator {
                     if geometry.size.height > 0, geometry.size.width > 0 {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
-                            grid: model.grid(deck), map: map, band: bands, sections: sections,
+                            grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
                             generation: playback.generation, initialFrame: playback.waveformPlayheadFrame, size: geometry.size
                         ).id(playback.generation)
                     }
                 }
             } else {
-                stationary(playback, map, bands, sections, center, span)
+                stationary(playback, timing, bands, sections, center, span)
             }
             #else
-            stationary(playback, map, bands, sections, center, span)
+            stationary(playback, timing, bands, sections, center, span)
             #endif
         }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id
@@ -2150,11 +2150,10 @@ enum RecordingOutputIndicator {
         }
     }
 
-    private func stationary(_ playback: DeckPlaybackSnapshot?, _ map: BeatGridMap?, _ bands: BandWaveform?,
+    private func stationary(_ playback: DeckPlaybackSnapshot?, _ timing: BeatTiming?, _ bands: BandWaveform?,
                             _ sections: [ArrangementSection], _ center: Double, _ span: Double) -> some View {
-        WaveformView(track: track, grid: model.gridGestureDraft[deck] ?? model.grid(deck),
-                     centerFrame: center, visibleSeconds: visibleSeconds,
-                     adaptiveMap: map, playheadFrame: model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0,
+        WaveformView(track: track, grid: timing?.fixed, centerFrame: center, visibleSeconds: visibleSeconds,
+                     adaptiveMap: timing?.adaptive, playheadFrame: model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0,
                      leadInFrame: playback?.leadInSourceFrame, band: bands, sections: sections)
             .overlay { ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span) }
             .overlay { PerformanceOverlay(model: model, deck: deck, span: span, center: center) }
@@ -2172,7 +2171,7 @@ enum RecordingOutputIndicator {
         if model.pendingNativeSelection[deck] != nil, let preview = model.pendingNativeWaveforms[deck] {
             WaveformView(
                 track: preview, grid: nil, centerFrame: Double(preview.analysis.frameCount) / 2,
-                visibleSeconds: preview.analysis.duration, sections: model.arrangements[preview.id]?.sections ?? [])
+                visibleSeconds: preview.analysis.duration, sections: model.sectionColourRanges(deck: deck, track: preview))
         } else if let track {
             StripeView(model: model, deck: deck, track: track, visibleSeconds: $visibleSeconds, controlInset: controlInset)
                 .id(model.loadIdentity(deck))

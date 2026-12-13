@@ -4,7 +4,7 @@ import TDJCore
 extension ReplicaModel {
     func arrangementCueTimeline(deck: DeckID) -> ArrangementCueTimeline? {
         guard pendingNativeSelection[deck] == nil, let track = track(deck),
-            let arrangement = arrangements[track.id]
+            let arrangement = sectionPresentation(deck: deck, track: track) ?? arrangements[track.id]
         else { return nil }
         let state = playbackSnapshot?[deck]
         return arrangement.cueTimeline(
@@ -34,9 +34,9 @@ extension ArrangementCueKind {
     }
     var cueColour: Color {
         switch self {
-        case .build: Color(arrangementHex: 0xE9CC70)
-        case .drop: Color(arrangementHex: 0xF6AF69)
-        case .breakdown: Color(arrangementHex: 0xB69BE8)
+        case .build: Color(arrangementHex: ArrangementSection.buildColour)
+        case .drop: Color(arrangementHex: ArrangementSection.dropColour)
+        case .breakdown: Color(arrangementHex: ArrangementSection.breakdownColour)
         case .vocal: PerformancePalette.cyan
         case .drumsEnd, .musicEnd: .orange
         default: PerformancePalette.secondaryText
@@ -111,11 +111,13 @@ struct ArrangementCueBadge: View {
     var body: some View {
         Canvas { context, size in
             guard span > 0, size.width > 0, size.height >= 12,
-                model.pendingNativeSelection[deck] == nil, let arrangement = model.arrangements[track.id]
+                model.pendingNativeSelection[deck] == nil
             else { return }
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / span * size.width }
-            for section in arrangement.sections where section.end > left && section.start < left + span {
+            for section in model.sectionColourRanges(deck: deck, track: track)
+            where section.end > left && section.start < left + span
+            {
                 let start = max(0, x(section.start))
                 let end = min(size.width, x(section.end))
                 let colour = Color(arrangementHex: section.colourHex)

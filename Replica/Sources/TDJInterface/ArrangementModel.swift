@@ -22,7 +22,46 @@ struct ArrangementCache: Codable, Sendable {
     }
 }
 
+struct SectionColourCache {
+    let trackID: String
+    let timing: BeatTiming
+    let fileEnd: Double
+    let source: TrackArrangement
+    let aligned: TrackArrangement?
+}
+
 extension ReplicaModel {
+    func sectionColourTiming(deck: DeckID, track: Track) -> BeatTiming? {
+        guard pendingNativeSelection[deck] == nil else { return track.timing }
+        if editing.contains(deck) { return gridInspectionTiming(deck) }
+        guard let fixed = grid(deck) ?? track.grid else { return nil }
+        if let playback = waveformPlayback(deck) {
+            return BeatTiming(fixed: fixed, adaptive: playback.adaptiveMap)
+        }
+        return BeatTiming(fixed: fixed, adaptive: track.adaptiveMap)
+    }
+
+    func sectionColourRanges(deck: DeckID, track: Track, draft: TrackArrangement? = nil) -> [ArrangementSection] {
+        sectionPresentation(deck: deck, track: track, draft: draft)?.sections ?? []
+    }
+
+    func sectionPresentation(deck: DeckID, track: Track, draft: TrackArrangement? = nil) -> TrackArrangement? {
+        guard let timing = sectionColourTiming(deck: deck, track: track),
+            let arrangement = draft ?? arrangements[track.id]
+        else { return nil }
+        let fileEnd = Double(track.analysis.frameCount)
+        if draft != nil { return arrangement.barAlignedPresentation(on: timing, fileEnd: fileEnd) }
+        if let cached = sectionColourCaches[deck], cached.trackID == track.id, cached.timing == timing,
+            cached.fileEnd == fileEnd, cached.source == arrangement
+        {
+            return cached.aligned
+        }
+        let aligned = arrangement.barAlignedPresentation(on: timing, fileEnd: fileEnd)
+        sectionColourCaches[deck] = .init(
+            trackID: track.id, timing: timing, fileEnd: fileEnd, source: arrangement, aligned: aligned)
+        return aligned
+    }
+
     func arrangementURL(_ id: String) -> URL {
         let safeID = id.utf8.map { String(format: "%02x", $0) }.joined()
         return store.root.appendingPathComponent("Arrangements", isDirectory: true).appendingPathComponent(
@@ -49,7 +88,7 @@ extension ReplicaModel {
 
     func prepareLibraryArrangement(track: Track, source: URL?) async throws -> ArrangementCache? {
         let analysis = track.analysis
-        let context = MusicalStructureContext(title: track.title, genre: track.genre)
+        let context = MusicalStructureContext(track: track)
         let previous: ArrangementCache?
         do {
             let span = AnalysisMeasurement.begin("structureCacheLookup")

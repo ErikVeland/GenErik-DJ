@@ -3,9 +3,10 @@ import TDJCore
 
 extension Color {
     init(arrangementHex: UInt32) {
+        let hex = ArrangementSection.displayColour(for: arrangementHex)
         self.init(
-            red: Double((arrangementHex >> 16) & 255) / 255, green: Double((arrangementHex >> 8) & 255) / 255,
-            blue: Double(arrangementHex & 255) / 255)
+            red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
+            blue: Double(hex & 255) / 255)
     }
 }
 
@@ -35,10 +36,10 @@ struct ArrangementColourRegion {
     let waveform: CGRect
     var body: some View {
         Canvas { context, size in
-            guard model.pendingNativeSelection[deck] == nil, let track = model.track(deck),
-                let arrangement = model.arrangements[track.id]
-            else { return }
-            if let current = arrangement.section(at: model.playbackSnapshot?[deck].sourceFrame ?? 0) {
+            guard model.pendingNativeSelection[deck] == nil, let track = model.track(deck) else { return }
+            let sections = model.sectionColourRanges(deck: deck, track: track)
+            let frame = model.playbackSnapshot?[deck].sourceFrame ?? 0
+            if let current = sections.first(where: { $0.start <= frame && frame < $0.end }) {
                 context.fill(
                     Path(CGRect(origin: .zero, size: size)),
                     with: .color(Color(arrangementHex: current.colourHex).opacity(0.08)))
@@ -46,7 +47,7 @@ struct ArrangementColourRegion {
             let span = max(1, visibleSeconds * track.analysis.sampleRate)
             let left = (model.viewport[deck] ?? 0) - span / 2
             for region in ArrangementColourRegion.visible(
-                arrangement.sections, left: left, span: span, width: waveform.width, height: size.height,
+                sections, left: left, span: span, width: waveform.width, height: size.height,
                 origin: waveform.minX)
             {
                 context.fill(
@@ -107,10 +108,11 @@ struct ArrangementColourRegion {
             + (model.nativeWaveformCacheReady[deck]?.uuidString ?? "")
     }
     private var currentColour: Color {
-        guard let track = model.track(deck),
-            let section = model.arrangements[track.id]?.section(at: model.playbackSnapshot?[deck].sourceFrame ?? 0)
-        else { return .secondary }
-        return Color(arrangementHex: section.colourHex)
+        guard let track = model.track(deck) else { return .secondary }
+        let frame = model.playbackSnapshot?[deck].sourceFrame ?? 0
+        let colour = model.sectionColourRanges(deck: deck, track: track)
+            .first { $0.start <= frame && frame < $0.end }?.colourHex
+        return colour.map { Color(arrangementHex: $0) } ?? .secondary
     }
 }
 
@@ -136,7 +138,9 @@ struct ArrangementColourRegion {
             guard let arrangement = editorDraft ?? model.arrangements[track.id] else { return }
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / max(1, span) * size.width }
-            for section in arrangement.sections where section.end > left && section.start < left + span {
+            for section in model.sectionColourRanges(deck: deck, track: track, draft: editorDraft)
+            where section.end > left && section.start < left + span
+            {
                 let start = max(0, x(section.start))
                 let end = min(size.width, x(section.end))
                 let colour = Color(arrangementHex: section.colourHex)
@@ -532,9 +536,11 @@ struct ArrangementColourRegion {
         return GeometryReader { space in
             let width = max(1, space.size.width)
             let markerX = (cursor - left) / span * width
+            let timing = overview ? nil : model.sectionColourTiming(deck: deck, track: track)
             WaveformView(
-                track: track, grid: overview ? nil : model.grid(deck), centerFrame: center,
-                visibleSeconds: seconds, adaptiveMap: overview ? nil : track.adaptiveMap, sections: draft.sections
+                track: track, grid: timing?.fixed, centerFrame: center,
+                visibleSeconds: seconds, adaptiveMap: timing?.adaptive,
+                sections: model.sectionColourRanges(deck: deck, track: track, draft: draft)
             ).equatable().overlay {
                 ArrangementWaveformOverlay(
                     model: model, deck: deck, track: track, center: center, span: span, overview: overview,

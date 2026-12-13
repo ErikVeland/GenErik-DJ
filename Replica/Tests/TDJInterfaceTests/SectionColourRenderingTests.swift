@@ -28,19 +28,22 @@
         let bin = try JSONDecoder().decode(
             WaveformBin.self, from: Data(#"{"minimum":-0.8,"maximum":0.8,"rms":0.4}"#.utf8))
         let analysis = original.replacingWaveform(Array(repeating: bin, count: original.waveform.count))
-        let track = try Track(
+        var track = try Track(
             title: "Section colour check", artist: "Fixture", mediaFilename: "clock.wav", analysis: analysis)
+        let rate = analysis.sampleRate
+        track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+        track.preparation.gridIsManual = true
         var library = LibrarySnapshot()
         library.tracks = [track]
         try store.save(library)
         let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
         model.adoptLibrary(library)
         model.loaded[deck] = track.id
-        let rate = analysis.sampleRate
         model.arrangements[track.id] = TrackArrangement(
             sections: [
-                .init(start: 0, end: 6 * rate, role: .intro), .init(start: 6 * rate, end: 10 * rate, role: .chorus),
-                .init(start: 10 * rate, end: Double(analysis.frameCount), role: .bridge),
+                .init(start: 0, end: 6.5 * rate, role: .intro),
+                .init(start: 6.5 * rate, end: 10.5 * rate, role: .chorus),
+                .init(start: 10.5 * rate, end: Double(analysis.frameCount), role: .bridge),
             ], landmarks: [], musicalEnd: Double(analysis.frameCount), rhythmicEnd: nil)
         let panels = DeckPanelPresentation()
         panels.configure(width: 1004, portrait: false, handleExtent: 12)
@@ -95,7 +98,8 @@
                     func matches(_ pixel: NSColor) -> Bool {
                         switch role {
                         case .intro: return pixel.greenComponent > pixel.redComponent * 1.3
-                        case .chorus: return pixel.redComponent > pixel.blueComponent * 1.5
+                        case .chorus: return pixel.redComponent > pixel.greenComponent * 1.35
+                            && pixel.blueComponent > pixel.greenComponent * 1.20
                         default: return pixel.blueComponent > pixel.greenComponent * 1.2
                         }
                     }

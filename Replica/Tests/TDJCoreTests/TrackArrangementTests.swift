@@ -56,8 +56,10 @@ final class TrackArrangementTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(TrackArrangement.self, from: JSONEncoder().encode(fresh)), fresh)
     }
     func testRoleColourWinsAndBehaviourIsFallback() {
-        XCTAssertEqual(ArrangementSection(start: 0, end: 100, role: .verse, behaviour: .dropping).colourHex, 0x71ADFF)
-        XCTAssertEqual(ArrangementSection(start: 0, end: 100, role: .unknown, behaviour: .dropping).colourHex, 0xF6AF69)
+        XCTAssertEqual(ArrangementSection(start: 0, end: 100, role: .verse, behaviour: .dropping).colourHex, 0x63A9FF)
+        XCTAssertEqual(ArrangementSection(start: 0, end: 100, role: .unknown, behaviour: .dropping).colourHex, 0xFF78B5)
+        XCTAssertEqual(ArrangementSection.displayColour(for: 0xF6AF69), 0xFF78B5)
+        XCTAssertEqual(ArrangementSection.displayColour(for: 0xE9CC70), 0x889BFF)
     }
     func testSectionColourAndAutomaticCueChangeOnFirstBeatOfNewBar() throws {
         let analysis = AudioAnalysis(
@@ -72,6 +74,39 @@ final class TrackArrangementTests: XCTestCase {
         let cues = SectionCueAllocator.allocate(sections: arrangement.sections, existing: [:], alreadyPrepared: false)
         XCTAssertEqual(cues[1]?.frame, 10_500)
         XCTAssertEqual(cues[1]?.sectionColour, arrangement.section(at: 10_500)?.colourHex)
+    }
+    func testOlderSectionColoursUseTheCurrentGridIncludingLockedSections() throws {
+        let grid = try BeatGrid(bpm: 119.999, anchorFrame: 7905.0132, sampleRate: 44_100)
+        let timing = BeatTiming(fixed: grid)
+        let oldStart = 364_878.5902710315
+        let fileEnd = 18_494_364.0
+        let saved = TrackArrangement(sections: [
+            .init(start: 0, end: oldStart, role: .intro),
+            .init(start: oldStart, end: fileEnd, role: .instrumental, behaviour: .dropping, locked: true),
+        ], landmarks: [], musicalEnd: fileEnd, rhythmicEnd: nil)
+
+        let colours = try XCTUnwrap(saved.barAlignedPresentation(on: timing, fileEnd: fileEnd)).sections
+        XCTAssertEqual(colours.map(\.start), [grid.anchorFrame, grid.frame(atBeat: 16)])
+        XCTAssertEqual(colours.first?.end, colours.last?.start)
+        XCTAssertEqual(colours.last?.end, fileEnd)
+        XCTAssertEqual(saved.sections.last?.start, oldStart)
+    }
+
+    func testSectionColoursUseAdaptiveDownbeatsAndRemoveCollapsedRegions() throws {
+        let fixed = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+        let map = BeatGridMap(anchors: [.init(beat: 0, frame: 100), .init(beat: 8, frame: 4_100),
+                                        .init(beat: 16, frame: 9_700)], sampleRate: rate, downbeatOffset: 1)
+        let timing = BeatTiming(fixed: fixed, adaptive: map)
+        let saved = TrackArrangement(sections: [
+            .init(start: 0, end: 4_950, role: .instrumental),
+            .init(start: 4_950, end: 5_240, role: .bridge),
+            .init(start: 5_240, end: 12_000, role: .instrumental),
+        ], landmarks: [], musicalEnd: 12_000, rhythmicEnd: nil)
+
+        let colours = try XCTUnwrap(saved.barAlignedPresentation(on: timing, fileEnd: 12_000)).sections
+        XCTAssertEqual(colours.map(\.start), [600, 4_800])
+        XCTAssertEqual(colours.first?.end, colours.last?.start)
+        XCTAssertNotEqual(colours.first?.colourHex, colours.last?.colourHex)
     }
     func testNoSilentBreakdownIsMistakenForTrackEnding() {
         let bins = (0..<100).map { i in WaveformBin(minimum: -0.5, maximum: 0.5, rms: i > 30 && i < 60 ? 0 : 0.3) }

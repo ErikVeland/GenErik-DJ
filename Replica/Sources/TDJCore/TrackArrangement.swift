@@ -50,23 +50,40 @@ public struct ArrangementSection: Codable, Equatable, Identifiable, Sendable {
         let primary = name.isEmpty ? role.label : name
         return primary + (behaviour == .sustaining || primary == behaviour.label ? "" : " · " + behaviour.label)
     }
-    public var colourHex: UInt32 { alternateColour == true ? 0x44BAC9 : roleColourHex }
+    package static let buildColour: UInt32 = 0x889BFF
+    package static let dropColour: UInt32 = 0xFF78B5
+    package static let breakdownColour: UInt32 = 0xCE8AFF
+    public var colourHex: UInt32 { alternateColour == true ? 0xA28AFF : roleColourHex }
+
+    package static func displayColour(for saved: UInt32) -> UInt32 {
+        switch saved {
+        case 0x64CFB6: 0x45F5BE
+        case 0x71ADFF: 0x63A9FF
+        case 0xE9CC70: buildColour
+        case 0xF6AF69: dropColour
+        case 0xB69BE8: breakdownColour
+        case 0x8DB3AA: 0x7EEA55
+        case 0x8592A5: 0x45D8F3
+        case 0x44BAC9: 0xA28AFF
+        default: saved
+        }
+    }
 
     private var roleColourHex: UInt32 {
         switch role {
-        case .intro: return 0x64CFB6
-        case .verse: return 0x71ADFF
-        case .preChorus: return 0xE9CC70
-        case .chorus, .hook: return 0xF6AF69
-        case .bridge: return 0xB69BE8
-        case .outro: return 0x8DB3AA
+        case .intro: return 0x45F5BE
+        case .verse: return 0x63A9FF
+        case .preChorus: return Self.buildColour
+        case .chorus, .hook: return Self.dropColour
+        case .bridge: return Self.breakdownColour
+        case .outro: return 0x7EEA55
         case .instrumental, .unknown: break
         }
         switch behaviour {
-        case .building: return 0xE9CC70
-        case .dropping: return 0xF6AF69
-        case .breakingDown: return 0xB69BE8
-        default: return 0x8592A5
+        case .building: return Self.buildColour
+        case .dropping: return Self.dropColour
+        case .breakingDown: return Self.breakdownColour
+        case .sustaining, .thinning: return 0x45D8F3
         }
     }
 }
@@ -242,12 +259,24 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
         }
     }
 
-    private mutating func alignGeneratedSectionsAndMarkers(analysis: AudioAnalysis, context: MusicalStructureContext) {
-        defer { distinguishAdjacentSectionColours() }
-        guard let bars = context.barGrid(for: analysis) else { return }
+    /// Draw saved sections on the current grid, including older caches and manual boundaries.
+    package func barAlignedPresentation(on timing: BeatTiming, fileEnd: Double) -> TrackArrangement? {
+        guard fileEnd.isFinite, fileEnd > 0,
+            let firstBar = timing.nearestDownbeatFrame(to: 0, within: 0..<fileEnd)
+        else { return nil }
+        var result = self
+        result.alignSectionRanges(on: timing, fileEnd: fileEnd, firstFrame: firstBar)
+        result.alignSuggestedMarkers(on: timing, within: 0..<fileEnd)
+        result.distinguishAdjacentSectionColours()
+        return result
+    }
+
+    private mutating func alignSectionRanges(on timing: BeatTiming, fileEnd: Double, firstFrame: Double = 0) {
+        let bounds = 0..<fileEnd
         func boundary(_ frame: Double) -> Double {
-            guard frame > 0, bars.frames.contains(frame) else { return frame }
-            return bars.timing.nearestDownbeatFrame(to: frame, within: bars.frames) ?? frame
+            if frame <= 0 { return firstFrame }
+            if frame >= fileEnd { return fileEnd }
+            return timing.nearestDownbeatFrame(to: frame, within: bounds) ?? frame
         }
         sections = sections.compactMap { section in
             var aligned = section
@@ -255,15 +284,30 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
             aligned.end = boundary(section.end)
             return aligned.start < aligned.end ? aligned : nil
         }
+    }
+
+    private mutating func alignGeneratedSectionsAndMarkers(analysis: AudioAnalysis, context: MusicalStructureContext) {
+        defer { distinguishAdjacentSectionColours() }
+        guard let bars = context.barGrid(for: analysis) else { return }
+        alignSectionRanges(on: bars.timing, fileEnd: Double(analysis.frameCount))
+        alignSuggestedMarkers(on: bars.timing, within: bars.frames)
+    }
+
+    private mutating func alignSuggestedMarkers(on timing: BeatTiming, within frames: Range<Double>) {
+        func boundary(_ frame: Double) -> Double {
+            guard frames.contains(frame) else { return frame }
+            return timing.nearestDownbeatFrame(to: frame, within: frames) ?? frame
+        }
         landmarks = landmarks.compactMap { mark in
+            guard mark.state == .suggested, !mark.locked else { return mark }
             var aligned = mark
             switch mark.kind {
             case .mixIn, .mixOut:
                 // Keep each mix region within the detected suitable audio.
-                guard let end = mark.end, bars.frames.contains(mark.frame), bars.frames.contains(end)
+                guard let end = mark.end, end > mark.frame, frames.contains(mark.frame), frames.contains(end)
                 else { return mark }
-                guard let start = bars.timing.nearestDownbeatFrame(to: mark.frame, within: mark.frame..<end),
-                    let finish = bars.timing.nearestDownbeatFrame(to: end, within: start..<end.nextUp), finish > start
+                guard let start = timing.nearestDownbeatFrame(to: mark.frame, within: mark.frame..<end),
+                    let finish = timing.nearestDownbeatFrame(to: end, within: start..<end.nextUp), finish > start
                 else { return nil }
                 aligned.frame = start
                 aligned.end = finish

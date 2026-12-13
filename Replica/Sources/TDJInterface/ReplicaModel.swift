@@ -18,6 +18,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     let effectsPersistence = CoalescingFileWriter<[DeckID: [Int: EffectControl]]>()
     let queuePersistence = CoalescingFileWriter<[String]>()
     var arrangements: [String: TrackArrangement] = [:]
+    @ObservationIgnored var sectionColourCaches: [DeckID: SectionColourCache] = [:]
     var structureAnalyzing: Set<String> = []
     @ObservationIgnored var loadedArrangementWasPaused = false
     @ObservationIgnored var arrangementVersions: [String: Int] = [:]
