@@ -4487,6 +4487,8 @@ In 18 paired replays at 44.1 kHz, the three ready jumps began within two output 
 
 All 26 cases across five serial Swift tests passed. They cover resident and streamed playback, 44.1 and 48 kHz output, cancellation, loop exit, track end and delivery before and after the bar. The concurrent run reported a PCM capacity error. The serial run uses a compact stream pool for the fade fixture. The logs and paired PCM hashes are in `TestBuilds/r994-stripe-prebar-crossfade/`. Physical A10X acceptance stays deferred.
 
+All 52 grid reset and playing Hotcue control cases passed. Signed iPad build 350 passed signature, embedded framework and archive checksum checks. The receipt binds the build and test results to the same app source. [Build record](../testing/builds/350.json)
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

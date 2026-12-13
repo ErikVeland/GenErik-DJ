@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Crossfade a prepared stripe jump into the selected bar. Keep the outgoing audio audible during preparation and preserve the selected source frame.",
+  "sourceCommit": "ee2a231cde11bf7184d76d5c8287e979e34ccdaf",
+  "sourceSHA256": "f27bc7271e0eff06928b2c3256de944a12dc15303ea6bcd3fda3ade5397d5684",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 58.21,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-350.log",
+  "build": 350,
+  "app": "TestBuilds/ipad/350/GenErikDJ.app",
+  "appSHA256": "d5b5e3d33456250edf4d6cf786941bf55442e18f5819a960b2450ebc68404109",
+  "state": "ready",
+  "createdUTC": "2026-12-13T08:43:37.307424+00:00"
+}

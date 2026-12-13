@@ -95,7 +95,8 @@
 
 - [x] Measure both voices before the bar and prototype the ready fade. Compare delivery before, during and after the fade window. [Paired gain replay](../../coordination/fidelity-1.5.1.md#r994-stripe-jump-crossfade-before-the-selected-bar)
 - [x] Verify a continuous transition for mid-window delivery. Check cancellation and loop exit through the app path and compare spectral Key Lock against build 349. [Production replay](../../coordination/fidelity-1.5.1.md#r994-continuous-stripe-crossfade-before-the-bar)
-- [ ] Verify the signed iPad archive. Keep paired spectral Key Lock and physical acceptance open.
+- [x] Verify [signed iPad test build 350](../../testing/builds/350.json).
+- [ ] Compare the spectral Key Lock crossfade with TDJ1 and verify physical playback.
 
 #### Native fixed-rate Key Lock cache
 
