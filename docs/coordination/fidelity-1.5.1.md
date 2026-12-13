@@ -4,6 +4,16 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December build 335 source benchmark
+
+The frozen 40-case benchmark records **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. It has 15 matches, five differences and 20 unverified cases. Every case kept its classification from `229606cc`.
+
+The run used local `main` at `f9b6ebda`. The app files and benchmark tools match signed test build 335 source `e651cb7d`. All 37 selected host tests passed and all 12 archived ARM groups completed. The rubric hash matched the previous run. The supplied ARMv7 payload matches the slice in the frozen executable byte for byte. Results are in `TestBuilds/r994-main-rubric-f9b6ebda/`. [Build 335](../testing/builds/335.json)
+
+T05 still needs paired evidence for the remaining saved-loop paths. P05 needs the original 5,999-entry NML. B04 also has a recorded difference outside this score. TDJ1 clears its active loop on relaunch. GenErik restores it under R579. [Case evidence](#evidence-outside-the-frozen-score) · [Session save and recall](#r994-session-save-and-recall)
+
+The 2.0 release still requires a same-record round trip after restart in each vendor app. Physical A10X acceptance stays deferred. [Vendor qualification](external-library-sync-2.0.md) · [A10X gates](release-gates.md)
+
 ### 13 December long-loop recall benchmark
 
 The frozen 40-case benchmark on local `main` at `229606cc1955ba0955ee06985734d842e0d7f843` recorded **37.00 match points**, **12.40 difference points** and **50.60 unverified points**. All 37 selected host tests passed and all 12 scored ARM groups completed. Every case kept its earlier classification. Logs and per-case results are in `TestBuilds/r994-main-rubric-229606cc/`.

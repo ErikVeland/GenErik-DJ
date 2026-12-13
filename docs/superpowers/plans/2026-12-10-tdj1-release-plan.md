@@ -44,10 +44,11 @@
 - [ ] **Step 1: Check that the archived reference inputs are available**
   - Use the R843 reference receipt and evidence volume.
   - Expected: the TDJ1 executable hash matches the frozen rubric and the reference collection hash matches its retained receipt.
-  - On 13 December 2026, the executable hash matched again. P05 remains open until the original NML collection is available.
+  - The build 335 source run verified the executable container and the supplied ARMv7 slice again. P05 remains open until the original NML collection is available.
 - [x] **Step 2: Run the frozen benchmark against current `main`**
   - Use `tools/fidelity/run.sh` for the host build and replay. Include the original NML collection when available.
   - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
+  - The build 335 source run kept all 40 case classifications from the previous benchmark. [Current result](../../coordination/fidelity-1.5.1.md#13-december-build-335-source-benchmark)
 - [ ] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
   - Do not classify an unverified case as a match.
