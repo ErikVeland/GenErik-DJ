@@ -649,6 +649,29 @@ The disposable MP3 reconstruction used both payloads. An independent read recove
 
 This result covers the historical mirrored saved-loop format. The current Serato version still needs same-track read-back after restart, including Cue Loops and both beatgrid modes. Live writes remain subject to the vendor and iPad provider checks.
 
+### Verify the saved loop after Serato restarts
+
+Serato stores saved loops in the audio file. For a disposable track, keep closed copies
+of `root.sqlite`, `master.sqlite` and the MP3 before the edit and after the restart.
+Mirror the track's exact `asset.portable_id` path inside both capture folders. Record
+the exact application version and check the loop in Serato after restart. [Serato looping](https://support.serato.com/hc/en-us/articles/226513188-Looping)
+
+```sh
+python3 tools/serato_loop_readback.py before restarted \
+    --portable-id "$portable_id" --serato-version "$serato_version" \
+    --slot 3 --start-ms 11234 --end-ms 16321 --locked --name 'Écho repeat'
+```
+
+The check requires the original record ID in each database. It checks the requested edit
+in both mirrored MP3 marker tags and verifies every other marker and protected tag.
+It compares the encoded audio byte for byte and includes file hashes in the report.
+The SQLite capture comparator still reports other library changes, including crate order.
+
+All 28 focused tests passed. The command verified both synthetic row IDs and preserved
+all 8,171 encoded MPEG frames in the historical MP3 pair. It rejected a replacement row
+with the same path and identical edited audio. Evidence is in `TestBuilds/r994-serato-loop-readback/`.
+A current-version Serato restart and reverse-direction read-back remain open.
+
 ## R994 FLAC tag verification
 
 Serato lists FLAC among its supported audio files. This read-only check compares two disposable native FLAC copies.

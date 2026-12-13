@@ -39,6 +39,7 @@ class ID3Tag:
     version: int = 0
     protected_frames: list[bytes] = field(default_factory=list)
     named_objects: dict[str, bytes] = field(default_factory=dict)
+    named_payloads: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 def read_exact(file: BinaryIO, count: int) -> bytes:
@@ -64,7 +65,7 @@ def syncsafe_integer(data: bytes) -> int:
     return value
 
 
-def geob_description(file: BinaryIO, length: int, flags: bytes, version: int) -> tuple[str, bytes, str]:
+def geob_description(file: BinaryIO, length: int, flags: bytes, version: int) -> tuple[str, bytes, str, int]:
     if flags != bytes(2):
         raise MP3TagCheckError("A GEOB frame uses unsupported flags.")
     start = file.tell()
@@ -91,7 +92,7 @@ def geob_description(file: BinaryIO, length: int, flags: bytes, version: int) ->
     except UnicodeDecodeError as error:
         raise MP3TagCheckError("A GEOB filename or description has invalid text.") from error
     filename, description = strings
-    return description, mime, filename
+    return description, mime, filename, len(data) - len(text)
 
 
 def read_frame_digest(file: BinaryIO, header: bytes, length: int) -> bytes:
@@ -131,13 +132,14 @@ def read_id3_tag(file: BinaryIO, size: int, allowed_geob: Optional[set[str]]) ->
             file.seek(length, 1)
             continue
         if frame[:4] == b"GEOB":
-            name, mime, filename = geob_description(file, length, frame[8:10], tag.version)
+            name, mime, filename, payload_start = geob_description(file, length, frame[8:10], tag.version)
             if name in seen_objects:
                 raise MP3TagCheckError("The ID3 tag contains duplicate GEOB descriptions.")
             seen_objects.add(name)
             if name in allowed_geob:
                 if mime != b"application/octet-stream" or filename:
                     raise MP3TagCheckError("An allowed GEOB frame must use application/octet-stream and an empty filename.")
+                tag.named_payloads[name] = (file.tell() + payload_start, length - payload_start)
                 tag.named_objects[name] = read_frame_digest(file, frame, length)
                 continue
         tag.protected_frames.append(read_frame_digest(file, frame, length))
