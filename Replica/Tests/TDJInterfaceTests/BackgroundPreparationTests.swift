@@ -505,7 +505,7 @@ func launchReanalysesSavedTracksAndResumesWithoutRepeatingCompletedWork(source: 
     let locked = ArrangementSection(start: 0, end: 192000, role: .verse, name: "Locked verse", locked: true)
     let old = ArrangementCache(
         version: MusicalStructureAnalyzer.version, content: legacy.contentSHA256, configuration: legacy.configurationID,
-        context: .init(title: track.title, genre: track.genre),
+        context: .init(track: track),
         arrangement: .init(sections: [locked], landmarks: [], musicalEnd: Double(legacy.frameCount), rhythmicEnd: nil),
         automaticCues: [:])
     try old.write(to: model.arrangementURL(track.id))
@@ -713,7 +713,7 @@ func structureCancelsForPowerOrHeatAndResumesWithoutRepeatingMatching(heat: Bool
 
     let incoming = ArrangementCache(
         version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256, configuration: "fixture",
-        context: .init(title: track.title),
+        context: .init(track: track),
         arrangement: .init(sections: [.init(start: 0, end: 441000, role: .intro)], landmarks: [],
             musicalEnd: 441000, rhythmicEnd: nil))
     try await model.saveSharedArrangement(incoming, track: track)

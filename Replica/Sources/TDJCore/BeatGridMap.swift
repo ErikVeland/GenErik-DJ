@@ -73,7 +73,7 @@ public struct BeatGridMap: Codable, Equatable, Sendable {
 public enum GridMode: String, Codable, Sendable { case automatic, fixed, adaptive }
 
 /// Controls and display share this contract. Ordinary playback does not consume it.
-public struct BeatTiming: Sendable {
+public struct BeatTiming: Codable, Equatable, Sendable {
     public let fixed: BeatGrid
     public let adaptive: BeatGridMap?
     public init(fixed: BeatGrid, adaptive: BeatGridMap? = nil) {

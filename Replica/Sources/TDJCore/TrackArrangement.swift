@@ -32,6 +32,7 @@ public struct ArrangementSection: Codable, Equatable, Identifiable, Sendable {
     public var boundaryConfidence: Double
     public var labelConfidence: Double
     public var locked: Bool
+    fileprivate var alternateColour: Bool?
     public init(
         start: Double, end: Double, role: ArrangementRole = .unknown, behaviour: ArrangementBehaviour = .sustaining,
         name: String = "", boundaryConfidence: Double = 1, labelConfidence: Double = 0, locked: Bool = false
@@ -49,7 +50,9 @@ public struct ArrangementSection: Codable, Equatable, Identifiable, Sendable {
         let primary = name.isEmpty ? role.label : name
         return primary + (behaviour == .sustaining || primary == behaviour.label ? "" : " · " + behaviour.label)
     }
-    public var colourHex: UInt32 {
+    public var colourHex: UInt32 { alternateColour == true ? 0x44BAC9 : roleColourHex }
+
+    private var roleColourHex: UInt32 {
         switch role {
         case .intro: return 0x64CFB6
         case .verse: return 0x71ADFF
@@ -144,6 +147,7 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
     /// Manual preparation remains authoritative when automatic evidence changes.
     public mutating func retainCorrections(from previous: Self) {
         if previous.sections.contains(where: \.locked) { sections = previous.sections }
+        distinguishAdjacentSectionColours()
         for landmark in previous.landmarks where landmark.locked || landmark.state != .suggested {
             landmarks.removeAll {
                 $0.id == landmark.id
@@ -170,6 +174,7 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
         if !features.isEmpty {
             var result = musicalPreparation(analysis: a, features: features, context: context)
             result.prepareVocalForm(phrases: vocalPhrases, features: features, analysis: a, context: context)
+            result.alignGeneratedSectionsAndMarkers(analysis: a, context: context)
             return result
         }
         let end = Double(a.frameCount)
@@ -220,9 +225,60 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
                         reason: "Beat-grid suggestion. Check against the audio.", confidence: a.tempoConfidence))
             }
         }
-        return .init(
+        var result = Self(
             sections: sections, landmarks: landmarks.sorted { $0.frame < $1.frame }, musicalEnd: musicalEnd,
             rhythmicEnd: nil)
+        result.alignGeneratedSectionsAndMarkers(analysis: a, context: context)
+        return result
+    }
+
+    /// Keep consecutive sections distinct even when they have the same musical role.
+    public mutating func distinguishAdjacentSectionColours() {
+        var previous: UInt32?
+        for index in sections.indices {
+            sections[index].alternateColour = nil
+            if sections[index].colourHex == previous { sections[index].alternateColour = true }
+            previous = sections[index].colourHex
+        }
+    }
+
+    private mutating func alignGeneratedSectionsAndMarkers(analysis: AudioAnalysis, context: MusicalStructureContext) {
+        defer { distinguishAdjacentSectionColours() }
+        guard let bars = context.barGrid(for: analysis) else { return }
+        func boundary(_ frame: Double) -> Double {
+            guard frame > 0, bars.frames.contains(frame) else { return frame }
+            return bars.timing.nearestDownbeatFrame(to: frame, within: bars.frames) ?? frame
+        }
+        sections = sections.compactMap { section in
+            var aligned = section
+            aligned.start = boundary(section.start)
+            aligned.end = boundary(section.end)
+            return aligned.start < aligned.end ? aligned : nil
+        }
+        landmarks = landmarks.compactMap { mark in
+            var aligned = mark
+            switch mark.kind {
+            case .mixIn, .mixOut:
+                // Keep each mix region within the detected suitable audio.
+                guard let end = mark.end, bars.frames.contains(mark.frame), bars.frames.contains(end)
+                else { return mark }
+                guard let start = bars.timing.nearestDownbeatFrame(to: mark.frame, within: mark.frame..<end),
+                    let finish = bars.timing.nearestDownbeatFrame(to: end, within: start..<end.nextUp), finish > start
+                else { return nil }
+                aligned.frame = start
+                aligned.end = finish
+            case .arrival, .mainReturn, .breakdown, .vocal:
+                aligned.frame = boundary(mark.frame)
+                if let end = mark.end {
+                    let finish = boundary(end)
+                    guard finish > aligned.frame else { return nil }
+                    aligned.end = finish
+                }
+            case .downbeat, .rhythmicEnd, .musicalEnd, .custom:
+                break
+            }
+            return aligned
+        }.sorted { $0.frame < $1.frame }
     }
 }
 

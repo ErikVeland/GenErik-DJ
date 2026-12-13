@@ -233,9 +233,9 @@ struct ArrangementColourRegion {
     private enum EditorField: Hashable {
         case sectionName(Int)
         case boundary(Int)
-        case landmarkName(Int)
-        case landmarkTime(Int, Bool)
-        case reason(Int)
+        case landmarkName(UUID)
+        case landmarkTime(UUID, Bool)
+        case reason(UUID)
     }
     private var validLoad: Bool {
         model.pendingNativeSelection[deck] == nil
@@ -349,58 +349,49 @@ struct ArrangementColourRegion {
     @ViewBuilder private var landmarks: some View {
         if let value = draft {
             Section("Analysis landmarks") {
-                ForEach(value.landmarks.indices, id: \.self) { index in
+                ForEach(value.landmarks) { mark in
                     DisclosureGroup(
-                        "◇ " + value.landmarks[index].name
-                            + (value.landmarks[index].state == .dismissed ? " · DISMISSED" : "")
+                        "◇ " + mark.name + (mark.state == .dismissed ? " · DISMISSED" : "")
                     ) {
-                        TextField("Name", text: landmarkBinding(index, \.name)).focused(
-                            $focusedField, equals: .landmarkName(index))
-                        Picker("Kind", selection: landmarkBinding(index, \.kind)) {
+                        TextField("Name", text: landmarkBinding(mark, \.name)).focused(
+                            $focusedField, equals: .landmarkName(mark.id))
+                        Picker("Kind", selection: landmarkBinding(mark, \.kind)) {
                             ForEach(ArrangementLandmarkKind.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                         HStack {
                             Text("Position (seconds)")
-                            TextField("Position", value: landmarkTime(index), format: .number).frame(width: 100)
-                                .focused($focusedField, equals: .landmarkTime(index, false))
+                            TextField("Position", value: landmarkTime(mark), format: .number).frame(width: 100)
+                                .focused($focusedField, equals: .landmarkTime(mark.id, false))
                         }
-                        TextField("Mixing reason", text: landmarkBinding(index, \.reason)).focused(
-                            $focusedField, equals: .reason(index))
+                        TextField("Mixing reason", text: landmarkBinding(mark, \.reason)).focused(
+                            $focusedField, equals: .reason(mark.id))
                         Toggle(
                             "Region",
                             isOn: Binding(
-                                get: { draft?.landmarks[index].end != nil },
+                                get: { self.landmark(mark.id)?.end != nil },
                                 set: { enabled in
-                                    draft?.landmarks[index].end =
-                                        enabled
-                                        ? min(fileEnd, (draft?.landmarks[index].frame ?? 0) + 8 * sampleRate)
-                                        : nil
-                                    draft?.landmarks[index].locked = true
+                                    updateLandmark(mark.id) { landmark in
+                                        landmark.end = enabled ? min(fileEnd, landmark.frame + 8 * sampleRate) : nil
+                                    }
                                 }))
-                        if value.landmarks[index].end != nil {
+                        if mark.end != nil {
                             HStack {
                                 Text("Finish by (seconds)")
-                                TextField("Region end", value: landmarkTime(index, end: true), format: .number)
+                                TextField("Region end", value: landmarkTime(mark, end: true), format: .number)
                                     .frame(width: 100).focused(
-                                        $focusedField, equals: .landmarkTime(index, true))
+                                        $focusedField, equals: .landmarkTime(mark.id, true))
                             }
                         }
                         HStack {
-                            Button("Accept") {
-                                draft?.landmarks[index].state = .accepted
-                                draft?.landmarks[index].locked = true
-                            }
-                            Button("Dismiss") {
-                                draft?.landmarks[index].state = .dismissed
-                                draft?.landmarks[index].locked = true
-                            }
+                            Button("Accept") { updateLandmark(mark.id) { $0.state = .accepted } }
+                            Button("Dismiss") { updateLandmark(mark.id) { $0.state = .dismissed } }
                             Button("Promote to hot cue") {
-                                if validLoad, let mark = draft?.landmarks[index] {
-                                    model.promoteLandmark(mark, deck: deck)
+                                if validLoad, let selected = landmark(mark.id) {
+                                    model.promoteLandmark(selected, deck: deck)
                                 }
-                            }
-                        }
-                        Text(value.landmarks[index].reason).lineLimit(nil).font(.caption).foregroundStyle(.secondary)
+                            }.disabled(mark.state == .dismissed)
+                        }.buttonStyle(.borderless)
+                        Text(mark.reason).lineLimit(nil).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if !usesColumns { Button("Add landmark at preview position", action: addLandmark) }
@@ -434,13 +425,20 @@ struct ArrangementColourRegion {
                 draft?.sections[index].locked = true
             })
     }
-    private func landmarkBinding<T>(_ index: Int, _ key: WritableKeyPath<ArrangementLandmark, T>) -> Binding<T> {
+    private func landmark(_ id: UUID) -> ArrangementLandmark? {
+        draft?.landmarks.first { $0.id == id }
+    }
+    private func updateLandmark(_ id: UUID, _ update: (inout ArrangementLandmark) -> Void) {
+        guard validLoad, var value = draft, let index = value.landmarks.firstIndex(where: { $0.id == id })
+        else { return }
+        update(&value.landmarks[index])
+        value.landmarks[index].locked = true
+        draft = value
+    }
+    private func landmarkBinding<T>(_ mark: ArrangementLandmark, _ key: WritableKeyPath<ArrangementLandmark, T>) -> Binding<T> {
         Binding(
-            get: { draft!.landmarks[index][keyPath: key] },
-            set: {
-                draft?.landmarks[index][keyPath: key] = $0
-                draft?.landmarks[index].locked = true
-            })
+            get: { (landmark(mark.id) ?? mark)[keyPath: key] },
+            set: { value in updateLandmark(mark.id) { $0[keyPath: key] = value } })
     }
     private func roleBinding(_ index: Int) -> Binding<ArrangementRole> {
         Binding(
@@ -469,14 +467,18 @@ struct ArrangementColourRegion {
                 draft?.sections[index - 1].locked = true
             })
     }
-    private func landmarkTime(_ index: Int, end: Bool = false) -> Binding<Double> {
+    private func landmarkTime(_ mark: ArrangementLandmark, end: Bool = false) -> Binding<Double> {
         Binding(
-            get: { (end ? draft!.landmarks[index].end ?? 0 : draft!.landmarks[index].frame) / sampleRate },
+            get: {
+                let current = landmark(mark.id) ?? mark
+                return (end ? current.end ?? 0 : current.frame) / sampleRate
+            },
             set: { seconds in
                 let frame = seconds * sampleRate
                 guard frame.isFinite, frame >= 0, frame <= fileEnd else { return }
-                if end { draft?.landmarks[index].end = frame } else { draft?.landmarks[index].frame = frame }
-                draft?.landmarks[index].locked = true
+                updateLandmark(mark.id) {
+                    if end { $0.end = frame } else { $0.frame = frame }
+                }
             })
     }
     private func addLandmark() {

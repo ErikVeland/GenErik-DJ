@@ -265,6 +265,8 @@ extension SourceControl {
                 }
             }
         case .playingHotcue(let position, _, _):
+            let exitsLoop = tdj_playing_hotcue_exits_loop(
+                position, state.loopEnabled && !state.loopRolling && !state.touchActive, state.loopStart, state.loopEnd)
             preservePending = state.touchActive && state.jumpPending && !state.pendingJumpIsLoop &&
                 state.pendingTouchEnd > state.pendingJumpFrame
             if preservePending {
@@ -273,18 +275,28 @@ extension SourceControl {
                 target.stutter = nil
                 target.performanceRate = 1
             }
+            if exitsLoop {
+                target.loopStart = 0
+                target.loopEnd = 0
+                target.reserveContinuing = false
+            }
             target.position = bounded(tdj_playing_hotcue_frame(
-                position, preservePending || heldLoop || state.loopEnabled, target.loopStart, target.loopEnd))
+                position, preservePending || heldLoop || (state.loopEnabled && !exitsLoop),
+                target.loopStart, target.loopEnd))
             if !state.touchActive, !state.braking, state.performanceRate == 1 {
                 var outgoing = target
                 outgoing.position = bounded(state.sourceFrame)
                 outgoing.keylock = false
                 outgoing.reserveContinuing = false
+                if exitsLoop {
+                    outgoing.loopStart = state.loopStart
+                    outgoing.loopEnd = state.loopEnd
+                }
                 hotcueOutgoing = outgoing
                 if state.loopEnabled, state.loopEnd < Double(frames), !state.keylock || abs(state.speed - 1) <= 1e-12 {
                     hotcueLoopOut = state.loopEnd
                 }
-                let entry = state.loopEnabled && position == state.loopEnd ? position : target.position
+                let entry = state.loopEnabled && !exitsLoop && position == state.loopEnd ? position : target.position
                 target.position = tdj_playing_hotcue_preroll(entry, state.sourceSampleRate ?? snapshot.sampleRate)
             }
         case .ordinaryFreeze(let frame, _, _, let subdivision, _, let retarget):

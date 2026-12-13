@@ -892,41 +892,39 @@ func performanceDelayReleaseKeepsOnlyThePreviousFeed(
 }
 
 @Test(arguments: [false, true], [false, true])
-func playingHotcueUsesTheActiveLoopBounds(synced: Bool, flux: Bool) throws {
-    let (core, generation) = try performanceRig()
-    try core.setSync(synced, deck: .a, generation: generation)
-    if flux { try core.perform(.flux, deck: .a, generation: generation) }
-    try core.play(deck: .a, generation: generation)
-    _ = core.renderOffline(frames: 8350)
-    try core.perform(.loop, deck: .a, generation: generation, value: 8000, end: 12000)
-    _ = core.renderOffline(frames: 700)
-
+func playingHotcueKeepsOnlyALoopThatContainsItsCue(synced: Bool, flux: Bool) throws {
     let preroll = 254.0 * 8000 / 44100
-    let cases: [(Double, Double)] = [
-        (4000.5, 8000), (8000, 8000), (9200.5, 9200.5), (12000, 12000), (14000.5, 8000),
-    ]
-    for (cue, destination) in cases {
+    for (cue, keepsLoop) in [(4000.5, false), (8000, true), (9200.5, true), (12000, false), (14000.5, false)] {
+        let (core, generation) = try performanceRig()
+        try core.setSync(synced, deck: .a, generation: generation)
+        if flux { try core.perform(.flux, deck: .a, generation: generation) }
+        try core.play(deck: .a, generation: generation)
+        _ = core.renderOffline(frames: 8350)
+        try core.perform(.loop, deck: .a, generation: generation, value: 8000, end: 12000)
+        _ = core.renderOffline(frames: 700)
+
         let before = try #require(core.snapshot())
         let control = SourceControl.playingHotcue(cue, .a, generation)
         let targets = control.preparationTargets(snapshot: before, deck: .a, frames: 32000)
         let target = try #require(targets.first)
-        #expect(abs(target.position - (destination - preroll)) < 1e-9)
-        #expect(targets.contains { $0.position == 12000 && $0.loopEnd == 0 })
+        #expect(abs(target.position - (cue - preroll)) < 1e-9)
+        #expect(target.loopEnd == (keepsLoop ? 12000 : 0))
+        #expect(targets.dropFirst().contains { $0.loopEnd == 12000 })
 
         try core.submit(control)
         core.processControlsWhileIdle()
         let after = try #require(core.snapshot())
-        #expect(after.a.sourceFrame == destination && !after.a.jumpPending && after.a.phase == .playing)
-        #expect(after.a.loopEnabled && after.a.loopStart == 8000 && after.a.loopEnd == 12000)
-        #expect(after.a.continuingFrame == before.a.continuingFrame)
+        #expect(after.a.sourceFrame == cue && !after.a.jumpPending && after.a.phase == .playing)
+        #expect(after.a.loopEnabled == keepsLoop)
+        #expect(after.a.loopStart == 8000 && after.a.loopEnd == 12000)
+        if keepsLoop { #expect(after.a.continuingFrame == before.a.continuingFrame) }
         #expect(after.masterBeat == before.masterBeat && after.a.synced == synced && after.a.fluxEnabled == flux)
 
         _ = core.renderOffline(frames: 32)
-        #expect(core.snapshot()?.a.sourceFrame == destination)
+        #expect(core.snapshot()?.a.sourceFrame == cue)
         #expect(core.waveformPosition(deck: .a, generation: generation)?.framesPerSecond == 0)
         _ = core.renderOffline(frames: 32)
-        let landed = destination == 12000 ? 8000.0 : destination
-        #expect(abs((core.snapshot()?.a.sourceFrame ?? 0) - (landed + 64 - preroll)) < 1e-9)
+        #expect(abs((core.snapshot()?.a.sourceFrame ?? 0) - (cue + 64 - preroll)) < 1e-9)
     }
 }
 

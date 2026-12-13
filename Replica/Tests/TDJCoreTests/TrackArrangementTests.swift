@@ -59,6 +59,20 @@ final class TrackArrangementTests: XCTestCase {
         XCTAssertEqual(ArrangementSection(start: 0, end: 100, role: .verse, behaviour: .dropping).colourHex, 0x71ADFF)
         XCTAssertEqual(ArrangementSection(start: 0, end: 100, role: .unknown, behaviour: .dropping).colourHex, 0xF6AF69)
     }
+    func testSectionColourAndAutomaticCueChangeOnFirstBeatOfNewBar() throws {
+        let analysis = AudioAnalysis(
+            implementation: "fixture", configurationID: "fixture", contentSHA256: "fixture", sampleRate: rate,
+            frameCount: 44_000, channelCount: 1, waveformFramesPerBin: 1000,
+            waveform: (0..<44).map { .init(minimum: -0.5, maximum: 0.5, rms: $0 < 10 ? 0.18 : 0.55) },
+            bpm: 120, beatAnchorFrame: 500, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+        let arrangement = TrackArrangement.prepare(analysis: analysis)
+        XCTAssertEqual(arrangement.sections.map(\.start), [0, 10_500])
+        XCTAssertEqual(arrangement.section(at: 10_499)?.end, 10_500)
+        XCTAssertNotEqual(arrangement.section(at: 10_499)?.colourHex, arrangement.section(at: 10_500)?.colourHex)
+        let cues = SectionCueAllocator.allocate(sections: arrangement.sections, existing: [:], alreadyPrepared: false)
+        XCTAssertEqual(cues[1]?.frame, 10_500)
+        XCTAssertEqual(cues[1]?.sectionColour, arrangement.section(at: 10_500)?.colourHex)
+    }
     func testNoSilentBreakdownIsMistakenForTrackEnding() {
         let bins = (0..<100).map { i in WaveformBin(minimum: -0.5, maximum: 0.5, rms: i > 30 && i < 60 ? 0 : 0.3) }
         let analysis = AudioAnalysis(
