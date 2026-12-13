@@ -32,6 +32,25 @@ import Testing
     #expect(snapshot.tracks.map(\.identity) == [identity, identity])
 }
 
+@Test func externalLibraryMemoryMarksKeepLegacySnapshotsReadable() throws {
+    let bytes = Data(
+        #"{"beatGrid":{"unknown":{}},"cues":{"unknown":{}},"identity":{"libraryID":"rk","nativeID":"1"},"key":{"unknown":{}},"mediaIdentity":{"unknown":{}}}"#
+            .utf8)
+    var track = try JSONDecoder().decode(ExternalLibraryTrackSnapshot.self, from: bytes)
+    #expect(track.memoryMarks == .unknown)
+    #expect(try JSONEncoder.sorted.encode(track) == bytes)
+    let cue = PerformanceCue(frame: 12_000, kind: .cue, sectionName: "First")
+    track.memoryMarks = .value([cue, cue, .init(frame: 48_000, loopEnd: 96_000, kind: .loop)])
+    #expect(
+        try JSONDecoder().decode(ExternalLibraryTrackSnapshot.self, from: JSONEncoder.sorted.encode(track)) == track)
+    var fields = ExternalLibraryWriteFields()
+    #expect(fields.isEmpty)
+    fields.memoryMarks = .cleared
+    #expect(!fields.isEmpty)
+    #expect(
+        try JSONDecoder().decode(ExternalLibraryWriteFields.self, from: JSONEncoder.sorted.encode(fields)) == fields)
+}
+
 @Test func externalBeatGridReadsAndReencodesTheLegacyFixedState() throws {
     let fixed = try BeatGrid(bpm: 123, anchorFrame: 12_000, sampleRate: 48_000, downbeatOffset: 2)
     let original = try JSONEncoder.sorted.encode(ExternalFieldState<BeatGrid>.value(fixed))

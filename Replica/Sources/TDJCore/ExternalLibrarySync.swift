@@ -79,18 +79,44 @@ public struct ExternalLibraryTrackSnapshot: Codable, Equatable, Sendable {
     /// A value covers every sync-owned slot. Use unknown when the reader cannot verify empty slots.
     public var cues: ExternalFieldState<[Int: PerformanceCue]>
 
+    /// An observed, ordered list of memory cues and loops, including repeated marks.
+    public var memoryMarks: ExternalFieldState<[PerformanceCue]> {
+        get { storedMemoryMarks ?? .unknown }
+        set { storedMemoryMarks = newValue == .unknown ? nil : newValue }
+    }
+    private var storedMemoryMarks: ExternalFieldState<[PerformanceCue]>?
+
+    private enum CodingKeys: String, CodingKey {
+        case identity, mediaIdentity, key, beatGrid, cues
+        case storedMemoryMarks = "memoryMarks"
+    }
+
     public init(
         identity: ExternalTrackIdentity,
         mediaIdentity: ExternalFieldState<String> = .unknown,
         key: ExternalFieldState<MusicalKey> = .unknown,
         beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown,
-        cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
+        cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown,
+        memoryMarks: ExternalFieldState<[PerformanceCue]> = .unknown
     ) {
         self.identity = identity
         self.mediaIdentity = mediaIdentity
         self.key = key
         self.beatGrid = beatGrid
         self.cues = cues
+        self.memoryMarks = memoryMarks
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            identity: fields.decode(ExternalTrackIdentity.self, forKey: .identity),
+            mediaIdentity: fields.decode(ExternalFieldState<String>.self, forKey: .mediaIdentity),
+            key: fields.decode(ExternalFieldState<MusicalKey>.self, forKey: .key),
+            beatGrid: fields.decode(ExternalFieldState<ExternalLibraryBeatGrid>.self, forKey: .beatGrid),
+            cues: fields.decode(ExternalFieldState<[Int: PerformanceCue]>.self, forKey: .cues),
+            memoryMarks: fields.decodeIfPresent(ExternalFieldState<[PerformanceCue]>.self, forKey: .storedMemoryMarks)
+                ?? .unknown)
     }
 }
 

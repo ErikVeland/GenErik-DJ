@@ -14,6 +14,7 @@ public enum ExternalLibrarySyncField: String, Codable, Equatable, Sendable {
     case key
     case beatGrid
     case cues
+    case memoryMarks
     case mediaIdentity
     case orderedTrackIDs
     case parentFolderID
@@ -24,6 +25,7 @@ public enum ExternalLibraryFieldValue: Codable, Equatable, Sendable {
     case key(ExternalFieldState<MusicalKey>)
     case beatGrid(ExternalFieldState<ExternalLibraryBeatGrid>)
     case cues(ExternalFieldState<[Int: PerformanceCue]>)
+    case memoryMarks(ExternalFieldState<[PerformanceCue]>)
     case mediaIdentity(ExternalFieldState<String>)
     case orderedTrackIDs(ExternalFieldState<[String]>)
     case parentFolderID(ExternalFieldState<String>)
@@ -36,12 +38,34 @@ public struct ExternalLibraryWriteFields: Codable, Equatable, Sendable {
     public var cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
     public var orderedTrackIDs: ExternalFieldState<[String]> = .unknown
     public var parentFolderID: ExternalFieldState<String> = .unknown
+    public var memoryMarks: ExternalFieldState<[PerformanceCue]> {
+        get { storedMemoryMarks ?? .unknown }
+        set { storedMemoryMarks = newValue == .unknown ? nil : newValue }
+    }
+    private var storedMemoryMarks: ExternalFieldState<[PerformanceCue]>?
+
+    private enum CodingKeys: String, CodingKey {
+        case key, beatGrid, cues, orderedTrackIDs, parentFolderID
+        case storedMemoryMarks = "memoryMarks"
+    }
 
     public init() {}
 
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        key = try fields.decode(ExternalFieldState<MusicalKey>.self, forKey: .key)
+        beatGrid = try fields.decode(ExternalFieldState<ExternalLibraryBeatGrid>.self, forKey: .beatGrid)
+        cues = try fields.decode(ExternalFieldState<[Int: PerformanceCue]>.self, forKey: .cues)
+        orderedTrackIDs = try fields.decode(ExternalFieldState<[String]>.self, forKey: .orderedTrackIDs)
+        parentFolderID = try fields.decode(ExternalFieldState<String>.self, forKey: .parentFolderID)
+        memoryMarks =
+            try fields.decodeIfPresent(ExternalFieldState<[PerformanceCue]>.self, forKey: .storedMemoryMarks)
+            ?? .unknown
+    }
+
     public var isEmpty: Bool {
         key == .unknown && beatGrid == .unknown && cues == .unknown && orderedTrackIDs == .unknown
-            && parentFolderID == .unknown
+            && parentFolderID == .unknown && memoryMarks == .unknown
     }
 }
 
@@ -183,6 +207,11 @@ public enum ExternalLibrarySyncMerger {
             mergeCues(
                 base: baseTrack.cues, local: localTrack.cues, external: externalTrack.cues, identity: .track(identity),
                 setLocal: { localFields.cues = $0 }, setExternal: { externalFields.cues = $0 },
+                conflicts: &conflicts)
+            mergeField(
+                base: baseTrack.memoryMarks, local: localTrack.memoryMarks, external: externalTrack.memoryMarks,
+                field: .memoryMarks, identity: .track(identity), wrap: ExternalLibraryFieldValue.memoryMarks,
+                setLocal: { localFields.memoryMarks = $0 }, setExternal: { externalFields.memoryMarks = $0 },
                 conflicts: &conflicts)
             appendWrites(
                 identity: .track(identity), localFields: localFields, externalFields: externalFields,

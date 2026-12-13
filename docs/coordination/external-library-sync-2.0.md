@@ -102,9 +102,17 @@ The reader accepted the pinned 5.8.6 and 6.6.2 exports and all 16 disposable har
 
 The sync reader assigns the exact XML digest as the source revision. An existing audio link supplies identity, sample rate and playable bounds. The reader maps keys using the declared notation. It maps fixed and adaptive 4/4 grids, retaining each supported marker at its source time. A final segment retains the following tempo. Inconsistent bar phase, timing, meter and audio bounds leave the grid unknown.
 
-The reader maps a complete Hot Cue report into the eight sync-owned slots, including loop bounds and labels. An empty, incomplete or unsupported report leaves the cue map unknown. Memory marks remain in the raw XML. Existing playlist and folder links supply IDs. Members retain order and repeats. If a member has no native track ID, the order stays unknown.
+The reader maps a complete Hot Cue report into the eight sync-owned slots, including loop bounds and labels. An empty, incomplete or unsupported report leaves the cue map unknown. Existing playlist and folder links supply IDs. Members retain order and repeats. If a member has no native track ID, the order stays unknown.
 
 The two pinned exports reproduced all 20 adaptive marker positions and bar phases using clocks derived from the fixture metadata. All 37 focused Swift tests passed. They cover separate tempo segments, different file clocks, missing source links, unsupported grids, out-of-bounds loops and incomplete playlist order. Evidence is in `TestBuilds/r994-rekordbox-sync-reader/`. The production write path and application restart check remain open. [Sync reader](../../Replica/Sources/TDJCore/RekordboxXMLReader.swift)
+
+### Retain memory cues and loops
+
+The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.
+
+The merge can apply a Hot Cue edit independently from a memory-loop edit. Different changes to the same memory list produce a conflict because the marks lack independent slot IDs. The transaction checks that a requested list was observed and that the staged document retains unrelated memory marks.
+
+The 5.8.6 export supplied eight memory cues. The 6.6.2 control supplied none and remained unknown. The disposable loop-edit input supplied four memory records, including two loops. Positions, bounds and labels survived mapping and JSON read-back. All 56 focused Swift tests passed. The receipts are in `TestBuilds/r994-sync-memory-marks/`. The local performance and vendor write paths still need integration and restart verification. [Snapshot model](../../Replica/Sources/TDJCore/ExternalLibrarySync.swift)
 
 ## R994 Traktor Pro NML qualification
 

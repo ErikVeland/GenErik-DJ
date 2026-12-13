@@ -14,6 +14,8 @@ import Testing
               <TEMPO Inizio="16.126" Bpm="126" Metro="4/4" Battito="2"/>
               <POSITION_MARK Name="Start" Type="0" Start="1.125" Num="0"/>
               <POSITION_MARK Name="Loop" Type="4" Start="8.125" End="10.125" Num="7"/>
+              <POSITION_MARK Name="Memory cue" Type="0" Start="12.125" Num="-1"/>
+              <POSITION_MARK Name="Memory cue" Type="0" Start="12.125" Num="-1"/>
               <POSITION_MARK Name="Memory loop" Type="4" Start="12.125" End="14.125" Num="-1"/>
             </TRACK>
             <TRACK TrackID="202" Location="file:///Music/Two.wav" AverageBpm="128">
@@ -33,7 +35,8 @@ import Testing
         """
 
     private static func reader(
-        completeHotCues: Bool = false, frameCount: Int64 = 1_536_000, linkedPlaylists: Bool = false
+        completeHotCues: Bool = false, completeMemoryMarks: Bool = false,
+        frameCount: Int64 = 1_536_000, linkedPlaylists: Bool = false
     ) -> RekordboxXMLReader {
         .init(
             libraryID: "rk:test", keyNotation: .musical,
@@ -41,7 +44,7 @@ import Testing
                 if id == 101, path == "/Music/One.wav" {
                     return .init(
                         identity: "audio-one", sampleRate: 48_000, frameCount: frameCount,
-                        completeHotCueExport: completeHotCues)
+                        completeHotCueExport: completeHotCues, completeMemoryMarkExport: completeMemoryMarks)
                 }
                 if id == 202, path == "/Music/Two.wav" {
                     return .init(identity: "audio-two", sampleRate: 44_100, frameCount: 1_411_200)
@@ -50,6 +53,25 @@ import Testing
             },
             playlistID: { path in linkedPlaylists && path == ["Set/One", "Tonight"] ? "playlist-id" : nil },
             folderID: { path in linkedPlaylists && path == ["Set/One"] ? "folder-id" : nil })
+    }
+
+    @Test func reportsVerifiedMemoryMarksInOrderWithDuplicates() throws {
+        let xml = Data(Self.xml.utf8)
+        let unknown = try Self.reader().read(xml)
+        #expect(unknown.tracks.first?.memoryMarks == .unknown)
+        let snapshot = try Self.reader(completeMemoryMarks: true).read(xml)
+        let cue = PerformanceCue(frame: 582_000, kind: .cue, sectionName: "Memory cue")
+        let loop = PerformanceCue(frame: 582_000, loopEnd: 678_000, kind: .loop, sectionName: "Memory loop")
+        #expect(snapshot.tracks.first?.memoryMarks == .value([cue, cue, loop]))
+        #expect(snapshot.tracks.first?.cues == .unknown)
+
+        let partial = try Self.reader(completeMemoryMarks: true, frameCount: 650_000).read(xml)
+        #expect(partial.tracks.first?.memoryMarks == .unknown)
+        let noMarks = Self.xml.split(separator: "\n")
+            .filter { !$0.contains("Num=\"-1\"") }
+            .joined(separator: "\n")
+        let omitted = try Self.reader(completeMemoryMarks: true).read(Data(noMarks.utf8))
+        #expect(omitted.tracks.first?.memoryMarks == .unknown)
     }
 
     @Test func mapsLinkedRecordsWithoutFlatteningTheTempoChange() throws {

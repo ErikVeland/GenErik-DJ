@@ -269,6 +269,7 @@ final class ExternalLibraryFileTransaction: Sendable {
             return fields.orderedTrackIDs == .unknown && fields.parentFolderID == .unknown
         case .playlist:
             return fields.key == .unknown && fields.beatGrid == .unknown && fields.cues == .unknown
+                && fields.memoryMarks == .unknown
         }
     }
 
@@ -287,6 +288,12 @@ final class ExternalLibraryFileTransaction: Sendable {
                 if fields.key != .unknown { track.key = fields.key }
                 if fields.beatGrid != .unknown { track.beatGrid = fields.beatGrid }
                 if fields.cues != .unknown { track.cues = fields.cues }
+                if fields.memoryMarks != .unknown {
+                    guard track.memoryMarks != .unknown else {
+                        throw ExternalLibraryFileTransactionError.invalidProposal
+                    }
+                    track.memoryMarks = fields.memoryMarks
+                }
                 tracks[identity] = track
             case .playlist(let identity):
                 guard var playlist = playlists[identity] else {

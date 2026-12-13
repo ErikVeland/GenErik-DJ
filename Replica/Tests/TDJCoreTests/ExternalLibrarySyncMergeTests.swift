@@ -16,9 +16,34 @@ private func syncTrack(
     mediaIdentity: ExternalFieldState<String> = .value("sha256:media-42"),
     key: ExternalFieldState<MusicalKey> = .unknown,
     beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown,
-    cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown
+    cues: ExternalFieldState<[Int: PerformanceCue]> = .unknown,
+    memoryMarks: ExternalFieldState<[PerformanceCue]> = .unknown
 ) -> ExternalLibraryTrackSnapshot {
-    .init(identity: identity, mediaIdentity: mediaIdentity, key: key, beatGrid: beatGrid, cues: cues)
+    .init(
+        identity: identity, mediaIdentity: mediaIdentity, key: key, beatGrid: beatGrid, cues: cues,
+        memoryMarks: memoryMarks)
+}
+
+@Test func externalSyncMergesHotCueAndUnslottedLoopEditsIndependently() throws {
+    let hot = PerformanceCue(frame: 48_000, kind: .cue)
+    let loop = PerformanceCue(frame: 96_000, loopEnd: 144_000, kind: .loop)
+    let moved = PerformanceCue(frame: 50_000, kind: .cue)
+    let base = syncSnapshot(revision: "base", tracks: [syncTrack(cues: .value([0: hot]), memoryMarks: .value([loop]))])
+    let local = syncSnapshot(
+        revision: "local", tracks: [syncTrack(cues: .value([0: moved]), memoryMarks: .value([loop]))])
+    let external = syncSnapshot(
+        revision: "external", tracks: [syncTrack(cues: .value([0: hot]), memoryMarks: .cleared)])
+    let proposal = try ExternalLibrarySyncMerger.propose(base: base, local: local, external: external)
+    #expect(proposal.conflicts.isEmpty)
+    #expect(proposal.writes.count == 2)
+    #expect(proposal.writes.first { $0.target == .local }?.fields.memoryMarks == .cleared)
+    #expect(proposal.writes.first { $0.target == .external }?.fields.cues == .value([0: moved]))
+    #expect(proposal.writes.first { $0.target == .external }?.fields.memoryMarks == .unknown)
+
+    let unobserved = syncSnapshot(revision: "unknown", tracks: [syncTrack(cues: .value([0: hot]))])
+    let refused = try ExternalLibrarySyncMerger.propose(base: base, local: external, external: unobserved)
+    #expect(refused.writes.isEmpty)
+    #expect(refused.conflicts.map(\.field) == [.memoryMarks])
 }
 
 private func syncSnapshot(

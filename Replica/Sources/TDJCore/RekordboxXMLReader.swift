@@ -7,12 +7,17 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
         let sampleRate: Double
         let frameCount: Int64
         let completeHotCueExport: Bool
+        let completeMemoryMarkExport: Bool
 
-        package init(identity: String, sampleRate: Double, frameCount: Int64, completeHotCueExport: Bool = false) {
+        package init(
+            identity: String, sampleRate: Double, frameCount: Int64, completeHotCueExport: Bool = false,
+            completeMemoryMarkExport: Bool = false
+        ) {
             self.identity = identity
             self.sampleRate = sampleRate
             self.frameCount = frameCount
             self.completeHotCueExport = completeHotCueExport
+            self.completeMemoryMarkExport = completeMemoryMarkExport
         }
 
         fileprivate var isValid: Bool {
@@ -96,6 +101,9 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
         if let cues = Self.cues(track.marks, link: link) {
             record.cues = .value(cues)
         }
+        if let memoryMarks = Self.memoryMarks(track.marks, link: link) {
+            record.memoryMarks = .value(memoryMarks)
+        }
         return record
     }
 
@@ -103,23 +111,36 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
         guard link.completeHotCueExport else { return nil }
         var cues: [Int: PerformanceCue] = [:]
         for mark in marks where mark.slot >= 0 {
-            guard (0..<8).contains(mark.slot), mark.type == 0 || mark.type == 4,
-                let start = link.frame(at: mark.start)
-            else { return nil }
-            let end: Double?
-            if mark.type == 4 {
-                guard let seconds = mark.end, let loopEnd = link.frame(at: seconds, includesEnd: true), loopEnd > start
-                else { return nil }
-                end = loopEnd
-            } else {
-                end = nil
-            }
-            cues[mark.slot] = .init(
-                frame: start, loopEnd: end, kind: mark.type == 4 ? .loop : .cue,
-                sectionName: mark.name.isEmpty ? nil : mark.name)
+            guard (0..<8).contains(mark.slot), let cue = cue(mark, link: link) else { return nil }
+            cues[mark.slot] = cue
         }
         // An export with no position records cannot establish a deliberate clear.
         return cues.isEmpty ? nil : cues
+    }
+
+    private static func memoryMarks(_ marks: [RekordboxXMLDocument.Mark], link: MediaLink) -> [PerformanceCue]? {
+        guard link.completeMemoryMarkExport else { return nil }
+        var result: [PerformanceCue] = []
+        for mark in marks where mark.slot == -1 {
+            guard let cue = cue(mark, link: link) else { return nil }
+            result.append(cue)
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    private static func cue(_ mark: RekordboxXMLDocument.Mark, link: MediaLink) -> PerformanceCue? {
+        guard mark.type == 0 || mark.type == 4, let start = link.frame(at: mark.start) else { return nil }
+        let end: Double?
+        if mark.type == 4 {
+            guard let seconds = mark.end, let loopEnd = link.frame(at: seconds, includesEnd: true), loopEnd > start
+            else { return nil }
+            end = loopEnd
+        } else {
+            end = nil
+        }
+        return .init(
+            frame: start, loopEnd: end, kind: mark.type == 4 ? .loop : .cue,
+            sectionName: mark.name.isEmpty ? nil : mark.name)
     }
 
     private static func grid(_ markers: [RekordboxXMLDocument.Tempo], link: MediaLink) -> ExternalLibraryBeatGrid? {

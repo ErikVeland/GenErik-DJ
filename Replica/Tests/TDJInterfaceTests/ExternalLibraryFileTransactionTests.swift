@@ -81,6 +81,7 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
                 if write.fields.key != .unknown { tracks[index].key = write.fields.key }
                 if write.fields.beatGrid != .unknown { tracks[index].beatGrid = write.fields.beatGrid }
                 if write.fields.cues != .unknown { tracks[index].cues = write.fields.cues }
+                if write.fields.memoryMarks != .unknown { tracks[index].memoryMarks = write.fields.memoryMarks }
             case .playlist(let identity):
                 guard let index = playlists.firstIndex(where: { $0.identity == identity }) else { continue }
                 if write.fields.orderedTrackIDs != .unknown { playlists[index].orderedTrackIDs = write.fields.orderedTrackIDs }
@@ -91,6 +92,29 @@ private struct JSONLibraryAdapter: ExternalLibraryAdapter {
             ExternalLibrarySnapshot(
                 kind: snapshot.kind, libraryID: snapshot.libraryID, sourceRevision: snapshot.sourceRevision,
                 tracks: rewriteTracks(tracks), playlists: playlists))
+    }
+}
+
+@Test(arguments: [true, false])
+func externalLibraryFileTransactionOnlyClearsAnObservedMemoryList(_ observed: Bool) async throws {
+    let loop = PerformanceCue(frame: 24_000, loopEnd: 48_000, kind: .loop)
+    let original = try libraryData(key: .unknown, memoryMarks: observed ? .value([loop]) : .unknown)
+    let files = FakeExternalLibraryFiles(bytes: original)
+    let recovery = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: recovery) }
+    let transaction = makeTransaction(files, recovery: recovery)
+    let revision = ExternalLibraryRevision(data: original)
+    let proposal = libraryProposal(revision: revision, key: .unknown, memoryMarks: .cleared)
+    let url = URL(fileURLWithPath: "/library.xml")
+    if observed {
+        _ = try await transaction.commit(proposal, to: url, expectedRevision: revision)
+        #expect(try JSONLibraryAdapter().read(files.currentBytes).tracks.first?.memoryMarks == .cleared)
+    } else {
+        await #expect(throws: ExternalLibraryFileTransactionError.invalidProposal) {
+            _ = try await transaction.commit(proposal, to: url, expectedRevision: revision)
+        }
+        #expect(files.replacementCount == 0)
+        #expect(files.currentBytes == original)
     }
 }
 
@@ -316,7 +340,7 @@ func externalLibraryFileTransactionVerifiesAdaptiveAnchorsBeforeReplacement(_ fl
 }
 
 enum InvalidLibraryEdit: CaseIterable, Sendable {
-    case duplicateTrack, differentMedia, unrelatedCueClear
+    case duplicateTrack, differentMedia, unrelatedCueClear, unrelatedMemoryClear
 
     func apply(to tracks: [ExternalLibraryTrackSnapshot]) -> [ExternalLibraryTrackSnapshot] {
         var updated = tracks
@@ -324,6 +348,7 @@ enum InvalidLibraryEdit: CaseIterable, Sendable {
         case .duplicateTrack: updated.append(tracks[0])
         case .differentMedia: updated[0].mediaIdentity = .value("another file")
         case .unrelatedCueClear: updated[0].cues = .cleared
+        case .unrelatedMemoryClear: updated[0].memoryMarks = .cleared
         }
         return updated
     }
@@ -331,7 +356,8 @@ enum InvalidLibraryEdit: CaseIterable, Sendable {
 
 @Test(arguments: InvalidLibraryEdit.allCases)
 func externalLibraryFileTransactionRejectsUnintendedAdapterChanges(_ edit: InvalidLibraryEdit) async throws {
-    let original = try libraryData(key: .unknown)
+    let original = try libraryData(
+        key: .unknown, memoryMarks: .value([.init(frame: 24_000, loopEnd: 48_000, kind: .loop)]))
     let files = FakeExternalLibraryFiles(bytes: original)
     let revision = ExternalLibraryRevision(data: original)
     let adapter = JSONLibraryAdapter(rewriteTracks: { edit.apply(to: $0) })
@@ -519,11 +545,13 @@ private func makeTransaction(
 
 private func libraryProposal(
     revision: ExternalLibraryRevision, key: ExternalFieldState<MusicalKey>,
-    beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown
+    beatGrid: ExternalFieldState<ExternalLibraryBeatGrid> = .unknown,
+    memoryMarks: ExternalFieldState<[PerformanceCue]> = .unknown
 ) -> ExternalLibrarySyncProposal {
     var fields = ExternalLibraryWriteFields()
     fields.key = key
     fields.beatGrid = beatGrid
+    fields.memoryMarks = memoryMarks
     return ExternalLibrarySyncProposal(
         localRevision: "local", externalRevision: revision.digest,
         writes: [
@@ -535,10 +563,12 @@ private func libraryProposal(
 
 private func libraryData(
     key: ExternalFieldState<MusicalKey>, mediaIdentity: ExternalFieldState<String> = .value("media"),
+    memoryMarks: ExternalFieldState<[PerformanceCue]> = .unknown,
     playlists: [ExternalLibraryPlaylistSnapshot] = []
 ) throws -> Data {
     let track = ExternalLibraryTrackSnapshot(
-        identity: .init(libraryID: "library", nativeID: "track"), mediaIdentity: mediaIdentity, key: key)
+        identity: .init(libraryID: "library", nativeID: "track"), mediaIdentity: mediaIdentity, key: key,
+        memoryMarks: memoryMarks)
     let snapshot = ExternalLibrarySnapshot(
         kind: .rekordbox, libraryID: "library", sourceRevision: "placeholder", tracks: [track], playlists: playlists)
     return try JSONEncoder.sorted.encode(snapshot)
