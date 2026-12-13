@@ -71,6 +71,44 @@ func beatLockQueuesTheDownbeatAtOrBeyondOneBeat(referenceFrames: Int) throws {
     #expect(core.snapshot()?.b.lastStartOutputFrame == 16000)
 }
 
+@Test(arguments: [8_150, 11_900, 12_100])
+func beatLockStartsAnArmedLoopOnlyAtAPlayableFrame(referenceFrame: Int) throws {
+    let core = try SampleTransport(sampleRate: 8000)
+    core.setBeatLockEnabled(true)
+    let asset = try PCMAsset(interleavedStereo: .init(repeating: 0.1, count: 64_000), sampleRate: 8000)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 8000)
+    let loop = 8_000.0..<12_000.0
+    let reference = Double(referenceFrame)
+    let selected = referenceFrame == 8_150 ? loop.lowerBound : 11_980.5
+    let entry = referenceFrame == 8_150 ? reference : selected
+    let a = try core.load(asset, deck: .a, grid: grid)
+    let b = try core.reserveLoad(asset, deck: .b, grid: grid, sourceFrame: selected, keylock: true, loop: loop)
+    try core.submitPreparedLoad(generation: b)
+    try core.play(deck: .a, generation: a)
+    _ = core.renderOffline(frames: referenceFrame)
+
+    let parked = try #require(core.snapshot())
+    try #require(parked.a.sourceFrame == reference)
+    try #require(parked.b.sourceFrame == selected && parked.b.loopEnabled)
+    let targets = SourceControl.play(.b, b).preparationTargets(snapshot: parked, deck: .b, frames: asset.frames)
+    #expect(targets.contains { $0.position == entry })
+    #expect(targets.allSatisfy { loop.contains($0.position) })
+
+    try core.play(deck: .b, generation: b)
+    core.processControlsWhileIdle()
+    let playing = try #require(core.snapshot())
+    #expect(playing.b.phase == .playing && playing.b.sourceFrame == entry)
+    #expect(playing.b.lastStartOutputFrame == UInt64(referenceFrame))
+    #expect(playing.b.synced && playing.b.loopStart == loop.lowerBound && playing.b.loopEnd == loop.upperBound)
+
+    _ = core.renderOffline(frames: 256)
+    let after = try #require(core.snapshot())
+    let position = loop.lowerBound + (entry + 256 - loop.lowerBound)
+        .truncatingRemainder(dividingBy: loop.upperBound - loop.lowerBound)
+    #expect(after.a.phase == .playing && after.a.sourceFrame == reference + 256)
+    #expect(after.b.sourceFrame == position)
+}
+
 @Test func beatLockQueuesASelectedBeatAheadOfTheReferenceAndCancelsBackToTheExactDrop() throws {
     let core = try SampleTransport(sampleRate: 8000)
     core.setBeatLockEnabled(true)

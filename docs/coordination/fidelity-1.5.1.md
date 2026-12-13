@@ -80,7 +80,7 @@ The release still requires the signed candidate and physical A10X acceptance, pl
 
 | Rubric cases | Current evidence and remaining check |
 | --- | --- |
-| A01, A03–A05 | Host checks cover streamed loop entry, input delivery under queue pressure and interruption recovery. Compare the same input burst and resume point against TDJ1. Verify continuous audio, recording and touch through a sustained A10X set. [Audio and touch](#continuous-audio-and-physical-touch) · [Interruption recovery](#audio-session-recovery-after-an-interruption) |
+| A01, A03–A05 | Paired replays cover peer-deck continuity during saved-loop Play with both decks active. Other streamed seeks and loop transitions remain open. Compare the same input burst and resume point against TDJ1. Verify audio, recording and touch through a sustained A10X set. [Two-deck loop Play](#r994-synced-saved-loop-play-with-a-running-peer) · [Audio and touch](#continuous-audio-and-physical-touch) · [Interruption recovery](#audio-session-recovery-after-an-interruption) |
 | T04–T05 | GenErik retains the selected frame on Stop. The newer saved-loop replays cover prepared recall, slow rates, file edges and more source formats. The 36 kHz tempo edit reduced the tested handoff error. Packed 24-bit WAV now supplies the archived sample values to preparation. GenErik keeps 32-bit WAV audible where the archived loader supplied silence. Cold Key Lock and the remaining seam differences still need evidence. [Tempo edit](#r994-reference-frame-for-a-queued-tempo-replacement) · [Packed WAV](#r994-packed-24-bit-wav-input-for-prepared-recall) · [32-bit WAV](#r994-32-bit-wav-decoder-dispatch) |
 | W03–W05 | GenErik shapes the waveform by frequency band. The Freeze replay covers hit targets and movement. Complete the paired gesture sequence and measure presentation and touch timing on the A10X. [Waveform difference](#weighted-benchmark-after-the-hotcue-and-scratch-changes) · [Freeze hits](#r994-freeze-waveform-hit-targets-and-movement) |
 | B02–B05 | GenErik keeps the direct A/B edge taps. Host tests cover queued and playing-deck load protection. The archive writes loop bounds but clears the active loop and omits parked frames. GenErik restores both under R579. Decide whether 2.0 retains that behaviour. Paired cold-start and load-protection comparisons remain open. [Track source recovery](track-source-recovery.md) · [Session save and recall](#r994-session-save-and-recall) |
@@ -326,13 +326,26 @@ The native renderer and iOS ARM64 syntax checks passed. Native SwiftPM passed al
 
 ### R994 Stereo music on Play from a parked loop
 
-The build 345 source replay compares two stereo excerpts with TDJ1 1.6.8.67. Both engines use the same source and prepared PCM. The 44.1 kHz cases cover 0.8× and 1.25×, both Sync settings, and starts at Loop In or just before Loop Out. Each run plays one deck. The live peer and queued Sync path remain open for this music comparison.
+The build 345 source replay compares two stereo excerpts with TDJ1 1.6.8.67. Both engines use the same source and prepared PCM. The 44.1 kHz cases cover 0.8× and 1.25×, both Sync settings, and starts at Loop In or just before Loop Out. Each run plays one deck. The follow-up adds an audible peer and a running reference clock. [Two-deck loop Play](#r994-synced-saved-loop-play-with-a-running-peer)
 
 All 32 ready cases started audio at output frame one in both engines. In the 64 delayed cases, TDJ1 stayed silent until the prepared audio arrived. GenErik started with live Key Lock and blended into the cache. It measured zero silent stereo frames after the first frame in all 96 cases. Each engine settled to its own ready-case PCM.
 
 TDJ1 read 318 prepared frames before the selected position at 0.8× and 204 at 1.25×. Both leads are about 255 source frames, or 5.8 ms. GenErik started at the selected position. In 32 extended replays, the offset stayed within one output frame of that lead through at least two wraps. After alignment, all 224 measured windows had a relative RMS difference below 0.17%.
 
 T05 is a confirmed difference. The exact-frame Play contract still applies. Release acceptance needs a decision on whether saved-loop Play should keep that contract or use TDJ1's audio pre-roll. The replay and verification receipts are in `TestBuilds/r994-parked-play-stereo/`. [Transport contract](../../ARCHITECTURE.md#musical-state-must-remain-trustworthy)
+
+### R994 Synced saved-loop Play with a running peer
+
+The replay adds an audible reference deck to the build 345 and TDJ1 comparison. The 192 cases use two stereo excerpts, 64- and 128-frame callbacks, and 0.8× and 1.25× on the incoming deck. The replay supplies the reference clock phase. It tests ready, delayed and absent cache delivery at Loop In and just before Loop Out.
+
+The reference deck matched its own uninterrupted control sample for sample in each engine. GenErik's resident and file-backed renders agreed in all cases. Both streamed decks reported zero source misses. All 64 delayed host cases reached the ready-case PCM after the blend.
+
+- At Loop In, the 48 queued launches differed by one output frame. The 48 immediate starts agreed on the launch sample and differed by at most 0.9375 source frames in their requested entry. In ready queued cases, TDJ1 audio entered 254 output frames before its launch. GenErik entered one frame after its launch.
+- Near Loop Out, the proposed aligned position reached or passed the loop end. TDJ1 selected Loop In in all 96 cases. It queued the start in 48 cases, with waits from 310 to 2,637 output frames. GenErik started immediately at the exact selected position and kept the loop armed. This follows the playable-bounds rule in the Play contract.
+
+The core regression checks source preparation and Play against an audible peer with an in-range advance, a rounded Loop Out and a position past Loop Out. It verifies both deck positions through the next buffer. All six focused Swift cases passed. The reference and host receipts are in `TestBuilds/r994-queued-loop-peer/`. [Beat Lock tests](../../Replica/Tests/TDJCoreTests/BeatLockTests.swift)
+
+T05 remains different. A01 still needs paired streamed seeks and other loop transitions. Physical iPad acceptance stays deferred.
 
 ### R994 Recall at an earlier prepared rate
 
