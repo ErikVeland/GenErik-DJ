@@ -1,0 +1,21 @@
+{
+  "notes": "R1051. Require the LOAD handle on iPad to choose a deck.",
+  "sourceCommit": "3c715f83b4cc75a27aabff61ce0a59c1a1415b3f",
+  "sourceSHA256": "45460403a9a65ab7414fb1eb1ce8107b9a8bf4ba3d14dea2bc3348f19be3ec78",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 171.68,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-361.log",
+  "build": 361,
+  "app": "TestBuilds/ipad/361/GenErikDJ.app",
+  "appSHA256": "8f9c67b614d9b12d6e26868d4ab5bfdb58c70e1a680d71f7583319a607ce87ac",
+  "state": "ready",
+  "createdUTC": "2026-12-13T23:49:16.674212+00:00",
+  "requestIDs": [
+    "R1051"
+  ],
+  "verification": "The two stationary outside-handle cases reproduced the difference on build 360 source. The fixed loader matched all 128 TDJ1 decisions. All 24 focused host cases passed, including natural drag and release, cancellation, phone edge taps and queued-deck warning targets.",
+  "acceptance": "Keep one deck playing on the original Z1. Select a track in the iPad library. Tap the deck labels to check that they do not load a track. Drag the LOAD handle to the idle deck and release. Check that the playing deck stays audible and the idle deck loads."
+}
