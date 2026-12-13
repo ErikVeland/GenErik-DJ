@@ -330,6 +330,18 @@ The Swift reference reader retained all 16 nested BPM markers. Nine synthetic co
 
 A disposable capture from the installed version still needs to show multiple flexible grid markers, saved-loop storage and native playlist links. The write from GenErik DJ and the return edit both need read-back after restart. Writable access through the iPad document picker remains open. [Traktor Pro 4.5.1 release notes](https://support.native-instruments.com/support/solutions/articles/69000881602-what-s-new-in-traktor-pro-4-5-1)
 
+### Read linked tracks from a Traktor Pro capture
+
+The qualification reader checks for a Traktor Pro 4 NML version 20 header, one declared collection and unique locations. It keeps the exact document bytes. The record key combines the exact `VOLUME`, `DIR` and `FILE` values with `AUDIO_ID`. A move or replacement changes the key, and a missing `AUDIO_ID` leaves the record unpaired. [Pinned version 20 samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)
+
+After a saved link and audio revision match, the reader can map the numeric key and a single fixed grid. The grid uses the BPM on its marker. Multiple grid markers stay in the raw capture. Traktor Pro uses grid markers to divide a flexible grid into tempo zones. [Traktor Pro 4 manual](https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/Traktor-Pro-4-Manual-English-170724.pdf#page=97)
+
+When the caller confirms coverage, the reader maps ordinary Hot Cues, saved loops and ordered memory marks. It converts the marker times from milliseconds to source frames. Missing or ambiguous data stays unknown. Settings integration, playlist mapping, flexible grid mapping and vendor write-back remain open. The original TDJ1 preparation importer continues to use its version 17 profile. [NML timing reference](https://github.com/kLOsk/dub/blob/main/docs/spec/LIBRARY-FORMATS.md)
+
+All 86 focused Swift core tests and nine Traktor comparator tests passed. A compiled probe mapped fixed grids and Hot Cues for all 16 tracks in the pinned samples and found the one changed grid at the same record identity. The probe used simulated audio revisions and clocks. Evidence is in `TestBuilds/r994-traktor-pro-linked-reader/`.
+
+The wider host run found three existing failures in `firstPassReusesValidatedTraktorPreparation`. The saved-track cases fail the same analysis-equality check on starting revision `e4b2b694`. The evidence folder includes both logs.
+
 ## R994 Serato SQLite qualification
 
 Serato documents `Subcrates` in the `_Serato_` folder and includes it in export backups. Its migration guide separately requires the user’s Serato `Library` folder. Capture both locations to determine which files the installed version uses for crate membership and order. [Folder contents](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Library migration and backup](https://support.serato.com/hc/en-us/articles/202305054-Backing-up-and-moving-your-library-to-a-new-computer)

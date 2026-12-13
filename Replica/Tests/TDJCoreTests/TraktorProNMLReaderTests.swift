@@ -1,0 +1,165 @@
+import Foundation
+import Testing
+
+@testable import TDJCore
+
+private let proTrackPreparation = """
+    <TEMPO BPM="129"/>
+    <MUSICAL_KEY VALUE="14"/>
+    <CUE_V2 TYPE="4" START="125.5" LEN="0" HOTCUE="-1"><GRID BPM="123.45"/></CUE_V2>
+    <CUE_V2 TYPE="0" START="250" LEN="0" HOTCUE="0" NAME="Intro"/>
+    <CUE_V2 TYPE="5" START="4000" LEN="1250" HOTCUE="7" NAME="Loop"/>
+    <CUE_V2 TYPE="5" START="2000" LEN="500" HOTCUE="-1" DISPL_ORDER="8" NAME="Memory loop"/>
+    <CUE_V2 TYPE="0" START="2000" LEN="0" HOTCUE="-1" DISPL_ORDER="5" NAME="Memory cue"/>
+    <VENDOR_DATA FLAG="retain"><OTHER>Store untouched</OTHER></VENDOR_DATA>
+    """
+
+private func proNML(_ entries: [String], version: String = "20", program: String = "Traktor Pro 4") -> Data {
+    Data(
+        """
+        <NML VERSION="\(version)"><HEAD PROGRAM="\(program)"/>
+          <COLLECTION ENTRIES="\(entries.count)">\(entries.joined())</COLLECTION>
+          <PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"/></PLAYLISTS>
+        </NML>
+        """.utf8)
+}
+
+private func proEntry(directory: String = "/:Collection/:", audioID: String = "opaque-audio-a", contents: String = "")
+    -> String
+{
+    """
+    <ENTRY TITLE="Demo &amp; Track" AUDIO_ID="\(audioID)">
+      <LOCATION VOLUME="Fixture" DIR="\(directory)" FILE="track.wav" VOLUMEID="volume-info"/>
+      \(contents)
+    </ENTRY>
+    """
+}
+
+private struct TraktorProReaderFixture {
+    let document: TraktorProNMLDocument
+    let mediaRevision = ExternalLibraryRevision(data: Data("reviewed audio".utf8))
+    let state: ExternalLibrarySyncState
+    let library: LibrarySnapshot
+
+    init(_ preparation: String = proTrackPreparation) throws {
+        let document = try TraktorProNMLDocument.read(proNML([proEntry(contents: preparation)]))
+        self.document = document
+        let record = try #require(document.records.first)
+        let nativeID = try #require(record.nativeID)
+        let local = try Track(
+            title: "Demo track", mediaFilename: "track.wav",
+            analysis: .init(
+                implementation: "fixture", configurationID: "fixture", contentSHA256: mediaRevision.digest,
+                sampleRate: 48_000, frameCount: 480_000, channelCount: 2, waveformFramesPerBin: 512, waveform: [],
+                bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: []))
+        var library = LibrarySnapshot()
+        library.tracks = [local]
+        self.library = library
+        let base = ExternalLibrarySnapshot(
+            kind: .traktorPro, libraryID: "tp:fixture", sourceRevision: "base", tracks: [], playlists: [])
+        state = .init(
+            kind: base.kind, libraryID: base.libraryID, commonSnapshot: base, localRevision: "local",
+            externalRevision: base.sourceRevision,
+            trackLinks: [
+                .init(
+                    identity: .init(libraryID: base.libraryID, nativeID: nativeID), trackID: local.id,
+                    contentSHA256: mediaRevision.digest, externalLocation: record.locationKey,
+                    externalMediaRevision: mediaRevision)
+            ])
+    }
+
+    func reader(completeMarks: Bool = false, verifyMedia: Bool = true) throws -> TraktorProNMLReader {
+        try .init(
+            state: state, library: library, completeHotCueExport: completeMarks,
+            completeMemoryMarkExport: completeMarks
+        ) { location in
+            verifyMedia && location == document.records.first?.locationKey ? mediaRevision : nil
+        }
+    }
+}
+
+@Test func traktorProNMLReaderMapsVerifiedNumericKeyFixedGridCuesAndSavedLoops() throws {
+    let fixture = try TraktorProReaderFixture()
+    let result = try fixture.reader(completeMarks: true).read(fixture.document.source)
+    #expect(result.kind == .traktorPro)
+    #expect(result.sourceRevision == ExternalLibraryRevision(data: fixture.document.source).digest)
+    let record = try #require(fixture.document.records.first)
+    let track = try #require(result.tracks.first)
+    #expect(record.raw.attributes["TITLE"] == "Demo & Track")
+    #expect(record.raw.children.last?.children.first?.text == "Store untouched")
+    #expect(track.identity.nativeID == record.nativeID)
+    #expect(track.mediaIdentity == .value(fixture.mediaRevision.digest))
+    #expect(track.key == .value(.init(tonic: 2, mode: .minor)))
+    let fixed = try BeatGrid(bpm: 123.45, anchorFrame: 6_024, sampleRate: 48_000)
+    #expect(track.beatGrid == .value(.init(fixed: fixed)))
+    #expect(
+        track.cues
+            == .value([
+                0: .init(frame: 12_000, kind: .cue, sectionName: "Intro"),
+                7: .init(frame: 192_000, loopEnd: 252_000, kind: .loop, sectionName: "Loop"),
+            ]))
+    #expect(
+        track.memoryMarks
+            == .value([
+                .init(frame: 96_000, kind: .cue, sectionName: "Memory cue"),
+                .init(frame: 96_000, loopEnd: 120_000, kind: .loop, sectionName: "Memory loop"),
+            ]))
+}
+
+@Test func traktorProNMLReaderUsesExactLocationsAndRejectsAmbiguousOrUnsupportedDocuments() throws {
+    let first = proEntry(directory: "/:Club/:From A/:")
+    let second = proEntry(directory: "/:Club/:From B/:")
+    let original = proNML([first, second])
+    let document = try TraktorProNMLDocument.read(original)
+    #expect(document.source == original)
+    #expect(document.summary.version == "20" && document.summary.entryCount == 2)
+    #expect(Set(document.records.compactMap(\.nativeID)).count == 2)
+    #expect(Set(document.records.map(\.locationKey)).count == 2)
+    #expect(throws: TraktorProNMLReadError.ambiguousLocation) {
+        try TraktorProNMLDocument.read(
+            proNML([first, first.replacingOccurrences(of: "opaque-audio-a", with: "new-id")]))
+    }
+    #expect(throws: TraktorProNMLReadError.unsupportedCollection) {
+        try TraktorProNMLDocument.read(proNML([first], version: "17", program: "Traktor DJ"))
+    }
+    let ambiguousHeader = String(decoding: original, as: UTF8.self).replacingOccurrences(
+        of: "<HEAD PROGRAM=\"Traktor Pro 4\"/>", with: "<HEAD PROGRAM=\"Other\"/><HEAD PROGRAM=\"Traktor Pro 4\"/>")
+    #expect(throws: TraktorProNMLReadError.unsupportedCollection) {
+        try TraktorProNMLDocument.read(Data(ambiguousHeader.utf8))
+    }
+    #expect(throws: CoreError.self) { try TraktorPreparationCatalog.read(original) }
+}
+
+@Test func traktorProNMLReaderLeavesUnverifiedOrAmbiguousPreparationUnknown() throws {
+    let fixture = try TraktorProReaderFixture()
+    let initial = try fixture.reader().read(fixture.document.source)
+    #expect(initial.tracks.first?.cues == .unknown)
+    #expect(initial.tracks.first?.memoryMarks == .unknown)
+
+    let unverified = try fixture.reader(completeMarks: true, verifyMedia: false).read(fixture.document.source)
+    #expect(unverified.tracks.first?.mediaIdentity == .unknown)
+    #expect(unverified.tracks.first?.key == .unknown && unverified.tracks.first?.beatGrid == .unknown)
+    #expect(unverified.tracks.first?.cues == .unknown && unverified.tracks.first?.memoryMarks == .unknown)
+
+    let reader = try fixture.reader(completeMarks: true)
+    let complete = try reader.read(fixture.document.source)
+    let withoutMarks = try reader.read(proNML([proEntry()]))
+    #expect(withoutMarks.tracks.first?.cues == .unknown && withoutMarks.tracks.first?.memoryMarks == .unknown)
+    let replacement = try reader.read(proNML([proEntry(audioID: "replacement", contents: proTrackPreparation)]))
+    #expect(replacement.tracks.first?.identity != initial.tracks.first?.identity)
+    #expect(replacement.tracks.first?.mediaIdentity == .unknown)
+    let moved = try reader.read(proNML([proEntry(directory: "/:Moved/:", contents: proTrackPreparation)]))
+    #expect(moved.tracks.first?.identity != initial.tracks.first?.identity)
+    #expect(moved.tracks.first?.mediaIdentity == .unknown)
+
+    let additional = """
+        <CUE_V2 TYPE="4" START="1500" LEN="0" HOTCUE="-1"><GRID BPM="125"/></CUE_V2>
+        <CUE_V2 TYPE="5" START="1000" LEN="10000" HOTCUE="7"/>
+        """
+    let ambiguous = try TraktorProNMLDocument.read(proNML([proEntry(contents: proTrackPreparation + additional)]))
+    let snapshot = try reader.read(ambiguous)
+    #expect(snapshot.tracks.first?.beatGrid == .unknown)
+    #expect(snapshot.tracks.first?.cues == .unknown)
+    #expect(snapshot.tracks.first?.memoryMarks == complete.tracks.first?.memoryMarks)
+    #expect(ambiguous.records.first?.raw.children.filter { $0.children.contains { $0.name == "GRID" } }.count == 2)
+}

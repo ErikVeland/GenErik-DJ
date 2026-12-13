@@ -84,6 +84,15 @@ Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
+### Task 2a. Map linked tracks from the Pro 4 reference format
+
+Use the pinned version 20 samples and keep this read path in qualification. Task 1 still governs in-app support and write-back.
+
+- [x] Test exact record identity, verified media, fixed grid timing, key, cues and loops.
+- [x] Reuse the bounded scan and keep the original NML bytes. Check the Pro header and reject ambiguous locations.
+- [x] Map supported fields for reviewed track links. Keep unobserved or ambiguous fields unknown.
+- [x] Run the focused Pro and original Traktor DJ reader tests. Merge into local `main`. Record the existing background-preparation test failures separately.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

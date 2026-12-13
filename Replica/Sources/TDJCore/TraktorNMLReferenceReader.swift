@@ -48,6 +48,21 @@ public enum TraktorNMLReferenceReader {
         checkCancellation: @escaping @Sendable () throws -> Void = {},
         entry: @escaping (TraktorNMLElement) throws -> Void
     ) throws -> TraktorNMLReferenceSummary {
+        try scan(data, limits: limits, requirePro4: false, checkCancellation: checkCancellation, entry: entry)
+    }
+
+    package static func scanPro4(
+        _ data: Data, checkCancellation: @escaping @Sendable () throws -> Void,
+        entry: @escaping (TraktorNMLElement) throws -> Void
+    ) throws -> TraktorNMLReferenceSummary {
+        try scan(data, limits: .init(), requirePro4: true, checkCancellation: checkCancellation, entry: entry)
+    }
+
+    private static func scan(
+        _ data: Data, limits: TraktorNMLReadLimits, requirePro4: Bool,
+        checkCancellation: @escaping @Sendable () throws -> Void,
+        entry: @escaping (TraktorNMLElement) throws -> Void
+    ) throws -> TraktorNMLReferenceSummary {
         try checkCancellation()
         guard limits.maximumBytes > 0, limits.maximumEntries > 0, limits.maximumDepth > 0,
             limits.maximumNodesPerEntry > 0, limits.maximumAttributesPerNode > 0, limits.maximumTextBytesPerEntry > 0,
@@ -68,7 +83,8 @@ public enum TraktorNMLReferenceReader {
             else { throw TraktorNMLReadError.unsupportedEncoding }
         }
         try checkCancellation()
-        let delegate = NMLReferenceDelegate(limits: limits, check: checkCancellation, entry: entry)
+        let delegate = NMLReferenceDelegate(
+            limits: limits, requirePro4: requirePro4, check: checkCancellation, entry: entry)
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
@@ -77,6 +93,7 @@ public enum TraktorNMLReferenceReader {
         guard parsed, delegate.collectionSeen, delegate.path.isEmpty, delegate.nodes.isEmpty,
             let version = delegate.version, delegate.declaredCount.map({ $0 == delegate.count }) ?? true
         else { throw TraktorNMLReadError.invalidDocument }
+        if requirePro4, delegate.declaredCount == nil { throw TraktorNMLReadError.invalidDocument }
         try checkCancellation()
         return .init(version: version, program: delegate.program, entryCount: delegate.count)
     }
@@ -84,19 +101,21 @@ public enum TraktorNMLReferenceReader {
 
 private final class NMLReferenceDelegate: NSObject, XMLParserDelegate {
     let limits: TraktorNMLReadLimits
+    let requirePro4: Bool
     let check: @Sendable () throws -> Void
     let entry: (TraktorNMLElement) throws -> Void
     var path: [String] = []
     var nodes: [TraktorNMLElement] = []
     var version: String?, program: String?, declaredCount: Int?
     var collectionSeen = false
-    var count = 0, nodeCount = 0, textBytes = 0
+    var count = 0, nodeCount = 0, textBytes = 0, headCount = 0
     var failure: (any Error)?
     init(
-        limits: TraktorNMLReadLimits, check: @escaping @Sendable () throws -> Void,
+        limits: TraktorNMLReadLimits, requirePro4: Bool, check: @escaping @Sendable () throws -> Void,
         entry: @escaping (TraktorNMLElement) throws -> Void
     ) {
         self.limits = limits
+        self.requirePro4 = requirePro4
         self.check = check
         self.entry = entry
     }
@@ -122,11 +141,17 @@ private final class NMLReferenceDelegate: NSObject, XMLParserDelegate {
                 guard name == "NML", let value = attributes["VERSION"], !value.isEmpty else {
                     throw TraktorNMLReadError.invalidDocument
                 }
+                if requirePro4, value != "20" { throw TraktorProNMLReadError.unsupportedCollection }
                 version = value
             } else if path == ["NML"], name == "HEAD" {
+                headCount += 1
+                if requirePro4, headCount != 1 || attributes["PROGRAM"] != "Traktor Pro 4" {
+                    throw TraktorProNMLReadError.unsupportedCollection
+                }
                 program = attributes["PROGRAM"]
             } else if path == ["NML"], name == "COLLECTION" {
                 guard !collectionSeen else { throw TraktorNMLReadError.invalidDocument }
+                if requirePro4, headCount != 1 { throw TraktorProNMLReadError.unsupportedCollection }
                 collectionSeen = true
                 if let value = attributes["ENTRIES"] {
                     guard let number = Int(value), number >= 0 else { throw TraktorNMLReadError.invalidDocument }
