@@ -1,0 +1,21 @@
+{
+  "notes": "R1050. Restore saved loop bounds with the loop off so first Play continues through Loop Out.",
+  "sourceCommit": "c3909b4b468c552fe86cd03da4236a490ccbd627",
+  "sourceSHA256": "41f7bb03e43415ce06f2d288f59083e4be5db99fb4bec9ec4b1c5958c8e46563",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 204.43,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-360.log",
+  "build": 360,
+  "app": "TestBuilds/ipad/360/GenErikDJ.app",
+  "appSHA256": "1eb95105c8336fd6e5b23eb2d8bc38addb07b6e22cb930b30a08fe36877e7897",
+  "state": "ready",
+  "createdUTC": "2026-12-13T23:43:29.748764+00:00",
+  "requestIDs": [
+    "R1050"
+  ],
+  "verification": "The build 359 regression reproduced an armed loop after relaunch. The fixed resident and streamed replays retained the bounds and played past Loop Out. Legacy session decoding and both missing-track controls passed. The native armed-load control still wrapped. The TDJ1 replay cleared the active loop in all 48 restores and played past Loop Out in all 96 ordinary first-Play cases.",
+  "acceptance": "Park a deck inside an active loop near Loop Out. Send the app to the background, then relaunch it. Check that the deck loads stopped with the loop off. Press Play and listen for continuous audio past the old Loop Out."
+}
