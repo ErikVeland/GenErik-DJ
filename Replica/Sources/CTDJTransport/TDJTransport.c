@@ -299,7 +299,7 @@ typedef struct {
     unsigned length, remaining, requested;
     unsigned preview_fade, pad_scratch_tail, late_loop_cache_blend;
     bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
-    bool retry_queued_loop_cache, retry_parked_loop_cache;
+    bool retry_queued_loop_cache, retry_parked_loop_cache, parked_loop_reference_reads;
     bool pad_scratch_waiting, pad_preview_returned;
     uint64_t pad_scratch_wait_started, pad_preview_mixed_through, queued_waveform_request;
     hotcue_transition hotcue, press_tail;
@@ -795,6 +795,7 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
         e->active_saved_loop_cache[index] = NULL;
         e->transitions[index].hotcue.prepared_release = false;
         e->transitions[index].late_loop_cache_blend = 0;
+        e->transitions[index].parked_loop_reference_reads = false;
         e->transitions[index].prepared_end.active = false;
         e->decks[index].prepared_end_speed = 0;
         if (e->decks[index].pad_preview_reference_start) {
@@ -1279,18 +1280,22 @@ static inline void read_saved_loop_cache_frame(const saved_loop_cache *slot, uns
     }
 }
 
-static inline bool read_saved_loop_cache_seam(const saved_loop_cache *slot, double offset, float *left, float *right) {
-    unsigned last = slot->loop_out - 1;
-    if (slot->file && (!tdj_stream_has_frames(slot->file, last, (uint64_t)last + 1) ||
-                       !tdj_stream_has_frames(slot->file, slot->loop_in, (uint64_t)slot->loop_in + 1)))
+static inline bool read_saved_loop_cache_pair(const saved_loop_cache *slot, unsigned first, unsigned next,
+                                              float fraction, float *left, float *right) {
+    if (slot->file && (!tdj_stream_has_frames(slot->file, first, (uint64_t)first + 1) ||
+                       !tdj_stream_has_frames(slot->file, next, (uint64_t)next + 1)))
         return false;
     float next_l, next_r;
-    read_saved_loop_cache_frame(slot, last, left, right);
-    read_saved_loop_cache_frame(slot, slot->loop_in, &next_l, &next_r);
-    float fraction = (float)(offset - last);
+    read_saved_loop_cache_frame(slot, first, left, right);
+    read_saved_loop_cache_frame(slot, next, &next_l, &next_r);
     *left += (next_l - *left) * fraction;
     *right += (next_r - *right) * fraction;
     return true;
+}
+
+static inline bool read_saved_loop_cache_seam(const saved_loop_cache *slot, double offset, float *left, float *right) {
+    unsigned last = slot->loop_out - 1;
+    return read_saved_loop_cache_pair(slot, last, slot->loop_in, (float)(offset - last), left, right);
 }
 
 static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double offset, float *left, float *right) {
@@ -1319,6 +1324,29 @@ static bool read_saved_loop_cache_at_offset(const saved_loop_cache *slot, double
 static bool read_saved_loop_cache(const saved_loop_cache *slot, double position, double output_rate,
                                   float *left, float *right) {
     return read_saved_loop_cache_at_offset(slot, saved_loop_cache_offset(slot, position, output_rate), left, right);
+}
+
+static bool read_parked_loop_cache(const saved_loop_cache *slot, double head, double reference_frame,
+                                   double *offset, float *left, float *right) {
+    // Read the samples the 44.1 kHz mixer would select on either side of this output frame.
+    const double half_frame_tolerance = 1e-7;
+    double fraction = reference_frame - floor(reference_frame);
+    double first = head - fraction;
+    if (first >= slot->loop_in + 1 && first + 1 < slot->loop_out) {
+        *offset = round(first + half_frame_tolerance) + fraction;
+        return read_saved_loop_cache_at_offset(slot, *offset, left, right);
+    }
+    double scale = slot->source_frames_per_cache_frame;
+    double start = slot->request.loop_start / scale - slot->request.first_frame;
+    double end = slot->request.loop_end / scale - slot->request.first_frame;
+    double lower = round(tdj_loop_wrap_position(first, start, end) + half_frame_tolerance);
+    double upper = round(tdj_loop_wrap_position(first + 1, start, end) + half_frame_tolerance);
+    *offset = lower + fraction;
+    if (!fraction || upper == lower + 1)
+        return read_saved_loop_cache_at_offset(slot, *offset, left, right);
+    if (lower < 0 || upper < 0 || lower >= slot->frames - 1 || upper >= slot->frames - 1)
+        return false;
+    return read_saved_loop_cache_pair(slot, (unsigned)lower, (unsigned)upper, (float)fraction, left, right);
 }
 
 static bool saved_loop_file_covers(const saved_loop_cache *slot, double first, double last) {
@@ -1433,6 +1461,17 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         }
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
         double read_head = saved_loop_cache_offset(slot, d->position, e->rate);
+        if (transition->parked_loop_reference_reads) {
+            double offset;
+            double reference_frame = (e->frame - d->last_start) * reference_step;
+            if (read_parked_loop_cache(slot, read_head, reference_frame, &offset, left, right)) {
+                double ready_gain = saved_loop_file_gain(slot, offset, true);
+                if (ready_gain > 0) {
+                    apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
+                    return blend * ready_gain;
+                }
+            }
+        }
         double phase = transition->saved_loop_preview_phase;
         double offset = align_saved_loop_cache_offset(slot, read_head, phase);
         // After the preview lead-in, the corrected read stays inside the loop.
@@ -4067,6 +4106,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
         preview_phase = reference_deadline - PREPARED_HOTCUE_FADE_LEAD - (double)e->frame * 44100 / e->rate;
     }
     t->saved_loop_preview_phase = 0;
+    t->parked_loop_reference_reads = false;
     if (released && e->rate != 44100)
         t->saved_loop_report_phase = saved_loop_tempo_phase(e, change->deadline, length, false);
     consume_saved_loop_tempo_changes(d, 1, change->incoming_speed);
@@ -4674,6 +4714,7 @@ static bool take_saved_loop_cache_slot(tdj_engine *e, int index, deck *d,
     }
     if (matches) {
         slot->released = released;
+        e->transitions[index].parked_loop_reference_reads = false;
         e->active_saved_loop_cache[index] = slot;
         return true;
     }
@@ -4719,6 +4760,7 @@ static void take_parked_loop_play_cache(tdj_engine *e, int index, deck *d, bool 
         uint64_t ticket = starting ? atomic_load_explicit(&entry->ticket, memory_order_acquire) : *tickets[i];
         bool retry = false;
         if (ticket && take_saved_loop_cache_slot(e, index, d, entry, ticket, d->loop_start, false, &retry)) {
+            transition->parked_loop_reference_reads = e->rate > 44100 && e->active_saved_loop_cache[index]->loop_out;
             if (!starting) {
                 transition->late_loop_cache_blend = transport_edge_frames(e);
             } else if (transition->last_l == 0 && transition->last_r == 0) {

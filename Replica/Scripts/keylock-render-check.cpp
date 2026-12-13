@@ -359,6 +359,72 @@ static void check_parked_loop_play_cache(unsigned output_rate) {
     std::printf("Parked loop Play used the matching prepared audio on the existing start frame at %u Hz.\n", output_rate);
 }
 
+static void check_parked_loop_reference_reads() {
+    constexpr unsigned source_rate = 44100, block = 128, reference_frames = 4096;
+    constexpr double speed = 1.25, loop_in = 44100, loop_out = 45100.375, selected = 45086.75;
+    constexpr unsigned first_cache_frame = 35200, cache_frames = 2048;
+    std::vector<float> source(2 * source_rate * 2, 0.04f), cache(cache_frames * 2);
+    for (unsigned i = 0; i < cache_frames; ++i) {
+        cache[2 * i] = 0.31f + 0.17f * std::sin(0.27 * i);
+        cache[2 * i + 1] = 0.28f + 0.14f * std::cos(0.39 * i);
+    }
+    auto *asset = tdj_asset_create(source.data(), 2 * source_rate, source_rate);
+    assert(asset);
+
+    auto render = [&](unsigned output_rate, unsigned delivery) {
+        unsigned size = std::ceil(reference_frames * double(output_rate) / source_rate);
+        std::vector<float> left(size), right(size);
+        auto *engine = tdj_engine_create(output_rate, 1);
+        assert(engine);
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = 8, .generation = 1, .value = selected,
+            .value2 = 120, .load_loop_start = loop_in, .load_loop_end = loop_out, .asset = asset}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+        assert(tdj_render(engine, 0, nullptr, nullptr));
+        tdj_saved_loop_cache_request request{7, 1, first_cache_frame, speed, loop_in, loop_out};
+        tdj_saved_loop_cache_expect_at(engine, 0, 0, request.ticket);
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .generation = 1}));
+        for (unsigned at = 0; at < size; at += block) {
+            if (at == delivery)
+                assert(tdj_publish_saved_loop_cache_at(engine, 0, 0, request, cache.data(), cache_frames));
+            checking = true;
+            assert(tdj_render(engine, std::min(block, size - at), left.data() + at, right.data() + at));
+            checking = false;
+        }
+        tdj_snapshot snapshot{};
+        assert(tdj_read_snapshot(engine, &snapshot));
+        const double elapsed = size * double(source_rate) / output_rate;
+        const double expected = tdj_loop_wrap_position(selected + elapsed * speed, loop_in, loop_out);
+        assert(snapshot.a.state == TDJ_PLAYING && snapshot.a.last_start_frame == 0);
+        assert(std::abs(snapshot.a.source_frame - expected) < 1e-6);
+        tdj_engine_destroy(engine);
+        return std::array{left, right};
+    };
+
+    const auto reference = render(source_rate, 0);
+    for (unsigned output_rate : {48000u, 96000u}) {
+        const auto ready = render(output_rate, 0);
+        const auto late = render(output_rate, 1024);
+        unsigned first = std::ceil(1400.0 * output_rate / source_rate);
+        for (unsigned i = first; i + 3 < ready[0].size(); ++i) {
+            const double frame = i * double(source_rate) / output_rate;
+            const auto lower = static_cast<unsigned>(frame);
+            const double phase = frame - lower;
+            for (unsigned channel = 0; channel < ready.size(); ++channel) {
+                const float start = reference[channel][lower], end = reference[channel][lower + 1];
+                const float expected = start + (end - start) * phase;
+                if (std::abs(ready[channel][i] - expected) >= 3e-6f)
+                    std::fprintf(stderr, "Parked loop %u Hz frame %u reference %.12f channel %u expected %.8f, got %.8f.\n",
+                                 output_rate, i, frame, channel, expected, ready[channel][i]);
+                assert(std::abs(ready[channel][i] - expected) < 3e-6f);
+                assert(ready[channel][i] == late[channel][i]);
+            }
+        }
+    }
+    assert(allocations == 0);
+    tdj_asset_destroy(asset);
+    std::puts("Parked loop cache reads followed the Play clock through repeated fractional wraps.");
+}
+
 static void check_parked_play_waits_for_cache_pages() {
     constexpr unsigned rate = 44100, block = 128, frames = 560000;
     constexpr double speed = 0.8, loop_in = rate, loop_out = 10 * rate, position = 4 * rate;
@@ -2460,6 +2526,7 @@ static void check_resampled_saved_loop_seam() {
 int main() {
     for (unsigned output_rate : {44100u, 48000u, 96000u})
         check_parked_loop_play_cache(output_rate);
+    check_parked_loop_reference_reads();
     check_parked_play_waits_for_cache_pages();
     check_resampled_saved_loop_seam();
     check_saved_loop_release_clock_anchor();
