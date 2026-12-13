@@ -91,6 +91,15 @@ Use the existing saved export, verified identity report and shared collection fi
 - [x] Check the selected export, report, local collection and saved links again before saving. Keep the last agreed track fields and record only verified playlist agreement.
 - [x] Check the focused settings and sync tests. Merge the change into local `main`.
 
+### Task 2b. Review and apply changes to linked GenErik playlists
+
+Use the saved export, playlist identity report and shared collection writer.
+
+- [x] Extend the settings test to cover an approved order change, an independent outgoing folder move, stale evidence and a conflict.
+- [x] Show the proposed track order and destination folder. Keep conflicts and outgoing changes visible.
+- [x] Re-read both libraries before applying the approved GenErik changes. Advance the checkpoint only after read-back.
+- [x] Run the focused settings and sync checks. Merge into local `main`.
+
 ### Task 3: Write updates to existing rekordbox entries
 
 **Files:**

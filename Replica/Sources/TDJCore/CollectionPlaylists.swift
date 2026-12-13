@@ -81,15 +81,29 @@ public struct CollectionPlaylists: Codable, Equatable, Sendable {
             guard playlist.parentFolderID != nil else {
                 return .init(id: id, name: playlist.name, isAppPlaylist: true)
             }
-            var names = [playlist.name]
-            var parent = playlist.parentFolderID
-            while let folder = parent.flatMap({ foldersByID[$0] }) {
-                try checkCancellation()
-                names.append(folder.name)
-                parent = folder.parentFolderID
-            }
-            return .init(id: id, name: names.reversed().joined(separator: " / "), isAppPlaylist: true)
+            let path = try Self.folderPath(to: playlist.parentFolderID, in: foldersByID, check: checkCancellation)
+            return .init(id: id, name: (path + [playlist.name]).joined(separator: " / "), isAppPlaylist: true)
         }
+    }
+
+    package func folderPaths(checkWorkAllowed: () throws -> Void) throws -> [UUID: [String]] {
+        let byID = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0) })
+        return try byID.mapValues { folder in
+            try Self.folderPath(to: folder.id, in: byID, check: checkWorkAllowed)
+        }
+    }
+
+    private static func folderPath(
+        to folderID: UUID?, in folders: [UUID: CollectionPlaylistFolder], check: () throws -> Void
+    ) throws -> [String] {
+        var parents: [String] = []
+        var parent = folderID
+        while let folder = parent.flatMap({ folders[$0] }) {
+            try check()
+            parents.append(folder.name)
+            parent = folder.parentFolderID
+        }
+        return parents.reversed()
     }
 
     public static func load(from url: URL) throws -> Self {

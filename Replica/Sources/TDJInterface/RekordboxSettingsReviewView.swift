@@ -1,5 +1,6 @@
 import SwiftUI
 import TDJCore
+import UniformTypeIdentifiers
 
 struct RekordboxCueCoverageControls: View {
     @Binding var coverage: RekordboxCueCoverage
@@ -15,6 +16,7 @@ struct RekordboxSettingsReviewView: View {
     @State private var coverage = RekordboxCueCoverage()
     @State private var keyNotation: KeyNotation?
     @State private var review: RekordboxSettingsReview?
+    @State private var choosingPlaylistReport = false
     @State private var selectedConflict: RekordboxSettingsReview.Conflict?
     @State private var operation: Task<Void, Never>?
     @State private var progress: String?
@@ -54,8 +56,11 @@ struct RekordboxSettingsReviewView: View {
                         }
                     }.disabled(!coverage.includesCues)
                 }.disabled(operation != nil)
-                NavigationLink("Link playlists and folders") {
-                    RekordboxPlaylistLinksView(libraryID: libraryID, settings: settings)
+                Section("Playlists") {
+                    NavigationLink("Link playlists and folders") {
+                        RekordboxPlaylistLinksView(libraryID: libraryID, settings: settings)
+                    }
+                    Button("Review playlist changes", systemImage: "checklist") { choosingPlaylistReport = true }
                 }.disabled(operation != nil)
                 if let review { results(review) }
                 if let progress { ProgressView(progress) }
@@ -65,6 +70,15 @@ struct RekordboxSettingsReviewView: View {
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+        }
+        .fileImporter(isPresented: $choosingPlaylistReport, allowedContentTypes: [.json]) { result in
+            switch result {
+            case .success(let reportURL):
+                run("Comparing playlists…") {
+                    review = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+                }
+            case .failure(let error): errorMessage = error.localizedDescription
             }
         }
         .onChange(of: coverage) { _, _ in
@@ -103,11 +117,14 @@ struct RekordboxSettingsReviewView: View {
             Text("No changes in the fields reviewed.").foregroundStyle(.secondary)
         }
         if review.canConfirmMatches {
-            Button("Record matching keys") { apply(review) }.disabled(operation != nil)
+            Button("Record matching \(review.matchingFields)") { apply(review) }.disabled(operation != nil)
         }
         if !review.localChanges.isEmpty {
             Section("Proposed changes in GenErik") {
                 ForEach(review.localChanges) { changeRow($0) }
+                if review.hasUnlinkedDestination {
+                    Text("Link the destination folder before applying these changes.").foregroundStyle(.secondary)
+                }
                 Button("Apply to GenErik") { apply(review) }.disabled(operation != nil || !review.canApply)
             }
         }
@@ -140,7 +157,7 @@ struct RekordboxSettingsReviewView: View {
             self.review = nil
             message =
                 review.canConfirmMatches
-                ? "Recorded the matching keys."
+                ? "Recorded the matching \(review.matchingFields)."
                 : "Saved changes in GenErik. Compare again to see any remaining changes."
         }
     }

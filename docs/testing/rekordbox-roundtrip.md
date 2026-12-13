@@ -189,6 +189,17 @@ Keep `playlist-identities.json` with the exact `after.xml` export. Use the pair 
 
 If the playlist has a parent folder, link the two parent folders first to record matching placement. Use previously linked audio tracks to record matching member order. Record the selected pairs and the fields that agree.
 
+### Review linked playlist changes
+
+1. Open **Review changes** for the saved export.
+2. Select **Review playlist changes**.
+3. Choose the report that matches the saved export.
+4. Check the proposed order and folder paths.
+5. Select **Apply to GenErik** for the reviewed local changes.
+6. Compare again to check the saved changes and any pending rekordbox changes.
+
+If both libraries already agree, use **Record matching playlist fields** when it appears. If the destination folder has no link, link it before you compare again.
+
 ### 6. Record the result
 
 Keep pre-import.xml, all raw exports, all reports and a short observation record together. Record:

@@ -266,6 +266,96 @@ private struct RekordboxProviderFixture {
     let next = try await settings.inspectPlaylistLinks(libraryID: libraryID, reportURL: reportURL)
     #expect(next.vendorPlaylists.isEmpty)
     #expect(model.collectionPlaylists.value == localCollection)
+
+    let initial = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+    #expect(initial.localChanges.isEmpty)
+    if !matchingOrder {
+        #expect(initial.conflicts.map(\.field) == [.orderedTrackIDs])
+        #expect(!initial.canApply)
+        await #expect(throws: RekordboxSettingsReviewError.unresolvedConflicts) {
+            try await settings.apply(initial)
+        }
+        #expect(model.collectionPlaylists.value == localCollection)
+        return
+    }
+
+    #expect(initial.conflicts.isEmpty)
+    try await model.collectionPlaylists.update { collection, _ in
+        let current = try #require(collection.playlists.first)
+        var updated = collection
+        try updated.applyReviewedPlaylist(current, trackIDs: current.trackIDs, parentFolderID: nil)
+        return updated
+    }
+    let changed = Data(
+        String(decoding: xml, as: UTF8.self)
+            .replacingOccurrences(
+                of: "Entries=\"2\"><TRACK Key=\"101\"/><TRACK Key=\"101\"/>",
+                with: "Entries=\"1\"><TRACK Key=\"101\"/>"
+            ).utf8)
+    try changed.write(to: source.xml)
+    var changedReport = report
+    changedReport["xml_sha256"] = ExternalLibraryRevision(data: changed).digest
+    var playlistRecords = try #require(changedReport["playlists"] as? [[String: Any]])
+    playlistRecords[0]["member_count"] = 1
+    changedReport["playlists"] = playlistRecords
+    try JSONSerialization.data(withJSONObject: changedReport).write(to: reportURL)
+
+    let reviewChange = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+    #expect(reviewChange.conflicts.isEmpty)
+    #expect(reviewChange.canApply)
+    #expect(reviewChange.localChanges.map(\.field) == [.orderedTrackIDs])
+    #expect(reviewChange.localChanges.first?.value == "1. One")
+    #expect(reviewChange.externalChanges.map(\.field) == [.parentFolderID])
+    #expect(reviewChange.externalChanges.first?.value == "Root")
+    try (changed + Data("<!-- refreshed -->".utf8)).write(to: source.xml)
+    await #expect(throws: RekordboxPlaylistIdentityError.staleExport) {
+        try await settings.apply(reviewChange)
+    }
+    #expect(model.collectionPlaylists.value.playlists.first?.trackIDs == [trackID, trackID])
+    try changed.write(to: source.xml)
+    try await settings.apply(reviewChange)
+    let savedCollection = try CollectionPlaylists.load(
+        from: workspace.root.appendingPathComponent("collection-playlists.json"))
+    #expect(savedCollection.playlists.first?.id == playlist.id)
+    #expect(savedCollection.playlists.first?.trackIDs == [trackID])
+    #expect(savedCollection.playlists.first?.parentFolderID == nil)
+    let checkpoint = try syncStore.load(kind: .rekordbox, libraryID: libraryID)
+    #expect(checkpoint?.commonSnapshot.playlists.first?.orderedTrackIDs == .value(["101"]))
+    #expect(checkpoint?.commonSnapshot.playlists.first?.parentFolderID == .value("folder-a"))
+    let pending = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+    #expect(pending.localChanges.isEmpty)
+    #expect(pending.externalChanges.map(\.field) == [.parentFolderID])
+    #expect(!pending.canApply)
+
+    let rootTree = """
+        <NODE Type="0" Name="ROOT" Count="1">
+          <NODE Type="1" Name="Private list" KeyType="0" Entries="1"><TRACK Key="101"/></NODE>
+        </NODE>
+        """
+    let rootExport = Data(
+        template.replacingOccurrences(of: "<NODE Type=\"0\" Name=\"ROOT\" Count=\"0\"/>", with: rootTree).utf8)
+    try rootExport.write(to: source.xml)
+    var rootReport = changedReport
+    rootReport["xml_sha256"] = ExternalLibraryRevision(data: rootExport).digest
+    playlistRecords[0]["path_fingerprint"] = "76bfa17ead99fb2b51bdc79aaae6c74d3c128b2fa45e83575b5708bf5904de19"
+    rootReport["playlists"] = playlistRecords
+    rootReport["folders"] = [] as [[String: String]]
+    try JSONSerialization.data(withJSONObject: rootReport).write(to: reportURL)
+    let matched = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+    #expect(matched.localChanges.isEmpty && matched.externalChanges.isEmpty)
+    #expect(matched.canConfirmMatches)
+    try await settings.apply(matched)
+    let matchingCheckpoint = try syncStore.load(kind: .rekordbox, libraryID: libraryID)
+    #expect(matchingCheckpoint?.commonSnapshot.playlists.first?.parentFolderID == .cleared)
+
+    try changed.write(to: source.xml)
+    try JSONSerialization.data(withJSONObject: changedReport).write(to: reportURL)
+    let movement = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+    #expect(movement.canApply)
+    #expect(movement.localChanges.map(\.field) == [.parentFolderID])
+    #expect(movement.localChanges.first?.value == "Local folder")
+    try await settings.apply(movement)
+    #expect(model.collectionPlaylists.value.playlists.first?.parentFolderID == folderID)
 }
 
 @Test @MainActor func rekordboxProviderSettingsReviewsExactGridBeforeApplyingIt() async throws {

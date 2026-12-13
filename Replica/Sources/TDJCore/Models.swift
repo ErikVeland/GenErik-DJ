@@ -339,7 +339,7 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         return tracks.first { $0.id == id }
     }
 
-    func preparingTrackLookup() -> Self {
+    package func preparingTrackLookup() -> Self {
         guard trackLookup == nil else { return self }
         var prepared = self
         prepared.trackLookup = LibraryTrackLookup(tracks: tracks)

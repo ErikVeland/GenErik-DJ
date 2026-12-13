@@ -6,7 +6,7 @@ The [2.0 milestone](https://github.com/ErikVeland/GenErik-DJ/milestone/1) and [t
 
 | Library | Verified starting point | First open comparison |
 | --- | --- | --- |
-| rekordbox | Developer settings link verified audio and review keys, beat grids, Hot Cues, memory cues and loops from a saved collection XML. They apply reviewed changes to GenErik. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
+| rekordbox | Developer settings review keys, beat grids, Hot Cues, memory cues and loops for linked tracks. They also review order and folder placement for linked playlists. GenErik can apply approved local changes. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
 | Traktor Pro | The reference reader and capture checker read Traktor Pro 4 NML version 20 samples. The app catalogue importer supports original Traktor DJ NML version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
 | Serato DJ | Serato documents crate exports, a separate library backup and file-based cues. An independent 5.0.0 check found that Serato carried SQLite crate changes into its aggregate on restart. | Compare both SQLite files in an exact-version capture. Qualify crate order, grid modes, cue and loop storage on a disposable library. |
 
@@ -108,7 +108,7 @@ All 147 focused host tests passed. A save and reopen retained the same playlist 
 
 Both browser layouts use the same collection and serial file queue. Each add or reviewed sync edit starts from the latest saved file. GenErik publishes the edited playlist after the atomic save and checks the vendor snapshot again before it updates the last agreed state.
 
-A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. The settings path still needs to expose change comparison and apply. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
+A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
 
 All 47 focused host tests passed. They cover concurrent browser adds, save and read-back, stale reviews, a changed vendor export, protected playback, shutdown and browser scroll state. Evidence is in `TestBuilds/r994-playlist-writer-integration/`.
 
@@ -116,9 +116,17 @@ All 47 focused host tests passed. They cover concurrent browser adds, save and r
 
 For a saved rekordbox export, **Link playlists and folders** lists records verified by the selected report. It shows both folder paths and requires an explicit pair. The app rechecks the export, the native identity, the saved collection and the saved links before it records the pair. [Link procedure](../testing/rekordbox-roundtrip.md#check-native-playlist-identity)
 
-The first playlist checkpoint records matching order only when the audio links verify every member. It records matching placement through saved folder links or at the root. Other fields remain unknown. Link setup saves the association and the agreed fields. Playlist comparison, local folder management in the browser and vendor restart qualification remain open.
+The first playlist checkpoint records matching order only when the audio links verify every member. It records matching placement through saved folder links or at the root. Other fields remain unknown. Link setup saves the association and the agreed fields. Local folder management in the browser and vendor restart qualification remain open.
 
 All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings test covers matching and differing member order, a stale export and a repeated save. Evidence is in `TestBuilds/r994-rekordbox-playlist-link-setup/`.
+
+### Review and apply linked playlist changes in Settings
+
+**Review playlist changes** compares the selected report and saved export with GenErik's collection and the last agreed state. The review shows track order and destination folder paths. It keeps outgoing changes visible as pending. A conflict or an unlinked destination folder blocks apply. [Review procedure](../testing/rekordbox-roundtrip.md#review-linked-playlist-changes)
+
+**Apply to GenErik** checks both libraries again and saves the approved local changes through the same writer as the browser. The checkpoint advances after read-back. **Record matching playlist fields** records new agreement when the two libraries already match. Local folder management, playlist conflict choices and vendor write-back remain open.
+
+All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings test covers a stale export, a conflicting order, a pending outgoing move, matching placement and an approved move into a linked folder. Evidence is in `TestBuilds/r994-rekordbox-playlist-review/`.
 
 ### Native rekordbox beatgrid evidence
 

@@ -55,15 +55,7 @@ import TDJCore
     func inspectPlaylistLinks(libraryID: String, reportURL: URL) async throws -> RekordboxPlaylistLinkSelection {
         let check = try checkIdle()
         let store = try await syncStore()
-        let state = try await Self.fileWork.run {
-            Result {
-                try check()
-                guard let saved = try store.load(kind: .rekordbox, libraryID: libraryID) else {
-                    throw RekordboxProviderAccessError.savedExportUnavailable
-                }
-                return saved
-            }
-        }.get()
+        let state = try await loadSavedState(libraryID: libraryID, in: store, checkWorkAllowed: check)
         let mapping = try await reader.inspectSavedPlaylistIdentities(
             state: state, reportURL: reportURL, checkWorkAllowed: check)
         return try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
@@ -151,8 +143,37 @@ import TDJCore
         return try await describeReview(.cues(review), checkWorkAllowed: check)
     }
 
+    func reviewPlaylists(libraryID: String, reportURL: URL) async throws -> RekordboxSettingsReview {
+        let check = try checkIdle()
+        let store = try await syncStore()
+        let state = try await loadSavedState(libraryID: libraryID, in: store, checkWorkAllowed: check)
+        guard state.collectionLinks?.playlists.isEmpty == false else {
+            throw ExternalLibraryLocalPlaylistSyncError.linksUnavailable
+        }
+        let workspace = try await model.service
+        let library = BackgroundOwnedValue(await workspace.snapshot())
+        let (external, mapping) = try await reader.readSavedPlaylists(
+            state: state, library: library.withValue { $0 }, reportURL: reportURL, checkWorkAllowed: check)
+        _ = try checkIdle()
+        return try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
+            guard try store.load(kind: state.kind, libraryID: state.libraryID) == state else {
+                throw ExternalLibraryLocalPlaylistSyncError.staleReview
+            }
+            return try library.withValue { library in
+                Result {
+                    let review = try RekordboxPlaylistReview(
+                        state: state, store: store, reportURL: reportURL, external: external, mapping: mapping,
+                        library: library, collection: collection, checkWorkAllowed: verify)
+                    return try RekordboxSettingsReview(
+                        source: .playlists(review), library: library, checkWorkAllowed: verify)
+                }
+            }.get()
+        }
+    }
+
     func apply(_ review: RekordboxSettingsReview) async throws {
         guard review.conflicts.isEmpty else { throw RekordboxSettingsReviewError.unresolvedConflicts }
+        guard !review.hasUnlinkedDestination else { throw ExternalLibraryLocalPlaylistSyncError.unverifiedFolder }
         guard review.canApply else { return }
         try await apply(review, acceptingConflict: nil)
     }
@@ -173,6 +194,15 @@ import TDJCore
         case .cues(let cue):
             try await model.applyReviewedRekordboxCues(
                 cue, using: reader, acceptingConflict: index, checkWorkAllowed: check)
+        case .playlists(let playlists):
+            let workspace = try await model.service
+            try await model.applyReviewedLocalPlaylistEdits(
+                playlists.proposal, state: playlists.state, in: playlists.store,
+                readExternal: { [reader] verify in
+                    try await reader.readSaved(
+                        state: playlists.state, library: await workspace.snapshot(),
+                        playlistIdentityCaptureURL: playlists.reportURL, checkWorkAllowed: verify)
+                }, checkWorkAllowed: check)
         }
     }
 
@@ -193,6 +223,20 @@ import TDJCore
     private func syncStore() async throws -> ExternalLibrarySyncStore {
         let directory = storeDirectory
         return try await Self.fileWork.run { Result { try ExternalLibrarySyncStore(root: directory) } }.get()
+    }
+
+    private func loadSavedState(
+        libraryID: String, in store: ExternalLibrarySyncStore, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySyncState {
+        try await Self.fileWork.run {
+            Result {
+                try checkWorkAllowed()
+                guard let saved = try store.load(kind: .rekordbox, libraryID: libraryID) else {
+                    throw RekordboxProviderAccessError.savedExportUnavailable
+                }
+                return saved
+            }
+        }.get()
     }
 
     private var storeDirectory: URL {

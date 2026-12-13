@@ -23,11 +23,13 @@ struct RekordboxSettingsReview: Sendable {
     enum Source: Sendable {
         case preparation(RekordboxPreparationReview)
         case cues(RekordboxCueReview)
+        case playlists(RekordboxPlaylistReview)
 
         var proposal: ExternalLibrarySyncProposal {
             switch self {
             case .preparation(let review): review.proposal
             case .cues(let review): review.proposal
+            case .playlists(let review): review.proposal
             }
         }
 
@@ -35,7 +37,13 @@ struct RekordboxSettingsReview: Sendable {
             switch self {
             case .preparation(let review): review.trackLinks
             case .cues(let review): review.trackLinks
+            case .playlists(let review): review.state.trackLinks
             }
+        }
+
+        var playlistReview: RekordboxPlaylistReview? {
+            if case .playlists(let review) = self { return review }
+            return nil
         }
     }
 
@@ -69,13 +77,15 @@ struct RekordboxSettingsReview: Sendable {
     let conflicts: [Conflict]
     var canConfirmMatches: Bool {
         if case .preparation(let review) = source { return review.canConfirmMatches }
-        return false
+        return source.playlistReview?.canConfirmMatches ?? false
     }
     var hasVerifiedKeys: Bool? {
         if case .preparation(let review) = source { return review.hasVerifiedKeys }
         return nil
     }
-    var canApply: Bool { conflicts.isEmpty && (!localChanges.isEmpty || canConfirmMatches) }
+    var hasUnlinkedDestination: Bool { source.playlistReview?.hasUnlinkedDestination ?? false }
+    var matchingFields: String { source.playlistReview == nil ? "keys" : "playlist fields" }
+    var canApply: Bool { conflicts.isEmpty && !hasUnlinkedDestination && (!localChanges.isEmpty || canConfirmMatches) }
 
     init(source: Source, library: LibrarySnapshot, checkWorkAllowed: () throws -> Void) throws {
         self.source = source
@@ -88,25 +98,48 @@ struct RekordboxSettingsReview: Sendable {
                     title: track?.title ?? "Track \(record.nativeID)", recordID: record.nativeID,
                     sampleRate: track?.analysis.sampleRate)
             case .playlist(let record):
-                return .init(title: "Playlist \(record.nativeID)", recordID: record.nativeID, sampleRate: nil)
+                return .init(
+                    title: source.playlistReview?.playlistTitles[record] ?? "Playlist \(record.nativeID)",
+                    recordID: record.nativeID, sampleRate: nil)
             }
+        }
+
+        func describe(_ value: ExternalLibraryFieldValue, rate: Double?, target: ExternalLibrarySyncTarget) throws
+            -> String
+        {
+            if let review = source.playlistReview {
+                switch value {
+                case .orderedTrackIDs(let state):
+                    return try review.describeOrder(state, checkWorkAllowed: checkWorkAllowed)
+                case .parentFolderID(let state):
+                    return review.describeFolder(state, library: target)
+                default: break
+                }
+            }
+            return Self.describe(value, rate: rate)
         }
 
         var changes: [Change] = []
         for write in source.proposal.writes {
             try checkWorkAllowed()
             let track = label(write.itemIdentity)
-            func append(_ field: ExternalLibrarySyncField, value: ExternalLibraryFieldValue) {
+            func append(_ field: ExternalLibrarySyncField, value: ExternalLibraryFieldValue) throws {
                 changes.append(
                     .init(
                         id: changes.count, destination: write.target, track: track, field: field,
-                        value: Self.describe(value, rate: track.sampleRate)))
+                        value: try describe(value, rate: track.sampleRate, target: write.target)))
             }
-            if write.fields.beatGrid != .unknown { append(.beatGrid, value: .beatGrid(write.fields.beatGrid)) }
-            if write.fields.key != .unknown { append(.key, value: .key(write.fields.key)) }
-            if write.fields.cues != .unknown { append(.cues, value: .cues(write.fields.cues)) }
+            if write.fields.beatGrid != .unknown { try append(.beatGrid, value: .beatGrid(write.fields.beatGrid)) }
+            if write.fields.key != .unknown { try append(.key, value: .key(write.fields.key)) }
+            if write.fields.cues != .unknown { try append(.cues, value: .cues(write.fields.cues)) }
             if write.fields.memoryMarks != .unknown {
-                append(.memoryMarks, value: .memoryMarks(write.fields.memoryMarks))
+                try append(.memoryMarks, value: .memoryMarks(write.fields.memoryMarks))
+            }
+            if write.fields.orderedTrackIDs != .unknown {
+                try append(.orderedTrackIDs, value: .orderedTrackIDs(write.fields.orderedTrackIDs))
+            }
+            if write.fields.parentFolderID != .unknown {
+                try append(.parentFolderID, value: .parentFolderID(write.fields.parentFolderID))
             }
         }
         localChanges = changes.filter { $0.destination == .local }
@@ -116,9 +149,9 @@ struct RekordboxSettingsReview: Sendable {
             let track = label(conflict.itemIdentity)
             return .init(
                 id: index, track: track, field: conflict.field,
-                common: Self.describe(conflict.base, rate: track.sampleRate),
-                local: Self.describe(conflict.local, rate: track.sampleRate),
-                external: Self.describe(conflict.external, rate: track.sampleRate),
+                common: try describe(conflict.base, rate: track.sampleRate, target: .local),
+                local: try describe(conflict.local, rate: track.sampleRate, target: .local),
+                external: try describe(conflict.external, rate: track.sampleRate, target: .external),
                 canUseRekordbox: conflict.canAcceptExternalValue)
         }
     }
@@ -132,7 +165,7 @@ struct RekordboxSettingsReview: Sendable {
         case .mediaIdentity: "Linked audio"
         case .orderedTrackIDs: "Playlist order"
         case .parentFolderID: "Playlist folder"
-        case .recordPresence: "Track availability"
+        case .recordPresence: "Record availability"
         }
     }
 

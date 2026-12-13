@@ -65,23 +65,18 @@ struct RekordboxPlaylistLinkSelection: Sendable {
                 ($0.nativeID, $0)
             })
 
-        let byID = Dictionary(uniqueKeysWithValues: collection.folders.map { ($0.id, $0) })
-        func title(_ leaf: String, parent: UUID?) throws -> String {
-            var path = [leaf]
-            var ancestor = parent
-            while let folder = ancestor.flatMap({ byID[$0] }) {
-                try checkWorkAllowed()
-                path.append(folder.name)
-                ancestor = folder.parentFolderID
-            }
-            return path.reversed().joined(separator: " / ")
-        }
+        let folderPaths = try collection.folderPaths(checkWorkAllowed: checkWorkAllowed)
         localPlaylists = try Self.availableLocalRecords(
             collection.playlists, id: \.id, excluding: linkedLocalIDs, checkWorkAllowed: checkWorkAllowed
-        ) { try title($0.name, parent: $0.parentFolderID) }
+        ) { playlist in
+            let path = playlist.parentFolderID.flatMap { folderPaths[$0] } ?? []
+            return (path + [playlist.name]).joined(separator: " / ")
+        }
         localFolders = try Self.availableLocalRecords(
             collection.folders, id: \.id, excluding: linkedLocalIDs, checkWorkAllowed: checkWorkAllowed
-        ) { try title($0.name, parent: $0.parentFolderID) }
+        ) { folder in
+            (folderPaths[folder.id] ?? [folder.name]).joined(separator: " / ")
+        }
     }
 
     func adding(kind: Kind, nativeID: String, localID: UUID) throws -> ExternalLibrarySyncState {
