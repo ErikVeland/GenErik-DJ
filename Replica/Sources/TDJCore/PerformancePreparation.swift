@@ -128,6 +128,9 @@ public struct PerformancePreparation: Codable, Sendable {
     }
     public static func load(from url: URL) throws -> Self {
         guard FileManager.default.fileExists(atPath: url.path) else { return .init() }
+        return try loadExisting(from: url)
+    }
+    package static func loadExisting(from url: URL) throws -> Self {
         var value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         // Earlier development builds exposed unsupported menu values. Preserve their cues,
         // but restore the documented half-beat default for those settings.

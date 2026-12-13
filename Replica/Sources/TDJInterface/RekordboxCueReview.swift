@@ -1,5 +1,6 @@
 import Foundation
 import TDJCore
+import os
 
 enum RekordboxCueReviewError: LocalizedError, Equatable {
     case savedStateUnavailable, staleReview, unresolvedConflicts
@@ -76,7 +77,7 @@ extension ReplicaModel {
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}
     ) async throws {
         guard review.proposal.conflicts.isEmpty else { throw RekordboxCueReviewError.unresolvedConflicts }
-        guard review.proposal.writes.contains(where: { $0.target == .local }) else { return }
+        guard review.completeHotCueExport || review.completeMemoryMarkExport else { return }
         let current = try await reviewSavedRekordboxCues(
             libraryID: review.state.libraryID, in: review.store, using: reader,
             completeHotCueExport: review.completeHotCueExport,
@@ -88,5 +89,63 @@ extension ReplicaModel {
         guard matches else { throw RekordboxCueReviewError.staleReview }
         try await applyReviewedLocalCueEdits(
             review.proposal, using: current.adapter, checkWorkAllowed: checkWorkAllowed)
+        await performancePersistence.flush()
+        try await saveConfirmedCueCheckpoint(current, using: reader, checkWorkAllowed: checkWorkAllowed)
+    }
+
+    private func saveConfirmedCueCheckpoint(
+        _ review: RekordboxCueReview, using reader: RekordboxProviderReader,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws {
+        let core = playback.core
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let check: ExternalLibrarySyncCheck = {
+            if cancelled.withLock({ $0 }) { throw CancellationError() }
+            try WaveformWork.check(core)
+            try checkWorkAllowed()
+        }
+        try check()
+        let generation = localCueInputGeneration
+        let librarySource = libraryReadSource()
+        let external = try await reader.readSaved(
+            state: review.state, library: librarySource.withValue { $0 },
+            completeHotCueExport: review.completeHotCueExport,
+            completeMemoryMarkExport: review.completeMemoryMarkExport, checkWorkAllowed: check)
+        try check()
+        guard external.sourceRevision == review.proposal.externalRevision, generation == localCueInputGeneration else {
+            throw RekordboxCueReviewError.staleReview
+        }
+
+        let url = store.root.appendingPathComponent("performance.json")
+        let outcome: Result<Void, any Error> = await withTaskCancellationHandler {
+            await Self.rekordboxCueWork.run {
+                librarySource.withValue { library in
+                    Result {
+                        try check()
+                        guard FileManager.default.fileExists(atPath: url.path) else {
+                            if review.proposal.writes.contains(where: { $0.target == .local }) {
+                                throw ExternalLibraryLocalCueSyncError.unverifiedSave
+                            }
+                            return
+                        }
+                        guard let saved = try? PerformancePreparation.loadExisting(from: url) else {
+                            throw ExternalLibraryLocalCueSyncError.unverifiedSave
+                        }
+                        let checkpoint = try review.adapter.confirmedCheckpoint(
+                            for: review.proposal, external: external, library: library, savedPerformance: saved,
+                            includeHotCues: review.completeHotCueExport,
+                            includeMemoryMarks: review.completeMemoryMarkExport,
+                            checkWorkAllowed: check)
+                        guard checkpoint != review.state else { return }
+                        try review.store.save(checkpoint, replacing: review.state, checkWorkAllowed: check)
+                    }
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+        do { try outcome.get() } catch ExternalLibrarySyncStoreError.staleState {
+            throw RekordboxCueReviewError.staleReview
+        }
     }
 }

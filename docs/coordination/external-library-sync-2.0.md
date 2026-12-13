@@ -154,9 +154,17 @@ Accepted edits enter the app's ordinary performance save queue. The offline appl
 
 The app model compares a saved export with GenErik's current cues and the last common snapshot. The comparison uses the recorded links and the cue fields whose export coverage the caller has verified. It reports proposed changes in both directions and records conflicts. Opening a review makes no changes.
 
-Before applying reviewed GenErik changes, the model opens the saved export again, rechecks the media and compares the current proposal against the review. Changed inputs require a new review. Accepted cues use the ordinary performance writer. Outgoing changes and advancement of the last common snapshot still require the qualified vendor write and read-back workflow. [Review and apply code](../../Replica/Sources/TDJInterface/RekordboxCueReview.swift)
+Before applying reviewed GenErik changes, the model opens the saved export again, rechecks the media and compares the current proposal against the review. Changed inputs require a new review. Accepted cues use the ordinary performance writer. Outgoing changes still require the qualified vendor write and read-back workflow. [Review and apply code](../../Replica/Sources/TDJInterface/RekordboxCueReview.swift)
 
 All 94 focused Swift tests, Swift formatting and iOS ARM64 syntax checks passed. The host fixture verifies that a reviewed memory loop survives a save and reopen. Four stale-review cases cover changed XML, media, local cues and saved state. Evidence is in `TestBuilds/r994-review-rekordbox-cues/`.
+
+### Confirm the shared cue checkpoint
+
+After the performance save completes, the app reads the saved cues and verifies the approved rekordbox export and media again. It updates the last common snapshot for cue fields that both sides report at the same value. An unverified local save leaves the checkpoint in place. A later review can record agreement once the save succeeds, even when it needs no further cue edits.
+
+The update keeps pending cue differences, unrelated fields and the whole-library revision markers. It replaces the saved checkpoint only if the previous state still matches. A second vendor edit then compares against the most recent confirmed cue value. [Checkpoint verification code](../../Replica/Sources/TDJCore/ExternalLibraryLocalCueSync.swift)
+
+All 96 focused Swift tests and the iOS ARM64 syntax check passed. The host tests cover two successive incoming loop edits, a pending outgoing Hot Cue, save failure and retry, and a newer checkpoint written by another store instance. Evidence is in `TestBuilds/r994-confirm-cue-checkpoints/`.
 
 ### Recall stored memory cues and loops
 

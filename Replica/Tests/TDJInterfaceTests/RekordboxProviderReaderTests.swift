@@ -46,6 +46,7 @@ private struct RekordboxProviderFixture {
               <COLLECTION Entries="2">
                 <TRACK TrackID="101" Location="file://\(reviewedLocation)">
                   <TEMPO Inizio="0.125" Bpm="120" Metro="4/4" Battito="1"/>
+                  <POSITION_MARK Name="Hot" Type="0" Start="0.25" Num="0"/>
                   <POSITION_MARK Name="Loop" Type="4" Start="1" End="2" Num="-1"/>
                 </TRACK>
                 <TRACK TrackID="202" Location="file://\(unlinkedLocation)"/>
@@ -244,14 +245,15 @@ private struct RekordboxProviderFixture {
     let audioID = source.library.tracks[0].id
     let libraryID = source.state.libraryID
     let old = PerformanceCue(frame: 24_000, loopEnd: 72_000, kind: .loop, sectionName: "Earlier")
+    let hotCue = PerformanceCue(frame: 12_000, kind: .cue, sectionName: "Hot")
     model.performance.memoryMarksByTrack = [audioID: [old]]
-    model.performance.cues[audioID] = [3: .init(frame: 0, kind: .grid)]
+    model.performance.cues[audioID] = [0: hotCue, 3: .init(frame: 0, kind: .grid)]
     let baseline = ExternalLibrarySnapshot(
         kind: .rekordbox, libraryID: libraryID, sourceRevision: "common-export",
         tracks: [
             .init(
                 identity: .init(libraryID: libraryID, nativeID: "101"), mediaIdentity: .value(audioID),
-                key: .value(.init(tonic: 9, mode: .minor)), memoryMarks: .value([old])),
+                key: .value(.init(tonic: 9, mode: .minor)), cues: .value([0: hotCue]), memoryMarks: .value([old])),
             .init(identity: .init(libraryID: libraryID, nativeID: "202"), mediaIdentity: .value("unlinked")),
         ], playlists: [])
     let state = ExternalLibrarySyncState(
@@ -266,17 +268,19 @@ private struct RekordboxProviderFixture {
     return (model, store, authorised, reader)
 }
 
-@Test @MainActor func rekordboxProviderReviewsAndSavesLinkedMemoryLoopsWithoutAdvancingTheBaseline() async throws {
+@Test @MainActor func rekordboxProviderConfirmsConsecutiveIncomingLoopsAndRetainsOutgoingCues() async throws {
     let source = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: source.root) }
     let (model, store, baseline, reader) = try await savedCueReviewFixture(source)
     let audioID = source.library.tracks[0].id
+    model.performance.cues[audioID]?[0]?.frame = 15_000
     let before = model.performance
     let bytes = try Data(contentsOf: source.xml)
     let review = try await model.reviewSavedRekordboxCues(
-        libraryID: baseline.libraryID, in: store, using: reader, completeMemoryMarkExport: true)
+        libraryID: baseline.libraryID, in: store, using: reader, completeHotCueExport: true,
+        completeMemoryMarkExport: true)
     #expect(review.proposal.conflicts.isEmpty)
-    #expect(review.proposal.writes.map(\.target) == [.local])
+    #expect(review.proposal.writes.map(\.target) == [.local, .external])
     #expect(review.proposal.writes.first?.fields.beatGrid == .unknown)
     #expect(review.proposal.writes.first?.fields.key == .unknown)
     #expect(model.performance.memoryMarksByTrack == before.memoryMarksByTrack && model.performance.cues == before.cues)
@@ -289,11 +293,62 @@ private struct RekordboxProviderFixture {
         saved.memoryMarksByTrack?[audioID] == [.init(frame: 48_000, loopEnd: 96_000, kind: .loop, sectionName: "Loop")])
     #expect(saved.cues[audioID] == before.cues[audioID] && saved.freezeOnLoad)
     #expect(try Data(contentsOf: source.xml) == bytes)
+
+    let checkpoint = try store.load(kind: .rekordbox, libraryID: baseline.libraryID)
+    #expect(checkpoint?.commonSnapshot.tracks.first?.memoryMarks == .value(saved.memoryMarksByTrack?[audioID] ?? []))
+    #expect(checkpoint?.commonSnapshot.tracks.first?.cues == baseline.commonSnapshot.tracks.first?.cues)
+    #expect(checkpoint?.commonSnapshot.tracks.first?.key == baseline.commonSnapshot.tracks.first?.key)
+    #expect(checkpoint?.commonSnapshot.tracks.last == baseline.commonSnapshot.tracks.last)
+    #expect(
+        checkpoint?.localRevision == baseline.localRevision && checkpoint?.externalRevision == baseline.externalRevision
+    )
+
+    let replay = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeHotCueExport: true,
+        completeMemoryMarkExport: true)
+    #expect(replay.proposal.writes.map(\.target) == [.external] && replay.proposal.conflicts.isEmpty)
+
+    let text = try String(contentsOf: source.xml, encoding: .utf8)
+    try Data(text.replacingOccurrences(of: "Name=\"Loop\"", with: "Name=\"Lift\"").utf8).write(to: source.xml)
+    let next = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeHotCueExport: true,
+        completeMemoryMarkExport: true)
+    #expect(next.proposal.conflicts.isEmpty)
+    #expect(next.proposal.writes.map(\.target) == [.local, .external])
+    try await model.applyReviewedRekordboxCues(next, using: reader)
+    let nextState = try store.load(kind: .rekordbox, libraryID: baseline.libraryID)
+    #expect(
+        nextState?.commonSnapshot.tracks.first?.memoryMarks
+            == .value([
+                .init(frame: 48_000, loopEnd: 96_000, kind: .loop, sectionName: "Lift")
+            ]))
+}
+
+@Test @MainActor func rekordboxProviderRetainsTheCheckpointWhenThePerformanceSaveFails() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, store, baseline, reader) = try await savedCueReviewFixture(source)
+    let review = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeMemoryMarkExport: true)
+    let destination = model.store.root.appendingPathComponent("performance.json")
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+    await #expect(throws: ExternalLibraryLocalCueSyncError.unverifiedSave) {
+        try await model.applyReviewedRekordboxCues(review, using: reader)
+    }
     #expect(try store.load(kind: .rekordbox, libraryID: baseline.libraryID) == baseline)
 
+    try FileManager.default.removeItem(at: destination)
+    model.savePerformance()
     let replay = try await model.reviewSavedRekordboxCues(
         libraryID: baseline.libraryID, in: store, using: reader, completeMemoryMarkExport: true)
     #expect(replay.proposal.writes.isEmpty && replay.proposal.conflicts.isEmpty)
+    try await model.applyReviewedRekordboxCues(replay, using: reader)
+    let recovered = try store.load(kind: .rekordbox, libraryID: baseline.libraryID)
+    #expect(
+        recovered?.commonSnapshot.tracks.first?.memoryMarks
+            == .value([
+                .init(frame: 48_000, loopEnd: 96_000, kind: .loop, sectionName: "Loop")
+            ]))
 }
 
 enum RekordboxReviewChange: CaseIterable { case xml, media, localCue, savedState }

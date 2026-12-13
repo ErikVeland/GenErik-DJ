@@ -47,6 +47,28 @@ import Testing
     #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).count == 1)
 }
 
+@Test func externalLibrarySyncStoreDoesNotReplaceANewerCheckpoint() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let firstStore = try ExternalLibrarySyncStore(root: root)
+    let secondStore = try ExternalLibrarySyncStore(root: root)
+    let common = ExternalLibrarySnapshot(
+        kind: .rekordbox, libraryID: "rk:cas", sourceRevision: "common", tracks: [], playlists: [])
+    func state(_ revision: String) -> ExternalLibrarySyncState {
+        .init(
+            kind: common.kind, libraryID: common.libraryID, commonSnapshot: common, localRevision: revision,
+            externalRevision: common.sourceRevision)
+    }
+    let first = state("first")
+    let newer = state("newer")
+    try firstStore.save(first)
+    try secondStore.save(newer, replacing: first)
+    #expect(throws: ExternalLibrarySyncStoreError.staleState) {
+        try firstStore.save(state("older proposal"), replacing: first)
+    }
+    #expect(try firstStore.load(kind: common.kind, libraryID: common.libraryID) == newer)
+}
+
 @Test func externalLibrarySyncStoreKeepsReviewedLinksScopedAndUnambiguous() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -1,7 +1,7 @@
 import Foundation
 
 package enum ExternalLibraryLocalCueSyncError: Error, Equatable, LocalizedError {
-    case invalidLink, staleRevision, invalidProposal, invalidCue
+    case invalidLink, staleRevision, invalidProposal, invalidCue, unverifiedSave
 
     package var errorDescription: String? {
         switch self {
@@ -9,6 +9,7 @@ package enum ExternalLibraryLocalCueSyncError: Error, Equatable, LocalizedError 
         case .staleRevision: "Local preparation changed. Compare the libraries again."
         case .invalidProposal: "The cue update does not match the reviewed sync proposal."
         case .invalidCue: "A sync cue targets a grid slot or lies outside the track."
+        case .unverifiedSave: "The saved GenErik cues could not be verified."
         }
     }
 }
@@ -45,17 +46,11 @@ package struct ExternalLibraryLocalCueSync: Sendable {
         }
     }
 
-    private let kind: ExternalLibraryKind
-    private let libraryID: String
-    private let links: [ExternalLibraryTrackLink]
-    private let commonSnapshot: ExternalLibrarySnapshot
+    private let syncState: ExternalLibrarySyncState
 
     package init(state: ExternalLibrarySyncState) throws {
         _ = try state.validatedTrackLinks()
-        kind = state.kind
-        libraryID = state.libraryID
-        links = state.trackLinks
-        commonSnapshot = state.commonSnapshot
+        syncState = state
     }
 
     package func capture(
@@ -65,7 +60,7 @@ package struct ExternalLibraryLocalCueSync: Sendable {
     {
         let state = try captureState(library: library, performance: performance, checkWorkAllowed: checkWorkAllowed)
         return .init(
-            kind: kind, libraryID: libraryID, sourceRevision: try state.revision(),
+            kind: syncState.kind, libraryID: syncState.libraryID, sourceRevision: try state.revision(),
             tracks: state.tracks.map(\.snapshot), playlists: [])
     }
 
@@ -91,9 +86,62 @@ package struct ExternalLibraryLocalCueSync: Sendable {
         }
 
         let proposal = try ExternalLibrarySyncMerger.propose(
-            base: cueFields(in: commonSnapshot), local: cueFields(in: local), external: cueFields(in: external))
+            base: cueFields(in: syncState.commonSnapshot), local: cueFields(in: local),
+            external: cueFields(in: external))
         try checkWorkAllowed()
         return proposal
+    }
+
+    /// Advance cue fields that the saved local state and verified vendor export both report.
+    package func confirmedCheckpoint(
+        for proposal: ExternalLibrarySyncProposal, external: ExternalLibrarySnapshot, library: LibrarySnapshot,
+        savedPerformance: PerformancePreparation, includeHotCues: Bool, includeMemoryMarks: Bool,
+        checkWorkAllowed: () throws -> Void
+    ) throws -> ExternalLibrarySyncState {
+        guard proposal.conflicts.isEmpty, external.kind == syncState.kind, external.libraryID == syncState.libraryID,
+            external.sourceRevision == proposal.externalRevision
+        else { throw ExternalLibraryLocalCueSyncError.invalidProposal }
+        let saved = try capture(library: library, performance: savedPerformance, checkWorkAllowed: checkWorkAllowed)
+        let localTracks = try ExternalLibrarySyncMerger.trackMap(saved)
+        let vendorTracks = try ExternalLibrarySyncMerger.trackMap(external)
+        for write in proposal.writes where write.target == .local {
+            try checkWorkAllowed()
+            guard case .track(let identity) = write.itemIdentity, let track = localTracks[identity],
+                write.fields.cues == .unknown
+                    || Self.replacement(write.fields.cues, empty: [:]) == Self.replacement(track.cues, empty: [:]),
+                write.fields.memoryMarks == .unknown
+                    || Self.replacement(write.fields.memoryMarks, empty: [])
+                        == Self.replacement(track.memoryMarks, empty: [])
+            else { throw ExternalLibraryLocalCueSyncError.unverifiedSave }
+        }
+
+        let base = syncState.commonSnapshot
+        let tracks = try base.tracks.map { track in
+            try checkWorkAllowed()
+            guard case .value = track.mediaIdentity,
+                let local = localTracks[track.identity], let vendor = vendorTracks[track.identity],
+                local.mediaIdentity == track.mediaIdentity, vendor.mediaIdentity == track.mediaIdentity
+            else { return track }
+            var updated = track
+            if includeHotCues, let value = Self.replacement(local.cues, empty: [:]),
+                value == Self.replacement(vendor.cues, empty: [:])
+            {
+                updated.cues = value.isEmpty ? .cleared : .value(value)
+            }
+            if includeMemoryMarks, let value = Self.replacement(local.memoryMarks, empty: []),
+                value == Self.replacement(vendor.memoryMarks, empty: [])
+            {
+                updated.memoryMarks = value.isEmpty ? .cleared : .value(value)
+            }
+            return updated
+        }
+        let checkpoint = ExternalLibrarySnapshot(
+            kind: base.kind, libraryID: base.libraryID, sourceRevision: base.sourceRevision,
+            tracks: tracks, playlists: base.playlists)
+        return .init(
+            kind: syncState.kind, libraryID: syncState.libraryID, commonSnapshot: checkpoint,
+            localRevision: syncState.localRevision, externalRevision: syncState.externalRevision,
+            trackLinks: syncState.trackLinks, documentBookmark: syncState.documentBookmark)
     }
 
     /// Call with the latest state inside the local preparation writer's transaction.
@@ -137,7 +185,8 @@ package struct ExternalLibraryLocalCueSync: Sendable {
     private func captureState(
         library: LibrarySnapshot, performance: PerformancePreparation, checkWorkAllowed: () throws -> Void = {}
     ) throws -> CapturedState {
-        guard !libraryID.isEmpty else { throw ExternalLibraryLocalCueSyncError.invalidLink }
+        guard !syncState.libraryID.isEmpty else { throw ExternalLibraryLocalCueSyncError.invalidLink }
+        let links = syncState.trackLinks
         let library = links.isEmpty ? library : library.preparingTrackLookup()
         let linkedTracks = try links.sorted { $0.identity.nativeID < $1.identity.nativeID }.map { link in
             try checkWorkAllowed()
@@ -152,7 +201,7 @@ package struct ExternalLibraryLocalCueSync: Sendable {
                 link: link, mediaFilename: track.mediaFilename, sampleRate: track.analysis.sampleRate,
                 frameCount: track.analysis.frameCount, slots: slots, memoryMarks: memoryMarks)
         }
-        return .init(kind: kind, libraryID: libraryID, tracks: linkedTracks)
+        return .init(kind: syncState.kind, libraryID: syncState.libraryID, tracks: linkedTracks)
     }
 
     private static func replacement<Value: Sendable>(_ field: ExternalFieldState<Value>, empty: Value) -> Value? {

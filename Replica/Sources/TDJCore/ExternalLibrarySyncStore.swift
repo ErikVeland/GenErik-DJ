@@ -163,6 +163,7 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
 }
 
 public struct ExternalLibrarySyncStore: Sendable {
+    private static let writeLock = NSLock()
     public let root: URL
 
     public init(root: URL) throws {
@@ -180,9 +181,30 @@ public struct ExternalLibrarySyncStore: Sendable {
     }
 
     public func save(_ state: ExternalLibrarySyncState) throws {
+        try Self.writeLock.withLock { try write(state, checkWorkAllowed: {}) }
+    }
+
+    package func save(
+        _ state: ExternalLibrarySyncState, replacing expected: ExternalLibrarySyncState,
+        checkWorkAllowed: () throws -> Void = {}
+    ) throws {
+        guard state.kind == expected.kind, state.libraryID == expected.libraryID else {
+            throw ExternalLibrarySyncStoreError.invalidState
+        }
+        try Self.writeLock.withLock {
+            try checkWorkAllowed()
+            guard try load(kind: state.kind, libraryID: state.libraryID) == expected else {
+                throw ExternalLibrarySyncStoreError.staleState
+            }
+            try write(state, checkWorkAllowed: checkWorkAllowed)
+        }
+    }
+
+    private func write(_ state: ExternalLibrarySyncState, checkWorkAllowed: () throws -> Void) throws {
         _ = try state.validatedTrackLinks()
-        try JSONEncoder.sorted.encode(state).write(
-            to: stateURL(kind: state.kind, libraryID: state.libraryID), options: .atomic)
+        let data = try JSONEncoder.sorted.encode(state)
+        try checkWorkAllowed()
+        try data.write(to: stateURL(kind: state.kind, libraryID: state.libraryID), options: .atomic)
     }
 
     private func stateURL(kind: ExternalLibraryKind, libraryID: String) -> URL {
@@ -193,4 +215,5 @@ public struct ExternalLibrarySyncStore: Sendable {
 
 public enum ExternalLibrarySyncStoreError: Error, Equatable, Sendable {
     case invalidState
+    case staleState
 }
