@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Create nested folders and move existing playlists from the iPad browser. Link and review rekordbox playlists using the matching identity report. Apply approved order and folder changes in GenErik. Vendor write-back and physical acceptance remain open.",
+  "sourceCommit": "181079c5d4c6780e13ea3a2e2e1941e5dea04752",
+  "sourceSHA256": "f65e5f0f32741483338d1513095eefaec636530f25fab1b40c01d10ec827c822",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 151.58,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-331.log",
+  "build": 331,
+  "app": "TestBuilds/ipad/331/GenErikDJ.app",
+  "appSHA256": "702cb9521edbc0f836f14506edb974fd7c21292d637dc838953bf3cf5e82e3a6",
+  "state": "ready",
+  "createdUTC": "2026-12-13T04:36:22.982420+00:00"
+}
