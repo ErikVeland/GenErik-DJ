@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import sqlite3
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -83,6 +85,131 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
 
     def playlist_report(self):
         return compare_captures(self.before, self.after)["native_playlists"]
+
+    def readback_xml(self, name, *, bpm, cue, version="6.6.2", track_id=101):
+        path = self.root / f"{name}.xml"
+        path.write_text(
+            f'<DJ_PLAYLISTS><PRODUCT Name="rekordbox" Version="{version}"/>'
+            f'<COLLECTION Entries="2"><TRACK TrackID="{track_id}" AverageBpm="{bpm}" '
+            f'Location="file://localhost/C:/Music/Set%20A/One.wav">'
+            f'<POSITION_MARK Type="0" Num="0" Start="{cue}"/></TRACK>'
+            '<TRACK TrackID="202" Location="file:///Music/Set%20B/One.wav"/>'
+            '</COLLECTION><PLAYLISTS><NODE Type="0" Name="ROOT" Count="0"/></PLAYLISTS></DJ_PLAYLISTS>',
+            encoding="utf-8",
+        )
+        return path
+
+    def readback_fixture(self):
+        return {
+            "before_xml": self.readback_xml("before", bpm=124, cue=1.0),
+            "after_xml": self.readback_xml("restarted", bpm=128, cue=1.25),
+            "expected_xml": self.readback_xml("expected", bpm=128, cue=1.25, track_id=9001),
+        }
+
+    def test_verifies_the_expected_export_and_the_existing_native_records(self):
+        self.edit_after("""
+            UPDATE djmdContent SET BPM = 12800 WHERE ID = '10';
+            UPDATE djmdCue SET InMsec = 1250 WHERE ID = 'cue-1';
+        """)
+        inputs = self.readback_fixture()
+        result = compare_captures(self.before, self.after, **inputs)["restart_readback"]
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["reported_rekordbox_version"], "6.6.2")
+        self.assertEqual(result["exported_tracks"], 2)
+        self.assertEqual(result["expected_xml_sha256"], hashlib.sha256(inputs["expected_xml"].read_bytes()).hexdigest())
+        self.assertTrue(all(result["checks"].values()))
+        self.assertNotIn("Set A", json.dumps(result))
+        self.assertNotIn("demo-content-a", json.dumps(result))
+
+    def test_fails_if_the_export_matches_but_a_native_identity_changes(self):
+        cases = (
+            "UPDATE djmdContent SET ID = '99' WHERE ID = '10';",
+            "UPDATE djmdContent SET UUID = 'replacement' WHERE ID = '10';",
+            "UPDATE djmdContent SET UUID = 'demo-content-b' WHERE ID = '10';",
+            "UPDATE djmdContent SET UUID = '' WHERE ID = '10';",
+            "UPDATE djmdContent SET FolderPath = 'C:/Music/Set A/One.wav' WHERE ID = '2';",
+            "INSERT INTO djmdContent VALUES ('extra', 'extra-uuid', '/Music/Extra.wav', 12400);",
+        )
+        inputs = self.readback_fixture()
+        for edit in cases:
+            with self.subTest(edit=edit):
+                self.after.write_bytes(self.before.read_bytes())
+                self.edit_after(edit)
+                result = compare_captures(self.before, self.after, **inputs)["restart_readback"]
+                self.assertEqual(result["status"], "fail")
+                self.assertTrue(result["checks"]["export_matches_expected"])
+                self.assertFalse(result["checks"]["native_inventory_stable"] and result["checks"]["export_links_stable"])
+
+    def test_fails_on_ignored_edits_replaced_xml_ids_and_unknown_versions(self):
+        examples = (
+            ({"bpm": 124, "cue": 1}, "export_matches_expected"),
+            ({"bpm": 128, "cue": 1.25, "track_id": 999}, "export_matches_expected"),
+            ({"bpm": 128, "cue": 1.25, "version": "7.3.0"}, "same_reported_version"),
+            ({"bpm": 128, "cue": 1.25, "version": ""}, "same_reported_version"),
+        )
+        inputs = self.readback_fixture()
+        for values, failed_check in examples:
+            with self.subTest(values=values):
+                inputs["after_xml"] = self.readback_xml("restarted", **values)
+                result = compare_captures(self.before, self.after, **inputs)["restart_readback"]
+                self.assertEqual(result["status"], "fail")
+                self.assertFalse(result["checks"][failed_check])
+
+    def test_fails_if_expected_xml_does_not_describe_an_edit(self):
+        inputs = self.readback_fixture()
+        inputs["expected_xml"] = inputs["after_xml"] = inputs["before_xml"]
+        result = compare_captures(self.before, self.after, **inputs)["restart_readback"]
+        self.assertEqual(result["status"], "fail")
+        self.assertFalse(result["checks"]["expected_xml_has_edit"])
+
+    def test_rejects_the_expected_xml_bpm_if_the_native_record_ignored_it(self):
+        inputs = self.readback_fixture()
+        result = compare_captures(self.before, self.after, **inputs)["restart_readback"]
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(result["checks"]["export_matches_expected"])
+        self.assertTrue(result["checks"]["export_links_stable"])
+        self.assertFalse(result["checks"]["native_bpm_matches_expected"])
+        self.assertEqual(result["native_bpm_tracks"], 1)
+
+    def test_does_not_require_a_bpm_change_for_a_cue_only_export(self):
+        inputs = self.readback_fixture()
+        inputs["expected_xml"] = self.readback_xml("expected", bpm=124, cue=1.25)
+        inputs["after_xml"] = self.readback_xml("restarted", bpm=124, cue=1.25)
+        self.edit_after("UPDATE djmdCue SET InMsec = 1250 WHERE ID = 'cue-1';")
+        result = compare_captures(self.before, self.after, **inputs)["restart_readback"]
+        self.assertEqual(result["status"], "pass")
+        self.assertNotIn("native_bpm_matches_expected", result["checks"])
+        self.assertEqual(result["native_bpm_tracks"], 0)
+
+    def test_rejects_a_native_bpm_mismatch_in_the_before_capture(self):
+        self.edit_after("UPDATE djmdContent SET BPM = 12800 WHERE ID = '10';")
+        self.before.write_bytes(self.after.read_bytes())
+        result = compare_captures(self.before, self.after, **self.readback_fixture())["restart_readback"]
+        self.assertEqual(result["status"], "fail")
+        self.assertFalse(result["checks"]["native_bpm_matches_expected"])
+
+    def test_requires_a_native_bpm_change_even_if_both_exports_are_within_tolerance(self):
+        before = self.readback_xml("before", bpm=123.995, cue=1)
+        expected = self.readback_xml("expected", bpm=124.006, cue=1)
+        result = compare_captures(self.before, self.after, before_xml=before, after_xml=expected,
+                                  expected_xml=expected)["restart_readback"]
+        self.assertEqual(result["status"], "fail")
+        self.assertFalse(result["checks"]["native_bpm_matches_expected"])
+
+    def test_cli_keeps_a_failure_report_for_an_ignored_edit(self):
+        inputs = self.readback_fixture()
+        run = subprocess.run([
+            sys.executable, str(Path(__file__).with_name("compare_rekordbox_db_capture.py")),
+            str(self.before), str(self.after), "--before-xml", str(inputs["before_xml"]),
+            "--after-xml", str(inputs["before_xml"]), "--expected-xml", str(inputs["expected_xml"]),
+        ], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(json.loads(run.stdout)["restart_readback"]["status"], "fail")
+
+    def test_readback_requires_both_vendor_exports(self):
+        inputs = self.readback_fixture()
+        with self.assertRaisesRegex(RekordboxCaptureError, "both.*exports"):
+            compare_captures(self.before, self.after, expected_xml=inputs["expected_xml"])
 
     def test_verifies_the_same_playlist_after_a_folder_move_and_member_reorder(self):
         self.edit_after("""

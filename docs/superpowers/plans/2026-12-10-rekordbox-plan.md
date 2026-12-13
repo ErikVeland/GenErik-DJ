@@ -52,6 +52,10 @@ Use `tools/compare_rekordbox_db_capture.py` for paired authorised plaintext data
   - If the app only displays a detached Bridge library, stop before implementing the writer and return to the design gate.
 - [ ] **Step 4: Commit the qualification receipt**
 
+- [x] Check the intended XML change and same-record native identity in a single receipt. Bind the expected export and both capture pairs by hash. [Read-back check](../../coordination/external-library-sync-2.0.md#compare-expected-rekordbox-read-back-and-native-identity)
+- [x] Exercise replaced native IDs and UUIDs, ambiguous paths, mismatched exports and an ignored edit before using the receipt on a vendor capture.
+- [x] Verify average BPM on the same native record before and after the expected change. Reject matching exports when the database value stays the same.
+
 ### Task 2: Read and map rekordbox XML
 
 **Files:**

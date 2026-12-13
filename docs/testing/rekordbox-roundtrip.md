@@ -156,6 +156,27 @@ For reverse clears, restore seed between cases, remove the specified mark or pla
 
 This establishes what the installed rekordbox version reads back after its own edits. Importing those changes into GenErik DJ and writing them back through a production adapter remain separate work.
 
+### Check native track identity and average BPM
+
+1. Export the Collection XML from the disposable library before the edit.
+2. Close rekordbox and save an authorised plaintext database capture from the same library state.
+3. Keep the expected final XML for the edit under test.
+4. After the edit and restart, check the same track in the application.
+5. Save the second closed database capture and the matching Collection XML export.
+6. Run the comparison on the five files.
+
+```sh
+python3 tools/compare_rekordbox_db_capture.py before.sqlite after.sqlite \
+  --before-xml before.xml --after-xml after.xml \
+  --expected-xml expected.xml > readback.json
+```
+
+Check `restart_readback.status` in the report. A pass requires the same reported rekordbox version, the intended export values and stable native track links. Each exported track must map by media path to the same native content ID and unique UUID. The native track inventory must also stay the same.
+
+For an average BPM edit, the command checks `djmdContent.BPM` in both captures. The native value must change and agree with the original and expected XML values within 0.01 BPM. The command exits with status 1 if a check fails and retains the comparison report. [XML format](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf)
+
+Keep the application version and the observation after restart with the receipt. Use the beatgrid and playlist checks for native evidence on those fields. Repeat the procedure with the before and after captures from the reverse edit. [Vendor qualification](../coordination/external-library-sync-2.0.md#compare-expected-rekordbox-read-back-and-native-identity)
+
 ### Check native playlist identity
 
 1. Take a closed plaintext database capture and an XML export from the same disposable library state.

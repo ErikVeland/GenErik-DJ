@@ -72,6 +72,14 @@ A controlled tempo edit on a copy of the public database changed one existing tr
 
 The public v7 fixture failed the plaintext header check. Current-version qualification still needs paired XML and native captures from a named desktop version and an app read-back after restart. [Pinned rbox fixtures](https://github.com/dylanljones/rbox/tree/6d16c7b0047e1338e644346499d9daba647875d8/.testdata/RBv7)
 
+### Compare expected rekordbox read-back and native identity
+
+The optional `--expected-xml` check compares the intended edit with the post-restart Collection export. It also verifies the same native IDs, unique UUIDs and paths for the linked tracks. The receipt records hashes for both database captures and all three XML inputs. [Capture procedure](../testing/rekordbox-roundtrip.md#check-native-track-identity-and-average-bpm)
+
+For a requested average BPM edit, the check also compares the native `BPM` value before and after. A matching XML export fails if the native value stayed the same. [Native track fields](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html#djmdcontent)
+
+All 83 focused tests passed. A pinned six-track plaintext database and synthetic XML exports verified a 128 to 129 BPM change and the reverse edit on one native record. The unchanged database failed with the same expected XML. Evidence is in `TestBuilds/r994-rekordbox-native-readback/`. A native capture and in-app read-back from the target rekordbox version remain open.
+
 ### Native playlist identity and order
 
 The native report compares ordinary playlists and folders by native ID and unique UUID. It checks folder ancestry separately from member order, keeps repeated track occurrences and treats an ambiguous order as unverified. An XML playlist links to a native playlist only when its full folder path is unique and its ordered members match the native records in the same capture. [Rekordbox v6 database fields](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html)

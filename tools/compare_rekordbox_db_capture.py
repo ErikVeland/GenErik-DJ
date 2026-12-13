@@ -13,7 +13,9 @@ from typing import Optional
 
 from rekordbox_analysis import capture_grid, compare_grid_pair, compare_grids
 from rekordbox_playlists import compare_playlists, pair_export_playlists, read_playlists
-from rekordbox_roundtrip import HarnessError, file_url, location_key, read_xml_with_digest, snapshot
+from rekordbox_roundtrip import (
+    HarnessError, close_number, compare_documents, file_url, location_key, read_xml_with_digest, snapshot,
+)
 from sqlite_capture import (
     SQLiteCaptureError as RekordboxCaptureError,
     capture_state,
@@ -119,12 +121,17 @@ def compare_analysis(before, after, before_root, after_root):
     return {"tracks": results, "added": sorted(second.keys() - first.keys()), "removed": sorted(first.keys() - second.keys())}
 
 
-def compare_xml(connection, path, playlists):
-    root, digest = read_xml_with_digest(path)
+def native_tracks(connection):
+    rows = connection.execute("SELECT ID, UUID, FolderPath FROM djmdContent NOT INDEXED")
+    return {key: (uuid, path) for key, uuid, path in text_keyed_rows(rows)}
+
+
+def compare_xml(tracks, document, playlists):
+    root, digest = document
     export = snapshot(root)
     product = root.find("PRODUCT")
     by_location = defaultdict(list)
-    for native_id, native_path in connection.execute("SELECT ID, FolderPath FROM djmdContent NOT INDEXED"):
+    for native_id, (_, native_path) in tracks.items():
         location = native_location(native_path)
         if location is not None:
             by_location[location].append(native_id)
@@ -155,13 +162,93 @@ def compare_xml(connection, path, playlists):
     return report
 
 
+def export_links_match(before, after, before_tracks, after_tracks):
+    def links(report):
+        return {match["xml_track_id"]: match["native_content_id"] for match in report["matches"]}
+
+    original, restarted = links(before), links(after)
+    if (not original or None in original or original != restarted
+            or len(original) != before["xml_tracks"] or len(restarted) != after["xml_tracks"]):
+        return False
+    old_uuids = Counter(uuid for uuid, _ in before_tracks.values())
+    new_uuids = Counter(uuid for uuid, _ in after_tracks.values())
+    for key in original.values():
+        uuid, _ = before_tracks[key]
+        if not (isinstance(uuid, str) and uuid.strip() and uuid == after_tracks[key][0]
+                and old_uuids[uuid] == new_uuids[uuid] == 1):
+            return False
+    return True
+
+
+def exported_native_bpms(connection, export):
+    columns = {row[1] for row in connection.execute("PRAGMA main.table_info(djmdContent)")}
+    if "BPM" not in columns:
+        return {}
+    bpms = dict(connection.execute("SELECT ID, BPM FROM djmdContent NOT INDEXED"))
+    return {match["xml_track_id"]: bpms.get(match["native_content_id"]) for match in export["matches"]}
+
+
+def average_bpm_changed_to(first, second, original, expected):
+    return (type(first) is int and type(second) is int and first != second
+            and close_number(first / 100, original, 0.01) and close_number(second / 100, expected, 0.01))
+
+
+def verify_restart_readback(expected_xml, original, restarted, before_tracks, after_tracks, linked, connections):
+    expected, expected_digest = read_xml_with_digest(expected_xml)
+    before, after = linked["before_xml"], linked["after_xml"]
+    original_product, restarted_product = before["product"] or {}, after["product"] or {}
+    version = original_product.get("Version") or ""
+    same_version = (re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", version) is not None
+                    and version == restarted_product.get("Version")
+                    and all((product.get("Name") or "").casefold() == "rekordbox"
+                            for product in (original_product, restarted_product)))
+    structural = {"structure", "identity"}
+    proposal = compare_documents(expected, original, original)
+    proposal_failures = {check["category"] for check in proposal["checks"] if check["status"] != "pass"}
+    readback = compare_documents(expected, restarted, original)
+    checks = {
+        "same_reported_version": same_version,
+        "expected_xml_has_edit": bool(proposal_failures) and not (proposal_failures & structural),
+        "export_matches_expected": readback["status"] == "pass",
+        "native_inventory_stable": before_tracks == after_tracks,
+        "export_links_stable": export_links_match(before, after, before_tracks, after_tracks),
+    }
+    bpm_changes = {}
+    if checks["expected_xml_has_edit"]:
+        old_values, new_values = snapshot(original)["tracks"], snapshot(expected)["tracks"]
+        for path, old in old_values.items():
+            first, second = old["average_bpm"], new_values[path]["average_bpm"]
+            if not close_number(first, second, 0.01):
+                bpm_changes[old["id"]] = (first, second)
+    if bpm_changes:
+        first, second = (exported_native_bpms(connection, export)
+                         for connection, export in zip(connections, (before, after)))
+        checks["native_bpm_matches_expected"] = all(
+            average_bpm_changed_to(first.get(key), second.get(key), old, new)
+            for key, (old, new) in bpm_changes.items()
+        )
+    return {
+        "status": "pass" if all(checks.values()) else "fail",
+        "reported_rekordbox_version": version if same_version else None,
+        "expected_xml_sha256": expected_digest,
+        "exported_tracks": after["xml_tracks"],
+        "native_bpm_tracks": len(bpm_changes),
+        "checks": checks,
+        "failed_export_checks": dict(Counter(check["category"] for check in readback["checks"]
+                                             if check["status"] != "pass")),
+        "scope": "Expected export values, native track identity and any requested average BPM change.",
+    }
+
+
 def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path] = None,
                      after_xml: Optional[Path] = None, before_analysis: Optional[Path] = None,
-                     after_analysis: Optional[Path] = None) -> dict:
+                     after_analysis: Optional[Path] = None, expected_xml: Optional[Path] = None) -> dict:
     if sqlite3.sqlite_version_info < (3, 37, 0):
         raise RekordboxCaptureError("Use SQLite 3.37 or later to identify ordinary tables.")
     if (before_analysis is None) != (after_analysis is None):
         raise RekordboxCaptureError("Supply both analysis capture directories.")
+    if expected_xml is not None and (before_xml is None or after_xml is None):
+        raise RekordboxCaptureError("Supply both vendor exports with the expected XML.")
     original, edited = original.resolve(), edited.resolve()
     states = {path: capture_state(path) for path in (original, edited)}
     for path in states:
@@ -183,9 +270,14 @@ def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path]
             native_playlists = compare_playlists(old_lists, new_lists)
             linked = {}
             if before_xml is not None:
-                linked["before_xml"] = compare_xml(before, before_xml, old_lists)
+                before_document, before_tracks = read_xml_with_digest(before_xml), native_tracks(before)
+                linked["before_xml"] = compare_xml(before_tracks, before_document, old_lists)
             if after_xml is not None:
-                linked["after_xml"] = compare_xml(after, after_xml, new_lists)
+                after_document, after_tracks = read_xml_with_digest(after_xml), native_tracks(after)
+                linked["after_xml"] = compare_xml(after_tracks, after_document, new_lists)
+            if expected_xml is not None:
+                linked["restart_readback"] = verify_restart_readback(
+                    expected_xml, before_document[0], after_document[0], before_tracks, after_tracks, linked, (before, after))
             if before_analysis is not None:
                 linked["analysis_grids"] = compare_analysis(before, after, before_analysis, after_analysis)
     except (sqlite3.Error, HarnessError) as error:
@@ -211,15 +303,19 @@ def main():
     parser.add_argument("after", type=Path, help="Closed native capture from after the edit and restart.")
     parser.add_argument("--before-xml", type=Path, help="Collection XML from the first capture.")
     parser.add_argument("--after-xml", type=Path, help="Collection XML from the second capture.")
+    parser.add_argument("--expected-xml", type=Path, help="XML with the intended collection values.")
     parser.add_argument("--before-analysis", type=Path, help="Folder that contains PIONEER from the first capture.")
     parser.add_argument("--after-analysis", type=Path, help="Folder that contains PIONEER from the second capture.")
     args = parser.parse_args()
     try:
         result = compare_captures(args.before, args.after, before_xml=args.before_xml, after_xml=args.after_xml,
-                                  before_analysis=args.before_analysis, after_analysis=args.after_analysis)
+                                  before_analysis=args.before_analysis, after_analysis=args.after_analysis,
+                                  expected_xml=args.expected_xml)
     except (OSError, RekordboxCaptureError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))
+    if result.get("restart_readback", {}).get("status") == "fail":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
