@@ -9,7 +9,7 @@ struct TraktorProReviewResults: View {
         if review.hasVerifiedKeys == false {
             Text("No linked tracks have a verified key.").foregroundStyle(.secondary)
         } else if review.hasVerifiedGrids == false {
-            Text("No linked tracks have a verified fixed beat grid.").foregroundStyle(.secondary)
+            Text("No linked tracks have a verified beat grid.").foregroundStyle(.secondary)
         } else if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
             Text("No changes in the fields reviewed.").foregroundStyle(.secondary)
         }

@@ -123,7 +123,7 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
                 track.key = .value(.init(tonic: code % 12, mode: code < 12 ? .major : .minor))
             }
             let marks = record.raw.children.filter { $0.name == "CUE_V2" }
-            if let grid = Self.grid(marks, analysis: local.analysis) { track.beatGrid = .value(.init(fixed: grid)) }
+            if let grid = Self.grid(marks, analysis: local.analysis) { track.beatGrid = .value(grid) }
             if completeHotCueExport || completeMemoryMarkExport, let slots = Self.slots(marks) {
                 if completeHotCueExport, let cues = Self.cues(slots, analysis: local.analysis) {
                     track.cues = .value(cues)
@@ -168,17 +168,69 @@ package struct TraktorProNMLReader: ExternalLibraryReader {
         }
     }
 
-    private static func grid(_ marks: [TraktorNMLElement], analysis: AudioAnalysis) -> BeatGrid? {
-        let markers = marks.filter { $0.attributes["TYPE"] == "4" || $0.children.contains { $0.name == "GRID" } }
-        guard markers.count == 1, let marker = markers.first, marker.attributes["TYPE"] == "4",
-            let frame = frame(at: marker.attributes["START"], sampleRate: analysis.sampleRate),
-            frame >= 0, frame < Double(analysis.frameCount)
-        else { return nil }
-        let grids = marker.children.filter { $0.name == "GRID" }
-        guard grids.count == 1, let bpm = grids.first?.attributes["BPM"].flatMap(Double.init),
-            (20...BeatGridMap.fastestSupportedBPM).contains(bpm)
-        else { return nil }
-        return try? BeatGrid(bpm: bpm, anchorFrame: frame, sampleRate: analysis.sampleRate)
+    private struct GridMarker {
+        let milliseconds: Double
+        let frame: Double
+        let bpm: Double
+
+        init?(_ mark: TraktorNMLElement, analysis: AudioAnalysis, flexible: Bool) {
+            let grids = mark.children.filter { $0.name == "GRID" }
+            guard mark.attributes["TYPE"] == "4", let milliseconds = mark.attributes["START"].flatMap(Double.init),
+                grids.count == 1, let grid = grids.first, let bpm = grid.attributes["BPM"].flatMap(Double.init),
+                (20...BeatGridMap.fastestSupportedBPM).contains(bpm)
+            else { return nil }
+            let frame = milliseconds * analysis.sampleRate / 1000
+            guard frame >= 0, frame < Double(analysis.frameCount) else { return nil }
+            if flexible {
+                guard mark.attributes["LEN"].flatMap(Double.init) == 0, grid.attributes.count == 1,
+                    grid.children.isEmpty, grid.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { return nil }
+            }
+            self.milliseconds = milliseconds
+            self.frame = frame
+            self.bpm = bpm
+        }
+
+        /// Finds the whole beat count for a tempo zone with two known endpoints.
+        func beats(to next: Self, sampleRate: Double) -> Double? {
+            let elapsed = next.milliseconds - milliseconds
+            let period = 60_000 / bpm
+            let beats = (elapsed / period).rounded()
+            // Allow one source frame and rounding of the archived single-precision values.
+            let positionPrecision = Double(Float(milliseconds).ulp) + Double(Float(next.milliseconds).ulp)
+            let longestPeriod = 60_000 / (bpm - Double(Float(bpm).ulp))
+            let uncertainty = 1000 / sampleRate + positionPrecision + beats * (longestPeriod - period)
+            guard beats >= 1, uncertainty < period / 2, abs(elapsed - beats * period) <= uncertainty else {
+                return nil
+            }
+            return beats
+        }
+    }
+
+    private static func grid(_ marks: [TraktorNMLElement], analysis: AudioAnalysis) -> ExternalLibraryBeatGrid? {
+        let gridMarks = marks.filter { $0.attributes["TYPE"] == "4" || $0.children.contains { $0.name == "GRID" } }
+        guard gridMarks.count < BeatGridMap.maximumAnchorCount else { return nil }
+        let markers = gridMarks.compactMap { GridMarker($0, analysis: analysis, flexible: gridMarks.count > 1) }
+            .sorted { $0.milliseconds < $1.milliseconds }
+        guard markers.count == gridMarks.count, let first = markers.first, let last = markers.last else { return nil }
+        if markers.count == 1 {
+            return (try? BeatGrid(bpm: first.bpm, anchorFrame: first.frame, sampleRate: analysis.sampleRate))
+                .map { .init(fixed: $0) }
+        }
+
+        var anchors = [BeatGridAnchor(beat: 0, frame: first.frame)]
+        var beat = 0.0
+        for (previous, marker) in zip(markers, markers.dropFirst()) {
+            guard let distance = previous.beats(to: marker, sampleRate: analysis.sampleRate) else { return nil }
+            beat += distance
+            anchors.append(.init(beat: beat, frame: marker.frame))
+        }
+        // The final segment supplies the tempo after the last stored marker.
+        let framesPerBeat = analysis.sampleRate * 60 / last.bpm
+        let end = min(last.frame + framesPerBeat, Double(analysis.frameCount).nextDown)
+        anchors.append(.init(beat: beat + (end - last.frame) / framesPerBeat, frame: end))
+        let map = BeatGridMap(anchors: anchors, sampleRate: analysis.sampleRate)
+        return try? ExternalLibraryBeatGrid(adaptive: map, frameCount: analysis.frameCount)
     }
 
     private static func slots(_ marks: [TraktorNMLElement]) -> [(Int, TraktorNMLElement)]? {

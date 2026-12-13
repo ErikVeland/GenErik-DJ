@@ -106,6 +106,45 @@ private struct TraktorProReaderFixture {
             ]))
 }
 
+@Test func traktorProNMLReaderMapsFlexibleGridAtExactNativeMarkers() throws {
+    let fixture = try TraktorProReaderFixture(
+        """
+        <CUE_V2 TYPE="4" START="3450.000000" LEN="0" HOTCUE="-1"><GRID BPM="90.000000"/></CUE_V2>
+        <CUE_V2 TYPE="4" START="250.000000" LEN="0" HOTCUE="-1"><GRID BPM="119.999992"/></CUE_V2>
+        <CUE_V2 TYPE="4" START="2250.000000" LEN="0" HOTCUE="-1"><GRID BPM="150.000000"/></CUE_V2>
+        """)
+    let track = try #require(fixture.reader().read(fixture.document).tracks.first)
+    guard case .value(let grid) = track.beatGrid, case .adaptive(let timing) = grid.timing else {
+        Issue.record("Expected an adaptive beat grid")
+        return
+    }
+    #expect(
+        Array(timing.anchors.prefix(3)) == [
+            .init(beat: 0, frame: 12_000), .init(beat: 4, frame: 108_000), .init(beat: 7, frame: 165_600),
+        ])
+    #expect(timing.downbeatOffset == 0)
+    #expect(timing.frame(atBeat: 8) == 197_600)
+    #expect(timing.bpm(atFrame: 0) == 120)
+    #expect(timing.bpm(atFrame: 108_000) == 150)
+    #expect(timing.bpm(atFrame: 250_000) == 90)
+}
+
+@Test(arguments: [
+    #"START="250" LEN="0"><GRID BPM="150"/>"#,
+    #"START="2250.1" LEN="0"><GRID BPM="150"/>"#,
+    #"START="2250" LEN="0">"#,
+    #"START="2250" LEN="100"><GRID BPM="150"/>"#,
+    #"START="2250" LEN="0"><GRID BPM="150" PHASE="2"/>"#,
+    #"START="10000" LEN="0"><GRID BPM="150"/>"#,
+]) func traktorProNMLReaderLeavesUnverifiedFlexibleGridUnknown(_ marker: String) throws {
+    let fixture = try TraktorProReaderFixture(
+        """
+        <CUE_V2 TYPE="4" START="250" LEN="0" HOTCUE="-1"><GRID BPM="120"/></CUE_V2>
+        <CUE_V2 TYPE="4" HOTCUE="-1" \(marker)</CUE_V2>
+        """)
+    #expect(try fixture.reader().read(fixture.document).tracks.first?.beatGrid == .unknown)
+}
+
 @Test func traktorProNMLReaderUsesExactLocationsAndRejectsAmbiguousOrUnsupportedDocuments() throws {
     let first = proEntry(directory: "/:Club/:From A/:")
     let second = proEntry(directory: "/:Club/:From B/:")

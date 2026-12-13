@@ -7,7 +7,7 @@ The [2.0 milestone](https://github.com/ErikVeland/GenErik-DJ/milestone/1) and [t
 | Library | Verified starting point | First open comparison |
 | --- | --- | --- |
 | rekordbox | Developer settings review keys, beat grids, Hot Cues, memory cues and loops for linked tracks. They also review order and folder placement for linked playlists. GenErik can apply approved local changes. | Check which fields re-import updates on an already-linked track in a disposable existing collection. Verify how the application exposes subsequent changes. |
-| Traktor Pro | Developer Settings can review and apply approved key, fixed grid, cue, loop and playlist order changes in GenErik DJ. The saved links use a Pro 4 NML version 20 collection. The original Traktor DJ importer reads version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
+| Traktor Pro | Developer Settings can review and apply approved keys, beat grids, cues, loops and playlist order in GenErik DJ. The saved links use a Pro 4 NML version 20 collection. The original Traktor DJ importer reads version 17. | Qualify the same existing entries across write-back and restart with the exact Traktor Pro version. |
 | Serato DJ | Serato documents crate exports, a separate library backup and file-based cues. An independent 5.0.0 check found that Serato carried SQLite crate changes into its aggregate on restart. | Compare both SQLite files in an exact-version capture. Qualify crate order, grid modes, cue and loop storage on a disposable library. |
 
 The [rekordbox developer format](https://rekordbox.com/en/support/developer/) defines the first exchange fixture. The [rekordbox 7 manual](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=46) documents playlist import. An XML file round trip alone cannot fulfil automatic sync with the existing collection. Qualify writes by reading the edited entry back from the DJ application after restart. [Traktor collection recovery](https://support.native-instruments.com/support/solutions/articles/69000879494-how-to-restore-the-traktor-track-collection-from-a-backup) · [Serato library files](https://support.serato.com/hc/en-us/articles/204022904-What-is-in-the-Serato-folder) · [Serato Cue Points](https://support.serato.com/hc/en-us/articles/226518228-Cue-Points)
@@ -415,6 +415,18 @@ All 19 focused Swift tests passed. The Traktor Pro fixture saved a key and grid,
 accepted a second BPM edit against the saved checkpoint. It rejected a loaded track and a
 review made stale by a multi-marker export. The rekordbox review tests also passed.
 Evidence is in `TestBuilds/r994-traktor-preparation-review/`.
+
+### Review Traktor Pro flexible beat grids
+
+**Compare beat grids** reads fixed and flexible grids from linked tracks. Traktor starts a tempo zone at each marker. It spaces beats evenly between markers. [Traktor Pro manual](https://docs.native-instruments.com/ni-tech-manuals/traktor-pro-manual/en/advanced-usage-tutorials)
+
+The first marker sets beat one. [Traktor Pro 4 beta tester notes](https://community.native-instruments.com/discussion/33279-traktor-pro-4-beta-tester-spotlight-zephry)
+
+GenErik preserves the exact marker positions. It checks that the stored BPM and spacing identify one whole beat count for each zone. This check allows one source frame and rounding in the captured numbers. GenErik carries the beat count across markers. It uses the BPM from the last marker for the final zone. Incomplete and ambiguous grids stay unverified.
+
+The three available Pro 4 exports contain 16 single-marker tracks. They establish the NML marker fields. The flexible-grid tests use constructed NML with those fields. A native multi-marker capture and same-entry read-back after restart remain open.
+
+All 38 focused Swift tests passed. The Settings test reopened the saved grid and the common checkpoint and checked that the collection bytes stayed intact. Evidence is in `TestBuilds/r994-traktor-flexible-grid/`.
 
 ### Read linked Traktor Pro playlist order
 

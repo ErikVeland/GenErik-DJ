@@ -150,6 +150,13 @@ Pair ordinary Traktor playlists with existing GenErik playlists. Reuse the share
 - [x] Check the save, the common checkpoint, stale exports and tracks on a deck. Leave multi-marker grids unverified. [Preparation evidence](../../coordination/external-library-sync-2.0.md#review-traktor-pro-keys-and-fixed-beat-grids)
 - [x] Verify [signed iPad test build 339](../../testing/builds/339.json).
 
+### Task 2i. Review linked flexible beat grids
+
+- [x] Test exact marker frames, whole-beat spacing, the last tempo and incomplete records in `TraktorProNMLReaderTests`.
+- [x] Map supported NML markers to `BeatGridMap`. Check each zone against the documented Traktor timing rules.
+- [x] Apply the map through the existing Settings review. Check the saved grid, common checkpoint and unchanged collection bytes.
+- [ ] Run focused host checks and verify a signed iPad test build. Keep native restart acceptance open.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

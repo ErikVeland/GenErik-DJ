@@ -380,7 +380,35 @@ private struct TraktorProProviderFixture {
     #expect(refreshed.grid?.bpm == 128 && refreshed.preparation.correctedKey == key)
 }
 
-@Test @MainActor func traktorProSettingsRejectsAStaleGridReviewAndLeavesFlexibleGridsUnverified() async throws {
+@Test @MainActor func traktorProSettingsSavesAReviewedFlexibleBeatGrid() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let (model, settings, link) = try await savedTraktorPreparationFixture(fixture)
+    let trackID = try #require(fixture.library.tracks.first?.id)
+    let nml = try String(contentsOf: fixture.collection, encoding: .utf8).replacingOccurrences(
+        of: #"BPM="126"/></CUE_V2>"#,
+        with: #"BPM="120"/></CUE_V2><CUE_V2 TYPE="4" START="2250" LEN="0" HOTCUE="-1"><GRID BPM="150"/></CUE_V2>"#)
+    let capture = Data(nml.utf8)
+    try capture.write(to: fixture.collection)
+
+    let review = try await settings.reviewGrids(libraryID: link.id)
+    #expect(review.hasVerifiedGrids == true)
+    let choice = try #require(review.conflicts.first)
+    #expect(choice.field == .beatGrid && choice.canUseExternal)
+    try await settings.useTraktorValue(for: choice.id, in: review)
+
+    let persisted = try #require(model.store.load(includeWaveforms: false).track(id: trackID))
+    let map = try #require(persisted.preparation.adaptiveMap)
+    #expect(persisted.preparation.gridMode == .adaptive)
+    #expect(map.frame(atBeat: 4) == 108_000 && map.frame(atBeat: 5) == 127_200)
+    let syncStore = try ExternalLibrarySyncStore(root: model.externalLibrarySyncDirectory)
+    let checkpoint = try syncStore.load(kind: .traktorPro, libraryID: link.id)?.commonSnapshot.tracks.first
+    #expect(try checkpoint?.beatGrid == .value(.init(adaptive: map)))
+    #expect(try Data(contentsOf: fixture.collection) == capture)
+    #expect(try await settings.reviewGrids(libraryID: link.id).canApply == false)
+}
+
+@Test @MainActor func traktorProSettingsRejectsStaleAndUnverifiedGridReviews() async throws {
     let fixture = try TraktorProProviderFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let (model, settings, link) = try await savedTraktorPreparationFixture(fixture)

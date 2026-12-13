@@ -17,7 +17,7 @@ struct TraktorProTrackReviewView: View {
         NavigationStack {
             List {
                 Section("Track preparation") {
-                    Button("Compare fixed beat grids") {
+                    Button("Compare beat grids") {
                         run("Comparing beat grids…") {
                             review = try await settings.reviewGrids(libraryID: link.id)
                         }
