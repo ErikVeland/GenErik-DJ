@@ -76,6 +76,50 @@ package struct ExternalLibraryTrackLink: Codable, Equatable, Sendable {
     }
 }
 
+/// Links existing vendor records to their reviewed GenErik UUIDs.
+package struct ExternalLibraryCollectionLinks: Codable, Equatable, Sendable {
+    package struct Playlist: Codable, Equatable, Sendable {
+        package let identity: ExternalPlaylistIdentity
+        package let localID: UUID
+
+        package init(identity: ExternalPlaylistIdentity, localID: UUID) {
+            self.identity = identity
+            self.localID = localID
+        }
+    }
+
+    package struct Folder: Codable, Equatable, Sendable {
+        package let nativeID: String
+        package let localID: UUID
+
+        package init(nativeID: String, localID: UUID) {
+            self.nativeID = nativeID
+            self.localID = localID
+        }
+    }
+
+    package let playlists: [Playlist]
+    package let folders: [Folder]
+
+    package init(playlists: [Playlist], folders: [Folder]) {
+        self.playlists = playlists
+        self.folders = folders
+    }
+
+    func validate(libraryID: String, commonSnapshot: ExternalLibrarySnapshot) throws {
+        let common = Set(commonSnapshot.playlists.map(\.identity))
+        let localIDs = playlists.map(\.localID) + folders.map(\.localID)
+        guard Set(localIDs).count == localIDs.count,
+            Set(playlists.map(\.identity)).count == playlists.count,
+            Set(folders.map(\.nativeID)).count == folders.count,
+            common.count == commonSnapshot.playlists.count,
+            playlists.allSatisfy({
+                $0.identity.libraryID == libraryID && !$0.identity.nativeID.isEmpty && common.contains($0.identity)
+            }), folders.allSatisfy({ !$0.nativeID.isEmpty })
+        else { throw ExternalLibrarySyncStoreError.invalidState }
+    }
+}
+
 public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 
@@ -86,11 +130,13 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
     public let localRevision: String
     public let externalRevision: String
     package let documentBookmark: ExternalLibraryProviderBookmark?
+    package let collectionLinks: ExternalLibraryCollectionLinks?
     private let storedTrackLinks: [ExternalLibraryTrackLink]?
     package var trackLinks: [ExternalLibraryTrackLink] { storedTrackLinks ?? [] }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, libraryID, commonSnapshot, localRevision, externalRevision, documentBookmark
+        case collectionLinks
         case storedTrackLinks = "trackLinks"
     }
 
@@ -113,7 +159,8 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
         localRevision: String,
         externalRevision: String,
         trackLinks: [ExternalLibraryTrackLink],
-        documentBookmark: ExternalLibraryProviderBookmark? = nil
+        documentBookmark: ExternalLibraryProviderBookmark? = nil,
+        collectionLinks: ExternalLibraryCollectionLinks? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.kind = kind
@@ -122,6 +169,7 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
         self.localRevision = localRevision
         self.externalRevision = externalRevision
         self.documentBookmark = documentBookmark
+        self.collectionLinks = collectionLinks
         storedTrackLinks = trackLinks.isEmpty ? nil : trackLinks
     }
 
@@ -140,7 +188,15 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
         }
         return .init(
             kind: kind, libraryID: libraryID, commonSnapshot: commonSnapshot, localRevision: localRevision,
-            externalRevision: externalRevision, trackLinks: updated, documentBookmark: document)
+            externalRevision: externalRevision, trackLinks: updated, documentBookmark: document,
+            collectionLinks: collectionLinks)
+    }
+
+    func withCommonSnapshot(_ snapshot: ExternalLibrarySnapshot) -> Self {
+        .init(
+            kind: kind, libraryID: libraryID, commonSnapshot: snapshot, localRevision: localRevision,
+            externalRevision: externalRevision, trackLinks: trackLinks, documentBookmark: documentBookmark,
+            collectionLinks: collectionLinks)
     }
 
     package func validatedTrackLinks() throws -> [String: ExternalLibraryTrackLink] {
@@ -185,6 +241,7 @@ public struct ExternalLibrarySyncStore: Sendable {
         let state = try JSONDecoder().decode(ExternalLibrarySyncState.self, from: Data(contentsOf: url))
         guard state.kind == kind, state.libraryID == libraryID else { throw ExternalLibrarySyncStoreError.invalidState }
         _ = try state.validatedTrackLinks()
+        try state.collectionLinks?.validate(libraryID: state.libraryID, commonSnapshot: state.commonSnapshot)
         return state
     }
 
@@ -203,6 +260,7 @@ public struct ExternalLibrarySyncStore: Sendable {
                 throw ExternalLibrarySyncStoreError.invalidState
             }
             _ = try state.validatedTrackLinks()
+            try state.collectionLinks?.validate(libraryID: state.libraryID, commonSnapshot: state.commonSnapshot)
             return .init(
                 id: state.libraryID, title: bookmark.fileName ?? kind.rawValue, trackCount: state.trackLinks.count)
         }.sorted { ($0.title, $0.id) < ($1.title, $1.id) }
@@ -230,6 +288,7 @@ public struct ExternalLibrarySyncStore: Sendable {
 
     private func write(_ state: ExternalLibrarySyncState, checkWorkAllowed: () throws -> Void) throws {
         _ = try state.validatedTrackLinks()
+        try state.collectionLinks?.validate(libraryID: state.libraryID, commonSnapshot: state.commonSnapshot)
         let data = try JSONEncoder.sorted.encode(state)
         try checkWorkAllowed()
         try data.write(to: stateURL(kind: state.kind, libraryID: state.libraryID), options: .atomic)

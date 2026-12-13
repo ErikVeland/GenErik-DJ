@@ -88,6 +88,14 @@ The browser keeps the stored order in playlist view and gives repeated tracks se
 
 All 51 focused host tests passed. They cover save and reopen, existing flat lists, stale edits, invalid folder cycles, repeated rows and browser filtering. Evidence is in `TestBuilds/r994-local-playlist-fidelity/`.
 
+### Compare and stage linked local playlists
+
+The sync store can retain reviewed links from native playlist and folder IDs to GenErik UUIDs. The local adapter compares the current order and folder placement with the vendor snapshot and the last agreed values. Before staging a local edit, it compares the inputs again and checks that the requested members and destination exist through the recorded links. It can clear the membership, preserve repeated tracks or move an existing playlist to a linked folder.
+
+The adapter checks the saved collection against the vendor snapshot before it advances the agreed order or folder. An outgoing edit stays pending until both sides report the same value. The current path stages local data for an existing link. Vendor link setup, write-back and app restart qualification remain open. [Playlist adapter](../../Replica/Sources/TDJCore/ExternalLibraryLocalPlaylistSync.swift)
+
+All 147 focused host tests passed. A save and reopen retained the same playlist UUID, the repeated members and the destination folder. The checks also cover deliberate clears, stale inputs, duplicate links, unverified members and independent outgoing changes. Evidence is in `TestBuilds/r994-local-playlist-sync/`.
+
 ### Native rekordbox beatgrid evidence
 
 The native comparison can also inspect the analysis files that contain individual beat positions. Use the analysis roots that match the closed database captures. For each root, select the folder that contains `PIONEER/USBANLZ`. [Native analysis path](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html) · [Beatgrid data](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/anlz.html#_beat_grid_tag)

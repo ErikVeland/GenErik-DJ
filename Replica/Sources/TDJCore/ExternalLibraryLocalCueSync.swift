@@ -148,10 +148,7 @@ package struct ExternalLibraryLocalCueSync: Sendable {
         let checkpoint = ExternalLibrarySnapshot(
             kind: base.kind, libraryID: base.libraryID, sourceRevision: base.sourceRevision,
             tracks: tracks, playlists: base.playlists)
-        return .init(
-            kind: syncState.kind, libraryID: syncState.libraryID, commonSnapshot: checkpoint,
-            localRevision: syncState.localRevision, externalRevision: syncState.externalRevision,
-            trackLinks: syncState.trackLinks, documentBookmark: syncState.documentBookmark)
+        return syncState.withCommonSnapshot(checkpoint)
     }
 
     /// Call with the latest state inside the local preparation writer's transaction.

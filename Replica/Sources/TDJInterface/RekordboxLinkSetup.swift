@@ -226,7 +226,7 @@ struct RekordboxLinkSetup: Sendable {
                     kind: state.kind, libraryID: state.libraryID, commonSnapshot: common,
                     localRevision: revision.digest,
                     externalRevision: external.sourceRevision, trackLinks: state.trackLinks,
-                    documentBookmark: state.documentBookmark)
+                    documentBookmark: state.documentBookmark, collectionLinks: state.collectionLinks)
             }
         }.get()
     }

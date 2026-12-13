@@ -146,11 +146,7 @@ package struct ExternalLibraryLocalPreparationSync: Sendable {
         let checkpoint = ExternalLibrarySnapshot(
             kind: base.kind, libraryID: base.libraryID, sourceRevision: base.sourceRevision,
             tracks: tracks, playlists: base.playlists)
-        return .init(
-            kind: state.kind, libraryID: state.libraryID, commonSnapshot: checkpoint,
-            localRevision: state.localRevision,
-            externalRevision: state.externalRevision, trackLinks: state.trackLinks,
-            documentBookmark: state.documentBookmark)
+        return state.withCommonSnapshot(checkpoint)
     }
 
     func stage(
