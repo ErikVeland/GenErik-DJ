@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Prepare two edited Serato saved-loop tags from a historical MP3 capture."""
+"""Prepare a saved-loop edit for a disposable Serato MP3 capture."""
 
 import argparse
 from base64 import b64decode, b64encode
 from binascii import Error as Base64Error
+from dataclasses import asdict
 import json
+from os import fstat, link
+from os.path import samestat
 from pathlib import Path
+from shutil import copyfileobj
 from struct import pack, unpack_from
-from typing import Optional
+from tempfile import TemporaryDirectory
+from typing import BinaryIO, Optional
 
-from check_mp3_tag_update import MP3TagCheckError, syncsafe_integer
+from check_mp3_tag_update import (
+    ID3Tag, MP3TagCheck, MP3TagCheckError, READ_SIZE, file_state, read_exact, read_id3_tag,
+    syncsafe_integer, verify_tag_update,
+)
 
 
 MARKERS2 = "Serato Markers2"
@@ -20,6 +28,7 @@ LEGACY_ENTRY_BYTES = 22
 LEGACY_BYTES = len(LEGACY_HEADER) + 14 * LEGACY_ENTRY_BYTES + 4
 MAX_POSITION = 0xFF_FFFF
 MAX_TAG_BYTES = 1024 * 1024
+LOOP_OBJECTS = {MARKERS2: MAX_TAG_BYTES, LEGACY_MARKERS: LEGACY_BYTES}
 
 
 class SeratoLoopProbeError(ValueError):
@@ -121,23 +130,99 @@ def edit_saved_loop(markers: bytes, legacy: bytes, *, slot: int, start_ms: int, 
     return modern, bytes(updated)
 
 
+def read_loop_payloads(source: BinaryIO, tag: ID3Tag) -> tuple[bytes, bytes]:
+    if tag.named_payloads.keys() != LOOP_OBJECTS.keys():
+        raise SeratoLoopProbeError("Both mirrored Serato markers must be present.")
+    payloads = []
+    for name, limit in LOOP_OBJECTS.items():
+        payload = tag.named_payloads[name]
+        if payload.size > limit:
+            raise SeratoLoopProbeError("A Serato markers payload exceeds its supported size.")
+        source.seek(payload.payload_offset)
+        payloads.append(read_exact(source, payload.size))
+    return payloads[0], payloads[1]
+
+
+def syncsafe_size(size: int) -> bytes:
+    if not 0 <= size < 1 << 28:
+        raise SeratoLoopProbeError("The edited tag exceeds the ID3 size limit.")
+    return bytes(size >> shift & 0x7F for shift in (21, 14, 7, 0))
+
+
+def copy_loop_edit(source: BinaryIO, output: BinaryIO, tag: ID3Tag, replacements: tuple[bytes, bytes]) -> None:
+    edits = []
+    size_change = 0
+    for name, replacement in zip(LOOP_OBJECTS, replacements):
+        payload = tag.named_payloads[name]
+        frame_size = payload.payload_offset - payload.frame_offset - 10 + len(replacement)
+        frame_size_bytes = frame_size.to_bytes(4, "big") if tag.version == 3 else syncsafe_size(frame_size)
+        edits.append((payload.frame_offset + 4, 4, frame_size_bytes))
+        edits.append((payload.payload_offset, payload.size, replacement))
+        size_change += len(replacement) - payload.size
+    edits.append((6, 4, syncsafe_size(tag.end - 10 + size_change)))
+
+    source.seek(0)
+    for offset, size, replacement in sorted(edits):
+        remaining = offset - source.tell()
+        while remaining > 0:
+            chunk = read_exact(source, min(READ_SIZE, remaining))
+            output.write(chunk)
+            remaining -= len(chunk)
+        source.seek(size, 1)
+        output.write(replacement)
+    copyfileobj(source, output, READ_SIZE)
+
+
+def stage_loop_mp3(original: Path, output: Path, *, slot: int, start_ms: int, end_ms: int,
+                   locked: Optional[bool] = None, name: Optional[str] = None) -> MP3TagCheck:
+    """Publish a verified copy at a new path after editing one saved loop."""
+    if original.suffix.lower() != ".mp3" or output.suffix.lower() != ".mp3":
+        raise SeratoLoopProbeError("Use MP3 paths for the original and the staged copy.")
+    if output.exists() or output.is_symlink():
+        raise FileExistsError("Choose a new path for the staged MP3 copy.")
+    with original.open("rb") as source, TemporaryDirectory(dir=output.parent) as folder:
+        original_identity = fstat(source.fileno())
+        before = file_state(source)
+        tag = read_id3_tag(source, before[0], set(LOOP_OBJECTS))
+        markers = read_loop_payloads(source, tag)
+        replacements = edit_saved_loop(*markers, slot=slot, start_ms=start_ms, end_ms=end_ms, locked=locked, name=name)
+        if markers == replacements:
+            raise SeratoLoopProbeError("The requested edit does not change the saved loop.")
+        staged = Path(folder) / "staged.mp3"
+        with staged.open("xb") as target:
+            copy_loop_edit(source, target, tag, replacements)
+        receipt = verify_tag_update(original, staged, allowed_geob=LOOP_OBJECTS)
+        with staged.open("rb") as target:
+            actual_tag = read_id3_tag(target, file_state(target)[0], set(LOOP_OBJECTS))
+            if read_loop_payloads(target, actual_tag) != replacements:
+                raise SeratoLoopProbeError("The staged markers differ from the intended loop edit.")
+        if file_state(source) != before or not samestat(original_identity, original.stat()):
+            raise SeratoLoopProbeError("The original MP3 changed during staging.")
+        link(staged, output)
+    return receipt
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("capture", type=Path, help="Directory containing the two captured GEOB payloads.")
+    parser.add_argument("capture", type=Path, help="Capture directory or MP3 input when staging a copy.")
+    parser.add_argument("--output-mp3", type=Path, help="New path for a verified disposable MP3 copy.")
     parser.add_argument("--slot", type=int, required=True, help="Zero-based saved-loop slot.")
     parser.add_argument("--start-ms", type=int, required=True)
     parser.add_argument("--end-ms", type=int, required=True)
     parser.add_argument("--locked", action=argparse.BooleanOptionalAction)
     parser.add_argument("--name")
     args = parser.parse_args()
+    edit = dict(slot=args.slot, start_ms=args.start_ms, end_ms=args.end_ms, locked=args.locked, name=args.name)
     try:
+        if args.output_mp3 is not None:
+            print(json.dumps(asdict(stage_loop_mp3(args.capture, args.output_mp3, **edit)), indent=2))
+            return
         with (args.capture / (MARKERS2 + ".octet-stream")).open("rb") as file:
             markers = file.read(MAX_TAG_BYTES + 1)
         with (args.capture / (LEGACY_MARKERS + ".octet-stream")).open("rb") as file:
             legacy = file.read(LEGACY_BYTES + 1)
-        modern, legacy = edit_saved_loop(markers, legacy, slot=args.slot, start_ms=args.start_ms,
-                                         end_ms=args.end_ms, locked=args.locked, name=args.name)
-    except (OSError, SeratoLoopProbeError) as error:
+        modern, legacy = edit_saved_loop(markers, legacy, **edit)
+    except (OSError, MP3TagCheckError, SeratoLoopProbeError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps({MARKERS2: b64encode(modern).decode("ascii"),
                       LEGACY_MARKERS: b64encode(legacy).decode("ascii")}, indent=2))

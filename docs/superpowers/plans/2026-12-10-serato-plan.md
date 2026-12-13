@@ -135,6 +135,8 @@ Expected: PASS.
 - [x] Compare both named cue and loop frames from the Serato DJ Pro 2.1.1 capture. Protect the other ID3 frames and encoded audio.
 - [x] Prepare a disposable edit to one existing mirrored saved loop. Read back both marker records and verify identical encoded and decoded audio.
 - [x] Check the expected saved-loop edit, protected tags, encoded audio and both database row IDs in one capture report. [Saved-loop read-back](../../coordination/external-library-sync-2.0.md#verify-the-saved-loop-after-serato-restarts)
+- [x] Stage one saved-loop edit in a new MP3 copy. Verify protected ID3 frames and all bytes after the leading tag before creating the output. [Staging check](../../coordination/external-library-sync-2.0.md#stage-a-saved-loop-edit-in-a-disposable-mp3)
+- [x] Pass the staged copy through the same-record read-back check. Exercise ID3v2.3, ID3v2.4, tag growth and refusal to replace an existing file.
 - [ ] Recheck marker ownership and same-track read-back on the current Serato version.
 
 See [R994 MP3 tag verification](../../coordination/external-library-sync-2.0.md#r994-mp3-tag-verification).

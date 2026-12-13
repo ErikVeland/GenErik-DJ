@@ -10,15 +10,12 @@ from pathlib import Path
 import re
 import sqlite3
 
-from check_mp3_tag_update import MP3TagCheckError, file_state, read_exact, read_id3_tag, verify_tag_update
+from check_mp3_tag_update import MP3TagCheckError, file_state, read_id3_tag, verify_tag_update
 from compare_serato_capture import DATABASES
 from prepare_serato_loop_probe import (
-    LEGACY_BYTES, LEGACY_MARKERS, MARKERS2, MAX_TAG_BYTES, SeratoLoopProbeError, decode_markers2, edit_saved_loop,
+    LOOP_OBJECTS, SeratoLoopProbeError, decode_markers2, edit_saved_loop, read_loop_payloads,
 )
 from sqlite_capture import SQLiteCaptureError, capture_state, file_digest, open_snapshot
-
-
-LOOP_OBJECTS = {MARKERS2: MAX_TAG_BYTES, LEGACY_MARKERS: LEGACY_BYTES}
 
 
 class SeratoLoopReadbackError(ValueError):
@@ -52,16 +49,7 @@ def read_row_id(database, portable_id):
 def read_markers(path):
     with path.open("rb") as file:
         tag = read_id3_tag(file, file_state(file)[0], set(LOOP_OBJECTS))
-        if tag.named_payloads.keys() != LOOP_OBJECTS.keys():
-            raise SeratoLoopReadbackError("Both mirrored Serato markers must be present.")
-        payloads = []
-        for name, limit in LOOP_OBJECTS.items():
-            offset, length = tag.named_payloads[name]
-            if length > limit:
-                raise SeratoLoopReadbackError("A Serato markers payload exceeds its supported size.")
-            file.seek(offset)
-            payloads.append(read_exact(file, length))
-        return tuple(payloads)
+        return read_loop_payloads(file, tag)
 
 
 def mp3_state(path):

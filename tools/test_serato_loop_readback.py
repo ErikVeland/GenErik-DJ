@@ -6,9 +6,11 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 
+import prepare_serato_loop_probe as probe
+from check_mp3_tag_update import MP3TagCheckError
 from prepare_serato_loop_probe import LEGACY_MARKERS, MARKERS2, decode_markers2, edit_saved_loop
 from serato_loop_readback import SeratoLoopReadbackError, verify_loop_readback
-from test_mp3_tag_update import AUDIO, geob, id3, id3_frame
+from test_mp3_tag_update import AUDIO, TRAILER, geob, id3, id3_frame
 from test_prepare_serato_loop_probe import LEGACY, MODERN
 
 
@@ -50,6 +52,54 @@ class SeratoLoopReadbackTests(unittest.TestCase):
         self.assertTrue(result["matches_expected"])
         self.assertNotIn(PORTABLE_ID, str(result))
         self.assertEqual({file: file.read_bytes() for file in inputs}, inputs)
+
+    def test_staged_copy_passes_the_same_track_readback(self):
+        after = capture(self.root, "staged", MODERN, LEGACY)
+        track = after / PORTABLE_ID
+        track.unlink()
+        original = self.before / PORTABLE_ID
+        before_bytes = original.read_bytes()
+        receipt = probe.stage_loop_mp3(original, track, **EDIT)
+        result = verify_loop_readback(self.before, after, PORTABLE_ID, "5.2.0", **EDIT)
+        self.assertTrue(result["matches_expected"])
+        self.assertEqual(receipt.encoded_sha256, result["audio"]["encoded_sha256"])
+        self.assertEqual(original.read_bytes(), before_bytes)
+
+    def test_stage_preserves_both_id3_versions_and_grows_a_tag_for_a_long_name(self):
+        for version, encoding in ((3, 1), (4, 3)):
+            with self.subTest(version=version):
+                original = self.root / f"original-{version}.mp3"
+                output = self.root / f"staged-{version}.mp3"
+                protected = id3_frame(b"TIT2", b"\0Fixture", version=version)
+                initial_tag = id3(geob(LEGACY_MARKERS, LEGACY, encoding=encoding, version=version),
+                                  protected, geob(MARKERS2, MODERN, encoding=encoding, version=version),
+                                  padding=16, version=version)
+                original.write_bytes(initial_tag + AUDIO + TRAILER)
+                receipt = probe.stage_loop_mp3(original, output, **{**EDIT, "name": "Écho" * 220})
+                actual = output.read_bytes()
+                self.assertEqual(actual[3], version)
+                self.assertGreater(receipt.edited_tag_bytes, receipt.original_tag_bytes)
+                self.assertEqual(actual[receipt.edited_tag_bytes:], AUDIO + TRAILER)
+                self.assertIn(protected, actual[:receipt.edited_tag_bytes])
+                self.assertEqual(original.read_bytes(), initial_tag + AUDIO + TRAILER)
+
+    def test_stage_refuses_existing_output_and_leaves_no_file_when_audio_is_invalid(self):
+        original = self.before / PORTABLE_ID
+        before_bytes = original.read_bytes()
+        output = self.root / "existing.mp3"
+        output.write_bytes(b"existing copy")
+        for path in (original, output):
+            with self.subTest(path=path.name), self.assertRaises(FileExistsError):
+                probe.stage_loop_mp3(original, path, **EDIT)
+        self.assertEqual(original.read_bytes(), before_bytes)
+        self.assertEqual(output.read_bytes(), b"existing copy")
+
+        invalid = self.root / "invalid.mp3"
+        invalid.write_bytes(before_bytes[:-1])
+        output = self.root / "unpublished.mp3"
+        with self.assertRaises(MP3TagCheckError):
+            probe.stage_loop_mp3(invalid, output, **EDIT)
+        self.assertFalse(output.exists())
 
     def test_rejects_an_edit_missing_from_either_mirrored_tag(self):
         modern, legacy = self.expected

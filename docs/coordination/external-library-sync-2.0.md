@@ -678,6 +678,19 @@ The disposable MP3 reconstruction used both payloads. An independent read recove
 
 This result covers the historical mirrored saved-loop format. The current Serato version still needs same-track read-back after restart, including Cue Loops and both beatgrid modes. Live writes remain subject to the vendor and iPad provider checks.
 
+### Stage a saved-loop edit in a disposable MP3
+
+Use a new output path in a local folder that supports hard links.
+
+```sh
+python3 tools/prepare_serato_loop_probe.py original.mp3 --output-mp3 staged.mp3 \
+  --slot 3 --start-ms 11234 --end-ms 16321 --locked --name 'Écho repeat'
+```
+
+The tool checks both edited marker payloads, all protected ID3 frames and every byte after the leading tag. It creates the output only after those checks pass. It refuses to replace an existing file.
+
+All 31 focused tests passed, including tag growth in ID3v2.3 and ID3v2.4. A staged copy from the historical capture preserved all 8,171 encoded MPEG frames. The read-back matched the requested loop and both synthetic database row IDs. Evidence is in `TestBuilds/r994-serato-loop-staging/`.
+
 ### Verify the saved loop after Serato restarts
 
 Serato stores saved loops in the audio file. For a disposable track, keep closed copies

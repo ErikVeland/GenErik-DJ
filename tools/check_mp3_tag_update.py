@@ -33,13 +33,20 @@ class MP3TagCheck:
     changed_geob: Optional[tuple[str, ...]] = None
 
 
+@dataclass(frozen=True)
+class ID3ObjectPayload:
+    frame_offset: int
+    payload_offset: int
+    size: int
+
+
 @dataclass
 class ID3Tag:
     end: int = 0
     version: int = 0
     protected_frames: list[bytes] = field(default_factory=list)
     named_objects: dict[str, bytes] = field(default_factory=dict)
-    named_payloads: dict[str, tuple[int, int]] = field(default_factory=dict)
+    named_payloads: dict[str, ID3ObjectPayload] = field(default_factory=dict)
 
 
 def read_exact(file: BinaryIO, count: int) -> bytes:
@@ -114,7 +121,8 @@ def read_id3_tag(file: BinaryIO, size: int, allowed_geob: Optional[set[str]]) ->
     tag = ID3Tag(end, header[3])
     seen_objects = set()
     while file.tell() < end:
-        remaining = end - file.tell()
+        frame_offset = file.tell()
+        remaining = end - frame_offset
         frame = read_exact(file, min(10, remaining))
         if frame[0] == 0:
             if any(frame):
@@ -139,7 +147,7 @@ def read_id3_tag(file: BinaryIO, size: int, allowed_geob: Optional[set[str]]) ->
             if name in allowed_geob:
                 if mime != b"application/octet-stream" or filename:
                     raise MP3TagCheckError("An allowed GEOB frame must use application/octet-stream and an empty filename.")
-                tag.named_payloads[name] = (file.tell() + payload_start, length - payload_start)
+                tag.named_payloads[name] = ID3ObjectPayload(frame_offset, file.tell() + payload_start, length - payload_start)
                 tag.named_objects[name] = read_frame_digest(file, frame, length)
                 continue
         tag.protected_frames.append(read_frame_digest(file, frame, length))
