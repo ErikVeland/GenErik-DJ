@@ -11,6 +11,7 @@ extern "C" {
 #include <new>
 #include <time.h>
 #include <tuple>
+#include <unistd.h>
 #include <vector>
 
 static thread_local bool checking = false;
@@ -269,7 +270,7 @@ static void check_saved_loop_cache() {
 }
 
 static void check_parked_loop_play_cache() {
-    constexpr unsigned rate = 44100, block = 128, capture = 16 * block, cache_frames = 32000;
+    constexpr unsigned rate = 44100, block = 128, capture = 16 * block, cache_frames = 32000, delivery = 8 * block;
     constexpr double speed = 0.8, tempo = 96, loop_in = rate, loop_out = 3 * rate / 2;
     std::vector<float> source(4 * rate * 2, 0.05f), peer(source.size()), cache(cache_frames * 2, 0.6f);
     for (size_t i = 1; i < peer.size(); i += 2)
@@ -278,7 +279,7 @@ static void check_parked_loop_play_cache() {
     auto *reference = tdj_asset_create(peer.data(), 4 * rate, rate);
     assert(asset && reference);
 
-    auto render = [&](bool queued, unsigned slot, SavedLoopCase preparation) {
+    auto render = [&](bool queued, unsigned slot, SavedLoopCase preparation, bool delayed = false) {
         auto *engine = tdj_engine_create(rate, 1);
         assert(engine);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_TEMPO, .value = tempo}));
@@ -300,7 +301,7 @@ static void check_parked_loop_play_cache() {
         if (preparation == SavedLoopCase::wrongBounds)
             request.loop_end += 2;
         tdj_saved_loop_cache_expect_at(engine, 0, slot, request.ticket);
-        if (preparation != SavedLoopCase::cold)
+        if (!delayed && preparation != SavedLoopCase::cold)
             assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, request, cache.data(), cache_frames));
         if (preparation == SavedLoopCase::cancelled)
             tdj_saved_loop_cache_expect_at(engine, 0, slot, 0);
@@ -313,6 +314,8 @@ static void check_parked_loop_play_cache() {
         assert(snapshot.a.source_frame == loop_in);
         const auto play_frame = snapshot.output_frame;
         for (unsigned at = 0; at < capture; at += block) {
+            if (delayed && at == delivery)
+                assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, request, cache.data(), cache_frames));
             checking = true;
             assert(tdj_render(engine, block, left.data() + at, right.data() + at));
             checking = false;
@@ -335,12 +338,63 @@ static void check_parked_loop_play_cache() {
             assert(std::abs(ready[start + 32] / ready[start + 512] - 32.0f / 256) < 1e-6f);
             assert(render(queued, slot, SavedLoopCase::cancelled) == cold);
             assert(render(queued, slot, SavedLoopCase::wrongBounds) == cold);
+            const auto [late, late_start, late_position] = render(queued, slot, SavedLoopCase::ready, true);
+            const auto &fallback = std::get<0>(cold);
+            assert(late_start == start && late_position == position);
+            assert(std::equal(late.begin(), late.begin() + delivery + 1, fallback.begin()));
+            assert(late[delivery + block] == ready[delivery + block]);
+            for (unsigned frame = delivery + 1; frame <= delivery + block; ++frame) {
+                assert(late[frame] > 0);
+                assert(std::abs(late[frame] - late[frame - 1]) < 0.012f);
+            }
+            assert(render(queued, slot, SavedLoopCase::wrongBounds, true) == cold);
         }
     }
     assert(allocations == 0);
     tdj_asset_destroy(reference);
     tdj_asset_destroy(asset);
     std::puts("Parked loop Play used the matching prepared audio on the existing start frame.");
+}
+
+static void check_parked_play_waits_for_cache_pages() {
+    constexpr unsigned rate = 44100, block = 128, frames = 560000;
+    constexpr double speed = 0.8, loop_in = rate, loop_out = 10 * rate, position = 4 * rate;
+    std::vector<float> source(2 * frames, 0.05f), cache(2 * frames, 0.6f);
+    auto *asset = tdj_asset_create(source.data(), frames, rate);
+    auto *engine = tdj_engine_create(rate, 1);
+    assert(asset && engine);
+    char path[] = "/tmp/generik-parked-loop-XXXXXX";
+    const int descriptor = mkstemp(path);
+    assert(descriptor >= 0);
+    FILE *file = fdopen(descriptor, "wb");
+    assert(file && fwrite(cache.data(), sizeof(float), cache.size(), file) == cache.size());
+    assert(fclose(file) == 0);
+    assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = 8, .generation = 1, .value = position,
+        .value2 = 120, .load_loop_start = loop_in, .load_loop_end = loop_out, .asset = asset}));
+    assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+    assert(tdj_render(engine, 0, nullptr, nullptr));
+    tdj_saved_loop_cache_request request{7, 1, 0, speed, loop_in, loop_out};
+    tdj_saved_loop_cache_expect_at(engine, 0, 0, request.ticket);
+    const bool published = tdj_publish_saved_loop_file_at(engine, 0, 0, request, path, frames);
+    assert(unlink(path) == 0);
+    assert(published);
+    assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .generation = 1}));
+    std::array<float, block> left{}, right{};
+    for (unsigned i = 0; i < 8; ++i) {
+        assert(tdj_render(engine, block, left.data(), right.data()));
+        assert(left.back() > 0.01f && left.back() < 0.1f);
+    }
+    for (unsigned i = 0; i < 8; ++i)
+        tdj_service_saved_loop_files(engine);
+    assert(tdj_render(engine, block, left.data(), right.data()));
+    assert(left.front() > 0.01f && left.front() < 0.1f && left.back() > 0.5f);
+    assert(std::all_of(left.begin(), left.end(), [](float sample) { return sample > 0.01f; }));
+    tdj_snapshot snapshot{};
+    assert(tdj_read_snapshot(engine, &snapshot));
+    assert(snapshot.a.last_start_frame == 0 && std::abs(snapshot.a.source_frame - (position + 9 * block * speed)) < 1e-6);
+    tdj_engine_destroy(engine);
+    tdj_asset_destroy(asset);
+    std::puts("A parked start inside a long loop read missing cache pages while live Key Lock stayed audible.");
 }
 
 static void check_queued_saved_loop_cache() {
@@ -2402,6 +2456,7 @@ static void check_resampled_saved_loop_seam() {
 
 int main() {
     check_parked_loop_play_cache();
+    check_parked_play_waits_for_cache_pages();
     check_resampled_saved_loop_seam();
     check_saved_loop_release_clock_anchor();
     check_saved_loop_cache();

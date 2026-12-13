@@ -90,6 +90,10 @@
 - [x] Check immediate and queued starts, both cache slots and an invalid cache. [Play evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-on-play-from-a-parked-loop)
 - [x] Verify [signed iPad test build 343](../../testing/builds/343.json).
 
+- [x] Replay ordinary Play with prepared audio available at the start, delayed, or absent. Check the launch and loop cursor.
+- [x] Check delayed delivery in the GenErik renderer. Keep the start, cursor and live audio, and reject an invalid cache. [Delayed Play evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-that-arrives-after-play-from-a-parked-loop)
+- [ ] Verify the focused renderer and app checks. Record the signed build and leave physical acceptance open.
+
 - [x] Reproduce the loss of prepared audio after parking a second memory loop. Test return to the first loop with and without performance protection.
 - [x] Reuse the two existing cache slots across loop selections on the same track. Check the exact loop, playback rate and track generation at recall.
 - [x] Verify preview, Flux return and the existing preparation gate. [Memory-loop evidence](../../coordination/fidelity-1.5.1.md#r994-reuse-prepared-audio-when-returning-to-a-memory-loop)
