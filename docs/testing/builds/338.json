@@ -1,0 +1,16 @@
+{
+  "notes": "R994. A held saved loop can fade into prepared audio as the matching cache arrives. The loop keeps its phase, and Flux keeps its release timing. Physical acceptance remains deferred.",
+  "sourceCommit": "1ed452a2fd2bb63ce3da6df8413091f7d4bdc027",
+  "sourceSHA256": "c4e2c6a6e9cb84b1ba59c41ec06fcc90806609eaba99818989ade602b2eb6368",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 14.83,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-338.log",
+  "build": 338,
+  "app": "TestBuilds/ipad/338/GenErikDJ.app",
+  "appSHA256": "f33b2270354e25bdf41f353f0485175f00e0b5257a2188f168a526bcb6fc4e45",
+  "state": "ready",
+  "createdUTC": "2026-12-13T06:22:35.990751+00:00"
+}
