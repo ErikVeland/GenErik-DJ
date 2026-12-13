@@ -276,6 +276,24 @@ private struct RekordboxProviderFixture {
             try await settings.apply(initial)
         }
         #expect(model.collectionPlaylists.value == localCollection)
+        #expect(initial.conflicts.first?.canUseRekordbox == true)
+        let placement = try await model.collectionPlaylists.folderChoices(for: playlist.id)
+        try await model.collectionPlaylists.movePlaylist(try #require(placement.playlist), to: nil)
+        await #expect(throws: ExternalLibraryLocalPlaylistSyncError.staleReview) {
+            try await settings.useRekordboxValue(for: 0, in: initial)
+        }
+        let refreshed = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+        #expect(refreshed.conflicts.first?.canUseRekordbox == true)
+        #expect(refreshed.externalChanges.map(\.field) == [.parentFolderID])
+        try await settings.useRekordboxValue(for: 0, in: refreshed)
+        #expect(model.collectionPlaylists.value.playlists.first?.trackIDs == [trackID, trackID])
+        #expect(model.collectionPlaylists.value.playlists.first?.parentFolderID == nil)
+        let checkpoint = try syncStore.load(kind: .rekordbox, libraryID: libraryID)
+        #expect(checkpoint?.commonSnapshot.playlists.first?.orderedTrackIDs == .value(["101", "101"]))
+        #expect(checkpoint?.commonSnapshot.playlists.first?.parentFolderID == .value("folder-a"))
+        let pending = try await settings.reviewPlaylists(libraryID: libraryID, reportURL: reportURL)
+        #expect(pending.conflicts.isEmpty)
+        #expect(pending.externalChanges.map(\.field) == [.parentFolderID])
         return
     }
 

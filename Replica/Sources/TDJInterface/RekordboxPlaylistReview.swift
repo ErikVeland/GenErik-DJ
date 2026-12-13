@@ -8,6 +8,7 @@ struct RekordboxPlaylistReview: Sendable {
     let reportURL: URL
     let canConfirmMatches: Bool
     let hasUnlinkedDestination: Bool
+    let availableConflictChoices: Set<Int>
     let playlistTitles: [ExternalPlaylistIdentity: String]
     private let localFolders: [String: String]
     private let vendorFolders: [String: String]
@@ -22,8 +23,10 @@ struct RekordboxPlaylistReview: Sendable {
         self.store = store
         self.reportURL = reportURL
         let adapter = try ExternalLibraryLocalPlaylistSync(state: state)
-        proposal = try adapter.compare(
+        let comparison = try adapter.review(
             with: external, library: library, collection: collection, checkWorkAllowed: checkWorkAllowed)
+        proposal = comparison.proposal
+        availableConflictChoices = comparison.availableConflictChoices
         if proposal.conflicts.isEmpty, !proposal.writes.contains(where: { $0.target == .local }) {
             let confirmed = try adapter.confirmedCheckpoint(
                 for: proposal, external: external, library: library, savedCollection: collection,

@@ -197,7 +197,7 @@ import TDJCore
         case .playlists(let playlists):
             let workspace = try await model.service
             try await model.applyReviewedLocalPlaylistEdits(
-                playlists.proposal, state: playlists.state, in: playlists.store,
+                playlists.proposal, state: playlists.state, in: playlists.store, acceptingConflict: index,
                 readExternal: { [reader] verify in
                     try await reader.readSaved(
                         state: playlists.state, library: await workspace.snapshot(),

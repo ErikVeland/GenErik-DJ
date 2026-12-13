@@ -109,6 +109,15 @@ Use the Playlists pane and the shared collection file writer.
 - [x] Keep the same playlist ID and membership through a move. Check the current placement and destination before saving.
 - [x] Run the focused playlist and sync tests. Merge into local `main`.
 
+### Task 2d. Accept a verified playlist conflict value
+
+Use the existing **Use rekordbox value** confirmation for a single order or placement conflict.
+
+- [x] Test stale selection, a deliberate clear, verification of current and incoming members, and preservation of other fields.
+- [x] Offer the choice only when the current comparison proves that it can apply the value.
+- [x] Recheck the choice before saving. Record only the selected field after read-back.
+- [x] Run the focused playlist and settings checks. Merge into local `main`.
+
 ### Task 3: Write updates to existing rekordbox entries
 
 **Files:**

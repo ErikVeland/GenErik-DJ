@@ -210,6 +210,8 @@ To move an existing GenErik playlist, select it in **Playlists**. Open **Playlis
 
 If both libraries already agree, use **Record matching playlist fields** when it appears. If the destination folder has no link, link it before you compare again.
 
+To resolve a conflict, check **Last agreed**, **GenErik** and **rekordbox**. Select **Use rekordbox value** for the field you want to change. Confirm the choice, then compare again to check the remaining changes.
+
 ### 6. Record the result
 
 Keep pre-import.xml, all raw exports, all reports and a short observation record together. Record:

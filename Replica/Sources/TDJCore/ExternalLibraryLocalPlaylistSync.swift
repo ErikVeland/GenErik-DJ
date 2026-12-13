@@ -2,6 +2,7 @@ import Foundation
 
 package enum ExternalLibraryLocalPlaylistSyncError: LocalizedError, Equatable {
     case linksUnavailable, unresolvedConflicts, staleReview, unverifiedMember, unverifiedFolder, unverifiedSave
+    case conflictValueUnavailable
 
     package var errorDescription: String? {
         switch self {
@@ -11,6 +12,7 @@ package enum ExternalLibraryLocalPlaylistSyncError: LocalizedError, Equatable {
         case .unverifiedMember: "Verify the linked tracks before replacing the playlist order."
         case .unverifiedFolder: "Link the destination folder before moving the playlist."
         case .unverifiedSave: "Could not verify the saved playlist changes."
+        case .conflictValueUnavailable: "Select a playlist conflict with a verified rekordbox value."
         }
     }
 }
@@ -32,6 +34,7 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
         let proposal: ExternalLibrarySyncProposal
         let capture: Capture
         let verifiedTracks: [String: ExternalLibraryTrackLink]
+        let linkedFolders: [String: UUID]
     }
 
     private let state: ExternalLibrarySyncState
@@ -59,20 +62,36 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
             .proposal
     }
 
+    package func review(
+        with external: ExternalLibrarySnapshot, library: LibrarySnapshot, collection: CollectionPlaylists,
+        checkWorkAllowed: () throws -> Void = {}
+    ) throws -> (proposal: ExternalLibrarySyncProposal, availableConflictChoices: Set<Int>) {
+        let current = try comparison(
+            with: external, library: library, collection: collection, checkWorkAllowed: checkWorkAllowed)
+        var choices = Set<Int>()
+        for (index, conflict) in current.proposal.conflicts.enumerated() {
+            try checkWorkAllowed()
+            if try canAccept(conflict, in: current, checkWorkAllowed: checkWorkAllowed) { choices.insert(index) }
+        }
+        return (current.proposal, choices)
+    }
+
     /// Rechecks both input snapshots and stages only the reviewed GenErik changes.
     package func stageReviewed(
         _ reviewed: ExternalLibrarySyncProposal, external: ExternalLibrarySnapshot, library: LibrarySnapshot,
-        collection: CollectionPlaylists, checkWorkAllowed: () throws -> Void = {}
+        collection: CollectionPlaylists, acceptingConflict index: Int? = nil, checkWorkAllowed: () throws -> Void = {}
     ) throws -> CollectionPlaylists {
-        guard reviewed.conflicts.isEmpty else { throw ExternalLibraryLocalPlaylistSyncError.unresolvedConflicts }
+        let edits = try reviewedEdits(in: reviewed, acceptingConflict: index)
         let current = try comparison(
             with: external, library: library, collection: collection, checkWorkAllowed: checkWorkAllowed)
         guard current.proposal == reviewed else { throw ExternalLibraryLocalPlaylistSyncError.staleReview }
+        if let index, try !canAccept(current.proposal.conflicts[index], in: current, checkWorkAllowed: checkWorkAllowed)
+        {
+            throw ExternalLibraryLocalPlaylistSyncError.conflictValueUnavailable
+        }
         let records = Dictionary(uniqueKeysWithValues: current.capture.entries.map { ($0.fields.identity, $0.record) })
-        let folders = Set(current.capture.folders.map(\.id))
-        let linkedFolders = Dictionary(uniqueKeysWithValues: folderLinks.map { ($0.nativeID, $0.localID) })
         var staged = collection
-        for write in reviewed.writes where write.target == .local {
+        for write in edits.writes where write.target == .local {
             try checkWorkAllowed()
             guard case .playlist(let identity) = write.itemIdentity, let record = records[identity] else {
                 throw ExternalLibraryLocalPlaylistSyncError.staleReview
@@ -95,7 +114,7 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
             case .unknown: parent = record.parentFolderID
             case .cleared: parent = nil
             case .value(let id):
-                guard let folder = linkedFolders[id], folders.contains(folder) else {
+                guard let folder = current.linkedFolders[id] else {
                     throw ExternalLibraryLocalPlaylistSyncError.unverifiedFolder
                 }
                 parent = folder
@@ -109,22 +128,71 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
     /// Advances only fields that agree in the saved collection and current vendor snapshot.
     package func confirmedCheckpoint(
         for proposal: ExternalLibrarySyncProposal, external: ExternalLibrarySnapshot, library: LibrarySnapshot,
-        savedCollection: CollectionPlaylists, checkWorkAllowed: () throws -> Void = {}
+        savedCollection: CollectionPlaylists, acceptingConflict index: Int? = nil,
+        checkWorkAllowed: () throws -> Void = {}
     ) throws -> ExternalLibrarySyncState {
-        guard proposal.conflicts.isEmpty, external.kind == state.kind, external.libraryID == state.libraryID,
+        guard index != nil || proposal.conflicts.isEmpty, external.kind == state.kind,
+            external.libraryID == state.libraryID,
             external.sourceRevision == proposal.externalRevision
         else { throw ExternalLibraryLocalPlaylistSyncError.staleReview }
+        let edits = try reviewedEdits(in: proposal, acceptingConflict: index)
         let agreements = try agreements(
             external: external, library: library, savedCollection: savedCollection, checkWorkAllowed: checkWorkAllowed)
-        for write in proposal.writes where write.target == .local {
+        var confirmed = index == nil ? agreements : [:]
+        for write in edits.writes where write.target == .local {
             try checkWorkAllowed()
             guard case .playlist(let identity) = write.itemIdentity, let agreement = agreements[identity],
                 write.fields.orderedTrackIDs == .unknown
                     || Self.order(write.fields.orderedTrackIDs) == agreement.orderedTrackIDs,
                 write.fields.parentFolderID == .unknown || write.fields.parentFolderID == agreement.parentFolderID
             else { throw ExternalLibraryLocalPlaylistSyncError.unverifiedSave }
+            if index != nil {
+                var fields = write.fields
+                fields.orderedTrackIDs = Self.order(fields.orderedTrackIDs)
+                confirmed[identity] = fields
+            }
         }
-        return try recordAgreements(agreements, checkWorkAllowed: checkWorkAllowed)
+        return try recordAgreements(confirmed, checkWorkAllowed: checkWorkAllowed)
+    }
+
+    private func reviewedEdits(in review: ExternalLibrarySyncProposal, acceptingConflict index: Int?) throws
+        -> ExternalLibrarySyncProposal
+    {
+        if let index {
+            guard let selected = review.acceptingExternalConflict(at: index),
+                case .playlist = review.conflicts[index].itemIdentity
+            else { throw ExternalLibraryLocalPlaylistSyncError.conflictValueUnavailable }
+            return selected
+        }
+        guard review.conflicts.isEmpty else { throw ExternalLibraryLocalPlaylistSyncError.unresolvedConflicts }
+        return review
+    }
+
+    private func canAccept(
+        _ conflict: ExternalLibrarySyncConflict, in current: Comparison, checkWorkAllowed: () throws -> Void
+    ) throws -> Bool {
+        guard case .playlist = conflict.itemIdentity else { return false }
+        switch (conflict.field, conflict.local, conflict.external) {
+        case (.orderedTrackIDs, .orderedTrackIDs(let local), .orderedTrackIDs(let external)):
+            guard case .value(let existing) = Self.order(local), case .value(let incoming) = Self.order(external) else {
+                return false
+            }
+            for members in [existing, incoming] {
+                for id in members {
+                    try checkWorkAllowed()
+                    if current.verifiedTracks[id] == nil { return false }
+                }
+            }
+            return true
+        case (.parentFolderID, .parentFolderID, .parentFolderID(let destination)):
+            switch destination {
+            case .unknown: return false
+            case .cleared: return true
+            case .value(let id): return current.linkedFolders[id] != nil
+            }
+        default:
+            return false
+        }
     }
 
     /// Starts the checkpoint for one new link using fields that already agree.
@@ -275,8 +343,14 @@ package struct ExternalLibraryLocalPlaylistSync: Sendable {
             tracks: tracks, playlists: capture.entries.map(\.fields))
         let proposal = try ExternalLibrarySyncMerger.propose(
             base: scoped(state.commonSnapshot), local: local, external: scoped(external))
+        let folderIDs = Set(capture.folders.map(\.id))
+        let linkedFolders = Dictionary(
+            uniqueKeysWithValues: try folderLinks.compactMap { link -> (String, UUID)? in
+                try checkWorkAllowed()
+                return folderIDs.contains(link.localID) ? (link.nativeID, link.localID) : nil
+            })
         try checkWorkAllowed()
-        return .init(proposal: proposal, capture: capture, verifiedTracks: verified)
+        return .init(proposal: proposal, capture: capture, verifiedTracks: verified, linkedFolders: linkedFolders)
     }
 
     private static func order(_ field: ExternalFieldState<[String]>) -> ExternalFieldState<[String]> {

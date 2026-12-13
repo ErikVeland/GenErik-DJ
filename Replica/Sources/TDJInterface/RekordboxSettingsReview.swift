@@ -152,7 +152,8 @@ struct RekordboxSettingsReview: Sendable {
                 common: try describe(conflict.base, rate: track.sampleRate, target: .local),
                 local: try describe(conflict.local, rate: track.sampleRate, target: .local),
                 external: try describe(conflict.external, rate: track.sampleRate, target: .external),
-                canUseRekordbox: conflict.canAcceptExternalValue)
+                canUseRekordbox: source.playlistReview?.availableConflictChoices.contains(index)
+                    ?? conflict.canAcceptExternalValue)
         }
     }
 

@@ -112,14 +112,13 @@ public struct ExternalLibrarySyncConflict: Codable, Equatable, Sendable {
     package var canAcceptExternalValue: Bool { incomingResolution != nil }
 
     fileprivate var incomingResolution: ExternalLibraryWriteFields? {
-        guard case .track = itemIdentity else { return nil }
         var fields = ExternalLibraryWriteFields()
-        switch (field, external) {
-        case (.key, .key(.value(let key))):
+        switch (itemIdentity, field, external) {
+        case (.track, .key, .key(.value(let key))):
             fields.key = .value(key)
-        case (.beatGrid, .beatGrid(let grid)) where grid != .unknown:
+        case (.track, .beatGrid, .beatGrid(let grid)) where grid != .unknown:
             fields.beatGrid = grid
-        case (.cues, .cues(let cues)) where cues != .unknown:
+        case (.track, .cues, .cues(let cues)) where cues != .unknown:
             fields.cues = cues
             if case .cues(let baseline) = base, case .cues(.value(let localSlots)) = local,
                 case .value(let vendorSlots) = cues, let baseSlots = ExternalLibrarySyncMerger.hotCueSlots(baseline),
@@ -128,8 +127,12 @@ public struct ExternalLibrarySyncConflict: Codable, Equatable, Sendable {
             {
                 fields.cues = .value(merged)
             }
-        case (.memoryMarks, .memoryMarks(let marks)) where marks != .unknown:
+        case (.track, .memoryMarks, .memoryMarks(let marks)) where marks != .unknown:
             fields.memoryMarks = marks
+        case (.playlist, .orderedTrackIDs, .orderedTrackIDs(let order)) where order != .unknown:
+            fields.orderedTrackIDs = order
+        case (.playlist, .parentFolderID, .parentFolderID(let folder)) where folder != .unknown:
+            fields.parentFolderID = folder
         default:
             return nil
         }

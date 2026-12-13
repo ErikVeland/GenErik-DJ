@@ -181,6 +181,62 @@ private struct LinkedPlaylistFixture {
     }
 }
 
+@Test func externalLibraryPlaylistSyncRecordsOnlyTheSelectedConflictAfterReadBack() throws {
+    let fixture = try LinkedPlaylistFixture()
+    let adapter = try ExternalLibraryLocalPlaylistSync(state: fixture.state)
+    let trackID = fixture.library.tracks[0].id
+    var local = fixture.collection
+    try local.applyReviewedPlaylist(local.playlists[0], trackIDs: [trackID, trackID], parentFolderID: fixture.folderID)
+    let vendor = fixture.external(order: .cleared, parent: .value(fixture.folderNativeID))
+    let review = try adapter.review(with: vendor, library: fixture.library, collection: local)
+    #expect(review.proposal.conflicts.map(\.field) == [.orderedTrackIDs])
+    #expect(review.availableConflictChoices == [0])
+    let saved = try adapter.stageReviewed(
+        review.proposal, external: vendor, library: fixture.library, collection: local, acceptingConflict: 0)
+    #expect(saved.playlists[0].trackIDs.isEmpty)
+    #expect(saved.playlists[0].parentFolderID == fixture.folderID)
+    #expect(saved.playlists[1] == local.playlists[1])
+    #expect(throws: ExternalLibraryLocalPlaylistSyncError.unverifiedSave) {
+        try adapter.confirmedCheckpoint(
+            for: review.proposal, external: vendor, library: fixture.library, savedCollection: local,
+            acceptingConflict: 0)
+    }
+    let confirmed = try adapter.confirmedCheckpoint(
+        for: review.proposal, external: vendor, library: fixture.library, savedCollection: saved, acceptingConflict: 0)
+    #expect(confirmed.commonSnapshot.playlists.first?.orderedTrackIDs == .value([]))
+    #expect(confirmed.commonSnapshot.playlists.first?.parentFolderID == .cleared)
+    #expect(confirmed.commonSnapshot.tracks == fixture.state.commonSnapshot.tracks)
+}
+
+@Test func externalLibraryPlaylistSyncOffersOnlyVerifiedOrderAndFolderConflictChoices() throws {
+    let fixture = try LinkedPlaylistFixture()
+    let base = fixture.state.withCommonSnapshot(fixture.external(order: .value(["a"]), parent: .value("old-folder")))
+    let adapter = try ExternalLibraryLocalPlaylistSync(state: base)
+    var local = fixture.collection
+    try local.add(trackIDs: [fixture.library.tracks[1].id], to: local.playlists[0].id)
+    let vendor = fixture.external(order: .cleared, parent: .value(fixture.folderNativeID), unverifiedTrack: "b")
+    let review = try adapter.review(with: vendor, library: fixture.library, collection: local)
+    #expect(review.proposal.conflicts.map(\.field) == [.orderedTrackIDs, .parentFolderID])
+    #expect(review.availableConflictChoices == [1])
+    #expect(throws: ExternalLibraryLocalPlaylistSyncError.conflictValueUnavailable) {
+        try adapter.stageReviewed(
+            review.proposal, external: vendor, library: fixture.library, collection: local, acceptingConflict: 0)
+    }
+    let saved = try adapter.stageReviewed(
+        review.proposal, external: vendor, library: fixture.library, collection: local, acceptingConflict: 1)
+    #expect(saved.playlists[0].trackIDs == local.playlists[0].trackIDs)
+    #expect(saved.playlists[0].parentFolderID == fixture.folderID)
+    let confirmed = try adapter.confirmedCheckpoint(
+        for: review.proposal, external: vendor, library: fixture.library, savedCollection: saved, acceptingConflict: 1)
+    #expect(confirmed.commonSnapshot.playlists.first?.orderedTrackIDs == .value(["a"]))
+    #expect(confirmed.commonSnapshot.playlists.first?.parentFolderID == .value(fixture.folderNativeID))
+
+    let unavailable = fixture.external(order: .unknown, parent: .value("unlinked-folder"))
+    let blocked = try adapter.review(with: unavailable, library: fixture.library, collection: local)
+    #expect(blocked.proposal.conflicts.map(\.field) == [.orderedTrackIDs, .parentFolderID])
+    #expect(blocked.availableConflictChoices.isEmpty)
+}
+
 @Test func externalLibraryPlaylistSyncStoreRejectsTwoNativeFoldersLinkedToOneLocalFolder() throws {
     let fixture = try LinkedPlaylistFixture()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

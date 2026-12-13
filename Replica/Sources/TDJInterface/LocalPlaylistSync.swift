@@ -5,7 +5,7 @@ extension ReplicaModel {
     /// Applies a reviewed playlist change and records agreement after saving and checking both libraries again.
     func applyReviewedLocalPlaylistEdits(
         _ proposal: ExternalLibrarySyncProposal, state: ExternalLibrarySyncState,
-        in syncStore: ExternalLibrarySyncStore,
+        in syncStore: ExternalLibrarySyncStore, acceptingConflict index: Int? = nil,
         readExternal: @escaping @Sendable (@escaping ExternalLibrarySyncCheck) async throws -> ExternalLibrarySnapshot,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck = {}
     ) async throws {
@@ -27,7 +27,8 @@ extension ReplicaModel {
             let library = try workspace.load(includeWaveforms: false)
             let adapter = try ExternalLibraryLocalPlaylistSync(state: state)
             return try adapter.stageReviewed(
-                proposal, external: external, library: library, collection: collection, checkWorkAllowed: verify)
+                proposal, external: external, library: library, collection: collection, acceptingConflict: index,
+                checkWorkAllowed: verify)
         }
         try checkPlaylistSyncIdle(check)
         let readBack = try await readExternal(check)
@@ -39,7 +40,8 @@ extension ReplicaModel {
             let library = try workspace.load(includeWaveforms: false)
             let adapter = try ExternalLibraryLocalPlaylistSync(state: state)
             let confirmed = try adapter.confirmedCheckpoint(
-                for: proposal, external: readBack, library: library, savedCollection: saved, checkWorkAllowed: verify)
+                for: proposal, external: readBack, library: library, savedCollection: saved, acceptingConflict: index,
+                checkWorkAllowed: verify)
             if confirmed != state {
                 try syncStore.save(confirmed, replacing: state, checkWorkAllowed: verify)
             }

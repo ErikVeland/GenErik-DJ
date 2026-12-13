@@ -122,11 +122,19 @@ All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings 
 
 ### Review and apply linked playlist changes in Settings
 
-**Review playlist changes** compares the selected report and saved export with GenErik's collection and the last agreed state. The review shows track order and destination folder paths. It keeps outgoing changes visible as pending. A conflict or an unlinked destination folder blocks apply. [Review procedure](../testing/rekordbox-roundtrip.md#review-linked-playlist-changes)
+**Review playlist changes** compares the selected report and saved export with GenErik's collection and the last agreed state. The review shows track order and destination folder paths. It keeps outgoing changes visible as pending. A conflict or an unlinked destination folder blocks batch apply. [Review procedure](../testing/rekordbox-roundtrip.md#review-linked-playlist-changes)
 
-**Apply to GenErik** checks both libraries again and saves the approved local changes through the same writer as the browser. The checkpoint advances after read-back. **Record matching playlist fields** records new agreement when the two libraries already match. Playlist conflict choices and vendor write-back remain open.
+**Apply to GenErik** checks both libraries again and saves the approved local changes through the same writer as the browser. The checkpoint advances after read-back. **Record matching playlist fields** records new agreement when the two libraries already match. Vendor write-back remains open.
 
 All 151 focused Swift tests and 73 rekordbox fixture tests passed. The settings test covers a stale export, a conflicting order, a pending outgoing move, matching placement and an approved move into a linked folder. Evidence is in `TestBuilds/r994-rekordbox-playlist-review/`.
+
+### Accept one verified playlist conflict value
+
+**Use rekordbox value** applies a single conflicting order or folder value to GenErik. An order choice requires verified audio links for the current and incoming members. A move requires a linked destination folder or a verified move to the root.
+
+The app rechecks both libraries before saving the choice. It records only the selected field after read-back. Other conflicts and pending changes remain available for the next comparison. [Review procedure](../testing/rekordbox-roundtrip.md#review-linked-playlist-changes)
+
+All 154 focused Swift tests and 73 rekordbox fixture tests passed. The checks cover deliberate clears, unverified members and destinations, stale review, and recording only the chosen field. Evidence is in `TestBuilds/r994-rekordbox-playlist-conflicts/`.
 
 ### Create folders and move playlists on iPad
 
