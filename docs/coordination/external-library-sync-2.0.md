@@ -114,6 +114,14 @@ The rekordbox reader checks the native ID, location and current provider fingerp
 
 All 86 focused Swift tests passed, along with the iOS ARM64 syntax and Swift formatting checks. The reopen tests cover older records, ambiguous links, changed media at the same path, a changed vendor ID and a changed local fingerprint. Evidence is in `TestBuilds/r994-saved-track-links/`.
 
+### Verify approved provider media
+
+The read-only provider path takes a selected XML export and a set of approved media URLs. It opens a media file only when the current XML has the reviewed native ID and canonical location. It streams the file through SHA-256, then checks file identity, size and modification time again. An unreadable or changed file leaves the link unknown. The XML location never supplies a provider URL.
+
+The provider read enforces the existing 32 MiB XML limit before parsing. File reads, XML parsing and field mapping check the performance gate. A pause discards the partial result and releases access to the file. [Provider reader](../../Replica/Sources/TDJInterface/RekordboxProviderReader.swift)
+
+All 90 focused Swift tests and the iOS ARM64 syntax check passed. Disposable files verify the correct scope, a changed file at the same location, replacement during hashing, playback deferral and the XML size limit. Evidence is in `TestBuilds/r994-rekordbox-provider-read/`. iPad provider access after restart and same-record changes in the vendor app remain open.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.

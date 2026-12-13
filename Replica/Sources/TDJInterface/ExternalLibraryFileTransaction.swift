@@ -28,6 +28,7 @@ struct ExternalLibraryFileCommitReceipt: Equatable, Sendable {
 
 enum ExternalLibraryFileAccessError: Error, Equatable, Sendable {
     case sourceChanged
+    case sizeLimitExceeded
 }
 
 /// The operation stopped at a gate check before it could change the provider file.
@@ -69,8 +70,36 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
     }
 
     func read(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws -> Data {
+        try await read(at: url, maximumBytes: nil, checkWorkAllowed: checkWorkAllowed)
+    }
+
+    func read(at url: URL, maximumBytes: Int?, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> Data
+    {
         try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, _ in
-            try Self.coordinatedRead(url, check: check)
+            try Self.coordinatedRead(url, maximumBytes: maximumBytes, check: check)
+        }
+    }
+
+    func fingerprint(at url: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> ExternalLibraryRevision
+    {
+        try await withProviderAccess(to: url, checkWorkAllowed: checkWorkAllowed) { check, _ in
+            try Self.coordinatedRead(url) { coordinatedURL in
+                let before = try FileStamp(at: coordinatedURL)
+                var hash = SHA256()
+                var bytes = 0
+                try Self.readChunks(at: coordinatedURL, check: check) { data in
+                    guard data.count <= before.size - bytes else { throw ExternalLibraryFileAccessError.sourceChanged }
+                    bytes += data.count
+                    hash.update(data: data)
+                }
+                guard bytes == before.size, try FileStamp(at: coordinatedURL) == before else {
+                    throw ExternalLibraryFileAccessError.sourceChanged
+                }
+                try check()
+                return ExternalLibraryRevision(sha256: hash.finalize())
+            }
         }
     }
 
@@ -142,31 +171,67 @@ final class CoordinatedExternalLibraryFileAccess: ExternalLibraryFileAccess, Sen
         }
     }
 
-    private static func coordinatedRead(_ url: URL, check: ExternalLibrarySyncCheck) throws -> Data {
+    private struct FileStamp: Equatable {
+        let size: Int
+        let modified: Date
+        let fileNumber: UInt64
+        let volumeNumber: UInt64
+
+        init(at url: URL) throws {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular,
+                let size = attributes[.size] as? Int, size > 0,
+                let modified = attributes[.modificationDate] as? Date,
+                let fileNumber = attributes[.systemFileNumber] as? UInt64,
+                let volumeNumber = attributes[.systemNumber] as? UInt64
+            else { throw CocoaError(.fileReadUnknown) }
+            self.size = size
+            self.modified = modified
+            self.fileNumber = fileNumber
+            self.volumeNumber = volumeNumber
+        }
+    }
+
+    private static func coordinatedRead(_ url: URL, maximumBytes: Int? = nil, check: ExternalLibrarySyncCheck) throws
+        -> Data
+    {
+        try coordinatedRead(url) { coordinatedURL in
+            var bytes = Data()
+            try readChunks(at: coordinatedURL, check: check) { chunk in
+                if let maximumBytes, chunk.count > maximumBytes - bytes.count {
+                    throw ExternalLibraryFileAccessError.sizeLimitExceeded
+                }
+                bytes.append(chunk)
+            }
+            return bytes
+        }
+    }
+
+    private static func coordinatedRead<Value>(_ url: URL, operation: (URL) throws -> Value) throws -> Value {
         var coordinationError: NSError?
-        var readResult: Result<Data, any Error>?
+        var readResult: Result<Value, any Error>?
         NSFileCoordinator(filePresenter: nil).coordinate(
             readingItemAt: url, options: [], error: &coordinationError
         ) { coordinatedURL in
-            readResult = Result {
-                var bytes = Data()
-                try readChunks(at: coordinatedURL, check: check) { bytes.append($0) }
-                return bytes
-            }
+            readResult = Result { try operation(coordinatedURL) }
         }
         if let coordinationError { throw coordinationError }
         guard let readResult else { throw CocoaError(.fileReadUnknown) }
         return try readResult.get()
     }
 
-    private static func readChunks(at url: URL, check: ExternalLibrarySyncCheck, consume: (Data) -> Void) throws {
+    private static func readChunks(
+        at url: URL, check: ExternalLibrarySyncCheck, consume: (Data) throws -> Void
+    ) throws {
         try check()
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         while true {
             try check()
-            guard let chunk = try file.read(upToCount: ExternalLibraryFilePayload.blockSize), !chunk.isEmpty else { break }
-            consume(chunk)
+            guard let chunk = try file.read(upToCount: ExternalLibraryFilePayload.blockSize), !chunk.isEmpty else {
+                break
+            }
+            try consume(chunk)
         }
         try check()
     }

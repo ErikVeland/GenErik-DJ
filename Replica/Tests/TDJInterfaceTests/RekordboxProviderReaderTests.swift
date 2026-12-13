@@ -1,0 +1,164 @@
+import Foundation
+import Testing
+import os
+
+@testable import TDJCore
+@testable import TDJInterface
+
+private struct RekordboxProviderFixture {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let audio = Data(repeating: 0x55, count: 3 * 1_048_576 + 7)
+    let reviewedLocation = "/Desktop/Music/One.wav"
+    let unlinkedLocation = "/Desktop/Music/Two.wav"
+    let library: LibrarySnapshot
+    let state: ExternalLibrarySyncState
+
+    var xml: URL { root.appendingPathComponent("collection.xml") }
+    var reviewed: URL { root.appendingPathComponent("provider-one.wav") }
+    var unused: URL { root.appendingPathComponent("provider-two.wav") }
+    var mediaURLs: [String: URL] { [reviewedLocation: reviewed, unlinkedLocation: unused] }
+
+    init() throws {
+        let revision = ExternalLibraryRevision(data: audio)
+        let track = try Track(
+            title: "One", mediaFilename: "one.wav",
+            analysis: .init(
+                implementation: "fixture", configurationID: "fixture", contentSHA256: revision.digest,
+                sampleRate: 48_000, frameCount: 480_000, channelCount: 2, waveformFramesPerBin: 512, waveform: [],
+                bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0, chroma: [], timbre: []))
+        var library = LibrarySnapshot()
+        library.tracks = [track]
+        self.library = library
+        let common = ExternalLibrarySnapshot(
+            kind: .rekordbox, libraryID: "rk:provider", sourceRevision: "e1", tracks: [], playlists: [])
+        state = .init(
+            kind: common.kind, libraryID: common.libraryID, commonSnapshot: common, localRevision: "l1",
+            externalRevision: common.sourceRevision,
+            trackLinks: [
+                .init(
+                    identity: .init(libraryID: common.libraryID, nativeID: "101"), trackID: track.id,
+                    contentSHA256: revision.digest, externalLocation: reviewedLocation, externalMediaRevision: revision)
+            ])
+
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let collection = """
+            <DJ_PLAYLISTS Version="1.0.0">
+              <COLLECTION Entries="2">
+                <TRACK TrackID="101" Location="file://\(reviewedLocation)">
+                  <TEMPO Inizio="0.125" Bpm="120" Metro="4/4" Battito="1"/>
+                  <POSITION_MARK Name="Loop" Type="4" Start="1" End="2" Num="-1"/>
+                </TRACK>
+                <TRACK TrackID="202" Location="file://\(unlinkedLocation)"/>
+              </COLLECTION>
+              <PLAYLISTS><NODE Type="0" Name="ROOT" Count="0"/></PLAYLISTS>
+            </DJ_PLAYLISTS>
+            """
+        try Data(collection.utf8).write(to: xml)
+        try audio.write(to: reviewed)
+        try audio.write(to: unused)
+    }
+}
+
+@Test func rekordboxProviderReaderChecksOnlyReviewedMediaAndRejectsReplacement() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let opened = OSAllocatedUnfairLock(initialState: [URL]())
+    let closed = OSAllocatedUnfairLock(initialState: [URL]())
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { url in
+                opened.withLock { $0.append(url) }
+                return true
+            },
+            stop: { url in closed.withLock { $0.append(url) } }))
+    let reader = RekordboxProviderReader(access: access)
+    let before = try await reader.read(
+        at: fixture.xml, state: fixture.state, library: fixture.library, mediaURLs: fixture.mediaURLs,
+        completeMemoryMarkExport: true, checkWorkAllowed: {})
+    let tracks = before.tracks
+    #expect(tracks.map(\.identity.nativeID) == ["101", "202"])
+    #expect(tracks.first?.mediaIdentity == .value(fixture.library.tracks[0].id))
+    #expect(tracks.first?.beatGrid != .unknown)
+    #expect(
+        tracks.first?.memoryMarks == .value([.init(frame: 48_000, loopEnd: 96_000, kind: .loop, sectionName: "Loop")]))
+    #expect(tracks.last?.mediaIdentity == .unknown)
+    #expect(opened.withLock { $0 } == [fixture.xml, fixture.reviewed])
+    #expect(closed.withLock { $0 } == opened.withLock { $0 })
+    #expect(try Data(contentsOf: fixture.reviewed) == fixture.audio)
+
+    try Data(repeating: 0xaa, count: fixture.audio.count).write(to: fixture.reviewed, options: .atomic)
+    let changed = try await reader.read(
+        at: fixture.xml, state: fixture.state, library: fixture.library, mediaURLs: fixture.mediaURLs,
+        completeMemoryMarkExport: true, checkWorkAllowed: {})
+    #expect(changed.sourceRevision == before.sourceRevision)
+    #expect(changed.tracks.first?.mediaIdentity == .unknown)
+    #expect(changed.tracks.first?.memoryMarks == .unknown)
+    try FileManager.default.removeItem(at: fixture.reviewed)
+    let missing = try await reader.read(
+        at: fixture.xml, state: fixture.state, library: fixture.library, mediaURLs: fixture.mediaURLs,
+        checkWorkAllowed: {})
+    #expect(missing.tracks.first?.mediaIdentity == .unknown)
+}
+
+@Test func rekordboxProviderReaderYieldsDuringMediaFingerprintAndReleasesScope() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let mediaChecks = OSAllocatedUnfairLock(initialState: Int?.none)
+    let released = OSAllocatedUnfairLock(initialState: false)
+    let access = CoordinatedExternalLibraryFileAccess(
+        securityScope: .init(
+            start: { url in
+                if url == fixture.reviewed { mediaChecks.withLock { $0 = 0 } }
+                return true
+            },
+            stop: { url in
+                if url == fixture.reviewed { released.withLock { $0 = true } }
+            }))
+    let reader = RekordboxProviderReader(access: access)
+    await #expect(throws: WaveformWorkPaused.self) {
+        try await reader.read(
+            at: fixture.xml, state: fixture.state, library: fixture.library, mediaURLs: fixture.mediaURLs,
+            checkWorkAllowed: {
+                let pause = mediaChecks.withLock { count in
+                    guard let current = count else { return false }
+                    count = current + 1
+                    return current >= 5
+                }
+                if pause { throw WaveformWorkPaused() }
+            })
+    }
+    #expect(released.withLock { $0 })
+    #expect(try Data(contentsOf: fixture.reviewed) == fixture.audio)
+}
+
+@Test func rekordboxProviderFingerprintRejectsAFileReplacedDuringTheRead() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let checks = OSAllocatedUnfairLock(initialState: 0)
+    let replacement = Data(repeating: 0xb2, count: fixture.audio.count)
+    let access = CoordinatedExternalLibraryFileAccess()
+    await #expect(throws: ExternalLibraryFileAccessError.sourceChanged) {
+        try await access.fingerprint(at: fixture.reviewed) {
+            let shouldReplace = checks.withLock { count in
+                count += 1
+                return count == 6
+            }
+            if shouldReplace { try replacement.write(to: fixture.reviewed, options: .atomic) }
+        }
+    }
+    #expect(try Data(contentsOf: fixture.reviewed) == replacement)
+}
+
+@Test func rekordboxProviderReadRejectsAnOversizedDocumentBeforeParsing() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let handle = try FileHandle(forWritingTo: fixture.xml)
+    try handle.truncate(atOffset: 32 * 1_048_576 + 1)
+    try handle.close()
+    let reader = RekordboxProviderReader()
+    await #expect(throws: RekordboxXMLReadError.limitExceeded) {
+        try await reader.read(
+            at: fixture.xml, state: fixture.state, library: fixture.library, mediaURLs: fixture.mediaURLs,
+            checkWorkAllowed: {})
+    }
+}

@@ -48,9 +48,10 @@ package struct RekordboxXMLDocument: Sendable {
     package let tracks: [Track]
     package let playlists: [Playlist]
 
-    private static let maximumBytes = 32 * 1024 * 1024
+    package static let maximumBytes = 32 * 1024 * 1024
 
-    package static func read(_ data: Data) throws -> Self {
+    package static func read(_ data: Data, checkWorkAllowed: @escaping () throws -> Void = {}) throws -> Self {
+        try checkWorkAllowed()
         guard data.count <= maximumBytes else { throw RekordboxXMLReadError.limitExceeded }
         guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
             throw RekordboxXMLReadError.unsupportedEncoding
@@ -68,15 +69,8 @@ package struct RekordboxXMLDocument: Sendable {
             }
         }
 
-        let delegate = RekordboxXMLParser()
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        parser.shouldResolveExternalEntities = false
-        let parsed = parser.parse()
-        if let failure = delegate.failure { throw failure }
-        guard parsed, let root = delegate.root, root.name == "DJ_PLAYLISTS" else {
-            throw RekordboxXMLReadError.invalidDocument
-        }
+        let root = try RekordboxXMLParser(checkWorkAllowed: checkWorkAllowed).parse(data)
+        guard root.name == "DJ_PLAYLISTS" else { throw RekordboxXMLReadError.invalidDocument }
         guard root.attributes["Version"] == "1.0.0" else { throw RekordboxXMLReadError.unsupportedFormat }
         let collection = try root.single("COLLECTION")
         let playlistRoot = try root.single("PLAYLISTS").single("NODE")
@@ -84,32 +78,46 @@ package struct RekordboxXMLDocument: Sendable {
             throw RekordboxXMLReadError.invalidDocument
         }
 
-        let tracks = try collection.countedChildren(named: "TRACK", count: "Entries").map(readTrack)
+        var tracks: [Track] = []
         var trackIDs: [Int32: String] = [:]
         var locations = Set<String>()
-        for track in tracks {
+        for element in try collection.countedChildren(named: "TRACK", count: "Entries") {
+            try checkWorkAllowed()
+            let track = try readTrack(element, checkWorkAllowed: checkWorkAllowed)
             guard locations.insert(track.location).inserted else { throw RekordboxXMLReadError.ambiguousIdentity }
             if let id = track.id {
                 guard trackIDs.updateValue(track.location, forKey: id) == nil else {
                     throw RekordboxXMLReadError.ambiguousIdentity
                 }
             }
+            tracks.append(track)
         }
         var playlists: [Playlist] = []
-        try readPlaylists(playlistRoot, path: [], trackIDs: trackIDs, locations: locations, into: &playlists)
+        try readPlaylists(
+            playlistRoot, path: [], trackIDs: trackIDs, locations: locations, into: &playlists,
+            checkWorkAllowed: checkWorkAllowed)
+        try checkWorkAllowed()
         return .init(
             source: data, productVersion: root.children.first { $0.name == "PRODUCT" }?.attributes["Version"],
             tracks: tracks, playlists: playlists)
     }
 
-    private static func readTrack(_ element: RekordboxXMLParser.Element) throws -> Track {
+    private static func readTrack(_ element: RekordboxXMLParser.Element, checkWorkAllowed: () throws -> Void) throws
+        -> Track
+    {
         let attributes = element.attributes
         let id = try attributes["TrackID"].map { raw in
             guard let value = Int32(raw) else { throw RekordboxXMLReadError.invalidDocument }
             return value
         }
-        let tempo = try element.children(named: "TEMPO").map(readTempo)
-        let marks = try element.children(named: "POSITION_MARK").map(readMark)
+        let tempo = try element.children(named: "TEMPO").map {
+            try checkWorkAllowed()
+            return try readTempo($0)
+        }
+        let marks = try element.children(named: "POSITION_MARK").map {
+            try checkWorkAllowed()
+            return try readMark($0)
+        }
         let slots = marks.map(\.slot).filter { $0 >= 0 }
         guard Set(tempo.map(\.start)).count == tempo.count, Set(slots).count == slots.count else {
             throw RekordboxXMLReadError.ambiguousIdentity
@@ -146,8 +154,9 @@ package struct RekordboxXMLDocument: Sendable {
 
     private static func readPlaylists(
         _ node: RekordboxXMLParser.Element, path: [String], trackIDs: [Int32: String], locations: Set<String>,
-        into playlists: inout [Playlist]
+        into playlists: inout [Playlist], checkWorkAllowed: () throws -> Void
     ) throws {
+        try checkWorkAllowed()
         switch node.attributes["Type"] {
         case "0":
             guard node.children(named: "TRACK").isEmpty else { throw RekordboxXMLReadError.invalidDocument }
@@ -158,13 +167,15 @@ package struct RekordboxXMLDocument: Sendable {
                 }
                 guard names.insert(name).inserted else { throw RekordboxXMLReadError.ambiguousIdentity }
                 try readPlaylists(
-                    child, path: path + [name], trackIDs: trackIDs, locations: locations, into: &playlists)
+                    child, path: path + [name], trackIDs: trackIDs, locations: locations, into: &playlists,
+                    checkWorkAllowed: checkWorkAllowed)
             }
         case "1":
             guard node.children(named: "NODE").isEmpty,
                 let keyType = node.attributes["KeyType"], keyType == "0" || keyType == "1"
             else { throw RekordboxXMLReadError.invalidDocument }
             let members = try node.countedChildren(named: "TRACK", count: "Entries").map { reference in
+                try checkWorkAllowed()
                 let key = reference.attributes["Key"]
                 if keyType == "0" {
                     guard let id = key.flatMap({ Int32($0) }), let location = trackIDs[id] else {
@@ -236,17 +247,39 @@ private final class RekordboxXMLParser: NSObject, XMLParserDelegate {
 
     private var stack: [Element] = []
     private var count = 0
-    private(set) var root: Element?
-    private(set) var failure: RekordboxXMLReadError?
+    private var root: Element?
+    private var failure: (any Error)?
+    private let checkWorkAllowed: () throws -> Void
+
+    init(checkWorkAllowed: @escaping () throws -> Void) {
+        self.checkWorkAllowed = checkWorkAllowed
+    }
+
+    func parse(_ data: Data) throws -> Element {
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        parser.shouldResolveExternalEntities = false
+        let parsed = parser.parse()
+        if let failure { throw failure }
+        guard parsed, let root else { throw RekordboxXMLReadError.invalidDocument }
+        return root
+    }
 
     func parser(
         _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
         attributes: [String: String]
     ) {
         guard count < 400_000, stack.count < 32, attributes.count <= 64 else {
-            failure = .limitExceeded
+            failure = RekordboxXMLReadError.limitExceeded
             parser.abortParsing()
             return
+        }
+        if count.isMultiple(of: 256) {
+            do { try checkWorkAllowed() } catch {
+                failure = error
+                parser.abortParsing()
+                return
+            }
         }
         count += 1
         stack.append(.init(name: name, attributes: attributes))

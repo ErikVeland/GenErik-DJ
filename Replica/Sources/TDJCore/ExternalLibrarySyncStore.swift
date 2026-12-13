@@ -32,7 +32,7 @@ package struct ExternalLibraryTrackLink: Codable, Equatable, Sendable {
         externalLocationSHA256 = analysisDigest(Data(externalLocation.utf8))
     }
 
-    func matches(externalLocation: String) -> Bool {
+    package func matches(externalLocation: String) -> Bool {
         externalLocationSHA256 == analysisDigest(Data(externalLocation.utf8))
     }
 
@@ -100,7 +100,7 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
         storedTrackLinks = trackLinks.isEmpty ? nil : trackLinks
     }
 
-    func validatedTrackLinks() throws -> [String: ExternalLibraryTrackLink] {
+    package func validatedTrackLinks() throws -> [String: ExternalLibraryTrackLink] {
         guard schemaVersion == Self.currentSchemaVersion,
             commonSnapshot.kind == kind, commonSnapshot.libraryID == libraryID,
             commonSnapshot.tracks.allSatisfy({ $0.identity.libraryID == libraryID }),

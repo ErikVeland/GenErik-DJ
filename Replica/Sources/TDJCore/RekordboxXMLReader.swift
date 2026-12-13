@@ -74,9 +74,15 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
     }
 
     package func read(_ data: Data) throws -> ExternalLibrarySnapshot {
-        let document = try RekordboxXMLDocument.read(data)
+        try read(RekordboxXMLDocument.read(data))
+    }
+
+    package func read(_ document: RekordboxXMLDocument, checkWorkAllowed: () throws -> Void = {}) throws
+        -> ExternalLibrarySnapshot
+    {
         var trackIDs: [String: String] = [:]
-        let tracks = document.tracks.compactMap { track -> ExternalLibraryTrackSnapshot? in
+        let tracks = try document.tracks.compactMap { track -> ExternalLibraryTrackSnapshot? in
+            try checkWorkAllowed()
             guard let id = track.id else { return nil }
             let nativeID = String(id)
             trackIDs[track.location] = nativeID
@@ -84,6 +90,7 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
         }
         var seenPlaylistIDs = Set<String>()
         let playlists = try document.playlists.compactMap { playlist -> ExternalLibraryPlaylistSnapshot? in
+            try checkWorkAllowed()
             guard let id = playlistID(playlist.path), !id.isEmpty, let name = playlist.path.last else { return nil }
             let identity = ExternalPlaylistIdentity(libraryID: libraryID, nativeID: id)
             guard seenPlaylistIDs.insert(id).inserted else {
