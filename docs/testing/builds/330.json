@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Review musical keys and resolve selected rekordbox conflicts. Preserve linked playlist order, repeated members and folder placement through the shared collection writer. Vendor round trips and physical iPad acceptance remain open.",
+  "sourceCommit": "0dcf73bdab24d06594304380d347459fcf08106e",
+  "sourceSHA256": "4f54c428ff9e5103b0c53b7b08ab2c1173ac251c67904365a2ab7796fd747c83",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 146.31,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-330.log",
+  "build": 330,
+  "app": "TestBuilds/ipad/330/GenErikDJ.app",
+  "appSHA256": "62483c34a5b79cb4629f5be9b3b5a2beb487d4f6967557484e1b75586fa6f9e6",
+  "state": "ready",
+  "createdUTC": "2026-12-13T04:00:17.907575+00:00"
+}
