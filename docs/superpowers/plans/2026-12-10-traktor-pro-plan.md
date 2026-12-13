@@ -141,7 +141,7 @@ Pair ordinary Traktor playlists with existing GenErik playlists. Reuse the share
 
 - [x] Test stale pairing, explicit conflict choices and order read-back with the local folder intact.
 - [x] Add the developer Settings controls and run the focused host checks.
-- [ ] Verify the signed iPad test build.
+- [x] Verify [signed iPad test build 335](../../testing/builds/335.json).
 
 ### Task 3: Write and verify Traktor Pro changes
 

@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Link an existing Traktor Pro playlist in developer Settings. Review and apply its verified track order in GenErik DJ while keeping the local folder. Vendor write-back and physical acceptance remain open.",
+  "sourceCommit": "e651cb7d61f74f618f44d54bba17ce6f7136366d",
+  "sourceSHA256": "fcd72d2b7924ae0dd3d0bbb91b3035b7a97e1b21471155e8cd73f544f6862d8d",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 149.28,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-335.log",
+  "build": 335,
+  "app": "TestBuilds/ipad/335/GenErikDJ.app",
+  "appSHA256": "a9d8da23b7217afe2a31521a71b5a5f2ee343a62245f6f22cade201060a1d44a",
+  "state": "ready",
+  "createdUTC": "2026-12-13T05:49:53.908322+00:00"
+}
