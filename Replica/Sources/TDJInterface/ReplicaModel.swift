@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import Observation
 import TDJCore
+import os
 #if os(iOS)
     import UIKit
 #endif
@@ -136,8 +137,10 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     @ObservationIgnored var deckRecallWriteTask: Task<Void, Never>?
     let deckRecallWriter = CoalescingFileWriter<[DeckID: DeckRecall]>()
     var deckRecallURL: URL { store.root.appendingPathComponent(".deck-recall-v1.json") }
+    @ObservationIgnored private let gridSyncDeckGeneration = OSAllocatedUnfairLock(initialState: UInt64(0))
     public var loaded: [DeckID: String] = [:] {
         didSet {
+            if loaded != oldValue { gridSyncDeckGeneration.withLock { $0 &+= 1 } }
             for deck in DeckID.allCases where loaded[deck] != nil && loaded[deck] != oldValue[deck] {
                 lastLoadedDeck = deck
             }
@@ -1098,7 +1101,20 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     private var deckAnalysisTasks: [DeckID: Task<Void, Never>] = [:]
     private var deckAnalysisAttempts: [DeckID: UUID] = [:]
     private var loadTokens: [DeckID: UUID] = [:]
-    private var committedTrackIDs: [DeckID: String] = [:]
+    private var committedTrackIDs: [DeckID: String] = [:] {
+        didSet {
+            if committedTrackIDs != oldValue { gridSyncDeckGeneration.withLock { $0 &+= 1 } }
+        }
+    }
+
+    func gridSyncDeckProtection() -> (trackIDs: Set<String>, check: ExternalLibrarySyncCheck) {
+        let generation = gridSyncDeckGeneration
+        let expected = generation.withLock { $0 }
+        let trackIDs = Set(loaded.values).union(committedTrackIDs.values).union(pendingPreparations.keys)
+        return (trackIDs, {
+            guard generation.withLock({ $0 == expected }) else { throw WaveformWorkPaused() }
+        })
+    }
 
     public init(
         root: URL, playback: PlaybackController? = nil, recordingsDirectory: URL? = nil,

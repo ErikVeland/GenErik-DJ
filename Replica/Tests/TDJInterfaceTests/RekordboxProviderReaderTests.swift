@@ -60,6 +60,105 @@ private struct RekordboxProviderFixture {
     }
 }
 
+@MainActor private func savedGridReviewFixture(_ source: RekordboxProviderFixture) async throws
+    -> (ReplicaModel, ExternalLibrarySyncStore, ExternalLibrarySyncState, RekordboxProviderReader)
+{
+    let initial = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: 48_000)
+    let key = MusicalKey(tonic: 10, mode: .minor)
+    var library = source.library
+    library.tracks[0].preparation = .init(grid: initial, correctedKey: key, gridIsManual: true)
+    let workspace = try WorkspaceStore(root: source.root.appendingPathComponent("application"))
+    try workspace.save(library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    model.performance.cues[library.tracks[0].id] = [2: .init(frame: 12_000, kind: .cue)]
+    let id = source.state.libraryID
+    let mediaIdentity = ExternalFieldState.value(library.tracks[0].id)
+    let baseline = ExternalLibrarySnapshot(
+        kind: .rekordbox, libraryID: id, sourceRevision: "common-grid",
+        tracks: [
+            .init(
+                identity: .init(libraryID: id, nativeID: "101"), mediaIdentity: mediaIdentity, key: .value(key),
+                beatGrid: .value(.init(fixed: initial)), cues: .cleared)
+        ], playlists: [])
+    let pending = ExternalLibrarySyncState(
+        kind: .rekordbox, libraryID: id, commonSnapshot: baseline, localRevision: "l1",
+        externalRevision: baseline.sourceRevision, trackLinks: source.state.trackLinks)
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let reader = RekordboxProviderReader(access: access)
+    let state = try await reader.authoriseSelectedFiles(
+        export: source.xml, mediaByNativeID: ["101": source.reviewed], state: pending, checkWorkAllowed: {})
+    let store = try ExternalLibrarySyncStore(root: source.root.appendingPathComponent("sync-state"))
+    try store.save(state)
+    return (model, store, state, reader)
+}
+
+@Test @MainActor func rekordboxProviderAppliesAndConfirmsSuccessiveReviewedGrids() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, store, state, reader) = try await savedGridReviewFixture(source)
+    let id = source.library.tracks[0].id
+    let cues = model.performance.cues
+    let export = try Data(contentsOf: source.xml)
+    let review = try await model.reviewSavedRekordboxGrids(libraryID: state.libraryID, in: store, using: reader)
+    #expect(review.proposal.conflicts.isEmpty && review.proposal.writes.map(\.target) == [.local])
+    #expect(try model.store.load(includeWaveforms: false).track(id: id)?.grid?.anchorFrame == 0)
+
+    try await model.applyReviewedRekordboxGrids(review, using: reader)
+    let saved = try model.store.load(includeWaveforms: false).track(id: id)
+    #expect(saved?.grid?.anchorFrame == 6_000)
+    #expect(model.library.track(id: id)?.preparation == saved?.preparation)
+    #expect(model.performance.cues == cues)
+    #expect(try Data(contentsOf: source.xml) == export)
+    let confirmed = try store.load(kind: .rekordbox, libraryID: state.libraryID)
+    let track = try #require(saved)
+    let fixed = try #require(track.grid)
+    #expect(confirmed?.commonSnapshot.tracks.first?.beatGrid == .value(.init(fixed: fixed)))
+    #expect(confirmed?.commonSnapshot.tracks.first?.cues == .cleared)
+    #expect(confirmed?.commonSnapshot.tracks.first?.key == state.commonSnapshot.tracks.first?.key)
+
+    let xml = try String(contentsOf: source.xml, encoding: .utf8)
+    let marker = #"<TEMPO Inizio="0.125" Bpm="120" Metro="4/4" Battito="1"/>"#
+    let later = #"<TEMPO Inizio="4.125" Bpm="125" Metro="4/4" Battito="1"/>"#
+    try Data(xml.replacingOccurrences(of: marker, with: marker + later).utf8).write(to: source.xml)
+    let next = try await model.reviewSavedRekordboxGrids(libraryID: state.libraryID, in: store, using: reader)
+    #expect(next.proposal.conflicts.isEmpty && next.proposal.writes.map(\.target) == [.local])
+    try await model.applyReviewedRekordboxGrids(next, using: reader)
+    let reopened = try model.store.load(includeWaveforms: false)
+    let map = try #require(reopened.track(id: id)?.adaptiveMap)
+    #expect(map.anchors.prefix(2).map(\.frame) == [6_000, 198_000])
+    let updated = try store.load(kind: .rekordbox, libraryID: state.libraryID)
+    let expected = try ExternalLibraryBeatGrid(adaptive: map)
+    #expect(updated?.commonSnapshot.tracks.first?.beatGrid == .value(expected))
+}
+
+enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
+
+@Test(arguments: ReviewedGridInterruption.allCases)
+@MainActor func rekordboxProviderRejectsProtectedAndStaleAppGridReviews(change: ReviewedGridInterruption) async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, store, state, reader) = try await savedGridReviewFixture(source)
+    let review = try await model.reviewSavedRekordboxGrids(libraryID: state.libraryID, in: store, using: reader)
+    let original = try Data(contentsOf: model.store.libraryURL)
+    switch change {
+    case .loadedTrack:
+        let protection = model.gridSyncDeckProtection()
+        model.loaded[.a] = source.library.tracks[0].id
+        #expect(throws: WaveformWorkPaused.self) { try protection.check() }
+        await #expect(throws: ExternalLibraryLocalGridSyncError.protectedGrid) {
+            try await model.applyReviewedRekordboxGrids(review, using: reader)
+        }
+    case .changedExport:
+        let export = try String(contentsOf: source.xml, encoding: .utf8)
+        try Data(export.replacingOccurrences(of: "0.125", with: "0.250").utf8).write(to: source.xml)
+        await #expect(throws: RekordboxGridReviewError.staleReview) {
+            try await model.applyReviewedRekordboxGrids(review, using: reader)
+        }
+    }
+    #expect(try Data(contentsOf: model.store.libraryURL) == original)
+    #expect(try store.load(kind: .rekordbox, libraryID: state.libraryID) == state)
+}
+
 @Test func rekordboxProviderReaderChecksOnlyReviewedMediaAndRejectsReplacement() async throws {
     let fixture = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }

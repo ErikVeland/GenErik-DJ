@@ -1,7 +1,7 @@
 import Foundation
 
 package enum ExternalLibraryLocalGridSyncError: LocalizedError, Equatable {
-    case invalidLink, invalidProposal, staleRevision, protectedGrid, invalidGrid
+    case invalidLink, invalidProposal, staleRevision, protectedGrid, invalidGrid, unverifiedSave
 
     package var errorDescription: String? {
         switch self {
@@ -10,6 +10,7 @@ package enum ExternalLibraryLocalGridSyncError: LocalizedError, Equatable {
         case .staleRevision: "The local grid changed. Compare the libraries again."
         case .protectedGrid: "Unload the track or unlock its grid before applying the update."
         case .invalidGrid: "The reviewed grid does not fit the linked audio."
+        case .unverifiedSave: "The saved GenErik grid could not be verified."
         }
     }
 }
@@ -79,6 +80,44 @@ package struct ExternalLibraryLocalGridSync: Sendable {
             base: gridFields(in: state.commonSnapshot), local: local, external: gridFields(in: external))
         try checkWorkAllowed()
         return proposal
+    }
+
+    package func confirmedCheckpoint(
+        for proposal: ExternalLibrarySyncProposal, external: ExternalLibrarySnapshot, savedLibrary: LibrarySnapshot,
+        checkWorkAllowed: () throws -> Void
+    ) throws -> ExternalLibrarySyncState {
+        guard proposal.conflicts.isEmpty, external.kind == state.kind, external.libraryID == state.libraryID,
+            external.sourceRevision == proposal.externalRevision
+        else { throw ExternalLibraryLocalGridSyncError.invalidProposal }
+        let saved = try capture(library: savedLibrary, checkWorkAllowed: checkWorkAllowed)
+        let localTracks = try ExternalLibrarySyncMerger.trackMap(saved)
+        let externalTracks = try ExternalLibrarySyncMerger.trackMap(external)
+        for write in proposal.writes where write.target == .local {
+            try checkWorkAllowed()
+            guard case .track(let identity) = write.itemIdentity, write.fields.beatGrid != .unknown,
+                localTracks[identity]?.beatGrid == write.fields.beatGrid
+            else { throw ExternalLibraryLocalGridSyncError.unverifiedSave }
+        }
+        let base = state.commonSnapshot
+        let tracks = try base.tracks.map { original in
+            try checkWorkAllowed()
+            guard case .value = original.mediaIdentity, let local = localTracks[original.identity],
+                let vendor = externalTracks[original.identity], local.mediaIdentity == original.mediaIdentity,
+                vendor.mediaIdentity == original.mediaIdentity, local.beatGrid != .unknown,
+                local.beatGrid == vendor.beatGrid
+            else { return original }
+            var updated = original
+            updated.beatGrid = local.beatGrid
+            return updated
+        }
+        let checkpoint = ExternalLibrarySnapshot(
+            kind: base.kind, libraryID: base.libraryID, sourceRevision: base.sourceRevision,
+            tracks: tracks, playlists: base.playlists)
+        return .init(
+            kind: state.kind, libraryID: state.libraryID, commonSnapshot: checkpoint,
+            localRevision: state.localRevision,
+            externalRevision: state.externalRevision, trackLinks: state.trackLinks,
+            documentBookmark: state.documentBookmark)
     }
 
     func stage(

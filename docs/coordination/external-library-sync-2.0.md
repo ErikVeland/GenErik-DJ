@@ -174,6 +174,14 @@ The service validates the latest local grid revision, linked audio clock and eve
 
 All 103 focused Swift tests and the iOS ARM64 syntax check passed. The host cases save and reopen fixed and adaptive grids, preserve an explicit clear, and reject an unsafe two-track batch. They cover a locked grid, a newer edit, a busy gate, a mismatched clock and a protected track. Evidence is in `TestBuilds/r994-reviewed-external-grids/`.
 
+### Review grids from a saved rekordbox export
+
+The app model opens the saved export and compares its linked grids with GenErik and the last common snapshot. Applying a review repeats the comparison before requesting a library save. Tracks on a deck and tracks with pending preparation remain protected. A deck load or replacement during staging invalidates the protection check before the save.
+
+The app reads the saved library and verified export again before it updates the last common grid values. It records only matching grids on matching linked media. Cue and key history stay in the common snapshot. App review controls, vendor write-back and physical playback acceptance remain open. [App grid review](../../Replica/Sources/TDJInterface/RekordboxGridReview.swift)
+
+All 105 focused Swift tests and the iOS ARM64 syntax check passed. The host tests apply a fixed grid and then an adaptive grid for the same record. They verify exact anchor positions after reopening the library and reject a stale export and a newly loaded target. Evidence is in `TestBuilds/r994-saved-rekordbox-grids/`.
+
 ### Recall stored memory cues and loops
 
 The loop-length menu in the existing deck utility strip offers stored memory points when the loaded track has them. Choose **Park at memory cue or loop** to pause that deck at the stored source frame. A memory loop keeps its exact start and end for the next Play. A memory cue clears the previous loop. The menu retains the saved order and repeated entries. Deck reloads and newer mark edits invalidate stale menu selections. [rekordbox memory call](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=140) · [Deck controls](../../Replica/Sources/TDJInterface/PerformanceControls.swift)
