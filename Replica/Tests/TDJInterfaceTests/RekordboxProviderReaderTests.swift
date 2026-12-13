@@ -60,6 +60,83 @@ private struct RekordboxProviderFixture {
     }
 }
 
+@Test func rekordboxProviderCreatesAReviewedLinkWithOnlyAgreedBaselineFields() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    var library = source.library
+    let id = library.tracks[0].id
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 6_000, sampleRate: 48_000)
+    library.tracks[0].preparation.grid = grid
+    var performance = PerformancePreparation()
+    performance.memoryMarksByTrack = [id: [.init(frame: 24_000, loopEnd: 72_000, kind: .loop)]]
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = RekordboxLinkSetup(access: access)
+    let store = try ExternalLibrarySyncStore(root: source.root.appendingPathComponent("sync-state"))
+    let preview = try await setup.prepare(
+        export: source.xml, mediaByNativeID: ["101": source.reviewed], library: library, performance: performance,
+        completeMemoryMarkExport: true, checkWorkAllowed: {})
+    #expect(preview.matches.map(\.nativeID) == ["101"])
+    #expect(preview.matches.map(\.localTrackID) == [id])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path).isEmpty)
+
+    let saved = try await setup.save(
+        preview, in: store, library: library, performance: performance, checkWorkAllowed: {})
+    #expect(saved.commonSnapshot.tracks.count == 1 && saved.trackLinks.count == 1)
+    #expect(saved.commonSnapshot.tracks[0].beatGrid == .value(.init(fixed: grid)))
+    #expect(saved.commonSnapshot.tracks[0].memoryMarks == .unknown)
+    let reopened = try store.load(kind: .rekordbox, libraryID: saved.libraryID)
+    #expect(reopened == saved)
+    let external = try await RekordboxProviderReader(access: access).readSaved(
+        state: saved, library: library, completeMemoryMarkExport: true, checkWorkAllowed: {})
+    #expect(external.tracks.first?.mediaIdentity == .value(id))
+    #expect(external.tracks.first?.memoryMarks != .unknown)
+    await #expect(throws: RekordboxLinkSetupError.alreadyLinked) {
+        try await setup.save(preview, in: store, library: library, performance: performance, checkWorkAllowed: {})
+    }
+}
+
+@Test func rekordboxProviderRejectsUnmatchedAndAmbiguousInitialLinks() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = RekordboxLinkSetup(access: access)
+    await #expect(throws: RekordboxLinkSetupError.ambiguousTrack) {
+        try await setup.prepare(
+            export: source.xml, mediaByNativeID: ["101": source.reviewed, "202": source.unused],
+            library: source.library,
+            performance: PerformancePreparation(), checkWorkAllowed: {})
+    }
+    await #expect(throws: RekordboxLinkSetupError.unmatchedTrack) {
+        try await setup.prepare(
+            export: source.xml, mediaByNativeID: ["999": source.reviewed], library: source.library,
+            performance: PerformancePreparation(), checkWorkAllowed: {})
+    }
+    try Data(repeating: 0x11, count: source.audio.count).write(to: source.reviewed)
+    await #expect(throws: RekordboxLinkSetupError.unmatchedTrack) {
+        try await setup.prepare(
+            export: source.xml, mediaByNativeID: ["101": source.reviewed], library: source.library,
+            performance: PerformancePreparation(), checkWorkAllowed: {})
+    }
+}
+
+@Test func rekordboxProviderRejectsAnInitialLinkReviewAfterTheExportChanges() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = RekordboxLinkSetup(access: access)
+    let store = try ExternalLibrarySyncStore(root: source.root.appendingPathComponent("sync-state"))
+    let preview = try await setup.prepare(
+        export: source.xml, mediaByNativeID: ["101": source.reviewed], library: source.library,
+        performance: PerformancePreparation(), checkWorkAllowed: {})
+    let text = try String(contentsOf: source.xml, encoding: .utf8)
+    try Data(text.replacingOccurrences(of: "0.125", with: "0.250").utf8).write(to: source.xml)
+    await #expect(throws: RekordboxLinkSetupError.staleReview) {
+        try await setup.save(
+            preview, in: store, library: source.library, performance: PerformancePreparation(), checkWorkAllowed: {})
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path).isEmpty)
+}
+
 @MainActor private func savedGridReviewFixture(_ source: RekordboxProviderFixture) async throws
     -> (ReplicaModel, ExternalLibrarySyncStore, ExternalLibrarySyncState, RekordboxProviderReader)
 {

@@ -185,10 +185,10 @@ public struct ExternalLibrarySyncStore: Sendable {
     }
 
     package func save(
-        _ state: ExternalLibrarySyncState, replacing expected: ExternalLibrarySyncState,
+        _ state: ExternalLibrarySyncState, replacing expected: ExternalLibrarySyncState?,
         checkWorkAllowed: () throws -> Void = {}
     ) throws {
-        guard state.kind == expected.kind, state.libraryID == expected.libraryID else {
+        if let expected, state.kind != expected.kind || state.libraryID != expected.libraryID {
             throw ExternalLibrarySyncStoreError.invalidState
         }
         try Self.writeLock.withLock {

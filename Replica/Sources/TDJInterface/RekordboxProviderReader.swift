@@ -17,6 +17,17 @@ struct RekordboxProviderReader: Sendable {
         self.access = access
     }
 
+    func readDocument(
+        at url: URL, requireScope: Bool, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> RekordboxXMLDocument {
+        let bytes = try await access.read(
+            at: url, maximumBytes: RekordboxXMLDocument.maximumBytes, requireScope: requireScope,
+            checkWorkAllowed: checkWorkAllowed)
+        return try await work.run {
+            Result { try RekordboxXMLDocument.read(bytes, checkWorkAllowed: checkWorkAllowed) }
+        }.get()
+    }
+
     func authoriseSelectedFiles(
         export: URL, mediaByNativeID: [String: URL], state: ExternalLibrarySyncState,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
@@ -94,12 +105,7 @@ struct RekordboxProviderReader: Sendable {
                 try check()
                 guard state.kind == .rekordbox else { throw ExternalLibrarySyncStoreError.invalidState }
                 let links = try state.validatedTrackLinks()
-                let bytes = try await access.read(
-                    at: xmlURL, maximumBytes: RekordboxXMLDocument.maximumBytes, requireScope: requireScope,
-                    checkWorkAllowed: check)
-                let document = try await work.run {
-                    Result { try RekordboxXMLDocument.read(bytes, checkWorkAllowed: check) }
-                }.get()
+                let document = try await readDocument(at: xmlURL, requireScope: requireScope, checkWorkAllowed: check)
                 var media: [String: ExternalLibraryRevision] = [:]
                 for track in document.tracks {
                     try check()

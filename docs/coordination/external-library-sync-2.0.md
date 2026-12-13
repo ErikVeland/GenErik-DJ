@@ -130,6 +130,14 @@ A stale, moved or revoked export requires selection again. A missing or inaccess
 
 All 92 focused Swift tests and the iOS ARM64 syntax check passed. The host tests reopen a saved state, reread an edited export and reject a moved export and revoked access. They use Apple bookmarks for disposable files and inject access decisions. iPad file-provider access after restart and vendor round trips still need qualification. Evidence is in `TestBuilds/r994-rekordbox-reopen/`.
 
+### Create the first reviewed track links
+
+The setup service takes a selected rekordbox export and explicit record-to-file selections. It links a record only when the selected media has exactly one existing GenErik track with the same file hash. It rejects unmatched or ambiguous selections before it can save a link. It uses the export's native ID and canonical location and keeps the selected file's bookmark.
+
+The preview shows the proposed track pairs. Confirmation opens the files again and checks the reviewed evidence against the current local library. The first common snapshot records agreed grids and observed cue fields. Differences remain unresolved for review. Saving creates one new sync record and protects an existing record for the same export. Track entries and media stay in place. [Link setup](../../Replica/Sources/TDJInterface/RekordboxLinkSetup.swift)
+
+All 108 focused Swift tests and the iOS ARM64 syntax check passed. The host tests create and reopen a link, confirm an agreed grid, retain a differing memory cue for review, and refuse an ambiguous match, changed export or second save for the same export. Evidence is in `TestBuilds/r994-first-rekordbox-link/`.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.
