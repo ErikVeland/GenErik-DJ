@@ -116,7 +116,7 @@ Use the developer Settings area and the existing record picker and playback gate
 - [x] Test collection selection, review, save and reopen through the Settings controller.
 - [x] Test missing media access and a busy deck through that controller.
 - [x] Wire the Settings page and run the focused host checks.
-- [ ] Verify that the signed iPad build includes the Settings page.
+- [x] Verify that [signed iPad build 333](../../testing/builds/333.json) includes the Settings page.
 
 ### Task 3: Write and verify Traktor Pro changes
 

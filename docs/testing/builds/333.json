@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Use Traktor Pro links in developer Library & Preparation to review a test collection and check saved audio access. Vendor write-back and physical acceptance remain open.",
+  "sourceCommit": "4507aa48041cc8391fe11e2227c14472d886d06d",
+  "sourceSHA256": "4705f207452376199029f17c47e090f88b18c4cae2155714a434700d2f08e5b9",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 147.77,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-333.log",
+  "build": 333,
+  "app": "TestBuilds/ipad/333/GenErikDJ.app",
+  "appSHA256": "b0adb8ea09b8170bc7d0c3862d3208f98d73f1f578c7adf9307c4f307378ac73",
+  "state": "ready",
+  "createdUTC": "2026-12-13T05:20:46.644689+00:00"
+}
