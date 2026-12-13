@@ -383,6 +383,29 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
 
 @Test(arguments: [48_000.0, 96_000.0])
 @MainActor func longSavedLoopTempoReturnKeepsFluxDestination(outputRate: Double) async throws {
+    let result = try await renderLongSavedLoopTempoReturn(outputRate: outputRate)
+    #expect(result.exit == 48_708)
+}
+
+@Test @MainActor func longSavedLoopTempoReturnKeepsPreparedPhaseAtHalfReferenceRate() async throws {
+    let reference = try await renderLongSavedLoopTempoReturn(outputRate: 44_100)
+    let halfRate = try await renderLongSavedLoopTempoReturn(outputRate: 22_050)
+    #expect(halfRate.exit == reference.exit)
+    for (full, half) in [(reference.left, halfRate.left), (reference.right, halfRate.right)] {
+        let downsampled = stride(from: 0, to: full.count, by: 2).map { full[$0] }
+        try #require(half.count == downsampled.count)
+        let power = downsampled.reduce(Float(0)) { $0 + $1 * $1 }
+        let error = zip(half, downsampled).reduce(Float(0)) { sum, pair in
+            let difference = pair.0 - pair.1
+            return sum + difference * difference
+        }
+        #expect(power > 0 && error < power * 0.0004)
+    }
+}
+
+@MainActor private func renderLongSavedLoopTempoReturn(outputRate: Double) async throws
+    -> (exit: Double, left: [Float], right: [Float])
+{
     let rate = 44_100.0
     let loop = rate..<(rate * 9)
     let core = try SampleTransport(sampleRate: outputRate)
@@ -401,11 +424,17 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     let peer = try tonalAsset(rate: rate, seconds: 24)
     try core.play(deck: .b, generation: core.load(peer, deck: .b, grid: grid, synced: false))
 
-    func advance(from start: Int, to end: Int) {
+    var left = [Float]()
+    var right = [Float]()
+    func advance(from start: Int, to end: Int, capture: Bool = false) {
         let first = Int((Double(start) * outputRate / rate).rounded())
         let last = Int((Double(end) * outputRate / rate).rounded())
         for offset in stride(from: first, to: last, by: 128) {
-            _ = core.renderOffline(frames: min(last - offset, 128))
+            let pcm = core.renderOffline(frames: min(last - offset, 128))
+            if capture {
+                left.append(contentsOf: pcm.left)
+                right.append(contentsOf: pcm.right)
+            }
         }
     }
 
@@ -414,15 +443,16 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     try core.setFreeRate(0.5, deck: .a, generation: generation)
     advance(from: 564_736, to: 568_832)
     try core.setFreeRate(0.625, deck: .a, generation: generation)
-    advance(from: 568_832, to: 572_928)
+    advance(from: 568_832, to: 572_416)
+    advance(from: 572_416, to: 572_928, capture: true)
 
     try core.submit(.promoteHotcue(.a, generation, frame: loop.lowerBound, quantum: 0))
     try core.submit(.releasePromotedHotcue(.a, generation, loopStart: loop.lowerBound, loopEnd: loop.upperBound))
     core.processControlsWhileIdle()
 
     let state = try #require(core.snapshot()?.a)
-    #expect(state.jumpPending)
-    #expect(state.pendingLoopPosition == 48_708)
+    try #require(state.jumpPending)
+    return (try #require(state.pendingLoopPosition), left, right)
 }
 
 @Test(arguments: [false, true])

@@ -3208,6 +3208,14 @@ static double adjacent_reference_frame(double frame) {
     return frame <= closest ? closest - 1 : closest + 1;
 }
 
+static bool held_saved_loop_uses_reference_clock(double output_rate) {
+    if (output_rate >= 44100)
+        return output_rate > 44100;
+    // The lower output clock must preserve the reference frames on both sides of the lead.
+    double step = 44100 / output_rate;
+    return step == floor(step) && fmod(SAVED_LOOP_TEMPO_LEAD, step) == 0;
+}
+
 static uint64_t saved_loop_tempo_lead(double output_rate) {
     return (uint64_t)round(SAVED_LOOP_TEMPO_LEAD * output_rate / 44100);
 }
@@ -3296,7 +3304,8 @@ static saved_loop_tempo_change plan_saved_loop_tempo_change(tdj_engine *e, int i
     double source_scale = d->asset->rate / 44100;
     double position = d->position / source_scale;
     saved_loop_cache *preview_slot = e->active_saved_loop_cache[index];
-    bool prepared_held = held && e->rate > 44100 && preview_slot && saved_loop_cache_matches(e, d, preview_slot);
+    bool prepared_held = held && held_saved_loop_uses_reference_clock(e->rate) &&
+        preview_slot && saved_loop_cache_matches(e, d, preview_slot);
     if (prepared_held) {
         position = saved_loop_cache_reference_position(preview_slot, d->position, e->rate, e->frame,
                                                        t->saved_loop_preview_phase) / source_scale;
@@ -3987,7 +3996,7 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     d->position = entry;
     d->prepared_end_speed = 0;
     double preview_phase = 0;
-    if (held && e->rate > 44100 && !change->starts_past_loop) {
+    if (held && held_saved_loop_uses_reference_clock(e->rate) && !change->starts_past_loop) {
         // Recover the reference deadline before its output-frame rounding.
         double reference_deadline = round((double)change->deadline * 44100 / e->rate);
         preview_phase = reference_deadline - PREPARED_HOTCUE_FADE_LEAD - (double)e->frame * 44100 / e->rate;
@@ -4917,7 +4926,9 @@ static int release_promoted_hotcue_loop(tdj_engine *e, const tdj_command *c, dec
         bool reference_projection = d->keylock && !d->map.count;
         if (reference_projection && !d->synced && d->state == TDJ_PLAYING) {
             saved_loop_cache *slot = e->active_saved_loop_cache[c->deck];
-            if (e->rate > 44100 && slot && saved_loop_cache_matches(e, d, slot))
+            bool reference_head = e->rate > 44100 ||
+                (transition->saved_loop_preview_phase && held_saved_loop_uses_reference_clock(e->rate));
+            if (reference_head && slot && saved_loop_cache_matches(e, d, slot))
                 report = saved_loop_cache_reference_position(slot, report, e->rate, e->frame,
                                                              transition->saved_loop_preview_phase);
             else

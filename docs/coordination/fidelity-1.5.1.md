@@ -416,6 +416,18 @@ Resident and streamed playback matched sample for sample, with no missed source 
 
 The Swift regression passed at both output rates. All 18 focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-long-tempo-output/`.
 
+### R994 Prepared tempo phase at 11.025 and 22.05 kHz
+
+At these output rates each sample spans a whole number of TDJ1 reference frames. The 512-frame lead also spans a whole number of output samples. The held loop keeps the prepared cache on that reference clock through the next tempo edit and Flux lift.
+
+The 96 stereo comparisons use two excerpts, both Sync settings and two callback schedules. They match all 192 tempo deadlines and all 96 Flux deadlines and source positions. The largest settled error fell from 33.95% to 0.23% relative stereo RMS at 11.025 kHz and from 33.82% to 0.23% at 22.05 kHz. All measured fades improved. The largest fade error is 21.30% at 11.025 kHz and 20.32% at 22.05 kHz.
+
+All 216 controls from 44.1 to 192 kHz reproduced the previous audio, deadlines and positions. At 88.2 and 192 kHz the host replays also match the TDJ1 deadlines and Flux destinations. Their largest settled errors are 0.104% and 0.128%.
+
+The broader prototype still needs work at 16, 24 and 32 kHz. At 24 kHz two reference command frames can map to the same output sample. The prototype selected an earlier read and increased the largest Flux destination difference from six to eleven source frames.
+
+The Swift stereo regression failed before the fix. All ten focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Eight replays that lacked the alternate cache kept audible playback and completed Flux. A fresh run of the supplied ARMv7 executable produced the same stereo reference bytes in the before-wrap case. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-long-tempo-additional-rates/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)
