@@ -102,38 +102,40 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
     tdj_snapshot snapshot{};
     assert(tdj_read_snapshot(engine, &snapshot));
     assert(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_enabled && snapshot.a.last_start_frame == block);
-    if (test == SavedLoopCase::ready) {
+    if (test == SavedLoopCase::ready)
         assert(audio.back() > 0.4f);
-        if (promote) {
-            tdj_command flux{};
-            flux.kind = TDJ_FLUX;
-            flux.flag = 1;
-            flux.generation = 1;
-            assert(tdj_submit(engine, flux));
-            tdj_command play{};
-            play.kind = TDJ_PLAY;
-            play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
-            play.generation = 1;
-            play.value = 8820;
-            assert(tdj_submit(engine, play));
-            tdj_command lift{};
-            lift.kind = TDJ_LOOP;
-            lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
-            lift.generation = 1;
-            lift.value = 8820;
-            lift.value2 = loop_end;
-            assert(tdj_submit(engine, lift));
-            audio.clear();
-            for (unsigned call = 0; call < 160; ++call) {
-                checking = true;
-                tdj_render(engine, block, left, right);
-                checking = false;
-                audio.insert(audio.end(), left, left + block);
-            }
-            assert(tdj_read_snapshot(engine, &snapshot));
-            assert(snapshot.a.state == TDJ_PLAYING && !snapshot.a.loop_enabled);
-            assert(snapshot.a.source_frame > (request.first_frame + cache_frames) * request.speed);
+    if (promote) {
+        tdj_command flux{};
+        flux.kind = TDJ_FLUX;
+        flux.flag = 1;
+        flux.generation = 1;
+        assert(tdj_submit(engine, flux));
+        tdj_command play{};
+        play.kind = TDJ_PLAY;
+        play.flag = TDJ_PLAY_PROMOTE_HOTCUE;
+        play.generation = 1;
+        play.value = 8820;
+        assert(tdj_submit(engine, play));
+        tdj_command lift{};
+        lift.kind = TDJ_LOOP;
+        lift.flag = TDJ_LOOP_RELEASE_PROMOTED_HOTCUE;
+        lift.generation = 1;
+        lift.value = 8820;
+        lift.value2 = loop_end;
+        assert(tdj_submit(engine, lift));
+        audio.clear();
+        for (unsigned call = 0; call < 160; ++call) {
+            checking = true;
+            tdj_render(engine, block, left, right);
+            checking = false;
+            audio.insert(audio.end(), left, left + block);
         }
+        assert(tdj_read_snapshot(engine, &snapshot));
+        assert(snapshot.a.state == TDJ_PLAYING && !snapshot.a.loop_enabled);
+        if (test == SavedLoopCase::ready)
+            assert(snapshot.a.source_frame > (request.first_frame + cache_frames) * request.speed);
+    }
+    if (test == SavedLoopCase::ready) {
         tdj_saved_loop_cache_expect(engine, 0, 8);
         request.ticket = 8;
         assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames) == promote);
@@ -172,6 +174,14 @@ static void check_saved_loop_cache() {
         assert(std::abs(release[frame] - release[frame - 1]) < 0.03f);
     auto short_release = saved_loop_preview(asset, SavedLoopCase::ready, true, true);
     assert(std::abs(short_release[2048]) < 0.1f);
+    const auto cold_release = saved_loop_preview(asset, SavedLoopCase::cold, true);
+    const auto late_release = saved_loop_preview(asset, SavedLoopCase::late, true);
+    assert(late_release[2048] > cold_release[2048] + 0.2f);
+    assert(late_release.front() == cold_release.front());
+    for (size_t frame = 1; frame < late_release.size(); ++frame)
+        assert(std::abs(late_release[frame] - late_release[frame - 1]) < 0.03f);
+    assert(saved_loop_preview(asset, SavedLoopCase::staleTicket, true) == cold_release);
+    assert(saved_loop_preview(asset, SavedLoopCase::wrongBounds, true) == cold_release);
     assert(allocations == 0);
     tdj_asset_destroy(asset);
     std::puts("One saved-loop cache stayed immutable through wrap. Seven fallback cases reproduced cold PCM.");

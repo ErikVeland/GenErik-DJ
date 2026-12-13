@@ -299,6 +299,7 @@ typedef struct {
     unsigned length, remaining, requested;
     unsigned preview_fade, pad_scratch_tail;
     bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
+    bool retry_queued_loop_cache;
     bool pad_scratch_waiting, pad_preview_returned;
     uint64_t pad_scratch_wait_started, pad_preview_mixed_through, queued_waveform_request;
     hotcue_transition hotcue, press_tail;
@@ -307,7 +308,7 @@ typedef struct {
     scratch_motion motion;
     scratch_flux_clock loop_exit_clock;
     loop_resampler loop_playback;
-    uint64_t loop_playback_frame, preview_silent_until, queued_loop_cache_ticket, queued_loop_alternate_ticket;
+    uint64_t loop_playback_frame, preview_silent_until, recall_loop_cache_ticket, recall_loop_alternate_ticket;
     double saved_loop_report_phase, saved_loop_preview_phase, saved_loop_exit_reference, preview_retire_end_reference;
 } dry_transition;
 
@@ -865,8 +866,9 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->hotcue.hold_cue = false;
     t->preview_fade = 0;
     t->preview_started = false;
-    t->queued_loop_cache_ticket = 0;
-    t->queued_loop_alternate_ticket = 0;
+    t->recall_loop_cache_ticket = 0;
+    t->recall_loop_alternate_ticket = 0;
+    t->retry_queued_loop_cache = false;
     t->saved_loop_preview_phase = 0;
     t->preview_retiring = false;
     t->preview_retire_end_reference = 0;
@@ -4105,6 +4107,8 @@ static void begin_saved_loop_tempo_change(tdj_engine *e, int index, unsigned len
     t->remaining = 0;
 }
 
+static void take_saved_loop_cache(tdj_engine *e, int index, deck *d, uint64_t ticket, uint64_t alternate, double cue);
+
 static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline, unsigned length, double prepared_step) {
     deck *d = &e->decks[index];
     dry_transition *transition = &e->transitions[index];
@@ -4134,6 +4138,18 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     if (waiting_for_file && !d->map.count)
         entry = prepared_hotcue_preroll(tail.cue, d->asset->rate, source_rate(e, d), d->keylock);
     saved_loop_cache *slot = e->active_saved_loop_cache[index];
+    bool admitted_at_lift = false;
+    if (!slot && !has_tempo_change && !replaces_exit && (tail.tail_count == length || waiting_for_file) &&
+        (transition->recall_loop_cache_ticket || transition->recall_loop_alternate_ticket)) {
+        // Capture the live preview tail before using the newly prepared release.
+        take_saved_loop_cache(e, index, d, transition->recall_loop_cache_ticket,
+                              transition->recall_loop_alternate_ticket, d->loop_start);
+        slot = e->active_saved_loop_cache[index];
+        admitted_at_lift = slot != NULL;
+    }
+    transition->recall_loop_cache_ticket = 0;
+    transition->recall_loop_alternate_ticket = 0;
+    transition->retry_queued_loop_cache = false;
     if (!has_tempo_change && slot && (tail.tail_count == length || waiting_for_file)) {
         double prepared_entry = prepared_hotcue_preroll(tail.cue, d->asset->rate, slot->request.speed, true);
         bool through_end = saved_loop_cache_covers_end(e, d, slot, prepared_entry);
@@ -4211,6 +4227,8 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
     transition->hotcue = tail;
     if (!tail.prepared_release)
         reset_deck_keylock(e, index);
+    else if (admitted_at_lift)
+        reset_deck_keylock_voice(e, index);
 }
 
 static bool tapers_unity_saved_loop_end(tdj_engine *e, deck *d, const hotcue_transition *fade) {
@@ -4680,9 +4698,12 @@ static int start_hotcue(tdj_engine *e, const tdj_command *c, deck *d, bool previ
     }
     if (status == TDJ_OK && preview && (prepared_loop || !d->loop_enabled)) {
         take_saved_loop_cache(e, c->deck, d, c->saved_loop_cache_ticket, c->saved_loop_alternate_ticket, c->value);
-        if (prepared_loop && d->keylock && d->state == TDJ_QUEUED && !e->active_saved_loop_cache[c->deck]) {
-            e->transitions[c->deck].queued_loop_cache_ticket = c->saved_loop_cache_ticket;
-            e->transitions[c->deck].queued_loop_alternate_ticket = c->saved_loop_alternate_ticket;
+        if (prepared_loop && d->keylock && !e->active_saved_loop_cache[c->deck]) {
+            dry_transition *transition = &e->transitions[c->deck];
+            transition->recall_loop_cache_ticket = c->saved_loop_cache_ticket;
+            transition->recall_loop_alternate_ticket = c->saved_loop_alternate_ticket;
+            transition->retry_queued_loop_cache = d->state == TDJ_QUEUED &&
+                (c->saved_loop_cache_ticket || c->saved_loop_alternate_ticket);
         }
         saved_loop_cache *pad = replaces_freeze_voice ? pad_preview_cache(e, c->deck) : NULL;
         if (pad && d->state == TDJ_PLAYING && d->position == c->value) {
@@ -8813,12 +8834,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             if (playing)
                 d->has_started = true;
             if (playing && transition->preview_fade && !transition->preview_started) {
-                if (transition->queued_loop_cache_ticket || transition->queued_loop_alternate_ticket) {
+                if (transition->retry_queued_loop_cache) {
                     if (transition->saved_loop_audition && d->loop_enabled && !e->active_saved_loop_cache[i])
-                        take_saved_loop_cache(e, i, d, transition->queued_loop_cache_ticket,
-                                              transition->queued_loop_alternate_ticket, d->loop_start);
-                    transition->queued_loop_cache_ticket = 0;
-                    transition->queued_loop_alternate_ticket = 0;
+                        take_saved_loop_cache(e, i, d, transition->recall_loop_cache_ticket,
+                                              transition->recall_loop_alternate_ticket, d->loop_start);
+                    transition->retry_queued_loop_cache = false;
                 }
                 if (transition->saved_loop_audition && preview_lead &&
                     e->rate != 44100 && d->keylock && synced_fixed_grid(d) &&
