@@ -2,6 +2,8 @@
 
 **GenErik DJ 2.0 RC 3** is signed iPad test build 346. TDJ1 fidelity comparisons, vendor restart checks and physical A10X acceptance remain open. [Release notes](handover-2.0-rc3.md) · [Build record](../testing/builds/346.json)
 
+**Build 348** aligns the prepared opening of a parked saved loop at higher output rates. It also corrects an exact Loop Out read after repeated wraps. [Replay evidence](fidelity-1.5.1.md#r994-prepared-loop-openings-on-the-play-clock) · [Build record](../testing/builds/348.json)
+
 **Build 347** aligns prepared saved-loop Play audio with the 44.1 kHz reference clock at higher output rates. The signed test archive is ready. Physical acceptance stays deferred. [Phase comparison](fidelity-1.5.1.md#r994-reference-sample-phase-during-parked-loop-play) · [Build record](../testing/builds/347.json)
 
 **Build 345** blends into matching prepared Key Lock audio when it arrives after Play from a parked loop. The loop keeps its current source position during the switch. [Delayed Play evidence](fidelity-1.5.1.md#r994-prepared-audio-that-arrives-after-play-from-a-parked-loop) · [Build record](../testing/builds/345.json)

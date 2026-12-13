@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Align the prepared opening of a parked saved loop to the reference Play clock. Keep the fade to live Key Lock and wrap the exact Loop Out reference sample correctly.",
+  "sourceCommit": "42e5371157e2a5c6d52d2a767489945680b96ded",
+  "sourceSHA256": "7b77f902380167da53ab9cbb835aebc379a22fbab6aae449cc8e384dac344eed",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 16.56,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-348.log",
+  "build": 348,
+  "app": "TestBuilds/ipad/348/GenErikDJ.app",
+  "appSHA256": "1c959aae85f6829bc91e89a20554824e04af5daa587e0615a101984a6c527dbe",
+  "state": "ready",
+  "createdUTC": "2026-12-13T08:06:48.473054+00:00"
+}

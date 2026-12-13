@@ -365,6 +365,14 @@ All 576 music comparisons retained their launch, source position and peer contin
 
 The focused native regression reproduced the mismatch before the fix. It passed after the fix with ready and late cache delivery through repeated fractional wraps. The signed iPad archive passed signature, embedded framework and digest checks. The receipts are in `TestBuilds/r994-parked-play-reference-phase/`. The TDJ1 Play pre-roll decision and physical A10X acceptance remain open. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Build 347](../testing/builds/347.json)
 
+### R994 Prepared loop openings on the Play clock
+
+If preparation supplies only the opening, parked-loop Play now reads that PCM on the same 44.1 kHz reference clock as a complete cache. The renderer still fades to live Key Lock at the end of the opening. The complete-cache reader applies its rounding tolerance before wrapping, so an exact Loop Out read uses Loop In. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The 288 paired music cases kept their launch, source position, uninterrupted peer audio and zero missed source reads. The largest opening error at 48 or 96 kHz fell from 11.96% to 0.000008% relative stereo RMS against the resampled 44.1 kHz GenErik control. The 128 higher-rate prepared cases include ready and late delivery. Resident and streamed playback matched and stayed audible after onset.
+
+The native checks reproduced the phase error in a prepared opening and the incorrect reference read on the eighth wrap of a complete cache. Both checks passed after the change. They also verified the fade into live Key Lock. The signed archive and the replay receipts are recorded for build 348. Physical A10X acceptance stays deferred. [Native check](../../Replica/Scripts/keylock-render-check.cpp) · [Build 348](../testing/builds/348.json)
+
 ### R994 Recall at an earlier prepared rate
 
 A deck can retain prepared Key Lock audio for two rates. Recall carried only the ticket for the last selected rate. If the tempo returned to the earlier rate while the peer deck played, GenErik used live Key Lock even when the matching cache was ready.
