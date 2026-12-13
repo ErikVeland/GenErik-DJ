@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Use matching prepared Key Lock audio when Play starts from an armed parked loop. Keep the selected position and queued start time.",
+  "sourceCommit": "60215ce9b3bb46078a8e275e0d73f89904f850fc",
+  "sourceSHA256": "d16d09d0f3bffb48a37580ee8efe27e40c025e99be291e0e53ab6d4e75e3fea1",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 13.7,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-343.log",
+  "build": 343,
+  "app": "TestBuilds/ipad/343/GenErikDJ.app",
+  "appSHA256": "90a9c6e8922c693e698ea4bd214c964b3eba7461a79db238583d0e6f57690e44",
+  "state": "ready",
+  "createdUTC": "2026-12-13T07:10:41.754386+00:00"
+}
