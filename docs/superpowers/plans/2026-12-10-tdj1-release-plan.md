@@ -85,6 +85,11 @@
 
 #### Native fixed-rate Key Lock cache
 
+- [x] Replay TDJ1 Play from an armed loop with and without prepared audio. Record the first read, entry gain and loop bounds.
+- [x] Use matching prepared audio at the first render of an ordinary Play start. Keep the selected frame and queued deadline.
+- [x] Check immediate and queued starts, both cache slots and an invalid cache. [Play evidence](../../coordination/fidelity-1.5.1.md#r994-prepared-audio-on-play-from-a-parked-loop)
+- [ ] Verify the signed iPad build for Play from a parked loop.
+
 - [x] Reproduce the loss of prepared audio after parking a second memory loop. Test return to the first loop with and without performance protection.
 - [x] Reuse the two existing cache slots across loop selections on the same track. Check the exact loop, playback rate and track generation at recall.
 - [x] Verify preview, Flux return and the existing preparation gate. [Memory-loop evidence](../../coordination/fidelity-1.5.1.md#r994-reuse-prepared-audio-when-returning-to-a-memory-loop)

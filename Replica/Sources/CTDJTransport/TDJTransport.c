@@ -4695,6 +4695,21 @@ static void take_saved_loop_cache(tdj_engine *e, int index, deck *d, uint64_t ti
         take_unlooped_preview_cache(e, index, d, cue, 1, FREEZE_WAVEFORM_CACHE_FIRST);
 }
 
+static void take_parked_loop_play_cache(tdj_engine *e, int index, deck *d) {
+    if (!d->keylock || !d->loop_enabled || d->touch_active || d->jump_pending ||
+        d->position < d->loop_start || d->position >= d->loop_end)
+        return;
+    saved_loop_cache_slot *slots = e->saved_loop_caches[index];
+    uint64_t ticket = atomic_load_explicit(&slots[0].ticket, memory_order_acquire);
+    uint64_t alternate = atomic_load_explicit(&slots[TDJ_SAVED_LOOP_ALTERNATE_SLOT].ticket, memory_order_acquire);
+    take_saved_loop_cache(e, index, d, ticket, alternate, d->loop_start);
+    dry_transition *transition = &e->transitions[index];
+    if (e->active_saved_loop_cache[index] && transition->last_l == 0 && transition->last_r == 0) {
+        transition->pending = false;
+        transition->preview_fade = prepared_hotcue_fade_length(e->rate);
+    }
+}
+
 static void retry_held_loop_cache(tdj_engine *e, int index) {
     dry_transition *t = &e->transitions[index];
     deck *d = &e->decks[index];
@@ -8947,8 +8962,11 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             }
             if (playing != transition->playing && !ended_scratch_fade && !ended_pad_scratch) {
                 if (!transition->preview_fade) {
-                    if (!playing || !unlooped_preview_cache(e, i))
+                    if (!playing || !unlooped_preview_cache(e, i)) {
                         transition_request(e, i, 0);
+                        if (playing && !first_slice_read && d->last_start == e->frame)
+                            take_parked_loop_play_cache(e, i, d);
+                    }
                 } else if (playing && transition->last_l == 0 && transition->last_r == 0)
                     transition->pending = false;
             }

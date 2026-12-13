@@ -139,6 +139,43 @@ import Testing
         await model.finishForShutdown()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [44100.0, 48000.0]) @MainActor
+    func playUsesPreparedAudioForParkedMemoryLoop(outputRate: Double) async throws {
+        let (streamed, resident, root, _, _) = try await fixture(outputRate: outputRate)
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let loop = PerformanceCue(frame: 44100, loopEnd: 66150, kind: .loop)
+        for controller in [streamed, resident] {
+            try controller.setKeylock(true, deck: .a)
+            try controller.setSync(false, deck: .a)
+            try controller.setFreeRate(0.8, deck: .a)
+            let generation = try #require(controller.generations[.a])
+            try controller.parkMemoryMark(loop, deck: .a, generation: generation)
+            await controller.flushSourcePreparations()
+        }
+        _ = streamed.snapshotAndMessages()
+        let preparation = try #require(streamed.core.savedLoopCachePreparation(deck: .a))
+        try #require(await preparation.value)
+        streamed.core.performanceWorkGate.setProtected(true)
+
+        for controller in [streamed, resident] {
+            try controller.play(.a)
+            await controller.flushSourcePreparations()
+            let start = try #require(controller.core.snapshot()?.a)
+            #expect(start.phase == .playing && start.sourceFrame == loop.frame && start.loopEnd == loop.loopEnd)
+        }
+        let prepared = streamed.core.renderOffline(frames: 2048)
+        let cold = resident.core.renderOffline(frames: 2048)
+        let usesPreparedAudio = prepared.left != cold.left
+        #expect(usesPreparedAudio)
+        #expect(prepared.left.contains { $0 != 0 })
+        #expect(streamed.core.snapshot()?.a.sourceFrame == resident.core.snapshot()?.a.sourceFrame)
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor
     func memoryCueDropsThePriorLoopAndRefusesAStaleSelection() async throws {
         let (streamed, reference, root, track, store) = try await fixture()

@@ -290,6 +290,18 @@ The test parks two memory loops through the app and returns to the first. In the
 
 Both cases failed before the change. All eight focused Swift tests passed after it. Logs are in `TestBuilds/r994-parked-loop-cache-reuse/`. Cache delivery on the A10X and the remaining T05 comparisons stay open.
 
+### R994 Prepared audio on Play from a parked loop
+
+The TDJ1 1.6.8.67 replay ran 32 starts from an armed loop on a parked deck. It covered 0.8× and 1.25×, both Sync settings and 64- and 128-frame callbacks. The starting position was Loop In or just before Loop Out. Across the measured entries and bounds, rounding differed by at most 0.684 source frames.
+
+In all 16 ready cases, TDJ1 read the prepared cache and became audible one frame after the scheduled start. The tagged PCM shows an initial linear fade. All 16 cold controls stayed silent in the measured window. The fixture arms the loop before Play and supplies the cache record.
+
+GenErik now checks the two existing saved-loop slots on the first render of ordinary Play. It checks the generation, bounds, rate and available PCM. A ready cache starts on the selected frame and uses the linear entry fade when the deck is silent. The cold path keeps live Key Lock and the existing start clock. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
+
+The native test covers immediate and queued Play, both slots, wrong bounds and cancelled tickets. It checks the first audible sample and early fade gain. The queued case preserves the start frame and keeps the peer audible. The app test uses the memory-loop command with streamed audio at 44.1 and 48 kHz output. Both regressions failed before the fix.
+
+The native checks, 17 focused Swift tests and iOS ARM64 syntax check passed. All 96 held-loop control records matched the earlier replay byte for byte. The scripts and outputs are in `TestBuilds/r994-parked-loop-play/` and `TestBuilds/r994-parked-loop-play-recall-control/`. Physical iPad acceptance and wider paired PCM checks remain open.
+
 ### R994 Recall at an earlier prepared rate
 
 A deck can retain prepared Key Lock audio for two rates. Recall carried only the ticket for the last selected rate. If the tempo returned to the earlier rate while the peer deck played, GenErik used live Key Lock even when the matching cache was ready.

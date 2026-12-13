@@ -10,6 +10,7 @@ extern "C" {
 #include <cstdlib>
 #include <new>
 #include <time.h>
+#include <tuple>
 #include <vector>
 
 static thread_local bool checking = false;
@@ -265,6 +266,81 @@ static void check_saved_loop_cache() {
     std::puts("Prepared audio stayed immutable through wrap. Short and stale caches left the live audio in place.");
     std::puts("The promoted release retained its prepared PCM and blended back to live Key Lock.");
     std::puts("A preview-only span used live Key Lock for the incoming release.");
+}
+
+static void check_parked_loop_play_cache() {
+    constexpr unsigned rate = 44100, block = 128, capture = 16 * block, cache_frames = 32000;
+    constexpr double speed = 0.8, tempo = 96, loop_in = rate, loop_out = 3 * rate / 2;
+    std::vector<float> source(4 * rate * 2, 0.05f), peer(source.size()), cache(cache_frames * 2, 0.6f);
+    for (size_t i = 1; i < peer.size(); i += 2)
+        peer[i] = 0.125f;
+    auto *asset = tdj_asset_create(source.data(), 4 * rate, rate);
+    auto *reference = tdj_asset_create(peer.data(), 4 * rate, rate);
+    assert(asset && reference);
+
+    auto render = [&](bool queued, unsigned slot, SavedLoopCase preparation) {
+        auto *engine = tdj_engine_create(rate, 1);
+        assert(engine);
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_TEMPO, .value = tempo}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = queued ? 9 : 8, .generation = 1,
+            .value2 = 120, .asset = asset}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PARK_MEMORY,
+            .generation = 1, .value = loop_in, .value2 = loop_out}));
+        if (queued) {
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .flag = 1, .generation = 2,
+                .value2 = tempo, .asset = reference}));
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_SEEK, .deck = 1, .generation = 2,
+                .value = 4 * 60 * rate / tempo - 512}));
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 2}));
+        }
+        std::array<float, capture> left{}, right{};
+        assert(tdj_render(engine, block, left.data(), right.data()));
+        tdj_saved_loop_cache_request request{7, 1, 52800, speed, loop_in, loop_out};
+        if (preparation == SavedLoopCase::wrongBounds)
+            request.loop_end += 2;
+        tdj_saved_loop_cache_expect_at(engine, 0, slot, request.ticket);
+        if (preparation != SavedLoopCase::cold)
+            assert(tdj_publish_saved_loop_cache_at(engine, 0, slot, request, cache.data(), cache_frames));
+        if (preparation == SavedLoopCase::cancelled)
+            tdj_saved_loop_cache_expect_at(engine, 0, slot, 0);
+
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .flag = TDJ_PLAY_ALIGN_ENTRY, .generation = 1}));
+        tdj_snapshot snapshot{};
+        assert(tdj_render(engine, 0, nullptr, nullptr));
+        assert(tdj_read_snapshot(engine, &snapshot));
+        assert(snapshot.a.state == (queued ? TDJ_QUEUED : TDJ_PLAYING));
+        assert(snapshot.a.source_frame == loop_in);
+        const auto play_frame = snapshot.output_frame;
+        for (unsigned at = 0; at < capture; at += block) {
+            checking = true;
+            assert(tdj_render(engine, block, left.data() + at, right.data() + at));
+            checking = false;
+        }
+        assert(tdj_read_snapshot(engine, &snapshot));
+        assert(snapshot.a.state == TDJ_PLAYING && snapshot.a.loop_start == loop_in && snapshot.a.loop_end == loop_out);
+        if (queued)
+            assert(std::all_of(right.begin(), right.end(), [](float sample) { return sample > 0; }));
+        tdj_engine_destroy(engine);
+        return std::tuple{left, snapshot.a.last_start_frame - play_frame, snapshot.a.source_frame};
+    };
+
+    for (bool queued : {false, true}) {
+        for (unsigned slot : {0u, unsigned(TDJ_SAVED_LOOP_ALTERNATE_SLOT)}) {
+            const auto cold = render(queued, slot, SavedLoopCase::cold);
+            const auto [ready, start, position] = render(queued, slot, SavedLoopCase::ready);
+            assert(start == std::get<1>(cold) && position == std::get<2>(cold) && start + 512 < capture);
+            assert(ready[start + 512] > std::get<0>(cold)[start + 512] + 0.2f);
+            assert(ready[start] == 0 && ready[start + 1] > 0);
+            assert(std::abs(ready[start + 32] / ready[start + 512] - 32.0f / 256) < 1e-6f);
+            assert(render(queued, slot, SavedLoopCase::cancelled) == cold);
+            assert(render(queued, slot, SavedLoopCase::wrongBounds) == cold);
+        }
+    }
+    assert(allocations == 0);
+    tdj_asset_destroy(reference);
+    tdj_asset_destroy(asset);
+    std::puts("Parked loop Play used the matching prepared audio on the existing start frame.");
 }
 
 static void check_queued_saved_loop_cache() {
@@ -2325,6 +2401,7 @@ static void check_resampled_saved_loop_seam() {
 }
 
 int main() {
+    check_parked_loop_play_cache();
     check_resampled_saved_loop_seam();
     check_saved_loop_release_clock_anchor();
     check_saved_loop_cache();
