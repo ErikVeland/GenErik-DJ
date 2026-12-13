@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Review flexible beat grids from linked Traktor Pro tracks. Preserve the marker positions and continuous beat count. Native read-back and physical acceptance remain open.",
+  "sourceCommit": "cecdcfbabb5f6a169dc00a9c049e41d250f75586",
+  "sourceSHA256": "d8293c288dfa647c2bd9865d3573742201608290c61dd5e0dcec20f1d593651f",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 150.5,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-341.log",
+  "build": 341,
+  "app": "TestBuilds/ipad/341/GenErikDJ.app",
+  "appSHA256": "2a98d4f659cb39ad21302360988371c8f2e8d44773d626df2812c8963f6c419e",
+  "state": "ready",
+  "createdUTC": "2026-12-13T06:52:34.030644+00:00"
+}
