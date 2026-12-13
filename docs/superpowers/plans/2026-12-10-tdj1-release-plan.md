@@ -50,6 +50,7 @@
   - Expected: `result.json` names the resolved current `main` commit and gives a status and evidence note for all 40 cases.
   - The build 335 source run kept all 40 case classifications from the previous benchmark. [Current result](../../coordination/fidelity-1.5.1.md#13-december-build-335-source-benchmark)
   - The build 345 source run passed all 37 host tests on repeat. The stereo Play comparison confirms a T05 difference. [Reviewed result](../../coordination/fidelity-1.5.1.md#13-december-build-345-source-benchmark)
+  - The build 349 source run passed all 37 host tests and ran all 12 archive groups. The reviewed result measures T05 and B04 on this app source. [Reviewed result](../../coordination/fidelity-1.5.1.md#13-december-build-349-source-benchmark)
 - [ ] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
   - Do not classify an unverified case as a match.
@@ -89,6 +90,11 @@
 - [x] Reproduce a jump that misses its selected bar while the destination prepares. Check before and after the bar with an audible peer.
 - [x] Carry the original request clock through preparation. Keep the chosen bar when it is still ahead and start when ready if it has passed.
 - [x] Repeat the stripe tests and paired audio replay. Verify [signed iPad test build 349](../../testing/builds/349.json). [Stripe jump evidence](../../coordination/fidelity-1.5.1.md#r994-cold-stripe-jumps-at-the-requested-bar)
+
+#### Ready bar-quantised stripe crossfades
+
+- [x] Measure both voices before the bar and prototype the ready fade. Compare delivery before, during and after the fade window. [Paired gain replay](../../coordination/fidelity-1.5.1.md#r994-stripe-jump-crossfade-before-the-selected-bar)
+- [ ] Verify a continuous transition when audio arrives during the fade window. Check cancellation, active loops and spectral Key Lock through the app path.
 
 #### Native fixed-rate Key Lock cache
 

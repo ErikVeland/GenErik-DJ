@@ -4,6 +4,18 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 13 December build 349 source benchmark
+
+The reviewed 40-case rubric records **37.00 match points**, **18.00 difference points** and **45.00 unverified points**. It has 15 matches, seven differences and 18 unverified cases. The evidence bounds fidelity under this rubric at **37.00% to 82.00%**.
+
+The automated benchmark ran on local `main` at `fe6d21c5`, with app and benchmark files identical to signed build 349 source `846c7b2e`. All 37 selected host tests passed and all 12 archived probe groups completed. The automated run kept all 40 classifications from the build 345 run. The reviewed result adds the focused checks below. [Build 349](../testing/builds/349.json)
+
+- **T05 saved-loop Play.** Eight paired stereo replays confirm the pre-roll difference at both loop positions and both rates. TDJ1 read about 255 source frames before the selected frame. GenErik began at the selected frame. [Stereo Play comparison](#r994-stereo-music-on-play-from-a-parked-loop)
+- **B04 session recall.** All 48 archived restores cleared the active-loop flag. The 192 first-Play cases verified playback past Loop Out and the armed-loop control. The focused GenErik relaunch test passed with the saved loop armed and wrapped on first Play. B04 now counts as a confirmed difference. [First Play after recall](#r994-first-play-after-session-recall)
+- **A01 audio continuity.** The paired stripe replay covers ready, late and mid-window delivery at unity rate. Other streamed seeks and loop transitions remain open. [Pre-bar crossfade](#r994-stripe-jump-crossfade-before-the-selected-bar)
+
+The reviewed result, input hashes and host logs are in `TestBuilds/r994-build-349-rubric/`. P05 still needs the original 5,999-entry NML. Same-record vendor restart checks remain open. Physical A10X acceptance stays deferred. [Vendor qualification](external-library-sync-2.0.md#acceptance) · [Physical gates](release-gates.md)
+
 ### 13 December build 345 source benchmark
 
 The reviewed 40-case rubric records **37.00 match points**, **15.60 difference points** and **47.40 unverified points**. There are 15 matches, six differences and 19 unverified cases. These results bound fidelity under the rubric at **37.00% to 84.40%**.
@@ -4458,6 +4470,14 @@ The 12 paired cases use constant PCM at separate levels on each side of the seek
 The TDJ1 mixer still has a different crossfade. Its three late bar cases had gaps of 292 to 356 output frames on the seeking deck. The GenErik replay held the outgoing audio until the prepared destination was available. This comparison covers the tested seek timing and continuity. Physical A10X acceptance remains deferred. The replay inputs and results are in `TestBuilds/r994-streamed-stripe-seek/`. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
 All 20 cases across four focused Swift tests passed. They cover bar selection before and after the deadline, track end, loop exit and the existing Sync and quantisation settings. Signed iPad build 349 passed signature, embedded framework and checksum checks. The source and evidence hashes are in `TestBuilds/r994-streamed-stripe-seek/receipt.json`. [Build record](../testing/builds/349.json)
+
+### R994 Stripe jump crossfade before the selected bar
+
+The RC 4 replay isolates the outgoing and incoming PCM gains. The two voices use constant signals at unity rate. In the three ready bar jumps, TDJ1 starts the new voice 256 to 257 output frames before GenErik does. That is about 5.8 ms at 44.1 kHz. TDJ1 advances both voices during the fade. GenErik begins a 2 ms transition from the last outgoing sample at the selected bar.
+
+A host renderer prototype brings the three ready onsets to within two output frames of TDJ1. It keeps the selected bar and final source position. Resident and streamed PCM match, and the peer matches uninterrupted playback in all 12 cases. The nine immediate or late controls retain their original PCM hashes.
+
+Six additional cases deliver the destination during the pre-bar fade. TDJ1 fades the outgoing voice before it can play the destination. The minimum combined gain ranges from 7.5% to 57.5% in the constant-signal fixture. GenErik and the prototype keep the outgoing audio until the existing transition at the bar. The prototype is outside the app source. A mid-window handoff, active loops and spectral Key Lock still need paired checks. The source and replay hashes are in `TestBuilds/r994-stripe-ready-fade/`. [RC 4 build](../testing/builds/349.json)
 
 ### Stripe preview jump out of a loop
 
