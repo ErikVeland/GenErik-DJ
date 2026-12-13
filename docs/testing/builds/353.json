@@ -1,0 +1,22 @@
+{
+  "notes": "R1043. Add Mixing hints in Layout & Touch. Hide section prompts and cue ribbons without changing waveform colours.",
+  "sourceCommit": "ac8a85e1541a20195cb110f43d028f02f35e367c",
+  "sourceSHA256": "fc28c12d4f360a814e7410c59e6e70976761c53de645fcfb5dc23d18320a4dbe",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 110.55,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-353.log",
+  "build": 353,
+  "app": "TestBuilds/ipad/353/GenErikDJ.app",
+  "appSHA256": "2d2820bbb22dfdd1bc40586dc621d3ded6f010ee568a7f1d6bbccd6920e894d4",
+  "state": "testing",
+  "createdUTC": "2026-12-13T09:39:42.134391+00:00",
+  "installedUTC": "2026-12-13T09:40:06.471531+00:00",
+  "launchedUTC": "2026-12-13T09:40:06.826366+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "requestIDs": ["R1043"],
+  "verification": "Both focused Mac rendering checks passed. They cover the mixing hints switch and the existing waveform colour setting.",
+  "acceptance": "Open Settings, then Layout & Touch. Turn off Mixing hints. Check that the automatic labels, cue ribbons and ending prompts disappear. Check that the waveform keeps its section colours. Turn the switch on again."
+}
