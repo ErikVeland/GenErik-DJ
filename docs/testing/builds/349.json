@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Keep the selected bar when a streamed stripe jump is still preparing. If the bar has passed, start the destination as soon as its audio is ready.",
+  "sourceCommit": "846c7b2e5a4c22f90bb013f34ad69cfc914fff68",
+  "sourceSHA256": "a36d71fdf405241767cc5293cb5327218fdb407f48dc52f818176a7d32f40ffa",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 173.51,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-349.log",
+  "build": 349,
+  "app": "TestBuilds/ipad/349/GenErikDJ.app",
+  "appSHA256": "74e1a04dc22093b3e757f341321152a88026b01eefad1c82bdb731e88081f8f7",
+  "state": "ready",
+  "createdUTC": "2026-12-13T08:24:17.555090+00:00"
+}

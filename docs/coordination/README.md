@@ -1,6 +1,6 @@
 # Current work
 
-**GenErik DJ 2.0 RC 3** is signed iPad test build 346. TDJ1 fidelity comparisons, vendor restart checks and physical A10X acceptance remain open. [Release notes](handover-2.0-rc3.md) · [Build record](../testing/builds/346.json)
+**GenErik DJ 2.0 RC 4** is signed iPad test build 349. A streamed stripe jump keeps its requested bar and starts when ready if the bar has passed. [Release notes](handover-2.0-rc4.md) · [Build record](../testing/builds/349.json)
 
 **Build 348** aligns the prepared opening of a parked saved loop at higher output rates. It also corrects an exact Loop Out read after repeated wraps. [Replay evidence](fidelity-1.5.1.md#r994-prepared-loop-openings-on-the-play-clock) · [Build record](../testing/builds/348.json)
 

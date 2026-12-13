@@ -88,7 +88,7 @@
 
 - [x] Reproduce a jump that misses its selected bar while the destination prepares. Check before and after the bar with an audible peer.
 - [x] Carry the original request clock through preparation. Keep the chosen bar when it is still ahead and start when ready if it has passed.
-- [ ] Repeat the stripe tests and paired audio replay. Verify the signed iPad archive.
+- [x] Repeat the stripe tests and paired audio replay. Verify [signed iPad test build 349](../../testing/builds/349.json). [Stripe jump evidence](../../coordination/fidelity-1.5.1.md#r994-cold-stripe-jumps-at-the-requested-bar)
 
 #### Native fixed-rate Key Lock cache
 

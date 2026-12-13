@@ -4457,6 +4457,8 @@ The 12 paired cases use constant PCM at separate levels on each side of the seek
 
 The TDJ1 mixer still has a different crossfade. Its three late bar cases had gaps of 292 to 356 output frames on the seeking deck. The GenErik replay held the outgoing audio until the prepared destination was available. This comparison covers the tested seek timing and continuity. Physical A10X acceptance remains deferred. The replay inputs and results are in `TestBuilds/r994-streamed-stripe-seek/`. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)
 
+All 20 cases across four focused Swift tests passed. They cover bar selection before and after the deadline, track end, loop exit and the existing Sync and quantisation settings. Signed iPad build 349 passed signature, embedded framework and checksum checks. The source and evidence hashes are in `TestBuilds/r994-streamed-stripe-seek/receipt.json`. [Build record](../testing/builds/349.json)
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)
