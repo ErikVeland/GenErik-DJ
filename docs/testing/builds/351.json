@@ -6,7 +6,23 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 102.77,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-13",
+      "request": "R155",
+      "report": "Erik reported that the two-deck mix ran cleanly. Sustained performance remains open."
+    },
+    {
+      "date": "2026-12-13",
+      "request": "R1043",
+      "report": "Erik requested an option to hide the mixing hints."
+    },
+    {
+      "date": "2026-12-13",
+      "request": "R1044",
+      "report": "Erik reported incomplete waveform colour for Inspector Norse and Demon Beat with sharing enabled."
+    }
+  ],
   "log": "TestBuilds/ipad/build-351.log",
   "build": 351,
   "app": "TestBuilds/ipad/351/GenErikDJ.app",

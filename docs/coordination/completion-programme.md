@@ -17,11 +17,11 @@ See the [original live-test feedback](live-test-144.md) and [long-track load che
 
 ### 13 December 2026 baseline
 
-The A10X iPad was absent from the initial Mac device list. After Erik connected it, Xcode paired it. The first transfer timed out. The retry installed and launched [signed build 351](../testing/builds/351.json) at 19:22 AEST. Physical mix feedback remains open.
+The A10X iPad was absent from the initial Mac device list. After Erik connected it, Xcode paired it. The first transfer timed out. The retry installed and launched [signed build 351](../testing/builds/351.json) at 19:22 AEST. Erik reported that the two-deck mix ran cleanly. The sustained set remains open.
 
 Seven focused Mac tests passed on checkout source `8bd027e6`. All seven cold-load variants kept deck A's master and headphone samples equal to the uninterrupted control. The Z1 channel mapping, crossfader return and synced starts also passed in host fixtures. Log: `TestBuilds/r155-build-351-mix/host-checkout.log`. These tests use a newer checkout than the signed app.
 
-Keep R155 first. Use the physical mix on build 351 to choose a product fix from the first reproducible interruption.
+The first mix did not expose a playback blocker. Erik requested a switch for mixing hints and reported incomplete waveform colour on two tracks. See R1043 and R1044 in the [request ledger](requests.md).
 
 ## Next on the A10X
 

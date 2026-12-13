@@ -156,6 +156,7 @@ struct VinylStopSettings: View {
 
 struct LayoutSettings: View {
     @AppStorage(DeckToolSettings.sectionWaveformColours) private var colours = true
+    @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     @AppStorage(DeckToolSettings.beatJump) private var beatJump = false
     @AppStorage(DeckToolSettings.tempoFader) private var tempo = false
     @AppStorage(DeckToolSettings.cueButton) private var cue = false
@@ -171,6 +172,7 @@ struct LayoutSettings: View {
                 Toggle("Cue button", isOn: $cue)
                 Toggle("Headphone cue button", isOn: $headphones)
                 Toggle("SuperSlicer", isOn: $slicer)
+                Toggle("Mixing hints", isOn: $mixingHints)
             }
             SettingsGroup("Waveforms") { Toggle("Section colours", isOn: $colours) }
             SettingsGroup("Touch & visibility") {
@@ -248,6 +250,7 @@ struct DeckUtilitySettings: View {
 /// Controls the original app did not have. Each is off by default, so the deck stays as it was.
 enum DeckToolSettings {
     static let sectionWaveformColours = "waveform.sectionColours"
+    static let mixingHints = "interface.mixingHints"
     static let largePanelHandles = "interface.largePanelHandles"
     static let beatJump = "deckTools.beatJump"
     static let tempoFader = "deckTools.tempoFader"

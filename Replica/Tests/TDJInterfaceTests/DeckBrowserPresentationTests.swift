@@ -120,6 +120,38 @@
         await model.finishForShutdown()
     }
 
+    @Test @MainActor func mixingHintsCanHideTheSectionLabel() async throws {
+        let (model, root, track) = try await presentationFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = "interface.mixingHints"
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(previous, forKey: key) }
+        model.arrangements[track.id] = TrackArrangement(
+            sections: [.init(start: 0, end: Double(track.analysis.frameCount), role: .intro)],
+            landmarks: [], musicalEnd: Double(track.analysis.frameCount), rhythmicEnd: nil)
+
+        func showsIntro() throws -> Bool {
+            let view = ArrangementDeckStrip(model: model, deck: .a, showsEditorButton: false)
+                .frame(width: 320).environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            try VNImageRequestHandler(cgImage: try #require(renderer.cgImage), options: [:]).perform([request])
+            return request.results?.contains { $0.topCandidates(1).first?.string.uppercased().contains("INTRO") == true } == true
+        }
+
+        UserDefaults.standard.removeObject(forKey: key)
+        let defaultShowsIntro = try showsIntro()
+        try #require(defaultShowsIntro)
+        UserDefaults.standard.set(false, forKey: key)
+        #expect(try !showsIntro())
+        UserDefaults.standard.set(true, forKey: key)
+        #expect(try showsIntro())
+        #expect(model.arrangements[track.id]?.sections.first?.role == .intro)
+        await model.finishForShutdown()
+    }
+
     @Test @MainActor func sectionWaveformColoursHaveAnExplicitFrequencyAlternativeAndKeepTheHeader() async throws {
         let (model, root, track) = try await presentationFixture()
         defer { try? FileManager.default.removeItem(at: root) }

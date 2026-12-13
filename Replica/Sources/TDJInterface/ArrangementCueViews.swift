@@ -78,6 +78,7 @@ struct ArrangementCueBadge: View {
 @MainActor struct ArrangementEndingCue: View {
     @Bindable var model: ReplicaModel
     let deck: DeckID
+    @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     var body: some View {
         if let timeline = model.arrangementCueTimeline(deck: deck) {
             Group {
@@ -85,10 +86,10 @@ struct ArrangementCueBadge: View {
                     Label("Reverse", systemImage: "backward.fill")
                 } else if timeline.tail || timeline.ended {
                     Label(timeline.tail ? "Tail" : "Ended", systemImage: "flag.checkered")
-                } else {
+                } else if mixingHints || timeline.slip {
                     HStack(spacing: 4) {
                         if timeline.slip { Image(systemName: "arrow.uturn.forward").accessibilityLabel("Slip") }
-                        ArrangementCueBadge(cue: timeline.ending, showsBeatMarks: false)
+                        if mixingHints { ArrangementCueBadge(cue: timeline.ending, showsBeatMarks: false) }
                     }
                 }
             }.font(.system(size: 10, weight: .medium, design: .monospaced)).lineLimit(1)
@@ -106,11 +107,11 @@ struct ArrangementCueBadge: View {
     let center: Double
     let span: Double
     var overview: Bool
+    @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     var body: some View {
         Canvas { context, size in
             guard span > 0, size.width > 0, size.height >= 12,
-                let arrangement = model.arrangements[track.id],
-                let timeline = model.arrangementCueTimeline(deck: deck)
+                model.pendingNativeSelection[deck] == nil, let arrangement = model.arrangements[track.id]
             else { return }
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / span * size.width }
@@ -121,6 +122,7 @@ struct ArrangementCueBadge: View {
                 let rail = CGRect(x: start, y: 0, width: max(0, end - start), height: overview ? 3 : 2)
                 context.fill(Path(rail), with: .color(colour.opacity(overview ? 0.65 : 0.4)))
             }
+            guard mixingHints, let timeline = model.arrangementCueTimeline(deck: deck) else { return }
             func ribbon(_ cue: ArrangementCue, y: Double, height: Double) {
                 guard let end = cue.end, end > left, cue.frame < left + span else { return }
                 let start = max(0, x(cue.frame))

@@ -65,8 +65,9 @@ struct ArrangementColourRegion {
     var showsEditorButton = true
     var inHeader = false
     var openEditor: () -> Void = {}
+    @AppStorage(DeckToolSettings.mixingHints) private var mixingHints = true
     var body: some View {
-        let timeline = model.arrangementCueTimeline(deck: deck)
+        let timeline = mixingHints ? model.arrangementCueTimeline(deck: deck) : nil
         HStack(spacing: 8) {
             if let timeline {
                 ViewThatFits(in: .horizontal) {
@@ -81,7 +82,7 @@ struct ArrangementColourRegion {
                         Label(timeline.currentLabel, systemImage: timeline.currentKind.symbol).lineLimit(1)
                     }
                 }
-            } else {
+            } else if mixingHints {
                 Image(systemName: "waveform").foregroundStyle(.secondary)
                     .accessibilityLabel("Song structure is not ready")
             }
