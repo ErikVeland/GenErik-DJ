@@ -440,6 +440,16 @@ Two 16 kHz lifts without a tempo change now match the TDJ1 destination. Their la
 
 The new Swift regression caught a five-frame destination difference at 32 kHz. All ten focused Swift tests, the native renderer check and the iOS ARM64 syntax check passed. Playback stayed audible and completed Flux in all 12 replays without the alternate cache. Physical acceptance remains deferred. Evidence is in `TestBuilds/r994-long-tempo-canonical/`.
 
+### R994 Phase correction at the prepared loop wrap
+
+The transport could wrap the playhead before the phase-corrected cache read reached Loop Out. The reader then took one sample from before Loop In. After the queued preview lead-in, the corrected read now wraps within the prepared loop. This applies to both the held voice before a tempo change and the new voice during its fade.
+
+The largest stereo fade error fell from 21.30% to 1.94% relative RMS at 11.025 kHz and from 20.32% to 0.82% at 22.05 kHz. At 48 kHz it fell from 1.74% to 0.42%. A fresh run of the supplied ARMv7 executable reproduced the reference PCM for the 22.05 kHz case.
+
+All 456 music replays match the previous tempo deadlines and Flux destinations. The measured settled windows keep the same error. Resident and streamed playback match sample for sample. Of the 456 replays, 388 reproduce the previous audio byte for byte. Four queued edits also reproduce their previous output.
+
+The native regression places a distinct sample immediately before Loop In. The settled repeat at half and quarter reference rate now matches the samples at 44.1 kHz. All ten focused Swift tests and the iOS ARM64 syntax check passed. Physical acceptance stays deferred. Evidence is in `TestBuilds/r994-held-loop-fade-phase/`.
+
 ### R994 Saved-loop recall at the file boundaries
 
 An early lift can start the incoming voice before frame zero, including when the outgoing preview has become audible. The prepared cache now serves the incoming voice after its first readable segment. A silent outgoing preview can retire without reading from the file. When both voices can meet at the handoff, the outgoing preview starts its fade at the beginning of that mixer segment. The renderer retains the outgoing fade when the incoming voice still needs silent pre-roll. [Renderer source](../../Replica/Sources/CTDJTransport/TDJTransport.c)

@@ -2030,33 +2030,49 @@ static void check_resampled_saved_loop_seam() {
     constexpr unsigned first_frame = 68200, loop_in = unsigned(loop_start / speed) - first_frame;
     constexpr unsigned seam = unsigned((loop_end - loop_start) / speed) + 408;
     std::vector<float> source(2 * 3 * rate, 0.05f), cache(2 * cache_frames, 0.125f);
+    cache[2 * (loop_in - 1)] = -0.5f;
     for (unsigned index = 0; index < 16; ++index)
         cache[2 * (loop_in + index)] = 0.625f;
     auto *asset = tdj_asset_create(source.data(), 3 * rate, rate);
     assert(asset);
 
-    auto render_seam = [&](unsigned output_rate) {
+    auto render_seam = [&](unsigned output_rate, bool synced = false) {
+        constexpr unsigned synced_press = 70048;
+        const double scale = double(output_rate) / rate;
         auto *engine = tdj_engine_create(output_rate, 1);
         assert(engine);
-        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = 8, .generation = 1, .value2 = 120,
+        if (synced)
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_TEMPO, .value = 75}));
+        assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .flag = synced ? 9 : 8, .generation = 1, .value2 = 120,
             .load_loop_start = loop_start, .load_loop_end = loop_end, .asset = asset}));
-        assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+        if (synced) {
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_LOAD, .deck = 1, .generation = 2, .value2 = 75, .asset = asset}));
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .deck = 1, .generation = 2}));
+        } else {
+            assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
+        }
         tdj_render(engine, 0, nullptr, nullptr);
+        unsigned rendered = 0;
+        auto advance = [&](unsigned until) {
+            while (rendered < until) {
+                float discard_l[block], discard_r[block];
+                const unsigned length = std::min(block, until - rendered);
+                tdj_render(engine, length, discard_l, discard_r);
+                rendered += length;
+            }
+        };
+        if (synced)
+            advance(std::lround(synced_press * scale));
         tdj_saved_loop_cache_expect(engine, 0, 7);
         assert(tdj_publish_saved_loop_cache(engine, 0, {7, 1, first_frame, speed, loop_start, loop_end},
                                             cache.data(), cache_frames));
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_CUE_RECALL, .flag = TDJ_CUE_RECALL_PREVIEW,
-            .generation = 1, .value = loop_start, .saved_loop_cache_ticket = 7}));
-        const double scale = double(output_rate) / rate;
-        const unsigned start = std::floor((seam - 8) * scale);
-        const unsigned stop = std::ceil((seam + 8) * scale);
+            .generation = 1, .value = loop_start, .value3 = synced ? 1.0 : 0.0, .saved_loop_cache_ticket = 7}));
+        const unsigned wrap = seam + (synced ? synced_press + 256 : 0);
+        const unsigned start = std::floor((wrap - 8) * scale);
+        const unsigned stop = std::ceil((wrap + 8) * scale);
         std::vector<float> left(stop - start), right(stop - start);
-        for (unsigned at = 0; at < start;) {
-            float discard_l[block], discard_r[block];
-            const unsigned length = std::min(block, start - at);
-            tdj_render(engine, length, discard_l, discard_r);
-            at += length;
-        }
+        advance(start);
         tdj_render(engine, stop - start, left.data(), right.data());
         tdj_engine_destroy(engine);
         return std::pair{start, left};
@@ -2074,6 +2090,16 @@ static void check_resampled_saved_loop_seam() {
             const double fraction = offset - index;
             const double expected = reference[index] + (reference[index + 1] - reference[index]) * fraction;
             assert(std::abs(audio[at] - expected) < 2e-5);
+        }
+    }
+    const auto [synced_start, synced_reference] = render_seam(rate, true);
+    assert(synced_reference.front() < 0.2f && synced_reference.back() > 0.5f);
+    for (unsigned reference_step : {2u, 4u}) {
+        const auto [first, audio] = render_seam(rate / reference_step, true);
+        for (unsigned at = 0; at < audio.size(); ++at) {
+            const unsigned index = (first + at) * reference_step - synced_start;
+            assert(index < synced_reference.size());
+            assert(std::abs(audio[at] - synced_reference[index]) < 2e-5);
         }
     }
     tdj_asset_destroy(asset);

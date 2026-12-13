@@ -1420,8 +1420,13 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
             return fmin(ready_gain, saved_loop_cache_tail_gain(slot, offset));
         }
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
-        double offset = saved_loop_cache_offset(slot, d->position, e->rate);
-        offset = align_saved_loop_cache_offset(slot, offset, transition->saved_loop_preview_phase);
+        double read_head = saved_loop_cache_offset(slot, d->position, e->rate);
+        double phase = transition->saved_loop_preview_phase;
+        double offset = align_saved_loop_cache_offset(slot, read_head, phase);
+        // After the preview lead-in, the corrected read stays inside the loop.
+        if (slot->loop_out && read_head >= slot->loop_in && read_head - phase < slot->loop_in &&
+            !transition->preview_started && !transition->preview_fade)
+            offset = tdj_loop_wrap_position(read_head - phase, slot->loop_in, slot->loop_out);
         if (reference_step != 1 && slot->loop_out && offset >= slot->loop_out - 1) {
             if (offset >= slot->loop_out)
                 offset = tdj_loop_wrap_position(offset, slot->loop_in, slot->loop_out);
