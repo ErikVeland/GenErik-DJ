@@ -1,0 +1,22 @@
+{
+  "notes": "R1044. Restore missing Music waveform colour caches when both decks are idle. Keep saved waveform analysis.",
+  "sourceCommit": "c9fdb1bcc0ab73f1de0927e5f3c23fa1a6988123",
+  "sourceSHA256": "504bda648d51f1d6839d8dea4540abca27cc31e8b9ee7cba72e7668673a25dc7",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 158.24,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-354.log",
+  "build": 354,
+  "app": "TestBuilds/ipad/354/GenErikDJ.app",
+  "appSHA256": "a63fb367fcebeb1ae07b3914dff285ea83180438a396e438e46ff0be16d96623",
+  "state": "testing",
+  "createdUTC": "2026-12-13T09:54:06.460775+00:00",
+  "installedUTC": "2026-12-13T09:54:29.511266+00:00",
+  "launchedUTC": "2026-12-13T09:54:29.862409+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation.",
+  "requestIDs": ["R1044"],
+  "verification": "Both Mac cache repair cases passed with the performance session open. The cold-load check kept peer audio sample exact. A separate first-use check stalled.",
+  "acceptance": "Load Inspector Norse and Demon Beat from Music, one on each deck. Leave both decks stopped. Check that each waveform gains colour across the track."
+}
