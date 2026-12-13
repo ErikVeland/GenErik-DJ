@@ -275,6 +275,14 @@ typedef bool (*tdj_grid_reset_read_frames)(void *, uint64_t first, uint32_t coun
 // Prepare on a worker with the engine, asset and reader alive for the duration of the call.
 bool tdj_prepare_grid_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *, tdj_grid_reset_voice_request,
                                  tdj_grid_reset_read_frames, void *reader);
+bool tdj_grid_reset_preparation_current(tdj_engine *, unsigned deck, tdj_grid_reset_voice_request);
+bool tdj_prepare_grid_reset_voice_with_reference(tdj_engine *, unsigned deck, const tdj_asset *,
+    tdj_grid_reset_voice_request, tdj_grid_reset_read_frames, void *reader,
+    tdj_grid_reset_read_frames read_reference, void *reference_reader);
+// The optional reference reader supplies the reference decoder's source PCM.
+bool tdj_prepare_stripe_reset_voice(tdj_engine *, unsigned deck, const tdj_asset *, tdj_grid_reset_voice_request,
+    tdj_grid_reset_read_frames, void *reader, uint64_t reference_frames, double reference_rate,
+    tdj_grid_reset_read_frames read_reference, void *reference_reader);
 
 #define TDJ_SAVED_LOOP_CACHE_MAX_FRAMES 141055
 #define TDJ_FREEZE_PAD_CACHE_COUNT 8

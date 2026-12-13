@@ -193,32 +193,8 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
 
     private func nativeReader(_ asset: PCMAsset) throws -> TransportPCMReader {
         let reader = try TransportPCMReader(asset)
-        guard let nativeWave, isPacked24BitWave(nativeWave) else { return reader }
-        return TransportPCMReader { first, count, stereo in
-            try reader.read(first, count, stereo)
-            // TDJ1 keeps the high 16 bits of each packed WAV sample.
-            for index in 0..<(count * 2) {
-                stereo[index] = (stereo[index] * 32768).rounded(.down) / 32768
-            }
-        }
-    }
-
-    private func isPacked24BitWave(_ url: URL) -> Bool {
-        var handle: AudioFileID?
-        guard AudioFileOpenURL(url as CFURL, .readPermission, kAudioFileWAVEType, &handle) == noErr,
-              let handle else { return false }
-        defer { AudioFileClose(handle) }
-        var fileType: AudioFileTypeID = 0
-        var size = UInt32(MemoryLayout<AudioFileTypeID>.size)
-        guard AudioFileGetProperty(handle, kAudioFilePropertyFileFormat, &size, &fileType) == noErr,
-              fileType == kAudioFileWAVEType else { return false }
-        var format = AudioStreamBasicDescription()
-        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        guard AudioFileGetProperty(handle, kAudioFilePropertyDataFormat, &size, &format) == noErr else { return false }
-        let signedPacked = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
-        return format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate == sourceRate
-            && format.mFormatFlags & signedPacked == signedPacked && format.mBitsPerChannel == 24
-            && (1...2).contains(format.mChannelsPerFrame) && format.mBytesPerFrame == 3 * format.mChannelsPerFrame
+        guard let nativeWave else { return reader }
+        return reader.referenceWave(url: nativeWave, rate: sourceRate)
     }
 
     private func withPreparedFile(sourceFrames: UInt64, reader: TransportPCMReader, frames: UInt64,
@@ -327,5 +303,38 @@ struct SavedLoopKeylockPlan: Equatable, Sendable {
         }
         try check()
         return .init(storage: .samples(pcm), frames: UInt32(written))
+    }
+}
+
+extension TransportPCMReader {
+    func referenceWave(url: URL, rate: Double) -> TransportPCMReader {
+        var packed24: Bool?
+        return TransportPCMReader { [self] first, count, stereo in
+            if packed24 == nil { packed24 = Self.isPacked24BitWave(url, rate: rate) }
+            try read(first, count, stereo)
+            guard packed24 == true else { return }
+            // TDJ1 keeps the high 16 bits of each packed WAV sample.
+            for index in 0..<(count * 2) {
+                stereo[index] = (stereo[index] * 32768).rounded(.down) / 32768
+            }
+        }
+    }
+
+    private static func isPacked24BitWave(_ url: URL, rate: Double) -> Bool {
+        var handle: AudioFileID?
+        guard AudioFileOpenURL(url as CFURL, .readPermission, kAudioFileWAVEType, &handle) == noErr,
+              let handle else { return false }
+        defer { AudioFileClose(handle) }
+        var fileType: AudioFileTypeID = 0
+        var size = UInt32(MemoryLayout<AudioFileTypeID>.size)
+        guard AudioFileGetProperty(handle, kAudioFilePropertyFileFormat, &size, &fileType) == noErr,
+              fileType == kAudioFileWAVEType else { return false }
+        var format = AudioStreamBasicDescription()
+        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        guard AudioFileGetProperty(handle, kAudioFilePropertyDataFormat, &size, &format) == noErr else { return false }
+        let signedPacked = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+        return format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate == rate
+            && format.mFormatFlags & signedPacked == signedPacked && format.mBitsPerChannel == 24
+            && (1...2).contains(format.mChannelsPerFrame) && format.mBytesPerFrame == 3 * format.mChannelsPerFrame
     }
 }

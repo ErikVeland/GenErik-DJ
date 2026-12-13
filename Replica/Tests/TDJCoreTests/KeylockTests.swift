@@ -115,13 +115,100 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     let preBar = core.renderBusesOffline(frames: remaining)
     #expect(preBar.right.contains { $0 > 0.01 } == (remaining >= 128))
     #expect(preBar.cueLeft.allSatisfy { $0 == peerLevel })
-    #expect(zip(preBar.left, preBar.right).allSatisfy { $0 + $1 > 0.99 * level })
+    // The reference stretch has a different gain for the constant signal.
+    let levelFloor = (remaining >= 128 ? 0.7 : 0.99) * level
+    #expect((zip(preBar.left, preBar.right).map { $0 + $1 }.min() ?? 0) > levelFloor)
     #expect(core.snapshot()?.a.jumpPending == true)
 
     let landing = core.renderBusesOffline(frames: 1)
     let landed = try #require(core.snapshot())
     #expect(!landed.a.jumpPending && abs(landed.a.sourceFrame - destination - speed) < 0.001)
-    #expect(landing.cueLeft == [peerLevel] && landing.left[0] + landing.right[0] > 0.99 * level)
+    #expect(landing.cueLeft == [peerLevel] && landing.left[0] + landing.right[0] > levelFloor)
+}
+
+@Test(.serialized, arguments: [0.8, 1.25], [44_100.0, 48_000.0])
+@MainActor func spectralStripeJumpKeepsReferencePCMAtTheBar(speed: Double, outputRate: Double) async throws {
+    let rate = 44_100.0
+    let destination = 4 * rate
+    let asset = try tonalAsset(rate: rate, seconds: 6)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let core = try SampleTransport(sampleRate: outputRate, outputGain: 1)
+    let generation = try core.load(asset, deck: .a, grid: grid, sourceFrame: rate, keylock: true)
+    let peer = try core.load(asset, deck: .b, grid: nil, synced: false, keylock: false)
+    core.setBeatLockEnabled(false)
+    try core.setMasterBPM(120 * speed)
+    try core.setMixer(.volume, value: 0, deck: .b)
+    try core.play(deck: .b, generation: peer)
+    try core.play(deck: .a, generation: generation)
+    core.processControlsWhileIdle()
+    let untilBar = Int((outputRate * 2 / speed).rounded(.up))
+    for start in stride(from: 0, to: untilBar - 512, by: 512) {
+        _ = core.renderOffline(frames: min(512, untilBar - 512 - start))
+    }
+    let before = try #require(core.snapshot())
+    let command = try core.submit(.stripePreviewJump(destination, .a, generation, barQuantized: true,
+                                                     requestBeat: before.masterBeat))
+    core.processControlsWhileIdle()
+    let queued = try #require(core.snapshot())
+    try #require(queued.a.jumpPending && queued.a.pendingJumpFrame == destination)
+    let remaining = Int(ceil((queued.a.pendingJumpBeat - queued.masterBeat) * 60 * outputRate / queued.masterBPM - 1e-6))
+    try #require((256...1024).contains(remaining))
+    let worker = try #require(core.prepareScheduledGridReset(.a, commandID: command))
+    try #require(await worker.value)
+    _ = core.renderOffline(frames: remaining)
+    var audio = core.renderOffline(frames: 256)
+    let landed = try #require(core.snapshot())
+    #expect(!landed.a.jumpPending && abs(landed.a.sourceFrame - destination - 256 * speed * rate / outputRate) < 0.001)
+
+    let next = try core.submit(.stripePreviewJump(destination + rate, .a, generation, barQuantized: true,
+                                                  requestBeat: landed.masterBeat))
+    core.processControlsWhileIdle()
+    let nextWorker = try #require(core.prepareScheduledGridReset(.a, commandID: next))
+    #expect(await nextWorker.value)
+    let continuation = core.renderOffline(frames: 256)
+    audio.left.append(contentsOf: continuation.left)
+    audio.right.append(contentsOf: continuation.right)
+
+    let hop = UInt64(TDJ_KEYLOCK_CACHE_HOP)
+    let atBar = destination / speed
+    let chunk = UInt64(atBar) / hop
+    let cache = try #require(tdj_keylock_cache_create(asset.frames, chunk - 3, speed))
+    defer { tdj_keylock_cache_destroy(cache) }
+    let reader = try TransportPCMReader(asset)
+    let context = Unmanaged.passUnretained(reader).toOpaque()
+    var reference = [Float](repeating: 0, count: 2 * Int(TDJ_KEYLOCK_CACHE_RECORD))
+    var records = 0
+    while records < 4 {
+        let status = reference.withUnsafeMutableBufferPointer {
+            tdj_keylock_cache_step(cache, TransportPCMReader.copy, context, $0.baseAddress!)
+        }
+        try #require(status == TDJ_KEYLOCK_CACHE_WORK || status == TDJ_KEYLOCK_CACHE_READY)
+        if status == TDJ_KEYLOCK_CACHE_READY { records += 1 }
+    }
+    var error: Double = 0
+    var power: Double = 0
+    for frame in audio.left.indices {
+        let coordinate = atBar - Double(chunk * hop) + Double(frame) * rate / outputRate
+        let first = Int(coordinate)
+        let phase = Float(coordinate - Double(first))
+        for (channel, sample) in [audio.left[frame], audio.right[frame]].enumerated() {
+            let a = reference[2 * first + channel]
+            let b = reference[2 * (first + 1) + channel]
+            let expected = Double(a + (b - a) * phase)
+            let residual = Double(sample) - expected
+            error += residual * residual
+            power += expected * expected
+        }
+    }
+    #expect(sqrt(error / power) < 0.001)
+
+    let position = core.snapshot()?.a.sourceFrame
+    try core.stopAll()
+    core.processControlsWhileIdle()
+    let tail = core.renderOffline(frames: Int(outputRate * 0.003))
+    #expect(tail.left.first == audio.left.last && tail.right.first == audio.right.last)
+    #expect(tail.left.last == 0 && tail.right.last == 0)
+    #expect(core.snapshot()?.a.sourceFrame == position)
 }
 
 @Test(arguments: [0.8, 1.25], [(false, false), (true, false), (false, true), (true, true)])

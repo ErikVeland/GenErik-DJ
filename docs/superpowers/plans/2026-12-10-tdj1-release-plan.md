@@ -100,7 +100,8 @@
 - [x] Verify [signed iPad test build 351](../../testing/builds/351.json).
 - [x] Compare rendered phase on musical PCM. Check the exact-position archive control and the native reference cache. [Musical replay](../../coordination/fidelity-1.5.1.md#r994-spectral-stripe-phase-on-musical-pcm)
 - [x] Record build 351 as [2.0 RC 5](../../coordination/handover-2.0-rc5.md).
-- [ ] Admit the prepared reference PCM through the stripe jump path. Verify the fade, continued playback and the fallback when preparation misses the bar.
+- [x] Use the prepared reference PCM through the stripe jump path. Verify the entry fade, the blend back to live Key Lock and the fallback without preparation. [Renderer replay](../../coordination/fidelity-1.5.1.md#r994-prepared-reference-audio-for-spectral-stripe-jumps)
+- [ ] Compare the outgoing and continued live Key Lock voices against TDJ1 musical PCM.
 - [ ] Verify sustained physical playback and touch response.
 
 #### Native fixed-rate Key Lock cache

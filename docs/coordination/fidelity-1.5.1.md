@@ -4515,6 +4515,16 @@ GenErik's reference cache generator matches all 68 incoming and outgoing TDJ1 ca
 
 The offline result covers the incoming voice. The app still uses the live Key Lock algorithm for that voice. The production handoff from prepared reference PCM to continued playback, the outgoing voice's musical comparison and physical A10X acceptance remain open. Inputs, outputs and hashes are in `TestBuilds/r994-spectral-stripe-music/`.
 
+### R994 Prepared reference audio for spectral stripe jumps
+
+The stripe worker prepares a bounded span of reference PCM at the selected source frame. The renderer uses the span for the entry fade and the first 1,536 reference frames after the bar. It then blends back to live Key Lock over 256 reference frames. The renderer keeps the selected frame and runs the live voice through the transition. Separate buffers let the next jump prepare while the current span plays.
+
+All 12 paired music replays keep the seek position and reproduce the peer deck sample for sample. Resident and streamed playback match. The seeking deck has no silent stereo frames. Relative stereo RMS error against the phase-aligned TDJ1 incoming voice stays below 0.45% through the entry fade. It stays below 0.000011% in the measured windows from 384 to 1,360 frames after the bar.
+
+After the return to live Key Lock, the output matches build 351 byte for byte. The output also matches when the reference read fails or runs past the bar, and when all preparation is withheld. The replays cover two stereo excerpts, 0.8× and 1.25×, and 64-, 128- and 256-frame callbacks at 44.1 kHz. The evidence is in `TestBuilds/r994-stripe-reference-cache/`.
+
+The comparison covers the incoming voice. The outgoing voice and continued live Key Lock still need a musical comparison against TDJ1. Sustained A10X audio and touch acceptance stay deferred.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

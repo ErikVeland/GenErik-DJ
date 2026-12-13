@@ -217,6 +217,18 @@ typedef struct {
 } hotcue_keylock_tail;
 
 enum { RESET_VOICE_IDLE, RESET_VOICE_WRITING, RESET_VOICE_READY, RESET_VOICE_MIXING };
+enum {
+    STRIPE_REFERENCE_LEAD = 256,
+    STRIPE_REFERENCE_BLEND_START = 1536,
+    STRIPE_REFERENCE_END = 1792,
+    STRIPE_REFERENCE_FRAMES = STRIPE_REFERENCE_LEAD + STRIPE_REFERENCE_END + 2,
+};
+typedef struct {
+    tdj_grid_reset_voice_request request;
+    uint64_t cut_frame;
+    double at_cut;
+    float samples[2 * STRIPE_REFERENCE_FRAMES];
+} stripe_reference_pcm;
 typedef struct {
     _Atomic int state;
     tdj_grid_reset_voice_request request;
@@ -224,6 +236,8 @@ typedef struct {
     uint64_t fade_start;
     tdj_keylock *processor;
     hotcue_keylock_tail lead;
+    bool reference_ready;
+    stripe_reference_pcm *reference;
 } grid_reset_voice;
 
 enum { SAVED_LOOP_CACHE_IDLE, SAVED_LOOP_CACHE_WRITING, SAVED_LOOP_CACHE_READY, SAVED_LOOP_CACHE_ACTIVE };
@@ -306,6 +320,8 @@ typedef struct {
     uint64_t stripe_fade_deadline;
     unsigned stripe_fade_frames;
     double stripe_fade_step;
+    bool stripe_reference_active;
+    stripe_reference_pcm *stripe_reference;
     hotcue_transition hotcue, press_tail;
     prepared_loop_end prepared_end;
     scratch_filter scratch;
@@ -343,6 +359,7 @@ struct tdj_engine {
     deck decks[TDJ_DECK_COUNT];
     tdj_keylock *keylocks[TDJ_DECK_COUNT];
     grid_reset_voice grid_reset_voices[TDJ_DECK_COUNT];
+    stripe_reference_pcm stripe_reference_storage[TDJ_DECK_COUNT][2];
     saved_loop_cache_slot saved_loop_caches[TDJ_DECK_COUNT][SAVED_LOOP_CACHE_SLOTS];
     saved_loop_cache *active_saved_loop_cache[TDJ_DECK_COUNT];
     /* Storage replacement and file service share this lock. The renderer claims slots through state. */
@@ -810,7 +827,12 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
     }
 }
 
+static void release_stripe_reference(tdj_engine *e, int index) {
+    e->transitions[index].stripe_reference_active = false;
+}
+
 static void reset_deck_keylock_voice(tdj_engine *e, int index) {
+    release_stripe_reference(e, index);
     e->decks[index].scratch_prime.deadline = 0;
     tdj_keylock_reset(e->keylocks[index]);
     if (e->decks[index].stem_split) {
@@ -860,6 +882,7 @@ static void clear_loop_recall_cache(dry_transition *t) {
 // Smoothstep is convex and has zero slope at both ends. It cannot add overshoot.
 static void transition_request(tdj_engine *e, int index, unsigned limit) {
     release_saved_loop_cache(e, index);
+    release_stripe_reference(e, index);
     dry_transition *t = &e->transitions[index];
     e->decks[index].hotcue_loop_tail = false;
     e->decks[index].promoted_exit = PROMOTED_EXIT_IDLE;
@@ -3562,15 +3585,22 @@ static bool grid_reset_read_sample(void *context, uint64_t at, float *left, floa
     return true;
 }
 
-static bool grid_reset_preparation_current(tdj_engine *e, unsigned index, tdj_grid_reset_voice_request request) {
-    return atomic_load_explicit(&e->published[index].grid_reset_command, memory_order_acquire) == request.command &&
+bool tdj_grid_reset_preparation_current(tdj_engine *e, unsigned index, tdj_grid_reset_voice_request request) {
+    return e && index < TDJ_DECK_COUNT && request.command &&
+        atomic_load_explicit(&e->published[index].grid_reset_command, memory_order_acquire) == request.command &&
         atomic_load_explicit(&e->published_frame, memory_order_acquire) < request.preparation_deadline;
 }
 
 bool tdj_prepare_grid_reset_voice(tdj_engine *e, unsigned index, const tdj_asset *asset,
                                  tdj_grid_reset_voice_request request, tdj_grid_reset_read_frames read, void *context) {
+    return tdj_prepare_grid_reset_voice_with_reference(e, index, asset, request, read, context, NULL, NULL);
+}
+
+bool tdj_prepare_grid_reset_voice_with_reference(tdj_engine *e, unsigned index, const tdj_asset *asset,
+    tdj_grid_reset_voice_request request, tdj_grid_reset_read_frames read, void *context,
+    tdj_grid_reset_read_frames read_reference, void *reference_context) {
     if (!e || index >= TDJ_DECK_COUNT || !asset || !read || !request.command || !valid_deck_command(e, index) ||
-        !grid_reset_preparation_current(e, index, request) ||
+        !tdj_grid_reset_preparation_current(e, index, request) ||
         !supported_keylock_rate(request.speed) || fabs(request.speed - 1) <= 1e-12 ||
         !(request.position >= 0 && request.position < asset->frames) ||
         !(request.loop_start >= 0 && request.loop_end >= request.loop_start && request.loop_end <= asset->frames))
@@ -3601,7 +3631,7 @@ bool tdj_prepare_grid_reset_voice(tdj_engine *e, unsigned index, const tdj_asset
     grid_reset_reader reader = {.read = read, .context = context, .frames = asset->frames};
     bool ready = true;
     for (unsigned i = 0; i < lead; ++i) {
-        if (!grid_reset_preparation_current(e, index, request)) {
+        if (!tdj_grid_reset_preparation_current(e, index, request)) {
             ready = false;
             break;
         }
@@ -3614,9 +3644,65 @@ bool tdj_prepare_grid_reset_voice(tdj_engine *e, unsigned index, const tdj_asset
         }
     }
     voice->request = request;
-    ready = ready && grid_reset_preparation_current(e, index, request);
+    voice->reference_ready = false;
+    ready = ready && tdj_grid_reset_preparation_current(e, index, request);
     atomic_store_explicit(&voice->state, ready ? RESET_VOICE_READY : RESET_VOICE_IDLE, memory_order_release);
-    return ready;
+    if (!ready || !read_reference || request.loop_end != 0)
+        return ready;
+    // Keep the prepared live voice available while the optional reference worker runs.
+    double stretch = request.speed * (asset->rate / 44100);
+    double cache_position = request.position / stretch;
+    double cache_end = asset->frames / stretch;
+    if (!(cache_position >= STRIPE_REFERENCE_LEAD && cache_position < (double)UINT64_MAX &&
+          cache_end - cache_position > STRIPE_REFERENCE_END + 1))
+        return true;
+    uint64_t reserve = transport_edge_frames(e);
+    request.preparation_deadline = request.preparation_deadline > reserve ? request.preparation_deadline - reserve : 0;
+    double first_reference = floor(cache_position) - STRIPE_REFERENCE_LEAD;
+    float reference[2 * STRIPE_REFERENCE_FRAMES];
+    state = RESET_VOICE_READY;
+    if (tdj_grid_reset_preparation_current(e, index, request) &&
+        read_reference(reference_context, (uint64_t)first_reference, STRIPE_REFERENCE_FRAMES, reference) &&
+        tdj_grid_reset_preparation_current(e, index, request) &&
+        atomic_compare_exchange_strong_explicit(&voice->state, &state, RESET_VOICE_WRITING,
+                                                memory_order_acq_rel, memory_order_acquire)) {
+        if (voice->request.command == request.command) {
+            memcpy(voice->reference->samples, reference, sizeof(reference));
+            voice->reference->at_cut = cache_position - first_reference;
+            voice->reference->request = voice->request;
+            voice->reference_ready = true;
+        }
+        atomic_store_explicit(&voice->state, RESET_VOICE_READY, memory_order_release);
+    }
+    return true;
+}
+
+static void stripe_reference_sample(const stripe_reference_pcm *voice, double age, double *left, double *right) {
+    double position = voice->at_cut + age;
+    unsigned first = (unsigned)position;
+    double phase = position - first;
+    const float *sample = voice->samples + 2 * first;
+    *left = sample[0] + (sample[2] - sample[0]) * phase;
+    *right = sample[1] + (sample[3] - sample[1]) * phase;
+}
+
+static void mix_stripe_reference(tdj_engine *e, int index, bool keylock, float *left, float *right) {
+    deck *d = &e->decks[index];
+    const stripe_reference_pcm *voice = e->transitions[index].stripe_reference;
+    double age = (e->frame - voice->cut_frame) * (44100 / e->rate);
+    double expected = voice->request.position + age * voice->request.speed * (d->asset->rate / 44100);
+    if (age >= STRIPE_REFERENCE_END || !keylock || d->generation != voice->request.generation ||
+        d->loop_enabled || d->stream_failed || fabs(d->position - expected) > 0.001 ||
+        d->performance_rate != 1 || d->braking || d->touch_active || source_rate(e, d) != voice->request.speed) {
+        release_stripe_reference(e, index);
+        return;
+    }
+    double ref_l, ref_r;
+    stripe_reference_sample(voice, age, &ref_l, &ref_r);
+    double phase = fmax(0, age - STRIPE_REFERENCE_BLEND_START) / (STRIPE_REFERENCE_END - STRIPE_REFERENCE_BLEND_START);
+    double gain = phase * phase * (3 - 2 * phase);
+    *left = ref_l + (*left - ref_l) * gain;
+    *right = ref_r + (*right - ref_r) * gain;
 }
 
 static bool grid_reset_can_blend(tdj_engine *e, int index) {
@@ -3670,16 +3756,20 @@ static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline,
     unsigned lead_index = length - 1 - remaining;
     unsigned age = (unsigned)(e->frame - voice->fade_start);
     double incoming = (double)age / length, outgoing = (double)(length - 1 - age) / length;
+    double incoming_l = voice->lead.left[lead_index], incoming_r = voice->lead.right[lead_index];
     if (e->decks[index].jump_kind == JUMP_STRIPE) {
         incoming = (double)age / (deadline - voice->fade_start);
         outgoing = 1 - incoming;
+        double reference_age = -(double)remaining * (44100 / e->rate);
+        if (voice->reference_ready && reference_age >= -STRIPE_REFERENCE_LEAD)
+            stripe_reference_sample(voice->reference, reference_age, &incoming_l, &incoming_r);
     }
     *left *= outgoing;
     *right *= outgoing;
     if (scratch)
         scratch_filter_pair(scratch, left, right, SCRATCH_GAIN_ONE + 1);
-    *left += voice->lead.left[lead_index] * incoming;
-    *right += voice->lead.right[lead_index] * incoming;
+    *left += incoming_l * incoming;
+    *right += incoming_r * incoming;
     return true;
 }
 
@@ -5579,6 +5669,8 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_init(&e->stem_send_settings[i], 0);
         atomic_init(&e->stem_keylocks[i], NULL);
         atomic_init(&e->grid_reset_voices[i].state, RESET_VOICE_IDLE);
+        e->grid_reset_voices[i].reference = &e->stripe_reference_storage[i][0];
+        e->transitions[i].stripe_reference = &e->stripe_reference_storage[i][1];
         for (unsigned slot = 0; slot < SAVED_LOOP_CACHE_SLOTS; ++slot) {
             atomic_init(&e->saved_loop_caches[i][slot].cache, NULL);
             atomic_init(&e->saved_loop_caches[i][slot].ticket, 0);
@@ -6150,7 +6242,8 @@ static bool retire_playing_voice(tdj_engine *e, int index, deck *d) {
     if (d->state != TDJ_PLAYING || !transition->playing || d->braking || d->performance_rate != 1 ||
         d->ordinary_freeze || d->terminal_flux_end || transition->pending || transition->remaining ||
         transition->hotcue.length || transition->hotcue.hold_cue || transition->press_tail.length ||
-        transition->preview_fade || transition->preview_started || transition->prepared_varispeed)
+        transition->preview_fade || transition->preview_started || transition->prepared_varispeed ||
+        transition->stripe_reference_active)
         return false;
     hotcue_transition tail = playing_voice_tail(e, index);
     if (!tail.read_outgoing && tail.tail_count != tail.length)
@@ -6281,6 +6374,7 @@ static void stop_deck_playback(tdj_engine *e, int index, deck *d) {
     if (!d->touch_active)
         retire_playing_voice(e, index, d);
     release_saved_loop_cache(e, index);
+    release_stripe_reference(e, index);
     brake_clear(e, index);
     d->hotcue_loop_tail = false;
     if (preview_waits_for_file)
@@ -9391,6 +9485,14 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                     tdj_keylock_inherit_trace(reset_voice->processor, old);
                     e->keylocks[i] = reset_voice->processor;
                     reset_voice->processor = old;
+                    transition->stripe_reference_active = finished_stripe_preroll && reset_voice->reference_ready;
+                    if (transition->stripe_reference_active) {
+                        // Swap buffers so the next jump can prepare while this one plays.
+                        stripe_reference_pcm *spare = transition->stripe_reference;
+                        transition->stripe_reference = reset_voice->reference;
+                        transition->stripe_reference->cut_frame = e->frame;
+                        reset_voice->reference = spare;
+                    }
                     atomic_store_explicit(&reset_voice->state, RESET_VOICE_IDLE, memory_order_release);
                 } else if (pad_keylock_return && !pad_cache) {
                     // Keep the raw replacement audible while Key Lock fades in.
@@ -9558,6 +9660,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 source_l = source_l * (1 - cache_gain) + cache_l * cache_gain;
                 source_r = source_r * (1 - cache_gain) + cache_r * cache_gain;
             }
+            if (transition->stripe_reference_active)
+                mix_stripe_reference(e, i, render_keylock, &source_l, &source_r);
             bool raw_freeze_return = transition->pad_preview_returned && !d->keylock && d->touch_active && !wrap_end;
             if (raw_freeze_return && d->position > d->asset->frames - 1) {
                 // At EOF the last sample interpolates towards zero.

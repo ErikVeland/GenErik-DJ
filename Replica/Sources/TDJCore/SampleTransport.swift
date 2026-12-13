@@ -210,6 +210,40 @@ private actor GridResetPreparationWorker {
     func prepare(_ work: @Sendable () -> Bool) -> Bool { work() }
 }
 
+private func stripeReferenceInput(_ asset: PCMAsset, native: TransportPCMReader, check: @escaping () throws -> Void)
+    -> (frames: UInt64, rate: Double, reader: TransportPCMReader)? {
+    let rate = asset.sampleRate
+    let referenceRate = ReferenceSavedLoopPCMReader.rate
+    switch asset.savedLoopPCMInput {
+    case .normalisedFile(let url, let codecs) where rate != referenceRate || !codecs.isEmpty:
+        guard (8000...192_000).contains(rate), rate == rate.rounded(), asset.frames <= UInt64(Int64.max / 44_100)
+        else { return nil }
+        let allowed = rate == referenceRate ? codecs : []
+        let frames = asset.frames * 44_100 / UInt64(rate)
+        var prepared: TransportPCMReader?
+        let reader = TransportPCMReader { first, count, stereo in
+            if prepared == nil {
+                try check()
+                if let source = try? ReferenceSavedLoopPCMReader(url: url, sourceRate: rate, sourceFrames: asset.frames,
+                                                                allowedCodecs: allowed, check: check) {
+                    prepared = TransportPCMReader(read: source.read)
+                } else if rate == referenceRate {
+                    prepared = native
+                }
+            }
+            guard let prepared else { throw PCMStreamingError.unsupported }
+            try prepared.read(first, count, stereo)
+        }
+        return (frames, referenceRate, reader)
+    case .referenceRateOnly where rate != referenceRate:
+        return nil
+    case .nativeWave(let url):
+        return (asset.frames, rate, native.referenceWave(url: url, rate: rate))
+    default:
+        return (asset.frames, rate, native)
+    }
+}
+
 public enum PlaybackPhase: Int32, Codable, Sendable {
     case empty = 0
     case ready, queued, playing, paused, ended
@@ -672,13 +706,25 @@ public final class SampleTransport: @unchecked Sendable {
             command: commandID, generation: state.generation, preparation_deadline: snapshot.outputFrame + UInt64(framesUntilBeat),
             position: state.pendingJumpFrame, speed: state.speed,
             loop_start: state.loopEnabled ? state.loopStart : 0, loop_end: state.loopEnabled ? state.loopEnd : 0)
+        let stripe = state.pendingGridReset != true
+        let index = UInt32(deck.transportIndex)
         return Task.detached(priority: .utility) { [self, asset] in
             await GridResetPreparationWorker.shared.prepare { [self, asset] in
+                guard tdj_grid_reset_preparation_current(pointer, index, request) else { return false }
                 guard let reader = try? TransportPCMReader(asset) else { return false }
+                let context = Unmanaged.passUnretained(reader).toOpaque()
+                if stripe, let reference = stripeReferenceInput(asset, native: reader, check: { [self] in
+                    guard tdj_grid_reset_preparation_current(pointer, index, request) else { throw CancellationError() }
+                }) {
+                    return withExtendedLifetime((reader, reference.reader)) {
+                        tdj_prepare_stripe_reset_voice(
+                            pointer, index, asset.pointer, request, TransportPCMReader.copy, context,
+                            reference.frames, reference.rate, TransportPCMReader.copy,
+                            Unmanaged.passUnretained(reference.reader).toOpaque())
+                    }
+                }
                 return withExtendedLifetime(reader) {
-                    tdj_prepare_grid_reset_voice(
-                        pointer, UInt32(deck.transportIndex), asset.pointer, request, TransportPCMReader.copy,
-                        Unmanaged.passUnretained(reader).toOpaque())
+                    tdj_prepare_grid_reset_voice(pointer, index, asset.pointer, request, TransportPCMReader.copy, context)
                 }
             }
         }
