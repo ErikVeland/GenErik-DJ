@@ -80,6 +80,14 @@ The public v6 database and XML share a playlist path with two native candidates.
 
 All 72 rekordbox capture and fixture tests passed. Six related Serato database capture tests also passed.
 
+### Read verified playlist identities from a saved export
+
+The capture comparison can export the XML digest and opaque native record fingerprints. The provider reader uses that report to resolve the current paths of already linked playlists and folders. It checks the exact XML bytes, the stored record fingerprints and the member count. A folder move can keep the same playlist ID. A reused ID with a different fingerprint stops the read. [Capture and report steps](../testing/rekordbox-roundtrip.md#check-native-playlist-identity)
+
+The saved link keeps its native record fingerprint across reloads. The reader preserves repeated members in their exported order. The settings path for approving new playlist and folder links, vendor restart checks and write-back remain open.
+
+The host checks passed 150 Swift tests and 73 rekordbox fixture tests. They cover a saved link reopened after a folder move, repeated tracks, a stale export and a replacement record. Evidence is in `TestBuilds/r994-rekordbox-playlist-identity/`.
+
 ### Preserve local playlist order and folder placement
 
 The collection file can store nested folders with stable UUIDs and repeated track occurrences in one playlist. Older flat playlists reopen at the root. A reviewed edit keeps the playlist UUID and name, and replaces only its member order and parent folder. A stale playlist or a missing target folder stops the edit. The ordinary **Add to playlist** action still avoids adding duplicate tracks.
@@ -100,7 +108,7 @@ All 147 focused host tests passed. A save and reopen retained the same playlist 
 
 Both browser layouts use the same collection and serial file queue. Each add or reviewed sync edit starts from the latest saved file. GenErik publishes the edited playlist after the atomic save and checks the vendor snapshot again before it updates the last agreed state.
 
-A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. The app path awaits a qualified vendor playlist reader and links. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
+A concurrent edit can make a review stale. If the vendor changes after the save, GenErik retains the local edit and asks for another comparison. An active performance defers the sync. The settings path still needs to connect the reader, link review and save. [Shared writer](../../Replica/Sources/TDJInterface/LibraryCollectionPlaylists.swift) · [Reviewed save](../../Replica/Sources/TDJInterface/LocalPlaylistSync.swift)
 
 All 47 focused host tests passed. They cover concurrent browser adds, save and read-back, stale reviews, a changed vendor export, protected playback, shutdown and browser scroll state. Evidence is in `TestBuilds/r994-playlist-writer-integration/`.
 

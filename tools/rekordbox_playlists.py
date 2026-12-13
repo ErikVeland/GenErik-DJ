@@ -144,15 +144,30 @@ def compare_playlists(before, after):
     return {"status": "compared", "entries": entries, "added": sorted(right - left), "removed": sorted(left - right)}
 
 
-def pair_export_playlists(capture, playlists, tracks_by_location):
+def fingerprint(parts):
+    digest = sha256()
+    for part in parts:
+        value = part.encode("utf-8")
+        digest.update(str(len(value)).encode("ascii") + b":" + value)
+    return digest.hexdigest()
+
+
+def pair_export_playlists(capture, playlists, folders, tracks_by_location, xml_digest):
     if capture is None:
-        return {"status": "unavailable"}
+        return {"status": "unavailable"}, None
     paths = defaultdict(list)
     for key in capture.playlists:
         trail = capture.trail(key)
         if trail:
             paths[capture.path(trail)].append(trail)
+
+    def record(trail):
+        key = trail[-1]
+        return {"native_id": key, "record_fingerprint": fingerprint((key, capture.playlist_uuids[key])),
+                "path_fingerprint": fingerprint(capture.path(trail))}
+
     matches = []
+    identities = {"schema_version": 1, "xml_sha256": xml_digest, "playlists": [], "folders": []}
     ambiguous = unverified = unpaired = 0
     for export_path, locations in sorted(playlists.items()):
         path = export_path[1:]
@@ -174,5 +189,18 @@ def pair_export_playlists(capture, playlists, tracks_by_location):
             continue
         path_digest = sha256(json.dumps(path, separators=(",", ":")).encode()).hexdigest()
         matches.append({"native_playlist_id": key, "member_count": len(order), "path_sha256": path_digest})
-    return {"status": "compared", "matches": matches, "unpaired": unpaired,
-            "ambiguous": ambiguous, "unverified": unverified}
+        identities["playlists"].append(dict(record(trail), member_count=len(order)))
+
+    for export_path in sorted(folders):
+        path = export_path[1:]
+        candidates = paths.get(path, ())
+        if len(candidates) != 1:
+            continue
+        trail, = candidates
+        key = trail[-1]
+        if (capture.playlists[key].attribute == 1 and key in capture.playlist_uuids
+                and capture.folder_identity(trail) is not None):
+            identities["folders"].append(record(trail))
+
+    return ({"status": "compared", "matches": matches, "unpaired": unpaired,
+             "ambiguous": ambiguous, "unverified": unverified}, identities)

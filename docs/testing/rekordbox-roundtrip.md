@@ -166,10 +166,19 @@ This establishes what the installed rekordbox version reads back after its own e
 
 ```sh
 python3 tools/compare_rekordbox_db_capture.py before.sqlite after.sqlite \
-  --before-xml before.xml --after-xml after.xml
+  --before-xml before.xml --after-xml after.xml > native-report.json
 ```
 
 Check the playlist in `native_playlists`. Require `identity` to be `same`. Check the expected change to `folder_placement` or `member_order`. Check that both XML reports list the same native playlist ID. Record unpaired, ambiguous and unverified entries in the observation record. [Native playlist comparison](../coordination/external-library-sync-2.0.md#native-playlist-identity-and-order)
+
+Extract the verified identity entries for `after.xml` when preparing a reader check.
+
+```sh
+python3 -c 'import json, sys; json.dump(json.load(sys.stdin)["after_xml"]["playlist_identities"], sys.stdout)' \
+  < native-report.json > playlist-identities.json
+```
+
+Keep `playlist-identities.json` with the exact `after.xml` export. Use the pair from the same disposable library state. Prepare a new report if you export the library again. The settings path for selecting these files and reviewing new links is still open.
 
 ### 6. Record the result
 

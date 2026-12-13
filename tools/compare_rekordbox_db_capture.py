@@ -138,7 +138,9 @@ def compare_xml(connection, path, playlists):
             ambiguous += 1
     matches.sort(key=lambda match: (match["xml_track_id"] or "", match["native_content_id"]))
     unique_locations = {location: ids[0] for location, ids in by_location.items() if len(ids) == 1}
-    return {
+    playlist_matches, identities = pair_export_playlists(
+        playlists, export["playlists"], export["folders"], unique_locations, digest)
+    report = {
         "sha256": digest,
         "product": {key: product.get(key) for key in ("Name", "Version")} if product is not None else None,
         "xml_tracks": len(export["tracks"]),
@@ -146,8 +148,11 @@ def compare_xml(connection, path, playlists):
         "matching_ids": sum(match["xml_track_id"] == match["native_content_id"] for match in matches),
         "ambiguous_xml_tracks": ambiguous,
         "unmatched_xml_tracks": len(export["tracks"]) - len(matches) - ambiguous,
-        "playlists": pair_export_playlists(playlists, export["playlists"], unique_locations),
+        "playlists": playlist_matches,
     }
+    if identities is not None:
+        report["playlist_identities"] = identities
+    return report
 
 
 def compare_captures(original: Path, edited: Path, *, before_xml: Optional[Path] = None,

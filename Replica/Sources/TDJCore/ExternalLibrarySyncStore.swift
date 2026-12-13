@@ -9,6 +9,10 @@ public struct ExternalLibraryRevision: Codable, Equatable, Hashable, Sendable {
     package init(sha256: SHA256.Digest) {
         digest = sha256.map { String(format: "%02x", $0) }.joined()
     }
+
+    static func isSHA256(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
 }
 
 /// A saved provider grant tied to the original selected file location.
@@ -67,12 +71,9 @@ package struct ExternalLibraryTrackLink: Codable, Equatable, Sendable {
 
     fileprivate var isValid: Bool {
         !identity.libraryID.isEmpty && !identity.nativeID.isEmpty && !trackID.isEmpty
-            && Self.isSHA256(contentSHA256) && Self.isSHA256(externalMediaRevision.digest)
-            && Self.isSHA256(externalLocationSHA256) && externalLocationSHA256 != Self.emptyLocation
-    }
-
-    private static func isSHA256(_ value: String) -> Bool {
-        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+            && ExternalLibraryRevision.isSHA256(contentSHA256)
+            && ExternalLibraryRevision.isSHA256(externalMediaRevision.digest)
+            && ExternalLibraryRevision.isSHA256(externalLocationSHA256) && externalLocationSHA256 != Self.emptyLocation
     }
 }
 
@@ -81,20 +82,24 @@ package struct ExternalLibraryCollectionLinks: Codable, Equatable, Sendable {
     package struct Playlist: Codable, Equatable, Sendable {
         package let identity: ExternalPlaylistIdentity
         package let localID: UUID
+        package let recordFingerprint: String?
 
-        package init(identity: ExternalPlaylistIdentity, localID: UUID) {
+        package init(identity: ExternalPlaylistIdentity, localID: UUID, recordFingerprint: String? = nil) {
             self.identity = identity
             self.localID = localID
+            self.recordFingerprint = recordFingerprint
         }
     }
 
     package struct Folder: Codable, Equatable, Sendable {
         package let nativeID: String
         package let localID: UUID
+        package let recordFingerprint: String?
 
-        package init(nativeID: String, localID: UUID) {
+        package init(nativeID: String, localID: UUID, recordFingerprint: String? = nil) {
             self.nativeID = nativeID
             self.localID = localID
+            self.recordFingerprint = recordFingerprint
         }
     }
 
@@ -115,7 +120,9 @@ package struct ExternalLibraryCollectionLinks: Codable, Equatable, Sendable {
             common.count == commonSnapshot.playlists.count,
             playlists.allSatisfy({
                 $0.identity.libraryID == libraryID && !$0.identity.nativeID.isEmpty && common.contains($0.identity)
-            }), folders.allSatisfy({ !$0.nativeID.isEmpty })
+            }), folders.allSatisfy({ !$0.nativeID.isEmpty }),
+            (playlists.compactMap(\.recordFingerprint) + folders.compactMap(\.recordFingerprint))
+                .allSatisfy(ExternalLibraryRevision.isSHA256)
         else { throw ExternalLibrarySyncStoreError.invalidState }
     }
 }

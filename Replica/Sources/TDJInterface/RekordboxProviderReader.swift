@@ -56,6 +56,7 @@ struct RekordboxProviderReader: Sendable {
     func readSaved(
         state: ExternalLibrarySyncState, library: LibrarySnapshot, keyNotation: KeyNotation? = nil,
         completeHotCueExport: Bool = false, completeMemoryMarkExport: Bool = false,
+        playlistIdentityCaptureURL: URL? = nil,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> ExternalLibrarySnapshot {
         try Task.checkCancellation()
@@ -70,6 +71,7 @@ struct RekordboxProviderReader: Sendable {
             return try await read(
                 at: xmlURL, state: state, library: library, keyNotation: keyNotation,
                 completeHotCueExport: completeHotCueExport, completeMemoryMarkExport: completeMemoryMarkExport,
+                playlistIdentityCaptureURL: playlistIdentityCaptureURL,
                 requireScope: true, resolveMediaURL: { link, _ in link.providerBookmark.flatMap(Self.resolve) },
                 checkWorkAllowed: checkWorkAllowed)
         } catch ExternalLibraryFileAccessError.scopeUnavailable {
@@ -80,18 +82,21 @@ struct RekordboxProviderReader: Sendable {
     func read(
         at xmlURL: URL, state: ExternalLibrarySyncState, library: LibrarySnapshot, mediaURLs: [String: URL],
         keyNotation: KeyNotation? = nil, completeHotCueExport: Bool = false, completeMemoryMarkExport: Bool = false,
+        playlistIdentityCaptureURL: URL? = nil,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> ExternalLibrarySnapshot {
         try await read(
             at: xmlURL, state: state, library: library, keyNotation: keyNotation,
             completeHotCueExport: completeHotCueExport, completeMemoryMarkExport: completeMemoryMarkExport,
+            playlistIdentityCaptureURL: playlistIdentityCaptureURL,
             requireScope: false, resolveMediaURL: { _, location in mediaURLs[location] },
             checkWorkAllowed: checkWorkAllowed)
     }
 
     private func read(
         at xmlURL: URL, state: ExternalLibrarySyncState, library: LibrarySnapshot, keyNotation: KeyNotation?,
-        completeHotCueExport: Bool, completeMemoryMarkExport: Bool, requireScope: Bool,
+        completeHotCueExport: Bool, completeMemoryMarkExport: Bool, playlistIdentityCaptureURL: URL?,
+        requireScope: Bool,
         resolveMediaURL: @escaping @Sendable (ExternalLibraryTrackLink, String) -> URL?,
         checkWorkAllowed: @escaping ExternalLibrarySyncCheck
     ) async throws -> ExternalLibrarySnapshot {
@@ -106,6 +111,9 @@ struct RekordboxProviderReader: Sendable {
                 guard state.kind == .rekordbox else { throw ExternalLibrarySyncStoreError.invalidState }
                 let links = try state.validatedTrackLinks()
                 let document = try await readDocument(at: xmlURL, requireScope: requireScope, checkWorkAllowed: check)
+                let mapping = try await playlistMapping(
+                    from: playlistIdentityCaptureURL, document: document, state: state, requireScope: requireScope,
+                    checkWorkAllowed: check)
                 var media: [String: ExternalLibraryRevision] = [:]
                 for track in document.tracks {
                     try check()
@@ -130,7 +138,8 @@ struct RekordboxProviderReader: Sendable {
                         return try RekordboxXMLReader(
                             state: state, library: library, keyNotation: keyNotation,
                             completeHotCueExport: completeHotCueExport,
-                            completeMemoryMarkExport: completeMemoryMarkExport
+                            completeMemoryMarkExport: completeMemoryMarkExport,
+                            playlistID: { mapping?.playlists[$0] }, folderID: { mapping?.folders[$0] }
                         ) { revisions[$0] }.read(document, checkWorkAllowed: check)
                     }
                 }.get()
@@ -143,6 +152,30 @@ struct RekordboxProviderReader: Sendable {
             }
         } onCancel: {
             cancelled.withLock { $0 = true }
+        }
+    }
+
+    private func playlistMapping(
+        from url: URL?, document: RekordboxXMLDocument, state: ExternalLibrarySyncState, requireScope: Bool,
+        checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> RekordboxPlaylistIdentityCapture.Mapping? {
+        guard let url else { return nil }
+        guard url.isFileURL else { throw RekordboxPlaylistIdentityError.invalidCapture }
+        do {
+            let bytes = try await access.read(
+                at: url, maximumBytes: RekordboxXMLDocument.maximumBytes, requireScope: requireScope,
+                checkWorkAllowed: checkWorkAllowed)
+            return try await work.run {
+                Result {
+                    try checkWorkAllowed()
+                    return try RekordboxPlaylistIdentityCapture.read(bytes).mapping(
+                        for: document, state: state, checkWorkAllowed: checkWorkAllowed)
+                }
+            }.get()
+        } catch ExternalLibraryFileAccessError.scopeUnavailable {
+            throw RekordboxPlaylistIdentityError.captureUnavailable
+        } catch ExternalLibraryFileAccessError.sizeLimitExceeded {
+            throw RekordboxPlaylistIdentityError.invalidCapture
         }
     }
 

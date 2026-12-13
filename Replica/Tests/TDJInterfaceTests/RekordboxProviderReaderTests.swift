@@ -637,6 +637,111 @@ enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
     }
 }
 
+@Test func rekordboxProviderChecksPlaylistIdentityAcrossSavedExports() async throws {
+    let fixture = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let captureURL = fixture.root.appendingPathComponent("playlist-identities.json")
+    let libraryID = fixture.state.libraryID
+    let identity = ExternalPlaylistIdentity(libraryID: libraryID, nativeID: "list-1")
+    let playlistFingerprint = "ad363838619263f1978569fdb5fd404cc078be4635fc84a66784c5e7f9db241c"
+    let beforeFolder = "Música / 夜"
+    let afterFolder = "Second folder"
+    let folderFingerprints = [
+        "folder-a": "fb9da195b2f419fbeeccd13d3bd8ce7a02a9853ba003d6751bac5c7c7ab3b186",
+        "folder-b": "5995af231c62a32d35b6b38e5bda57c2ad20013f0810e8507bbabb57b1f701ea",
+    ]
+    let template = try String(contentsOf: fixture.xml, encoding: .utf8)
+    func writeExport(folder: String) throws -> String {
+        let root = """
+            <NODE Type="0" Name="ROOT" Count="1">
+              <NODE Type="0" Name="\(folder)" Count="1">
+                <NODE Type="1" Name="Private list" KeyType="0" Entries="3">
+                  <TRACK Key="101"/><TRACK Key="202"/><TRACK Key="101"/>
+                </NODE>
+              </NODE>
+            </NODE>
+            """
+        let xml = Data(
+            template.replacingOccurrences(of: "<NODE Type=\"0\" Name=\"ROOT\" Count=\"0\"/>", with: root).utf8)
+        try xml.write(to: fixture.xml)
+        return ExternalLibraryRevision(data: xml).digest
+    }
+    func writeCapture(xmlSHA: String, folderID: String, recordFingerprint: String, memberCount: Int = 3) throws {
+        // These digests come from the native comparator's UTF-8 fixture.
+        let before = folderID == "folder-a"
+        let playlistPath =
+            before
+            ? "1aec8849d6887ffcabfd846cda060aab999c9e4d4a3b59d79d4691541ed96b8a"
+            : "c82020e288a3670b2cfd9da3cf4b1ff11ace8a9ed8401d6d740bd4d55ec2ee1f"
+        let folderPath =
+            before
+            ? "c42a1978cf2772ef1511df07e187a867b87a0c8d9be4ff8c8e4ee0009128d1b2"
+            : "7cb59365526aec73c7ede8cd9604b1e4fca6fde10a8e946b312d884c4a5b009e"
+        let json: [String: Any] = [
+            "schema_version": 1, "xml_sha256": xmlSHA,
+            "playlists": [
+                [
+                    "native_id": "list-1", "record_fingerprint": recordFingerprint,
+                    "path_fingerprint": playlistPath, "member_count": memberCount,
+                ]
+            ],
+            "folders": [
+                [
+                    "native_id": folderID, "record_fingerprint": try #require(folderFingerprints[folderID]),
+                    "path_fingerprint": folderPath,
+                ]
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: json).write(to: captureURL)
+    }
+
+    let initialRevision = try writeExport(folder: beforeFolder)
+    try writeCapture(xmlSHA: initialRevision, folderID: "folder-a", recordFingerprint: playlistFingerprint)
+    let common = ExternalLibrarySnapshot(
+        kind: .rekordbox, libraryID: libraryID, sourceRevision: initialRevision, tracks: [],
+        playlists: [.init(identity: identity, name: "Private list", parentFolderID: .value("folder-a"))])
+    let state = ExternalLibrarySyncState(
+        kind: .rekordbox, libraryID: libraryID, commonSnapshot: common, localRevision: "l1",
+        externalRevision: initialRevision, trackLinks: fixture.state.trackLinks,
+        collectionLinks: .init(
+            playlists: [.init(identity: identity, localID: UUID(), recordFingerprint: playlistFingerprint)],
+            folders: folderFingerprints.map {
+                .init(nativeID: $0.key, localID: UUID(), recordFingerprint: $0.value)
+            }))
+    let reader = RekordboxProviderReader(access: .init(securityScope: .init(start: { _ in true }, stop: { _ in })))
+    let authorised = try await reader.authoriseSelectedFiles(
+        export: fixture.xml, mediaByNativeID: ["101": fixture.reviewed], state: state, checkWorkAllowed: {})
+    let store = try ExternalLibrarySyncStore(root: fixture.root.appendingPathComponent("sync-state"))
+    try store.save(authorised)
+    let loaded = try store.load(kind: .rekordbox, libraryID: libraryID)
+    let saved = try #require(loaded)
+
+    func readCapture() async throws -> ExternalLibrarySnapshot {
+        try await reader.readSaved(
+            state: saved, library: fixture.library, playlistIdentityCaptureURL: captureURL, checkWorkAllowed: {})
+    }
+    let initial = try await readCapture()
+    #expect(initial.playlists.first?.identity == identity)
+    #expect(initial.playlists.first?.parentFolderID == .value("folder-a"))
+    #expect(initial.playlists.first?.orderedTrackIDs == .value(["101", "202", "101"]))
+    #expect(initial.tracks.first?.mediaIdentity == .value(fixture.library.tracks[0].id))
+    let withoutCapture = try await reader.readSaved(state: saved, library: fixture.library, checkWorkAllowed: {})
+    #expect(withoutCapture.playlists.isEmpty)
+
+    let newRevision = try writeExport(folder: afterFolder)
+    await #expect(throws: RekordboxPlaylistIdentityError.staleExport) { try await readCapture() }
+    try writeCapture(xmlSHA: newRevision, folderID: "folder-b", recordFingerprint: playlistFingerprint)
+    let moved = try await readCapture()
+    #expect(moved.playlists.first?.identity == identity)
+    #expect(moved.playlists.first?.parentFolderID == .value("folder-b"))
+    #expect(moved.playlists.first?.orderedTrackIDs == initial.playlists.first?.orderedTrackIDs)
+
+    try writeCapture(xmlSHA: newRevision, folderID: "folder-b", recordFingerprint: playlistFingerprint, memberCount: 2)
+    await #expect(throws: RekordboxPlaylistIdentityError.invalidCapture) { try await readCapture() }
+    try writeCapture(xmlSHA: newRevision, folderID: "folder-b", recordFingerprint: String(repeating: "a", count: 64))
+    await #expect(throws: RekordboxPlaylistIdentityError.unverifiedRecord) { try await readCapture() }
+}
+
 @Test func rekordboxProviderRequiresFreshScopesAndLimitsSavedMediaToReviewedLinks() async throws {
     let fixture = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }

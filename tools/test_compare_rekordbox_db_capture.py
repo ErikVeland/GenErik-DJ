@@ -160,6 +160,42 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
         self.assertEqual(duplicate["matches"], [])
         self.assertEqual(duplicate["ambiguous"], 1)
 
+    def test_playlist_identity_capture_binds_the_export_and_survives_a_folder_move(self):
+        def tree(folder):
+            return (f'<NODE Type="0" Name="ROOT" Count="1"><NODE Type="0" Name="{folder}" Count="1">'
+                    '<NODE Type="1" Name="Private list" KeyType="0" Entries="3">'
+                    '<TRACK Key="101"/><TRACK Key="202"/><TRACK Key="101"/></NODE></NODE></NODE>')
+
+        for database in (self.before, self.after):
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute("UPDATE djmdPlaylist SET Name = 'Música / 夜' WHERE ID = 'folder-a'")
+                connection.execute("INSERT INTO djmdSongPlaylist VALUES ('member-3', 'list-1', '10', 3)")
+        entries = ("101", "file://localhost/C:/Music/Set%20A/One.wav"), ("202", "file:///Music/Set%20B/One.wav")
+        original = self.xml(*entries, playlist_tree=tree("Música / 夜"))
+        before = compare_captures(self.before, self.after, before_xml=original)["before_xml"]["playlist_identities"]
+        self.assertEqual(before, {
+            "schema_version": 1,
+            "xml_sha256": hashlib.sha256(original.read_bytes()).hexdigest(),
+            "playlists": [{"native_id": "list-1", "member_count": 3,
+                           "record_fingerprint": "ad363838619263f1978569fdb5fd404cc078be4635fc84a66784c5e7f9db241c",
+                           "path_fingerprint": "1aec8849d6887ffcabfd846cda060aab999c9e4d4a3b59d79d4691541ed96b8a"}],
+            "folders": [{"native_id": "folder-a",
+                         "record_fingerprint": "fb9da195b2f419fbeeccd13d3bd8ce7a02a9853ba003d6751bac5c7c7ab3b186",
+                         "path_fingerprint": "c42a1978cf2772ef1511df07e187a867b87a0c8d9be4ff8c8e4ee0009128d1b2"}],
+        })
+
+        self.edit_after("UPDATE djmdPlaylist SET ParentID = 'folder-b' WHERE ID = 'list-1';")
+        edited = self.xml(*entries, playlist_tree=tree("Second folder"))
+        after = compare_captures(self.before, self.after, after_xml=edited)["after_xml"]["playlist_identities"]
+        self.assertNotEqual(after["xml_sha256"], before["xml_sha256"])
+        self.assertEqual(after["playlists"][0]["record_fingerprint"], before["playlists"][0]["record_fingerprint"])
+        self.assertNotEqual(after["playlists"][0]["path_fingerprint"], before["playlists"][0]["path_fingerprint"])
+        self.assertEqual(after["folders"][0]["native_id"], "folder-b")
+
+        self.edit_after("UPDATE djmdSongPlaylist SET TrackNo = TrackNo % 3 + 1;")
+        final = compare_captures(self.before, self.after, after_xml=edited)["after_xml"]["playlist_identities"]
+        self.assertEqual(final["playlists"], [])
+
     def test_missing_native_playlist_identity_fields_are_unavailable(self):
         for database in (self.before, self.after):
             with closing(sqlite3.connect(database)) as connection, connection:

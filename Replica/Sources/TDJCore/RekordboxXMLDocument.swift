@@ -47,6 +47,7 @@ package struct RekordboxXMLDocument: Sendable {
     package let productVersion: String?
     package let tracks: [Track]
     package let playlists: [Playlist]
+    let folderPaths: [[String]]
 
     package static let maximumBytes = 32 * 1024 * 1024
 
@@ -93,13 +94,15 @@ package struct RekordboxXMLDocument: Sendable {
             tracks.append(track)
         }
         var playlists: [Playlist] = []
+        var folderPaths: [[String]] = []
         try readPlaylists(
-            playlistRoot, path: [], trackIDs: trackIDs, locations: locations, into: &playlists,
+            playlistRoot, path: [], trackIDs: trackIDs, locations: locations, playlists: &playlists,
+            folderPaths: &folderPaths,
             checkWorkAllowed: checkWorkAllowed)
         try checkWorkAllowed()
         return .init(
             source: data, productVersion: root.children.first { $0.name == "PRODUCT" }?.attributes["Version"],
-            tracks: tracks, playlists: playlists)
+            tracks: tracks, playlists: playlists, folderPaths: folderPaths)
     }
 
     private static func readTrack(_ element: RekordboxXMLParser.Element, checkWorkAllowed: () throws -> Void) throws
@@ -154,12 +157,13 @@ package struct RekordboxXMLDocument: Sendable {
 
     private static func readPlaylists(
         _ node: RekordboxXMLParser.Element, path: [String], trackIDs: [Int32: String], locations: Set<String>,
-        into playlists: inout [Playlist], checkWorkAllowed: () throws -> Void
+        playlists: inout [Playlist], folderPaths: inout [[String]], checkWorkAllowed: () throws -> Void
     ) throws {
         try checkWorkAllowed()
         switch node.attributes["Type"] {
         case "0":
             guard node.children(named: "TRACK").isEmpty else { throw RekordboxXMLReadError.invalidDocument }
+            if !path.isEmpty { folderPaths.append(path) }
             var names = Set<String>()
             for child in try node.countedChildren(named: "NODE", count: "Count") {
                 guard let name = child.attributes["Name"], !name.isEmpty else {
@@ -167,7 +171,8 @@ package struct RekordboxXMLDocument: Sendable {
                 }
                 guard names.insert(name).inserted else { throw RekordboxXMLReadError.ambiguousIdentity }
                 try readPlaylists(
-                    child, path: path + [name], trackIDs: trackIDs, locations: locations, into: &playlists,
+                    child, path: path + [name], trackIDs: trackIDs, locations: locations, playlists: &playlists,
+                    folderPaths: &folderPaths,
                     checkWorkAllowed: checkWorkAllowed)
             }
         case "1":

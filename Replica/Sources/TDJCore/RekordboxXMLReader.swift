@@ -54,6 +54,8 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
     package init(
         state: ExternalLibrarySyncState, library: LibrarySnapshot, keyNotation: KeyNotation?,
         completeHotCueExport: Bool = false, completeMemoryMarkExport: Bool = false,
+        playlistID: @escaping @Sendable ([String]) -> String? = { _ in nil },
+        folderID: @escaping @Sendable ([String]) -> String? = { _ in nil },
         externalMediaRevision: @escaping @Sendable (String) -> ExternalLibraryRevision?
     ) throws {
         guard state.kind == .rekordbox else { throw ExternalLibrarySyncStoreError.invalidState }
@@ -70,7 +72,7 @@ package struct RekordboxXMLReader: ExternalLibraryReader {
                     identity: link.contentSHA256, sampleRate: track.analysis.sampleRate,
                     frameCount: track.analysis.frameCount, completeHotCueExport: completeHotCueExport,
                     completeMemoryMarkExport: completeMemoryMarkExport)
-            })
+            }, playlistID: playlistID, folderID: folderID)
     }
 
     package func read(_ data: Data) throws -> ExternalLibrarySnapshot {
