@@ -14,10 +14,12 @@ public struct ExternalLibraryRevision: Codable, Equatable, Hashable, Sendable {
 /// A saved provider grant tied to the original selected file location.
 package struct ExternalLibraryProviderBookmark: Codable, Equatable, Sendable {
     package let data: Data
+    let fileName: String?
     private let location: ExternalLibraryRevision
 
     package init(data: Data, url: URL) {
         self.data = data
+        fileName = url.lastPathComponent
         location = Self.location(of: url)
     }
 
@@ -162,6 +164,12 @@ public struct ExternalLibrarySyncState: Codable, Equatable, Sendable {
     }
 }
 
+package struct ExternalLibrarySavedLink: Identifiable, Equatable, Sendable {
+    package let id: String
+    package let title: String
+    package let trackCount: Int
+}
+
 public struct ExternalLibrarySyncStore: Sendable {
     private static let writeLock = NSLock()
     public let root: URL
@@ -178,6 +186,26 @@ public struct ExternalLibrarySyncStore: Sendable {
         guard state.kind == kind, state.libraryID == libraryID else { throw ExternalLibrarySyncStoreError.invalidState }
         _ = try state.validatedTrackLinks()
         return state
+    }
+
+    package func savedLinks(kind: ExternalLibraryKind, checkWorkAllowed: () throws -> Void) throws
+        -> [ExternalLibrarySavedLink]
+    {
+        let urls = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        return try urls.compactMap { url -> ExternalLibrarySavedLink? in
+            guard url.pathExtension == "json" else { return nil }
+            try checkWorkAllowed()
+            let state = try JSONDecoder().decode(ExternalLibrarySyncState.self, from: Data(contentsOf: url))
+            guard state.kind == kind, let bookmark = state.documentBookmark, !state.trackLinks.isEmpty else {
+                return nil
+            }
+            guard stateURL(kind: kind, libraryID: state.libraryID).lastPathComponent == url.lastPathComponent else {
+                throw ExternalLibrarySyncStoreError.invalidState
+            }
+            _ = try state.validatedTrackLinks()
+            return .init(
+                id: state.libraryID, title: bookmark.fileName ?? kind.rawValue, trackCount: state.trackLinks.count)
+        }.sorted { ($0.title, $0.id) < ($1.title, $1.id) }
     }
 
     public func save(_ state: ExternalLibrarySyncState) throws {

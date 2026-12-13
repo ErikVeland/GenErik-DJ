@@ -137,6 +137,46 @@ private struct RekordboxProviderFixture {
     #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path).isEmpty)
 }
 
+@Test @MainActor func rekordboxProviderSettingsInspectSaveAndReopenSelectedLinks() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let workspace = try WorkspaceStore(root: source.root.appendingPathComponent("application"))
+    try workspace.save(source.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = RekordboxLinkSettings(model: model, links: .init(access: access))
+    #expect(try await setup.savedLinks().isEmpty)
+    let inspected = try await setup.inspect(source.xml)
+    #expect(inspected.records.map(\.id) == ["101", "202"])
+    #expect(inspected.records.first?.title == "One.wav")
+    let preview = try await setup.prepare(inspected, mediaByNativeID: ["101": source.reviewed])
+    #expect(preview.matches.first?.localTrackID == source.library.tracks[0].id)
+    #expect(try await setup.savedLinks().isEmpty)
+    try await setup.save(preview)
+    let reopened = RekordboxLinkSettings(model: model, links: .init(access: access))
+    let saved = try await reopened.savedLinks()
+    #expect(saved.map(\.title) == ["collection.xml"])
+    #expect(saved.map(\.trackCount) == [1])
+    #expect(try workspace.load(includeWaveforms: false).tracks.map(\.id) == source.library.tracks.map(\.id))
+}
+
+@Test @MainActor func rekordboxProviderSettingsRejectAnExportChangedAfterListingItsRecords() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let workspace = try WorkspaceStore(root: source.root.appendingPathComponent("application"))
+    try workspace.save(source.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let access = CoordinatedExternalLibraryFileAccess(securityScope: .init(start: { _ in true }, stop: { _ in }))
+    let setup = RekordboxLinkSettings(model: model, links: .init(access: access))
+    let inspected = try await setup.inspect(source.xml)
+    let text = try String(contentsOf: source.xml, encoding: .utf8)
+    try Data(text.replacingOccurrences(of: "0.125", with: "0.250").utf8).write(to: source.xml)
+    await #expect(throws: RekordboxLinkSetupError.staleReview) {
+        try await setup.prepare(inspected, mediaByNativeID: ["101": source.reviewed])
+    }
+    #expect(try await setup.savedLinks().isEmpty)
+}
+
 @MainActor private func savedGridReviewFixture(_ source: RekordboxProviderFixture) async throws
     -> (ReplicaModel, ExternalLibrarySyncStore, ExternalLibrarySyncState, RekordboxProviderReader)
 {

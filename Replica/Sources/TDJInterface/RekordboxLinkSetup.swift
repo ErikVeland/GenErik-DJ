@@ -16,6 +16,18 @@ enum RekordboxLinkSetupError: LocalizedError, Equatable {
     }
 }
 
+struct RekordboxExportSelection: Sendable {
+    struct Record: Identifiable, Sendable {
+        let id: String
+        let title: String
+        let fileName: String
+    }
+
+    let url: URL
+    let revision: String
+    let records: [Record]
+}
+
 struct RekordboxLinkReview: Sendable {
     struct Match: Sendable {
         let nativeID: String
@@ -25,6 +37,7 @@ struct RekordboxLinkReview: Sendable {
     }
 
     let matches: [Match]
+    var exportRevision: String { state.externalRevision }
     fileprivate let state: ExternalLibrarySyncState
     fileprivate let completeHotCueExport: Bool
     fileprivate let completeMemoryMarkExport: Bool
@@ -39,6 +52,35 @@ struct RekordboxLinkSetup: Sendable {
     init(access: CoordinatedExternalLibraryFileAccess = .init()) {
         self.access = access
         reader = .init(access: access)
+    }
+
+    func inspect(_ export: URL, checkWorkAllowed: @escaping ExternalLibrarySyncCheck) async throws
+        -> RekordboxExportSelection
+    {
+        do {
+            let document = try await reader.readDocument(
+                at: export, requireScope: true, checkWorkAllowed: checkWorkAllowed)
+            try Task.checkCancellation()
+            return try await work.run {
+                Result {
+                    let records = try document.tracks.compactMap { track -> RekordboxExportSelection.Record? in
+                        try checkWorkAllowed()
+                        guard let id = track.id else { return nil }
+                        let fileName = (track.location as NSString).lastPathComponent
+                        let name = track.attributes["Name"]
+                        return .init(
+                            id: String(id), title: name.flatMap { $0.isEmpty ? nil : $0 } ?? fileName,
+                            fileName: fileName)
+                    }
+                    return RekordboxExportSelection(
+                        url: export, revision: ExternalLibraryRevision(data: document.source).digest, records: records)
+                }
+            }.get()
+        } catch let deferred as ExternalLibraryFileWorkDeferred {
+            throw deferred.cause
+        } catch ExternalLibraryFileAccessError.sizeLimitExceeded {
+            throw RekordboxXMLReadError.limitExceeded
+        }
     }
 
     func prepare(

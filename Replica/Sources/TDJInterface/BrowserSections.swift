@@ -362,6 +362,11 @@ struct SettingsBrowser: View {
                     SettingsDetailPage("Import keys") { KeyImportReviewView(model: model) }
                 }
                 #if os(iOS)
+                    if model.storeAccess.developerAccess {
+                        SettingsPageLink("rekordbox links", detail: "Review and save track matches") {
+                            SettingsDetailPage("rekordbox links") { RekordboxLinkSettingsView(model: model) }
+                        }
+                    }
                     SettingsPageLink("Global analysis pool", detail: "Reuse and contribute track analysis") {
                         SharedAnalysisSettings(model: model)
                     }

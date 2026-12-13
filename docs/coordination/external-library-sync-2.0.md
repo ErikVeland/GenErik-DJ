@@ -138,6 +138,14 @@ The preview shows the proposed track pairs. Confirmation opens the files again a
 
 All 108 focused Swift tests and the iOS ARM64 syntax check passed. The host tests create and reopen a link, confirm an agreed grid, retain a differing memory cue for review, and refuse an ambiguous match, changed export or second save for the same export. Evidence is in `TestBuilds/r994-first-rekordbox-link/`.
 
+### Set up rekordbox links in Settings
+
+The developer iPad build opens **rekordbox links** from **Library & Preparation**. Select an XML export, choose one or more records and select the audio file for each record. **Review matches** checks the selected files and shows their matching GenErik tracks. **Save links** confirms the pairings. The page lists saved exports and their linked-track counts when opened again.
+
+The settings workflow checks the export revision shown when the tracks were selected. A changed export requires a fresh selection. It uses a private sync store in the workspace. Setup yields during playback or recording. Cue and grid change controls and vendor write-back remain open. [Settings workflow](../../Replica/Sources/TDJInterface/RekordboxLinkSettings.swift)
+
+All 110 focused Swift tests and the iOS ARM64 syntax check passed. The host tests exercise export selection, match review, confirmation, reopening saved links and rejecting an export edit after the records were listed. The physical iPad picker and page remain unverified. Evidence is in `TestBuilds/r994-rekordbox-setup-controls/`.
+
 ### Retain memory cues and loops
 
 The shared model stores a complete memory cue and loop list in its own track field. The list keeps order, labels, repeated positions and loop ends. Older snapshots and proposals remain readable. An omitted field stays unknown. The rekordbox reader maps complete reports on the linked audio clock and leaves empty, incomplete or unsupported reports unknown.
