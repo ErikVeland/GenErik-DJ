@@ -72,6 +72,7 @@ bool tdj_timecode_speed(const float *left, const float *right, unsigned count, d
 #define TDJ_JUMP 10
 #define TDJ_JUMP_STRIPE_PREVIEW 2
 #define TDJ_JUMP_HOTCUE 3
+#define TDJ_JUMP_STRIPE_PREVIEW_REQUESTED_BAR 4
 #define TDJ_LOOP 11
 #define TDJ_LOOP_RECALL 2
 #define TDJ_LOOP_RELEASE_PROMOTED_HOTCUE 3

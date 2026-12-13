@@ -37,7 +37,7 @@ func coldStripeJumpCannotMoveTheCueAfterTrackEnd(waitsForBar: Bool, fullQueue: B
 
     var endedBeforeSubmission = false
     playback.sourcePreparedCheckpoint = { [weak playback] control in
-        guard case .stripePreviewJump(_, .a, _, _) = control, let playback else { return }
+        guard case .stripePreviewJump(_, .a, _, _, _) = control, let playback else { return }
         playback.sourcePreparedCheckpoint = nil
         let throughEnd = core.renderBusesOffline(frames: 128)
         #expect(throughEnd.left == peerOnly.left && throughEnd.right == peerOnly.right)
@@ -62,6 +62,66 @@ func coldStripeJumpCannotMoveTheCueAfterTrackEnd(waitsForBar: Bool, fullQueue: B
     let next = core.renderBusesOffline(frames: 128)
     #expect(next.left == peerOnly.left && next.right == peerOnly.right)
     #expect(next.cueLeft.allSatisfy { $0 == 0 } && next.cueRight.allSatisfy { $0 == 0 })
+    await model.finishForShutdown()
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [64, 512]) @MainActor
+func coldStripeJumpKeepsItsRequestedBar(preparationDelay: Int) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    let core = playback.core
+    let sourceRate = track.analysis.sampleRate
+    let firstBar = 8 * sourceRate
+    model.loadPreparedTrack(trackID: track.id, deck: .a, sourceURL: nil, nativeMetadata: nil,
+                            nativeLoadOwner: nil, sourceFrame: firstBar)
+    await model.playbackLoads?.value
+    try playback.setSync(true, deck: .a)
+    try playback.play(.a)
+    await playback.flushSourcePreparations()
+    let start = try #require(core.snapshot())
+    try #require(start.a.phase == .playing && start.a.synced)
+
+    let pcm = [Float(0.2), Float(0.1)]
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: pcm, count: 3 * Int(core.sampleRate)).flatMap { $0 },
+                            sampleRate: core.sampleRate)
+    let generation = try core.load(peer, deck: .b, grid: nil, synced: false, keylock: false)
+    try core.play(deck: .b, generation: generation)
+    try core.setMixer(.crossfader, value: 1)
+    renderStripeFrames(2 * Int(core.sampleRate) - 256, model: model)
+    let peerOutput = core.renderBusesOffline(frames: 128)
+    try #require(peerOutput.left.allSatisfy { $0 > 0 } && peerOutput.right.allSatisfy { $0 > 0 })
+    let before = try #require(core.snapshot())
+    let bar = start.masterBeat + 4
+    try #require(before.masterBeat < bar && bar - before.masterBeat < 0.01)
+
+    var checkedPreparation = false
+    playback.sourcePreparedCheckpoint = { [weak playback] control in
+        guard case .stripePreviewJump(_, .a, _, _, _) = control, let playback else { return }
+        playback.sourcePreparedCheckpoint = nil
+        let held = core.renderBusesOffline(frames: preparationDelay)
+        #expect(held.left.allSatisfy { $0 == peerOutput.left.last })
+        #expect(held.right.allSatisfy { $0 == peerOutput.right.last })
+        let prepared = core.snapshot()
+        #expect(prepared?.a.jumpPending == false && prepared?.a.phase == .playing)
+        #expect(((prepared?.masterBeat ?? 0) > bar) == (preparationDelay == 512))
+        checkedPreparation = true
+    }
+    let destination = 2 * sourceRate
+    try playback.performStripePreviewJump(to: destination, deck: .a, barQuantized: true)
+    await playback.flushSourcePreparations()
+    try #require(checkedPreparation)
+    let after = try #require(core.snapshot())
+    #expect(after.a.synced && after.a.phase == .playing)
+    #expect(after.b.sourceFrame == before.b.sourceFrame + Double(preparationDelay))
+    if preparationDelay == 64 {
+        #expect(after.a.jumpPending && after.a.pendingJumpBeat == bar && after.a.pendingJumpFrame == destination)
+        _ = core.renderOffline(frames: 128)
+        let landed = try #require(core.snapshot())
+        #expect(!landed.a.jumpPending && landed.a.sourceFrame > destination && landed.a.sourceFrame < destination + 128)
+    } else {
+        #expect(!after.a.jumpPending && after.a.sourceFrame == destination)
+    }
     await model.finishForShutdown()
 }
 

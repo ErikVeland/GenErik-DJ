@@ -8,7 +8,7 @@ extension SourceControl {
         case .brake(_, _, let deck, _), .play(let deck, _, _), .stop(let deck, _), .slicePreparationPlay(let deck, _, _, _),
             .freeRate(_, let deck, _), .sync(_, let deck, _),
             .restoreSync(let deck, _, _), .keylock(_, let deck, _), .grid(_, let deck, _, _, _), .adaptiveMap(_, let deck, _),
-            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _),
+            .seek(_, let deck, _, _), .stripePreviewJump(_, let deck, _, _, _), .playingHotcue(_, let deck, _),
             .ordinaryFreeze(_, let deck, _, _, _, _),
             .cueRecall(let deck, _, _, _, _, _), .promoteHotcue(let deck, _, _, _, _),
             .parkSlicingHotcue(let deck, _, _, _), .parkMemoryMark(let deck, _, _, _),
@@ -24,7 +24,7 @@ extension SourceControl {
             .freeRate(_, _, let generation),
             .sync(_, _, let generation), .restoreSync(_, let generation, _), .keylock(_, _, let generation),
             .grid(_, _, let generation, _, _), .adaptiveMap(_, _, let generation), .seek(_, _, let generation, _),
-            .stripePreviewJump(_, _, let generation, _), .playingHotcue(_, _, let generation),
+            .stripePreviewJump(_, _, let generation, _, _), .playingHotcue(_, _, let generation),
             .ordinaryFreeze(_, _, let generation, _, _, _),
             .cueRecall(_, let generation, _, _, _, _), .promoteHotcue(_, let generation, _, _, _),
             .parkSlicingHotcue(_, let generation, _, _), .parkMemoryMark(_, let generation, _, _),
@@ -226,7 +226,7 @@ extension SourceControl {
         case .adaptiveMap: break
         case .seek(let position, _, _, _):
             target.position = bounded(position)
-        case .stripePreviewJump(let position, _, _, let barQuantized):
+        case .stripePreviewJump(let position, _, _, let barQuantized, let requestBeat):
             target.position = bounded(position)
             preservePending = false
             let exitLoop = state.loopEnabled && !state.touchActive
@@ -244,7 +244,8 @@ extension SourceControl {
             if state.phase == .playing, let timing = state.timing {
                 let downbeat = Double(timing.downbeatOffset)
                 let plan = tdj_stripe_preview_jump_plan(
-                    timing.beat(atFrame: target.position) - downbeat, snapshot.masterBeat, state.synced, barQuantized)
+                    timing.beat(atFrame: target.position) - downbeat,
+                    barQuantized ? requestBeat ?? snapshot.masterBeat : snapshot.masterBeat, state.synced, barQuantized)
                 let frame = timing.frame(atBeat: plan.source_beat + downbeat)
                 let low = state.loopEnabled && !exitLoop ? max(0, state.loopStart) : 0
                 let high = state.loopEnabled && !exitLoop ? min(Double(frames), state.loopEnd) : Double(frames)

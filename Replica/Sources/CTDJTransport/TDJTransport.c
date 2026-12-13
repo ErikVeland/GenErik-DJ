@@ -7227,12 +7227,13 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
     // Performance policies are explicit development choices pending paired TDJ1 captures.
     if (c.kind == TDJ_JUMP) {
         bool hotcue = c.flag == TDJ_JUMP_HOTCUE;
-        bool stripe = c.flag == TDJ_JUMP_STRIPE_PREVIEW;
+        bool requested_bar = c.flag == TDJ_JUMP_STRIPE_PREVIEW_REQUESTED_BAR;
+        bool stripe = c.flag == TDJ_JUMP_STRIPE_PREVIEW || requested_bar;
         bool exit_loop = stripe && d->loop_enabled && !d->touch_active;
         if (hotcue && d->state != TDJ_PLAYING)
             return TDJ_UNRESOLVED;
         if (!isfinite(c.value) || c.value < 0 || c.value >= d->asset->frames || !isfinite(c.value2) || c.value2 < 0 ||
-            c.value2 > 32)
+            c.value2 > 32 || (requested_bar && (c.value2 != 4 || !isfinite(c.value3))))
             return TDJ_INVALID;
         if (stripe && (d->state != TDJ_PLAYING || d->terminal_flux_end))
             return TDJ_OK;
@@ -7255,8 +7256,9 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             }
             if (d->state == TDJ_PLAYING && d->bpm > 0) {
                 double downbeat = active_grid_downbeat(d);
+                double reference_beat = requested_bar && d->synced ? c.value3 : clock_beat;
                 tdj_synced_play_entry entry = tdj_stripe_preview_jump_plan(
-                    deck_beat(d, c.value) - downbeat, clock_beat, d->synced, c.value2 == 4);
+                    deck_beat(d, c.value) - downbeat, reference_beat, d->synced, c.value2 == 4);
                 double frame = deck_frame(d, entry.source_beat + downbeat);
                 double low = proposed.loop_enabled ? fmax(0, d->loop_start) : 0;
                 double high = proposed.loop_enabled ? fmin(d->asset->frames, d->loop_end) : d->asset->frames;

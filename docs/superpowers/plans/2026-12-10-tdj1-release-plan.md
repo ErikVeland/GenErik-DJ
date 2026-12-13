@@ -84,6 +84,12 @@
   - Expected: the test passes and its result records both source revisions and measured output.
 - [ ] **Step 5: Record the comparison and commit**
 
+#### Cold bar-quantised stripe jumps
+
+- [x] Reproduce a jump that misses its selected bar while the destination prepares. Check before and after the bar with an audible peer.
+- [x] Carry the original request clock through preparation. Keep the chosen bar when it is still ahead and start when ready if it has passed.
+- [ ] Repeat the stripe tests and paired audio replay. Verify the signed iPad archive.
+
 #### Native fixed-rate Key Lock cache
 
 - [x] Replay TDJ1 Play from an armed loop with and without prepared audio. Record the first read, entry gain and loop bounds.

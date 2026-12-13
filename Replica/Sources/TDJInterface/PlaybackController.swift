@@ -735,7 +735,9 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     func performStripePreviewJump(to frame: Double, deck: DeckID, barQuantized: Bool) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
-        try submitSource(.stripePreviewJump(frame, deck, generation, barQuantized: barQuantized))
+        let snapshot = barQuantized ? core.snapshot() : nil
+        let requestBeat = snapshot?[deck].synced == true ? snapshot?.masterBeat : nil
+        try submitSource(.stripePreviewJump(frame, deck, generation, barQuantized: barQuantized, requestBeat: requestBeat))
         if !outputActive { core.processControlsWhileIdle() }
     }
     func jumpToPlayingHotcue(_ frame: Double, deck: DeckID) throws {
@@ -1856,7 +1858,7 @@ extension PlaybackController {
                 self = peers.isEmpty ? .grid(deck) : .gridGroup(Set(peers.keys).union([deck]))
             case .adaptiveMap(_, let deck, _): self = .grid(deck)
             case .seek(_, let deck, _, _): self = .seek(deck)
-            case .stripePreviewJump(_, let deck, _, _), .playingHotcue(_, let deck, _):
+            case .stripePreviewJump(_, let deck, _, _, _), .playingHotcue(_, let deck, _):
                 self = .performance(deck, PerformanceAction.jump.rawValue)
             case .ordinaryFreeze(_, let deck, _, _, _, _), .controllerScratchMotion(let deck, _, _, _, _, _):
                 self = .performance(deck, PerformanceAction.touch.rawValue)

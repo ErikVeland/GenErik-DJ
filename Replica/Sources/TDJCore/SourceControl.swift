@@ -76,7 +76,7 @@ public enum SourceControl: Sendable {
     case grid(BeatGrid, DeckID, UInt64, edit: BeatGridEdit? = nil, peers: [DeckID: UInt64] = [:])
     case adaptiveMap(BeatGridMap?, DeckID, UInt64)
     case seek(Double, DeckID, UInt64, stoppedPreview: Bool = false)
-    case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool)
+    case stripePreviewJump(Double, DeckID, UInt64, barQuantized: Bool, requestBeat: Double? = nil)
     case playingHotcue(Double, DeckID, UInt64)
     case ordinaryFreeze(Double, DeckID, UInt64, subdivision: Double, quantum: Double, retarget: Bool = false)
     case cueRecall(DeckID, UInt64, frame: Double, loopEnd: Double?, quantum: Double, preview: Bool = false)
@@ -291,11 +291,15 @@ public enum SourceControl: Sendable {
             deck(id, generation)
             result.value = frame
             result.flag = stoppedPreview ? 1 : 0
-        case .stripePreviewJump(let frame, let id, let generation, let barQuantized):
+        case .stripePreviewJump(let frame, let id, let generation, let barQuantized, let requestBeat):
             result.kind = TDJ_JUMP
             result.flag = TDJ_JUMP_STRIPE_PREVIEW
             result.value = frame
             result.value2 = barQuantized ? 4 : 0
+            if barQuantized, let requestBeat {
+                result.flag = TDJ_JUMP_STRIPE_PREVIEW_REQUESTED_BAR
+                result.value3 = requestBeat
+            }
             deck(id, generation)
         case .playingHotcue(let frame, let id, let generation):
             result.kind = TDJ_JUMP
