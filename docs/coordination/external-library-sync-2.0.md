@@ -391,13 +391,30 @@ All 118 focused Swift tests passed. The Settings tests use a disposable syntheti
 
 ### Review and recall Traktor Pro saved loops
 
-Open **Review cues and loops** on a saved Traktor Pro link. Confirm the cue groups that the disposable collection includes. Compare them before applying a change. If the fields differ without a common baseline, select the incoming value on the affected track.
+Open **Review tracks** on a saved Traktor Pro link. Confirm the cue groups that the disposable collection includes, then choose **Compare cues and loops**. If the fields differ without a common baseline, select the incoming value on the affected track.
 
 The review checks the collection, selected audio and GenErik preparation again before applying the choice. It saves the approved value in GenErik DJ. The common checkpoint advances after both sources report the same value. Use the memory cue and loop menu to recall the saved loop on the deck.
 
 If a grid occupies a Hot Cue slot, the reader leaves the Hot Cue group unverified. The grid and memory marks still have separate checks.
 
 All 122 focused Swift tests passed. The offline replay parked at source frame 551,360.25 and kept the loop end at 617,510.25. Playback kept both bounds and produced audible samples. Evidence is in `TestBuilds/r994-traktor-pro-cue-review/`.
+
+### Review Traktor Pro keys and fixed beat grids
+
+Open **Review tracks** and compare musical keys or fixed beat grids. The review uses the
+numeric key and the BPM and position on a single verified grid marker. Multi-marker grids
+stay unverified.
+
+The shared preparation workflow checks the linked audio and collection again before it
+saves an approved change in GenErik DJ. If the field has no last agreed value, select
+the Traktor Pro value in the conflict. Tracks on a deck stay protected. After the save,
+the app reads both sources again before it records matching fields in the common checkpoint.
+Vendor write-back and physical iPad acceptance remain open.
+
+All 19 focused Swift tests passed. The Traktor Pro fixture saved a key and grid, then
+accepted a second BPM edit against the saved checkpoint. It rejected a loaded track and a
+review made stale by a multi-marker export. The rekordbox review tests also passed.
+Evidence is in `TestBuilds/r994-traktor-preparation-review/`.
 
 ### Read linked Traktor Pro playlist order
 

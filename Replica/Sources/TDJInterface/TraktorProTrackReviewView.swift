@@ -1,7 +1,7 @@
 import SwiftUI
 import TDJCore
 
-struct TraktorProCueReviewView: View {
+struct TraktorProTrackReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var coverage = ExternalLibraryCueCoverage()
     @State private var review: ExternalLibrarySettingsReview?
@@ -16,6 +16,18 @@ struct TraktorProCueReviewView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Track preparation") {
+                    Button("Compare fixed beat grids") {
+                        run("Comparing beat grids…") {
+                            review = try await settings.reviewGrids(libraryID: link.id)
+                        }
+                    }
+                    Button("Compare musical keys") {
+                        run("Comparing musical keys…") {
+                            review = try await settings.reviewKeys(libraryID: link.id)
+                        }
+                    }
+                }.disabled(operation != nil)
                 Section("Collection contents") {
                     Toggle("Includes all Hot Cues", isOn: $coverage.hotCues)
                     Toggle("Includes all memory cues and loops", isOn: $coverage.memoryMarks)
@@ -32,7 +44,7 @@ struct TraktorProCueReviewView: View {
                         review: review,
                         apply: {
                             run("Applying review…") {
-                                try await settings.applyCues(review)
+                                try await settings.applyTrackReview(review)
                                 self.review = nil
                                 message = "Saved the reviewed changes in GenErik DJ."
                             }
@@ -50,7 +62,7 @@ struct TraktorProCueReviewView: View {
         }
         .onDisappear { operation?.cancel() }
         .onChange(of: coverage) { _, _ in
-            review = nil
+            if case .cues? = review?.source { review = nil }
             message = nil
         }
         .alert(

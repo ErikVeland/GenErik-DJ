@@ -90,48 +90,79 @@ import TDJCore
         guard coverage.includesCues else { throw ExternalLibrarySettingsReviewError.coverageRequired }
         let check = try model.externalLibrarySyncCheck()
         _ = try await model.service
-        let directory = model.externalLibrarySyncDirectory
-        let store = try await Self.work.run { Result { try ExternalLibrarySyncStore(root: directory) } }.get()
+        let store = try await syncStore()
         let review = try await model.reviewSavedExternalLibraryCues(
             kind: .traktorPro, libraryID: libraryID, in: store, coverage: coverage,
             readExternal: reader.readCueSnapshot, checkWorkAllowed: check)
+        return try await describeTrackReview(.cues(review), checkWorkAllowed: check)
+    }
+
+    func reviewGrids(libraryID: String) async throws -> ExternalLibrarySettingsReview {
+        try await reviewPreparation(libraryID: libraryID, field: .beatGrid)
+    }
+
+    func reviewKeys(libraryID: String) async throws -> ExternalLibrarySettingsReview {
+        try await reviewPreparation(libraryID: libraryID, field: .key)
+    }
+
+    private func reviewPreparation(libraryID: String, field: ExternalLibraryLocalPreparationSync.Field) async throws
+        -> ExternalLibrarySettingsReview
+    {
+        let check = try model.externalLibrarySyncCheck()
+        let store = try await syncStore()
+        let review = try await model.reviewSavedExternalLibraryPreparation(
+            kind: .traktorPro, libraryID: libraryID, in: store, field: field,
+            readExternal: reader.readPreparationSnapshot, checkWorkAllowed: check)
+        return try await describeTrackReview(.preparation(review), checkWorkAllowed: check)
+    }
+
+    private func describeTrackReview(
+        _ source: ExternalLibrarySettingsReview.Source, checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySettingsReview {
         let library = model.libraryReadSource()
         return try await Self.work.run {
             library.withValue { library in
                 Result {
-                    try ExternalLibrarySettingsReview(source: .cues(review), library: library, checkWorkAllowed: check)
+                    try ExternalLibrarySettingsReview(
+                        source: source, library: library, checkWorkAllowed: checkWorkAllowed)
                 }
             }
         }.get()
     }
 
-    func applyCues(_ review: ExternalLibrarySettingsReview) async throws {
+    func applyTrackReview(_ review: ExternalLibrarySettingsReview) async throws {
         guard review.conflicts.isEmpty else { throw ExternalLibrarySettingsReviewError.unresolvedConflicts }
         guard review.canApply else { return }
-        try await applyCues(review, acceptingConflict: nil)
+        try await applyTrackReview(review, acceptingConflict: nil)
     }
 
     func useTraktorValue(for index: Int, in review: ExternalLibrarySettingsReview) async throws {
         guard review.conflicts.indices.contains(index), review.conflicts[index].canUseExternal else {
             throw ExternalLibrarySettingsReviewError.conflictValueUnavailable
         }
-        try await applyCues(review, acceptingConflict: index)
+        try await applyTrackReview(review, acceptingConflict: index)
     }
 
-    private func applyCues(_ review: ExternalLibrarySettingsReview, acceptingConflict index: Int?) async throws {
-        guard case .cues(let cues) = review.source, cues.kind == .traktorPro else {
-            throw ExternalLibraryCueReviewError.staleReview
+    private func applyTrackReview(_ review: ExternalLibrarySettingsReview, acceptingConflict index: Int?) async throws {
+        let check = try model.externalLibrarySyncCheck()
+        switch review.source {
+        case .cues(let cues) where cues.kind == .traktorPro:
+            try await model.applyReviewedExternalLibraryCues(
+                cues, acceptingConflict: index, readExternal: reader.readCueSnapshot, checkWorkAllowed: check)
+        case .preparation(let preparation) where preparation.kind == .traktorPro:
+            try await model.applyReviewedExternalLibraryPreparation(
+                preparation, readExternal: reader.readPreparationSnapshot, acceptingConflict: index,
+                checkWorkAllowed: check)
+        default:
+            throw ExternalLibraryPreparationReviewError.staleReview
         }
-        try await model.applyReviewedExternalLibraryCues(
-            cues, acceptingConflict: index, readExternal: reader.readCueSnapshot,
-            checkWorkAllowed: model.externalLibrarySyncCheck())
     }
 }
 
 extension TraktorProLinkSettings {
     func inspectPlaylistLinks(libraryID: String) async throws -> TraktorProPlaylistLinkSelection {
         let check = try model.externalLibrarySyncCheck()
-        let store = try await playlistSyncStore()
+        let store = try await syncStore()
         let state = try await loadPlaylistState(libraryID: libraryID, store: store, checkWorkAllowed: check)
         let document = try await reader.inspectSavedPlaylists(state: state, checkWorkAllowed: check)
         return try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
@@ -158,7 +189,7 @@ extension TraktorProLinkSettings {
         }
         _ = try model.externalLibrarySyncCheck()
         let workspace = model.store
-        let store = try await playlistSyncStore()
+        let store = try await syncStore()
         let identity = ExternalPlaylistIdentity(libraryID: staged.libraryID, nativeID: nativeID)
         try await model.collectionPlaylists.withSavedCollection(checkWorkAllowed: check) { collection, verify in
             guard collection == selection.collection else { throw ExternalLibraryPlaylistLinkError.staleReview }
@@ -175,7 +206,7 @@ extension TraktorProLinkSettings {
 
     func reviewPlaylists(libraryID: String) async throws -> ExternalLibrarySettingsReview {
         let check = try model.externalLibrarySyncCheck()
-        let store = try await playlistSyncStore()
+        let store = try await syncStore()
         let state = try await loadPlaylistState(libraryID: libraryID, store: store, checkWorkAllowed: check)
         guard state.collectionLinks?.playlists.isEmpty == false else {
             throw ExternalLibraryLocalPlaylistSyncError.linksUnavailable
@@ -225,7 +256,7 @@ extension TraktorProLinkSettings {
             }, checkWorkAllowed: check)
     }
 
-    private func playlistSyncStore() async throws -> ExternalLibrarySyncStore {
+    private func syncStore() async throws -> ExternalLibrarySyncStore {
         let directory = model.externalLibrarySyncDirectory
         return try await Self.work.run { Result { try ExternalLibrarySyncStore(root: directory) } }.get()
     }
@@ -246,6 +277,13 @@ extension TraktorProLinkSettings {
 }
 
 extension TraktorProProviderReader {
+    fileprivate func readPreparationSnapshot(
+        _ state: ExternalLibrarySyncState, _ library: LibrarySnapshot,
+        _ checkWorkAllowed: @escaping ExternalLibrarySyncCheck
+    ) async throws -> ExternalLibrarySnapshot {
+        try await readSaved(state: state, library: library, checkWorkAllowed: checkWorkAllowed)
+    }
+
     fileprivate func readCueSnapshot(
         _ state: ExternalLibrarySyncState, _ library: LibrarySnapshot, _ coverage: ExternalLibraryCueCoverage,
         _ checkWorkAllowed: @escaping ExternalLibrarySyncCheck

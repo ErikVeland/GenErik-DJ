@@ -144,6 +144,12 @@ Pair ordinary Traktor playlists with existing GenErik playlists. Reuse the share
 - [x] Add the developer Settings controls and run the focused host checks.
 - [x] Verify [signed iPad test build 335](../../testing/builds/335.json).
 
+### Task 2h. Review linked track preparation in Settings
+
+- [x] Compare and apply verified musical keys and fixed beat grids through the shared preparation workflow.
+- [x] Check the save, the common checkpoint, stale exports and tracks on a deck. Leave multi-marker grids unverified. [Preparation evidence](../../coordination/external-library-sync-2.0.md#review-traktor-pro-keys-and-fixed-beat-grids)
+- [ ] Verify the signed iPad test build.
+
 ### Task 3: Write and verify Traktor Pro changes
 
 **Files:**

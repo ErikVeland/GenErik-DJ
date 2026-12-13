@@ -35,7 +35,7 @@ struct TraktorProLinkSettingsView: View {
     @State private var audio: [String: ChosenAudio] = [:]
     @State private var review: TraktorProLinkSetup.Review?
     @State private var choosingRecord = false
-    @State private var reviewingCues: ExternalLibrarySavedLink?
+    @State private var reviewingTracks: ExternalLibrarySavedLink?
     @State private var reviewingPlaylists: ExternalLibrarySavedLink?
     @State private var showingImporter = false
     @State private var importTarget: ImportTarget = .collection
@@ -69,8 +69,8 @@ struct TraktorProLinkSettingsView: View {
                 }
             }
         }
-        .sheet(item: $reviewingCues) { link in
-            TraktorProCueReviewView(link: link, settings: settings)
+        .sheet(item: $reviewingTracks) { link in
+            TraktorProTrackReviewView(link: link, settings: settings)
         }
         .sheet(item: $reviewingPlaylists) { link in
             TraktorProPlaylistLinksView(link: link, settings: settings)
@@ -95,7 +95,7 @@ struct TraktorProLinkSettingsView: View {
                         Text("\(access.available) of \(access.total) linked audio files available.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Button("Review cues and loops", systemImage: "waveform.path") { reviewingCues = link }
+                    Button("Review tracks", systemImage: "waveform.path") { reviewingTracks = link }
                     Button("Link and review playlists", systemImage: "music.note.list") { reviewingPlaylists = link }
                 }
             }

@@ -6,11 +6,19 @@ struct TraktorProReviewResults: View {
     let chooseConflict: (ExternalLibrarySettingsReview.Conflict) -> Void
 
     @ViewBuilder var body: some View {
-        if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
+        if review.hasVerifiedKeys == false {
+            Text("No linked tracks have a verified key.").foregroundStyle(.secondary)
+        } else if review.hasVerifiedGrids == false {
+            Text("No linked tracks have a verified fixed beat grid.").foregroundStyle(.secondary)
+        } else if review.localChanges.isEmpty && review.externalChanges.isEmpty && review.conflicts.isEmpty {
             Text("No changes in the fields reviewed.").foregroundStyle(.secondary)
         }
         if review.canConfirmMatches {
-            Button("Record matching order", action: apply)
+            if review.source.playlistReview == nil {
+                Button("Record matching keys", action: apply)
+            } else {
+                Button("Record matching order", action: apply)
+            }
         }
         if !review.localChanges.isEmpty {
             Section("Proposed changes in GenErik DJ") {

@@ -313,6 +313,93 @@ private struct TraktorProProviderFixture {
     #expect(try await settings.savedLinks().isEmpty)
 }
 
+@MainActor private func savedTraktorPreparationFixture(_ fixture: TraktorProProviderFixture) async throws
+    -> (ReplicaModel, TraktorProLinkSettings, ExternalLibrarySavedLink)
+{
+    let nml = String(decoding: fixture.nml, as: UTF8.self).replacingOccurrences(
+        of: #"<CUE_V2 TYPE="4""#, with: #"<MUSICAL_KEY VALUE="21"/><CUE_V2 TYPE="4""#)
+    try Data(nml.utf8).write(to: fixture.collection)
+    let workspace = try WorkspaceStore(root: fixture.root.appendingPathComponent("application"))
+    try workspace.save(fixture.library)
+    let model = try ReplicaModel(root: workspace.root, playback: PlaybackController(offline: true))
+    let settings = TraktorProLinkSettings(
+        model: model, access: .init(securityScope: .init(start: { _ in true }, stop: { _ in })))
+    let selection = try await settings.inspect(fixture.collection)
+    let review = try await settings.prepare(selection, mediaByNativeID: [fixture.nativeID: fixture.reviewed])
+    try await settings.save(review)
+    let links = try await settings.savedLinks()
+    return (model, settings, try #require(links.first))
+}
+
+@Test @MainActor func traktorProSettingsAppliesVerifiedKeysAndFixedBeatGrids() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let (model, settings, link) = try await savedTraktorPreparationFixture(fixture)
+    let original = try Data(contentsOf: fixture.collection)
+    let trackID = try #require(fixture.library.tracks.first?.id)
+    let key = MusicalKey(tonic: 9, mode: .minor)
+    let cues = model.performance.cues
+
+    let keys = try await settings.reviewKeys(libraryID: link.id)
+    #expect(keys.hasVerifiedKeys == true && !keys.canApply)
+    let keyChoice = try #require(keys.conflicts.first)
+    #expect(keyChoice.field == .key && keyChoice.external == "Am" && keyChoice.canUseExternal)
+    try await settings.useTraktorValue(for: keyChoice.id, in: keys)
+    let keyed = try #require(model.store.load(includeWaveforms: false).track(id: trackID))
+    #expect(keyed.preparation.correctedKey == key)
+    #expect(keyed.grid == nil)
+
+    let grids = try await settings.reviewGrids(libraryID: link.id)
+    #expect(grids.hasVerifiedGrids == true && !grids.canApply)
+    let gridChoice = try #require(grids.conflicts.first)
+    #expect(gridChoice.field == .beatGrid && gridChoice.canUseExternal)
+    model.loaded[.a] = trackID
+    await #expect(throws: ExternalLibraryLocalPreparationSyncError.protectedGrid) {
+        try await settings.useTraktorValue(for: gridChoice.id, in: grids)
+    }
+    model.loaded[.a] = nil
+    try await settings.useTraktorValue(for: gridChoice.id, in: grids)
+    let updated = try #require(model.store.load(includeWaveforms: false).track(id: trackID))
+    #expect(updated.grid?.anchorFrame == 12_000 && updated.grid?.bpm == 126)
+    #expect(updated.preparation.correctedKey == key && model.performance.cues == cues)
+    let syncStore = try ExternalLibrarySyncStore(root: model.externalLibrarySyncDirectory)
+    let checkpoint = try syncStore.load(kind: .traktorPro, libraryID: link.id)?.commonSnapshot.tracks.first
+    #expect(checkpoint?.key == .value(key))
+    let grid = try #require(updated.grid)
+    #expect(checkpoint?.beatGrid == .value(.init(fixed: grid)))
+    #expect(try Data(contentsOf: fixture.collection) == original)
+    #expect(try await settings.reviewGrids(libraryID: link.id).canApply == false)
+
+    let nextExport = String(decoding: original, as: UTF8.self).replacingOccurrences(
+        of: #"BPM="126""#, with: #"BPM="128""#)
+    try Data(nextExport.utf8).write(to: fixture.collection)
+    let next = try await settings.reviewGrids(libraryID: link.id)
+    #expect(next.canApply && next.localChanges.map(\.field) == [.beatGrid])
+    try await settings.applyTrackReview(next)
+    let refreshed = try #require(model.store.load(includeWaveforms: false).track(id: trackID))
+    #expect(refreshed.grid?.bpm == 128 && refreshed.preparation.correctedKey == key)
+}
+
+@Test @MainActor func traktorProSettingsRejectsAStaleGridReviewAndLeavesFlexibleGridsUnverified() async throws {
+    let fixture = try TraktorProProviderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let (model, settings, link) = try await savedTraktorPreparationFixture(fixture)
+    let review = try await settings.reviewGrids(libraryID: link.id)
+    let choice = try #require(review.conflicts.first)
+    #expect(choice.canUseExternal)
+    let nml = try String(contentsOf: fixture.collection, encoding: .utf8).replacingOccurrences(
+        of: #"BPM="126"/></CUE_V2>"#,
+        with: #"BPM="126"/></CUE_V2><CUE_V2 TYPE="4" START="2000" LEN="0" HOTCUE="-1"><GRID BPM="130"/></CUE_V2>"#)
+    try Data(nml.utf8).write(to: fixture.collection)
+    await #expect(throws: ExternalLibraryPreparationReviewError.staleReview) {
+        try await settings.useTraktorValue(for: choice.id, in: review)
+    }
+    let flexible = try await settings.reviewGrids(libraryID: link.id)
+    #expect(flexible.hasVerifiedGrids == false)
+    #expect(flexible.localChanges.isEmpty && flexible.externalChanges.isEmpty && !flexible.canApply)
+    #expect(try model.store.load(includeWaveforms: false).tracks.first?.grid == nil)
+}
+
 private func traktorProPlaylistCapture(_ fixture: TraktorProProviderFixture, playlistID: String) -> Data {
     let nml = String(decoding: fixture.nml, as: UTF8.self).replacingOccurrences(
         of: "</NML>",

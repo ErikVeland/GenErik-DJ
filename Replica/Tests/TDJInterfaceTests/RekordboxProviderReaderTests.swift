@@ -687,7 +687,7 @@ enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
     case .changedExport:
         let export = try String(contentsOf: source.xml, encoding: .utf8)
         try Data(export.replacingOccurrences(of: "0.125", with: "0.250").utf8).write(to: source.xml)
-        await #expect(throws: RekordboxPreparationReviewError.staleReview) {
+        await #expect(throws: ExternalLibraryPreparationReviewError.staleReview) {
             try await model.applyReviewedRekordboxPreparation(review, using: reader)
         }
     }

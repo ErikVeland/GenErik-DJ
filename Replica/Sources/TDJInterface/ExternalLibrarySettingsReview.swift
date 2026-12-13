@@ -15,7 +15,7 @@ enum ExternalLibrarySettingsReviewError: LocalizedError, Equatable {
 
 struct ExternalLibrarySettingsReview: Sendable {
     enum Source: Sendable {
-        case preparation(RekordboxPreparationReview)
+        case preparation(ExternalLibraryPreparationReview)
         case cues(ExternalLibraryCueReview)
         case playlists(ExternalLibraryPlaylistReview)
 
@@ -75,6 +75,10 @@ struct ExternalLibrarySettingsReview: Sendable {
     }
     var hasVerifiedKeys: Bool? {
         if case .preparation(let review) = source { return review.hasVerifiedKeys }
+        return nil
+    }
+    var hasVerifiedGrids: Bool? {
+        if case .preparation(let review) = source { return review.hasVerifiedGrids }
         return nil
     }
     var hasUnlinkedDestination: Bool { source.playlistReview?.hasUnlinkedDestination ?? false }
