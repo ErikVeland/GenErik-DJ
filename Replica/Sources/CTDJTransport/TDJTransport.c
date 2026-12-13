@@ -297,7 +297,7 @@ typedef struct {
 typedef struct {
     double last_l, last_r, from_l, from_r;
     unsigned length, remaining, requested;
-    unsigned preview_fade, pad_scratch_tail;
+    unsigned preview_fade, pad_scratch_tail, late_flux_cache_blend;
     bool pending, playing, preview_started, prepared_varispeed, preview_retiring, saved_loop_audition, queued_waveform;
     bool retry_queued_loop_cache;
     bool pad_scratch_waiting, pad_preview_returned;
@@ -310,6 +310,7 @@ typedef struct {
     loop_resampler loop_playback;
     uint64_t loop_playback_frame, preview_silent_until, recall_loop_cache_ticket, recall_loop_alternate_ticket;
     double saved_loop_report_phase, saved_loop_preview_phase, saved_loop_exit_reference, preview_retire_end_reference;
+    double late_flux_cache_speed;
 } dry_transition;
 
 enum { SYNC_LEGACY = 0, SYNC_TEMPO_ONLY, SYNC_BAR };
@@ -793,6 +794,7 @@ static void release_saved_loop_cache(tdj_engine *e, int index) {
     if (slot) {
         e->active_saved_loop_cache[index] = NULL;
         e->transitions[index].hotcue.prepared_release = false;
+        e->transitions[index].late_flux_cache_blend = 0;
         e->transitions[index].prepared_end.active = false;
         e->decks[index].prepared_end_speed = 0;
         if (e->decks[index].pad_preview_reference_start) {
@@ -841,6 +843,13 @@ static unsigned transport_edge_frames(const tdj_engine *e) {
     return (unsigned)fmax(2, ceil(e->rate * 0.002));
 }
 
+static void clear_loop_recall_cache(dry_transition *t) {
+    t->recall_loop_cache_ticket = 0;
+    t->recall_loop_alternate_ticket = 0;
+    t->retry_queued_loop_cache = false;
+    t->late_flux_cache_speed = 0;
+}
+
 // Two milliseconds suppresses measured transport edges without delaying controls.
 // Smoothstep is convex and has zero slope at both ends. It cannot add overshoot.
 static void transition_request(tdj_engine *e, int index, unsigned limit) {
@@ -866,9 +875,7 @@ static void transition_request(tdj_engine *e, int index, unsigned limit) {
     t->hotcue.hold_cue = false;
     t->preview_fade = 0;
     t->preview_started = false;
-    t->recall_loop_cache_ticket = 0;
-    t->recall_loop_alternate_ticket = 0;
-    t->retry_queued_loop_cache = false;
+    clear_loop_recall_cache(t);
     t->saved_loop_preview_phase = 0;
     t->preview_retiring = false;
     t->preview_retire_end_reference = 0;
@@ -1419,7 +1426,10 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
         if (ready_gain > 0 && !wrap_end && !d->touch_active && saved_loop_cache_playback_matches(e, d, slot) &&
             read_saved_loop_cache_at_offset(slot, offset, left, right)) {
             apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
-            return fmin(ready_gain, saved_loop_cache_tail_gain(slot, offset));
+            double gain = fmin(ready_gain, saved_loop_cache_tail_gain(slot, offset));
+            if (transition->late_flux_cache_blend)
+                gain *= transition_curve(transport_edge_frames(e), transition->late_flux_cache_blend--);
+            return gain;
         }
     } else if (saved_loop_cache_matches(e, d, slot) && wrap_start == d->loop_start && wrap_end == d->loop_end) {
         double read_head = saved_loop_cache_offset(slot, d->position, e->rate);
@@ -4147,8 +4157,6 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
         slot = e->active_saved_loop_cache[index];
         admitted_at_lift = slot != NULL;
     }
-    transition->recall_loop_cache_ticket = 0;
-    transition->recall_loop_alternate_ticket = 0;
     transition->retry_queued_loop_cache = false;
     if (!has_tempo_change && slot && (tail.tail_count == length || waiting_for_file)) {
         double prepared_entry = prepared_hotcue_preroll(tail.cue, d->asset->rate, slot->request.speed, true);
@@ -4225,10 +4233,56 @@ static void begin_promoted_loop_exit(tdj_engine *e, int index, uint64_t deadline
         tail.reference_outgoing_gain = true;
     }
     transition->hotcue = tail;
+    if (!tail.prepared_release && !has_tempo_change && !replaces_exit && d->keylock &&
+        (transition->recall_loop_cache_ticket || transition->recall_loop_alternate_ticket))
+        transition->late_flux_cache_speed = source_rate(e, d);
+    else
+        clear_loop_recall_cache(transition);
     if (!tail.prepared_release)
         reset_deck_keylock(e, index);
     else if (admitted_at_lift)
         reset_deck_keylock_voice(e, index);
+}
+
+static void retry_late_flux_cache(tdj_engine *e, int index) {
+    dry_transition *t = &e->transitions[index];
+    deck *d = &e->decks[index];
+    double speed = t->late_flux_cache_speed;
+    if (!t->hotcue.promoted_release || !playing_saved_loop_exit(d) || e->active_saved_loop_cache[index] ||
+        !d->keylock || d->scratch_resume_at || d->recovery_armed || d->stream_starved ||
+        d->tempo_change.deadline || source_rate(e, d) != speed) {
+        clear_loop_recall_cache(t);
+        return;
+    }
+
+    const unsigned slots[] = {0, TDJ_SAVED_LOOP_ALTERNATE_SLOT};
+    const unsigned blend = transport_edge_frames(e);
+    double last = d->position + blend * d->asset->rate * speed / e->rate;
+    bool pending = false;
+    for (unsigned i = 0; i < sizeof(slots) / sizeof(*slots); ++i) {
+        saved_loop_cache_slot *entry = &e->saved_loop_caches[index][slots[i]];
+        uint64_t ticket = atomic_load_explicit(&entry->ticket, memory_order_acquire);
+        if (!ticket || (ticket != t->recall_loop_cache_ticket && ticket != t->recall_loop_alternate_ticket))
+            continue;
+        saved_loop_cache *slot = claim_ready_loop_cache(entry, ticket, e->frame);
+        if (!slot) {
+            pending = true;
+            continue;
+        }
+        if (last < d->asset->frames && saved_loop_tempo_release_matches_rate(d, slot, speed) &&
+            saved_loop_cache_covers_tail(slot, d->position, last, e->rate)) {
+            // Keep the in-flight release fade and blend its running voice at the current position.
+            slot->waiting_for_tempo = false;
+            slot->released = true;
+            e->active_saved_loop_cache[index] = slot;
+            t->late_flux_cache_blend = blend;
+            pending = false;
+            break;
+        }
+        return_saved_loop_cache(slot);
+    }
+    if (!pending)
+        clear_loop_recall_cache(t);
 }
 
 static bool tapers_unity_saved_loop_end(tdj_engine *e, deck *d, const hotcue_transition *fade) {
@@ -8509,6 +8563,8 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 transition_request(e, index, 0);
             }
         }
+        if (count && e->transitions[index].late_flux_cache_speed)
+            retry_late_flux_cache(e, index);
         double bpm, beat;
         effect_clock(e, index, &bpm, &beat);
         for (int slot = 0; slot < 3; slot++) {

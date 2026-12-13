@@ -786,6 +786,29 @@ Preserve the audible live return while the cache is unavailable. T05 stays open
 for this transition and physical iPad acceptance stays deferred. Scripts, paired
 results and source hashes are in `TestBuilds/r994-flux-cache-after-fade-start/`.
 
+### R994 Blend a late Flux cache into the live return
+
+GenErik now retains the two original recall tickets if the Flux return starts on live Key Lock.
+It checks them once per audio callback. If a matching cache covers the running position and
+the blend, the renderer fades into it over 2 ms. The original Flux fade, release deadline
+and source positions keep their clocks. The preparation worker keeps its existing playback gate.
+
+All 48 runs that delivered the cache during or after the Flux fade used the prepared return.
+The largest settled error against TDJ1 fell from 187.78% to 0.000042% relative stereo RMS.
+All 64 arrival cases and 32 control cases matched between resident and streamed playback.
+The release destinations and deadlines matched TDJ1, with zero missed source reads or
+silent frames in the checked handoffs.
+
+The native check failed before the fix and passed after it. It checks the first blend sample
+and the cold return at 44.1, 48 and 96 kHz output. The 44.1 kHz cases cover both cache slots.
+Tempo edits, a cue jump and a track replacement prevented an old publication from entering
+the mix. Twelve focused Swift cases and the iOS ARM64 syntax check passed. Evidence is in
+`TestBuilds/r994-flux-late-cache/`.
+
+The music replay controls publication at 44.1 kHz. A cache without enough readable audio at
+the running position leaves the live return in place. Other T05 paths and physical iPad
+acceptance remain open.
+
 ### R994 Unity-rate saved-loop EOF taper
 
 TDJ1 goes directly from the last readable sample to silence. For a fixed-grid saved-loop release at unity rate with Key Lock on, GenErik now applies its existing two-millisecond taper within the file. The taper also applies to readable incoming pre-roll for destinations at or beyond EOF. The outgoing handoff fade keeps its own gain. [Renderer](../../Replica/Sources/CTDJTransport/TDJTransport.c)

@@ -38,13 +38,23 @@ void operator delete[](void *p, size_t) noexcept {
 }
 
 enum class SavedLoopCase { cold, ready, cancelled, staleGeneration, shortSpan, staleRate, late, staleTicket, wrongBounds };
+enum class FluxChange { none, tempo, jump, load };
+
+struct LateFluxPublication {
+    unsigned block = 0;
+    unsigned slot = 0;
+    double output_rate = 44100;
+    FluxChange change = FluxChange::none;
+    tdj_asset *replacement = nullptr;
+};
 
 static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase test, bool promote = false,
-                                             bool preview_only_span = false, bool chunked = false) {
+                                             bool preview_only_span = false, bool chunked = false,
+                                             LateFluxPublication delivery = {}) {
     constexpr unsigned block = 128;
     const uint32_t cache_frames = chunked ? 11255 : preview_only_span ? 650 : 20000;
     const double loop_end = preview_only_span ? 8980 : 13230;
-    auto *engine = tdj_engine_create(44100, 1);
+    auto *engine = tdj_engine_create(delivery.output_rate, 1);
     assert(engine);
     tdj_command load{};
     load.kind = TDJ_LOAD;
@@ -71,15 +81,18 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
     request.loop_start = 8820;
     request.loop_end = loop_end + (test == SavedLoopCase::wrongBounds ? 2 : 0);
     std::vector<float> cache(cache_frames * 2, 0.6f);
-    tdj_saved_loop_cache_expect(engine, 0, 7);
+    tdj_saved_loop_cache_expect_at(engine, 0, delivery.slot, 7);
+    auto publish = [&] {
+        return tdj_publish_saved_loop_cache_at(engine, 0, delivery.slot, request, cache.data(), cache_frames);
+    };
     if (test == SavedLoopCase::cancelled) {
-        tdj_saved_loop_cache_expect(engine, 0, 8);
-        assert(!tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
+        tdj_saved_loop_cache_expect_at(engine, 0, delivery.slot, 8);
+        assert(!publish());
     } else if (test != SavedLoopCase::cold && test != SavedLoopCase::late) {
-        assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
+        assert(publish());
     }
     if (test == SavedLoopCase::staleTicket)
-        tdj_saved_loop_cache_expect(engine, 0, 8);
+        tdj_saved_loop_cache_expect_at(engine, 0, delivery.slot, 8);
     if (test == SavedLoopCase::ready)
         std::fill(cache.begin(), cache.end(), -0.6f);
     tdj_command preview{};
@@ -87,7 +100,10 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
     preview.flag = TDJ_CUE_RECALL_PREVIEW;
     preview.generation = 1;
     preview.value = 8820;
-    preview.saved_loop_cache_ticket = 7;
+    if (delivery.slot == TDJ_SAVED_LOOP_ALTERNATE_SLOT)
+        preview.saved_loop_alternate_ticket = 7;
+    else
+        preview.saved_loop_cache_ticket = 7;
     assert(tdj_submit(engine, preview));
 
     std::vector<float> audio;
@@ -96,8 +112,8 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
         tdj_render(engine, block, left, right);
         checking = false;
         audio.insert(audio.end(), left, left + block);
-        if (test == SavedLoopCase::late && call == 0)
-            assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
+        if (test == SavedLoopCase::late && call == 0 && !delivery.block)
+            assert(publish());
     }
     tdj_snapshot snapshot{};
     assert(tdj_read_snapshot(engine, &snapshot));
@@ -125,6 +141,25 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
         assert(tdj_submit(engine, lift));
         audio.clear();
         for (unsigned call = 0; call < 160; ++call) {
+            if (delivery.change == FluxChange::tempo && (call == 8 || call == 16)) {
+                speed.value = call == 8 ? 0.9 : 0.8;
+                speed.id = call;
+                assert(tdj_submit(engine, speed));
+            } else if (delivery.change == FluxChange::jump && call == 8) {
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_JUMP, .flag = TDJ_JUMP_HOTCUE,
+                                                      .id = 8, .generation = 1, .value = 10000}));
+            } else if (delivery.change == FluxChange::load && call == 8) {
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .flag = TDJ_PLAY_STOP,
+                                                      .id = 4, .generation = 1}));
+                load.id = 8;
+                load.generation = 2;
+                load.asset = delivery.replacement;
+                load.load_loop_start = load.load_loop_end = 0;
+                assert(tdj_submit(engine, load));
+                assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .id = 16, .generation = 2}));
+            }
+            if (test == SavedLoopCase::late && delivery.block && call == delivery.block)
+                assert(publish());
             checking = true;
             tdj_render(engine, block, left, right);
             checking = false;
@@ -132,20 +167,33 @@ static std::vector<float> saved_loop_preview(tdj_asset *asset, SavedLoopCase tes
         }
         assert(tdj_read_snapshot(engine, &snapshot));
         assert(snapshot.a.state == TDJ_PLAYING && !snapshot.a.loop_enabled);
+        if (delivery.change != FluxChange::none) {
+            tdj_message message;
+            unsigned applied = 0;
+            while (tdj_read_message(engine, &message)) {
+                if (message.command_id == 4 || message.command_id == 8 || message.command_id == 16) {
+                    assert(message.status == TDJ_OK);
+                    ++applied;
+                }
+            }
+            const unsigned expected = delivery.change == FluxChange::load ? 3 : delivery.change == FluxChange::tempo ? 2 : 1;
+            assert(applied == expected);
+            assert(snapshot.a.generation == (delivery.change == FluxChange::load ? 2u : 1u));
+        }
         if (test == SavedLoopCase::ready)
             assert(snapshot.a.source_frame > (request.first_frame + cache_frames) * request.speed);
     }
     if (test == SavedLoopCase::ready) {
-        tdj_saved_loop_cache_expect(engine, 0, 8);
+        tdj_saved_loop_cache_expect_at(engine, 0, delivery.slot, 8);
         request.ticket = 8;
-        assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames) == promote);
+        assert(publish() == promote);
         tdj_command stop{};
         stop.kind = TDJ_PLAY;
         stop.flag = TDJ_PLAY_STOP;
         stop.generation = 1;
         assert(tdj_submit(engine, stop));
         tdj_render(engine, block, left, right);
-        assert(tdj_publish_saved_loop_cache(engine, 0, request, cache.data(), cache_frames));
+        assert(publish());
     }
     tdj_engine_destroy(engine);
     return audio;
@@ -180,6 +228,30 @@ static void check_saved_loop_cache() {
     assert(late_release.front() == cold_release.front());
     for (size_t frame = 1; frame < late_release.size(); ++frame)
         assert(std::abs(late_release[frame] - late_release[frame - 1]) < 0.03f);
+    for (auto delivery : {LateFluxPublication{3}, LateFluxPublication{8, TDJ_SAVED_LOOP_ALTERNATE_SLOT},
+                          LateFluxPublication{8, 0, 48000}, LateFluxPublication{16, 0, 96000}}) {
+        const auto reference = saved_loop_preview(asset, SavedLoopCase::cold, true, false, false, delivery);
+        const auto delayed = saved_loop_preview(asset, SavedLoopCase::late, true, false, false, delivery);
+        const unsigned first = delivery.block * 128;
+        assert(std::equal(delayed.begin(), delayed.begin() + first + 1, reference.begin()));
+        assert(delayed[first + 256] > reference[first + 256] + 0.2f);
+        for (unsigned frame = first + 1; frame <= first + 256; ++frame)
+            assert(std::abs(delayed[frame] - delayed[frame - 1]) < 0.03f);
+    }
+    std::fill(source.begin(), source.end(), 0.15f);
+    auto *replacement = tdj_asset_create(source.data(), 44100, 44100);
+    assert(replacement);
+    for (auto change : {FluxChange::tempo, FluxChange::jump, FluxChange::load}) {
+        const LateFluxPublication delivery{24, 0, 44100, change, replacement};
+        auto delayed = saved_loop_preview(asset, SavedLoopCase::late, true, false, false, delivery);
+        auto reference = saved_loop_preview(asset, SavedLoopCase::cold, true, false, false, delivery);
+        auto [first, expected] = std::mismatch(delayed.begin(), delayed.end(), reference.begin());
+        if (first != delayed.end())
+            std::fprintf(stderr, "Flux change %d admitted the old cache at frame %td: %.9f / %.9f\n",
+                         static_cast<int>(change), first - delayed.begin(), *first, *expected);
+        assert(first == delayed.end());
+    }
+    tdj_asset_destroy(replacement);
     assert(saved_loop_preview(asset, SavedLoopCase::staleTicket, true) == cold_release);
     assert(saved_loop_preview(asset, SavedLoopCase::wrongBounds, true) == cold_release);
     assert(allocations == 0);
