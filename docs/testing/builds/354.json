@@ -6,7 +6,13 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 158.24,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-13",
+      "request": "R1044",
+      "report": "Erik loaded both tracks, left both decks stopped and saw no change in colour. The USB check found both PCM caches complete. Inspector Norse still had no saved sections. Demon Beat had seven instrumental sections and one outro. Section colours used the default on setting."
+    }
+  ],
   "log": "TestBuilds/ipad/build-354.log",
   "build": 354,
   "app": "TestBuilds/ipad/354/GenErikDJ.app",
