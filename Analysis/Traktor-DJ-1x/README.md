@@ -31,6 +31,8 @@ R994 traced the `session.xml` writer on the supplied archive. It stores loop bou
 
 Static inspection of ARMv7 build 1.6.8.67 traced the tile builder at `0xe0fc8`. It checks five cached entries at `0xe11ca–0xe121c`. A hit updates the reuse counter. A miss selects the least recently used entry and fills it.
 
+The separate waveform reducer at `0x1721c` accepts mono sample values and emits four signed 16-bit values per record. The 60 Hz, 1 kHz and 6 kHz fixtures show distinct low, mid and high lanes. A 2,048-sample block has six resolutions from 64 to 2,048 samples per record. The coarser band values include processing beyond taking the maximum of their children. The decoder input scale and the final display mapping still need a paired check. [Reducer replay](../../tools/fidelity/arm_waveform_reducer.py) · [GenErik comparison](../../docs/coordination/tdj1-performance-2.0.md#waveform-signal-before-drawing)
+
 ## Binary evidence for the display update loop
 
 In ARMv7 build 1.6.8.67, `startAnimation` at `0x1ddf0` registers one display link on the controller's run loop. Its `update:` callback at `0x1dc88` calls `drawFrame`, checks for a UI stall, then calls `updateEngine`. The OpenGL view submits the renderbuffer at `0x3c7092` after drawing the view.

@@ -60,3 +60,15 @@ Build 360 passed the resident and streamed relaunch replays. Both retained the l
 The archived iPad loader claims only contacts within 20 points of the handle centre. Build 360 loaded deck A or B from the two stationary touches outside that range. The iPad now applies the handle rule to release as well as drag. The phone and VoiceOver load actions retain their existing entry points. This updates the iPad edge-tap behaviour in R582.
 
 Build 361 source matched 126 of 126 directional load decisions and both outside-handle taps. All 24 focused host cases passed, including four iPad checks at compact and tall sizes. B02 is a host match for these vectors. Verify physical touch and queued-deck protection during the A10X mix. Logs are in `TestBuilds/r994-loader-contacts/`. [Archive loader replay](../../tools/fidelity/arm_loader.py) · [Build record](../testing/builds/361.json)
+
+### Waveform signal before drawing
+
+The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At the finest level, both apps use 64 samples per bin. Both put the 60 Hz, 1 kHz and 6 kHz tones in their expected dominant lanes. The original reducer uses six levels. The current GenErik band waveform uses four.
+
+| Check | TDJ1 reducer | GenErik band waveform |
+| --- | --- | --- |
+| Samples per level | 64, 128, 256, 512, 1,024, 2,048 | 64, 256, 1,024, 4,096 |
+| Coarser tone records | Each of the first three lanes differed from a simple peak merge. The fourth lane matched all 186 peak merges. | Each coarser lane took the maximum of four finer bins. |
+| High-band peak for seven isolated impulses | One or two bins after the input bin. | In the input bin for all seven. |
+
+These comparisons use synthetic mono input in the archive and the same samples on both GenErik channels. The position results precede viewport mapping. W03 still differs. Trace the decoder's input scaling and the original plot's level and alignment choices before changing production rendering. The A10X W05 frame pacing check remains open. Logs are in `TestBuilds/r994-waveform-signal/`. [Archived reducer replay](../../tools/fidelity/arm_waveform_reducer.py)
