@@ -4,6 +4,8 @@
 
 **GenErik DJ 2.0 RC 5** is signed iPad test build 351. Ready stripe jumps crossfade into the selected bar, including with spectral Key Lock. [Release notes](handover-2.0-rc5.md) · [Build record](../testing/builds/351.json)
 
+**Build 352** uses reference Key Lock audio around the selected bar and blends back to live Key Lock. The paired replays verify the incoming fade, peer continuity and late preparation fallback. [Replay evidence](fidelity-1.5.1.md#r994-prepared-reference-audio-for-spectral-stripe-jumps) · [Build record](../testing/builds/352.json)
+
 **Build 351** crossfades a prepared spectral Key Lock voice into a queued stripe jump. The selected source frame still lands at the bar. The musical replay isolates the remaining waveform difference. [Musical comparison](fidelity-1.5.1.md#r994-spectral-stripe-phase-on-musical-pcm) · [Build record](../testing/builds/351.json)
 
 **Build 350** crossfades a prepared stripe jump into the selected bar. It keeps the outgoing track audible during preparation. [Replay evidence](fidelity-1.5.1.md#r994-continuous-stripe-crossfade-before-the-bar) · [Build record](../testing/builds/350.json)

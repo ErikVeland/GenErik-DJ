@@ -4523,6 +4523,8 @@ All 12 paired music replays keep the seek position and reproduce the peer deck s
 
 After the return to live Key Lock, the output matches build 351 byte for byte. The output also matches when the reference read fails or runs past the bar, and when all preparation is withheld. The replays cover two stereo excerpts, 0.8× and 1.25×, and 64-, 128- and 256-frame callbacks at 44.1 kHz. The evidence is in `TestBuilds/r994-stripe-reference-cache/`.
 
+All 78 focused Swift cases passed. The stripe checks cover 44.1 and 48 kHz output, a new jump during the prepared span and Stop from that span. Signed build 352 passed the signature, framework path and checksum checks. [Build record](../testing/builds/352.json)
+
 The comparison covers the incoming voice. The outgoing voice and continued live Key Lock still need a musical comparison against TDJ1. Sustained A10X audio and touch acceptance stay deferred.
 
 ### Stripe preview jump out of a loop

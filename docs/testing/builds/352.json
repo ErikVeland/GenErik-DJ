@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Use prepared reference Key Lock audio for the stripe jump entry. Keep the selected frame at the bar and blend back to live Key Lock.",
+  "sourceCommit": "8bd027e6639eb320695fbe3778e8765ac1c6c248",
+  "sourceSHA256": "6c71a198b5a544da18f286895ba0a202c5145da329a8fb20132d3235172155b6",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 158.02,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-352.log",
+  "build": 352,
+  "app": "TestBuilds/ipad/352/GenErikDJ.app",
+  "appSHA256": "817d86db4bf2b89d0c84d41129781153c1b6e02a9edf2e3ed7c984d0052a9c6d",
+  "state": "ready",
+  "createdUTC": "2026-12-13T09:20:59.144231+00:00"
+}
