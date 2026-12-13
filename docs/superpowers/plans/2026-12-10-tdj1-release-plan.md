@@ -85,6 +85,11 @@
 
 #### Native fixed-rate Key Lock cache
 
+- [x] Reproduce the loss of prepared audio after parking a second memory loop. Test return to the first loop with and without performance protection.
+- [x] Reuse the two existing cache slots across loop selections on the same track. Check the exact loop, playback rate and track generation at recall.
+- [x] Verify preview, Flux return and the existing preparation gate. [Memory-loop evidence](../../coordination/fidelity-1.5.1.md#r994-reuse-prepared-audio-when-returning-to-a-memory-loop)
+- [ ] Verify the signed iPad build.
+
 - [x] Add a host comparison that reads bounded stereo spans and checks consecutive native cache records against the archive.
 - [x] Port the verified 44.1 kHz cache to `CTDJTransport`. Use the existing stereo span copy contract. Give each worker step at most one stereo FFT block and one source read. A cancelled or failed read must leave the worker ready to retry the same span.
 - [x] Check fresh starts, the 255-frame overlap, slow-rate phase and the resampler lead at 0.97×. Compare cache PCM at fixed speeds and measure the worker's storage bound. [Native cache evidence](../../coordination/fidelity-1.5.1.md#r994-native-fixed-rate-key-lock-cache)

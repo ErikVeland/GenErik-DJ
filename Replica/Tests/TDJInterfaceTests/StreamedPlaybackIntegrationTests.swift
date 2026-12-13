@@ -860,6 +860,74 @@ import Testing
         #expect(!streamed.core.streamingSummary().continuityFailed)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+    func returningToParkedMemoryLoopReusesPreparedAudio(protected: Bool) async throws {
+        let (streamed, resident, root, track, _) = try await fixture(outputRate: 44100)
+        defer {
+            streamed.stopAudio()
+            resident.stopAudio()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = try ReplicaModel(root: root, playback: streamed)
+        model.library.tracks = [track]
+        model.loaded[.a] = track.id
+        let loop = 44100.0..<66150.0
+        let original = PerformanceCue(frame: loop.lowerBound, loopEnd: loop.upperBound, kind: .loop)
+        let other = PerformanceCue(frame: 88200, loopEnd: 110250, kind: .loop)
+        model.performance.memoryMarksByTrack = [track.id: [original, other]]
+        for controller in [streamed, resident] {
+            try controller.setKeylock(true, deck: .a)
+            try controller.setSync(false, deck: .a)
+            try controller.setFreeRate(0.8, deck: .a)
+            try controller.perform(.flux, deck: .a)
+            await controller.flushSourcePreparations()
+        }
+        let selection = try #require(model.memoryMarksForRecall(deck: .a))
+        try #require(model.recallMemoryMark(selection, index: 0, deck: .a))
+        let first = try #require(streamed.core.savedLoopCachePreparation(deck: .a))
+        try #require(await first.value)
+
+        let residentGeneration = try #require(resident.generations[.a])
+        try resident.parkMemoryMark(original, deck: .a, generation: residentGeneration)
+        _ = resident.snapshotAndMessages()
+        let expected = try #require(resident.core.savedLoopCachePreparation(deck: .a))
+        try #require(await expected.value)
+
+        try #require(model.recallMemoryMark(selection, index: 1, deck: .a))
+        let second = try #require(streamed.core.savedLoopCachePreparation(deck: .a))
+        try #require(await second.value)
+        streamed.core.performanceWorkGate.setProtected(protected)
+        try #require(model.recallMemoryMark(selection, index: 0, deck: .a))
+        let current = try #require(streamed.core.savedLoopCachePreparation(deck: .a))
+        #expect(current == (protected ? second : first))
+        try #require(await current.value)
+
+        for controller in [streamed, resident] {
+            try controller.recallCue(.init(frame: loop.lowerBound), deck: .a, quantum: 0, preview: true)
+            await controller.flushSourcePreparations()
+        }
+        for _ in 0..<8 {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            let matches = actual.left == expected.left && actual.right == expected.right
+            try #require(matches)
+        }
+        for controller in [streamed, resident] {
+            let generation = try #require(controller.generations[.a])
+            try controller.promoteHotcue(deck: .a, generation: generation, cue: loop.lowerBound, quantum: 0)
+            try controller.releasePromotedHotcue(deck: .a, generation: generation, loop: loop)
+            await controller.flushSourcePreparations()
+        }
+        for _ in 0..<12 {
+            let actual = streamed.core.renderOffline(frames: 128)
+            let expected = resident.core.renderOffline(frames: 128)
+            let matches = actual.left == expected.left && actual.right == expected.right
+            try #require(matches)
+        }
+        #expect(!streamed.core.streamingSummary().continuityFailed)
+        await model.finishForShutdown()
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [
         (1.0, false, false), (1.25, true, false), (1.25, false, false), (1.0, false, true),
     ]) @MainActor

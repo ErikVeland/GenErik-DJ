@@ -696,10 +696,9 @@ public final class SampleTransport: @unchecked Sendable {
             return nil
         }
         if let work = savedLoopPreparations[current]?.reusableWork(for: plan) { return work }
+        // Keep prepared audio for another loop on this track. Recall checks the exact bounds and rate.
         for key in [current, alternate] {
-            if let old = savedLoopPreparations[key],
-                old.plan.generation != plan.generation || old.plan.start != plan.start || old.plan.end != plan.end
-            {
+            if let old = savedLoopPreparations[key], old.plan.generation != plan.generation {
                 cancelSavedLoopPreparation(key)
             }
         }

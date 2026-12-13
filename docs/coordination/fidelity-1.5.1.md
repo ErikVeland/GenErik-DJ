@@ -280,6 +280,16 @@ Six focused Mac cases checked the launch, rate-change cancellation and release a
 
 Longer loops, other source rates, changes during playback, other recall paths and matching the archive's full cache history remain open. Physical iPad acceptance stays deferred.
 
+### R994 Reuse prepared audio when returning to a memory loop
+
+Parking a second memory loop discarded the prepared audio for the first loop. An idle return then started another preparation task. A return during performance protection used live Key Lock because the earlier cache was gone.
+
+The existing two cache slots now keep prepared audio for different loop bounds on the same track. The renderer checks the track generation, exact bounds and playback rate. New preparation still requires an idle transport. [Transport](../../Replica/Sources/TDJCore/SampleTransport.swift#L687)
+
+The test parks two memory loops through the app and returns to the first. In the idle case, the app reuses the original preparation task. Under performance protection, it plays from the retained cache. In both cases, the streamed preview and Flux return match the prepared resident playback sample for sample.
+
+Both cases failed before the change. All eight focused Swift tests passed after it. Logs are in `TestBuilds/r994-parked-loop-cache-reuse/`. Cache delivery on the A10X and the remaining T05 comparisons stay open.
+
 ### R994 Recall at an earlier prepared rate
 
 A deck can retain prepared Key Lock audio for two rates. Recall carried only the ticket for the last selected rate. If the tempo returned to the earlier rate while the peer deck played, GenErik used live Key Lock even when the matching cache was ready.
