@@ -11,12 +11,15 @@
   "build": 358,
   "app": "TestBuilds/ipad/358/GenErikDJ.app",
   "appSHA256": "dadb6814d73dcbabeafd88fc0a797f294ad2d59551a3cad01901ede69b806fe8",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-13T11:14:27.232405+00:00",
   "requestIDs": [
     "R1047",
     "R1048"
   ],
   "verification": "The native replay reproduced the old Loop In jump and verified five saved positions after the fix. The two cues inside the loop kept it active. The three outside, including Loop Out, ended it. The Swift replay checked matching incoming and outgoing preparation, the bar-aligned colour change and an automatic vocal marker. The A10X freeze reported under R1046 remains unconfirmed.",
-  "acceptance": "On the A10X, play Inspector Norse with a loop active. Press a hot cue inside the loop. Check that it keeps the loop. Press a different hot cue outside the loop. Check that it exits and plays from the saved cue without a stall. Stop both decks and check that new section colours and suggested markers start on the bar."
+  "acceptance": "On the A10X, play Inspector Norse with a loop active. Press a hot cue inside the loop. Check that it keeps the loop. Press a different hot cue outside the loop. Check that it exits and plays from the saved cue without a stall. Stop both decks and check that new section colours and suggested markers start on the bar.",
+  "installedUTC": "2026-12-13T11:15:59.466336+00:00",
+  "launchedUTC": "2026-12-13T11:15:59.984689+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }
