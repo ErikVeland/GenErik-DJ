@@ -35,7 +35,7 @@ All seven focused cold-load variants and the Z1 channel-label check passed. The 
 
 ### R994 two-deck transition against TDJ1
 
-Use [signed build 355](../testing/builds/355.json), the A10X iPad, the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
+For RC 6 acceptance, use [signed build 356](../testing/builds/356.json) after installation on the A10X iPad. Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
 
 1. Keep deck A on the master and cue deck B in the headphones. Start B with Sync on.
 2. Drag and release B's waveform, use its preview strip to jump to a chosen bar, then use two fingers to resize a loop. Exit the loop while A plays.

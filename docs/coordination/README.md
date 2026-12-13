@@ -2,7 +2,7 @@
 
 **2.0 work order.** Start with a complete two-deck mix, then compare the core TDJ1 controls in use and prove one round trip per vendor. Use the first failure in each workflow to choose the next fix. [Workflow order and evidence](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md#start-with-complete-workflows)
 
-**GenErik DJ 2.0 RC 5** is signed iPad test build 351. Ready stripe jumps crossfade into the selected bar, including with spectral Key Lock. [Release notes](handover-2.0-rc5.md) · [Build record](../testing/builds/351.json)
+**GenErik DJ 2.0 RC 6** is signed iPad test build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
 **Build 352** uses reference Key Lock audio around the selected bar and blends back to live Key Lock. The paired replays verify the incoming fade, peer continuity and late preparation fallback. [Replay evidence](fidelity-1.5.1.md#r994-prepared-reference-audio-for-spectral-stripe-jumps) · [Build record](../testing/builds/352.json)
 

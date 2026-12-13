@@ -1,0 +1,18 @@
+{
+  "notes": "R994. GenErik DJ 2.0 RC 6. Consolidate live Sync, Stutter and Loop Off fidelity with stripe Key Lock, mixing hints and idle waveform and section repair.",
+  "sourceCommit": "c5cd8e3218d30dc9f9b191d62bfe119c567e0373",
+  "sourceSHA256": "7a411092f24fd63d003698676fd87fe4180f1936f7066d44b8fe54940da56a75",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 193.8,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-356.log",
+  "build": 356,
+  "app": "TestBuilds/ipad/356/GenErikDJ.app",
+  "appSHA256": "c1fcb1ad13292c940ddb20b0c462cbbc59a435b712bdbbd4ebaa1ffd90996c33",
+  "state": "ready",
+  "createdUTC": "2026-12-13T10:56:23.217888+00:00",
+  "requestIDs": ["R994", "R155", "R1040", "R1043", "R1044", "R1045"],
+  "acceptance": "Repeat the two-deck transition against TDJ1 on the A10X with the original Z1. Check the master and headphone cue, touch response and beat and bar placement. Record the first repeatable fault."
+}
