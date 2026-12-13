@@ -17,6 +17,8 @@ The initial source is `ceb086d9`, signed as build 359. Keep each result tied to 
 
 The 48 kHz replay used a 20-minute uncached track. Deck A matched the uninterrupted control through the fader sweep, load, cue and Sync. Deck B started at output frame 96,000. The centre mix differed from the expected sum by 0.00000003 peak amplitude, below the existing 0.000002 limit. Endpoint routing and cue isolation passed. The build 352 centre-mix failure did not reproduce. The A10X paired run is the next check.
 
+The scoped Mac replays also passed all seven cold-load and recording cases and 12 Z1 interruption cases. The recording check needed access to macOS Core Audio outside the sandbox. The package test command stopped during compilation after these replays passed. Retain both attempts in `TestBuilds/r994-build-359-performance/`.
+
 ## First A10X pass
 
 1. Use two prepared tracks with the same audio, starting bars, Sync and tempo in both apps.
