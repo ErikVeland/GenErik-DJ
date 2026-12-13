@@ -92,6 +92,12 @@ The native comparison now reports `grid_pair` for each capture. For the observed
 
 The untouched public desktop and USB pairs passed with 257 and 368 beats. The 11 ms edit in the USB copy changed an interior beat. The checker reported a checksum mismatch after the edit because the original extended grid stayed in place. In a sample of 1,000 analysis pairs from the synthetic T5 export, every `.DAT` held a primary grid and no `.EXT` held an extended grid. The archive supplies primary-grid fixtures. Vendor read-back after restart still requires actual before and after exports. All 66 focused rekordbox tests passed. The receipts are in `TestBuilds/r994-rekordbox-grid-consistency/`.
 
+### Collection XML reader
+
+TDJCore can now read rekordbox 1.0.0 XML into vendor records. It retains the original bytes, track attributes, each tempo marker, Hot Cue, memory cue, and loop. It resolves both playlist key types and retains folder paths, order and repeated memberships. Ambiguous track identities, invalid references and malformed records stop the read. The parser limits documents to 32 MiB, 400,000 elements, 32 levels and 64 attributes per element. [AlphaTheta XML format](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf)
+
+The reader accepted the pinned 5.8.6 and 6.6.2 exports and all 16 disposable harness inputs. A separate 6.6.2 fixture failed because its declared playlist counts disagreed with the file. Each accepted case retained its original source bytes. The 33 focused Swift tests and the iOS ARM64 type check passed. The evidence is in `TestBuilds/r994-rekordbox-xml-reader/`. Mapping the vendor records into shared sync fields and qualifying the write path remain open. [Reader](../../Replica/Sources/TDJCore/RekordboxXMLDocument.swift)
+
 ## R994 Traktor Pro NML qualification
 
 Three public samples have NML version 20 and the program label `Traktor Pro 4`. The labels omit the patch version. All 16 collection entries have an `AUDIO_ID` and one `CUE_V2/GRID` marker with its own BPM. Each entry also carries a track-level `TEMPO`. [Pinned public samples](https://github.com/wolkenarchitekt/traktor-nml-utils/tree/19faab47bbe15aa1ba6d3d418c87cb00995c7536/tests/fixtures)
