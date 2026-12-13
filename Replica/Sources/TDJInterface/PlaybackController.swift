@@ -2170,7 +2170,7 @@ extension PlaybackController {
         }
         if message.error == nil {
             switch tracked.control {
-            case .grid(_, let deck, _, .reset, _):
+            case .grid(_, let deck, _, .reset, _), .stripePreviewJump(_, let deck, _, true, _):
                 core.prepareScheduledGridReset(deck, commandID: message.commandID)
             case .performance(.touch, let deck, _, let value, _, false, _, _, _, _, _)
                 where value == SourceControl.restartPadPreviewValue:

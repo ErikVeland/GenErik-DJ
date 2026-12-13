@@ -4489,6 +4489,20 @@ All 26 cases across five serial Swift tests passed. They cover resident and stre
 
 All 52 grid reset and playing Hotcue control cases passed. Signed iPad build 350 passed signature, embedded framework and archive checksum checks. The receipt binds the build and test results to the same app source. [Build record](../testing/builds/350.json)
 
+### R994 Spectral Key Lock stripe crossfade
+
+The build 350 comparison runs TDJ1's spectral voice scheduler and mixer at 0.8× and 1.25×. Each of the 24 cases uses a 44.1 kHz clock and distinct constant PCM markers in the outgoing and incoming caches. The archived requests select the stretched cache at the specified rate. The cases cover 64-, 128- and 256-frame callbacks and four delivery conditions.
+
+In the six ready cases, TDJ1 starts the incoming voice 256 output frames before build 350. If the destination arrives after the bar, the two mixers start it on the same frame. Build 350 keeps the outgoing audio audible during the wait. TDJ1 has 268 to 490 silent frames in these late cases. GenErik keeps the peer audio and matches resident and streamed output in all 24 cases. [Build 350](../testing/builds/350.json)
+
+The archived cache cursor implies that the voice reads about 50 source frames before the selected frame at the bar at 0.8×. At 1.25× it reads 65 source frames ahead. The stripe jump in GenErik keeps the selected source frame at the bar. A tonal comparison of the remaining source phase needs paired audio. [Stripe jump timing](#r994-continuous-stripe-crossfade-before-the-bar)
+
+GenErik now uses the existing off-thread Key Lock preparation for a queued fixed-grid stripe jump. When the prepared voice has time to fade, the renderer mixes it before the bar and hands its state to the deck at the selected frame. The outgoing voice stays audible while the new voice prepares. The existing transition handles a missing voice or a shorter wait.
+
+In the production renderer, all six ready fades start within one output frame of TDJ1. The eight mid-window fades with at least 2 ms available start on the same frame as TDJ1. The other ten paired captures reproduce build 350 byte for byte. All 24 cases keep the peer PCM continuous and the same final source position. Resident and streamed output match.
+
+When the probe withholds the prepared voice, all 24 PCM captures match build 350 byte for byte. All 68 cases across four serial Swift tests passed. The logs and evidence hashes are in `TestBuilds/r994-spectral-stripe-jump/`.
+
 ### Stripe preview jump out of a loop
 
 R892 replays a detailed waveform tap in stripe navigation mode. The handler calls loop off at `0x2E476` before it reads the tap position and emits the jump reply. The replay follows the native loop flag write and checks the outgoing tap position, four-beat source grid, contact ID and return to the prior mode. All eight cases passed with Sync and the loop each on and off. The fixture stops before the native voice release. [ARM replay](../../tools/fidelity/arm_stripe_loop_commit.py)

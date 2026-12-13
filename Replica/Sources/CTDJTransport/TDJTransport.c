@@ -3633,10 +3633,16 @@ static bool grid_reset_uses_pcm(tdj_engine *e, int index) {
     return !tdj_keylock_spectral(e->keylocks[index]) && (!d->keylock || fabs(source_rate(e, d) - 1) <= 1e-12);
 }
 
+static bool stripe_uses_prepared_voice(const deck *d) {
+    return d->jump_kind == JUMP_STRIPE && d->keylock && d->synced && !d->map.count && !d->groove.mode &&
+        !d->loop_enabled && !d->touch_active;
+}
+
 static bool grid_reset_voice_matches(tdj_engine *e, int index) {
     deck *d = &e->decks[index];
     const tdj_grid_reset_voice_request *request = &e->grid_reset_voices[index].request;
-    return d->jump_pending && d->jump_kind == JUMP_GRID_RESET && d->keylock && request->command == d->grid_reset_command &&
+    return d->jump_pending && (d->jump_kind == JUMP_GRID_RESET || stripe_uses_prepared_voice(d)) &&
+        d->keylock && request->command == d->grid_reset_command &&
         request->generation == d->generation && request->position == d->jump_frame &&
         request->speed == source_rate(e, d) &&
         request->loop_start == (d->loop_enabled ? d->loop_start : 0) &&
@@ -3664,6 +3670,10 @@ static bool mix_prepared_grid_reset(tdj_engine *e, int index, uint64_t deadline,
     unsigned lead_index = length - 1 - remaining;
     unsigned age = (unsigned)(e->frame - voice->fade_start);
     double incoming = (double)age / length, outgoing = (double)(length - 1 - age) / length;
+    if (e->decks[index].jump_kind == JUMP_STRIPE) {
+        incoming = (double)age / (deadline - voice->fade_start);
+        outgoing = 1 - incoming;
+    }
     *left *= outgoing;
     *right *= outgoing;
     if (scratch)
@@ -3723,9 +3733,17 @@ static void mix_stripe_preroll(tdj_engine *e, int index, uint64_t deadline, unsi
     uint64_t remaining = deadline > e->frame ? deadline - e->frame : 0;
     bool can_mix = d->jump_pending && d->jump_kind == JUMP_STRIPE && d->synced && !d->loop_enabled &&
         !d->map.count && !d->groove.mode && remaining && remaining < length && outgoing_ready &&
-        grid_reset_can_blend(e, index) && grid_reset_uses_pcm(e, index);
+        grid_reset_can_blend(e, index) && d->position + remaining * step <= d->asset->frames;
+    bool raw = can_mix && grid_reset_uses_pcm(e, index);
+    if (can_mix && !raw && (t->stripe_fade_frames || remaining >= transport_edge_frames(e)) &&
+        mix_prepared_grid_reset(e, index, deadline, length, NULL, left, right)) {
+        t->stripe_fade_deadline = deadline;
+        t->stripe_fade_frames = (unsigned)remaining;
+        t->stripe_fade_step = step;
+        return;
+    }
     double position = d->jump_frame - remaining * step;
-    if (can_mix && position >= 0 && d->position + remaining * step <= d->asset->frames) {
+    if (raw && position >= 0) {
         if (!t->stripe_fade_frames && remaining >= transport_edge_frames(e) &&
             (!d->asset->stream || tdj_stream_has_frames(d->asset, (uint64_t)floor(position),
                 (uint64_t)fmin(d->asset->frames, ceil(d->jump_frame) + 1)))) {
@@ -5398,7 +5416,8 @@ static void publish(tdj_engine *e) {
         atomic_store(&p->touch_active, d->touch_active);
         atomic_store(&p->jump_pending, d->jump_pending);
         atomic_store(&p->jump_grid_reset, d->jump_pending && d->jump_kind == JUMP_GRID_RESET);
-        atomic_store(&p->grid_reset_command, d->jump_pending && d->jump_kind == JUMP_GRID_RESET ? d->grid_reset_command : 0);
+        bool prepares_voice = d->jump_kind == JUMP_GRID_RESET || stripe_uses_prepared_voice(d);
+        atomic_store(&p->grid_reset_command, d->jump_pending && prepares_voice ? d->grid_reset_command : 0);
         atomic_store(&p->loop_start, d->loop_start);
         atomic_store(&p->loop_end, d->loop_end);
         atomic_store(&p->continuing, d->continuing);
@@ -7399,6 +7418,7 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline) {
             d->jump_beat = execution_beat;
             d->jump_pending = true;
             d->jump_kind = stripe && c.value2 == 4 ? JUMP_STRIPE : JUMP_NORMAL;
+            d->grid_reset_command = d->jump_kind == JUMP_STRIPE ? c.id : 0;
         } else {
             if (preroll_hotcue) {
                 dry_transition *transition = &e->transitions[c.deck];
@@ -9301,10 +9321,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
             } else if (jump_due) {
                 bool finished_pad_preroll = d->pad_preview_return_frame && d->pad_preview_return_frame == e->frame &&
                     transition->pad_preview_mixed_through == e->frame;
-                bool finished_stripe_preroll = d->jump_kind == JUMP_STRIPE && transition->stripe_fade_frames &&
+                bool stripe_fade_reached_bar = d->jump_kind == JUMP_STRIPE && transition->stripe_fade_frames &&
                     transition->stripe_fade_deadline == e->frame && d->synced && !d->loop_enabled &&
-                    transition->stripe_fade_step == d->asset->rate / e->rate * source_rate(e, d) &&
-                    grid_reset_uses_pcm(e, i);
+                    transition->stripe_fade_step == d->asset->rate / e->rate * source_rate(e, d);
                 bool pad_keylock_return = d->pad_preview_return_frame && d->keylock && (float)source_rate(e, d) != 1;
                 saved_loop_cache *pad_cache = (finished_pad_preroll || transition->pad_scratch_waiting) &&
                     d->pad_preview_cached_return
@@ -9312,7 +9331,9 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 grid_reset_voice *reset_voice = &e->grid_reset_voices[i];
                 bool use_prepared_reset =
                     atomic_load_explicit(&reset_voice->state, memory_order_acquire) == RESET_VOICE_MIXING &&
-                    reset_voice->cut_frame == e->frame && grid_reset_voice_matches(e, i);
+                    reset_voice->cut_frame == e->frame && grid_reset_voice_matches(e, i) &&
+                    (d->jump_kind == JUMP_GRID_RESET || stripe_fade_reached_bar);
+                bool finished_stripe_preroll = stripe_fade_reached_bar && (use_prepared_reset || grid_reset_uses_pcm(e, i));
                 hotcue_transition reset_tail = {0};
                 uint64_t reset_age = e->frame - (use_prepared_reset
                     ? reset_voice->fade_start : d->grid_reset_request_frame);

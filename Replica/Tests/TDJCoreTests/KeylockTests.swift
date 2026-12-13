@@ -68,6 +68,62 @@ private func preparedTone(speed: Double, keylock: Bool, rate: Double = 48000, so
     }
 }
 
+@Test(.serialized, arguments: [0.8, 1.25], [512, 128, 32])
+@MainActor func spectralStripeJumpUsesThePreparedVoiceBeforeTheBar(speed: Double, remaining: Int) async throws {
+    let rate = 44_100.0
+    let destination = 6 * rate
+    let core = try SampleTransport(sampleRate: rate)
+    let samples = (0..<Int(9 * rate)).flatMap { frame -> [Float] in
+        frame < Int(4 * rate) ? [0.25, 0] : [0, 0.25]
+    }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+    let grid = try BeatGrid(bpm: 120, anchorFrame: 0, sampleRate: rate)
+    let generation = try core.load(asset, deck: .a, grid: grid, sourceFrame: rate, keylock: true)
+    let peer = try PCMAsset(interleavedStereo: Array(repeating: [Float(0.125), 0], count: Int(3 * rate)).flatMap { $0 },
+                            sampleRate: rate)
+    let peerID = try core.load(peer, deck: .b, grid: nil, synced: false, keylock: false)
+    core.setBeatLockEnabled(false)
+    try core.setMasterBPM(120 * speed)
+    try core.play(deck: .b, generation: peerID)
+    try core.play(deck: .a, generation: generation)
+    try core.setMixer(.cueBlend, value: 0)
+    try core.setMixer(.cue, value: 1, deck: .b)
+    core.processControlsWhileIdle()
+    let initial = try #require(core.snapshot())
+    let bar = initial.masterBeat + 4
+    let untilTap = Int((2 * rate / speed).rounded()) - remaining - 128
+    for start in stride(from: 0, to: untilTap, by: 512) {
+        _ = core.renderOffline(frames: min(512, untilTap - start))
+    }
+    let steady = core.renderBusesOffline(frames: 128)
+    let peerLevel = try #require(steady.cueLeft.last)
+    let level = try #require(steady.left.last)
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.a.synced && before.a.keylock && before.a.speed == speed)
+    let incomingFloor = try #require(steady.right.last)
+    try #require(abs(incomingFloor) < 0.001 && peerLevel > 0 && level > 0)
+    try #require(abs((bar - before.masterBeat) * rate / (2 * speed) - Double(remaining)) < 0.001)
+
+    let command = try core.submit(.stripePreviewJump(destination, .a, generation, barQuantized: true,
+                                                     requestBeat: before.masterBeat))
+    core.processControlsWhileIdle()
+    let queued = try #require(core.snapshot())
+    try #require(queued.a.jumpPending && queued.a.pendingJumpBeat == bar && queued.a.pendingJumpFrame == destination)
+    if let prepared = core.prepareScheduledGridReset(.a, commandID: command) {
+        #expect(await prepared.value)
+    }
+    let preBar = core.renderBusesOffline(frames: remaining)
+    #expect(preBar.right.contains { $0 > 0.01 } == (remaining >= 128))
+    #expect(preBar.cueLeft.allSatisfy { $0 == peerLevel })
+    #expect(zip(preBar.left, preBar.right).allSatisfy { $0 + $1 > 0.99 * level })
+    #expect(core.snapshot()?.a.jumpPending == true)
+
+    let landing = core.renderBusesOffline(frames: 1)
+    let landed = try #require(core.snapshot())
+    #expect(!landed.a.jumpPending && abs(landed.a.sourceFrame - destination - speed) < 0.001)
+    #expect(landing.cueLeft == [peerLevel] && landing.left[0] + landing.right[0] > 0.99 * level)
+}
+
 @Test(arguments: [0.8, 1.25], [(false, false), (true, false), (false, true), (true, true)])
 @MainActor func freezePadKeyLockUsesThePreparedLiftVoice(speed: Double, settings: (streamed: Bool, late: Bool)) async throws {
     let rate = 44100.0
