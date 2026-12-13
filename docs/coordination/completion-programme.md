@@ -25,9 +25,21 @@ The first mix did not expose a playback blocker. Erik requested a switch for mix
 
 ## Next on the A10X
 
-1. Compare waveform drag and throw, preview-strip navigation, beat jumps, two-finger loop sizing and pane resizing with TDJ1. Check simultaneous controls and the load swipe in two-deck mode. Check grid alignment after release while Sync is on.
-2. Resume R50 on the current signed source. Use the original Z1 and real library for a sustained two-deck rehearsal. Include FX, recording, browsing, repeated loads and output recovery.
-3. Record listening, touch, frame motion and thermal results against that build. Apply the [existing acceptance gates](release-gates.md). The two-deck baseline holds when Erik confirms clean audio and responsive touch through the combined workload.
+### R994 two-deck transition against TDJ1
+
+Use [signed build 355](../testing/builds/355.json), the A10X iPad, the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
+
+1. Keep deck A on the master and cue deck B in the headphones. Start B with Sync on.
+2. Drag and release B's waveform, use its preview strip to jump to a chosen bar, then use two fingers to resize a loop. Exit the loop while A plays.
+3. Blend B into the master. Check for clean audio on A, immediate touch response and the expected beat and bar on B.
+
+If a fault repeats, record the app, build, track, bar and action. Fix the first repeatable issue that affects the mix, then repeat the transition. If the transition is clean, move to the sustained rehearsal.
+
+### Remaining device coverage
+
+- Resume R50 on the current signed source. Use the original Z1 and real library for a sustained two-deck rehearsal. Include FX, recording, browsing, repeated loads and output recovery.
+- Record listening, touch, frame motion and thermal results against that build. Apply the [existing acceptance gates](release-gates.md). The two-deck baseline holds when Erik confirms clean audio and responsive touch through the combined workload.
+- Compare beat jumps, pane resizing, simultaneous controls and the load swipe in two-deck mode. Use the [TDJ1 fidelity checks](fidelity-1.5.1.md) for wider gesture coverage.
 
 ## Deferred work
 
