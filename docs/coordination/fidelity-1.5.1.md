@@ -312,6 +312,8 @@ GenErik starts live Key Lock on time when prepared audio is missing. The rendere
 
 The native regression checks immediate and queued Play, both cache slots, invalid bounds and continuous peer audio. It starts a long loop away from the warm file pages and checks that read-ahead restores prepared audio without stopping playback. The ARM replay, input digests and check logs are in `TestBuilds/r994-parked-play-late/`. Physical acceptance and wider music comparisons remain open. [Native check](../../Replica/Scripts/keylock-render-check.cpp)
 
+The native renderer and iOS ARM64 syntax checks passed. Native SwiftPM passed all four focused playback-controller tests across seven cases. [Signed iPad build 345](../testing/builds/345.json)
+
 ### R994 Recall at an earlier prepared rate
 
 A deck can retain prepared Key Lock audio for two rates. Recall carried only the ticket for the last selected rate. If the tempo returned to the earlier rate while the peer deck played, GenErik used live Key Lock even when the matching cache was ready.
