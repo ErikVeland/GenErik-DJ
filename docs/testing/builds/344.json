@@ -1,0 +1,16 @@
+{
+  "notes": "2.0 RC 2. Retain prepared audio across parked saved loops and use it on Play. Include flexible Traktor Pro beat grid review.",
+  "sourceCommit": "e61356ecc8d11727c133b6abb58e0605c02981cf",
+  "sourceSHA256": "d16d09d0f3bffb48a37580ee8efe27e40c025e99be291e0e53ab6d4e75e3fea1",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 9.96,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-344.log",
+  "build": 344,
+  "app": "TestBuilds/ipad/344/GenErikDJ.app",
+  "appSHA256": "7dd8b215b6d92e76f5d98cc623d8b0aad813068df887d673d0d08e945dcf2531",
+  "state": "ready",
+  "createdUTC": "2026-12-13T07:16:34.013943+00:00"
+}

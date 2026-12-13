@@ -1,6 +1,6 @@
 # Current work
 
-**GenErik DJ 2.0 RC 1** is signed iPad test build 340. Vendor restart checks, TDJ1 fidelity comparisons and physical A10X acceptance remain open. [Release notes](handover-2.0-rc1.md) · [Build record](../testing/builds/340.json)
+**GenErik DJ 2.0 RC 2** is signed iPad test build 344. Vendor restart checks, TDJ1 fidelity comparisons and physical A10X acceptance remain open. [Release notes](handover-2.0-rc2.md) · [Build record](../testing/builds/344.json)
 
 **Build 343** uses prepared Key Lock audio on Play from a parked loop. The focused host checks and the TDJ1 replay passed. [Play evidence](fidelity-1.5.1.md#r994-prepared-audio-on-play-from-a-parked-loop) · [Build record](../testing/builds/343.json)
 
