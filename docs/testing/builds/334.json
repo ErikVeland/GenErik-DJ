@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Review Traktor Pro cues and loops from a saved link. Verify the selected collection and audio again before applying a change in GenErik DJ. Recall the saved loop at its original bounds. Vendor write-back and physical acceptance remain open.",
+  "sourceCommit": "0cda50097dd7ee863014c6f578e81c4f3e6c6632",
+  "sourceSHA256": "395be381693e1c6261a126437b078528a6fefc75a97b3bacd0b763d593a94a83",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 151.42,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-334.log",
+  "build": 334,
+  "app": "TestBuilds/ipad/334/GenErikDJ.app",
+  "appSHA256": "908971c35a0d5f8440cddaf9ef3f2704d5a5a0ed7c053b7d445dc256d743354a",
+  "state": "ready",
+  "createdUTC": "2026-12-13T05:33:13.020490+00:00"
+}

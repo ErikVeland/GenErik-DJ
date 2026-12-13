@@ -370,7 +370,7 @@ All 118 focused Swift tests passed. The Settings tests use a disposable syntheti
 
 Open **Review cues and loops** on a saved Traktor Pro link. Confirm the cue groups that the disposable collection includes. Compare them before applying a change. If the fields differ without a common baseline, select the incoming value on the affected track.
 
-The review checks the collection, selected audio and GenErik preparation again before applying the choice. It saves the approved value in GenErik DJ. The common checkpoint advances after both sources report the same value. Recall uses the deck's existing memory cue and loop menu.
+The review checks the collection, selected audio and GenErik preparation again before applying the choice. It saves the approved value in GenErik DJ. The common checkpoint advances after both sources report the same value. Use the memory cue and loop menu to recall the saved loop on the deck.
 
 If a grid occupies a Hot Cue slot, the reader leaves the Hot Cue group unverified. The grid and memory marks still have separate checks.
 

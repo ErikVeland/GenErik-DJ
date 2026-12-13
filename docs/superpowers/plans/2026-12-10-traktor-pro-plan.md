@@ -125,7 +125,7 @@ Reuse the cue comparison, local save and checkpoint read-back from rekordbox. Re
 - [x] Test a reviewed memory loop from the linked NML through the local save and deck recall.
 - [x] Reject a stale review and keep a slotted grid marker outside ordinary Hot Cue edits.
 - [x] Open cue review from Traktor Pro links and verify the focused host checks.
-- [ ] Verify the signed iPad test build.
+- [x] Verify [signed iPad test build 334](../../testing/builds/334.json).
 
 ### Task 3: Write and verify Traktor Pro changes
 
