@@ -1,0 +1,16 @@
+{
+  "notes": "R994. Signed iPad test release from the consolidated TDJ1 benchmark baseline. Includes developer review of linked Traktor Pro cues, saved loops and playlist order. Vendor round trips and physical acceptance remain open.",
+  "sourceCommit": "52f5e181bbe1e1b0a09ec37373bcee8aba26fbfb",
+  "sourceSHA256": "fcd72d2b7924ae0dd3d0bbb91b3035b7a97e1b21471155e8cd73f544f6862d8d",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 10.88,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-336.log",
+  "build": 336,
+  "app": "TestBuilds/ipad/336/GenErikDJ.app",
+  "appSHA256": "387c7e477bf72f6c6627f46e22eac259c9cc6382b0053c226bd6bdde4bc90f81",
+  "state": "ready",
+  "createdUTC": "2026-12-13T06:05:38.401446+00:00"
+}
