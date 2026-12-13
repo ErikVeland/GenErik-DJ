@@ -23,6 +23,14 @@ Seven focused Mac tests passed on checkout source `8bd027e6`. All seven cold-loa
 
 The first mix did not expose a playback blocker. Erik requested a switch for mixing hints and reported incomplete waveform colour on two tracks. See R1043 and R1044 in the [request ledger](requests.md).
 
+### Build 352 host mix replay
+
+The host replay runs at 48 kHz on the source of [signed build 352](../testing/builds/352.json). It uses Z1 input reports, a continuous signal on deck A and a cold, unanalysed 20-minute track on deck B.
+
+The master matched the independent deck A control through the fader sweeps, the cold load and the synced entry. Deck B started at output frame 96,000. The endpoint and headphone cue assertions passed. The expected two-deck sum at the centre differed by 0.15323 peak sample amplitude. Check the test's gain assumptions before treating this as a mixer defect.
+
+All seven focused cold-load variants and the Z1 channel-label check passed. The combined check remains open at the centre mix. See `TestBuilds/r155-build-352-mix/host-final.log`.
+
 ## Next on the A10X
 
 ### R994 two-deck transition against TDJ1
