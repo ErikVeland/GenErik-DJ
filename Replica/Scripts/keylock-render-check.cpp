@@ -359,10 +359,13 @@ static void check_parked_loop_play_cache(unsigned output_rate) {
     std::printf("Parked loop Play used the matching prepared audio on the existing start frame at %u Hz.\n", output_rate);
 }
 
-static void check_parked_loop_reference_reads() {
-    constexpr unsigned source_rate = 44100, block = 128, reference_frames = 4096;
-    constexpr double speed = 1.25, loop_in = 44100, loop_out = 45100.375, selected = 45086.75;
-    constexpr unsigned first_cache_frame = 35200, cache_frames = 2048;
+static void check_parked_loop_reference_reads(bool prefix) {
+    constexpr unsigned source_rate = 44100, block = 128, reference_frames = 6144;
+    constexpr double speed = 1.25, loop_in = 44100;
+    constexpr unsigned first_cache_frame = 35200;
+    const unsigned cache_frames = prefix ? 5120 : 2048;
+    const double loop_out = prefix ? 65000.375 : 45100.375;
+    const double selected = prefix ? 44103.375 : 45086.75;
     std::vector<float> source(2 * source_rate * 2, 0.04f), cache(cache_frames * 2);
     for (unsigned i = 0; i < cache_frames; ++i) {
         cache[2 * i] = 0.31f + 0.17f * std::sin(0.27 * i);
@@ -381,6 +384,7 @@ static void check_parked_loop_reference_reads() {
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_FREE_RATE, .generation = 1, .value = speed}));
         assert(tdj_render(engine, 0, nullptr, nullptr));
         tdj_saved_loop_cache_request request{7, 1, first_cache_frame, speed, loop_in, loop_out};
+        request.loop_prefix = prefix;
         tdj_saved_loop_cache_expect_at(engine, 0, 0, request.ticket);
         assert(tdj_submit(engine, tdj_command{.kind = TDJ_PLAY, .generation = 1}));
         for (unsigned at = 0; at < size; at += block) {
@@ -405,7 +409,8 @@ static void check_parked_loop_reference_reads() {
         const auto ready = render(output_rate, 0);
         const auto late = render(output_rate, 1024);
         unsigned first = std::ceil(1400.0 * output_rate / source_rate);
-        for (unsigned i = first; i + 3 < ready[0].size(); ++i) {
+        unsigned end = prefix ? std::floor(3400.0 * output_rate / source_rate) : ready[0].size() - 3;
+        for (unsigned i = first; i < end; ++i) {
             const double frame = i * double(source_rate) / output_rate;
             const auto lower = static_cast<unsigned>(frame);
             const double phase = frame - lower;
@@ -419,10 +424,24 @@ static void check_parked_loop_reference_reads() {
                 assert(ready[channel][i] == late[channel][i]);
             }
         }
+        if (prefix) {
+            const double tail = first_cache_frame + cache_frames - 1 - selected / speed;
+            const unsigned handoff = std::ceil(tail * output_rate / source_rate);
+            for (const auto *output : {&ready, &late}) {
+                for (const auto &channel : *output) {
+                    assert(channel[first] > 0.10f);
+                    for (unsigned i = end; i <= handoff + block; ++i) {
+                        assert(channel[i] > 0.01f && std::abs(channel[i] - channel[i - 1]) < 0.10f);
+                    }
+                    assert(channel[handoff - 16] < 0.08f && channel[handoff + block] < 0.08f);
+                }
+            }
+        }
     }
     assert(allocations == 0);
     tdj_asset_destroy(asset);
-    std::puts("Parked loop cache reads followed the Play clock through repeated fractional wraps.");
+    std::puts(prefix ? "The prepared loop opening followed the Play clock and faded into live Key Lock."
+                     : "Parked loop cache reads followed the Play clock through repeated fractional wraps.");
 }
 
 static void check_parked_play_waits_for_cache_pages() {
@@ -2526,7 +2545,8 @@ static void check_resampled_saved_loop_seam() {
 int main() {
     for (unsigned output_rate : {44100u, 48000u, 96000u})
         check_parked_loop_play_cache(output_rate);
-    check_parked_loop_reference_reads();
+    check_parked_loop_reference_reads(true);
+    check_parked_loop_reference_reads(false);
     check_parked_play_waits_for_cache_pages();
     check_resampled_saved_loop_seam();
     check_saved_loop_release_clock_anchor();

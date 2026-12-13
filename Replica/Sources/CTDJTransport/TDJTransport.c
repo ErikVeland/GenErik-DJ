@@ -1329,18 +1329,18 @@ static bool read_saved_loop_cache(const saved_loop_cache *slot, double position,
 static bool read_parked_loop_cache(const saved_loop_cache *slot, double head, double reference_frame,
                                    double *offset, float *left, float *right) {
     // Read the samples the 44.1 kHz mixer would select on either side of this output frame.
-    const double half_frame_tolerance = 1e-7;
     double fraction = reference_frame - floor(reference_frame);
-    double first = head - fraction;
-    if (first >= slot->loop_in + 1 && first + 1 < slot->loop_out) {
-        *offset = round(first + half_frame_tolerance) + fraction;
+    // Keep rounding and wrap decisions stable when the output clock accumulates error.
+    double first = head - fraction + 1e-7;
+    if (slot->request.loop_prefix || (first >= slot->loop_in + 1 && first + 1 < slot->loop_out)) {
+        *offset = round(first) + fraction;
         return read_saved_loop_cache_at_offset(slot, *offset, left, right);
     }
     double scale = slot->source_frames_per_cache_frame;
     double start = slot->request.loop_start / scale - slot->request.first_frame;
     double end = slot->request.loop_end / scale - slot->request.first_frame;
-    double lower = round(tdj_loop_wrap_position(first, start, end) + half_frame_tolerance);
-    double upper = round(tdj_loop_wrap_position(first + 1, start, end) + half_frame_tolerance);
+    double lower = round(tdj_loop_wrap_position(first, start, end));
+    double upper = round(tdj_loop_wrap_position(first + 1, start, end));
     *offset = lower + fraction;
     if (!fraction || upper == lower + 1)
         return read_saved_loop_cache_at_offset(slot, *offset, left, right);
@@ -1465,7 +1465,8 @@ static double sample_saved_loop_cache(tdj_engine *e, int index, deck *d, double 
             double offset;
             double reference_frame = (e->frame - d->last_start) * reference_step;
             if (read_parked_loop_cache(slot, read_head, reference_frame, &offset, left, right)) {
-                double ready_gain = saved_loop_file_gain(slot, offset, true);
+                double ready_gain = slot->request.loop_prefix ? saved_loop_cache_tail_gain(slot, offset)
+                    : saved_loop_file_gain(slot, offset, true);
                 if (ready_gain > 0) {
                     apply_cache_overlap_gain(slot, reference_step, offset, render_age, segment_frames, left, right);
                     return blend * ready_gain;
@@ -4760,7 +4761,8 @@ static void take_parked_loop_play_cache(tdj_engine *e, int index, deck *d, bool 
         uint64_t ticket = starting ? atomic_load_explicit(&entry->ticket, memory_order_acquire) : *tickets[i];
         bool retry = false;
         if (ticket && take_saved_loop_cache_slot(e, index, d, entry, ticket, d->loop_start, false, &retry)) {
-            transition->parked_loop_reference_reads = e->rate > 44100 && e->active_saved_loop_cache[index]->loop_out;
+            const saved_loop_cache *slot = e->active_saved_loop_cache[index];
+            transition->parked_loop_reference_reads = e->rate > 44100 && (slot->loop_out || slot->request.loop_prefix);
             if (!starting) {
                 transition->late_loop_cache_blend = transport_edge_frames(e);
             } else if (transition->last_l == 0 && transition->last_r == 0) {
