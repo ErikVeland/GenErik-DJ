@@ -113,6 +113,14 @@ The archived iPad loader claims only contacts within 20 points of the handle cen
 
 Build 361 source matched 126 of 126 directional load decisions and both outside-handle taps. All 24 focused host cases passed, including four iPad checks at compact and tall sizes. B02 is a host match for these vectors. Verify physical touch and queued-deck protection during the A10X mix. Logs are in `TestBuilds/r994-loader-contacts/`. [Archive loader replay](../../tools/fidelity/arm_loader.py) · [Build record](../testing/builds/361.json)
 
+#### Protect a queued or playing deck from replacement
+
+The native TDJ1 loader replay ran 18 releases across both destinations and stopped, queued and playing states. All six committed drags sent the load event to the parent listener. All six short drags returned without a load event. The six releases from another contact left the held contact in place. The fixture supplies touch geometry and a recording listener for the native event dispatcher. The rendered warning and the real listener's reaction still need the device comparison.
+
+In a separate replay, the archived worker accepted all 16 resolved different-track replacements and reused all 16 same-track selections. It preserved the other deck's state in every case. On build 368 source, five Mac tests passed. The warning was active for the armed, protected deck. The queued replacement attempt retained the track, cue and scheduled beat. A second Play cancelled the queued start and allowed the next load while the other deck kept playing. The playing deck guard refused a replacement too.
+
+For B03 on the A10X, compare the warning during a committed drag towards a queued or playing deck. Check whether releasing the contact can replace the track and interrupt the mix. The paired B03 check remains open. Logs and input hashes are in `TestBuilds/r994-load-protection-368/`. [Native worker replay](../../tools/fidelity/arm_resolved_library_selection.py) · [Build 368](../testing/builds/368.json)
+
 ### Recommendation tempo while mixing
 
 The iPad recommendations used the shared master BPM when the reference deck was playing with Sync on. The pane still displayed that track's source BPM. The header now updates with the list and shows its ranking tempo. With a stopped or unsynced reference, it shows the source BPM.
