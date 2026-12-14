@@ -50,8 +50,11 @@ import Testing
         return try ExternalLibrarySyncMerger.propose(base: snapshot, local: snapshot, external: external)
     }
 
-    @Test func stagesReviewedLoopsAndPreservesNativePlaybackMetadata() throws {
-        let (sync, library, initial) = try fixture()
+    @Test(arguments: [false, true])
+    func stagesReviewedLoopsAndPreservesNativePlaybackMetadata(hasImportHistory: Bool) throws {
+        let (sync, library, fixturePerformance) = try fixture()
+        var initial = fixturePerformance
+        if !hasImportHistory { initial.traktorCueHistory = nil }
         let snapshot = try sync.capture(library: library, performance: initial)
         #expect(snapshot.tracks.first?.cues == .value([0: oldHotCue]))
         let proposal = try externalEdit(from: snapshot, hotCues: .cleared, memory: .value([memoryLoop, memoryLoop]))

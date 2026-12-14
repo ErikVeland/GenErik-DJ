@@ -229,14 +229,16 @@ package struct ExternalLibraryLocalCueSync: Sendable {
                     && $0.value.category != .grid && $0.value.fits(before: Double(track.frameCount))
             })
         else { throw ExternalLibraryLocalCueSyncError.invalidCue }
-        performance.cues[track.link.trackID] = cues.merging(reserved) { _, gridCue in gridCue }
-        if var history = performance.traktorCueHistory?[track.link.trackID] {
-            let cleared =
-                clearing
-                ? Set(0..<8).subtracting(reserved.keys)
-                : Set(track.hotCues.keys).subtracting(cues.keys)
-            history.protectedEmptySlots.formUnion(cleared)
-            performance.traktorCueHistory?[track.link.trackID] = history
-        }
+        let trackID = track.link.trackID
+        let savedCues = cues.merging(reserved) { _, gridCue in gridCue }
+        performance.cues[trackID] = savedCues
+        let cleared = clearing ? Set(0..<8).subtracting(reserved.keys) : Set(track.hotCues.keys).subtracting(cues.keys)
+        guard !cleared.isEmpty else { return }
+
+        var history = performance.traktorCueHistory?[trackID]
+            ?? .init(protectedEmptySlots: Set(0..<8).subtracting(savedCues.keys))
+        history.protectedEmptySlots.formUnion(cleared)
+        if performance.traktorCueHistory == nil { performance.traktorCueHistory = [:] }
+        performance.traktorCueHistory?[trackID] = history
     }
 }

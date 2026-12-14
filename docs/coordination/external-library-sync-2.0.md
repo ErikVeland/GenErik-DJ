@@ -286,6 +286,12 @@ In the Mac fixture on build 371 source, GenErik applied a reviewed Hot Cue calle
 
 Section preparation now refreshes names and colours only for cues created by automatic section preparation. The imported cue survived the save and section refresh. Reviewing the same XML again produced no writes or conflicts. All 11 focused Mac cases and 94 rekordbox harness tests passed. The vendor restart still requires the exact app and a signed-in disposable profile. Evidence is in `TestBuilds/r1064-preserve-named-imported-cues/`. [First native check](../testing/rekordbox-roundtrip.md#first-native-check-with-one-hot-cue)
 
+#### Keep cleared Hot Cue slots empty
+
+In the Mac fixture on build 372 source, GenErik applied a reviewed move from pad A to pad B. The first section preparation then filled the cleared pad A with an automatic cue. Reviewing the same export proposed sending that extra cue back to rekordbox.
+
+GenErik now records empty slots when a reviewed edit removes a cue. It creates the protection record even on tracks without prior cue import history. Pad A stayed empty after section preparation and save. Reviewing the same XML again produced no writes or conflicts. All 15 focused Mac cases passed, including an explicit whole-bank clear through the local adapter. Evidence is in `TestBuilds/r1065-preserve-cleared-linked-cues/`.
+
 ### Confirm the shared cue checkpoint
 
 After the performance save completes, the app reads the saved cues and verifies the approved rekordbox export and media again. It updates the last common snapshot for cue fields that both sides report at the same value. An unverified local save leaves the checkpoint in place. A later review can record agreement once the save succeeds, even when it needs no further cue edits.

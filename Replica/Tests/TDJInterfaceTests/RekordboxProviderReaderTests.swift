@@ -1008,27 +1008,29 @@ enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
     return (model, store, authorised, reader)
 }
 
-@Test @MainActor func reviewedRekordboxHotCueSurvivesSectionPreparation() async throws {
+@Test(arguments: [0, 1]) @MainActor
+func reviewedRekordboxHotCueSurvivesSectionPreparation(destinationSlot: Int) async throws {
     let source = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: source.root) }
     let (model, store, baseline, reader) = try await savedCueReviewFixture(source)
     let track = source.library.tracks[0]
     let text = try String(contentsOf: source.xml, encoding: .utf8)
-    let edited = text.replacingOccurrences(of: "Name=\"Hot\" Type=\"0\" Start=\"0.25\"", with:
-        "Name=\"Bass entry\" Type=\"0\" Start=\"2.5\"")
+    let edited = text.replacingOccurrences(of: "Name=\"Hot\" Type=\"0\" Start=\"0.25\" Num=\"0\"", with:
+        "Name=\"Bass entry\" Type=\"0\" Start=\"2.5\" Num=\"\(destinationSlot)\"")
     try Data(edited.utf8).write(to: source.xml)
 
-    model.performance.sectionCueTracks = [track.id]
+    if destinationSlot == 0 { model.performance.sectionCueTracks = [track.id] }
     let review = try await model.reviewSavedRekordboxCues(
         libraryID: baseline.libraryID, in: store, using: reader, completeHotCueExport: true)
     try #require(review.proposal.writes.map(\.target) == [.local])
     try await model.applyReviewedRekordboxCues(review, using: reader)
     let importedCue = PerformanceCue(frame: 120_000, kind: .cue, sectionName: "Bass entry")
-    try #require(model.performance.cues[track.id]?[0] == importedCue)
+    let expected = [destinationSlot: importedCue, 3: PerformanceCue(frame: 0, kind: .grid)]
+    try #require(model.performance.cues[track.id] == expected)
 
     let end = Double(track.analysis.frameCount)
     let arrangement = TrackArrangement(
-        sections: [.init(start: 0, end: end, role: .intro)], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+        sections: [.init(start: 48_000, end: end, role: .intro)], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
     let cache = ArrangementCache(
         version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
         configuration: track.analysis.configurationID, context: .init(track: track), arrangement: arrangement)
@@ -1037,8 +1039,7 @@ enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
     await model.prepareArrangement(deck: .a)
     await model.performancePersistence.flush()
     let saved = try PerformancePreparation.load(from: model.store.root.appendingPathComponent("performance.json"))
-    #expect(saved.cues[track.id]?[0] == importedCue)
-    #expect(saved.cues[track.id]?[3]?.category == .grid)
+    #expect(saved.cues[track.id] == expected)
 
     model.loaded[.a] = nil
     let replay = try await model.reviewSavedRekordboxCues(
