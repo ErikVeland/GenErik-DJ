@@ -10,10 +10,6 @@ import TDJCore
     @State private var markCache = WaveformPerformanceMarkCache()
 
     var body: some View {
-        let state = model.playbackSnapshot?[deck]
-        let loop = state.flatMap {
-            $0.loopEnabled ? WaveformLoopBounds(start: $0.loopStart, end: $0.loopEnd) : nil
-        }
         let cues: [Int: PerformanceCue] = model.hotcuePadsVisible.contains(deck)
             ? model.track(deck).flatMap { model.performance.cues[$0.id] } ?? [:]
             : [:]
@@ -23,11 +19,11 @@ import TDJCore
         let activeRow = showsEffectRows ? model.superSlicerRows[deck] : nil
         let centerFrame = center ?? model.viewport[deck] ?? 0
 
-        if loop != nil || !cues.isEmpty || isFrozen {
+        if !cues.isEmpty || isFrozen {
             Canvas { context, size in
-                if loop != nil || !cues.isEmpty {
-                    markCache.prepare(loop: loop, cues: cues, span: span, size: size)
-                        .draw(centeredAt: centerFrame, in: context)
+                if !cues.isEmpty {
+                    markCache.prepare(loop: nil, cues: cues, span: span, size: size)
+                        .drawCues(centeredAt: centerFrame, in: context)
                 }
                 if isFrozen {
                     let left = centerFrame - span / 2

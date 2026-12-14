@@ -6,6 +6,22 @@ struct WaveformLoopBounds: Equatable {
     let end: Double
 }
 
+@MainActor struct WaveformLoopOverlay: View {
+    let loop: WaveformLoopBounds?
+    let span: Double
+    let center: Double
+    @State private var cache = WaveformPerformanceMarkCache()
+
+    var body: some View {
+        if let loop {
+            Canvas { context, size in
+                cache.prepare(loop: loop, cues: [:], span: span, size: size)
+                    .drawLoop(centeredAt: center, in: context)
+            }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
 @MainActor final class WaveformPerformanceMarkCache {
     private struct Key: Equatable {
         let loop: WaveformLoopBounds?
@@ -78,7 +94,7 @@ final class WaveformPerformanceMarks {
         self.span = span
         self.size = size
         self.loop = loop.map { bounds in
-            let width = max(1, (bounds.end - bounds.start) / max(1, span) * size.width)
+            let width = (bounds.end - bounds.start) / max(1, span) * size.width
             return LoopMark(frame: bounds.start, path: Path(CGRect(x: 0, y: 0, width: width, height: size.height)))
         }
         let flagY = max(0, size.height - 18)
@@ -100,13 +116,16 @@ final class WaveformPerformanceMarks {
         return CuePlacement(stemX: stemX, flagX: min(stemX, max(0, size.width - cue.width)))
     }
 
-    func draw(centeredAt center: Double, in context: GraphicsContext) {
-        if let loop {
-            var drawing = context
-            drawing.translateBy(x: x(for: loop.frame, centeredAt: center), y: 0)
-            drawing.fill(loop.path, with: .color(.green.opacity(0.13)))
-            drawing.stroke(loop.path, with: .color(.green.opacity(0.8)), lineWidth: 1)
-        }
+    func drawLoop(centeredAt center: Double, in context: GraphicsContext) {
+        guard let loop else { return }
+        var drawing = context
+        drawing.translateBy(x: x(for: loop.frame, centeredAt: center), y: 0)
+        drawing.fill(loop.path, with: .color(.green.opacity(0.13)))
+        drawing.clip(to: loop.path)
+        drawing.stroke(loop.path, with: .color(.green.opacity(0.8)), lineWidth: 2)
+    }
+
+    func drawCues(centeredAt center: Double, in context: GraphicsContext) {
         for cue in cues {
             guard let position = place(cue, centeredAt: center) else { continue }
             var drawing = context

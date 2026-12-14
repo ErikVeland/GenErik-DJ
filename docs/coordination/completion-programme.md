@@ -35,7 +35,7 @@ All seven focused cold-load variants and the Z1 channel-label check passed. The 
 
 ### R994 two-deck transition against TDJ1
 
-On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with iPadOS `17.7.11`. GenErik DJ build 368 replaced build 359 and iPadOS accepted the launch. The paired mix and Inspector Norse Hot Cue retest await Erik's results. [Build 368 installation record](../testing/builds/368.json)
+On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with iPadOS `17.7.11`. GenErik DJ build 368 replaced build 359 and iPadOS accepted the launch. On 15 December, Erik recorded a test mix with loops and Hot Cues. He reported poor contrast in the recording location field and changing edges on the green loop box. The paired TDJ1 comparison and specific Inspector Norse Hot Cue retest remain open. [Build 368 installation and feedback](../testing/builds/368.json)
 
 A later read-only check confirmed both versions on the USB-connected A10X. Build 375 is signed and available for a separate handover. It corrects the scrolling waveform after a nearby live Hot Cue. [Build 375](../testing/builds/375.json)
 

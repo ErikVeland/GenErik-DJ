@@ -94,13 +94,34 @@ import Testing
     #expect(deleted.loop == nil && deleted.cues.isEmpty)
 }
 
-@Test @MainActor func waveformPerformanceMarksPreserveMinimumLoopStrokeAndWideSpans() throws {
+@Test @MainActor func waveformPerformanceMarksUseExactLoopEdgesAtEveryZoom() throws {
     let cache = WaveformPerformanceMarkCache()
     let size = CGSize(width: 300, height: 56)
     let narrow = cache.prepare(loop: .init(start: 399, end: 400), cues: [:], span: 800, size: size)
-    #expect(narrow.loop?.path.boundingRect.width == 1)
+    #expect(narrow.loop?.path.boundingRect.width == 0.375)
     let wide = cache.prepare(loop: .init(start: 0, end: 2400), cues: [:], span: 400, size: size)
     let range = try #require(wide.loop)
     let start = wide.x(for: range.frame, centeredAt: 1200)
     #expect(start < 0 && start + range.path.boundingRect.width > size.width)
+}
+
+@Test @MainActor func scrollingLoopMarksStayOnTheSameFramesAsTheWaveformTile() throws {
+    let viewportSpan = 120_000.0
+    let viewportWidth = 1064.5
+    let tileWidth = viewportWidth * ScrollingWaveformTile.widthMultiplier
+    let margin = (tileWidth - viewportWidth) / 2
+    let loop = WaveformLoopBounds(start: 26_500, end: 98_500)
+    let cache = WaveformPerformanceMarkCache()
+
+    for center in [26_500.0, 29_999, 30_001, 89_999, 90_001, 98_499, 26_500] {
+        let tile = ScrollingWaveformTile(playhead: center, viewportSpan: viewportSpan)
+        let marks = cache.prepare(loop: loop, cues: [:], span: tile.span, size: .init(width: tileWidth, height: 143))
+        let mark = try #require(marks.loop)
+        let start = marks.x(for: mark.frame, centeredAt: tile.anchor) - margin
+            + tile.offset(at: center, width: viewportWidth)
+        let end = start + mark.path.boundingRect.width
+        let visibleLeft = center - viewportSpan / 2
+        #expect(abs(start - (loop.start - visibleLeft) / viewportSpan * viewportWidth) < 1e-9)
+        #expect(abs(end - (loop.end - visibleLeft) / viewportSpan * viewportWidth) < 1e-9)
+    }
 }

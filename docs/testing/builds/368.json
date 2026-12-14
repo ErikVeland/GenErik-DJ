@@ -6,7 +6,18 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 166.03,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-15",
+      "request": "R1068",
+      "report": "Erik recorded a test mix with loops and Hot Cues. The recording location field beside Save showed light grey text on white."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1069",
+      "report": "During the recorded mix, the green box on the large scrolling waveform grew and shrank outside the loop boundaries."
+    }
+  ],
   "log": "TestBuilds/ipad/build-368.log",
   "build": 368,
   "app": "TestBuilds/ipad/368/GenErikDJ.app",

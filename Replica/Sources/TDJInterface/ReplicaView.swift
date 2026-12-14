@@ -1670,8 +1670,16 @@ enum RecordingOutputIndicator {
             if let owner = model.recordingLocationOwner, model.isRecording {
                 if locationEditor == owner {
                     HStack {
-                        TextField("Venue or location (optional)", text: $locationDraft)
-                            .textFieldStyle(.roundedBorder)
+                        TextField("Venue or location (optional)", text: $locationDraft,
+                                  prompt: Text("Venue or location (optional)").foregroundStyle(PerformancePalette.secondaryText))
+                            .textFieldStyle(.plain)
+                            .foregroundStyle(PerformancePalette.text)
+                            .tint(PerformancePalette.cyan)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .background(PerformancePalette.sunken, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(PerformancePalette.secondaryText.opacity(0.5))
+                                .allowsHitTesting(false))
                             .onSubmit { saveLocation(owner: owner) }
                         Button("Save") { saveLocation(owner: owner) }
                         Button("Skip") { locationEditor = nil }
@@ -2113,6 +2121,10 @@ enum RecordingOutputIndicator {
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         let playback = model.waveformPlayback(deck)
+        let loop = playback.flatMap { state in
+            state.loopEnabled && state.loopEnd > state.loopStart
+                ? WaveformLoopBounds(start: state.loopStart, end: state.loopEnd) : nil
+        }
         let timing = model.sectionColourTiming(deck: deck, track: track)
         let bands = band?.0 == track.id ? band?.1 : snapshotBands[track.id]
         let sections = sectionColours ? model.sectionColourRanges(deck: deck, track: track) : []
@@ -2130,15 +2142,16 @@ enum RecordingOutputIndicator {
                         ScrollingDeckWaveform(
                             model: model, deck: deck, track: track, visibleSeconds: visibleSeconds,
                             grid: timing?.fixed, map: timing?.adaptive, band: bands, sections: sections,
+                            loop: loop,
                             generation: playback.generation, initialFrame: playback.waveformPlayheadFrame, size: geometry.size
                         ).id(playback.generation)
                     }
                 }
             } else {
-                stationary(playback, timing, bands, sections, center, span)
+                stationary(playback, timing, bands, sections, loop, center, span)
             }
             #else
-            stationary(playback, timing, bands, sections, center, span)
+            stationary(playback, timing, bands, sections, loop, center, span)
             #endif
         }.task(id: [track.id, model.nativeWaveformCacheReady[deck]?.uuidString ?? ""]) {
             let id = track.id
@@ -2151,10 +2164,12 @@ enum RecordingOutputIndicator {
     }
 
     private func stationary(_ playback: DeckPlaybackSnapshot?, _ timing: BeatTiming?, _ bands: BandWaveform?,
-                            _ sections: [ArrangementSection], _ center: Double, _ span: Double) -> some View {
+                            _ sections: [ArrangementSection], _ loop: WaveformLoopBounds?, _ center: Double,
+                            _ span: Double) -> some View {
         WaveformView(track: track, grid: timing?.fixed, centerFrame: center, visibleSeconds: visibleSeconds,
                      adaptiveMap: timing?.adaptive, playheadFrame: model.displayedStripePlayhead(deck) ?? playback?.waveformPlayheadFrame ?? 0,
                      leadInFrame: playback?.leadInSourceFrame, band: bands, sections: sections)
+            .overlay { WaveformLoopOverlay(loop: loop, span: span, center: center) }
             .overlay { ArrangementWaveformOverlay(model: model, deck: deck, track: track, center: center, span: span) }
             .overlay { PerformanceOverlay(model: model, deck: deck, span: span, center: center) }
     }

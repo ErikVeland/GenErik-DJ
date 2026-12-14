@@ -30,6 +30,7 @@ import SwiftUI
     let map: BeatGridMap?
     let band: BandWaveform?
     let sections: [ArrangementSection]
+    let loop: WaveformLoopBounds?
     let generation: UInt64
     let initialFrame: Double
     let size: CGSize
@@ -49,6 +50,7 @@ import SwiftUI
                          visibleSeconds: tile.span / track.analysis.sampleRate,
                          adaptiveMap: tileGrid == nil ? nil : map, band: band, sections: sections)
                 .equatable().frame(width: size.width * ScrollingWaveformTile.widthMultiplier, height: size.height)
+                .overlay { WaveformLoopOverlay(loop: loop, span: tile.span, center: tile.anchor) }
                 .offset(x: tile.offset(at: center, width: size.width))
             if tileGrid == nil, let grid {
                 Canvas { context, bounds in
