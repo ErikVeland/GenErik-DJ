@@ -82,6 +82,37 @@ class DistributionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ipad_test.release_source()
 
+    def test_release_source_preserves_local_evidence_and_rejects_untracked_build_inputs(self):
+        repo = self.root / "repo"
+        source = repo / "Replica" / "Package.swift"
+        source.parent.mkdir(parents=True)
+        source.write_text("committed package")
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+        git("init", "--quiet", "-b", "main")
+        git("add", "--", "Replica")
+        git("-c", "user.name=Release test", "-c", "user.email=release-test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Commit the package")
+        evidence = repo / "GenErik DJ Analysis" / "reference.txt"
+        evidence.parent.mkdir()
+        evidence.write_text("local reference evidence")
+
+        with patch.object(ipad_test, "ROOT", repo):
+            self.assertEqual(ipad_test.release_source(), git("rev-parse", "HEAD"))
+            self.assertEqual(evidence.read_text(), "local reference evidence")
+            for relative_path in ("Replica/Sources/Extra.swift", "tools/extra.py"):
+                with self.subTest(path=relative_path):
+                    untracked = repo / relative_path
+                    untracked.parent.mkdir(parents=True, exist_ok=True)
+                    untracked.write_text("untracked build input")
+                    try:
+                        with self.assertRaisesRegex(ValueError, "untracked build inputs"):
+                            ipad_test.release_source()
+                    finally:
+                        untracked.unlink()
+
     def test_history_keeps_full_notes_and_only_includes_signed_test_builds(self):
         def record(number, **overrides):
             value = dict(build=number, notes=f"Build {number}", developerAccess=True,

@@ -160,9 +160,16 @@ def deploy(config, number):
 
 def release_source():
     branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=ROOT, text=True).strip()
-    dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
+    dirty = subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True
+    ).strip()
     if branch != "main" or dirty:
         raise ValueError("Merge and commit the change on main before preparing TestFlight.")
+    untracked_inputs = subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", "Replica", "tools"], cwd=ROOT, text=True
+    ).strip()
+    if untracked_inputs:
+        raise ValueError("Commit or remove untracked build inputs in Replica and tools before preparing TestFlight.")
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
 

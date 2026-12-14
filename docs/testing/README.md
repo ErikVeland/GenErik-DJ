@@ -52,7 +52,7 @@ Record feedback, fix commits and Erik's result in the corresponding build record
 
 Use this path only when Erik requests a TestFlight build. It leaves the installed iPad app in place.
 
-Prepare a numbered archive and App Store distribution package from committed main:
+Prepare a numbered archive and App Store distribution package from committed main. The preflight requires every tracked change and all new build inputs in `Replica` and `tools` to be committed. Local reference evidence outside those directories can stay in the checkout.
 
 ```sh
 python3 tools/ipad_test.py testflight --notes "Describe the requested TestFlight change"
