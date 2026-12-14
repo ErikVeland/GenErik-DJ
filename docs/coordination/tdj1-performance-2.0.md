@@ -115,4 +115,6 @@ The same decoder now retains and serves its validated preview samples. A request
 
 The WAV and AAC replays matched independent decoder samples through the prefix boundary and a later seek. The first two of the tested 8,192-frame reads kept the decoder at frame 22,050. The third continued from that frame.
 
-Use the long, uncached Music track on deck B in the first A10X pass. Check the time to the first usable waveform and Play while deck A keeps playing. The replay and test output are in `TestBuilds/r1052-native-opening/`. [Opening regression](../../Replica/Tests/TDJCoreTests/FirstLoadStreamingTests.swift)
+Three focused Mac test bodies passed when run directly against the built core. The package command stopped during its broader controller test compilation. In the native load replay, deck A matched the uninterrupted control over 64 callbacks. Three callbacks ran while the 20-minute track on deck B was still loading. Full waveform work remained deferred while deck A played.
+
+Build 362 is signed and ready for the next handover. Use a long, uncached Music track on deck B. Check the time to the first usable waveform and Play while deck A keeps playing. The replay and test output are in `TestBuilds/r1052-native-opening/`. [Opening regression](../../Replica/Tests/TDJCoreTests/FirstLoadStreamingTests.swift) · [Build record](../testing/builds/362.json)

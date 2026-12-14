@@ -1,0 +1,21 @@
+{
+  "notes": "Reuse native preview audio during cold track loads.",
+  "sourceCommit": "916d83c524afc3da5d15b8706ae768310a5eee3c",
+  "sourceSHA256": "6300e470435567e741a762092e67a3dda10c4f81e918117b3c5889ac7c6784e4",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 204.95,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-362.log",
+  "build": 362,
+  "app": "TestBuilds/ipad/362/GenErikDJ.app",
+  "appSHA256": "8f482c72bfe4a2b020da3aba337d1b0a6ae605367c40ab33cd8e95fc504cc997",
+  "state": "ready",
+  "createdUTC": "2026-12-14T00:13:44.997428+00:00",
+  "requestIDs": [
+    "R1052"
+  ],
+  "verification": "Three focused Mac checks passed in the standalone runner. WAV and AAC samples matched through the opening boundary and a later seek. Deck A matched the uninterrupted control across 64 callbacks around a 20-minute native load on deck B.",
+  "acceptance": "Keep deck A playing through the original Z1. Load a long uncached Music track on deck B. Check the first waveform, Play response and master continuity. Complete the synced transition."
+}
