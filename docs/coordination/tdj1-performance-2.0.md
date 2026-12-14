@@ -47,6 +47,14 @@ The build 368 Mac replay completed the two-deck transition with a 20-minute cold
 
 The paired input test sent the same 28 reports in serial and as one read in both Z1 framings. TDJ1 retained all 28 fader positions and six button edges in the legacy read. In the length-prefixed read it retained one fader position and zero edges. GenErik preserved the report sequence in both framings, published once for the whole read and matched its serial master and headphone PCM. Three focused Swift tests passed across seven cases, including the surviving EQ finger with the queue full. A03 records the confirmed input difference. Verify actual Z1 delivery, touch timing and the Inspector Norse retest on the A10X. [Archived reader](../../tools/fidelity/arm_z1_input_batch.py) · [Build 368](../testing/builds/368.json)
 
+### Build 370 overlapping releases
+
+The paired Freeze replay covered 48 conditions across two stereo excerpts, both waveform and pad lift orders, two drag durations, rates of 0.8× and 1.25×, and 64-, 128- and 256-frame callbacks. Build 370 produced the same audio from resident and streamed sources in all 48 pairs.
+
+Both engines returned on the same scheduled frame to the same source position. They stayed audible for all 1,024 captured frames in each of the 24 pad-first releases. The maximum relative stereo RMS difference was 0.3301% during the lift fade and 0.000022% after it. The comparison starts with the pad audio already playing.
+
+Fifteen focused Mac cases also passed. Releasing Loop Stutter or the turntablism controls kept the other deck's PCM and clock exact. Effect pads retained their own contacts, and a released Delay kept its buffered tail. M05 still needs the paired Slicer and FX release during the physical mix. The capture hashes and results are in `TestBuilds/r994-build-370-freeze-release/`. [Paired replay](../../tools/fidelity/compare_freeze_pad_app.py) · [Build 370](../testing/builds/370.json)
+
 ### Play after a cold loop selection
 
 Keep deck A on the master while deck B is stopped. Select a loop in a part of B that has not been read yet, then press Play. On build 362 source, Play cancelled the loop's stream preparation and started B at the old position. The replay selected a loop at 2–3 seconds. The renderer left the loop off and played from the file start. A stayed on its original clock.
