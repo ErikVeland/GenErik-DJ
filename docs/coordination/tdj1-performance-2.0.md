@@ -35,6 +35,14 @@ The master matched the uninterrupted deck A control sample for sample through th
 
 All 48 live seek cases ran against the hash-verified original executable. With an active loop, TDJ1 starts a cue outside the bounds at Loop In. GenErik uses the saved position and leaves the old loop under R1048. Keep this difference open under T05. The original source behaviour explains the repeated Loop In destination. The cause of the reported freeze remains unconfirmed. The replay and its output are in `TestBuilds/r994-live-hotcue-mix/`. [Archive behaviour](fidelity-1.5.1.md#playing-hotcue-inside-an-active-loop) · [Build 355 report](../testing/builds/355.json) · [Build 362](../testing/builds/362.json)
 
+### Play after a cold loop selection
+
+Keep deck A on the master while deck B is stopped. Select a loop in a part of B that has not been read yet, then press Play. On build 362 source, Play cancelled the loop's stream preparation and started B at the old position. The replay selected a loop at 2–3 seconds. The renderer left the loop off and played from the file start. A stayed on its original clock.
+
+Play now keeps the start pending until the selected loop command succeeds. It then uses the ordinary Play planner with that loop. A second press cancels the start and lets the loop finish preparing. The renderer retains the existing loop bounds and Play timing rules. The A10X mix and live cue checks remain open.
+
+The fixed Mac replay started B at exactly 88,200 source frames with the loop armed. A reached the same source frame in both runs. With Sync on, the second replay queued B on the ordinary reference clock and landed on its scheduled output frame with the same loop. The seven focused transport tests passed in a serial run. The parallel run exceeded the shared streaming capacity before some cases reached their inputs. Logs are in `TestBuilds/r1053-cold-loop-play/`.
+
 ## First A10X pass
 
 1. Use two prepared tracks with the same audio, starting bars, Sync and tempo in both apps.

@@ -4,6 +4,53 @@ import Testing
 
 @testable import TDJInterface
 
+@Test(arguments: [false, true]) @MainActor
+func playWaitsForTheColdLoopWithoutInterruptingThePeer(cancel: Bool) async throws {
+    let (model, root, track) = try await loadPlayheadFixture(streaming: true, prepared: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let playback = model.playback
+    let core = playback.core
+    model.load(trackID: track.id, deck: .a)
+    model.load(trackID: track.id, deck: .b)
+    await model.playbackLoads?.value
+    model.setSync(false, deck: .a)
+    model.setSync(false, deck: .b)
+    model.pressPlay(deck: .a, vinylStop: false)
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+    let before = try #require(core.snapshot())
+    try #require(before.a.phase == .playing && before.b.phase == .ready)
+
+    let loopStart = 88_200.0
+    let loopEnd = 132_300.0
+    let rejections = core.streamingSummary().rejectedColdCommands
+    model.setLoop(start: loopStart, end: loopEnd, deck: .b)
+    try #require(core.streamingSummary().rejectedColdCommands == rejections + 1)
+    try #require(playback.preparingSourceDecks.contains(.b))
+
+    model.pressPlay(deck: .b, vinylStop: false)
+    #expect(model.playWhenReady.contains(.b))
+    #expect(core.snapshot()?.b.phase == .ready)
+    if cancel {
+        model.pressPlay(deck: .b, vinylStop: false)
+        #expect(!model.playWhenReady.contains(.b))
+    }
+    let duringPreparation = core.renderBusesOffline(frames: 512)
+    #expect(duringPreparation.left.contains { $0 != 0 })
+    await playback.flushSourcePreparations()
+    model.refreshPlayback()
+
+    let after = try #require(core.snapshot())
+    #expect(after.a.phase == .playing)
+    #expect(abs(after.a.sourceFrame - before.a.sourceFrame - 512 * track.analysis.sampleRate / core.sampleRate) < 0.001)
+    #expect(after.b.loopEnabled && after.b.loopStart == loopStart && after.b.loopEnd == loopEnd)
+    #expect(after.b.sourceFrame == loopStart)
+    #expect(cancel ? !after.b.phase.active : after.b.phase == .playing)
+    #expect(!model.playWhenReady.contains(.b))
+    #expect(!core.streamingSummary().continuityFailed)
+    await model.finishForShutdown()
+}
+
 @Test(arguments: [(false, false), (false, true), (true, false), (true, true)], [false, true]) @MainActor
 func keyLockPressSurvivesTwoDeckMixerPressure(initial: (enabled: Bool, streamed: Bool), pressAgain: Bool) async throws {
     let (model, root, track) = try await loadPlayheadFixture(prepared: true)

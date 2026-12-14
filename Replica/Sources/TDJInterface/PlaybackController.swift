@@ -554,12 +554,15 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
     }
     private var magneticGridFits: [DeckID: Set<DeckID>] = [:]
     private var playAfterGrid: [GridPlayIntent] = []
+    private var playAfterLoop: [DeckID: UInt64] = [:]
     private var beatLockEnabled = true
     var playAfterStoppedPreview: Set<DeckID> {
         Set(stoppedPreviewSeeks.compactMap { $0.value.playAfterSeek ? $0.key : nil })
             .union(slicePreparationPlays.keys)
     }
-    var deferredPlayDecks: Set<DeckID> { playAfterStoppedPreview.union(playAfterGrid.map(\.deck)) }
+    var deferredPlayDecks: Set<DeckID> {
+        playAfterStoppedPreview.union(playAfterGrid.map(\.deck)).union(playAfterLoop.keys)
+    }
 
     func setBeatLockEnabled(_ enabled: Bool) {
         beatLockEnabled = enabled
@@ -625,6 +628,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
 
     public func play(_ deck: DeckID) throws {
         guard let generation = generations[deck] else { throw TransportError.stale }
+        if playAfterLoop.removeValue(forKey: deck) != nil { return }
         if let index = playAfterGrid.firstIndex(where: { $0.deck == deck }),
             playAfterGrid.remove(at: index).generation == generation { return }
         if var seek = stoppedPreviewSeeks[deck], seek.generation == generation {
@@ -651,6 +655,15 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
             return
         }
         let lane = SourceLane.play(deck)
+        let loopLane = SourceLane.performance(deck, PerformanceAction.loop.rawValue)
+        if let state, state.generation == generation, [.ready, .paused, .ended].contains(state.phase),
+            !state.touchActive, let loop = latestSources[loopLane],
+            outputActive || preparationTasks[loopLane] != nil || pendingTransport[loopLane] != nil
+        {
+            playAfterLoop[deck] = loop
+            startControlMaintenance()
+            return
+        }
         if let pending = pendingTransport[lane] {
             if !pending.stopsTransport { invalidateSource(lane) }
             return
@@ -2009,6 +2022,7 @@ extension PlaybackController {
     private func invalidateSource(_ lane: SourceLane, keepingSlicePlay: Bool = false) {
         pendingTransport[lane] = nil
         if case .play(let deck) = lane { playAfterGrid.removeAll { $0.deck == deck } }
+        if case .performance(let deck, PerformanceAction.loop.rawValue) = lane { playAfterLoop[deck] = nil }
         if case .seek(let deck) = lane { stoppedPreviewSeeks.removeValue(forKey: deck)?.settled() }
         if case .touchRelease(let deck) = lane {
             touchAfterRelease[deck] = nil
@@ -2200,6 +2214,17 @@ extension PlaybackController {
         if message.error != nil { cancelPlayAfterGrid(affectedBy: tracked.lane.gridDestinations) }
         latestSources[tracked.lane] = nil
         pendingTempoTargets[tracked.lane] = nil
+        if case .performance(let deck, PerformanceAction.loop.rawValue) = tracked.lane,
+            playAfterLoop[deck] == tracked.identity
+        {
+            playAfterLoop[deck] = nil
+            if message.error == nil, generations[deck] == message.generation {
+                do { try play(deck) } catch {
+                    appendMessage(.init(commandID: 0, generation: message.generation,
+                                        error: (error as? TransportError) ?? .invalid))
+                }
+            }
+        }
         if case .performance(let deck, PerformanceAction.touch.rawValue) = tracked.lane {
             preparingSliceSources[deck] = nil
             if message.error == nil {
