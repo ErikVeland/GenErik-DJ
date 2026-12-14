@@ -6,7 +6,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
-| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 368 passed the Mac transition with original Z1 input reports. Build 368 and TDJ1 1.6.8.67 are on the same A10X. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
+| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 373 source passed a combined Mac transition, Hot Cue, stripe jump and recording run with original Z1 input reports. Build 368 and TDJ1 1.6.8.67 are on the same A10X. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 368 source passed three distinct live pad recalls and replaced a pending cold recall during an active loop. | Retest the reported Hot Cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 368 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. It saved all captured frames with zero audio and control deadline misses. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 370 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
@@ -54,6 +54,12 @@ The paired Freeze replay covered 48 conditions across two stereo excerpts, both 
 Both engines returned on the same scheduled frame to the same source position. They stayed audible for all 1,024 captured frames in each of the 24 pad-first releases. The maximum relative stereo RMS difference was 0.3301% during the lift fade and 0.000022% after it. The comparison starts with the pad audio already playing.
 
 Fifteen focused Mac cases also passed. Releasing Loop Stutter or the turntablism controls kept the other deck's PCM and clock exact. Effect pads retained their own contacts, and a released Delay kept its buffered tail. M05 still needs the paired Slicer and FX release during the physical mix. The capture hashes and results are in `TestBuilds/r994-build-370-freeze-release/`. [Paired replay](../../tools/fidelity/compare_freeze_pad_app.py) · [Build 370](../testing/builds/370.json)
+
+### Build 373 recorded transition
+
+One Mac replay recorded the whole transition from deck A through a cold 20-minute load, headphone cue, synced Play and centre blend on deck B. Delay stayed on deck A. Three Hot Cues reached distinct positions on deck B. With all 127 standard command slots full, a second press replaced a pending cold recall. A later stripe jump left the loop and reached the selected position by the end of the first 128-frame callback after its scheduled bar. The headphone signal stayed audible during the checked cue recalls and stripe jump. Deck A's master matched its uninterrupted control where it was isolated.
+
+After a six-second centre blend, the recorder saved all 477,568 frames at 48 kHz with zero drops. The saved 24-bit AIFF differed from rendered master samples by at most half of one quantisation step. Both tracks appeared in the text and XML tracklists. The replay used generated audio, original Z1 input reports and the offline Mac renderer. The physical comparison and sustained acceptance stay open. The probe, take and checksums are in `TestBuilds/r994-recorded-transition-373/`. [Build record](../testing/builds/373.json) · [A10X run](#first-a10x-pass)
 
 ### Play after a cold loop selection
 
