@@ -32,7 +32,7 @@ final class SectionCueAllocatorTests: XCTestCase {
         let result = SectionCueAllocator.allocate(sections: edited, existing: first, alreadyPrepared: true)
         XCTAssertNil(result[1])
         XCTAssertEqual(result[2]?.sectionName, "BRIDGE")
-        XCTAssertEqual(result[2]?.sectionColour, 0xB69BE8)
+        XCTAssertEqual(result[2]?.sectionColour, edited[2].colourHex)
         XCTAssertEqual(try JSONDecoder().decode(PerformanceCue.self, from: JSONEncoder().encode(result[2]!)), result[2])
         let legacy = try JSONDecoder().decode(PerformanceCue.self, from: Data("{\"frame\":42}".utf8))
         XCTAssertEqual(legacy.frame, 42)

@@ -294,35 +294,38 @@ public struct TrackArrangement: Codable, Equatable, Sendable {
     }
 
     private mutating func alignSuggestedMarkers(on timing: BeatTiming, within frames: Range<Double>) {
+        landmarks = landmarks.compactMap { $0.barAligned(on: timing, within: frames) }.sorted { $0.frame < $1.frame }
+    }
+}
+
+extension ArrangementLandmark {
+    package func barAligned(on timing: BeatTiming, within frames: Range<Double>) -> Self? {
+        guard state == .suggested, !locked else { return self }
         func boundary(_ frame: Double) -> Double {
             guard frames.contains(frame) else { return frame }
             return timing.nearestDownbeatFrame(to: frame, within: frames) ?? frame
         }
-        landmarks = landmarks.compactMap { mark in
-            guard mark.state == .suggested, !mark.locked else { return mark }
-            var aligned = mark
-            switch mark.kind {
-            case .mixIn, .mixOut:
-                // Keep each mix region within the detected suitable audio.
-                guard let end = mark.end, end > mark.frame, frames.contains(mark.frame), frames.contains(end)
-                else { return mark }
-                guard let start = timing.nearestDownbeatFrame(to: mark.frame, within: mark.frame..<end),
-                    let finish = timing.nearestDownbeatFrame(to: end, within: start..<end.nextUp), finish > start
-                else { return nil }
-                aligned.frame = start
+        var aligned = self
+        switch kind {
+        case .mixIn, .mixOut:
+            // Keep each mix region within the detected suitable audio.
+            guard let end, end > frame, frames.contains(frame), frames.contains(end) else { return self }
+            guard let start = timing.nearestDownbeatFrame(to: frame, within: frame..<end),
+                let finish = timing.nearestDownbeatFrame(to: end, within: start..<end.nextUp), finish > start
+            else { return nil }
+            aligned.frame = start
+            aligned.end = finish
+        case .arrival, .mainReturn, .breakdown, .vocal:
+            aligned.frame = boundary(frame)
+            if let end {
+                let finish = boundary(end)
+                guard finish > aligned.frame else { return nil }
                 aligned.end = finish
-            case .arrival, .mainReturn, .breakdown, .vocal:
-                aligned.frame = boundary(mark.frame)
-                if let end = mark.end {
-                    let finish = boundary(end)
-                    guard finish > aligned.frame else { return nil }
-                    aligned.end = finish
-                }
-            case .downbeat, .rhythmicEnd, .musicalEnd, .custom:
-                break
             }
-            return aligned
-        }.sorted { $0.frame < $1.frame }
+        case .downbeat, .rhythmicEnd, .musicalEnd, .custom:
+            break
+        }
+        return aligned
     }
 }
 

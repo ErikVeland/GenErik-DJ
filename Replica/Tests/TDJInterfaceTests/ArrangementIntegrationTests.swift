@@ -102,6 +102,40 @@ import Testing
     await model.finishForShutdown()
 }
 
+@Test @MainActor func promotingSuggestedLandmarksUsesTheEditedBarGrid() async throws {
+    let (model, root, track) = try await arrangementFixture(prepareSections: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = track.analysis.sampleRate
+    let end = Double(track.analysis.frameCount)
+    model.gridDraft[.a] = try BeatGrid(bpm: 120, anchorFrame: 0.25 * rate, sampleRate: rate)
+    let arrival = ArrangementLandmark(frame: 4 * rate, name: "Chorus", kind: .arrival)
+    let mix = ArrangementLandmark(frame: 5 * rate, end: 9 * rate, name: "Mix out", kind: .mixOut)
+    let manual = ArrangementLandmark(frame: 5.5 * rate, name: "Vocal pickup", kind: .vocal, state: .accepted,
+                                     locked: true)
+    let short = ArrangementLandmark(frame: 5 * rate, end: 6 * rate, name: "Short mix", kind: .mixIn)
+    let saved = TrackArrangement(sections: [
+        .init(start: 0, end: arrival.frame, role: .intro), .init(start: arrival.frame, end: end, role: .chorus),
+    ], landmarks: [arrival, mix, manual, short], musicalEnd: end, rhythmicEnd: nil)
+    model.arrangements[track.id] = saved
+    model.performance.cues[track.id] = [0: .init(frame: 42)]
+
+    let visible = try #require(model.sectionPresentation(deck: .a, track: track))
+    #expect(visible.sections[1].start == 4.25 * rate)
+    #expect(visible.landmarks.first(where: { $0.id == arrival.id })?.frame == visible.sections[1].start)
+    model.promoteLandmark(arrival, deck: .a)
+    model.promoteLandmark(mix, deck: .a)
+    model.promoteLandmark(manual, deck: .a)
+    model.promoteLandmark(short, deck: .a)
+    let cues = try #require(model.performance.cues[track.id])
+    #expect(cues[0]?.frame == 42)
+    #expect(cues[1]?.frame == 4.25 * rate)
+    #expect(cues[2]?.frame == 6.25 * rate && cues[2]?.loopEnd == 8.25 * rate)
+    #expect(cues[3]?.frame == manual.frame)
+    #expect(cues[4] == nil)
+    #expect(model.arrangements[track.id] == saved)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func arrangementSnapshotShowsPreparedSections() async throws {
     guard let output = ProcessInfo.processInfo.environment["TDJ_ARRANGEMENT_SNAPSHOT"] else { return }
     let (model, root, track) = try await arrangementFixture()

@@ -136,9 +136,10 @@ struct ArrangementColourRegion {
     private var editorOverlay: some View {
         Canvas { context, size in
             guard let arrangement = editorDraft ?? model.arrangements[track.id] else { return }
+            let presentation = model.sectionPresentation(deck: deck, track: track, draft: editorDraft)
             let left = center - span / 2
             func x(_ frame: Double) -> Double { (frame - left) / max(1, span) * size.width }
-            for section in model.sectionColourRanges(deck: deck, track: track, draft: editorDraft)
+            for section in presentation?.sections ?? []
             where section.end > left && section.start < left + span
             {
                 let start = max(0, x(section.start))
@@ -159,7 +160,8 @@ struct ArrangementColourRegion {
                 }
             }
             var lastX = -100.0
-            for landmark in arrangement.landmarks.sorted(by: { $0.frame < $1.frame }) where landmark.state != .dismissed
+            for landmark in (presentation ?? arrangement).landmarks.sorted(by: { $0.frame < $1.frame })
+            where landmark.state != .dismissed
             {
                 let px = x(landmark.frame)
                 guard px >= 5, px < size.width - 5, px - lastX > (overview ? 38 : 70) else { continue }
@@ -387,13 +389,20 @@ struct ArrangementColourRegion {
                             }
                         }
                         HStack {
-                            Button("Accept") { updateLandmark(mark.id) { $0.state = .accepted } }
+                            Button("Accept") {
+                                if let selected = landmark(mark.id), let displayed = model.displayedLandmark(selected, deck: deck) {
+                                    updateLandmark(mark.id) {
+                                        $0 = displayed
+                                        $0.state = .accepted
+                                    }
+                                }
+                            }.disabled(model.displayedLandmark(mark, deck: deck) == nil)
                             Button("Dismiss") { updateLandmark(mark.id) { $0.state = .dismissed } }
                             Button("Promote to hot cue") {
                                 if validLoad, let selected = landmark(mark.id) {
                                     model.promoteLandmark(selected, deck: deck)
                                 }
-                            }.disabled(mark.state == .dismissed)
+                            }.disabled(mark.state == .dismissed || model.displayedLandmark(mark, deck: deck) == nil)
                         }.buttonStyle(.borderless)
                         Text(mark.reason).lineLimit(nil).font(.caption).foregroundStyle(.secondary)
                     }
@@ -475,12 +484,14 @@ struct ArrangementColourRegion {
         Binding(
             get: {
                 let current = landmark(mark.id) ?? mark
-                return (end ? current.end ?? 0 : current.frame) / sampleRate
+                let displayed = model.displayedLandmark(current, deck: deck) ?? current
+                return (end ? displayed.end ?? 0 : displayed.frame) / sampleRate
             },
             set: { seconds in
                 let frame = seconds * sampleRate
                 guard frame.isFinite, frame >= 0, frame <= fileEnd else { return }
                 updateLandmark(mark.id) {
+                    $0 = model.displayedLandmark($0, deck: deck) ?? $0
                     if end { $0.end = frame } else { $0.frame = frame }
                 }
             })

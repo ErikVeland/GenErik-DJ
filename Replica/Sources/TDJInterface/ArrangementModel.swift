@@ -396,9 +396,17 @@ extension ReplicaModel {
         installSectionCues(corrected, trackID: track.id)
         return true
     }
+    func displayedLandmark(_ landmark: ArrangementLandmark, deck: DeckID) -> ArrangementLandmark? {
+        guard let track = track(deck), let timing = sectionColourTiming(deck: deck, track: track) else { return landmark }
+        return landmark.barAligned(on: timing, within: 0..<Double(track.analysis.frameCount))
+    }
     func promoteLandmark(_ landmark: ArrangementLandmark, deck: DeckID) {
         guard let track = track(deck), landmark.state != .dismissed else { return }
-        let cue = PerformanceCue(frame: landmark.frame, loopEnd: landmark.end)
+        guard let displayed = displayedLandmark(landmark, deck: deck) else {
+            status = "Choose a landmark with room for a full bar."
+            return
+        }
+        let cue = PerformanceCue(frame: displayed.frame, loopEnd: displayed.end)
         let lastFrame = Double(track.analysis.frameCount)
         guard cue.fits(before: lastFrame),
             (cue.loopEnd ?? 0) <= lastFrame

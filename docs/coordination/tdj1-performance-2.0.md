@@ -113,6 +113,16 @@ The iPad recommendations used the shared master BPM when the reference deck was 
 
 Twelve focused Mac tests passed. A 120 BPM source displayed the 136 BPM ranking target while synced to the playing master. All six catalogue scenarios kept the same candidate IDs, order and compatibility flags. R638 still governs track order. The recommendation comparison against TDJ1 and the A10X browser check remain open. [Ranking evidence](fidelity-1.5.1.md#r994-recommendation-score-terms-and-row-grades)
 
+### Landmark actions after a grid edit
+
+Build 366 showed a suggested landmark on the edited grid during performance. The Sections editor still used its old saved frame. Promoting the landmark to a Hot Cue saved that frame. In the Mac replay the grid moved by 250 ms. The section colour and the suggested chorus marker moved to 4.25 seconds, but promotion saved the cue at 4.00 seconds. It also accepted a suggested mix region that contained no full bar.
+
+The editor now uses the same projected landmarks as the waveform. Accept locks the displayed position and promotion saves it to the cue. A suggested mix region needs a full bar to become a loop. Existing Hot Cues and locked or accepted landmarks keep their saved positions. The original analysis stays available to reproject after later grid edits.
+
+All 30 focused Mac checks passed. The chorus cue landed at 4.25 seconds, the mix loop used the complete bar within its suggested region, and the manually placed vocal cue kept its original frame. The first combined run found one test expecting the old Bridge colour. The corrected check compares the generated cue with the current section colour. Logs are in `TestBuilds/r1057-landmark-grid/`.
+
+On the A10X, move the grid phase on a prepared track, open Sections and promote a suggested landmark. Compare its position with the displayed bar, then recall the new cue during the mix.
+
 ### Waveform signal before drawing
 
 The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At the finest level, both apps use 64 samples per bin. Both put the 60 Hz, 1 kHz and 6 kHz tones in their expected dominant lanes. The original reducer uses six levels. The current GenErik band waveform uses four.
