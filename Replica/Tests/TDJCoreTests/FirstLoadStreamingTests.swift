@@ -227,6 +227,35 @@ private func openingFixture() -> URL {
     }
 }
 
+@Test func nativeOpeningServesPlaybackBlocksWithoutRewindingTheDecoder() async throws {
+    let url = openingFixture()
+    let source = try await DecodedAudioSource.asset(url: url)
+    let reference = try DecodedAudioSource.file(url: url)
+    let opening = try source.readOpening()
+    let openingFrames = Int64(opening.count / 2)
+    #expect(openingFrames == 22_050)
+    #expect(source.position == openingFrames)
+
+    for (start, count, nextPosition) in [
+        (Int64(0), 8192, openingFrames),
+        (Int64(8192), 8192, openingFrames),
+        (Int64(16384), 8192, Int64(24576)),
+        (Int64(24576), 8192, Int64(32768)),
+        (Int64(8192), 1024, Int64(32768)),
+    ] {
+        var actual = [Float](repeating: .nan, count: count * 2)
+        var expected = actual
+        try actual.withUnsafeMutableBufferPointer {
+            try source.read(first: start, count: count, into: $0.baseAddress!, validateSamples: false)
+        }
+        try expected.withUnsafeMutableBufferPointer {
+            try reference.read(first: start, count: count, into: $0.baseAddress!)
+        }
+        #expect(actual == expected)
+        #expect(source.position == nextPosition)
+    }
+}
+
 @Test func twoNativeAliasesKeepTheirOwnIdentitiesAfterContentAnalysis() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

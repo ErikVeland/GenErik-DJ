@@ -42,7 +42,8 @@ final class DecodedAudioSource: @unchecked Sendable {
     private var output: AVAssetReaderTrackOutput?
     private var pending = [Float]()
     private var pendingOffset = 0
-    private var position: Int64 = -1
+    private var openingPCM = [Float]()
+    private(set) var position: Int64 = -1
     var rate: Double { input.rate }
     var frames: Int64 { input.frames }
     var channels: Int { input.channels }
@@ -144,10 +145,38 @@ final class DecodedAudioSource: @unchecked Sendable {
         self.output = output
         position = first
     }
+    /**
+     * Retains the validated preview samples for the playback worker.
+     */
+    func readOpening() throws -> [Float] {
+        let count = Int(min(frames, min(32768, Int64(rate / 2))))
+        var samples = [Float](repeating: 0, count: count * 2)
+        try samples.withUnsafeMutableBufferPointer {
+            try read(first: 0, count: count, into: $0.baseAddress!)
+        }
+        openingPCM = samples
+        return samples
+    }
+
     func read(first: Int64, count: Int, into stereo: UnsafeMutablePointer<Float>, validateSamples: Bool = true) throws {
         guard first >= 0, count > 0, count <= 32768, first <= frames - Int64(count), (1...2).contains(channels) else {
             throw PCMStreamingError.invalid
         }
+        let openingFrames = Int64(openingPCM.count / 2)
+        let cachedFrames = Int(max(0, min(Int64(count), openingFrames - first)))
+        if cachedFrames > 0 {
+            openingPCM.withUnsafeBufferPointer { buffer in
+                stereo.update(from: buffer.baseAddress!.advanced(by: Int(first) * 2), count: cachedFrames * 2)
+            }
+        }
+        if cachedFrames < count {
+            try readDecoded(
+                first: first + Int64(cachedFrames), count: count - cachedFrames,
+                into: stereo.advanced(by: cachedFrames * 2), validateSamples: validateSamples)
+        }
+    }
+
+    private func readDecoded(first: Int64, count: Int, into stereo: UnsafeMutablePointer<Float>, validateSamples: Bool) throws {
         if let file {
             if file.framePosition != first { file.framePosition = first }
             let requested = AVAudioFrameCount(count)
@@ -230,11 +259,7 @@ public struct NativePlaybackOpening: Sendable {
             try Task.checkCancellation()
             guard decoder.frames > 0, decoder.rate >= 8000, decoder.rate <= 384000, (1...2).contains(decoder.channels)
             else { throw PCMStreamingError.unsupported }
-            let count = min(decoder.frames, min(32768, Int64(decoder.rate / 2)))
-            var data = [Float](repeating: 0, count: Int(count) * 2)
-            try data.withUnsafeMutableBufferPointer {
-                try decoder.read(first: 0, count: Int(count), into: $0.baseAddress!)
-            }
+            let data = try decoder.readOpening()
             var audioHash = SHA256()
             data.withUnsafeBytes { audioHash.update(bufferPointer: $0) }
             let audioFingerprint = audioHash.finalize().map { String(format: "%02x", $0) }.joined()
@@ -253,7 +278,7 @@ public struct NativePlaybackOpening: Sendable {
                 waveform: bins, bpm: nil, beatAnchorFrame: nil, tempoConfidence: 0, key: nil, keyConfidence: 0,
                 chroma: [], timbre: [])
             analysis.musicalAnalysisDeferred = true
-            analysis.waveformDecodedFrames = count
+            analysis.waveformDecodedFrames = Int64(data.count / 2)
             return Self(decoder: decoder, analysis: analysis, audioFingerprint: audioFingerprint)
         }
         return try await withTaskCancellationHandler {

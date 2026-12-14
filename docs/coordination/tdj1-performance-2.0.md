@@ -106,3 +106,13 @@ At 48 source frames per raster pixel, median crest differences across bands rang
 The comparison uses the peak in the first 14 ms around each attack and the median level from 19 to 5 ms before it. Audio band rises identify 49 candidate events in the excerpts. The groove uses saved event times. The mono control preserves the contrast difference, so stereo combining alone does not explain it.
 
 For the live comparison, check whether a main snare gets lost against adjacent kick or bass during a transition. If that occurs, use the recorded passage to match the relative layer contrast while preserving the weaker hits. The reference decoder path and the A10X presentation and touch results remain open. The replays and measurements are in `TestBuilds/r994-waveform-music/`. [Archive music replay](../../tools/fidelity/arm_waveform_music.py) · [GenErik music replay](../../tools/fidelity/check_waveform_music.swift)
+
+### Reuse the native opening audio
+
+The native load decodes up to half a second for the first waveform and audio fingerprint. The old playback path decoded these frames again. In the Mac AVAssetReader replay, the decoder moved back from frame 22,050 to 8,192 when it served the first playback block.
+
+The same decoder now retains and serves its validated preview samples. A request that crosses the preview boundary copies the cached portion and decodes the remainder. The buffer uses at most 256 KiB per native opening. The whole-track waveform still waits for idle periods under the existing performance guard.
+
+The WAV and AAC replays matched independent decoder samples through the prefix boundary and a later seek. The first two of the tested 8,192-frame reads kept the decoder at frame 22,050. The third continued from that frame.
+
+Use the long, uncached Music track on deck B in the first A10X pass. Check the time to the first usable waveform and Play while deck A keeps playing. The replay and test output are in `TestBuilds/r1052-native-opening/`. [Opening regression](../../Replica/Tests/TDJCoreTests/FirstLoadStreamingTests.swift)
