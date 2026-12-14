@@ -11,9 +11,12 @@
   "build": 376,
   "app": "TestBuilds/ipad/376/GenErikDJ.app",
   "appSHA256": "809d58cd365384cda9b03adef0899d748416a1dd1b9cc34aef216a60ef384e1b",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-14T23:27:49.200373+00:00",
-  "requestIDs": ["R1068", "R1069"],
+  "requestIDs": [
+    "R1068",
+    "R1069"
+  ],
   "verification": "Eight focused Mac tests passed, including exact loop edges across zoom and tile changes, active-loop Hot Cues and recording location ownership. The signed iPad app and retained debug symbols share a UUID.",
   "acceptance": "Start a recording and check that the location prompt and entered text are readable beside Save. Keep a loop active on the large scrolling waveform. Check that both green edges follow Loop In and Loop Out through several wraps and a Hot Cue recall.",
   "debugSymbols": {
@@ -22,5 +25,8 @@
     "uuids": {
       "arm64": "6ADE642A-7020-3CDC-9BF8-91BA6DF9B85B"
     }
-  }
+  },
+  "installedUTC": "2026-12-14T23:28:38.948732+00:00",
+  "launchedUTC": "2026-12-14T23:28:39.295327+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }

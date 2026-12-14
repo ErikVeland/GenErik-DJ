@@ -37,7 +37,7 @@ All seven focused cold-load variants and the Z1 channel-label check passed. The 
 
 On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with iPadOS `17.7.11`. GenErik DJ build 368 replaced build 359 and iPadOS accepted the launch. On 15 December, Erik recorded a test mix with loops and Hot Cues. He reported poor contrast in the recording location field and changing edges on the green loop box. The paired TDJ1 comparison and specific Inspector Norse Hot Cue retest remain open. [Build 368 installation and feedback](../testing/builds/368.json)
 
-A later read-only check confirmed both versions on the USB-connected A10X. Build 375 is signed and available for a separate handover. It corrects the scrolling waveform after a nearby live Hot Cue. [Build 375](../testing/builds/375.json)
+Build 376 replaced build 368 on 15 December and iPadOS accepted its launch. It includes the nearby Hot Cue waveform fix from build 375 and addresses the two visual issues from the recorded mix. [Build 376 handover](../testing/builds/376.json)
 
 Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
 

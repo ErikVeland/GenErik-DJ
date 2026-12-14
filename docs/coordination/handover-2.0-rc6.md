@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-**Build 375**, from app source `8c036aa2`, is the latest signed RC 6 test app. The connected A10X still has build 368 alongside TDJ1 `1.6.8.67`. The paired mix and Inspector Norse retest await Erik's results. RC 6 started with signed iPad test build 356 and includes the build 355 feature line and the Sync, Loop Off and Stutter work. The test app reports version 2.0.0 with developer controls enabled. [Latest signed build](../testing/builds/375.json) · [Installed build](../testing/builds/368.json) · [Original RC build](../testing/builds/356.json)
+**Build 376**, from app source `d8cac42a`, is the latest signed RC 6 test app. It is installed on the A10X alongside TDJ1 `1.6.8.67`. Erik's build 368 mix identified two visual defects. Build 376 addresses them, and the paired mix and Inspector Norse retest remain open. RC 6 started with signed iPad test build 356. The test app reports version 2.0.0 with developer controls enabled. [Installed build](../testing/builds/376.json) · [Mix feedback](../testing/builds/368.json) · [Original RC build](../testing/builds/356.json)
 
 ## Included work
 

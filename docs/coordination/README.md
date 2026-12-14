@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 376** fixes the contrast of the recording location field and attaches the green loop box to the scrolling waveform. Eight focused Mac tests passed. The next A10X mix verifies both visual changes. [Build record](../testing/builds/376.json) · [Build 368 feedback and fixes](tdj1-performance-2.0.md#recording-field-and-scrolling-loop-from-the-build-368-mix)
+**Build 376** is installed and launched on the A10X. It fixes the contrast of the recording location field and attaches the green loop box to the scrolling waveform. Eight focused Mac tests passed. The next A10X mix verifies both visual changes. [Build record](../testing/builds/376.json) · [Build 368 feedback and fixes](tdj1-performance-2.0.md#recording-field-and-scrolling-loop-from-the-build-368-mix)
 
 **Build 375** updates the scrolling waveform as soon as a nearby live Hot Cue takes effect. The Mac transition recording matched build 373 byte for byte. The A10X waveform check and Inspector Norse freeze retest remain open. [Build record](../testing/builds/375.json) · [Mac replay](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue)
 
