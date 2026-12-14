@@ -1,0 +1,21 @@
+{
+  "notes": "R1053. Keep the selected loop when Play arrives during stream preparation. A second Play cancels the pending start.",
+  "sourceCommit": "6638c8d343d96ac2809d51fb0b263665d99209cf",
+  "sourceSHA256": "5257a4abfd581cbbdc356b3771f18383d9f9fa62c748801040009cfbaba5ab81",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 172.16,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-363.log",
+  "build": 363,
+  "app": "TestBuilds/ipad/363/GenErikDJ.app",
+  "appSHA256": "c68996dca2bbf885dded6846eadfd635bd51a7191d9f88b0d0d833ca6e93cecd",
+  "state": "ready",
+  "createdUTC": "2026-12-14T00:59:20.856025+00:00",
+  "requestIDs": [
+    "R1053"
+  ],
+  "verification": "Seven focused Mac tests passed serially. The baseline starts at the old position and loses the loop. The fixed replay starts at the selected Loop In. Synced Play lands on the planned output frame. The full two-deck mix with live Hot Cues and eight control-burst cases also passed on the same source. The parallel test run exceeded its shared stream capacity.",
+  "acceptance": "Keep deck A playing through the original Z1. On a stopped, uncached track on deck B, select a loop away from its current position and press Play immediately. Confirm that B starts in that loop and A stays continuous. Repeat with a second Play before preparation finishes and check that B stays stopped. Include the outstanding Inspector Norse live Hot Cue retest."
+}

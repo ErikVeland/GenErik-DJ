@@ -4,6 +4,10 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 14 December build 363 source benchmark
+
+All 37 selected Mac tests passed and 12 archived TDJ1 probe groups completed on signed build 363 source `6638c8d3`. The reviewed rubric still records **16 matches, five differences and 19 unverified cases**, or **39.40 match points**. The cold-loop fix preserves the selected loop through Play. The parked-loop audio pre-roll and active-loop Hot Cue differences remain in T05. The renderer is identical to the build 362 replay. P05 still needs the original collection. Keep the automated and reviewed results in `TestBuilds/r994-build-363-rubric/`. [Build 363](../testing/builds/363.json) · [Cold-loop mix](tdj1-performance-2.0.md#play-after-a-cold-loop-selection)
+
 ### 14 December build 362 source benchmark
 
 | Reviewed source | Matches | Differences | Unverified | Match points | Difference points | Unverified points |

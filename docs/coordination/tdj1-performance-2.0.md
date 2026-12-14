@@ -9,9 +9,9 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 362 source passed the Mac loop and long-source recording rehearsals. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
-| Frozen 40-case rubric | Build 362 source had 16 matches, five differences and 19 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
+| Frozen 40-case rubric | Build 363 source has 16 matches, five differences and 19 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
-The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 362 rubric](fidelity-1.5.1.md#14-december-build-362-source-benchmark)
+The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 363 rubric](fidelity-1.5.1.md#14-december-build-363-source-benchmark)
 
 ### Build 359 host mix
 
@@ -42,6 +42,8 @@ Keep deck A on the master while deck B is stopped. Select a loop in a part of B 
 Play now keeps the start pending until the selected loop command succeeds. It then uses the ordinary Play planner with that loop. A second press cancels the start and lets the loop finish preparing. The renderer retains the existing loop bounds and Play timing rules. The A10X mix and live cue checks remain open.
 
 The fixed Mac replay started B at exactly 88,200 source frames with the loop armed. A reached the same source frame in both runs. With Sync on, the second replay queued B on the ordinary reference clock and landed on its scheduled output frame with the same loop. The seven focused transport tests passed in a serial run. The parallel run exceeded the shared streaming capacity before some cases reached their inputs. Logs are in `TestBuilds/r1053-cold-loop-play/`.
+
+Build 363 also passed the full cold-load mix and live Hot Cue replay. Eight combined control cases filled all 127 standard renderer slots during EQ cancellation, a waveform loop move and original Z1 input. Both streaming and resident cases retained the surviving EQ finger and applied the final loop bounds. Peer headphone PCM matched the control through release. A03 still needs the same combined burst against the original engine. Build 363 is signed and ready for the next handover. [Build record](../testing/builds/363.json)
 
 ## First A10X pass
 

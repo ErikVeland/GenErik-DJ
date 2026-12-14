@@ -2,7 +2,9 @@
 
 **2.0 work order.** Start with a complete two-deck mix. Compare the live controls and waveform with TDJ1 before working through the remaining fidelity cases. Require all 40 cases to match in the default workflow. [Fidelity execution record](tdj1-performance-2.0.md) · [Vendor workflow and release gates](../superpowers/plans/2026-12-10-full-fidelity-2-0-plan.md)
 
-**GenErik DJ 2.0 RC 6** is signed iPad test build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
+**GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
+
+**Build 363** defers Play until the selected cold loop is ready. A second Play cancels the pending start. The focused tests and full two-deck mix passed on the Mac. The app is signed and ready for the next iPad handover. [Build record](../testing/builds/363.json) · [Mac comparison](tdj1-performance-2.0.md#play-after-a-cold-loop-selection)
 
 **Build 362** reuses the native waveform preview audio when playback prepares the incoming deck. It is signed and ready. The Mac replay kept deck A sample-exact across a 20-minute cold load. Confirm the transition on the A10X with the original Z1. [Build record](../testing/builds/362.json)
 
