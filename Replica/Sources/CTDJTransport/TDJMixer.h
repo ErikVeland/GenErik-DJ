@@ -71,7 +71,7 @@ typedef struct {
 typedef struct {
     filter_control position, feedback, enable;
     ladder_frame frame;
-    double state[2][2][4];
+    double state[2][4];
     bool highpass;
 } channel_filter;
 
@@ -192,7 +192,7 @@ typedef struct {
     eq_band low, mid, high;
     double wet, wet_step;
     bool active;
-    eq_channel main[2], bypass[2];
+    eq_channel channels[2];
 } deck_eq;
 
 // Moving gains use 1/64 dB steps from the archive's -64 dB floor to four times unity.
@@ -343,14 +343,12 @@ static bool output_level_is_muted(const gain_sweep *gain) {
 }
 
 static void mixer_clear_track(mixer_deck *d) {
-    memset(d->eq.main, 0, sizeof(d->eq.main));
-    memset(d->eq.bypass, 0, sizeof(d->eq.bypass));
+    memset(d->eq.channels, 0, sizeof(d->eq.channels));
     memset(d->filter.state, 0, sizeof(d->filter.state));
 }
-static void mixer_process_split(mixer *m, int index, double *l, double *r, double *dry) {
+static void mixer_process_tone(mixer *m, int index, double *l, double *r) {
     mixer_deck *d = &m->decks[index];
     deck_eq *eq = &d->eq;
-    double gain = gain_sweep_next(&d->gain, m->gain_table);
     double wet = 1, dry_mix = 0, low = 1, mid = 1, high = 1;
     if (eq->active) {
         if (eq->wet_step) {
@@ -363,28 +361,18 @@ static void mixer_process_split(mixer *m, int index, double *l, double *r, doubl
         mid = gain_sweep_next(&eq->mid.gain, NULL);
         high = gain_sweep_next(&eq->high.gain, m->gain_table);
     }
-    double samples[2] = {*l * gain, *r * gain};
+    double samples[2] = {*l, *r};
     channel_filter *filter = &d->filter;
     bool filtering = channel_filter_step(filter, &m->filter_curve);
     for (int ch = 0; ch < 2; ++ch) {
         double x = samples[ch];
         if (eq->active)
-            x = eq_process(&m->eq_low, &m->eq_high, &eq->main[ch], x, low, mid, high, wet, dry_mix);
-        samples[ch] = filtering ? channel_filter_sample(filter, x, filter->state[0][ch]) : x;
-        if (dry) {
-            double y = dry[ch] * gain;
-            if (eq->active)
-                y = eq_process(&m->eq_low, &m->eq_high, &eq->bypass[ch], y, low, mid, high, wet, dry_mix);
-            dry[ch] = filtering ? channel_filter_sample(filter, y, filter->state[1][ch]) : y;
-        }
+            x = eq_process(&m->eq_low, &m->eq_high, &eq->channels[ch], x, low, mid, high, wet, dry_mix);
+        samples[ch] = filtering ? channel_filter_sample(filter, x, filter->state[ch]) : x;
     }
     *l = samples[0];
     *r = samples[1];
     d->peak = fmax(d->peak, fmax(fabs(*l), fabs(*r)));
-}
-
-static void mixer_process_deck(mixer *m, int index, double *l, double *r) {
-    mixer_process_split(m, index, l, r, NULL);
 }
 
 static inline double mixer_volume_gain(double position) {

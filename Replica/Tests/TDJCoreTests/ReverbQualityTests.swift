@@ -403,3 +403,45 @@ func iceverbExpiryUsesA256FrameReferenceFade(rate: Double) throws {
         #expect(abs(secondEcho / firstEcho - 0.5) < 0.001)
     }
 }
+
+@Test(arguments: [false, true])
+func deckFilterShapesAnEchoAlreadyInTheDelayBuffer(stopDeck: Bool) throws {
+    let rate = 48_000.0
+    var samples = [Float](repeating: 0, count: 48_000 * 2)
+    for frame in 4800..<7200 {
+        let sample = Float(sin(Double(frame) * 2 * .pi * 6000 / rate)) * 0.25
+        samples[frame * 2] = sample
+        samples[frame * 2 + 1] = -sample
+    }
+    let asset = try PCMAsset(interleavedStereo: samples, sampleRate: rate)
+
+    func render(filtering: Bool) throws -> (master: Double, cue: Double) {
+        let core = try SampleTransport(sampleRate: rate, outputGain: 1)
+        let generation = try core.load(asset, deck: .a, grid: nil, synced: false)
+        try core.setMasterBPM(120)
+        try core.setEffect(PerformanceEffect.delay.rawValue, slot: 0, x: 0.25, y: 1, enabled: true, deck: .a,
+                           dottedDelay: true)
+        try core.toggleHeadphoneCue(deck: .a)
+        try core.play(deck: .a, generation: generation)
+        _ = core.renderOffline(frames: 7800)
+        if stopDeck {
+            try core.play(deck: .a, generation: generation)
+        }
+        if filtering {
+            try core.setFilter(deck: .a, x: -1, y: 0, enabled: true)
+        }
+        let echo = core.renderBusesOffline(frames: 18_000)
+        func echoPower(_ channel: [Float]) -> Double {
+            // The first dotted-eighth repeat starts at output frame 22,800.
+            let repeatBody = channel[15_600..<17_100]
+            return repeatBody.reduce(0) { $0 + Double($1 * $1) } / Double(repeatBody.count)
+        }
+        return (echoPower(echo.left), echoPower(echo.cueLeft))
+    }
+
+    let dry = try render(filtering: false)
+    let filtered = try render(filtering: true)
+    #expect(dry.master > 0.002 && dry.cue > 0.002)
+    #expect(filtered.master < dry.master / 100)
+    #expect(filtered.cue < dry.cue / 100)
+}

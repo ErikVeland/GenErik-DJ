@@ -51,6 +51,16 @@ The fixed Mac replay started B at exactly 88,200 source frames with the loop arm
 
 Build 363 also passed the full cold-load mix and live Hot Cue replay. Eight combined control cases filled all 127 standard renderer slots during EQ cancellation, a waveform loop move and original Z1 input. Both streaming and resident cases retained the surviving EQ finger and applied the final loop bounds. Peer headphone PCM matched the control through release. A03 still needs the same combined burst against the original engine. Build 363 is signed and ready for the next handover. [Build record](../testing/builds/363.json)
 
+### Channel Filter after Delay
+
+TDJ1 applies trim, the three performance FX slots, EQ and Filter in that order. Channel fader and headphone cue routing follow this chain. The archive replay checks the command queue and stereo buffer at two trim settings, two block sizes and three combinations of occupied slots. It uses distinct transforms to verify the render order. [Archive replay](../../tools/fidelity/arm_deck_fx_chain.py)
+
+Build 365 applies EQ and Filter before Delay. Sweeping Filter after a sound enters the Delay buffer leaves the first echo unchanged. The change puts EQ and Filter after the FX rack while keeping trim before it. Stems without an FX send rejoin the deck before EQ and Filter. This also applies when a deck pauses and its effects are still audible.
+
+In the host replay, a full low-pass move reduced the body of a 6 kHz echo by 76.33 dB in the master and cue. The build 365 renderer reduced it by 0 dB. The result was the same after pausing the effect deck. The 20-minute cold-source Z1 transition replay also passed with a maximum blend error of 0.00000003 peak amplitude. Logs are in `TestBuilds/r994-deck-fx-chain/`.
+
+For M04, use a bright percussion hit during the two-deck mix. Engage Delay, then move Filter to the low-pass end before the first echo. Check the change in the echo on the master and in the Z1 headphones while the other deck plays. Check again after pausing the effect deck. M04 remains open for the paired A10X set.
+
 ## First A10X pass
 
 1. Use two prepared tracks with the same audio, starting bars, Sync and tempo in both apps.

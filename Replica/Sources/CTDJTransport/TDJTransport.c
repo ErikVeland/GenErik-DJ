@@ -1843,6 +1843,24 @@ static void effect_clock(tdj_engine *e, int index, double *bpm, double *beat) {
     *bpm = tempo;
     *beat = (d->position - d->anchor) * d->bpm / (60 * d->asset->rate) - d->downbeat;
 }
+
+static inline void process_deck_signal(tdj_engine *e, int index, double *left, double *right,
+                                       double bypass_left, double bypass_right) {
+    double gain = gain_sweep_next(&e->mix.decks[index].gain, e->mix.gain_table);
+    bypass_left *= gain;
+    bypass_right *= gain;
+    *left = *left * gain - bypass_left;
+    *right = *right * gain - bypass_right;
+    double bpm, beat;
+    effect_clock(e, index, &bpm, &beat);
+    for (int slot = 0; slot < 3; ++slot)
+        fx_process(&e->effects[index][slot], e->rate, bpm, beat, left, right);
+    // Keep unsent stems out of the FX rack. EQ and Filter apply to the whole deck.
+    *left += bypass_left;
+    *right += bypass_right;
+    mixer_process_tone(&e->mix, index, left, right);
+}
+
 // Raw performance playback does not consume the spectral cursor. Invalidate it
 // when crossing that boundary so resumption reads the current source position.
 static void set_performance_rate(tdj_engine *e, int index, double value, bool repositioned) {
@@ -9114,8 +9132,6 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 }
             if (mix != d->stem_mix || split != d->stem_split || (split && sends != d->stem_sends)) {
                 bool reset = mix != d->stem_mix || split != d->stem_split;
-                if (split != d->stem_split)
-                    memset(e->mix.decks[index].eq.bypass, 0, sizeof(e->mix.decks[index].eq.bypass));
                 d->stem_mix = mix;
                 d->stem_sends = sends;
                 d->stem_split = split;
@@ -9591,11 +9607,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                                hotcue_segment_frames, d->asset->rate / e->rate * source_rate(e, d),
                                segment_boundary, true, &zero_l, &zero_r);
                 transition_sample(transition, &zero_l, &zero_r);
-                mixer_process_deck(&e->mix, i, &zero_l, &zero_r);
-                double fx_bpm, fx_beat;
-                effect_clock(e, i, &fx_bpm, &fx_beat);
-                for (int k = 0; k < 3; k++)
-                    fx_process(&e->effects[i][k], e->rate, fx_bpm, fx_beat, &zero_l, &zero_r);
+                process_deck_signal(e, i, &zero_l, &zero_r, 0, 0);
                 l += zero_l * level;
                 r += zero_r * level;
                 if (bass_running && i < 2) {
@@ -10162,20 +10174,7 @@ static bool render_buses_internal(tdj_engine *e, tdj_recording *recording, uint3
                 bypass_l *= gain;
                 bypass_r *= gain;
             }
-            double dry[2] = {bypass_l, bypass_r};
-            if (d->stem_split) {
-                mixer_process_split(&e->mix, i, &dl, &dr, dry);
-                dl -= dry[0];
-                dr -= dry[1];
-            } else {
-                mixer_process_deck(&e->mix, i, &dl, &dr);
-            }
-            double fx_bpm, fx_beat;
-            effect_clock(e, i, &fx_bpm, &fx_beat);
-            for (int k = 0; k < 3; k++)
-                fx_process(&e->effects[i][k], e->rate, fx_bpm, fx_beat, &dl, &dr);
-            dl += dry[0];
-            dr += dry[1];
+            process_deck_signal(e, i, &dl, &dr, bypass_l, bypass_r);
             if (pattern_count)
                 level *= duck[i];
             l += dl * level;
