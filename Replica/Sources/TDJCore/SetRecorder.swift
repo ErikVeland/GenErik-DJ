@@ -323,7 +323,9 @@ public final class SetRecorder: @unchecked Sendable {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return recordingURLs(in: files)
     }
-    public static func savedRecordingSnapshot(in directory: URL) -> (recordings: [URL], tracklists: [URL: URL]) {
+    public static func savedRecordingSnapshot(in directory: URL)
+        -> (recordings: [URL], tracklists: [URL: URL], interrupted: [URL])
+    {
         let files =
             (try? FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
@@ -341,10 +343,13 @@ public final class SetRecorder: @unchecked Sendable {
                     || (try? sidecar.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
                 return regular ? (audio, sidecar) : nil
             })
-        return (recordings, tracklists)
+        return (recordings, tracklists, interruptedRecordingURLs(in: files))
     }
     private static func recordingURLs(in files: [URL]) -> [URL] {
-        files.filter { $0.pathExtension == "aiff" && !$0.lastPathComponent.hasSuffix(".incomplete.aiff") }.sorted {
+        files.filter {
+            $0.pathExtension == "aiff" && !$0.lastPathComponent.hasSuffix(".incomplete.aiff")
+                && !$0.lastPathComponent.hasPrefix(".recording-recovery-")
+        }.sorted {
             $0.lastPathComponent > $1.lastPathComponent
         }
     }

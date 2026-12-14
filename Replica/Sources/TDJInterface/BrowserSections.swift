@@ -34,9 +34,17 @@ struct RecordingsBrowser: View {
         HStack(spacing: 0) {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    if model.recordings.isEmpty {
+                    if model.recordings.isEmpty && model.interruptedRecordings.isEmpty {
                         Text(model.recordingsRefreshing ? "Reading recordings…" : "No saved recordings")
                             .foregroundStyle(.secondary).padding(24)
+                    }
+                    if !model.interruptedRecordings.isEmpty {
+                        Button {
+                            Task { await model.recoverInterruptedRecordings() }
+                        } label: {
+                            SectionRow(symbol: "arrow.counterclockwise", title: model.recoveringRecordings
+                                ? "Recovering recordings…" : "Recover interrupted recordings")
+                        }.disabled(!model.canRecoverInterruptedRecordings)
                     }
                     ForEach(model.recordings, id: \.self) { url in
                         Button {
@@ -108,9 +116,11 @@ struct RecordingsBrowser: View {
         }
     }
     static func title(_ url: URL) -> String {
+        let name = url.deletingPathExtension().lastPathComponent
         let values = try? url.resourceValues(forKeys: [.creationDateKey])
-        guard let date = values?.creationDate else { return url.deletingPathExtension().lastPathComponent }
-        return date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute())
+        guard let date = values?.creationDate else { return name }
+        let timestamp = date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute())
+        return name.hasSuffix(SetRecorder.recoveredRecordingSuffix) ? "Recovered · \(timestamp)" : timestamp
     }
 }
 

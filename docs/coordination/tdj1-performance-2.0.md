@@ -242,3 +242,13 @@ This was a silenced Mac run with the built-in output route. A04 remains open for
 The build 366 Mac replay interrupted the four-channel output while two file-backed decks played and a take was recording. Deck A had a filtered Delay tail on the master. Deck B stayed isolated in the headphone cue. The closed output wrote zero frames. After the same Z1 port returned with resume permission, the first 512 frames of all four output channels and the finished AIFF matched the uninterrupted control sample for sample. The test covered 44.1 and 48 kHz with the speaker compressor enabled and bypassed. The stream reported zero continuity failures.
 
 All 34 focused Mac cases passed. The 64 archived interruption decisions also passed. They confirm that TDJ1 restarts an active, stopped output after session activation succeeds. GenErik still observes iPadOS resume permission and requires Play after a changed output. The logs are in `TestBuilds/r994-build-366-output-recovery/`. A05 and S01 still need the physical interruption and reconnect on the A10X. [Build record](../testing/builds/366.json) · [Archive decision](../../tools/fidelity/arm_output_interruption.py)
+
+### Recover a recording after an app stop
+
+A disposable Mac recorder process exited before it closed an AIFF. The file contained 8,192 complete stereo frames, while its header reported zero. Build 367 hid the file in Recordings. The recovery check opened the result as a playable 48 kHz AIFF and compared all 49,152 PCM bytes with the interrupted file. Every byte matched.
+
+When Recordings finds a retained take, **Recover interrupted recordings** copies complete frames into a file marked **Recovered**. It preserves the original and skips takes that already have a recovered copy. The copy runs outside playback and stops if a performance starts. Recovery uses audio already written to disk. A recording interrupted before finalisation can lack a tracklist.
+
+Seven focused Mac cases passed. They cover exact recovery at 44.1 and 48 kHz, an incomplete final sample, cancellation before publication, and access after **End Performance**. The interrupted file stayed hidden from the completed list until recovery published the separate copy.
+
+On the A10X, make a disposable recording and quit while it is writing. Reopen Recordings, end the performance if required, and recover the take. Play or export the recovered copy. S04 remains open for the corresponding TDJ1 fault and the A10X result. The forced-exit test and audio comparison are in `TestBuilds/r1058-interrupted-recording/`.

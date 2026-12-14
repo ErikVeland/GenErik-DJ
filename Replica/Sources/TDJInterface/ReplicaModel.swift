@@ -256,6 +256,8 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     public var recordingFinishing = false
     public var recordings: [URL] = []
     public private(set) var recordingTracklists: [URL: URL] = [:]
+    private(set) var interruptedRecordings: [URL] = []
+    private(set) var recoveringRecordings = false
     @ObservationIgnored private let recordingListReader = BackgroundFileWork(label: "org.generikdj.recording-list")
     @ObservationIgnored private var recordingLimitTask: Task<Void, Never>?
     public private(set) var recordingsRefreshing = false
@@ -302,6 +304,7 @@ enum PlaybackInputSource: Equatable { case touch, controller }
                 let saved = await recordingListReader.run { SetRecorder.savedRecordingSnapshot(in: directory) }
                 recordings = saved.recordings
                 recordingTracklists = saved.tracklists
+                interruptedRecordings = saved.interrupted
             }
             recordingsRefreshing = false
             recordingListWork = nil
@@ -309,6 +312,44 @@ enum PlaybackInputSource: Equatable { case touch, controller }
     }
     public func flushRecordingList() async { await recordingListWork?.value }
     public func recordingTracklist(for recording: URL) -> URL? { recordingTracklists[recording] }
+
+    var canRecoverInterruptedRecordings: Bool {
+        !interruptedRecordings.isEmpty && !recoveringRecordings && !recordingStarting
+            && !playback.isRecording && !playback.recordingFinishing && !storeAccess.hasActivePerformance
+            && playWhenReady.isEmpty && !playback.core.performanceWorkGate.isProtected
+            && !WaveformWork.isPaused(playback.core, scope: .stoppedDecks)
+    }
+
+    func recoverInterruptedRecordings() async {
+        guard canRecoverInterruptedRecordings else { return }
+        recoveringRecordings = true
+        defer {
+            recoveringRecordings = false
+            refreshRecordings()
+        }
+        let sources = interruptedRecordings
+        let core = playback.core
+        let result = await recordingListReader.run {
+            Result {
+                try sources.compactMap { source in
+                    try SetRecorder.recoverInterruptedRecording(source) {
+                        guard !core.performanceWorkGate.isProtected else { throw WaveformWorkPaused() }
+                        try WaveformWork.check(core, scope: .stoppedDecks)
+                    }
+                }
+            }
+        }
+        switch result {
+        case .success(let recovered):
+            status = recovered.isEmpty ? "No playable audio could be recovered."
+                : "Recovered recordings are available in Recordings."
+        case .failure(let error) where error is WaveformWorkPaused:
+            status = "End the performance to continue recovering recordings."
+        case .failure(let error):
+            status = error.localizedDescription
+        }
+    }
+
     public func toggleRecording() async {
         guard !recordingStarting, !playback.recordingFinishing else { return }
         cancelCloudSyncForPlayback()

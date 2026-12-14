@@ -225,6 +225,44 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     #expect(!model.recordingsRefreshing)
 }
 
+@Test @MainActor func recordingBrowserRecoversAFragmentAfterThePerformanceEnds() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    let core = model.playback.core
+    let recorder = try SetRecorder(directory: model.recordingsDirectory, sampleRate: core.sampleRate,
+                                   buffer: core.recording)
+    let signal = try PCMAsset(interleavedStereo: Array(repeating: 0.2, count: 4096), sampleRate: core.sampleRate)
+    let generation = try core.load(signal, deck: .a, grid: nil, synced: false)
+    try core.play(deck: .a, generation: generation)
+    _ = core.renderOffline(frames: 512)
+    let recorded = try await recorder.finish()
+    let partial = recorded.deletingPathExtension().appendingPathExtension("incomplete.aiff")
+    try FileManager.default.moveItem(at: recorded, to: partial)
+    try core.stopAll()
+    _ = core.renderOffline(frames: 128)
+    model.refreshRecordings()
+    await model.flushRecordingList()
+    #expect(model.interruptedRecordings.map(\.lastPathComponent) == [partial.lastPathComponent])
+    #expect(model.recordings.isEmpty)
+
+    core.performanceWorkGate.setProtected(true)
+    #expect(!model.canRecoverInterruptedRecordings)
+    await model.recoverInterruptedRecordings()
+    #expect(model.recordings.isEmpty)
+
+    model.endPerformance()
+    #expect(model.canRecoverInterruptedRecordings)
+    await model.recoverInterruptedRecordings()
+    await model.flushRecordingList()
+    let recovered = try #require(model.recordings.first)
+    #expect(RecordingsBrowser.title(recovered).hasPrefix("Recovered"))
+    #expect(try AVAudioFile(forReading: recovered).length == 512)
+    #expect(FileManager.default.fileExists(atPath: partial.path))
+    #expect(model.interruptedRecordings.isEmpty)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func recordingOverflowFinalizesFailureWithoutStoppingThePlayingDeck() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
