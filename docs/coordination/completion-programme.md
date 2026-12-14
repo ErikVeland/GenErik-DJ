@@ -27,15 +27,15 @@ The first mix did not expose a playback blocker. Erik requested a switch for mix
 
 The host replay runs at 48 kHz on the source of [signed build 352](../testing/builds/352.json). It uses Z1 input reports, a continuous signal on deck A and a cold, unanalysed 20-minute track on deck B.
 
-The master matched the independent deck A control through the fader sweeps, the cold load and the synced entry. Deck B started at output frame 96,000. The endpoint and headphone cue assertions passed. The expected two-deck sum at the centre differed by 0.15323 peak sample amplitude. Check the test's gain assumptions before treating this as a mixer defect.
+The master matched the independent deck A control through the fader sweeps, the cold load and the synced entry. Deck B started at output frame 96,000. The endpoint and headphone cue assertions passed. The expected two-deck sum at the centre differed by 0.15323 peak sample amplitude on build 352 source.
 
-All seven focused cold-load variants and the Z1 channel-label check passed. The combined check remains open at the centre mix. See `TestBuilds/r155-build-352-mix/host-final.log`.
+All seven focused cold-load variants and the Z1 channel-label check passed. The build 359 replay measured a centre mix error of 0.00000003, below the existing limit of 0.000002. See `TestBuilds/r155-build-352-mix/host-final.log`. [Build 359 comparison](tdj1-performance-2.0.md#build-359-host-mix)
 
 ## Next on the A10X
 
 ### R994 two-deck transition against TDJ1
 
-For RC 6 acceptance, use [signed build 356](../testing/builds/356.json) after installation on the A10X iPad. Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
+Start with the installed build 359 on the A10X. Build 362 is signed for the next handover. Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo. [Installed test build 359](../testing/builds/359.json) · [Signed build 362](../testing/builds/362.json)
 
 1. Keep deck A on the master and cue deck B in the headphones. Start B with Sync on.
 2. Drag and release B's waveform, use its preview strip to jump to a chosen bar, then use two fingers to resize a loop. Exit the loop while A plays.

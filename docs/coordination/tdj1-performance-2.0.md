@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten overlap and touch handoff checks on the Mac. Its colour replay matched all nine Inspector Norse starts to bar lines. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | A10X qualification remains open. | Add recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect. |
+| Sustained set | Build 362 source passed the Mac loop and long-source recording rehearsals. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 349 source had 15 matches, seven differences and 18 unverified cases. The local reference executable matches the rubric hash. | Recover the original collection for P05. Refresh the full rubric after the performance passes. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 349 rubric](fidelity-1.5.1.md#13-december-build-349-source-benchmark)
@@ -86,7 +86,7 @@ The paired replay uses 168 isolated attacks at 44.1 kHz across 14 zoom scales an
 | 48 | +1.33 to +3.43 px | −0.81 to +0.50 px |
 | 128 | −0.76 to +0.10 px | −0.24 to +0.50 px |
 
-The archive's reducer timing difference reaches the geometry and changes with zoom. A single waveform offset would move attacks too far at some zoom levels. Keep the current renderer for the build 359 mix. The next waveform comparison must use decoded stereo kick and snare passages at the normal mix and close grid views. Measure attack spacing and quiet gaps against the bar lines. The paired A10X run still supplies physical presentation and touch timing evidence for W05.
+The archive's reducer timing difference reaches the geometry and changes with zoom. A single waveform offset would move attacks too far at some zoom levels. The music replay below checks timing and contrast in decoded stereo passages. The paired A10X run supplies physical presentation and touch timing evidence for W05.
 
 The archive replay supplies the reduced blocks directly to the geometry routine and captures the vertices before OpenGL. The host fixture uses the production GenErik band and column types. Logs are in `TestBuilds/r994-waveform-signal/`. [Archive replay](../../tools/fidelity/arm_waveform_viewport.py) · [GenErik replay](../../tools/fidelity/check_waveform_viewport.swift)
 
@@ -126,3 +126,18 @@ The build 362 Mac replay used original Z1 reports, a playing deck A and a 20-min
 TDJ1 changes the headphone cue only after its deck lookup finds the target. The archive passed 96 Cue sequences with both decks registered and 96 controls with only the peer registered. In 12 fresh archived loads, TDJ1 registered the new deck before it called media attachment. The 24 reuse cases kept an existing deck. GenErik accepts the earlier Cue press in the held-provider test.
 
 The physical comparison needs to identify which Cue presses can reach each app during a cold load. Record the first change in Cue state and the first audible signal with the fader closed. The Mac replay measures routing and continuity. It uses an unresolved grid to check immediate Play. The prepared-track Sync test and A10X frame pacing check retain their own scope. Logs are in `TestBuilds/r994-native-cue-mix/`. [Archived Cue dispatch](../../tools/fidelity/arm_z1_headphone_cue.py) · [Archived deck registration](../../tools/fidelity/arm_session_media_loader.py)
+
+### Two-deck recording under load
+
+The Release Mac validator used the app source in signed build 362. It ran both decks at 48 kHz with 512-frame callbacks, six FX slots, recording, analysis and a synthetic library with 115,219 tracks. It checked cold startup and cancellation before playback. The validator silenced the hardware output.
+
+| Mac rehearsal | Audio callbacks | Control batches | Longest callback | Longest control completion | Frames saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 60 seconds, with loop recalls | 5,625 | 3,000 | 3.69 ms | 0.251 ms | 2,880,000 |
+| 120 seconds, sequential read-ahead | 11,250 | 6,000 | 2.73 ms | 0.257 ms | 5,760,000 |
+
+Both runs met all deadlines. The limits were 10.67 ms per audio callback and 20 ms per control completion. Both saved every captured frame, with zero missing stream frames, timestamp gaps or recording drops. The loop run completed 58 cue recalls, 209 analysis passes and 44 searches. The sequential run completed 447 analysis passes and 97 searches. Both decks were playing at the end of each run.
+
+The first 60-second sequential run read 47,710,208 bytes against a 67,108,864-byte pool. The validator failed its read-ahead coverage gate. It met the audio and control deadlines and saved every captured frame. The 120-second repeat read 93,847,552 bytes from the 286-second fixture and passed the same gate.
+
+The hardware comparison still needs the real library, original Z1, physical touch and displayed frames. Compare the recording and tracklist on the A10X after the sustained rehearsal. The Mac run and its source receipt are in `TestBuilds/r994-sustained-362/`. [A10X release gates](release-gates.md) · [Build 362](../testing/builds/362.json)
