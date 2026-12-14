@@ -180,7 +180,7 @@ extension ReplicaModel {
         arrangements[track.id] = cache.arrangement
         arrangementVersions[track.id] = cache.version
         arrangementContexts[track.id] = cache.context
-        installSectionCues(cache.arrangement, trackID: track.id, cachedCues: cache.automaticCues)
+        installSectionCues(cache.arrangement, track: track, cachedCues: cache.automaticCues)
     }
 
     func prepareArrangement(deck: DeckID) async {
@@ -194,7 +194,7 @@ extension ReplicaModel {
         if let value = arrangements[id], arrangementVersions[id] == MusicalStructureAnalyzer.version,
             arrangementContexts[id] == context
         {
-            installSectionCues(value, trackID: id)
+            installSectionCues(value, track: canonical)
             return
         }
         let old = await readArrangementCache(track: track)
@@ -213,7 +213,7 @@ extension ReplicaModel {
         if arrangementVersions[id] == MusicalStructureAnalyzer.version, arrangementContexts[id] == context,
             let value = arrangements[id]
         {
-            installSectionCues(value, trackID: id, cachedCues: old?.automaticCues)
+            installSectionCues(value, track: canonical, cachedCues: old?.automaticCues)
             return
         }
         guard !loadedArrangementIsPaused, !analysis.waveform.isEmpty else { return }
@@ -276,7 +276,7 @@ extension ReplicaModel {
             arrangementVersions[id] = MusicalStructureAnalyzer.version
             arrangementContexts[id] = context
             persistArrangement(trackID: id)
-            installSectionCues(value, trackID: id)
+            installSectionCues(value, track: canonical)
         case .failed(let message): status = message
         case .cancelled: break
         }
@@ -313,18 +313,26 @@ extension ReplicaModel {
         }
     }
     private func installSectionCues(
-        _ arrangement: TrackArrangement, trackID: String, cachedCues: [Int: PerformanceCue]? = nil
+        _ arrangement: TrackArrangement, track: Track, cachedCues: [Int: PerformanceCue]? = nil
     ) {
         guard
             arrangement.sections.contains(where: {
                 $0.role != .unknown || $0.behaviour != .sustaining || !$0.name.isEmpty
             })
         else { return }
+        let trackID = track.id
         let old = performance.cues[trackID] ?? [:]
         let prepared = performance.sectionCueTracks?.contains(trackID) == true
+        let sections = if !prepared, let timing = track.timing {
+            arrangement.barAlignedPresentation(on: timing, fileEnd: Double(track.analysis.frameCount))?.sections
+                ?? arrangement.sections
+        } else {
+            arrangement.sections
+        }
+        let reuseCachedCues = old.isEmpty && !prepared && sections == arrangement.sections
         let candidates =
-            (old.isEmpty && !prepared ? cachedCues : nil)
-            ?? SectionCueAllocator.allocate(sections: arrangement.sections, existing: old, alreadyPrepared: prepared)
+            (reuseCachedCues ? cachedCues : nil)
+            ?? SectionCueAllocator.allocate(sections: sections, existing: old, alreadyPrepared: prepared)
         let deleted = performance.traktorCueHistory?[trackID]?.protectedEmptySlots ?? []
         let cues = candidates.filter { old[$0.key] != nil || !deleted.contains($0.key) }
         guard cues != old || !prepared else { return }
@@ -393,7 +401,7 @@ extension ReplicaModel {
         corrected.distinguishAdjacentSectionColours()
         arrangements[track.id] = corrected
         persistArrangement(trackID: track.id)
-        installSectionCues(corrected, trackID: track.id)
+        installSectionCues(corrected, track: library.track(id: track.id) ?? track)
         return true
     }
     func displayedLandmark(_ landmark: ArrangementLandmark, deck: DeckID) -> ArrangementLandmark? {

@@ -1,9 +1,9 @@
 import AppKit
 import Foundation
 import SwiftUI
-import TDJCore
 import Testing
 
+@testable import TDJCore
 @testable import TDJInterface
 
 @MainActor private func arrangementFixture(prepareSections: Bool = true) async throws -> (ReplicaModel, URL, Track) {
@@ -138,6 +138,59 @@ import Testing
     #expect(cues[4]?.frame == 0.25 * rate)
     #expect(cues[5] == nil)
     #expect(model.arrangements[track.id] == saved)
+    await model.finishForShutdown()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func cachedSectionCuesUseTheSavedBarGridWhenFirstInstalled(hasManualCue: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rate = 44_100.0
+    let end = 12 * rate
+    let analysis = AudioAnalysis(
+        implementation: "fixture", configurationID: "fixture", contentSHA256: String(repeating: "a", count: 64),
+        sampleRate: rate, frameCount: Int64(end), channelCount: 2, waveformFramesPerBin: 512, waveform: [],
+        bpm: 120, beatAnchorFrame: 0, tempoConfidence: 1, key: nil, keyConfidence: 0, chroma: [], timbre: [])
+    var track = try Track(title: "Saved sections", mediaFilename: "fixture.wav", analysis: analysis)
+    track.preparation.grid = try BeatGrid(bpm: 120, anchorFrame: 0.25 * rate, sampleRate: rate)
+    track.preparation.gridIsManual = true
+    let store = try WorkspaceStore(root: root)
+    var library = LibrarySnapshot()
+    library.tracks = [track]
+    try store.save(library)
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    model.adoptLibrary(library)
+    model.loaded[.a] = track.id
+
+    let rawBoundary = 4.125 * rate
+    let arrangement = TrackArrangement(sections: [
+        .init(start: 0, end: rawBoundary, role: .instrumental),
+        .init(start: rawBoundary, end: end, role: .instrumental),
+    ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+    let cache = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256,
+        configuration: analysis.configurationID, context: .init(track: track), arrangement: arrangement,
+        automaticCues: SectionCueAllocator.allocate(sections: arrangement.sections, existing: [:], alreadyPrepared: false))
+    try cache.write(to: model.arrangementURL(track.id))
+    let manual = PerformanceCue(frame: 123)
+    if hasManualCue { model.performance.cues[track.id] = [0: manual] }
+
+    _ = try await model.prepareLibraryArrangement(track: track, source: nil)
+    let sections = try #require(model.sectionPresentation(deck: .a, track: track)).sections
+    #expect(sections.map(\.start) == [0.25 * rate, 4.25 * rate])
+    #expect(sections[0].colourHex != sections[1].colourHex)
+    let cues = try #require(model.performance.cues[track.id])
+    let firstSectionSlot = hasManualCue ? 1 : 0
+    #expect(cues[firstSectionSlot]?.frame == sections[0].start)
+    #expect(cues[firstSectionSlot + 1]?.frame == sections[1].start)
+    #expect(cues[firstSectionSlot + 1]?.sectionColour == sections[1].colourHex)
+    if hasManualCue { #expect(cues[0] == manual) }
+    #expect(model.arrangements[track.id] == arrangement)
+
+    let savedCue = PerformanceCue(frame: 4.5 * rate)
+    model.performance.cues[track.id]?[firstSectionSlot + 1] = savedCue
+    _ = try await model.prepareLibraryArrangement(track: track, source: nil)
+    #expect(model.performance.cues[track.id]?[firstSectionSlot + 1] == savedCue)
     await model.finishForShutdown()
 }
 

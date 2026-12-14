@@ -151,6 +151,12 @@ The build 368 Mac regression moved the grid by 250 ms. The section started on th
 
 All 16 focused Mac cases passed. They cover the edited fixed grid, adaptive downbeats, Hot Cue promotion and both decks' section colours in normal, FX and Freeze views. The original failure and passing logs are in `TestBuilds/r1060-suggested-downbeats/`.
 
+#### Automatic Hot Cues from saved sections
+
+On build 369 source, a saved arrangement started at 0 and 4.125 seconds. The waveform showed its section colours at 0.25 and 4.25 seconds on the saved grid. On first load, both automatic Hot Cues used the raw saved section times.
+
+New automatic Hot Cues now use the section positions and colours projected onto the saved fixed or adaptive grid when one is available. Eight focused Mac cases passed. They cover the initial empty bank, a bank with a manual cue, a later saved cue edit and idle section preparation. The fixture also checks distinct colours for neighbouring sections with the same role. The failure and passing results are in `TestBuilds/r1061-cached-section-cues/`.
+
 ### Waveform signal before drawing
 
 The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At the finest level, both apps use 64 samples per bin. Both put the 60 Hz, 1 kHz and 6 kHz tones in their expected dominant lanes. The original reducer uses six levels. The current GenErik band waveform uses four.
