@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-RC 6 was first signed as iPad test build 356 from source `c5cd8e32`. It combines the build 355 feature line with the separate Sync, Loop Off and Stutter work. The app reports version 2.0.0 and enables developer controls. Build 359 is on the A10X for the Z1 comparison. The latest signed follow-up is build 364. Public release approval remains open. [Build 356](../testing/builds/356.json) · [Build 359](../testing/builds/359.json) · [Build 363](../testing/builds/363.json) · [Build 364](../testing/builds/364.json)
+RC 6 was first signed as iPad test build 356 from source `c5cd8e32`. It combines the build 355 feature line with the separate Sync, Loop Off and Stutter work. The app reports version 2.0.0 and enables developer controls. Build 359 is on the A10X for the Z1 comparison. The latest signed follow-up is build 365. Public release approval remains open. [Build 356](../testing/builds/356.json) · [Build 359](../testing/builds/359.json) · [Build 363](../testing/builds/363.json) · [Build 364](../testing/builds/364.json) · [Build 365](../testing/builds/365.json)
 
 ## Included work
 
@@ -30,6 +30,8 @@ Build 359 aligns saved section colours to the displayed bars and uses a more sat
 Build 363 keeps a selected loop when Play arrives during stream preparation. A second Play cancels the pending start. The Mac two-deck transition and live Hot Cue replay passed on its source. The five-minute recording rehearsal saved every captured frame without a missed deadline. [Cold-loop Play](tdj1-performance-2.0.md#play-after-a-cold-loop-selection) · [Five-minute rehearsal](tdj1-performance-2.0.md#build-363-five-minute-rehearsal)
 
 Build 364 shows the BPM used to rank the iPad recommendation list. It uses the master BPM for a playing synced reference and the source BPM otherwise. The candidate ordering follows R638. [Build 364](../testing/builds/364.json) · [Recommendation check](tdj1-performance-2.0.md#recommendation-tempo-while-mixing)
+
+Build 365 opens the selected Music track while the saved workspace loads. The first-load Mac test kept the saved identity and cue and played the queued track. The paired cold-launch timing remains open. [Build 365](../testing/builds/365.json) · [Startup evidence](tdj1-performance-2.0.md#first-music-track-after-launch)
 
 ## Public release gates
 

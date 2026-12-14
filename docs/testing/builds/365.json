@@ -1,0 +1,21 @@
+{
+  "notes": "R1055. Open the first Music track while the saved workspace loads.",
+  "sourceCommit": "44d91c85e8f1489808aaadff85357ac4e8c1c138",
+  "sourceSHA256": "fc281a8932a3c80c48d17c912d413a2b5f59ec0d00c711ddf99b7813d9292dde",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 197.1,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-365.log",
+  "build": 365,
+  "app": "TestBuilds/ipad/365/GenErikDJ.app",
+  "appSHA256": "b30f434229f0ab5723ea261a5734d2f42385f84a8b1569ae503f98e3ede044aa",
+  "state": "ready",
+  "createdUTC": "2026-12-14T01:42:38.628249+00:00",
+  "requestIDs": [
+    "R1055"
+  ],
+  "verification": "Ten focused Mac cases passed. The cold selection requests audio before adopting the workspace. Queued Play uses the original track ID and saved cue, and the other deck stays continuous. The longer first-waveform test stalled and its baseline comparison was inconclusive.",
+  "acceptance": "Cold-launch GenErik DJ. Select a track as soon as the cached Music rows appear and press Play. Note the first waveform and audible start. Check the saved cue and repeat in TDJ1 on the same catalogue."
+}
