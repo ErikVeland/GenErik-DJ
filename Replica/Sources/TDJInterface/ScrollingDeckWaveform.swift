@@ -65,7 +65,7 @@ import SwiftUI
                 let core = model.playback.core
                 let frames = displayFrames ?? PerformanceDisplayFrames(isCaptured: isSceneCaptured)
                 clock.start(on: frames) { [deck, generation] in
-                    core.waveformPosition(deck: deck, generation: generation)
+                    core.waveformDisplayPosition(deck: deck, generation: generation)
                 }
             }
             .onChange(of: isSceneCaptured) { _, captured in

@@ -114,14 +114,19 @@ extension EnvironmentValues {
 @MainActor final class WaveformDisplayClock: ObservableObject, PerformanceDisplayFrameClient {
     @Published private(set) var frame: Double?
     private var frames: PerformanceDisplayFrames?
-    private var read: (() -> (frame: Double, framesPerSecond: Double)?)?
+    private var read: (() -> (frame: Double, framesPerSecond: Double, jumpRevision: UInt64)?)?
     private var previousTime: Double?
+    private var previousJumpRevision: UInt64?
 
-    func start(on frames: PerformanceDisplayFrames, read: @escaping () -> (frame: Double, framesPerSecond: Double)?) {
+    func start(
+        on frames: PerformanceDisplayFrames, read: @escaping () -> (frame: Double, framesPerSecond: Double, jumpRevision: UInt64)?
+    ) {
         stop()
         self.frames = frames
         self.read = read
-        frame = read()?.frame
+        let sample = read()
+        frame = sample?.frame
+        previousJumpRevision = sample?.jumpRevision
         frames.add(self)
     }
 
@@ -133,7 +138,7 @@ extension EnvironmentValues {
         defer { previousTime = time }
         guard let sample = read?() else { return }
         var next = sample.frame
-        if let frame, let previousTime {
+        if sample.jumpRevision == previousJumpRevision, let frame, let previousTime {
             let elapsed = time - previousTime
             let distance = sample.frame - frame
             let step = elapsed * sample.framesPerSecond
@@ -143,6 +148,7 @@ extension EnvironmentValues {
                 next = frame + (abs(step) < abs(distance) ? step : distance)
             }
         }
+        previousJumpRevision = sample.jumpRevision
         if frame != next { frame = next }
     }
 
@@ -150,6 +156,7 @@ extension EnvironmentValues {
         frames?.remove(self)
         frames = nil
         previousTime = nil
+        previousJumpRevision = nil
         read = nil
     }
 }

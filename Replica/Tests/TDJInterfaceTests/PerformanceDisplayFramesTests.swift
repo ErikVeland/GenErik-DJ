@@ -1,3 +1,4 @@
+import TDJCore
 import Testing
 
 @testable import TDJInterface
@@ -18,8 +19,8 @@ import Testing
     let b = WaveformDisplayClock()
     var positionA = 10_000.0
     var positionB = 90_000.0
-    a.start(on: frames) { (positionA, 48_000) }
-    b.start(on: frames) { (positionB, 24_000) }
+    a.start(on: frames) { (positionA, 48_000, 0) }
+    b.start(on: frames) { (positionB, 24_000, 0) }
     let drag = PanelDragFrames()
     var translations: [Double] = []
     drag.move(to: 4, on: frames) { translations.append($0) }
@@ -107,7 +108,7 @@ import Testing
     var reads = 0
     waveform.start(on: frames) {
         reads += 1
-        return (frame, 48_000)
+        return (frame, 48_000, 0)
     }
     frames.deliverFrame(at: 1)
     frame = 250
@@ -125,4 +126,35 @@ import Testing
     let captured = WaveformDisplayCadence.range(isCaptured: true)
     #expect(live.minimum == 30 && live.maximum == 120 && live.preferred == 120)
     #expect(captured.minimum == 30 && captured.maximum == 60 && captured.preferred == 60)
+}
+
+@Test @MainActor func nearbyLiveHotcueMovesOnlyItsOwnWaveformOnTheNextDisplayTick() throws {
+    let core = try SampleTransport(sampleRate: 48_000)
+    let asset = try PCMAsset(interleavedStereo: Array(repeating: 0.15, count: 96_000), sampleRate: 48_000)
+    let a = try core.load(asset, deck: .a, grid: nil, sourceFrame: 4_000, synced: false)
+    let b = try core.load(asset, deck: .b, grid: nil, sourceFrame: 8_000, synced: false)
+    try core.play(deck: .a, generation: a)
+    try core.play(deck: .b, generation: b)
+    _ = core.renderBusesOffline(frames: 512)
+
+    let display = PerformanceDisplayFrames()
+    let left = WaveformDisplayClock()
+    let right = WaveformDisplayClock()
+    left.start(on: display) { core.waveformDisplayPosition(deck: .a, generation: a) }
+    right.start(on: display) { core.waveformDisplayPosition(deck: .b, generation: b) }
+    display.deliverFrame(at: 1)
+    let peer = try #require(left.frame)
+    let original = try #require(right.frame)
+
+    try core.submit(.playingHotcue(original + 1_440, .b, b))
+    display.deliverFrame(at: 1.001)
+    #expect(right.frame == original)
+    let rendered = core.renderBusesOffline(frames: 512)
+    let landed = try #require(core.waveformPosition(deck: .b, generation: b)?.frame)
+    #expect(landed - original > 1_000 && landed - original < 2_400)
+    display.deliverFrame(at: 1 + 1.0 / 120)
+
+    #expect(right.frame == landed)
+    #expect(abs((left.frame ?? 0) - peer - 352) < 1e-8)
+    #expect(rendered.left.allSatisfy { $0.isFinite && abs($0) > 0.001 })
 }

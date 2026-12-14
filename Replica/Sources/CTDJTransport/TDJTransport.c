@@ -85,7 +85,7 @@ typedef struct {
     uint64_t stem_mix;
     uint32_t stem_sends;
     bool stem_split;
-    uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame;
+    uint64_t generation, last_start, last_master_audio_frame, scratch_keylock_return_frame, waveform_jump_revision;
     uint64_t scratch_resume_at, stopped_report_frame, jump_request_frame, splice_command;
     uint64_t terminal_flux_fade_start, terminal_flux_end;
     uint64_t pad_preview_return_frame;
@@ -143,7 +143,7 @@ typedef struct {
 
 // Atomic fields make the snapshot race-free under the C memory model.
 typedef struct {
-    _Atomic uint64_t generation, last_start, last_master_audio_frame;
+    _Atomic uint64_t generation, last_start, last_master_audio_frame, waveform_jump_revision;
     _Atomic int32_t state, synced, keylock, groove_sync;
     _Atomic uint8_t sync_phase;
     _Atomic bool hotcue_hold;
@@ -5666,6 +5666,7 @@ static void publish(tdj_engine *e) {
         publish_stutter(&p->pending_stutter, &d->pending_stutter, d->touch_active && d->jump_pending && !d->jump_loop);
         atomic_store(&p->generation, d->generation);
         atomic_store(&p->last_start, d->last_start);
+        atomic_store(&p->waveform_jump_revision, d->waveform_jump_revision);
         atomic_store(&p->last_master_audio_frame, d->last_master_audio_frame);
         atomic_store(&p->state, d->state);
         atomic_store(&p->synced, d->synced);
@@ -5844,6 +5845,7 @@ tdj_engine *tdj_engine_create(double rate, double gain) {
         atomic_deck *p = &e->published[i];
         atomic_init(&p->generation, 0);
         atomic_init(&p->last_start, 0);
+        atomic_init(&p->waveform_jump_revision, 0);
         atomic_init(&p->last_master_audio_frame, 0);
         atomic_init(&p->state, 0);
         atomic_init(&p->synced, 0);
@@ -7693,6 +7695,8 @@ static int apply(tdj_engine *e, tdj_command c, double *cold_slice_deadline, tdj_
                 d->continuing = destination;
             }
             d->position = destination;
+            if (hotcue)
+                ++d->waveform_jump_revision;
             d->stutter_index = proposed.stutter_index;
             d->jump_pending = false;
             if (d->state == TDJ_ENDED)
@@ -10594,8 +10598,9 @@ uint64_t tdj_rendered_output_frame(const tdj_engine *e) {
     return atomic_load_explicit(&e->published_frame, memory_order_relaxed);
 }
 
-bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, double *position, double *frames_per_second) {
-    if (!e || deck < 0 || deck >= TDJ_DECK_COUNT || !position || !frames_per_second)
+bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, double *position, double *frames_per_second,
+                                uint64_t *jump_revision) {
+    if (!e || deck < 0 || deck >= TDJ_DECK_COUNT || !position || !frames_per_second || !jump_revision)
         return false;
     atomic_deck *p = &e->published[deck];
     for (int attempt = 0; attempt < 3; ++attempt) {
@@ -10605,6 +10610,7 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
         bool follows = atomic_load(&p->generation) == generation && atomic_load(&p->state) == TDJ_PLAYING &&
                        !atomic_load(&p->touch_active);
         double frame = atomic_load(&p->position);
+        uint64_t revision = atomic_load(&p->waveform_jump_revision);
         double performance_rate = atomic_load(&p->performance_rate);
         double rate = atomic_load(&p->source_sample_rate) * atomic_load(&p->rate) * performance_rate;
         if (atomic_load(&p->hotcue_hold))
@@ -10622,6 +10628,7 @@ bool tdj_read_waveform_position(tdj_engine *e, int deck, uint64_t generation, do
         if (before == atomic_load(&e->snapshot_sequence)) {
             *position = frame;
             *frames_per_second = rate;
+            *jump_revision = revision;
             return follows;
         }
     }

@@ -61,6 +61,14 @@ One Mac replay recorded the whole transition from deck A through a cold 20-minut
 
 After a six-second centre blend, the recorder saved all 477,568 frames at 48 kHz with zero drops. The saved 24-bit AIFF differed from rendered master samples by at most half of one quantisation step. Both tracks appeared in the text and XML tracklists. The replay used generated audio, original Z1 input reports and the offline Mac renderer. The physical comparison and sustained acceptance stay open. The probe, take and checksums are in `TestBuilds/r994-recorded-transition-373/`. [Build record](../testing/builds/373.json) · [A10X run](#first-a10x-pass)
 
+### Waveform position after a nearby Hot Cue
+
+The Mac clock replay fed two playing decks at 48 kHz through 256- and 512-frame audio callbacks and 60 and 120 simulated display ticks per second. Steady scrolling advanced on every tick. After a forward Hot Cue 30 ms ahead of the current source position, 11 of the 16 timing combinations still showed the old relative waveform position a second later. The renderer had advanced by 24.2 ms after cue pre-roll. The display treated that advance as routine movement and carried the error forward at playback speed.
+
+The transport now reports when a live pad commits a jump. On the next display tick, that deck uses the new source position directly. All 16 nearby cues matched the reported position on their first displayed tick and had no additional lag after one second. The other deck scrolled without a hold in all 16 far-cue controls. The complete Z1 transition saved all 477,568 audio frames with zero drops. Its AIFF was byte-for-byte identical to the build 373 replay.
+
+The replay tests the clock input to the waveform. Actual frame presentation and the Inspector Norse freeze still need the paired A10X check. Evidence is in `TestBuilds/r994-waveform-cadence-374/`.
+
 ### Play after a cold loop selection
 
 Keep deck A on the master while deck B is stopped. Select a loop in a part of B that has not been read yet, then press Play. On build 362 source, Play cancelled the loop's stream preparation and started B at the old position. The replay selected a loop at 2–3 seconds. The renderer left the loop off and played from the file start. A stayed on its original clock.
