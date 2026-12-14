@@ -37,6 +37,8 @@ All seven focused cold-load variants and the Z1 channel-label check passed. The 
 
 On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with iPadOS `17.7.11`. GenErik DJ build 368 replaced build 359 and iPadOS accepted the launch. The paired mix and Inspector Norse Hot Cue retest await Erik's results. [Build 368 installation record](../testing/builds/368.json)
 
+A later read-only check confirmed both versions on the USB-connected A10X. Build 375 is signed and available for a separate handover. It corrects the scrolling waveform after a nearby live Hot Cue. [Build 375](../testing/builds/375.json)
+
 Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
 
 1. Keep deck A on the master and cue deck B in the headphones. Start B with Sync on.
@@ -51,7 +53,7 @@ If a fault repeats, record the app, build, track, bar and action. Fix the first 
 
 Use the result of the ordinary mix before attaching Instruments. If Inspector Norse freezes, note the cue number, loop state and whether the master and headphones keep playing. Leave the app open for capture. During a separate repeat, start Instruments Time Profiler before pressing the recorded cue. Use the app's process and keep the original trace. If capture or export fails, keep the failure output with the build and the observed audio state.
 
-Build 371 has a copy of its debug symbols in the signed build archive. The Mac check matched the binary UUID and mapped both Hot Cue handlers to Swift source lines. Build 368's app binary resolves the pad handler. A device trace is still needed to locate a recurring freeze. [Build 371 symbols](../testing/builds/371.json)
+The device crash list had no GenErik DJ report dated after 5 December. It contains no stack for the reported Inspector Norse freeze. The Mac check matched build 371's signed binary and debug symbols and mapped both Hot Cue handlers to Swift source lines. Build 368's app binary resolves the pad handler. Build 375's signed archive also contains matching debug symbols. A device trace is still needed to locate a recurring freeze. [Build 371 symbols](../testing/builds/371.json) · [Build 375 symbols](../testing/builds/375.json)
 
 ### Remaining device coverage
 

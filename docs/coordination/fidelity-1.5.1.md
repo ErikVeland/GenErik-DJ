@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 14 December build 375 source benchmark
+
+The checkout at `4975f44c` matches the app and benchmark inputs for signed build 375 source `8c036aa2`. All 37 frozen Mac tests and six review tests passed. All 12 archived TDJ1 probe groups completed. The additional archive runs reproduced the Z1 combined-read difference, 48 live cue and source-read cases, and 96 decoded-media first starts. The build 375 Mac transition also saved all 477,568 audio frames with zero drops and matched the build 373 recording byte for byte.
+
+The reviewed result is **16 matches, 7 differences and 17 unverified cases**. Confirmed matches account for **39.40 points**. Differences account for 19.60 points and open cases account for 41.00. The upper bound is **80.40%** if all open cases match. The nearby Hot Cue now updates the detail waveform at its next simulated display tick. Physical display pacing, touch timing and the Inspector Norse freeze remain open. The original 5,999-entry NML is still unavailable for P05. Keep the result, evidence hashes and hardware inventory in `TestBuilds/r994-build-375-rubric/`. [Build 375](../testing/builds/375.json) · [Current release gates](handover-2.0-rc6.md#public-release-gates)
+
 ### 14 December build 373 source benchmark
 
 The checkout used for the benchmark matches the app inputs of signed build 373 source `6cc8e3d0`. All 37 selected Mac tests and 12 archived TDJ1 probe groups passed. Four further Mac checks passed across ten cases for relaunch, Z1 input and cue preparation. The archive repeated the first report in the combined length-prefixed Z1 read, sent representative outside cues to Loop In, and selected frame 0 or 5 in all 48 fresh relaunches.

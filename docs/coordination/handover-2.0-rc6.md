@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-**Build 368**, from app source `08cedeb1`, is installed on the A10X alongside TDJ1 `1.6.8.67`. The paired mix and Inspector Norse retest await Erik's results. RC 6 started with signed iPad test build 356 and includes the build 355 feature line and the Sync, Loop Off and Stutter work. The test app reports version 2.0.0 with developer controls enabled. [Current build](../testing/builds/368.json) · [Original RC build](../testing/builds/356.json)
+**Build 375**, from app source `8c036aa2`, is the latest signed RC 6 test app. The connected A10X still has build 368 alongside TDJ1 `1.6.8.67`. The paired mix and Inspector Norse retest await Erik's results. RC 6 started with signed iPad test build 356 and includes the build 355 feature line and the Sync, Loop Off and Stutter work. The test app reports version 2.0.0 with developer controls enabled. [Latest signed build](../testing/builds/375.json) · [Installed build](../testing/builds/368.json) · [Original RC build](../testing/builds/356.json)
 
 ## Included work
 
@@ -21,6 +21,8 @@ Build 368's source and archived app hashes match the build record. Its code sign
 
 The build 368 source passed the full Mac transition, three distinct live Hot Cue recalls and the five-minute two-deck rehearsal. The rehearsal saved all 14,400,000 captured stereo frames, with zero audio and control deadline misses. The reviewed rubric has 16 matches, 7 differences and 17 unverified cases. [Transition and score](fidelity-1.5.1.md#14-december-build-368-source-benchmark) · [Sustained rehearsal](tdj1-performance-2.0.md#build-368-five-minute-rehearsal)
 
+The signed build 375 source passed the 37 frozen Mac tests and six review tests. All 12 archived reference probe groups completed. Its review retains the same 16 matches, 7 differences and 17 unverified cases. [Build 375 evidence](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
+
 On the initial build 356 candidate, 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. That check found ten existing absolute paths to local TDJ1 analysis captures.
 
 ## Signed follow-ups
@@ -37,16 +39,18 @@ Build 365 opens the selected Music track while the saved workspace loads. The fi
 
 Build 366 applies channel EQ and Filter after the deck FX rack. The Mac comparison preserved the master, cue and recording through a simulated same-port restart with a buffered Delay tail. Build 367 makes suggested landmarks and promoted Hot Cues use the displayed bar after a grid edit. Build 368 recovers complete frames left after an interrupted take. The Mac fault check recovered all 8,192 frames byte for byte. [Build 366](../testing/builds/366.json) · [Build 367](../testing/builds/367.json) · [Recording recovery](tdj1-performance-2.0.md#recover-a-recording-after-an-app-stop)
 
-Build 369 makes the suggested first downbeat follow the edited bar in the Sections editor and when promoted to a Hot Cue. Build 370 also aligns newly created automatic Hot Cues with the displayed section bars when it loads a saved arrangement. Build 370 is signed for the next handover. [Build 369](../testing/builds/369.json) · [Build 370](../testing/builds/370.json) · [Cached cue evidence](tdj1-performance-2.0.md#automatic-hot-cues-from-saved-sections)
+Build 369 makes the suggested first downbeat follow the edited bar in the Sections editor and when promoted to a Hot Cue. Build 370 also aligns newly created automatic Hot Cues with the displayed section bars when it loads a saved arrangement. [Build 369](../testing/builds/369.json) · [Build 370](../testing/builds/370.json) · [Cached cue evidence](tdj1-performance-2.0.md#automatic-hot-cues-from-saved-sections)
+
+Builds 371 to 373 keep cue names, colours and cleared slots through section preparation. Build 374 removes the full Music catalogue scan from the live recommendation lookup. Build 375 keeps the detail waveform in step after a nearby live Hot Cue. The full Mac transition on build 375 source saved 477,568 frames with zero drops and matched the build 373 recording byte for byte. [Browser timing](tdj1-performance-2.0.md#ready-the-recommendation-seed-without-scanning-the-catalogue) · [Waveform replay](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue)
 
 ## Public release gates
 
 1. Compare the complete two-deck transition on the A10X with the original Z1. Include the R1046 Inspector Norse freeze retest and the first section colour boundary. Fix the first reproducible performance issue and repeat the transition. If it passes, run the sustained set and interruption checks. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)
-2. Close the remaining TDJ1 rubric cases and record Erik's decisions on behaviours that differ. Keep the results tied to the source that ran. [Reviewed score](fidelity-1.5.1.md#14-december-build-368-source-benchmark)
+2. Close the remaining TDJ1 rubric cases and record Erik's decisions on behaviours that differ. Keep the results tied to the source that ran. [Reviewed score](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
 3. Qualify rekordbox, Traktor Pro and Serato in that order. For each exact vendor version, update one existing entry in both directions, verify the same entry after the vendor app restarts and prove writable access through the iPad file provider. The first test needs a disposable signed-in rekordbox collection and its native export. [Vendor gates](external-library-sync-2.0.md#acceptance) · [First native rekordbox test](../testing/rekordbox-roundtrip.md#first-native-check-with-one-hot-cue)
 4. Obtain Erik's final release approval after the physical, fidelity and vendor gates pass. [Release plan](../superpowers/plans/2026-12-10-tdj1-release-plan.md)
 
-### Unverified cases on build 368
+### Unverified cases on build 375
 
 | Cases | Evidence needed to close them |
 | --- | --- |
@@ -57,7 +61,7 @@ Build 369 makes the suggested first downbeat follow the edited bar in the Sectio
 | P05 | Recover the original 5,999-entry NML used for R843. Match its retained hash before comparing the import. |
 | S05 | Compare backup restore, preparation conflict and contextual help in both apps from the same starting state. |
 
-### Confirmed differences on build 368
+### Confirmed differences on build 375
 
 | Cases | Current behaviour and open decision |
 | --- | --- |

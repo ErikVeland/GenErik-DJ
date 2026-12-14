@@ -54,9 +54,10 @@ The [2.0 performance execution record](../../coordination/tdj1-performance-2.0.m
   - The build 345 source run passed all 37 host tests on repeat. The stereo Play comparison confirms a T05 difference. [Reviewed result](../../coordination/fidelity-1.5.1.md#13-december-build-345-source-benchmark)
   - The build 349 source run passed all 37 host tests and ran all 12 archive groups. The reviewed result measures T05 and B04 on this app source. [Reviewed result](../../coordination/fidelity-1.5.1.md#13-december-build-349-source-benchmark)
   - The build 368 source run passed all 37 selected Mac tests and 12 archive probe groups. The reviewed result includes the complete transition and the fresh session start comparison. [Reviewed result](../../coordination/fidelity-1.5.1.md#14-december-build-368-source-benchmark)
+  - The build 375 source run passed all 37 selected Mac tests and six review tests. All 12 archive probe groups completed. The full Mac transition recorded the same audio as build 373. [Reviewed result](../../coordination/fidelity-1.5.1.md#14-december-build-375-source-benchmark)
 - [x] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
-  - The build 368 handover lists each unverified case and confirmed difference with the test or decision still required. [Unverified cases](../../coordination/handover-2.0-rc6.md#unverified-cases-on-build-368) · [Confirmed differences](../../coordination/handover-2.0-rc6.md#confirmed-differences-on-build-368)
+  - The build 375 handover lists each unverified case and confirmed difference with the test or decision still required. [Unverified cases](../../coordination/handover-2.0-rc6.md#unverified-cases-on-build-375) · [Confirmed differences](../../coordination/handover-2.0-rc6.md#confirmed-differences-on-build-375)
   - R1050 resolved the active-loop part of B04 for the default workflow. Verify the remaining saved-position difference on the iPad and record the release decision. [Session evidence](../../coordination/tdj1-performance-2.0.md#first-play-after-relaunch)
 - [x] **Step 4: Record the score and remaining comparisons**
   - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.

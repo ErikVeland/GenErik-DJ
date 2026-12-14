@@ -55,6 +55,8 @@ The **CUE / GRID / INFO** action and **Update Collection** return cues, beat pos
 
 The [single-cue XML probe](../testing/rekordbox-roundtrip.md#first-native-check-with-one-hot-cue) starts from the actual disposable export and moves pad A on an existing track. The receipt checks that the track ID and unrelated preparation data survive. The check awaits a signed-in rekordbox session with an empty test collection. The XML probe remains the first qualification step. If it fails to update the existing entry, capture that result before testing the device route. Use a disposable device export from the same test collection and compare the Collection IDs before and after **Update Collection**. Confirm access to the same files through the iPad document picker before choosing this path for a connector.
 
+On 14 December, the Mac application folders and indexed app inventory contained no rekordbox bundle. The first native restart and same-entry read-back still need the disposable signed-in setup. The existing host tests verify the probe and staged edits.
+
 ### Native rekordbox database captures
 
 The pinned public XML exports report versions 5.8.6 and 6.6.2. Both pass the collection XML reader. Each has six tracks and 11 grid markers. The 5.8.6 export also holds eight memory cues and four playlist memberships. The 6.6.2 export has zero position marks and zero playlist memberships. [pyrekordbox XML example](https://pyrekordbox.readthedocs.io/en/stable/tutorial/xml.html) · [Pinned public fixtures](https://github.com/dylanljones/pyrekordbox/tree/50b4604d98dfd52740aa9e76d80c3a32dfa451ba/.testdata)
