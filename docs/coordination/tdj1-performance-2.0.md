@@ -71,4 +71,21 @@ The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At th
 | Coarser tone records | Each of the first three lanes differed from a simple peak merge. The fourth lane matched all 186 peak merges. | Each coarser lane took the maximum of four finer bins. |
 | High-band peak for seven isolated impulses | One or two bins after the input bin. | In the input bin for all seven. |
 
-These comparisons use synthetic mono input in the archive and the same samples on both GenErik channels. The position results precede viewport mapping. W03 still differs. Trace the decoder's input scaling and the original plot's level and alignment choices before changing production rendering. The A10X W05 frame pacing check remains open. Logs are in `TestBuilds/r994-waveform-signal/`. [Archived reducer replay](../../tools/fidelity/arm_waveform_reducer.py)
+These comparisons use synthetic mono input in the archive and the same samples on both GenErik channels. The position results precede viewport mapping. W03 still differs. The detail plot replay below traces level selection and alignment. The original decoder input scale remains open. The A10X W05 frame pacing check remains open. Logs are in `TestBuilds/r994-waveform-signal/`. [Archived reducer replay](../../tools/fidelity/arm_waveform_reducer.py)
+
+
+### Waveform detail during zoom
+
+The archived detail plot doubles the raster pixel interval when it samples the cached waveform. It moves through the six levels at 64, 128, 256, 512 and 1,024 source frames per raster pixel. It interpolates between records at each level. The GenErik plot interpolates below 64 frames per pixel and takes the maximum of overlapping bins at wider settings.
+
+The paired replay uses 168 isolated attacks at 44.1 kHz across 14 zoom scales and four viewport origins. It measures the high-band crest at the geometry each renderer produces for a 256-pixel tile. A positive offset places the crest after the source impulse.
+
+| Source frames per raster pixel | TDJ1 crest offset | GenErik crest offset |
+| --- | ---: | ---: |
+| 8 | +7.59 to +16.18 px | −3.50 to +4.00 px |
+| 48 | +1.33 to +3.43 px | −0.81 to +0.50 px |
+| 128 | −0.76 to +0.10 px | −0.24 to +0.50 px |
+
+The archive's reducer timing difference reaches the geometry and changes with zoom. A single waveform offset would move attacks too far at some zoom levels. Keep the current renderer for the build 359 mix. The next waveform comparison must use decoded stereo kick and snare passages at the normal mix and close grid views. Measure attack spacing and quiet gaps against the bar lines. The paired A10X run still supplies physical presentation and touch timing evidence for W05.
+
+The archive replay supplies the reduced blocks directly to the geometry routine and captures the vertices before OpenGL. The host fixture uses the production GenErik band and column types. Logs are in `TestBuilds/r994-waveform-signal/`. [Archive replay](../../tools/fidelity/arm_waveform_viewport.py) · [GenErik replay](../../tools/fidelity/check_waveform_viewport.swift)

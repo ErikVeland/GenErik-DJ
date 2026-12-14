@@ -31,7 +31,9 @@ R994 traced the `session.xml` writer on the supplied archive. It stores loop bou
 
 Static inspection of ARMv7 build 1.6.8.67 traced the tile builder at `0xe0fc8`. It checks five cached entries at `0xe11ca–0xe121c`. A hit updates the reuse counter. A miss selects the least recently used entry and fills it.
 
-The separate waveform reducer at `0x1721c` accepts mono sample values and emits four signed 16-bit values per record. The 60 Hz, 1 kHz and 6 kHz fixtures show distinct low, mid and high lanes. A 2,048-sample block has six resolutions from 64 to 2,048 samples per record. The coarser band values include processing beyond taking the maximum of their children. The decoder input scale and the final display mapping still need a paired check. [Reducer replay](../../tools/fidelity/arm_waveform_reducer.py) · [GenErik comparison](../../docs/coordination/tdj1-performance-2.0.md#waveform-signal-before-drawing)
+The separate waveform reducer at `0x1721c` accepts mono sample values and emits four signed 16-bit values per record. The 60 Hz, 1 kHz and 6 kHz fixtures show distinct low, mid and high lanes. A 2,048-sample block has six resolutions from 64 to 2,048 samples per record. The coarser band values include processing beyond taking the maximum of their children. The original decoder input scale remains open. [Reducer replay](../../tools/fidelity/arm_waveform_reducer.py) · [GenErik comparison](../../docs/coordination/tdj1-performance-2.0.md#waveform-signal-before-drawing)
+
+At `0x3126f0`, the detail plot selects a level with `floor(log2(framesPerRasterPixel / 32))` and clamps the level to the six available resolutions. The three drawing routines interpolate adjacent records and emit geometry on a two-raster-pixel interval. The archive replay captures the vertices before OpenGL for 168 impulses across zoom and viewport offsets. [Viewport replay](../../tools/fidelity/arm_waveform_viewport.py) · [Paired geometry](../../docs/coordination/tdj1-performance-2.0.md#waveform-detail-during-zoom)
 
 ## Binary evidence for the display update loop
 
