@@ -1,0 +1,26 @@
+{
+  "notes": "Keep Hot Cue slots empty when a reviewed library edit clears them.",
+  "sourceCommit": "6cc8e3d062313b3cdcbc932d0612a696889050ff",
+  "sourceSHA256": "3417fccbefa046a16aa323de4bba5116bd6959d8b2cf197e456bb1e0b5b24ccc",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 147.76,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-373.log",
+  "build": 373,
+  "app": "TestBuilds/ipad/373/GenErikDJ.app",
+  "appSHA256": "9f656414fc199d21ad66af7c9883757242209fe03aad506b9277f8b96d398333",
+  "state": "ready",
+  "createdUTC": "2026-12-14T04:13:00.829535+00:00",
+  "requestIDs": ["R1065"],
+  "verification": "The Mac fixture reproduced automatic section preparation filling a cleared pad A. With the fix, pad A stayed empty and a repeat review proposed no edits. All 15 focused cases passed.",
+  "acceptance": "Apply a reviewed cue move from pad A to pad B on a linked track. Load it and let section preparation finish. Check that pad A stays empty and repeat the cue review.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/373/GenErikDJ.app.dSYM",
+    "sha256": "babf88de94fd7f0b6858bd91233a4679f0d1052d957b1d4deb04c940284c803e",
+    "uuids": {
+      "arm64": "AB54B017-4902-3BA9-A289-686E0BB97655"
+    }
+  }
+}
