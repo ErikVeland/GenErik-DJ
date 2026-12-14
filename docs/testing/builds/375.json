@@ -14,7 +14,7 @@
   "state": "ready",
   "createdUTC": "2026-12-14T04:44:50.880739+00:00",
   "requestIDs": ["R1067"],
-  "verification": "All 16 focused Mac tests passed. The first display tick matched the reported source position in all 16 nearby Hot Cue replay cases. The full Z1 transition saved all 477,568 audio frames, with zero drops. Its AIFF matched the build 373 replay byte for byte.",
+  "verification": "All 16 focused Mac tests passed. The first display tick matched the reported source position in all 16 nearby Hot Cue replay cases. The full Z1 transition saved all 477,568 audio frames, with zero drops. Its AIFF matched build 373 byte for byte. The five-minute Mac rehearsal saved all 14,400,000 frames with zero audio and control deadline misses, zero recording drops and no interior silence.",
   "acceptance": "Play both decks on the A10X with the original Z1. Press a Hot Cue as its marker approaches the playhead. Check that the detail waveform reaches the cue when the audio does and that the other deck continues. Repeat the Inspector Norse Hot Cue from the active loop and check for the reported freeze.",
   "debugSymbols": {
     "path": "TestBuilds/ipad/375/GenErikDJ.app.dSYM",

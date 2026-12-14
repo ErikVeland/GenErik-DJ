@@ -23,6 +23,8 @@ The build 368 source passed the full Mac transition, three distinct live Hot Cue
 
 The signed build 375 source passed the 37 frozen Mac tests and six review tests. All 12 archived reference probe groups completed. Its review retains the same 16 matches, 7 differences and 17 unverified cases. [Build 375 evidence](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
 
+Build 375 source also passed the five-minute Mac rehearsal with zero audio or control deadline misses. It saved all 14,400,000 captured frames with no recording drops or interior silence. The sustained physical run remains open. [Five-minute result](tdj1-performance-2.0.md#build-375-five-minute-rehearsal)
+
 On the initial build 356 candidate, 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. That check found ten existing absolute paths to local TDJ1 analysis captures.
 
 ## Signed follow-ups

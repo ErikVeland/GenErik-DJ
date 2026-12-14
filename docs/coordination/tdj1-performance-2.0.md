@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 375 source passed a combined Mac transition, Hot Cue, stripe jump and recording run with original Z1 input reports. Build 368 and TDJ1 1.6.8.67 are on the same A10X. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 368 source passed three distinct live pad recalls and replaced a pending cold recall during an active loop. | Retest the reported Hot Cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | Build 368 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. It saved all captured frames with zero audio and control deadline misses. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
+| Sustained set | Build 375 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. It saved all captured frames with zero audio and control deadline misses. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 375 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 375 rubric](fidelity-1.5.1.md#14-december-build-375-source-benchmark)
@@ -316,6 +316,20 @@ The Release Mac validator repeated the build 366 workload on signed build 368 so
 | Captured frames saved | 14,400,000 of 14,400,000 | All |
 
 The callback timestamps had zero gaps and the stream had zero missing output frames. Both decks finished in Play. The final AIFF had one leading silent frame, as on build 366, and zero silent stereo frames within the take. Both the text and XML tracklists contained two entries. The source receipt and PCM scan are in `TestBuilds/r994-sustained-368/`. The Mac output was silenced. A04 still needs the paired A10X rehearsal. [Build 368](../testing/builds/368.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
+
+### Build 375 five-minute rehearsal
+
+The Release Mac validator repeated the same 691-second stereo source on both decks at 48 kHz with 512-frame callbacks. It used six FX slots and exercised 11 effects. During the recording it completed 15,000 control batches, 52 full-source analysis passes and 281 searches of a 115,219-track catalogue. The source receipt matches signed build 375 source `8c036aa2`.
+
+| Check | Build 375 source | Test limit |
+| --- | ---: | ---: |
+| Audio deadline misses across 28,125 callbacks | 0 | 0 |
+| Longest audio callback | 4.68 ms | 10.67 ms |
+| Control deadline misses across 15,000 batches | 0 | 0 |
+| Longest control completion | 1.85 ms | 20 ms |
+| Captured frames saved | 14,400,000 of 14,400,000 | All |
+
+Both decks finished in Play. The source stream recorded zero missing frames and the callback timestamps had zero gaps. A separate read of the 24-bit AIFF found no silent stereo frames inside the take. The XML and text tracklists each held two deck entries. The Mac used silenced built-in output. A04 remains open for listening and touch with the original Z1 on the A10X. Evidence is in `TestBuilds/r994-sustained-375/`. [Build 375](../testing/builds/375.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
 
 ### Two-deck recovery with a buffered Delay tail
 
