@@ -315,14 +315,14 @@ extension ArrangementLandmark {
             else { return nil }
             aligned.frame = start
             aligned.end = finish
-        case .arrival, .mainReturn, .breakdown, .vocal:
+        case .downbeat, .arrival, .mainReturn, .breakdown, .vocal:
             aligned.frame = boundary(frame)
             if let end {
                 let finish = boundary(end)
                 guard finish > aligned.frame else { return nil }
                 aligned.end = finish
             }
-        case .downbeat, .rhythmicEnd, .musicalEnd, .custom:
+        case .rhythmicEnd, .musicalEnd, .custom:
             break
         }
         return aligned

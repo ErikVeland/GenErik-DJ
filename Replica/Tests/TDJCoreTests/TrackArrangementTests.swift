@@ -97,14 +97,17 @@ final class TrackArrangementTests: XCTestCase {
         let map = BeatGridMap(anchors: [.init(beat: 0, frame: 100), .init(beat: 8, frame: 4_100),
                                         .init(beat: 16, frame: 9_700)], sampleRate: rate, downbeatOffset: 1)
         let timing = BeatTiming(fixed: fixed, adaptive: map)
+        let downbeat = ArrangementLandmark(frame: 0, name: "First grid downbeat", kind: .downbeat)
         let saved = TrackArrangement(sections: [
             .init(start: 0, end: 4_950, role: .instrumental),
             .init(start: 4_950, end: 5_240, role: .bridge),
             .init(start: 5_240, end: 12_000, role: .instrumental),
-        ], landmarks: [], musicalEnd: 12_000, rhythmicEnd: nil)
+        ], landmarks: [downbeat], musicalEnd: 12_000, rhythmicEnd: nil)
 
-        let colours = try XCTUnwrap(saved.barAlignedPresentation(on: timing, fileEnd: 12_000)).sections
+        let presented = try XCTUnwrap(saved.barAlignedPresentation(on: timing, fileEnd: 12_000))
+        let colours = presented.sections
         XCTAssertEqual(colours.map(\.start), [600, 4_800])
+        XCTAssertEqual(presented.landmarks.map(\.frame), [600])
         XCTAssertEqual(colours.first?.end, colours.last?.start)
         XCTAssertNotEqual(colours.first?.colourHex, colours.last?.colourHex)
     }

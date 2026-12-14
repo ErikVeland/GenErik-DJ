@@ -145,6 +145,12 @@ All six waveform layout cases passed across both decks in normal, Effects and Fr
 
 On build 367, move the grid phase on a prepared track, open Sections and promote a suggested landmark. Compare its position with the displayed bar, then recall the new cue during the mix. [Build record](../testing/builds/367.json)
 
+#### Suggested first downbeat after a grid edit
+
+The build 368 Mac regression moved the grid by 250 ms. The section started on the new bar. The suggested first downbeat still appeared at the old frame and a promoted Hot Cue used that old position. The suggested downbeat now uses the same bar alignment as the other suggestions. Accepted and locked landmarks retain their positions.
+
+All 16 focused Mac cases passed. They cover the edited fixed grid, adaptive downbeats, Hot Cue promotion and both decks' section colours in normal, FX and Freeze views. The original failure and passing logs are in `TestBuilds/r1060-suggested-downbeats/`.
+
 ### Waveform signal before drawing
 
 The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At the finest level, both apps use 64 samples per bin. Both put the 60 Hz, 1 kHz and 6 kHz tones in their expected dominant lanes. The original reducer uses six levels. The current GenErik band waveform uses four.
