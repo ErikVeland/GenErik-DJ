@@ -47,6 +47,12 @@ On build 368, keep A playing while B is stopped. Select a loop in an uncached pa
 
 If a fault repeats, record the app, build, track, bar and action. Fix the first repeatable issue that affects the mix, then repeat the transition. If the transition is clean, move to the sustained rehearsal.
 
+### Capture a repeated Hot Cue freeze
+
+Use the result of the ordinary mix before attaching Instruments. If Inspector Norse freezes, note the cue number, loop state and whether the master and headphones keep playing. Leave the app open for capture. During a separate repeat, start Instruments Time Profiler before pressing the recorded cue. Use the app's process and keep the original trace. If capture or export fails, keep the failure output with the build and the observed audio state.
+
+Build 371 has a copy of its debug symbols in the signed build archive. The Mac check matched the binary UUID and mapped both Hot Cue handlers to Swift source lines. Build 368's app binary resolves the pad handler. A device trace is still needed to locate a recurring freeze. [Build 371 symbols](../testing/builds/371.json)
+
 ### Remaining device coverage
 
 - Resume R50 on the current signed source. Use the original Z1 and real library for a sustained two-deck rehearsal. Include FX, recording, browsing, repeated loads and output recovery.

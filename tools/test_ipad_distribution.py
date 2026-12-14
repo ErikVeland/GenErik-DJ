@@ -134,6 +134,49 @@ class DistributionTests(unittest.TestCase):
             dict(build=98, notes="First line.\nSecond line with café."),
         ])
 
+    def test_test_build_archive_keeps_only_matching_debug_symbols(self):
+        products = self.root / "Build Products"
+        app = products / "GenErikDJ.app"
+        app.mkdir(parents=True)
+        symbols = products / "GenErikDJ.app.dSYM"
+        executable = app / "GenErikDJ"
+        executable.write_bytes(b"signed app")
+        app_uuid = "7008FEBD-2D58-3120-81B6-90226B742C6A"
+        for build, symbol_uuid in [(146, None), (147, "7B6832B0-010B-3AD4-A4E1-FC98096E7DB8"),
+                                   (148, app_uuid), (149, app_uuid)]:
+            with self.subTest(build=build):
+                (app / "Info.plist").write_bytes(plistlib.dumps({
+                    "CFBundleIdentifier": ipad_test.BUNDLE, "CFBundleVersion": str(build),
+                    "CFBundleExecutable": executable.name,
+                }))
+                if symbol_uuid:
+                    symbols.mkdir(exist_ok=True)
+                    (symbols / "debug-info").write_bytes(b"debug info")
+
+                def dwarfdump(args, **kwargs):
+                    path = Path(args[-1])
+                    if build == 149:
+                        raise subprocess.CalledProcessError(1, args[:3])
+                    uuid = symbol_uuid if path.name == symbols.name else app_uuid
+                    return f"UUID: {uuid} (arm64) {path}\n"
+
+                with patch.object(ipad_test.subprocess, "check_output", side_effect=dwarfdump):
+                    ipad_test.archive(app, {})
+                saved = json.loads((self.records / f"{build}.json").read_text())
+                target = self.local / str(build) / symbols.name
+                self.assertEqual(saved["state"], "ready")
+                if build == 148:
+                    self.assertEqual((target / "debug-info").read_bytes(), b"debug info")
+                    self.assertEqual(saved["debugSymbols"], {
+                        "path": str(target.relative_to(self.root)),
+                        "sha256": ipad_test.digest(target.rglob("*"), target),
+                        "uuids": {"arm64": app_uuid},
+                    })
+                else:
+                    self.assertFalse(target.exists())
+                    self.assertNotIn("debugSymbols", saved)
+                    self.assertEqual([path.name for path in target.parent.iterdir()], [app.name])
+
 
 if __name__ == "__main__":
     unittest.main()

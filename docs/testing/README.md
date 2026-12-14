@@ -46,6 +46,8 @@ The established test-app identity stays `org.generikdj.replica.audiocheck`. The 
 
 Ignored `TestBuilds/ipad/config.json` holds `team` and `device`. Signed apps and logs stay under ignored `TestBuilds/ipad/`. Build records are tracked under `docs/testing/builds/`. Previous local build 44 is archived before the first new build. This does not claim build 44 is known-good. App rollback does not reverse changes to library/preparation data.
 
+The build helper keeps the app's debug symbols in its numbered archive when the binary UUIDs match. The build record stores the symbol path, checksum and UUIDs. Use the symbols for the build that produced the trace.
+
 Record feedback, fix commits and Erik's result in the corresponding build record. A reported issue remains open until Erik confirms the fix. Commit changes and records on the feature branch. Merge them into `main` and push before handover. `feature/project-integration` is a historical branch, not a separate test source.
 
 ## Requested TestFlight builds

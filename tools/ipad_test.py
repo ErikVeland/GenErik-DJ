@@ -9,8 +9,10 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,32 @@ def info(app):
     return value
 
 
+def binary_uuids(path):
+    output = subprocess.check_output(["xcrun", "dwarfdump", "--uuid", str(path)], cwd=ROOT, text=True)
+    return {architecture: uuid for uuid, architecture in re.findall(
+        r"^UUID: ([0-9A-Fa-f-]{36}) \(([^)]+)\)", output, re.MULTILINE)}
+
+
+def archive_debug_symbols(app, symbols):
+    if not symbols.is_dir():
+        return None
+    target = app.parent / symbols.name
+    try:
+        with tempfile.TemporaryDirectory(dir=app.parent) as temporary:
+            staged = Path(temporary) / target.name
+            run(["ditto", str(symbols), str(staged)])
+            uuids = binary_uuids(app / info(app)["CFBundleExecutable"])
+            if not uuids or binary_uuids(staged) != uuids:
+                print(f"Debug symbols do not match {app.name}.", file=sys.stderr)
+                return None
+            checksum = digest(staged.rglob("*"), staged)
+            staged.rename(target)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Cannot save debug symbols. {error}", file=sys.stderr)
+        return None
+    return {"path": str(target.relative_to(ROOT)), "sha256": checksum, "uuids": uuids}
+
+
 def archive(app, record):
     number = int(info(app)["CFBundleVersion"])
     target = LOCAL / str(number) / "GenErikDJ.app"
@@ -65,6 +93,9 @@ def archive(app, record):
     record.update(build=number, app=str(target.relative_to(ROOT)),
                   appSHA256=digest(target.rglob("*"), target), state="ready",
                   createdUTC=datetime.now(timezone.utc).isoformat())
+    symbols = archive_debug_symbols(target, app.with_name(app.name + ".dSYM"))
+    if symbols is not None:
+        record["debugSymbols"] = symbols
     write(RECORDS / f"{number}.json", record)
 
 

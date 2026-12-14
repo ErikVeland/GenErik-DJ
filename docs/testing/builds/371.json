@@ -15,5 +15,12 @@
   "createdUTC": "2026-12-14T03:51:45.275436+00:00",
   "requestIDs": ["R1062"],
   "verification": "Build 370 source reproduced the colour change in all four fixtures. All 16 focused Mac cases passed on the fix, including idle preparation, cue edits and deletions, and adaptive section alignment.",
-  "acceptance": "Load a prepared track and compare its automatic Hot Cue names and colours with the waveform sections. Stop both decks and load the track again. Check the cue names and colours again after section preparation."
+  "acceptance": "Load a prepared track and compare its automatic Hot Cue names and colours with the waveform sections. Stop both decks and load the track again. Check the cue names and colours again after section preparation.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/371/GenErikDJ.app.dSYM",
+    "sha256": "8bf3863bf84bc3baaeab1d43f583268523846d183428e61ae82cd7518d82b86c",
+    "uuids": {
+      "arm64": "7008FEBD-2D58-3120-81B6-90226B742C6A"
+    }
+  }
 }
