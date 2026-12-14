@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 368 passed the Mac transition with original Z1 input reports. Build 368 and TDJ1 1.6.8.67 are on the same A10X. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 368 source passed three distinct live pad recalls and replaced a pending cold recall during an active loop. | Retest the reported Hot Cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | Build 366 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
+| Sustained set | Build 368 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. It saved all captured frames with zero audio and control deadline misses. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 368 source has 16 matches, six differences and 18 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 368 rubric](fidelity-1.5.1.md#14-december-build-368-source-benchmark)
@@ -236,6 +236,20 @@ The Release Mac validator repeated the build 363 workload on the signed build 36
 Build 366 had zero missing source frames, timestamp gaps and dropped recording frames. Both decks finished in Play. A separate scan found zero fully silent stereo frames inside the recording. The validator receipt confirmed unchanged build inputs through the run. Logs, the receipt and the PCM scan are in `TestBuilds/r994-sustained-366/`.
 
 This was a silenced Mac run with the built-in output route. A04 remains open for the paired A10X rehearsal with the original Z1. [Build 366](../testing/builds/366.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
+
+### Build 368 five-minute rehearsal
+
+The Release Mac validator repeated the build 366 workload on signed build 368 source `08cedeb1`. Both decks streamed the 691-second fixture through six FX slots at 48 kHz with 512-frame callbacks. The app completed 53 full-source analysis passes and 282 searches of the 115,219-track synthetic catalogue. The startup check also confirmed that a cold incoming track started output and that a cancelled load stayed stopped.
+
+| Check | Measured | Limit or expected result |
+| --- | ---: | ---: |
+| Audio callbacks | 28,126 | Zero deadline misses |
+| Longest audio callback | 2.25 ms | 10.67 ms |
+| Control batches | 15,000 | Zero deadline misses |
+| Longest control completion | 0.22 ms | 20 ms |
+| Captured frames saved | 14,400,000 of 14,400,000 | All |
+
+The callback timestamps had zero gaps and the stream had zero missing output frames. Both decks finished in Play. The final AIFF had one leading silent frame, as on build 366, and zero silent stereo frames within the take. Both the text and XML tracklists contained two entries. The source receipt and PCM scan are in `TestBuilds/r994-sustained-368/`. The Mac output was silenced. A04 still needs the paired A10X rehearsal. [Build 368](../testing/builds/368.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
 
 ### Two-deck recovery with a buffered Delay tail
 
