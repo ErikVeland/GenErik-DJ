@@ -285,4 +285,10 @@ When Recordings finds a retained take, **Recover interrupted recordings** copies
 
 Seven focused Mac recovery cases passed. They cover exact recovery at 44.1 and 48 kHz, an incomplete final sample, cancellation before publication, and access after **End Performance**. The interrupted file stayed hidden from the completed list until recovery published the separate copy. Twelve more cases passed for loading saved recordings, rollover and Z1 recovery.
 
-On the A10X, use build 368 to make a disposable recording and quit while it is writing. Reopen Recordings, end the performance if required, and recover the take. Play or export the recovered copy. S04 remains open for the corresponding TDJ1 fault and the A10X result. The forced-exit test and audio comparison are in `TestBuilds/r1058-interrupted-recording/`. [Build record](../testing/builds/368.json)
+#### Paired writer exit on build 368
+
+Both writers received the same 8,192 stereo frames at 44.1 kHz. The archived TDJ1 WaveFile writer retained all 32,768 signed 16-bit PCM bytes after the fixture exited. They matched the WAV from a normal close. The interrupted header declared zero audio bytes. The archived close path rewrote the header, and Core Audio reported 8,192 frames. The replay uses native archive code for the writer and delegates file I/O to the Mac.
+
+The current GenErik recorder produced an interrupted 24-bit AIFF with a zero-frame header too. Its recovery action created a playable 8,192-frame copy with all 49,152 PCM bytes intact. The archived writer and GenErik results are in `TestBuilds/r994-paired-recording-exit-368/`. The first GenErik forced-exit run is in `TestBuilds/r1058-interrupted-recording/`. [Build record](../testing/builds/368.json)
+
+For the A10X S04 check, quit each app during a disposable take and reopen its recording browser. Check which take it finds and whether it plays. In GenErik use **Recover interrupted recordings** after **End Performance** if required. S04 remains open for the TDJ1 relaunch and the physical recovery result.
