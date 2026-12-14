@@ -4,6 +4,14 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 14 December build 373 source benchmark
+
+The checkout used for the benchmark matches the app inputs of signed build 373 source `6cc8e3d0`. All 37 selected Mac tests and 12 archived TDJ1 probe groups passed. Four further Mac checks passed across ten cases for relaunch, Z1 input and cue preparation. The archive repeated the first report in the combined length-prefixed Z1 read, sent representative outside cues to Loop In, and selected frame 0 or 5 in all 48 fresh relaunches.
+
+The reviewed result remains **16 matches, 7 differences and 17 unverified cases**. Confirmed matches account for **39.40 points**. The upper bound is **80.40%** if all unverified cases match. The build 373 recorded mix also kept the latest Hot Cue and both audio paths running with the standard command queue full. The paired physical mix is the next performance check. [Build record](../testing/builds/373.json) · [Recorded transition](tdj1-performance-2.0.md#build-373-recorded-transition)
+
+The original collection was absent from the recorded TDJ1 iCloud path and its equivalent under the current Mac account. The retained R842 checksum for the required 5,999-entry `collection.nml.gz` is `30fd4e008f0365408b9a22398dd5a390881281e3100106a57c5f5e0ca037abb3`. P05 remains unverified for this build. The automated and reviewed results, source identity and evidence hashes are in `TestBuilds/r994-build-373-rubric/`.
+
 ### 14 December build 370 source benchmark
 
 Signed build 370 uses source `a08f5e1c`. All 37 selected Mac tests and 12 archived probe groups passed. The full Mac two-deck transition passed again, including the newer Hot Cue taking over when all 127 standard slots were full. Session recall and both Z1 framing checks also passed.
