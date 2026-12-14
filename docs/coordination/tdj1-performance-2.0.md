@@ -7,7 +7,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
-| Performance gestures and waveform | Build 359 source passed ten overlap and touch handoff checks on the Mac. Its colour replay matched all nine Inspector Norse starts to bar lines. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
+| Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 362 source passed the Mac loop and long-source recording rehearsals. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 362 source had 16 matches, five differences and 19 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
@@ -26,6 +26,14 @@ The hash-verified TDJ1 executable delivered only the contacts that UIKit ended o
 Ten build 359 source checks passed using the existing test fixtures and the Mac renderer. They cover a moved loop with the crossfader held, a stripe pinch with either finger lifted, and EQ while the loop moves and the Z1 sends input. The checks cover resident and streamed playback for the waveform and stripe. The peer cue stayed sample-identical in the overlap checks. The stripe jumped on its scheduled beat after the surviving finger panned the viewport.
 
 W04 still needs the paired physical gesture check. W05 still needs measured frame presentation and touch timing under load. The archived replay verified 60, 30 and 20 Hz timer settings across its platform classes. Those settings do not measure the pace of displayed frames on the iPad. Logs are in `TestBuilds/r994-build-359-performance/`. [Cancellation reference](fidelity-1.5.1.md#uikit-cancellation-of-waveform-contacts) · [Display reference](../../Analysis/Traktor-DJ-1x/README.md#binary-evidence-for-the-display-update-loop)
+
+### Live Hot Cue after the two-deck transition
+
+The Mac replay used build 362 source, original Z1 reports and a 20-minute test track. After the cold load, headphone cue, synced entry and centre blend, it closed the fader to deck A and used the same pad press and release handlers as the on-screen buttons on deck B. B had an active loop before each press. All three pads produced distinct audio. The inside pad kept the loop. Both outside pads, including a cold cue 11 minutes into the file, exited the loop and reached their saved positions.
+
+The master matched the uninterrupted deck A control sample for sample through the pad recalls. In the test signal, the checked headphone callbacks had continuous output while B changed position or waited for the destination. A second press also replaced a pending cold recall. The following 12 callbacks stayed on the later cue's loop. The Mac handler returned within 0.30 ms in the three individual recalls. This measures the host model entry points. Physical event delivery, display and audio output still need the Inspector Norse retest on the A10X.
+
+All 48 live seek cases ran against the hash-verified original executable. With an active loop, TDJ1 starts a cue outside the bounds at Loop In. GenErik uses the saved position and leaves the old loop under R1048. Keep this difference open under T05. The original source behaviour explains the repeated Loop In destination. The cause of the reported freeze remains unconfirmed. The replay and its output are in `TestBuilds/r994-live-hotcue-mix/`. [Archive behaviour](fidelity-1.5.1.md#playing-hotcue-inside-an-active-loop) · [Build 355 report](../testing/builds/355.json) · [Build 362](../testing/builds/362.json)
 
 ## First A10X pass
 
