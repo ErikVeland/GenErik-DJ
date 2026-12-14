@@ -11,7 +11,7 @@ public enum SectionCueAllocator {
         }.sorted { $0.start < $1.start }
         var slots = existing
         for slot in slots.keys.sorted() {
-            guard var cue = slots[slot], cue.sectionName != nil,
+            guard var cue = slots[slot], cue.kind == nil, cue.sectionColour != nil,
                 let section = sections.first(where: { abs($0.start - cue.frame) < 1 })
                     ?? sections.first(where: { $0.start <= cue.frame && cue.frame < $0.end })
             else { continue }

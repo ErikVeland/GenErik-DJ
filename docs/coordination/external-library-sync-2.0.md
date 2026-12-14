@@ -280,6 +280,12 @@ Before applying reviewed GenErik changes, the model opens the saved export again
 
 All 94 focused Swift tests, Swift formatting and iOS ARM64 syntax checks passed. The host fixture verifies that a reviewed memory loop survives a save and reopen. Four stale-review cases cover changed XML, media, local cues and saved state. Evidence is in `TestBuilds/r994-review-rekordbox-cues/`.
 
+#### Keep a reviewed Hot Cue through section preparation
+
+In the Mac fixture on build 371 source, GenErik applied a reviewed Hot Cue called **Bass entry** at 2.5 seconds. Section preparation renamed the saved cue to **INTRO** and gave it the section colour. Reviewing the same export then proposed an outgoing change to rekordbox. The cue position stayed at 2.5 seconds.
+
+Section preparation now refreshes names and colours only for cues created by automatic section preparation. The imported cue survived the save and section refresh. Reviewing the same XML again produced no writes or conflicts. All 11 focused Mac cases and 94 rekordbox harness tests passed. The vendor restart still requires the exact app and a signed-in disposable profile. Evidence is in `TestBuilds/r1064-preserve-named-imported-cues/`. [First native check](../testing/rekordbox-roundtrip.md#first-native-check-with-one-hot-cue)
+
 ### Confirm the shared cue checkpoint
 
 After the performance save completes, the app reads the saved cues and verifies the approved rekordbox export and media again. It updates the last common snapshot for cue fields that both sides report at the same value. An unverified local save leaves the checkpoint in place. A later review can record agreement once the save succeeds, even when it needs no further cue edits.

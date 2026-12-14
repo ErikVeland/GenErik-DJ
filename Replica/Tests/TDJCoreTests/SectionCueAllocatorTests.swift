@@ -24,6 +24,13 @@ final class SectionCueAllocatorTests: XCTestCase {
         XCTAssertEqual(result[0], grid)
         XCTAssertEqual(result[1]?.frame, 1000)
     }
+    func testSectionRefreshPreservesNamedCuesAndPreviouslyColouredImports() {
+        let cues: [Int: PerformanceCue] = [
+            0: .init(frame: 0, sectionName: "Manual title"),
+            1: .init(frame: 1500, loopEnd: 1750, kind: .loop, sectionName: "Imported loop", sectionColour: 0xFF78B5),
+        ]
+        XCTAssertEqual(SectionCueAllocator.allocate(sections: sections, existing: cues, alreadyPrepared: true), cues)
+    }
     func testDeletedCuesStayDeletedAndSectionCorrectionsRefreshGeneratedLabels() throws {
         var first = SectionCueAllocator.allocate(sections: sections, existing: [:], alreadyPrepared: false)
         first[1] = nil

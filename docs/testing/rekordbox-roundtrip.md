@@ -119,7 +119,7 @@ python3 tools/rekordbox_roundtrip.py hot-cue-probe \
 The command writes `xml/hot-cue-probe.xml` with one changed value. It retains the Collection IDs, playlists, grids and other marks from the native export. It requires both fixture tracks and a cue position that differs by more than 1 ms.
 
 1. Select the staged XML as the imported library and refresh the XML browser.
-2. Use the documented import action on the existing track. Record any prompt or refusal.
+2. In **rekordbox xml → All Tracks**, drag the edited track to **Collection**. Record any prompt or refusal. [rekordbox 7.3.0 manual, XML tracks](https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf#page=19)
 3. Quit and reopen rekordbox.
 4. Check pad A in the native Collection, then export it to `exports/after.xml`.
 5. Repeat the same command with `--actual exports/after.xml`.

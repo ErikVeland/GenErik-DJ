@@ -1008,6 +1008,45 @@ enum ReviewedGridInterruption: CaseIterable { case loadedTrack, changedExport }
     return (model, store, authorised, reader)
 }
 
+@Test @MainActor func reviewedRekordboxHotCueSurvivesSectionPreparation() async throws {
+    let source = try RekordboxProviderFixture()
+    defer { try? FileManager.default.removeItem(at: source.root) }
+    let (model, store, baseline, reader) = try await savedCueReviewFixture(source)
+    let track = source.library.tracks[0]
+    let text = try String(contentsOf: source.xml, encoding: .utf8)
+    let edited = text.replacingOccurrences(of: "Name=\"Hot\" Type=\"0\" Start=\"0.25\"", with:
+        "Name=\"Bass entry\" Type=\"0\" Start=\"2.5\"")
+    try Data(edited.utf8).write(to: source.xml)
+
+    model.performance.sectionCueTracks = [track.id]
+    let review = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeHotCueExport: true)
+    try #require(review.proposal.writes.map(\.target) == [.local])
+    try await model.applyReviewedRekordboxCues(review, using: reader)
+    let importedCue = PerformanceCue(frame: 120_000, kind: .cue, sectionName: "Bass entry")
+    try #require(model.performance.cues[track.id]?[0] == importedCue)
+
+    let end = Double(track.analysis.frameCount)
+    let arrangement = TrackArrangement(
+        sections: [.init(start: 0, end: end, role: .intro)], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
+    let cache = ArrangementCache(
+        version: MusicalStructureAnalyzer.version, content: track.analysis.contentSHA256,
+        configuration: track.analysis.configurationID, context: .init(track: track), arrangement: arrangement)
+    try cache.write(to: model.arrangementURL(track.id))
+    model.loaded[.a] = track.id
+    await model.prepareArrangement(deck: .a)
+    await model.performancePersistence.flush()
+    let saved = try PerformancePreparation.load(from: model.store.root.appendingPathComponent("performance.json"))
+    #expect(saved.cues[track.id]?[0] == importedCue)
+    #expect(saved.cues[track.id]?[3]?.category == .grid)
+
+    model.loaded[.a] = nil
+    let replay = try await model.reviewSavedRekordboxCues(
+        libraryID: baseline.libraryID, in: store, using: reader, completeHotCueExport: true)
+    #expect(replay.proposal.writes.isEmpty && replay.proposal.conflicts.isEmpty)
+    await model.finishForShutdown()
+}
+
 @Test @MainActor func rekordboxProviderConfirmsConsecutiveIncomingLoopsAndRetainsOutgoingCues() async throws {
     let source = try RekordboxProviderFixture()
     defer { try? FileManager.default.removeItem(at: source.root) }
