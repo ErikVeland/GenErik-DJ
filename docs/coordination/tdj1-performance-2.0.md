@@ -6,9 +6,9 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
-| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
+| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The last recorded A10X installation is build 359. Build 366 is signed for the next handover. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | Build 363 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
+| Sustained set | Build 366 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 363 source has 16 matches, six differences and 18 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 363 rubric](fidelity-1.5.1.md#14-december-build-363-session-position-review)
@@ -79,7 +79,7 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
 
-The next performance check is the complete Z1 transition on build 359. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on the current candidate.
+The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 366. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 
@@ -208,3 +208,19 @@ The Release Mac validator ran on the source of build 363. Both decks streamed th
 | Recorded frames | 14,400,512 | All captured frames saved |
 
 The recording had no drops or timestamp gaps. A separate scan of the 24-bit AIFF found no fully silent stereo frames between the start and end of the audio. Both decks remained playing at the end. The source receipt, validator result and PCM scan are in `TestBuilds/r994-sustained-363/`. The A10X sustained set and matched TDJ1 recording still need a physical run. A04 remains open. [Build 363](../testing/builds/363.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
+
+### Build 366 five-minute rehearsal
+
+The Release Mac validator repeated the build 363 workload on the signed build 366 source `1b0d4c25`. Both decks streamed the 691-second fixture at 48 kHz with 512-frame callbacks. The six FX slots exercised 11 effect types while the app recorded, ran 53 full-source analysis passes and completed 278 searches of the 115,219-track catalogue.
+
+| Check | Build 363 source | Build 366 source | Limit |
+| --- | ---: | ---: | ---: |
+| Audio callback deadline misses | 0 | 0 | 0 |
+| Longest audio callback | 3.24 ms | 3.02 ms | 10.67 ms |
+| Control deadline misses across 15,000 batches | 0 | 0 | 0 |
+| Longest control completion | 7.93 ms | 0.38 ms | 20 ms |
+| Captured frames saved | 14,400,512 of 14,400,512 | 14,400,000 of 14,400,000 | All |
+
+Build 366 had zero missing source frames, timestamp gaps and dropped recording frames. Both decks finished in Play. A separate scan found zero fully silent stereo frames inside the recording. The validator receipt confirmed unchanged build inputs through the run. Logs, the receipt and the PCM scan are in `TestBuilds/r994-sustained-366/`.
+
+This was a silenced Mac run with the built-in output route. A04 remains open for the paired A10X rehearsal with the original Z1. [Build 366](../testing/builds/366.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)

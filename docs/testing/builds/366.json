@@ -16,6 +16,6 @@
   "requestIDs": [
     "R1056"
   ],
-  "verification": "Twelve archive renders confirmed the mixer order. Seventeen Mac tests passed across 47 cases. In the host audio replay, Filter reduced a buffered 6 kHz echo by 76.33 dB on the master and cue while the deck played and after it paused. The two-deck Z1 cold-load and blend replay passed.",
+  "verification": "Twelve archive renders confirmed the mixer order. Seventeen Mac tests passed across 47 cases. In the host audio replay, Filter reduced a buffered 6 kHz echo by 76.33 dB on the master and cue while the deck played and after it paused. The two-deck Z1 cold-load and blend replay passed. The five-minute Mac rehearsal recorded all 14,400,000 frames with zero audio and control deadline misses. The A10X rehearsal remains open.",
   "acceptance": "During the two-deck Z1 mix, send a bright percussion hit through Delay. Sweep Filter to full low-pass before the first echo. Compare the master and isolated headphone cue with TDJ1. Repeat after pausing the effect deck."
 }
