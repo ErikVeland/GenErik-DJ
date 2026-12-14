@@ -6391,6 +6391,14 @@ open. Logs are in `TestBuilds/r994-recommendation-policy/`.
 [Score replay](../../tools/fidelity/arm_recommendation_score_terms.py) ·
 [Row-grade replay](../../tools/fidelity/arm_recommendation_indicators.py)
 
+#### 14 December current-source browser comparison
+
+All eight Mac recommendation tests passed on signed build 362 source. The six archived catalogue scenarios still produce different top-ten lists. Each pair shares six to eight tracks. The 126 BPM candidate came third in GenErik when the master tempo was 126 BPM. It came first in TDJ1. Both apps ranked it first when it was the latest saved partner.
+
+The paired lists contain 34 shared row comparisons with known tempo and key. GenErik highlights tempo in all 34. The TDJ1 row routine assigns 26 its closest grade, one its middle grade and seven its most distant grade. GenErik highlights key in all 34. TDJ1 assigns 25 the same Open Key group and nine a neighbouring group. The Mac checks cover the inputs to GenErik's row display and the original's stored row flags. The original's visible presentation and a paired check with a real catalogue remain open.
+
+R638 specifies key first, then the ±8% tempo tier, energy and history. The measured TDJ1 total changes which candidate the DJ sees first. A change to the default order needs Erik's decision on R638. R580 also explicitly specifies 20 seconds of audible overlap. R04 and R05 remain different in the frozen rubric. The source check and row evidence are in `TestBuilds/r994-recommendation-workflow-362/`. [Performer ranking and history](../../Replica/PerformerSuggestions.md) · [Build 362](../testing/builds/362.json)
+
 ### Tempo Detection Range
 
 R658 traced the original iPad picker and startup preferences. The four ranges are 50–99, 68–135, 90–179 and 110–219 BPM. Startup defaults to 68–135 BPM. The settings handler and the startup path both supply the bounds to the song analyzer. The archived fallback doubles or halves the tempo according to those bounds. The replay checked all four range selections on both paths and passed 52 fallback cases. [ARM replay](../../tools/fidelity/arm_tempo_detection_range.py)
