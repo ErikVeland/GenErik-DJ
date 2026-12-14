@@ -81,6 +81,14 @@ The 2.0 recall path now loads the saved bounds with the loop off. It prepares no
 
 Build 360 passed the resident and streamed relaunch replays. Both retained the loop bounds after saving again. The first Play continued past Loop Out. Legacy state decoding and both missing-track controls passed. The native armed-load control still wrapped. The affected Mac targets compiled on retry after a branch switch interrupted the first compile. Logs are in `TestBuilds/r994-inactive-loop-recall/`. [Build record](../testing/builds/360.json)
 
+### First Music track after launch
+
+The iPad can show the cached Music catalogue during workspace restoration. A track selected in that window used to wait for the workspace before opening its audio. The app now opens and decodes the first waveform preview while the saved workspace loads. It waits for the restored library before it registers the track and acts on queued Play.
+
+The new Mac regression failed on the previous source because the workspace was already ready when Music received the audio request. On the candidate, Music received the request first. Queued Play then used the same track ID and saved cue, with no export. Ten focused cases passed, including cancellation, cached recall and continuous audio on the other deck. The longer waveform test stalled in the first run. Logs are in `TestBuilds/r1055-cold-music-opening/`.
+
+The original binary has separate catalogue restore and track loader paths. Compare launch, first visible library rows, first usable waveform and first audible Play on the same A10X catalogue. B05 still needs those paired timings. [TDJ1 startup evidence](../../Analysis/Traktor-DJ-1x/README.md#binary-evidence-for-startup-and-recall)
+
 ### Choose a deck from the iPad library
 
 The archived iPad loader claims only contacts within 20 points of the handle centre. Build 360 loaded deck A or B from the two stationary touches outside that range. The iPad now applies the handle rule to release as well as drag. The phone and VoiceOver load actions retain their existing entry points. This updates the iPad edge-tap behaviour in R582.

@@ -696,11 +696,7 @@ extension ReplicaModel {
                 selectedID = item.id
                 selectedTitle = item.title
                 if !recalling { status = "Preparing \(item.title)…" }
-                if !workspaceReady {
-                    _ = try await service
-                    try Task.checkCancellation()
-                    guard state.loadOwners[deck] == token else { throw CancellationError() }
-                }
+                let direct: (source: PreparedMusicLibraryAudio, opening: NativePlaybackOpening)?
                 if item.isOnDevice, let source = try await musicLibraryProvider.playbackSource(item) {
                     let scoped = await state.files.run { source.url.startAccessingSecurityScopedResource() }
                     let opening = try await NativePlaybackOpening.open(
@@ -719,6 +715,16 @@ extension ReplicaModel {
                         preview.musicLibrarySources = [item.source]
                         pendingNativeWaveforms[deck] = preview
                     }
+                    direct = (source, opening)
+                } else {
+                    direct = nil
+                }
+                if !workspaceReady {
+                    _ = try await service
+                    try Task.checkCancellation()
+                    guard state.loadOwners[deck] == token else { throw CancellationError() }
+                }
+                if let (source, opening) = direct {
                     let track: Track
                     if let known = preparedTrack(for: item), opening.matchesRegisteredSource(of: known),
                         recalledTrackID == nil || known.id == recalledTrackID

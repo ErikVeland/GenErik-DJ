@@ -42,6 +42,46 @@ import Testing
     return (model, provider, root)
 }
 
+@Test @MainActor func earlyNativeSelectionOpensAudioBeforeAdoptingTheWorkspace() async throws {
+    let (first, provider, root) = try await directNativeModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    first.loadNativeMusic(provider.item, deck: .a)
+    await first.flushWrites()
+    let saved = try #require(first.track(.a))
+    let cue = PerformanceCue(frame: 44_100.25)
+    first.performance.cues[saved.id] = [0: cue]
+    await first.flushPerformanceWrites()
+    await first.finishForShutdown()
+
+    let held = DirectNativeLibrary(url: try #require(provider.item.assetURL))
+    let opening = AsyncStream<Void>.makeStream()
+    held.openingGate = opening.stream
+    defer { opening.continuation.finish() }
+    let reopened = try ReplicaModel(
+        root: root, playback: PlaybackController(offline: true), musicLibraryProvider: held, deferWorkspaceLoad: true)
+    #expect(!reopened.workspaceReady)
+    reopened.loadNativeMusic(held.item, deck: .a)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while held.directOpens == 0, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(held.directOpens == 1)
+    #expect(!reopened.workspaceReady)
+    #expect(reopened.pendingNativeSelection[.a]?.id == held.item.id)
+    reopened.pressPlay(deck: .a)
+    #expect(reopened.playWhenReady.contains(.a))
+
+    opening.continuation.finish()
+    await reopened.flushWrites()
+    #expect(reopened.workspaceReady)
+    #expect(reopened.track(.a)?.id == saved.id)
+    #expect(reopened.performance.cues[saved.id]?[0] == cue)
+    #expect(reopened.playback.core.snapshot()?.a.phase == .playing)
+    #expect(reopened.playback.core.renderOffline(frames: 512).left.contains { $0 != 0 })
+    #expect(held.exports == 0)
+    await reopened.finishForShutdown()
+}
+
 @Test @MainActor func firstNativeLoadShowsRealWaveformAndAcceptsPlayBeforeExportOrFullPCM() async throws {
     let (model, provider, root) = try await directNativeModel()
     defer { try? FileManager.default.removeItem(at: root) }
