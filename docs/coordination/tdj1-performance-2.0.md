@@ -224,3 +224,9 @@ The Release Mac validator repeated the build 363 workload on the signed build 36
 Build 366 had zero missing source frames, timestamp gaps and dropped recording frames. Both decks finished in Play. A separate scan found zero fully silent stereo frames inside the recording. The validator receipt confirmed unchanged build inputs through the run. Logs, the receipt and the PCM scan are in `TestBuilds/r994-sustained-366/`.
 
 This was a silenced Mac run with the built-in output route. A04 remains open for the paired A10X rehearsal with the original Z1. [Build 366](../testing/builds/366.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
+
+### Two-deck recovery with a buffered Delay tail
+
+The build 366 Mac replay interrupted the four-channel output while two file-backed decks played and a take was recording. Deck A had a filtered Delay tail on the master. Deck B stayed isolated in the headphone cue. The closed output wrote zero frames. After the same Z1 port returned with resume permission, the first 512 frames of all four output channels and the finished AIFF matched the uninterrupted control sample for sample. The test covered 44.1 and 48 kHz with the speaker compressor enabled and bypassed. The stream reported zero continuity failures.
+
+All 34 focused Mac cases passed. The 64 archived interruption decisions also passed. They confirm that TDJ1 restarts an active, stopped output after session activation succeeds. GenErik still observes iPadOS resume permission and requires Play after a changed output. The logs are in `TestBuilds/r994-build-366-output-recovery/`. A05 and S01 still need the physical interruption and reconnect on the A10X. [Build record](../testing/builds/366.json) · [Archive decision](../../tools/fidelity/arm_output_interruption.py)

@@ -6,13 +6,19 @@ import Testing
 
 @testable import TDJInterface
 
-@Test(arguments: [44_100.0, 48_000.0], [false, true]) @MainActor
-func originalZ1RebuildPreservesRecordedTakeAndBothOutputBuses(sampleRate: Double, bypassOnRecovery: Bool) async throws {
+@Test(arguments: [44_100.0, 48_000.0], [
+    (bypass: false, streamedDelay: false), (bypass: true, streamedDelay: false),
+    (bypass: false, streamedDelay: true), (bypass: true, streamedDelay: true),
+]) @MainActor
+func originalZ1RebuildPreservesRecordedTakeAndBothOutputBuses(
+    sampleRate: Double, configuration: (bypass: Bool, streamedDelay: Bool)
+) async throws {
     let controller = try PlaybackController(offline: true, sampleRate: sampleRate)
     let control = try PlaybackController(offline: true, sampleRate: sampleRate)
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let actualDirectory = root.appendingPathComponent("reopened")
     let expectedDirectory = root.appendingPathComponent("continuous")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let z1 = AudioOutputDevice(name: "Traktor Kontrol Z1", wired: true, uid: "z1")
     let format = try AudioOutputRoute.masterAndHeadphones.format(sampleRate: sampleRate, device: "Z1")
@@ -35,16 +41,42 @@ func originalZ1RebuildPreservesRecordedTakeAndBothOutputBuses(sampleRate: Double
         let channels = try #require(buffer.floatChannelData)
         return (0..<4).map { Array(UnsafeBufferPointer(start: channels[$0], count: Int(buffer.frameLength))) }
     }
+    let frameCount = 8192
+    let samplesA: [Float] = (0..<frameCount).flatMap { frame in
+        let sample: Float = configuration.streamedDelay && frame >= 1280 ? 0 : 0.8 + Float(frame % 128) / 1024
+        return [sample, 0]
+    }
+    let samplesB: [Float] = (0..<frameCount).flatMap { frame in [0, -0.25 - Float(frame % 128) / 2048] }
+    let fixtures = [(DeckID.a, samplesA), (.b, samplesB)]
+    if configuration.streamedDelay {
+        for (deck, samples) in fixtures {
+            let url = root.appendingPathComponent("deck-\(deck.rawValue).pcm")
+            try samples.withUnsafeBytes { try Data($0).write(to: url) }
+        }
+    }
     for (playback, directory) in [(controller, actualDirectory), (control, expectedDirectory)] {
         playback.updateOutputDevice([z1])
         let core = playback.core
-        for deck in [DeckID.a, .b] {
-            let samples: [Float] = (0..<8192).flatMap { frame -> [Float] in
-                deck == .a ? [0.8 + Float(frame % 128) / 1024, 0] : [0, -0.25 - Float(frame % 128) / 2048]
+        for (deck, samples) in fixtures {
+            let generation: UInt64
+            if configuration.streamedDelay {
+                let url = root.appendingPathComponent("deck-\(deck.rawValue).pcm")
+                let asset = try PCMAsset(streamedFile: url, frames: UInt64(frameCount), sampleRate: sampleRate,
+                                         outputSampleRate: sampleRate)
+                generation = try core.reserveLoad(asset, deck: deck, grid: nil, synced: false)
+                let ticket = try await asset.prepareSource(.init(position: 0), generation: generation)
+                try core.submitPreparedLoad(generation: generation, preparationTicket: ticket)
+            } else {
+                let asset = try PCMAsset(interleavedStereo: samples, sampleRate: sampleRate)
+                generation = try core.load(asset, deck: deck, grid: nil)
             }
-            let asset = try PCMAsset(interleavedStereo: samples, sampleRate: sampleRate)
-            let generation = try core.load(asset, deck: deck, grid: nil)
             try core.play(deck: deck, generation: generation)
+        }
+        if configuration.streamedDelay {
+            try core.setEffect(PerformanceEffect.delay.rawValue, slot: 0, x: 0, y: 1, enabled: true, deck: .a,
+                               synced: false)
+            try core.setFilter(deck: .a, x: -0.7, y: 0, enabled: true)
+            try await core.prepareActiveSourcesForOutput()
         }
         try core.setMixer(.crossfader, value: 0)
         try core.setMixer(.cueBlend, value: 0)
@@ -60,16 +92,17 @@ func originalZ1RebuildPreservesRecordedTakeAndBothOutputBuses(sampleRate: Double
     #expect(try render(oldSource, silent: true).flatMap { $0 }.allSatisfy { $0 == 0 })
     #expect(controller.isRecording && controller.core.recording.capturedFrames == frame)
     #expect(controller.core.renderedOutputFrame == frame)
-    var reopened: TDJNativeAudioSource?
+    var restartRequested = false
     controller.handleOutputEvent(.interruptionEnded(shouldResume: true), outputs: [z1]) {
-        reopened = try makeSource(controller, enabled: !bypassOnRecovery)
+        restartRequested = true
     }
-    uninterrupted.setMainCompressorEnabled(!bypassOnRecovery)
-    let newSource = try #require(reopened)
+    try #require(restartRequested)
+    try await controller.core.prepareActiveSourcesForOutput()
+    uninterrupted.setMainCompressorEnabled(!configuration.bypass)
+    let newSource = try makeSource(controller, enabled: !configuration.bypass)
     let actual = try render(newSource)
     let expected = try render(uninterrupted)
     let peakDelta = zip(actual[0], expected[0]).map { abs($0 - $1) }.max() ?? 0
-    print("Master rebuild sample rate \(sampleRate), bypass \(bypassOnRecovery), peak delta \(peakDelta)")
     #expect(peakDelta == 0)
     #expect(actual[1] == expected[1] && actual[2] == expected[2] && actual[3] == expected[3])
     #expect(actual[2].allSatisfy { $0 == 0 } && actual[3].allSatisfy { $0 < 0 })
@@ -90,7 +123,13 @@ func originalZ1RebuildPreservesRecordedTakeAndBothOutputBuses(sampleRate: Double
     }
     let recorded = try savedPCM(in: actualDirectory)
     #expect(try recorded == savedPCM(in: expectedDirectory))
-    #expect(recorded[0][Int(frame)] > expected[0][0])
+    if configuration.streamedDelay {
+        // Deck A's dry source has ended before this buffer. Its Delay tail must survive.
+        #expect(recorded[0].suffix(512).contains { abs($0) > 0.02 })
+        #expect(!controller.core.streamingSummary().continuityFailed)
+    } else {
+        #expect(recorded[0][Int(frame)] > expected[0][0])
+    }
     #expect(recorded[1].suffix(512).allSatisfy { $0 == 0 })
 }
 
