@@ -1,0 +1,29 @@
+{
+  "notes": "Discard silent recordings and brighten the loop edges on the scrolling waveform.",
+  "sourceCommit": "ef16206b291fe1572256d44801a5fd874e48fd42",
+  "sourceSHA256": "807c01e82c28aef50b59c62a6608180f9fff27ef7b3a33f0aabe82411151593f",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 178.68,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-377.log",
+  "build": 377,
+  "app": "TestBuilds/ipad/377/GenErikDJ.app",
+  "appSHA256": "7e8855e851850b1cb9c9150cf48a73e88b4bebff09d2beae9477473207e3b15d",
+  "state": "ready",
+  "createdUTC": "2026-12-14T23:37:11.468358+00:00",
+  "requestIDs": [
+    "R1070",
+    "R1071"
+  ],
+  "verification": "All 27 focused Mac tests passed. The recorder removed single-part and multi-part silent takes and preserved quiet audio and its lead-in. The loop geometry tests passed across zoom, tile changes and wraps. The signed app and debug symbols share a UUID.",
+  "acceptance": "With both decks stopped, start a recording, wait several seconds and stop. Check that Recordings has no new entry. Repeat with audio and confirm the new take plays. Activate a loop on the large scrolling waveform and check the lime edges are easy to see and stay aligned through several wraps.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/377/GenErikDJ.app.dSYM",
+    "sha256": "feb045c9b3caa2ea1c8ca3e5162d3a657864798f764f3acdc7baf2f9f77a6966",
+    "uuids": {
+      "arm64": "C2997839-B3D8-3844-B2DC-49DF22DC8461"
+    }
+  }
+}

@@ -6,8 +6,8 @@ Every request ID is retained. “Implemented” describes source availability, n
 
 | ID | Priority | Request | Current state and remaining work |
 | --- | --- | --- | --- |
-| R1071 | 2.0 live waveform. | Make the active loop edges easier to see in a club. | The scrolling waveform uses a bright lime outline with a three-point stroke inside each loop edge. Check visibility on the A10X. |
-| R1070 | 2.0 recording. | Discard a recording that stops without audio. | The file writer discards takes with no signal on either master channel. Check a silent and an audible take on the A10X. |
+| R1071 | 2.0 live waveform. | Make the active loop edges easier to see in a club. | Build 377 uses a bright lime outline with a three-point stroke inside each loop edge. Check visibility on the A10X. [Build record](../testing/builds/377.json) |
+| R1070 | 2.0 recording. | Discard a recording that stops without audio. | Build 377 discards takes with no signal on either master channel. Check a silent and an audible take on the A10X. [Build record](../testing/builds/377.json) |
 | R1069 | 2.0 live waveform. | Keep the green loop box attached to the loop edges during playback. | Erik confirmed the fix on the A10X on build 376. [Build record](../testing/builds/376.json) |
 | R1068 | 2.0 recording. | Keep the recording location field readable next to Save. | Erik confirmed the fix on the A10X on build 376. [Build record](../testing/builds/376.json) |
 | R1067 | 2.0 live waveform. | Show the new waveform position when a nearby Hot Cue takes effect. | Build 374 source stayed 24.2 ms behind the cue change in 11 of 16 Mac clock replays. The display now uses the reported position on the first tick after a committed live cue. Verify while both waveforms scroll on the A10X. [Waveform evidence](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue) |
