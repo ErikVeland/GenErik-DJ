@@ -40,7 +40,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     await model.toggleRecording()
-    _ = model.playback.core.renderOffline(frames: 1024)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 1024)
     await model.toggleRecording()
     let recording = try #require(model.recordings.first)
     #expect(model.storeAccess.hasActivePerformance)

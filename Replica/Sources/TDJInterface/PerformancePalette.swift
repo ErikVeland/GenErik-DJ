@@ -12,6 +12,7 @@ enum PerformancePalette {
     static let red = Color(red: 0.93, green: 0.27, blue: 0.22)
     static let syncGreen = Color(red: 0.25, green: 0.86, blue: 0.27)
     static let syncGreenBackground = Color(red: 0.07, green: 0.2, blue: 0.08)
+    static let loopGreen = Color(red: 0.58, green: 1, blue: 0.26)
     static let text = Color(white: 0.9)
     static let secondaryText = Color(white: 0.6)
     /// Waveform layers, outermost first: low body, mid band, high core.

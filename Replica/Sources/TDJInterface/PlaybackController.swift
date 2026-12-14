@@ -281,7 +281,7 @@ public enum AudioOutputRoute: String, CaseIterable, Sendable {
         let task = Task {
             do {
                 _ = try await recorder.finish()
-            } catch RecordingError.empty where recordingStartShouldStop {
+            } catch RecordingError.empty {
             } catch {
                 recordingError = error.localizedDescription
             }

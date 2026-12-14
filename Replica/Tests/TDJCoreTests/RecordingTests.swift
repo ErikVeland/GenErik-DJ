@@ -5,6 +5,45 @@ import Testing
 
 @testable import TDJCore
 
+@Test(arguments: [0, 512, 24_576])
+func setRecordingDiscardsSilenceWithoutLeavingPartsOrTracklists(frames: Int) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let ring = try RecordingBuffer(capacity: 32_768)
+    let recorder = try SetRecorder(directory: root, sampleRate: 48_000, buffer: ring, location: "",
+                                   writerQueue: DispatchQueue(label: "silent-recording-test"), maximumPartFrames: 8192)
+    if frames > 0 {
+        let silence = [Float](repeating: 0, count: frames)
+        silence.withUnsafeBufferPointer { ring.capture(frames: UInt32(frames), left: $0.baseAddress!, right: $0.baseAddress!) }
+    }
+    do {
+        _ = try await recorder.finish()
+        Issue.record("A silent take must not be saved")
+    } catch RecordingError.empty {}
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+}
+
+@Test func setRecordingKeepsQuietRightChannelAudioAndItsLeadingSilence() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let ring = try RecordingBuffer(capacity: 32_768)
+    let recorder = try SetRecorder(directory: root, sampleRate: 48_000, buffer: ring)
+    let left = [Float](repeating: 0, count: 8193)
+    var right = left
+    right[8192] = -1.0 / 4096
+    left.withUnsafeBufferPointer { left in
+        right.withUnsafeBufferPointer { right in
+            ring.capture(frames: 8193, left: left.baseAddress!, right: right.baseAddress!)
+        }
+    }
+    let file = try AVAudioFile(forReading: await recorder.finish())
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 8193))
+    try file.read(into: buffer)
+    let channels = try #require(buffer.floatChannelData)
+    #expect(file.length == 8193 && buffer.frameLength == 8193)
+    #expect(channels[1][8191] == 0 && channels[1][8192] == -1.0 / 4096)
+}
+
 @Test func setRecordingMatchesPreSpeakerMixAndTransfersAsAIFF() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

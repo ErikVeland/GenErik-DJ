@@ -39,7 +39,7 @@ public enum RecordingError: Error, LocalizedError {
         switch self {
         case .overflow(let frames):
             "Recording could not keep up with audio (\(frames) lost frames). The incomplete AIFF was retained."
-        case .empty: "No audio frames were recorded."
+        case .empty: "No audio was recorded."
         case .sizeLimit: "Recording reached the AIFF file size limit. The incomplete file was retained."
         case .tracklistOverflow: "The tracklist exceeded its capacity. The incomplete AIFF was retained."
         }
@@ -69,6 +69,7 @@ public final class SetRecorder: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var failure: Error?
     private var frames: Int64 = 0
+    private var hasSignal = false
     private let sampleRate: Double
     private var pendingLocation: String?
     private let namingSuffix: String
@@ -181,6 +182,15 @@ public final class SetRecorder: @unchecked Sendable {
                     try autoreleasepool { try file?.write(buffer) }
                     frames += Int64(count)
                     partFrames += Int64(count)
+                    if !hasSignal {
+                        let channels = buffer.floatChannelData!
+                        let left = channels[0]
+                        let right = channels[1]
+                        hasSignal = (0..<Int(count)).contains { frame in
+                            (left[frame].isFinite && left[frame] != 0) ||
+                                (right[frame].isFinite && right[frame] != 0)
+                        }
+                    }
                 } catch {
                     failure = error
                     ring.stop()
@@ -258,8 +268,10 @@ public final class SetRecorder: @unchecked Sendable {
                     if tdj_recording_tracks_overflowed(ring.nativeAudioRenderPointer) {
                         throw RecordingError.tracklistOverflow
                     }
-                    guard frames > 0 else {
-                        try? FileManager.default.removeItem(at: partialURL)
+                    guard hasSignal else {
+                        for partial in parts.isEmpty ? [partialURL] : parts.map(\.partial) {
+                            try FileManager.default.removeItem(at: partial)
+                        }
                         throw RecordingError.empty
                     }
                     var events: [(frame: UInt64, deck: UInt32, artist: String, title: String)] = []

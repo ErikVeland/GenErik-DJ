@@ -5,6 +5,34 @@ import Testing
 
 @testable import TDJCore
 
+func captureRecordingFixtureAudio(in core: SampleTransport, frames: Int) {
+    let samples = [Float](repeating: 0.125, count: frames)
+    samples.withUnsafeBufferPointer { audio in
+        core.recording.capture(frames: UInt32(frames), left: audio.baseAddress!, right: audio.baseAddress!)
+    }
+}
+
+@Test @MainActor func recordingWorkflowDiscardsSilentTakeWithoutAnError() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
+    await model.toggleRecording()
+    #expect(model.isRecording)
+    _ = model.playback.core.renderOffline(frames: 2048)
+    #expect(model.playback.core.recording.capturedFrames == 2048)
+    await model.toggleRecording()
+    #expect(!model.isRecording && !model.recordingFinishing)
+    #expect(model.recordingLocationOwner == nil)
+    #expect(model.playback.recordingError == nil)
+    #expect(model.recordings.isEmpty && model.interruptedRecordings.isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: model.recordingsDirectory.path).isEmpty)
+
+    await model.toggleRecording()
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 1024)
+    await model.toggleRecording()
+    #expect(model.recordings.count == 1)
+}
+
 @Test(.timeLimit(.minutes(1))) @MainActor
 func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -100,7 +128,7 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     try await model.collectionPlaylists.add(trackIDs: [], name: "Saved at shutdown")
     let lists = model.collectionPlaylists.value
     await model.toggleRecording()
-    _ = model.playback.core.renderOffline(frames: 2048)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 2048)
     async let first: Void = model.playback.finishRecording()
     async let second: Void = model.finishForShutdown()
     _ = await (first, second)
@@ -117,14 +145,14 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     await model.toggleRecording()
     #expect(model.isRecording)
-    _ = model.playback.core.renderOffline(frames: 1000)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 1000)
     await model.toggleRecording()
     #expect(!model.isRecording)
     #expect(model.recordings.count == 1)
     let restarted = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     #expect(restarted.recordings == model.recordings)
     await model.toggleRecording()
-    _ = model.playback.core.renderOffline(frames: 500)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 500)
     model.stopAudio()
     // Stop finalises on the file queue without blocking playback controls.
     for _ in 0..<100 {
@@ -145,7 +173,7 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     defer { try? FileManager.default.removeItem(at: root) }
     let model = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     await model.toggleRecording()
-    _ = model.playback.core.renderOffline(frames: 48000)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 48000)
     await model.toggleRecording()
     let recording = try #require(model.recordings.first)
     model.endPerformance()
@@ -303,7 +331,7 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     await model.toggleRecording()
     #expect(model.isRecording)
     let owner = try #require(model.recordingLocationOwner)
-    _ = model.playback.core.renderOffline(frames: 1024)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 1024)
     model.setRecordingLocation("Brisbane", owner: owner)
     #expect(model.isRecording)
     await model.toggleRecording()
@@ -358,7 +386,7 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     await model.toggleRecording()
     let first = try #require(model.recordingLocationOwner)
     model.setRecordingLocation("First set", owner: first)
-    _ = model.playback.core.renderOffline(frames: 1024)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 1024)
     await model.toggleRecording()
     await model.toggleRecording()
     let second = try #require(model.recordingLocationOwner)
@@ -366,7 +394,7 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     model.setRecordingLocation("Second set", owner: second)
     model.setRecordingLocation("", owner: second)
     model.setRecordingLocation("Stale edit", owner: first)
-    _ = model.playback.core.renderOffline(frames: 1024)
+    captureRecordingFixtureAudio(in: model.playback.core, frames: 1024)
     await model.toggleRecording()
     let reopened = try ReplicaModel(root: root, playback: PlaybackController(offline: true))
     reopened.refreshRecordings()
@@ -400,7 +428,7 @@ func stopDuringRecordingStartupKeepsBothDecksPlayingAndSavesOnlyThePrefix() asyn
     releaseStart = nil
     await start.value
     #expect(model.isRecording)
-    _ = playback.core.renderOffline(frames: 1024)
+    captureRecordingFixtureAudio(in: playback.core, frames: 1024)
     await model.toggleRecording()
     #expect(model.recordings.count == 1)
 }

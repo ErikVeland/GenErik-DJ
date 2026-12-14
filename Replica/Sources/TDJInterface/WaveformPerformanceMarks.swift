@@ -120,9 +120,9 @@ final class WaveformPerformanceMarks {
         guard let loop else { return }
         var drawing = context
         drawing.translateBy(x: x(for: loop.frame, centeredAt: center), y: 0)
-        drawing.fill(loop.path, with: .color(.green.opacity(0.13)))
+        drawing.fill(loop.path, with: .color(PerformancePalette.loopGreen.opacity(0.18)))
         drawing.clip(to: loop.path)
-        drawing.stroke(loop.path, with: .color(.green.opacity(0.8)), lineWidth: 2)
+        drawing.stroke(loop.path, with: .color(PerformancePalette.loopGreen), lineWidth: 6)
     }
 
     func drawCues(centeredAt center: Double, in context: GraphicsContext) {
