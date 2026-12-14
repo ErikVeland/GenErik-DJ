@@ -1,0 +1,26 @@
+{
+  "notes": "Keep the Music catalogue lookup off the main thread during next-track selection.",
+  "sourceCommit": "642b9d40ed00bc0a0bada5964a6e0e924a94163a",
+  "sourceSHA256": "3b50b73ddf16ef8c634124c771e79aba27714a5758f675ea0588bb9b321fb826",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 151.3,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-374.log",
+  "build": 374,
+  "app": "TestBuilds/ipad/374/GenErikDJ.app",
+  "appSHA256": "56f9652cca91e4c72925953e3de08d4730ff3e5c2af26a04a0a84cbbf19cf8b7",
+  "state": "ready",
+  "createdUTC": "2026-12-14T04:32:55.527100+00:00",
+  "requestIDs": ["R1066"],
+  "verification": "Six focused Mac tests passed. Results for all six recommendation catalogues matched build 373. In a 115,219-item Release Mac fixture, the main-thread lookup fell from 7.8–8.5 ms to under 0.003 ms at the 95th percentile. Peak test process memory rose by 8.1 MiB.",
+  "acceptance": "Open recommendations while mixing on the A10X with the original Z1. Use a track linked to Music and an imported file with no Music link as the reference deck. Check browser response, audio continuity and memory use with a large Music catalogue.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/374/GenErikDJ.app.dSYM",
+    "sha256": "50178d0b8f9bcfdb2744e706a395627f317040d3a958c95910d8e99000115eb5",
+    "uuids": {
+      "arm64": "3CBD60B0-8424-36D4-A659-3AD4E639BFA9"
+    }
+  }
+}
