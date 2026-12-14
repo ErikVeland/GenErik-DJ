@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 375** is signed for the next handover. It updates the scrolling waveform as soon as a nearby live Hot Cue takes effect. The Mac transition recording matched build 373 byte for byte. The A10X waveform check and Inspector Norse freeze retest remain open. [Build record](../testing/builds/375.json) · [Mac replay](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue)
+**Build 376** fixes the contrast of the recording location field and attaches the green loop box to the scrolling waveform. Eight focused Mac tests passed. The next A10X mix verifies both visual changes. [Build record](../testing/builds/376.json) · [Build 368 feedback and fixes](tdj1-performance-2.0.md#recording-field-and-scrolling-loop-from-the-build-368-mix)
+
+**Build 375** updates the scrolling waveform as soon as a nearby live Hot Cue takes effect. The Mac transition recording matched build 373 byte for byte. The A10X waveform check and Inspector Norse freeze retest remain open. [Build record](../testing/builds/375.json) · [Mac replay](tdj1-performance-2.0.md#waveform-position-after-a-nearby-hot-cue)
 
 **Build 374** indexes Music links when the catalogue loads, so opening recommendations during a mix avoids a full catalogue scan. A10X browser responsiveness and memory use remain open. [Build record](../testing/builds/374.json) · [Mac measurements](tdj1-performance-2.0.md#ready-the-recommendation-seed-without-scanning-the-catalogue)
 
@@ -16,7 +18,7 @@
 
 **Build 370** aligns new automatic Hot Cues from saved analysis with the displayed section bars. It includes the build 369 fix for the suggested first downbeat and its promoted cue. [Build record](../testing/builds/370.json)
 
-**Build 368** is installed on the A10X alongside TDJ1 1.6.8.67. The paired mix and Inspector Norse retest await Erik's results. Recordings recovers complete audio frames saved before an interruption. The Mac forced-exit check recovered all 8,192 frames byte for byte. [Build record](../testing/builds/368.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+**Build 368** was used for Erik's recorded A10X mix with loops and Hot Cues. He reported the two visual issues addressed in build 376. Recordings recovers complete audio frames saved before an interruption. The Mac forced-exit check recovered all 8,192 frames byte for byte. [Build record](../testing/builds/368.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 **Build 367** makes the Sections editor and new Hot Cues use the displayed bar for a suggested landmark after a grid edit. [Build record](../testing/builds/367.json)
 

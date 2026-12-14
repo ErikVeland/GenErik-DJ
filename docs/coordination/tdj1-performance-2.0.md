@@ -69,6 +69,14 @@ The transport now reports when a live pad commits a jump. On the next display ti
 
 All 16 focused tests passed on the Mac after a branch switch interrupted the first compile. The replay tests the clock input to the waveform. Actual frame presentation and the Inspector Norse freeze still need the paired A10X check. Evidence is in `TestBuilds/r994-waveform-cadence-374/`. [Signed build](../testing/builds/375.json)
 
+### Recording field and scrolling loop from the build 368 mix
+
+Erik recorded a mix with loops and Hot Cues on the A10X on 15 December. He reported light grey text on the white field beside Save and a green loop box that grew and shrank on the large waveform. [Build 368 feedback](../testing/builds/368.json)
+
+The recording location field now uses the same dark background and light text as the library search field. The green loop box now shares the waveform tile's scroll transform. It draws the outline inside the real source bounds, including when the loop is narrower than one point. The renderer still supplies the active loop bounds.
+
+The baseline geometry test measured one point for a loop that covered 0.375 points. The new replay also compares Loop In and Loop Out across tile changes and a wrap. Check both visual fixes during the next A10X mix. Logs are in `TestBuilds/r1068-r1069-a10x-recorded-mix/`.
+
 ### Play after a cold loop selection
 
 Keep deck A on the master while deck B is stopped. Select a loop in a part of B that has not been read yet, then press Play. On build 362 source, Play cancelled the loop's stream preparation and started B at the old position. The replay selected a loop at 2–3 seconds. The renderer left the loop off and played from the file start. A stayed on its original clock.

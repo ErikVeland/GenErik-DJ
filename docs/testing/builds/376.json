@@ -1,0 +1,26 @@
+{
+  "notes": "Improve recording location contrast and keep the green loop box aligned with the scrolling waveform.",
+  "sourceCommit": "d8cac42afac900795e31cfc4220de08d52ad2884",
+  "sourceSHA256": "757ad8fc50f6b6856a3dd9f6b8b6eb9888e4b847241d3046e6b16ec4f8a567fd",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 154.03,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-376.log",
+  "build": 376,
+  "app": "TestBuilds/ipad/376/GenErikDJ.app",
+  "appSHA256": "809d58cd365384cda9b03adef0899d748416a1dd1b9cc34aef216a60ef384e1b",
+  "state": "ready",
+  "createdUTC": "2026-12-14T23:27:49.200373+00:00",
+  "requestIDs": ["R1068", "R1069"],
+  "verification": "Eight focused Mac tests passed, including exact loop edges across zoom and tile changes, active-loop Hot Cues and recording location ownership. The signed iPad app and retained debug symbols share a UUID.",
+  "acceptance": "Start a recording and check that the location prompt and entered text are readable beside Save. Keep a loop active on the large scrolling waveform. Check that both green edges follow Loop In and Loop Out through several wraps and a Hot Cue recall.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/376/GenErikDJ.app.dSYM",
+    "sha256": "0a6055e85dce4e08d99beb9c59899c5e244ed8ef8cdf3f62fb74cc7324e74650",
+    "uuids": {
+      "arm64": "6ADE642A-7020-3CDC-9BF8-91BA6DF9B85B"
+    }
+  }
+}
