@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-RC 6 was first signed as iPad test build 356 from source `c5cd8e32`. It combines the build 355 feature line with the separate Sync, Loop Off and Stutter work. The app reports version 2.0.0 and enables developer controls. Build 359 is on the A10X for the Z1 comparison. The latest signed follow-up is build 365. Public release approval remains open. [Build 356](../testing/builds/356.json) · [Build 359](../testing/builds/359.json) · [Build 363](../testing/builds/363.json) · [Build 364](../testing/builds/364.json) · [Build 365](../testing/builds/365.json)
+**Build 368**, from app source `08cedeb1`, is installed on the A10X alongside TDJ1 `1.6.8.67`. The paired mix and Inspector Norse retest await Erik's results. RC 6 started with signed iPad test build 356 and includes the build 355 feature line and the Sync, Loop Off and Stutter work. The test app reports version 2.0.0 with developer controls enabled. [Current build](../testing/builds/368.json) · [Original RC build](../testing/builds/356.json)
 
 ## Included work
 
@@ -17,9 +17,11 @@ The [request ledger](requests.md) records each change and its evidence. The [wor
 
 ## Verification
 
-The archived app matches the recorded source and archive hashes. The code signature and embedded framework paths passed verification. The candidate is ready for installation on the test iPad.
+Build 368's source and archived app hashes match the build record. Its code signature and embedded frameworks passed verification. iPadOS accepted launch on 14 December.
 
-The 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. The tracked repository check found ten existing absolute paths to local TDJ1 analysis captures. The candidate handover links resolve.
+The build 368 source passed the full Mac transition, three distinct live Hot Cue recalls and the five-minute two-deck rehearsal. The rehearsal saved all 14,400,000 captured stereo frames, with zero audio and control deadline misses. The reviewed rubric has 16 matches, 6 differences and 18 unverified cases. [Transition and score](fidelity-1.5.1.md#14-december-build-368-source-benchmark) · [Sustained rehearsal](tdj1-performance-2.0.md#build-368-five-minute-rehearsal)
+
+On the initial build 356 candidate, 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. That check found ten existing absolute paths to local TDJ1 analysis captures.
 
 ## Signed follow-ups
 
@@ -33,9 +35,32 @@ Build 364 shows the BPM used to rank the iPad recommendation list. It uses the m
 
 Build 365 opens the selected Music track while the saved workspace loads. The first-load Mac test kept the saved identity and cue and played the queued track. The paired cold-launch timing remains open. [Build 365](../testing/builds/365.json) · [Startup evidence](tdj1-performance-2.0.md#first-music-track-after-launch)
 
+Build 366 applies channel EQ and Filter after the deck FX rack. The Mac comparison preserved the master, cue and recording through a simulated same-port restart with a buffered Delay tail. Build 367 makes suggested landmarks and promoted Hot Cues use the displayed bar after a grid edit. Build 368 recovers complete frames left after an interrupted take. The Mac fault check recovered all 8,192 frames byte for byte. [Build 366](../testing/builds/366.json) · [Build 367](../testing/builds/367.json) · [Recording recovery](tdj1-performance-2.0.md#recover-a-recording-after-an-app-stop)
+
 ## Public release gates
 
-- Resolve R1046. Erik reported a freeze when he pressed a hot cue while Inspector Norse played on A10X build 355. Build 363 passed a Mac replay with one cold cue and all 127 standard renderer slots in use before the second pad. The Inspector Norse device retest remains open. [Device report](../testing/builds/355.json) · [Mac pressure replay](tdj1-performance-2.0.md#live-hot-cue-under-renderer-pressure)
-- Compare one complete transition with TDJ1 on the A10X using the original Z1. Check touch response, beat and bar placement, and audio continuity. Then run the sustained rehearsal. Erik reported that the short mix on build 351 ran cleanly. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)
-- Recheck the open TDJ1 differences. These include parked-loop pre-roll, live Key Lock audio and the first Play position after relaunch. The reviewed build 363 score records 39.40 match points, 15.60 difference points and 45.00 unverified points. Check the replay findings on the A10X before changing the saved-position behaviour. [Reviewed score](fidelity-1.5.1.md#14-december-build-363-session-position-review)
-- Verify edits in both directions on the same existing track after each vendor app restarts. Verify writable access through the iPad file provider. [Vendor gates](external-library-sync-2.0.md#acceptance)
+1. Compare the complete two-deck transition on the A10X with the original Z1. Include the R1046 Inspector Norse freeze retest and the first section colour boundary. Fix the first reproducible performance issue and repeat the transition. If it passes, run the sustained set and interruption checks. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)
+2. Close the remaining TDJ1 rubric cases and record Erik's decisions on behaviours that differ. Keep the results tied to the source that ran. [Reviewed score](fidelity-1.5.1.md#14-december-build-368-source-benchmark)
+3. Qualify rekordbox, Traktor Pro and Serato in that order. For each exact vendor version, update one existing entry in both directions, verify the same entry after the vendor app restarts and prove writable access through the iPad file provider. The first test needs a disposable signed-in rekordbox collection and its native export. [Vendor gates](external-library-sync-2.0.md#acceptance) · [First native rekordbox test](../testing/rekordbox-roundtrip.md#first-native-check-with-one-hot-cue)
+4. Obtain Erik's final release approval after the physical, fidelity and vendor gates pass. [Release plan](../superpowers/plans/2026-12-10-tdj1-release-plan.md)
+
+### Unverified cases on build 368
+
+| Cases | Evidence needed to close them |
+| --- | --- |
+| A01, A03, W04, W05, B03, M04, M05, S01 | Paired two-deck transition and control overlap. Compare streamed seek and loop continuity, final control results, physical touch, displayed frames, load protection, matched mixer and FX signals, and original Z1 master and cue routing. Include Key Lock and Freeze. |
+| A04, A05, S04 | Paired sustained set and output interruption. Retain the performance report, recording and tracklist. Check reconnect, continued playback and a disposable interrupted recording on the device. |
+| B05 | Compare a cold start with the same catalogue. Time the first visible library rows, usable waveform and audible Play in both apps. |
+| P01, P02, P03, P04 | Compare automatic tempo, key, downbeat and energy against build-identified TDJ1 results on identical labelled audio. |
+| P05 | Recover the original 5,999-entry NML used for R843. Match its retained hash before comparing the import. |
+| S05 | Compare backup restore, preparation conflict and contextual help in both apps from the same starting state. |
+
+### Confirmed differences on build 368
+
+| Cases | Current behaviour and open decision |
+| --- | --- |
+| T04 | GenErik retains the exact frame on Stop. TDJ1 rounds to 1/4,096 of a beat. Retain the existing Stop requirement until Erik records the release decision. |
+| T05 | R1048 keeps each Hot Cue at its saved destination and exits an active loop for cues outside it. TDJ1 sends those cues to Loop In. Confirm the Inspector Norse device result and keep parked-loop pre-roll in the paired transport comparison. |
+| W03 | GenErik shapes the waveform by band and available stems. TDJ1 draws cached plot tiles. Review performance readability against the accepted waveform contract on the paired iPad mix. [Waveform clarity](../../ARCHITECTURE.md#waveform-clarity) |
+| B04 | GenErik resumes the saved source frame and leaves the loop off. All 48 fresh archived TDJ1 launches start within five source frames of file start. Confirm cold relaunch before deciding the saved-position behaviour. |
+| R04, R05 | GenErik learns from elapsed audible overlap and uses R638's ranking policy. TDJ1 counts display updates, and its top-ten order differs in all six shared catalogue scenarios. Compare a real catalogue and record Erik's decision on ranking and learning. [Recommendation comparison](fidelity-1.5.1.md#r994-paired-recommendation-order) |
