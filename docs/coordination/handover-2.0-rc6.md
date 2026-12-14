@@ -19,7 +19,7 @@ The [request ledger](requests.md) records each change and its evidence. The [wor
 
 Build 368's source and archived app hashes match the build record. Its code signature and embedded frameworks passed verification. iPadOS accepted launch on 14 December.
 
-The build 368 source passed the full Mac transition, three distinct live Hot Cue recalls and the five-minute two-deck rehearsal. The rehearsal saved all 14,400,000 captured stereo frames, with zero audio and control deadline misses. The reviewed rubric has 16 matches, 6 differences and 18 unverified cases. [Transition and score](fidelity-1.5.1.md#14-december-build-368-source-benchmark) · [Sustained rehearsal](tdj1-performance-2.0.md#build-368-five-minute-rehearsal)
+The build 368 source passed the full Mac transition, three distinct live Hot Cue recalls and the five-minute two-deck rehearsal. The rehearsal saved all 14,400,000 captured stereo frames, with zero audio and control deadline misses. The reviewed rubric has 16 matches, 7 differences and 17 unverified cases. [Transition and score](fidelity-1.5.1.md#14-december-build-368-source-benchmark) · [Sustained rehearsal](tdj1-performance-2.0.md#build-368-five-minute-rehearsal)
 
 On the initial build 356 candidate, 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. That check found ten existing absolute paths to local TDJ1 analysis captures.
 
@@ -48,7 +48,7 @@ Build 366 applies channel EQ and Filter after the deck FX rack. The Mac comparis
 
 | Cases | Evidence needed to close them |
 | --- | --- |
-| A01, A03, W04, W05, B03, M04, M05, S01 | Paired two-deck transition and control overlap. Compare streamed seek and loop continuity, final control results, physical touch, displayed frames, load protection, matched mixer and FX signals, and original Z1 master and cue routing. Include Key Lock and Freeze. |
+| A01, W04, W05, B03, M04, M05, S01 | Paired two-deck transition and control overlap. Compare streamed seek and loop continuity, final control results, physical touch, displayed frames, load protection, matched mixer and FX signals, and original Z1 master and cue routing. Include Key Lock and Freeze. |
 | A04, A05, S04 | Paired sustained set and output interruption. Retain the performance report, recording and tracklist. Check reconnect, continued playback and a disposable interrupted recording on the device. |
 | B05 | Compare a cold start with the same catalogue. Time the first visible library rows, usable waveform and audible Play in both apps. |
 | P01, P02, P03, P04 | Compare automatic tempo, key, downbeat and energy against build-identified TDJ1 results on identical labelled audio. |
@@ -59,6 +59,7 @@ Build 366 applies channel EQ and Filter after the deck FX rack. The Mac comparis
 
 | Cases | Current behaviour and open decision |
 | --- | --- |
+| A03 | GenErik preserves all reports in the length-prefixed Z1 burst. TDJ1 repeats the first report and drops the later control events. Verify physical Z1 timing and contact release during the paired A10X run. [Z1 input and Hot Cue pressure](tdj1-performance-2.0.md#build-368-live-control-pressure) |
 | T04 | GenErik retains the exact frame on Stop. TDJ1 rounds to 1/4,096 of a beat. Retain the existing Stop requirement until Erik records the release decision. |
 | T05 | R1048 keeps each Hot Cue at its saved destination and exits an active loop for cues outside it. TDJ1 sends those cues to Loop In. Confirm the Inspector Norse device result and keep parked-loop pre-roll in the paired transport comparison. |
 | W03 | GenErik shapes the waveform by band and available stems. TDJ1 draws cached plot tiles. Review performance readability against the accepted waveform contract on the paired iPad mix. [Waveform clarity](../../ARCHITECTURE.md#waveform-clarity) |

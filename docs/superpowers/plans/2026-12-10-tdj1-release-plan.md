@@ -56,7 +56,7 @@ The [2.0 performance execution record](../../coordination/tdj1-performance-2.0.m
   - The build 368 source run passed all 37 selected Mac tests and 12 archive probe groups. The reviewed result includes the complete transition and the fresh session start comparison. [Reviewed result](../../coordination/fidelity-1.5.1.md#14-december-build-368-source-benchmark)
 - [x] **Step 3: Review every non-match and unverified case**
   - Link each case to a focused paired replay, an existing accepted product choice or an open physical check.
-  - The build 368 handover lists all 18 unverified cases and 6 differences with the test or decision still required. [Unverified cases](../../coordination/handover-2.0-rc6.md#unverified-cases-on-build-368) · [Confirmed differences](../../coordination/handover-2.0-rc6.md#confirmed-differences-on-build-368)
+  - The build 368 handover lists each unverified case and confirmed difference with the test or decision still required. [Unverified cases](../../coordination/handover-2.0-rc6.md#unverified-cases-on-build-368) · [Confirmed differences](../../coordination/handover-2.0-rc6.md#confirmed-differences-on-build-368)
   - R1050 resolved the active-loop part of B04 for the default workflow. Verify the remaining saved-position difference on the iPad and record the release decision. [Session evidence](../../coordination/tdj1-performance-2.0.md#first-play-after-relaunch)
 - [x] **Step 4: Record the score and remaining comparisons**
   - Expected: the fidelity record states the exact source, rubric hash, reference hash, score and unresolved cases.

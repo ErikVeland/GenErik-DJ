@@ -9,7 +9,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. Build 368 passed the Mac transition with original Z1 input reports. Build 368 and TDJ1 1.6.8.67 are on the same A10X. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 368 source passed three distinct live pad recalls and replaced a pending cold recall during an active loop. | Retest the reported Hot Cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 368 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. It saved all captured frames with zero audio and control deadline misses. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
-| Frozen 40-case rubric | Build 368 source has 16 matches, six differences and 18 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
+| Frozen 40-case rubric | Build 368 source has 16 matches, 7 differences and 17 unverified cases. All 37 selected Mac tests and 12 reference probe groups passed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 368 rubric](fidelity-1.5.1.md#14-december-build-368-source-benchmark)
 
@@ -39,7 +39,13 @@ All 48 live seek cases ran against the hash-verified original executable. With a
 
 Build 363 source repeated the two-deck cold load, headphone cue, synced entry and centre blend on the Mac. Deck B then started an uncached Hot Cue while playing a loop. The replay filled all 127 standard renderer slots before pressing a second pad inside that loop.
 
-The second pad reached its saved position and kept the loop. The following 12 callbacks kept deck A sample-identical to the uninterrupted master and kept B audible in the headphones. The earlier cold cue did not take over. All 45 focused Swift cases also passed. The replay used synthetic audio and original Z1 input reports. The Inspector Norse freeze still needs its A10X retest. Keep A03 open for the paired TDJ1 burst. Logs and the probe are in `TestBuilds/r994-hotcue-pressure-363/`. [A10X run](#first-a10x-pass)
+The second pad reached its saved position and kept the loop. The following 12 callbacks kept deck A sample-identical to the uninterrupted master and kept B audible in the headphones. The earlier cold cue did not take over. All 45 focused Swift cases also passed. The replay used synthetic audio and original Z1 input reports. The Inspector Norse freeze still needs its A10X retest. Logs and the probe are in `TestBuilds/r994-hotcue-pressure-363/`. [A10X run](#first-a10x-pass)
+
+#### Build 368 live control pressure
+
+The build 368 Mac replay completed the two-deck transition with a 20-minute cold track. All three live pads reached their saved positions. With an active loop and all 127 standard renderer slots full, the second pad took over from a pending cold recall. Deck A's master stayed sample-identical to its control. Deck B stayed audible in the headphones and stayed on the latest pad through the following 12 callbacks.
+
+The paired input test sent the same 28 reports in serial and as one read in both Z1 framings. TDJ1 retained all 28 fader positions and six button edges in the legacy read. In the length-prefixed read it retained one fader position and zero edges. GenErik preserved the report sequence in both framings, published once for the whole read and matched its serial master and headphone PCM. Three focused Swift tests passed across seven cases, including the surviving EQ finger with the queue full. A03 records the confirmed input difference. Verify actual Z1 delivery, touch timing and the Inspector Norse retest on the A10X. [Archived reader](../../tools/fidelity/arm_z1_input_batch.py) · [Build 368](../testing/builds/368.json)
 
 ### Play after a cold loop selection
 

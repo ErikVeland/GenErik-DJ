@@ -9,14 +9,15 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 | Reviewed source | Matches | Differences | Unverified | Match points | Difference points | Unverified points |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Build 363 | 16 | 6 | 18 | 39.40 | 15.60 | 45.00 |
-| Build 368 | 16 | 6 | 18 | 39.40 | 15.60 | 45.00 |
+| Build 368 | 16 | 7 | 17 | 39.40 | 19.60 | 41.00 |
 
-All 37 selected Mac tests and 12 archived TDJ1 probe groups passed. Benchmark checkout `f81fdba7` has the same app inputs as signed build 368 source `08cedeb1`. The frozen rubric still bounds fidelity at **39.40% to 84.40%**. The reviewed result includes two focused comparisons beyond the automated run. [Build 368](../testing/builds/368.json)
+All 37 selected Mac tests and 12 archived TDJ1 probe groups passed. Benchmark checkout `f81fdba7` has the same app inputs as signed build 368 source `08cedeb1`. The current review bounds fidelity at **39.40% to 80.40%**. The match score stays at 39.40 points. The Z1 replay confirms a difference worth 4.00 previously unverified points. [Build 368](../testing/builds/368.json)
 
+- **A03, original Z1 input burst.** Both engines preserved the 28 fader positions and six button edges in the legacy burst. For the same 28 reports in one length-prefixed read, GenErik preserved the report sequence and matched its serial master and cue output. TDJ1 repeated the first report and delivered one fader position and zero button edges. The current Mac pressure test also preserved peer audio and the newest Hot Cue with all 127 standard command slots full. [Burst and pressure checks](tdj1-performance-2.0.md#build-368-live-control-pressure)
 - **T05, live Hot Cue.** The Mac replay used a cold 20-minute track and original Z1 input reports. It completed load, headphone cue, Sync and blend. Deck A stayed sample-identical to the control on the master. Deck B reached three distinct Hot Cues, with continuous headphone audio. A cue outside the active loop released it. The archived renderer sent both outside cues to Loop In. R1048 specifies distinct pad destinations.
 - **B04, relaunch position.** All 48 fresh archived launches started at source frame 0 or 5 with decoded media. All 48 reuse controls kept their positions. Five focused Mac cases passed. The candidate retained the saved position and left the loop off. R579 governs the saved position.
 
-The evidence is in `TestBuilds/r994-build-368-rubric/`, including the automated score, reviewed score, full transition log and archived source-position results. The next performance check is the paired A10X transition with the original Z1, including the reported Inspector Norse Hot Cue freeze and the section bar boundary. P05 still needs the original 5,999-entry NML. Public release also requires the sustained physical set and native vendor round trips. [Performance check](tdj1-performance-2.0.md#first-a10x-pass) · [Vendor qualification](external-library-sync-2.0.md#acceptance)
+The automated score, initial review and source-position results are in `TestBuilds/r994-build-368-rubric/`. The updated review and Z1 evidence are in `TestBuilds/r994-live-pressure-368/`. The next performance check is the paired A10X transition with the original Z1, including the reported Inspector Norse Hot Cue freeze and the section bar boundary. P05 still needs the original 5,999-entry NML. Public release also requires the sustained physical set and native vendor round trips. [Performance check](tdj1-performance-2.0.md#first-a10x-pass) · [Vendor qualification](external-library-sync-2.0.md#acceptance)
 
 ### 14 December build 363 session position review
 
