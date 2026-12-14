@@ -11,11 +11,14 @@
   "build": 368,
   "app": "TestBuilds/ipad/368/GenErikDJ.app",
   "appSHA256": "608e328c8c008b09fe52807e35021a64cef7a8217a9e192c2e94f7fea62116e1",
-  "state": "ready",
+  "state": "testing",
   "createdUTC": "2026-12-14T02:43:39.568831+00:00",
   "requestIDs": [
     "R1058"
   ],
   "verification": "The forced-exit Mac fixture recovered all 8,192 saved stereo frames. All 49,152 PCM bytes matched the original. Nineteen focused Mac cases passed. They cover the browser action, cancellation, 44.1 and 48 kHz recovery, loading saved takes, rollover and Z1 output recovery.",
-  "acceptance": "Record several seconds of a disposable take and quit before stopping the recording. Reopen Recordings and end the performance if required. Select Recover interrupted recordings, then play or export the take marked Recovered."
+  "acceptance": "Record several seconds of a disposable take and quit before stopping the recording. Reopen Recordings and end the performance if required. Select Recover interrupted recordings, then play or export the take marked Recovered.",
+  "installedUTC": "2026-12-14T02:53:03.526640+00:00",
+  "launchedUTC": "2026-12-14T02:53:08.459306+00:00",
+  "launchVerification": "iPadOS accepted the launch request. Erik checks continued operation."
 }

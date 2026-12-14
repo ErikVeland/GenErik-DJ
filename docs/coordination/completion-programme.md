@@ -35,7 +35,9 @@ All seven focused cold-load variants and the Z1 channel-label check passed. The 
 
 ### R994 two-deck transition against TDJ1
 
-Start with build 359 if it is still installed. Build 368 is signed for the next handover. Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo. [Build 359 installation record](../testing/builds/359.json) · [Signed build 368](../testing/builds/368.json)
+On 14 December, CoreDevice confirmed TDJ1 `1.6.8.67` on the A10X iPad Pro with iPadOS `17.7.11`. GenErik DJ build 368 replaced build 359 and iPadOS accepted the launch. The paired mix and Inspector Norse Hot Cue retest await Erik's results. [Build 368 installation record](../testing/builds/368.json)
+
+Use the original Z1 and headphones. Repeat the same transition in TDJ1. Use the same two prepared tracks with valid beat grids in both apps. Match the starting bars, Sync settings and tempo.
 
 1. Keep deck A on the master and cue deck B in the headphones. Start B with Sync on.
 2. Drag and release B's waveform, use its preview strip to jump to a chosen bar, then use two fingers to resize a loop. Exit the loop while A plays.
