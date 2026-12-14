@@ -31,7 +31,7 @@ W04 still needs the paired physical gesture check. W05 still needs measured fram
 
 1. Use two prepared tracks with the same audio, starting bars, Sync and tempo in both apps.
 2. Play A on the master. Browse and load B. Cue B in the Z1 headphones, press Play with Sync on and blend through the centre.
-3. Repeat the load with a long uncached track on B while A plays. Check master continuity, cue isolation and waveform movement.
+3. Repeat the load with a long uncached track on B while A plays. Check master continuity and waveform movement. Note when the Z1 Cue press first takes effect.
 4. While both decks play, check live Hot Cue, waveform drag, stripe jump, pinch and loop release. Note the first action that changes the mix or stalls.
 5. Compare Inspector Norse's first internal colour change with its bar line. Check the main snare and quieter hits at the normal mix zoom and one closer zoom.
 
@@ -118,3 +118,11 @@ The WAV and AAC replays matched independent decoder samples through the prefix b
 Three focused Mac test bodies passed when run directly against the built core. The package command stopped during its broader controller test compilation. In the native load replay, deck A matched the uninterrupted control over 64 callbacks. Three callbacks ran while the 20-minute track on deck B was still loading. Full waveform work remained deferred while deck A played.
 
 Build 362 is signed and ready for the next handover. Use a long, uncached Music track on deck B. Check the time to the first usable waveform and Play while deck A keeps playing. The replay and test output are in `TestBuilds/r1052-native-opening/`. [Opening regression](../../Replica/Tests/TDJCoreTests/FirstLoadStreamingTests.swift) · [Build record](../testing/builds/362.json)
+
+### Headphone cue during a native cold load
+
+The build 362 Mac replay used original Z1 reports, a playing deck A and a 20-minute Music track on B. Cue and Mode plus Cue reached the app while the provider held B's load. Deck A's master matched an uninterrupted control. After admission, B played in the headphones with only its half-second waveform preview. The master received B when the crossfader opened. The centre mix matched its expected sum, and Cue Off left both decks playing.
+
+TDJ1 changes the headphone cue only after its deck lookup finds the target. The archive passed 96 Cue sequences with both decks registered and 96 controls with only the peer registered. In 12 fresh archived loads, TDJ1 registered the new deck before it called media attachment. The 24 reuse cases kept an existing deck. GenErik accepts the earlier Cue press in the held-provider test.
+
+The physical comparison needs to identify which Cue presses can reach each app during a cold load. Record the first change in Cue state and the first audible signal with the fader closed. The Mac replay measures routing and continuity. It uses an unresolved grid to check immediate Play. The prepared-track Sync test and A10X frame pacing check retain their own scope. Logs are in `TestBuilds/r994-native-cue-mix/`. [Archived Cue dispatch](../../tools/fidelity/arm_z1_headphone_cue.py) · [Archived deck registration](../../tools/fidelity/arm_session_media_loader.py)

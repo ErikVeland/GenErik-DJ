@@ -1,4 +1,4 @@
-"""Replay original Z1 Cue presses through the archived pre-fader listen toggle."""
+"""Replay original Z1 Cue presses through deck lookup and pre-fader listen."""
 from itertools import product
 
 from unicorn import UC_HOOK_CODE
@@ -16,7 +16,10 @@ def replay(archive):
     action, mapping, modifiers, sink, vtable, dispatch, field, message = (
         archive.allocate(0x100) for _ in range(8)
     )
-    session, peer_mixer, track = (archive.allocate(0x400) for _ in range(3))
+    session = archive.allocate(0x1000)
+    peer_mixer, track, peer_track = (archive.allocate(0x400) for _ in range(3))
+    table, pointers = session + 0x840, session + 0x860
+    put(0x798020, session + 0x900)
     put(action + 4, mapping)
     put(mapping + 0x30, modifiers)
     put(mapping + 0x80, sink)
@@ -31,7 +34,7 @@ def replay(archive):
         commands.append(bytes(cpu.mem_read(cpu.reg_read(regs[1]), 0xCC)))
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
-    def press(side, *, shifted=False):
+    def press(side, *, shifted=False, registered=True):
         commands.clear()
         put(modifiers, 2 if shifted else 0)
         put(field, 0)
@@ -45,13 +48,21 @@ def replay(archive):
         archive.call(0x32D996, message, 2, field)
         assert arm.reg_read(regs[0]) == 1 and get(field)[0] == side
         if not shifted:
+            put(track + 8, side + 1)
             put(track + 0x4C, side)
-            arm.reg_write(regs[0], track)
-            arm.reg_write(UC_ARM_REG_R4, session)
+            put(peer_track + 8, 2 - side)
+            put(peer_track + 0x4C, 1 - side)
+            put(pointers, peer_track, track)
+            put(table, pointers, pointers + 4)
+            put(session + 0x7F4, table, table + (8 if registered else 4))
+            put(field, side + 1)
+            arm.reg_write(regs[0], session)
+            arm.reg_write(regs[1], field)
             arm.reg_write(UC_ARM_REG_SP, stack)
-            # Enter the command handler after deck lookup. Stop before its UI work.
-            arm.emu_start(0x5DA46 | 1, 0x5DA76, count=500)
-            assert arm.reg_read(UC_ARM_REG_PC) == 0x5DA76
+            # Stop before UI publication or at the no-match return.
+            expected = 0x5DA76 if registered else 0x5DB50
+            arm.emu_start(0x5D9AD, expected, count=500)
+            assert arm.reg_read(UC_ARM_REG_PC) == expected
 
     seqs = ((None,), (None, None), (None, None, None), (False, None), (True, None),
             (None, True, None, None), (None, False), (True, None, True))
@@ -69,6 +80,9 @@ def replay(archive):
             control_master, _ = pfl.render_buses(frames)
             selected = initial
             press(side, shifted=True)
+            press(side, registered=False)
+            archive.call(0x16FE2A, pfl.router, side)
+            assert arm.reg_read(regs[0]) == int(selected)
             for event in sequence:
                 if event is None:
                     press(side)
@@ -86,7 +100,7 @@ def replay(archive):
             assert cue == (level,) * frames
             archive.call(0x16FE2A, pfl.router, 1 - side)
             assert arm.reg_read(regs[0]) == 1
-        print("96 archived Cue sequences passed across both decks and three callback sizes.")
+        print("96 archived Cue sequences and 96 unregistered-target controls passed.")
     finally:
         arm.hook_del(hook)
 

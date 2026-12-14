@@ -42,6 +42,7 @@ def load_request(request, existing, cue_time):
 
     cursor, current = HEAP, None
     changes, lookups, route = [], [], []
+    attached_after_registration = False
     if existing is not None:
         current = deck
         put(root + 0x7F8, TABLE + 4)
@@ -58,7 +59,7 @@ def load_request(request, existing, cue_time):
             changes.append((hex(cpu.reg_read(UC_ARM_REG_PC)), address - current, size, value))
 
     def bridge(cpu, address, _size, _data):
-        nonlocal cursor, current
+        nonlocal cursor, current, attached_after_registration
         r0, r1, r2, r3 = (cpu.reg_read(reg) for reg in regs)
         if address == 0x17DEC4:
             current = r0
@@ -78,6 +79,9 @@ def load_request(request, existing, cue_time):
         elif address == 0x4E8B4:
             # Supply the local media voice at the file attachment boundary.
             assert (r0, r1, r2, r3) == (root, track, source_type, get(current + 8)[0])
+            first, end = get(root + 0x7F4, 2)
+            assert any(get(get(entry)[0])[0] == current for entry in range(first, end, 4))
+            attached_after_registration = True
             attach_voice(current, r1, r2)
             result = 0
         elif address == 0x20BE1C:
@@ -129,13 +133,15 @@ def load_request(request, existing, cue_time):
     parked = tuple(pair(*get(current + offset, 2)) for offset in (0x3C, 0x44))
     if existing is None:
         assert route == ["construct"] and parked == (0, 0)
+        assert attached_after_registration
         assert changes and all(value == 0 for _, _, _, value in changes)
         assert lookups and all(item == (track, source_type) for item in lookups)
         first, end = get(current + 0x54, 2)
         assert end - first == 4 and pair(*get(get(first)[0] + 0x14, 2)) == cue_time
     else:
         assert route == ["reuse"] and parked == existing and not changes
-    return dict(route=route[0], position_writes=changes, parked_beat=parked[0], parked_time=parked[1])
+    return dict(route=route[0], position_writes=changes, parked_beat=parked[0], parked_time=parked[1],
+                media_attachment_after_registration=attached_after_registration)
 
 
 def main():
