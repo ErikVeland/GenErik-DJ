@@ -59,7 +59,13 @@ Build 365 applies EQ and Filter before Delay. Sweeping Filter after a sound ente
 
 In the host replay, a full low-pass move reduced the body of a 6 kHz echo by 76.33 dB in the master and cue. The build 365 renderer reduced it by 0 dB. The result was the same after pausing the effect deck. The 20-minute cold-source Z1 transition replay also passed with a maximum blend error of 0.00000003 peak amplitude. Logs are in `TestBuilds/r994-deck-fx-chain/`.
 
-For M04, use a bright percussion hit during the two-deck mix on build 366. Engage Delay, then move Filter to the low-pass end before the first echo. Check the change in the echo on the master and in the Z1 headphones while the other deck plays. Check again after pausing the effect deck. M04 remains open for the paired A10X set. [Build record](../testing/builds/366.json)
+#### Buffered echo comparison on build 368
+
+The paired replay used the archived TDJ1 Delay and Filter processors in the verified deck order and the build 368 transport. Each rendered 250 Hz, 1 kHz and 6 kHz bursts at 44.1 kHz and 120 BPM. The probe moved Filter to full low-pass after the input ended and before the first echo. It ran with Delay held and after releasing Delay.
+
+Each of the first two unfiltered echoes began on the same output frame in both engines. GenErik master levels agreed with the TDJ1 deck signal within 0.001 dB. The first filtered echo's attenuation agreed within 0.002 dB across the GenErik master, headphone cue and TDJ1 deck signal. The archive's second filtered 6 kHz echo measured 27.77 dB higher in total RMS. DC offset accounted for 98.3% of that archive window's power. The 6 kHz component stayed below −129 dBFS in both engines.
+
+The local probes, samples and source hashes are in `TestBuilds/r994-paired-delay-filter-368/`. During the paired A10X mix, engage Delay on a bright hit and move Filter to full low-pass before the first echo. Listen on the master and cue while the other deck plays. Repeat after pausing the effect deck. M04 remains open for the combined DSP and device comparison. [Build 368](../testing/builds/368.json) · [Archived processing order](../../tools/fidelity/arm_deck_fx_chain.py)
 
 ## First A10X pass
 
