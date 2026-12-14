@@ -37,6 +37,8 @@ Build 365 opens the selected Music track while the saved workspace loads. The fi
 
 Build 366 applies channel EQ and Filter after the deck FX rack. The Mac comparison preserved the master, cue and recording through a simulated same-port restart with a buffered Delay tail. Build 367 makes suggested landmarks and promoted Hot Cues use the displayed bar after a grid edit. Build 368 recovers complete frames left after an interrupted take. The Mac fault check recovered all 8,192 frames byte for byte. [Build 366](../testing/builds/366.json) · [Build 367](../testing/builds/367.json) · [Recording recovery](tdj1-performance-2.0.md#recover-a-recording-after-an-app-stop)
 
+Build 369 makes the suggested first downbeat follow the edited bar in the Sections editor and when promoted to a Hot Cue. All 16 focused Mac cases passed. Build 369 is signed for the next handover. [Build 369](../testing/builds/369.json) · [Downbeat evidence](tdj1-performance-2.0.md#suggested-first-downbeat-after-a-grid-edit)
+
 ## Public release gates
 
 1. Compare the complete two-deck transition on the A10X with the original Z1. Include the R1046 Inspector Norse freeze retest and the first section colour boundary. Fix the first reproducible performance issue and repeat the transition. If it passes, run the sustained set and interruption checks. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)

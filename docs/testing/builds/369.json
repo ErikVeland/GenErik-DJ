@@ -1,0 +1,21 @@
+{
+  "notes": "R1060 Align the suggested first downbeat and its Hot Cue to the edited bar",
+  "sourceCommit": "2f0b22687e30a7bc1387d8521aae5df72f0f8410",
+  "sourceSHA256": "0cf0d88727baf4ff8df5359c0c3e767fc628a753e224483d0471dccf4c8af1b4",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 56.37,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-369.log",
+  "build": 369,
+  "app": "TestBuilds/ipad/369/GenErikDJ.app",
+  "appSHA256": "4fda6b0edb4915a834d122373f70c7bf6e8d1e13e1fe1c0c0e17a5eda08ad77f",
+  "state": "ready",
+  "createdUTC": "2026-12-14T03:25:54.327601+00:00",
+  "requestIDs": [
+    "R1060"
+  ],
+  "verification": "The baseline saved the suggested first downbeat and promoted Hot Cue 250 ms off the edited bar. All 16 focused Mac cases passed on the fix, including fixed and adaptive grids and waveform rendering on both decks.",
+  "acceptance": "Edit the grid phase on a prepared track. Open Sections and check the suggested first downbeat against the first displayed bar. Promote it to a Hot Cue and recall it. Check that both positions agree with the displayed bar."
+}
