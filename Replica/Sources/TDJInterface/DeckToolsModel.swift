@@ -123,6 +123,15 @@ extension ReplicaModel {
         return LibraryBrowserEntry(track: track, nativeItem: item, hint: hint)
     }
 
+    /// The tempo used to rank iPad recommendations and label their results.
+    func iPadRecommendationTempo(for deck: DeckID?, seedTempo: Double?) -> Double? {
+        if let deck, controlDisplay[deck].phase == .playing, controlDisplay[deck].synced {
+            let tempo = (10 * controlDisplay.masterBPM).rounded() / 10
+            if tempo.isFinite, tempo > 0 { return tempo }
+        }
+        return seedTempo.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
     /// Adds to the end of the prep list once; a queued entry is not duplicated.
     public func enqueue(_ entryID: String, atStart: Bool = false) {
         guard !queuedIDs.contains(entryID) else { return }

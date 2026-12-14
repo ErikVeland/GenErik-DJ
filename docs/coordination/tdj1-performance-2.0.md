@@ -87,6 +87,12 @@ The archived iPad loader claims only contacts within 20 points of the handle cen
 
 Build 361 source matched 126 of 126 directional load decisions and both outside-handle taps. All 24 focused host cases passed, including four iPad checks at compact and tall sizes. B02 is a host match for these vectors. Verify physical touch and queued-deck protection during the A10X mix. Logs are in `TestBuilds/r994-loader-contacts/`. [Archive loader replay](../../tools/fidelity/arm_loader.py) · [Build record](../testing/builds/361.json)
 
+### Recommendation tempo while mixing
+
+The iPad recommendations used the shared master BPM when the reference deck was playing with Sync on. The pane still displayed that track's source BPM. The header now updates with the list and shows its ranking tempo. With a stopped or unsynced reference, it shows the source BPM.
+
+Twelve focused Mac tests passed. A 120 BPM source displayed the 136 BPM ranking target while synced to the playing master. All six catalogue scenarios kept the same candidate IDs, order and compatibility flags. R638 still governs track order. The recommendation comparison against TDJ1 and the A10X browser check remain open. [Ranking evidence](fidelity-1.5.1.md#r994-recommendation-score-terms-and-row-grades)
+
 ### Waveform signal before drawing
 
 The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At the finest level, both apps use 64 samples per bin. Both put the 60 Hz, 1 kHz and 6 kHz tones in their expected dominant lanes. The original reducer uses six levels. The current GenErik band waveform uses four.

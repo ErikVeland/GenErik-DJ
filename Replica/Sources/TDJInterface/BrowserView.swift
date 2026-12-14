@@ -71,7 +71,12 @@ struct BrowserView: View {
     private var category: CollectionCategory { panes.category }
     private var group: String? { panes.group }
     @State private var selectedEntry: LibraryBrowserEntry?
-    @State private var recommendations: [BrowserRecommendations.Match] = []
+    private struct RecommendationResult {
+        let seed: LibraryBrowserEntry
+        let tempo: Double?
+        let matches: [BrowserRecommendations.Match]
+    }
+    @State private var recommendationResult: RecommendationResult?
     private struct IPadRecommendationLibrary: Equatable, Sendable {
         let revision: Int
         let catalogueVersion: UInt64
@@ -83,13 +88,13 @@ struct BrowserView: View {
               nativeCatalogIsCurrent: model.musicLibraryAvailabilityCurrent)
     }
     private var visibleRecommendations: [BrowserRecommendations.Match] {
+        let recommendations = recommendationResult?.matches ?? []
         if model.usesIPadRecommendationHistory {
             return rankedIPadLibrary == currentIPadLibrary ? recommendations : []
         }
         let played = model.performedRecommendationIDs
         return recommendations.filter { !BrowserRecommendations.excludes($0.entry, identities: played) }
     }
-    @State private var recommendationSeed: LibraryBrowserEntry?
     @State private var layout = StandardBrowserLayoutState(categoriesHidden: true)
     @State private var section = BrowserSection.songs
     private var displayedSection: BrowserSection { hasSearchQuery ? .songs : section }
@@ -871,7 +876,8 @@ extension BrowserView {
     }
 
     private var detailRecommendations: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let recommendationSeed = recommendationResult?.seed
+        return VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.horizontal, 14)
             HStack(spacing: 8) {
                 detailTabButton(recommendationSeed.map { "Rec for \($0.title)" } ?? "Recommendations", .match)
@@ -884,7 +890,7 @@ extension BrowserView {
                     }.foregroundStyle(KeyColour.colour(seed.key))
                     HStack(spacing: 3) {
                         Image(systemName: "waveform.path.ecg")
-                        Text(seed.bpm.map { String(format: "%.1f", $0) } ?? "—")
+                        Text(recommendationResult?.tempo.map { String(format: "%.1f", $0) } ?? "—")
                     }
                 }
             }.font(.system(size: 15).monospacedDigit()).foregroundStyle(PerformancePalette.secondaryText).padding(
@@ -987,7 +993,8 @@ extension BrowserView {
             ? "\(model.browserVisible):\(model.iPadRecommendationRevision)" : String(model.recommendationPlaybackRevision)
         let catalogue = displayedRequest?.catalogueVersion ?? 0
         let tempo = model.usesIPadRecommendationHistory
-            ? iPadRecommendationTempo(for: model.recommendationSeedDeck(destination: model.suggestionDestination)) : nil
+            ? model.iPadRecommendationTempo(
+                for: model.recommendationSeedDeck(destination: model.suggestionDestination), seedTempo: nil) : nil
         let library = model.usesIPadRecommendationHistory ? currentIPadLibrary : nil
         let libraryKey = library.map {
             "\(displayedRequest?.revision ?? 0)|\($0.revision)|\($0.catalogueVersion)|\($0.nativeCatalogIsCurrent)"
@@ -1000,18 +1007,23 @@ extension BrowserView {
         let seed =
             seedDeck.flatMap { model.recommendationSeed(deck: $0) }
             ?? (model.suggestionDestination == nil ? currentSelection : nil)
-        recommendationSeed = seed
-        guard let seed, let projection else {
-            recommendations = []
+        guard let seed else {
+            recommendationResult = nil
             return
         }
+        let tempo = model.usesIPadRecommendationHistory
+            ? model.iPadRecommendationTempo(for: seedDeck, seedTempo: seed.bpm) : seed.bpm
+        if recommendationResult?.seed.id != seed.id || projection == nil {
+            recommendationResult = .init(seed: seed, tempo: tempo, matches: [])
+        }
+        guard let projection else { return }
         if model.usesIPadRecommendationHistory {
             let library = currentIPadLibrary
             guard displayedRequest?.revision == library.revision,
                 displayedRequest?.catalogueVersion == library.catalogueVersion else { return }
             await refreshIPadRecommendations(
                 for: seed, entries: projection.allEntries, library: library,
-                performanceTempo: iPadRecommendationTempo(for: seedDeck))
+                performanceTempo: tempo)
             return
         }
         let entries = projection.entries
@@ -1021,12 +1033,7 @@ extension BrowserView {
             BrowserRecommendations.matches(for: seed, in: entries, excluding: excluded)
         }.value
         guard !Task.isCancelled, playbackRevision == model.recommendationPlaybackRevision else { return }
-        recommendations = matches
-    }
-
-    private func iPadRecommendationTempo(for deck: DeckID?) -> Double? {
-        guard let deck, model.controlDisplay[deck].phase == .playing, model.controlDisplay[deck].synced else { return nil }
-        return (10 * model.controlDisplay.masterBPM).rounded() / 10
+        recommendationResult = .init(seed: seed, tempo: tempo, matches: matches)
     }
 
     private func refreshIPadRecommendations(
@@ -1057,7 +1064,7 @@ extension BrowserView {
             guard !Task.isCancelled, revision == model.iPadRecommendationRevision,
                 library == currentIPadLibrary else { return }
             rankedIPadLibrary = library
-            recommendations = matches
+            recommendationResult = .init(seed: seed, tempo: performanceTempo, matches: matches)
             let playExpiry = recentLoads.values.lazy
                 .map { $0.addingTimeInterval(BrowserRecommendations.recentPlayWindow) }.filter { $0 > now }.min()
             let downloadExpiry = deviceAdditions.values.lazy

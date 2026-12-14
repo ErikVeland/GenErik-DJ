@@ -208,6 +208,46 @@ private func entry(
     #expect(model.recommendationSeedDeck(destination: nil) == .b)
 }
 
+@Test @MainActor func ipadRecommendationDisplayTempoMatchesThePlayingSyncedReference() async throws {
+    let (model, root, _) = try await loadedClockModel()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let seedDeck = try #require(model.recommendationSeedDeck(destination: .b))
+    let seed = try #require(model.recommendationSeed(deck: seedDeck))
+    let sourceTempo = try #require(seed.bpm)
+    #expect(model.iPadRecommendationTempo(for: seedDeck, seedTempo: sourceTempo) == sourceTempo)
+    #expect(model.iPadRecommendationTempo(for: nil, seedTempo: sourceTempo) == sourceTempo)
+    #expect(model.iPadRecommendationTempo(for: nil, seedTempo: nil) == nil)
+
+    model.setSync(true, deck: seedDeck)
+    model.pressPlay(deck: seedDeck, vinylStop: false)
+    await model.flushTransportRequests()
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+    try #require(model.controlDisplay[seedDeck].phase == .playing)
+    try #require(model.controlDisplay[seedDeck].synced)
+    try model.playback.setMasterBPM(136.04)
+    _ = model.playback.core.renderOffline(frames: 512)
+    model.refreshPlayback()
+
+    let displayed = try #require(model.iPadRecommendationTempo(for: seedDeck, seedTempo: sourceTempo))
+    #expect(displayed == 136)
+    let sourceMatch = entry("source", bpm: sourceTempo, key: seed.key)
+    let masterMatch = entry("master", bpm: displayed, key: seed.key)
+    let results = BrowserRecommendations.iPadMatches(
+        for: seed, in: [sourceMatch, masterMatch], loaded: [], partner: [], recentLoads: [:],
+        now: Date(timeIntervalSince1970: 10_000), mediaDirectory: root, nativeCatalogIsCurrent: true,
+        performanceTempo: displayed)
+    #expect(results.map(\.id) == [masterMatch.id, sourceMatch.id])
+    #expect(results.map(\.tempoCompatible) == [true, false])
+
+    model.setSync(false, deck: seedDeck)
+    await model.flushTransportRequests()
+    model.refreshPlayback()
+    try #require(!model.controlDisplay[seedDeck].synced)
+    #expect(model.iPadRecommendationTempo(for: seedDeck, seedTempo: sourceTempo) == sourceTempo)
+    await model.finishForShutdown()
+}
+
 @Test func sortMenuOrdersByCollectionTempoAndKey() async throws {
     let catalog = MusicLibraryCatalog(
         items: ["slow", "fast", "mid"].map {
