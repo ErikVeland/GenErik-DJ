@@ -43,7 +43,7 @@ The collection and export format checks use retained TDJ1 files. Those files omi
 2. Use the original ARMv7 executable with the rubric's SHA-256.
 3. Run the command from the root of the repository.
 4. Use a new result directory for each run.
-5. Pass the optional original NML collection to check preparation compatibility.
+5. Pass the optional original NML collection to check preparation compatibility. The frozen P05 result requires the exact R843 collection. A different collection still produces a compatibility report. [Collection evidence](fidelity-1.5.1.md#check-the-collection-used-for-p05)
 
 ```sh
 GENERIK_FIDELITY_PYTHON=/path/to/python tools/fidelity/run.sh \

@@ -18,6 +18,7 @@ from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+R843_COLLECTION_SHA256 = "30fd4e008f0365408b9a22398dd5a390881281e3100106a57c5f5e0ca037abb3"
 
 
 def digest(path):
@@ -55,8 +56,13 @@ def nml_comparison(tool, collection, output):
             (output / "host-nml.log").write_text("The host collection inspection failed. No metadata was retained.\n")
             return None
         report = json.loads(raw.read_text())
-    document = ET.fromstring(gzip.decompress(collection.read_bytes()) if report["summary"]["encoding"] == "gzip"
-                             else collection.read_bytes())
+    source = collection.read_bytes()
+    source_sha256 = hashlib.sha256(source).hexdigest()
+    if report["summary"]["sourceSHA256"] != source_sha256:
+        (output / "host-nml.log").write_text(
+            "The collection changed during host inspection. Run the comparison on a settled copy.\n")
+        return None
+    document = ET.fromstring(gzip.decompress(source) if report["summary"]["encoding"] == "gzip" else source)
     entries = document.findall("./COLLECTION/ENTRY")
     errors = []
     for record in report["exampleReferences"]:
@@ -74,7 +80,7 @@ def nml_comparison(tool, collection, output):
         if actual != known:
             errors.append(record["entryIndex"])
     result = {
-        "source_sha256": digest(collection), "original_entries": len(entries), "read_entries": report["records"],
+        "source_sha256": source_sha256, "original_entries": len(entries), "read_entries": report["records"],
         "samples": len(report["exampleReferences"]), "mismatched_entry_indices": errors,
         "identity_verified_against_audio": report["audioIdentityMatchesChecked"],
     }
@@ -279,7 +285,10 @@ def compare(args, rubric):
 
     if args.collection:
         result = nml_comparison(args.tool, args.collection, args.output)
-        if result and result["samples"]:
+        if result and result["source_sha256"] != R843_COLLECTION_SHA256:
+            open_case("P05", "The supplied collection has a different SHA-256 from the frozen R843 reference. "
+                             "See nml-comparison.json for the supplied collection's import result.")
+        elif result and result["samples"]:
             check("P05", result["original_entries"] == result["read_entries"] and not result["mismatched_entry_indices"],
                   f"{result['read_entries']} retained entries and {result['samples']} checked for identity, tempo, cue and grid fields.")
 

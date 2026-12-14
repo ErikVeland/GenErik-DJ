@@ -4,6 +4,12 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### Check the collection used for P05
+
+The GenErik DJ iPad inbox retained a real TDJ1 NML17 collection with 5,996 entries. Its SHA-256 starts with `c5fce062`. The build 375 production reader imported and reopened every entry from a disposable Mac workspace. An independent XML comparison found no differences in native identity, duration, tempo, keys, grid positions or raw entry fields. The archive kept the exact input bytes. This check covers the collection and its stored preparation. It does not verify matched audio.
+
+The frozen P05 case uses the 5,999-entry R843 collection with SHA-256 beginning `30fd4e00`. The benchmark previously gave full P05 credit to the recovered 5,996-entry file. It now checks that the app inspected the same bytes as the independent comparison and requires the frozen reference digest for credit. It still writes `nml-comparison.json` for a different collection. The repeated benchmark leaves P05 open and preserves the other 39 classifications. The source, comparison and saved results are in `TestBuilds/r994-p05-build-375/`. [Retained reference checksum](#14-december-build-373-source-benchmark)
+
 ### 14 December build 375 source benchmark
 
 The checkout at `4975f44c` matches the app and benchmark inputs for signed build 375 source `8c036aa2`. All 37 frozen Mac tests and six review tests passed. All 12 archived TDJ1 probe groups completed. The additional archive runs reproduced the Z1 combined-read difference, 48 live cue and source-read cases, and 96 decoded-media first starts. The build 375 Mac transition also saved all 477,568 audio frames with zero drops and matched the build 373 recording byte for byte.
