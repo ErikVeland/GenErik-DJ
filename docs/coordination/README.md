@@ -4,6 +4,8 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
+**Build 365** opens the first Music track while the saved workspace loads. The Mac checks verified queued Play, saved preparation, audio continuity on the other deck and idle colour repair. It is signed for the next handover. Build 359 remains installed for the paired original Z1 comparison. [Build record](../testing/builds/365.json) · [Startup evidence](tdj1-performance-2.0.md#first-music-track-after-launch)
+
 **Build 363** defers Play until the selected cold loop is ready. A second Play cancels the pending start. The focused tests and full two-deck mix passed on the Mac. The app is signed and ready for the next iPad handover. [Build record](../testing/builds/363.json) · [Mac comparison](tdj1-performance-2.0.md#play-after-a-cold-loop-selection)
 
 **Build 362** reuses the native waveform preview audio when playback prepares the incoming deck. It is signed and ready. The Mac replay kept deck A sample-exact across a 20-minute cold load. Confirm the transition on the A10X with the original Z1. [Build record](../testing/builds/362.json)

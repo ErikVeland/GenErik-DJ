@@ -87,6 +87,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     let reached = AsyncStream<Void>.makeStream()
     let released = AsyncStream<Void>.makeStream()
+    defer { released.continuation.finish() }
     model.playback.loadCheckpoint = { checkpoint in
         if case .decoded = checkpoint {
             reached.continuation.yield(())
@@ -117,6 +118,15 @@ import Testing
     model.saveGrid(manual, deck: .a)
     #expect(model.track(.a)?.analysis.waveformDecodedFrames != nil)
     model.pressPlay(deck: .a, vinylStop: false)
+    await model.flushTransportRequests()
+    let stopped = model.playback.core.snapshot()?.a.phase
+    try #require(stopped == .paused)
+    let core = model.playback.core
+    #expect(core.performanceWorkGate.isProtected)
+    #expect(WaveformWork.isPaused(core))
+    model.endPerformance()
+    let protected = core.performanceWorkGate.isProtected
+    try #require(!protected, "End Performance must release full waveform preparation.")
     await model.flushNativeWaveforms()
     #expect(model.track(.a)?.analysis.waveformDecodedFrames == nil)
     #expect(model.track(.a)?.analysis.waveform.count ?? 0 > 50)

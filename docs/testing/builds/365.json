@@ -16,6 +16,6 @@
   "requestIDs": [
     "R1055"
   ],
-  "verification": "Ten focused Mac cases passed. The cold selection requests audio before adopting the workspace. Queued Play uses the original track ID and saved cue, and the other deck stays continuous. The longer first-waveform test stalled and its baseline comparison was inconclusive.",
+  "verification": "Seventeen focused Mac tests passed across 18 cases. The cold selection requests audio before workspace adoption and queued Play uses the original track ID and saved cue. The corrected waveform test ends the protected performance before waiting for full preparation. Idle colour cache repair, section preparation, bar alignment and continuity on the other deck also passed.",
   "acceptance": "Cold-launch GenErik DJ. Select a track as soon as the cached Music rows appear and press Play. Note the first waveform and audible start. Check the saved cue and repeat in TDJ1 on the same catalogue."
 }

@@ -85,7 +85,9 @@ Build 360 passed the resident and streamed relaunch replays. Both retained the l
 
 The iPad can show the cached Music catalogue during workspace restoration. A track selected in that window used to wait for the workspace before opening its audio. The app now opens and decodes the first waveform preview while the saved workspace loads. It waits for the restored library before it registers the track and acts on queued Play.
 
-The new Mac regression failed on the previous source because the workspace was already ready when Music received the audio request. On the candidate, Music received the request first. Queued Play then used the same track ID and saved cue, with no export. Ten focused cases passed, including cancellation, cached recall and continuous audio on the other deck. The longer waveform test stalled in the first run. Logs are in `TestBuilds/r1055-cold-music-opening/`.
+The new Mac regression failed on the previous source because the workspace was already ready when Music received the audio request. On the candidate, Music received the request first. Queued Play then used the same track ID and saved cue, with no export. Logs are in `TestBuilds/r1055-cold-music-opening/`.
+
+The longer waveform test stopped the deck and then waited for full preparation while the set was still protected. The corrected test uses **End Performance** and verifies the saved cue and grid after the waveform completes. On build 365's app source, 17 focused tests passed across 18 cases. These include continuous peer audio during a cold load, idle colour-cache repair, section preparation and bar alignment. The protected set still permits idle repair of saved waveform colour caches and preparation of song sections. Logs are in `TestBuilds/r1055-first-waveform-test/`.
 
 The original binary has separate catalogue restore and track loader paths. Compare launch, first visible library rows, first usable waveform and first audible Play on the same A10X catalogue. B05 still needs those paired timings. [TDJ1 startup evidence](../../Analysis/Traktor-DJ-1x/README.md#binary-evidence-for-startup-and-recall)
 
