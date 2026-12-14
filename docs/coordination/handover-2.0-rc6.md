@@ -31,7 +31,7 @@ Build 363 keeps a selected loop when Play arrives during stream preparation. A s
 
 ## Public release gates
 
-- Resolve R1046. Erik reported a freeze when he pressed a hot cue while Inspector Norse played on A10X build 355. RC 6 has no device result for this action. [Device report](../testing/builds/355.json)
+- Resolve R1046. Erik reported a freeze when he pressed a hot cue while Inspector Norse played on A10X build 355. Build 363 passed a Mac replay with one cold cue and all 127 standard renderer slots in use before the second pad. The Inspector Norse device retest remains open. [Device report](../testing/builds/355.json) · [Mac pressure replay](tdj1-performance-2.0.md#live-hot-cue-under-renderer-pressure)
 - Compare one complete transition with TDJ1 on the A10X using the original Z1. Check touch response, beat and bar placement, and audio continuity. Then run the sustained rehearsal. Erik reported that the short mix on build 351 ran cleanly. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)
 - Recheck the open TDJ1 differences. These include parked-loop pre-roll, live Key Lock audio and the first Play position after relaunch. The reviewed build 363 score records 39.40 match points, 15.60 difference points and 45.00 unverified points. Check the replay findings on the A10X before changing the saved-position behaviour. [Reviewed score](fidelity-1.5.1.md#14-december-build-363-session-position-review)
 - Verify edits in both directions on the same existing track after each vendor app restarts. Verify writable access through the iPad file provider. [Vendor gates](external-library-sync-2.0.md#acceptance)

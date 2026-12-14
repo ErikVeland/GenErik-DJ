@@ -35,6 +35,12 @@ The master matched the uninterrupted deck A control sample for sample through th
 
 All 48 live seek cases ran against the hash-verified original executable. With an active loop, TDJ1 starts a cue outside the bounds at Loop In. GenErik uses the saved position and leaves the old loop under R1048. Keep this difference open under T05. The original source behaviour explains the repeated Loop In destination. The cause of the reported freeze remains unconfirmed. The replay and its output are in `TestBuilds/r994-live-hotcue-mix/`. [Archive behaviour](fidelity-1.5.1.md#playing-hotcue-inside-an-active-loop) · [Build 355 report](../testing/builds/355.json) · [Build 362](../testing/builds/362.json)
 
+### Live Hot Cue under renderer pressure
+
+Build 363 source repeated the two-deck cold load, headphone cue, synced entry and centre blend on the Mac. Deck B then started an uncached Hot Cue while playing a loop. The replay filled all 127 standard renderer slots before pressing a second pad inside that loop.
+
+The second pad reached its saved position and kept the loop. The following 12 callbacks kept deck A sample-identical to the uninterrupted master and kept B audible in the headphones. The earlier cold cue did not take over. All 45 focused Swift cases also passed. The replay used synthetic audio and original Z1 input reports. The Inspector Norse freeze still needs its A10X retest. Keep A03 open for the paired TDJ1 burst. Logs and the probe are in `TestBuilds/r994-hotcue-pressure-363/`. [A10X run](#first-a10x-pass)
+
 ### Play after a cold loop selection
 
 Keep deck A on the master while deck B is stopped. Select a loop in a part of B that has not been read yet, then press Play. On build 362 source, Play cancelled the loop's stream preparation and started B at the old position. The replay selected a loop at 2–3 seconds. The renderer left the loop off and played from the file start. A stayed on its original clock.
