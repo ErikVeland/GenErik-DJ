@@ -1,0 +1,19 @@
+{
+  "notes": "Keep automatic Hot Cue names and colours aligned with the displayed bars when saved sections refresh.",
+  "sourceCommit": "d04a0626a640cc6a93c310fe2c2fad923615da1d",
+  "sourceSHA256": "4829994be30b5c8508338fc2556f408ef3ff416634359e7bdea67e93dcca5938",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 107.08,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-371.log",
+  "build": 371,
+  "app": "TestBuilds/ipad/371/GenErikDJ.app",
+  "appSHA256": "026bd15b95b1a25e991fad3851b8b650b25e4a235f58c1648a8906610fb9085f",
+  "state": "ready",
+  "createdUTC": "2026-12-14T03:51:45.275436+00:00",
+  "requestIDs": ["R1062"],
+  "verification": "Build 370 source reproduced the colour change in all four fixtures. All 16 focused Mac cases passed on the fix, including idle preparation, cue edits and deletions, and adaptive section alignment.",
+  "acceptance": "Load a prepared track and compare its automatic Hot Cue names and colours with the waveform sections. Stop both decks and load the track again. Check the cue names and colours again after section preparation."
+}
