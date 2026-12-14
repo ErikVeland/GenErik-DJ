@@ -6,7 +6,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 
 | Workflow | Current evidence | Next check |
 | --- | --- | --- |
-| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The last recorded A10X installation is build 359. Build 367 is signed for the next handover. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
+| Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The last recorded A10X installation is build 359. Build 368 is signed for the next handover. | Compare the prepared transition against TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 366 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 363 source has 16 matches, six differences and 18 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
@@ -79,7 +79,7 @@ On 14 December the local executable matched the frozen SHA-256. Its ARM replay p
 
 The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
 
-The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 367. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+The next physical check is the complete Z1 transition. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on build 368. [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 
@@ -249,6 +249,6 @@ A disposable Mac recorder process exited before it closed an AIFF. The file cont
 
 When Recordings finds a retained take, **Recover interrupted recordings** copies complete frames into a file marked **Recovered**. It preserves the original and skips takes that already have a recovered copy. The copy runs outside playback and stops if a performance starts. Recovery uses audio already written to disk. A recording interrupted before finalisation can lack a tracklist.
 
-Seven focused Mac cases passed. They cover exact recovery at 44.1 and 48 kHz, an incomplete final sample, cancellation before publication, and access after **End Performance**. The interrupted file stayed hidden from the completed list until recovery published the separate copy.
+Seven focused Mac recovery cases passed. They cover exact recovery at 44.1 and 48 kHz, an incomplete final sample, cancellation before publication, and access after **End Performance**. The interrupted file stayed hidden from the completed list until recovery published the separate copy. Twelve more cases passed for loading saved recordings, rollover and Z1 recovery.
 
-On the A10X, make a disposable recording and quit while it is writing. Reopen Recordings, end the performance if required, and recover the take. Play or export the recovered copy. S04 remains open for the corresponding TDJ1 fault and the A10X result. The forced-exit test and audio comparison are in `TestBuilds/r1058-interrupted-recording/`.
+On the A10X, use build 368 to make a disposable recording and quit while it is writing. Reopen Recordings, end the performance if required, and recover the take. Play or export the recovered copy. S04 remains open for the corresponding TDJ1 fault and the A10X result. The forced-exit test and audio comparison are in `TestBuilds/r1058-interrupted-recording/`. [Build record](../testing/builds/368.json)

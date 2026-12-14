@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 367** is signed for the next A10X handover. The Sections editor and new Hot Cues use the displayed bar for a suggested landmark after a grid edit. The last recorded A10X install is build 359. [Build record](../testing/builds/367.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+**Build 368** is signed for the next A10X handover. Recordings recovers complete audio frames saved before an interruption. The Mac forced-exit check recovered all 8,192 frames byte for byte. The last recorded A10X install is build 359. [Build record](../testing/builds/368.json) · [A10X handover](completion-programme.md#r994-two-deck-transition-against-tdj1)
+
+**Build 367** makes the Sections editor and new Hot Cues use the displayed bar for a suggested landmark after a grid edit. [Build record](../testing/builds/367.json)
 
 **Build 366** applies channel EQ and Filter after the FX rack. On the Mac it passed the five-minute two-deck rehearsal and preserved both output buses and the recording through a simulated interruption with a live Delay tail. [Build record](../testing/builds/366.json)
 
