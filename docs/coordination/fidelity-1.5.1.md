@@ -4,6 +4,24 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 14 December build 362 source benchmark
+
+| Reviewed source | Matches | Differences | Unverified | Match points | Difference points | Unverified points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build 349 | 15 | 7 | 18 | 37.00 | 18.00 | 45.00 |
+| Build 362 | 16 | 5 | 19 | 39.40 | 13.20 | 47.40 |
+
+The frozen rubric bounds build 362 fidelity at **39.40% to 86.80%**. All 37 selected Mac tests passed. The first reference pass skipped the timing comparisons because the C probe used an old snapshot field. The probe now reads `splice_command`. The repeat used the same built app code and host test results. All 12 reference probe groups completed against the hash-verified TDJ1 executable. The Mac source at `cdf2d3ad` matches app source `916d83c5` in signed iPad build 362. [Build 362](../testing/builds/362.json)
+
+The separate probe check passed 36 Key Lock Freeze cases at 0.8× and 1.25×. Worker preparation, full-cache hits and short-cache fallback each produced identical resident and streamed output.
+
+- **B02, iPad load handle.** Both outside-handle taps leave the decks alone. All 126 directional selections still agree. B02 is a match in the frozen host vectors. [Loader evidence](tdj1-performance-2.0.md#choose-a-deck-from-the-ipad-library)
+- **B04, session recall.** The loop loads off and retains its saved bounds. The resident and streamed first-Play checks continue past Loop Out. The original decoder's media-ready launch position still needs paired evidence, so B04 is unverified. [Recall evidence](tdj1-performance-2.0.md#first-play-after-relaunch)
+- **T05, saved-loop Play.** Eight paired stereo replays confirm that TDJ1 reads 254.4 to 256.25 source frames before the selected frame at 44.1 kHz. GenErik starts at the selected frame. Both become audible on the same output sample in these cases. T05 still differs. [Stereo Play comparison](#r994-stereo-music-on-play-from-a-parked-loop)
+- **P05, collection import.** The current reader retained all 5,999 entries in a generated version 17 NML, both as XML and gzip. All ten sampled entries agreed and truncated gzip failed. The original TDJ1 collection remains unavailable, so P05 is unverified.
+
+Keep the first run, repeat and focused evidence in `TestBuilds/r994-build-362-rubric/`, `TestBuilds/r994-build-362-rubric-repeat/` and `TestBuilds/r994-build-362-supplemental/`. The physical two-deck and sustained A10X checks and the vendor round trips remain open. [A10X gates](release-gates.md) · [Vendor qualification](external-library-sync-2.0.md#acceptance)
+
 ### 13 December build 349 source benchmark
 
 The reviewed 40-case rubric records **37.00 match points**, **18.00 difference points** and **45.00 unverified points**. It has 15 matches, seven differences and 18 unverified cases. The evidence bounds fidelity under this rubric at **37.00% to 82.00%**.

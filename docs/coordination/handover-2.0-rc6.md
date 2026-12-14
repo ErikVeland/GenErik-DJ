@@ -1,6 +1,6 @@
 # GenErik DJ 2.0 RC 6
 
-RC 6 is signed iPad test build 356 from source `c5cd8e32`. It combines the build 355 feature line with the separate Sync, Loop Off and Stutter work. The app reports version 2.0.0 and enables developer controls. Build 355 remains on the iPad. Public release approval remains open. [Build record](../testing/builds/356.json) · [RC 5 notes](handover-2.0-rc5.md)
+RC 6 was first signed as iPad test build 356 from source `c5cd8e32`. It combines the build 355 feature line with the separate Sync, Loop Off and Stutter work. The app reports version 2.0.0 and enables developer controls. Build 359 is on the A10X for the Z1 comparison. The latest signed follow-up is build 362. Public release approval remains open. [Build 356](../testing/builds/356.json) · [Build 359](../testing/builds/359.json) · [Build 362](../testing/builds/362.json)
 
 ## Included work
 
@@ -21,13 +21,15 @@ The archived app matches the recorded source and archive hashes. The code signat
 
 The 59 rekordbox tests and eight Serato read-back tests passed. All 95 changed Python and shell scripts passed syntax checks. The tracked repository check found ten existing absolute paths to local TDJ1 analysis captures. The candidate handover links resolve.
 
-## Signed follow-up
+## Signed follow-ups
 
 Build 358 applies the bar grid to new automatic section colours and intelligent markers. It also recalls the saved hot cue during an active loop. The host replay verified the cue positions and loop state. The A10X check for the freeze remains open. [Build 358](../testing/builds/358.json)
+
+Build 359 aligns saved section colours to the displayed bars and uses a more saturated palette. Build 360 keeps saved loop bounds and leaves the loop off on relaunch. Build 361 limits iPad deck selection to the LOAD handle. Build 362 reuses decoded opening audio on a cold load. Its two-deck cue and recording rehearsals passed on the Mac. [Current workflow evidence](tdj1-performance-2.0.md)
 
 ## Public release gates
 
 - Resolve R1046. Erik reported a freeze when he pressed a hot cue while Inspector Norse played on A10X build 355. RC 6 has no device result for this action. [Device report](../testing/builds/355.json)
 - Compare one complete transition with TDJ1 on the A10X using the original Z1. Check touch response, beat and bar placement, and audio continuity. Then run the sustained rehearsal. Erik reported that the short mix on build 351 ran cleanly. [Transition and rehearsal](completion-programme.md#next-on-the-a10x)
-- Recheck the open TDJ1 differences. These include parked saved-loop Play pre-roll, loop state after relaunch and live Key Lock audio. The last complete 40-case benchmark used build 349 source and recorded 37 match points, 18 difference points and 45 unverified points. [Benchmark](fidelity-1.5.1.md#13-december-build-349-source-benchmark)
+- Recheck the open TDJ1 differences. These include parked saved-loop Play pre-roll and live Key Lock audio. The restored loop state passed its focused check. The launch position after the original decoder becomes ready still needs evidence. The 40-case build 362 benchmark records 39.40 match points, 13.20 difference points and 47.40 unverified points. [Benchmark](fidelity-1.5.1.md#14-december-build-362-source-benchmark)
 - Verify edits in both directions on the same existing track after each vendor app restarts. Verify writable access through the iPad file provider. [Vendor gates](external-library-sync-2.0.md#acceptance)

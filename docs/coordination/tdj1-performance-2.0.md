@@ -9,9 +9,9 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten overlap and touch handoff checks on the Mac. Its colour replay matched all nine Inspector Norse starts to bar lines. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 362 source passed the Mac loop and long-source recording rehearsals. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
-| Frozen 40-case rubric | Build 349 source had 15 matches, seven differences and 18 unverified cases. The local reference executable matches the rubric hash. | Recover the original collection for P05. Refresh the full rubric after the performance passes. |
+| Frozen 40-case rubric | Build 362 source had 16 matches, five differences and 19 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
-The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 349 rubric](fidelity-1.5.1.md#13-december-build-349-source-benchmark)
+The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 362 rubric](fidelity-1.5.1.md#14-december-build-362-source-benchmark)
 
 ### Build 359 host mix
 
@@ -43,7 +43,9 @@ Use the retained TDJ1 traces for the first observed difference. The display trac
 
 On 14 December the local executable matched the frozen SHA-256. Its ARM replay passed 438 crossfader target checks and 48 headphone cue sweeps. TDJ1 gives both decks full crossfader gain at the centre. Its cue send uses 0.85 gain independently of the channel volume and crossfader. The replay logs are in `TestBuilds/r994-build-359-performance/`. [Crossfader response](fidelity-1.5.1.md#crossfader-response) · [Headphone cue](fidelity-1.5.1.md#deck-headphone-cue-switch)
 
-The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. P05 stays open for the current source.
+The original 5,999-entry `collection.nml.gz` remains unavailable at the recorded TDJ1 iCloud location. The R843 receipt remains evidence for that run. A generated 5,999-entry XML and gzip both passed on build 362 source. P05 needs the original file.
+
+The next performance check is the complete Z1 transition on build 359. Keep deck A playing as you load, cue, Sync and blend deck B. Include the Inspector Norse Hot Cue that froze on an active loop and check the first section colour change against its bar line. Use the first reproducible interruption, missed control or unreadable transition to choose the next app change. If the transition runs cleanly, proceed to the sustained set checks on the current candidate.
 
 Spend up to 60 minutes on the first investigation of a difference. End it with a paired reproduction or the specific evidence gap. Extend only for a reproducible performance blocker with a named next test. Complete the mix and sustained pass before widening the rate and format matrix. For B04, match TDJ1 by retaining saved loop bounds and leaving the loop off after relaunch. This supersedes R579's active-loop restore requirement for default 2.0.
 

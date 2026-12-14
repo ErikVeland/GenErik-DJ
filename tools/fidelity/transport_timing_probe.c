@@ -333,10 +333,10 @@ static int freeze_pad_drag(const char *path, unsigned callback, unsigned duratio
     submit(engine, (tdj_command){.kind = TDJ_TOUCH, .value = TDJ_TOUCH_RESTART_PAD_PREVIEW});
     require(tdj_read_snapshot(engine, &scheduled) && scheduled.a.jump_pending, "The replacement was not scheduled.");
     if (cache_ticket && !getenv("GENERIK_FIDELITY_SHORT_FREEZE_CACHE")) {
-        require(!scheduled.a.grid_reset_command, "The published cache did not cover the Freeze lift.");
+        require(!scheduled.a.splice_command, "The published cache did not cover the Freeze lift.");
     } else if (prepare_lift) {
         tdj_grid_reset_voice_request request = {
-            .command = scheduled.a.grid_reset_command, .generation = scheduled.a.generation,
+            .command = scheduled.a.splice_command, .generation = scheduled.a.generation,
             .preparation_deadline = (uint64_t)llround(scheduled.a.jump_beat * rate / 2),
             .position = scheduled.a.jump_frame, .speed = speed,
         };
