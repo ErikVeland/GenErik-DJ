@@ -8,7 +8,7 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | --- | --- | --- |
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
-| Sustained set | Build 362 source passed the Mac loop and long-source recording rehearsals. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
+| Sustained set | Build 363 source passed five minutes of Mac playback, recording, six FX slots, full-source analysis and library search. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
 | Frozen 40-case rubric | Build 363 source has 16 matches, six differences and 18 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
 The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 363 rubric](fidelity-1.5.1.md#14-december-build-363-session-position-review)
@@ -161,3 +161,18 @@ Both runs met all deadlines. The limits were 10.67 ms per audio callback and 20 
 The first 60-second sequential run read 47,710,208 bytes against a 67,108,864-byte pool. The validator failed its read-ahead coverage gate. It met the audio and control deadlines and saved every captured frame. The 120-second repeat read 93,847,552 bytes from the 286-second fixture and passed the same gate.
 
 The hardware comparison still needs the real library, original Z1, physical touch and displayed frames. Compare the recording and tracklist on the A10X after the sustained rehearsal. The Mac run and its source receipt are in `TestBuilds/r994-sustained-362/`. [A10X release gates](release-gates.md) · [Build 362](../testing/builds/362.json)
+
+### Build 363 five-minute rehearsal
+
+The Release Mac validator ran on the source of build 363. Both decks streamed the 691-second fixture at 48 kHz with six FX slots and 512-frame callbacks. Forty-five full-source analysis passes and 221 searches of a 115,219-track catalogue completed during the test.
+
+| Check | Measured | Limit or expected result |
+| --- | ---: | ---: |
+| Audio callbacks | 28,126 | 0 deadline misses |
+| Longest audio callback | 3.24 ms | 10.67 ms |
+| Control batches | 15,000 | 0 deadline misses |
+| Longest control completion | 7.93 ms | 20 ms |
+| Stream read | 232,128,512 bytes | 0 missing frames |
+| Recorded frames | 14,400,512 | All captured frames saved |
+
+The recording had no drops or timestamp gaps. A separate scan of the 24-bit AIFF found no fully silent stereo frames between the start and end of the audio. Both decks remained playing at the end. The source receipt, validator result and PCM scan are in `TestBuilds/r994-sustained-363/`. The A10X sustained set and matched TDJ1 recording still need a physical run. A04 remains open. [Build 363](../testing/builds/363.json) · [A10X rehearsal](completion-programme.md#remaining-device-coverage)
