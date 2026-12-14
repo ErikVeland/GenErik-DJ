@@ -4,7 +4,9 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 371** is signed for the next handover. It keeps automatic Hot Cue names and colours tied to the displayed sections when preparation refreshes. [Build record](../testing/builds/371.json)
+**Build 372** is signed for the next handover. It preserves imported cue names during section preparation. [Build record](../testing/builds/372.json)
+
+**Build 371** keeps automatic Hot Cue names and colours tied to the displayed sections when preparation refreshes. [Build record](../testing/builds/371.json)
 
 **Build 370** aligns new automatic Hot Cues from saved analysis with the displayed section bars. It includes the build 369 fix for the suggested first downbeat and its promoted cue. [Build record](../testing/builds/370.json)
 

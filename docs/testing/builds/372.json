@@ -1,0 +1,26 @@
+{
+  "notes": "Keep reviewed Hot Cue names when GenErik prepares song sections.",
+  "sourceCommit": "4ea4430fbe58456cf724dd3afe890c7209e178f2",
+  "sourceSHA256": "30369e47781f8cc6bcd382dc7d01e2f4db6d8d04f9aaca6d3f87ee5db8a253ee",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 56.62,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-372.log",
+  "build": 372,
+  "app": "TestBuilds/ipad/372/GenErikDJ.app",
+  "appSHA256": "3b404ac10f40ca09589081efa9923bdfea14c8cad69279afa5f928742dc7a0bb",
+  "state": "ready",
+  "createdUTC": "2026-12-14T04:03:32.570272+00:00",
+  "requestIDs": ["R1064"],
+  "verification": "The Mac fixture preserved a reviewed rekordbox Hot Cue through section preparation and save. A repeat comparison proposed no further changes. All 11 focused Mac cases and 94 rekordbox harness tests passed.",
+  "acceptance": "Apply a renamed Hot Cue from a saved export to a linked track. Load the track and let section preparation finish. Check the saved cue name and repeat the cue review.",
+  "debugSymbols": {
+    "path": "TestBuilds/ipad/372/GenErikDJ.app.dSYM",
+    "sha256": "a061f9674ecde77831394da804557df4a9eab1e24ca6262199eb4db281b8221e",
+    "uuids": {
+      "arm64": "D6588628-A5EC-3F28-92FD-AE946131E14B"
+    }
+  }
+}
