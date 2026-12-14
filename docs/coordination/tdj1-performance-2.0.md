@@ -165,6 +165,12 @@ On build 369 source, a saved arrangement started at 0 and 4.125 seconds. The wav
 
 New automatic Hot Cues now use the section positions and colours projected onto the saved fixed or adaptive grid when one is available. Eight focused Mac cases passed. They cover the initial empty bank, a bank with a manual cue, a later saved cue edit and idle section preparation. The fixture also checks distinct colours for neighbouring sections with the same role. The failure and passing results are in `TestBuilds/r1061-cached-section-cues/`.
 
+#### Hot Cue colours after section preparation
+
+On build 370 source, the first load gave the new Hot Cue the colour of the displayed section at 4.25 seconds. The next preparation pass switched it to the preceding section's colour. When the raw boundary was later than the displayed bar, it also gave the cue the preceding section's name. The cue kept its saved position at 4.25 seconds.
+
+Cue refresh now uses the same bar-aligned sections as first preparation. All 16 focused Mac cases passed, including raw boundaries on both sides of the displayed bar, cue edits and deletions, adaptive downbeats, and saved sections after both decks stop. Three audio fixture imports failed in the sandbox and passed on the same executable with Core Audio access. Logs are in `TestBuilds/r1062-section-cue-colour-refresh/`. Check the cue colours and names after preparing a track on the A10X and reloading it.
+
 ### Waveform signal before drawing
 
 The hash-verified TDJ1 reducer emits four signed 16-bit values per record. At the finest level, both apps use 64 samples per bin. Both put the 60 Hz, 1 kHz and 6 kHz tones in their expected dominant lanes. The original reducer uses six levels. The current GenErik band waveform uses four.

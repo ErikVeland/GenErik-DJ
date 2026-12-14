@@ -141,8 +141,8 @@ import Testing
     await model.finishForShutdown()
 }
 
-@Test(arguments: [false, true]) @MainActor
-func cachedSectionCuesUseTheSavedBarGridWhenFirstInstalled(hasManualCue: Bool) async throws {
+@Test(arguments: [false, true], [4.125, 4.375]) @MainActor
+func cachedSectionCuesFollowTheSavedBarGrid(hasManualCue: Bool, analysedStart: Double) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let rate = 44_100.0
@@ -162,10 +162,10 @@ func cachedSectionCuesUseTheSavedBarGridWhenFirstInstalled(hasManualCue: Bool) a
     model.adoptLibrary(library)
     model.loaded[.a] = track.id
 
-    let rawBoundary = 4.125 * rate
+    let rawBoundary = analysedStart * rate
     let arrangement = TrackArrangement(sections: [
-        .init(start: 0, end: rawBoundary, role: .instrumental),
-        .init(start: rawBoundary, end: end, role: .instrumental),
+        .init(start: 0, end: rawBoundary, role: .instrumental, name: "Instrumental A"),
+        .init(start: rawBoundary, end: end, role: .instrumental, name: "Instrumental B"),
     ], landmarks: [], musicalEnd: end, rhythmicEnd: nil)
     let cache = ArrangementCache(
         version: MusicalStructureAnalyzer.version, content: analysis.contentSHA256,
@@ -183,13 +183,19 @@ func cachedSectionCuesUseTheSavedBarGridWhenFirstInstalled(hasManualCue: Bool) a
     let firstSectionSlot = hasManualCue ? 1 : 0
     #expect(cues[firstSectionSlot]?.frame == sections[0].start)
     #expect(cues[firstSectionSlot + 1]?.frame == sections[1].start)
+    #expect(cues[firstSectionSlot + 1]?.sectionName == sections[1].label)
     #expect(cues[firstSectionSlot + 1]?.sectionColour == sections[1].colourHex)
     if hasManualCue { #expect(cues[0] == manual) }
     #expect(model.arrangements[track.id] == arrangement)
 
+    await model.prepareArrangement(deck: .a)
+    #expect(model.performance.cues[track.id] == cues)
+
     let savedCue = PerformanceCue(frame: 4.5 * rate)
+    model.performance.cues[track.id]?.removeValue(forKey: firstSectionSlot)
     model.performance.cues[track.id]?[firstSectionSlot + 1] = savedCue
     _ = try await model.prepareLibraryArrangement(track: track, source: nil)
+    #expect(model.performance.cues[track.id]?[firstSectionSlot] == nil)
     #expect(model.performance.cues[track.id]?[firstSectionSlot + 1] == savedCue)
     await model.finishForShutdown()
 }

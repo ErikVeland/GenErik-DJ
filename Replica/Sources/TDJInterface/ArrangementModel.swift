@@ -323,7 +323,7 @@ extension ReplicaModel {
         let trackID = track.id
         let old = performance.cues[trackID] ?? [:]
         let prepared = performance.sectionCueTracks?.contains(trackID) == true
-        let sections = if !prepared, let timing = track.timing {
+        let sections = if let timing = track.timing {
             arrangement.barAlignedPresentation(on: timing, fileEnd: Double(track.analysis.frameCount))?.sections
                 ?? arrangement.sections
         } else {
