@@ -1,0 +1,21 @@
+{
+  "notes": "R1054. Show the tempo used to rank recommendations in the iPad library.",
+  "sourceCommit": "4fc4b5da8a825d0740b7c8d6d6bd906b4f47d8ed",
+  "sourceSHA256": "af02aec7ee742a3402f52fea59846e13379bd8006f69f6358b6c52f6008c4813",
+  "developerAccess": true,
+  "uncommittedAppChanges": "",
+  "buildSeconds": 117.53,
+  "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
+  "feedback": [],
+  "log": "TestBuilds/ipad/build-364.log",
+  "build": 364,
+  "app": "TestBuilds/ipad/364/GenErikDJ.app",
+  "appSHA256": "281d59d45a826bd431bf061a441c9935ad1d95a88e57de40f416c420cc2580d1",
+  "state": "ready",
+  "createdUTC": "2026-12-14T01:29:32.810955+00:00",
+  "requestIDs": [
+    "R1054"
+  ],
+  "verification": "Twelve focused Mac tests passed. The recommendation display and ranker use the same 136 BPM target with a 120 BPM source track synced to the playing master. All six retained catalogue scenarios kept the same candidate IDs, ordering and compatibility flags.",
+  "acceptance": "Play a track with Sync on at a master tempo different from its source BPM. Open recommendations for the other deck and check that the header shows the master BPM used by the list. Stop or unsync the reference deck and check that the header returns to its source BPM."
+}
