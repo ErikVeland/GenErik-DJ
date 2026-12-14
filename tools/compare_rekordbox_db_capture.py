@@ -12,7 +12,7 @@ import sqlite3
 from typing import Optional
 
 from rekordbox_analysis import capture_grid, compare_grid_pair, compare_grids
-from rekordbox_playlists import compare_playlists, pair_export_playlists, read_playlists
+from rekordbox_playlists import active_rows, columns, compare_playlists, pair_export_playlists, read_playlists
 from rekordbox_roundtrip import (
     HarnessError, close_number, compare_documents, file_url, location_key, read_xml_with_digest, snapshot,
 )
@@ -29,6 +29,8 @@ from sqlite_capture import (
 
 TABLES = ("djmdContent", "djmdCue", "contentCue", "djmdPlaylist", "djmdSongPlaylist", "djmdKey")
 SQLITE_HEADER = b"SQLite format 3\x00"
+# Native Kind skips 4 between pads C and D.
+HOTCUE_SLOTS = {kind: slot for slot, kind in enumerate((1, 2, 3, *range(5, 18)))}
 
 
 def text_keyed_rows(rows):
@@ -193,6 +195,41 @@ def average_bpm_changed_to(first, second, original, expected):
             and close_number(first / 100, original, 0.01) and close_number(second / 100, expected, 0.01))
 
 
+def hotcue_positions(track):
+    return {mark["slot"]: (mark["start"], mark["end"]) for mark in track["marks"]
+            if 0 <= mark["slot"] < len(HOTCUE_SLOTS)}
+
+
+def exported_native_hotcues(connection, export):
+    if not any(row[:3] == ("main", "djmdCue", "table") for row in connection.execute("PRAGMA main.table_list")):
+        return None
+    layout = columns(connection, "djmdCue")
+    if not {"ContentID", "Kind", "InMsec", "OutMsec"} <= layout:
+        return None
+    tracks = {match["native_content_id"]: match["xml_track_id"] for match in export["matches"]}
+    positions = defaultdict(list)
+    for content, kind, start, end in active_rows(connection, "djmdCue", "ContentID, Kind, InMsec, OutMsec", layout):
+        if content in tracks and type(kind) is int and kind in HOTCUE_SLOTS:
+            positions[(tracks[content], HOTCUE_SLOTS[kind])].append((start, end))
+    return positions
+
+
+def hotcue_position_matches(rows, expected):
+    if expected is None:
+        return len(rows) == 0
+    if len(rows) != 1:
+        return False
+    (start, end), = rows
+    if type(start) is not int or type(end) is not int or start < 0:
+        return False
+    expected_start, expected_end = expected
+    if not close_number(start / 1000, expected_start, 0.001):
+        return False
+    if expected_end is None:
+        return end == -1
+    return end > start and close_number(end / 1000, expected_end, 0.001)
+
+
 def verify_restart_readback(expected_xml, original, restarted, before_tracks, after_tracks, linked, connections):
     expected, expected_digest = read_xml_with_digest(expected_xml)
     before, after = linked["before_xml"], linked["after_xml"]
@@ -213,13 +250,18 @@ def verify_restart_readback(expected_xml, original, restarted, before_tracks, af
         "native_inventory_stable": before_tracks == after_tracks,
         "export_links_stable": export_links_match(before, after, before_tracks, after_tracks),
     }
-    bpm_changes = {}
+    bpm_changes, hotcue_changes = {}, {}
     if checks["expected_xml_has_edit"]:
         old_values, new_values = snapshot(original)["tracks"], snapshot(expected)["tracks"]
         for path, old in old_values.items():
             first, second = old["average_bpm"], new_values[path]["average_bpm"]
             if not close_number(first, second, 0.01):
                 bpm_changes[old["id"]] = (first, second)
+            old_cues, new_cues = hotcue_positions(old), hotcue_positions(new_values[path])
+            for slot in old_cues.keys() | new_cues.keys():
+                first, second = old_cues.get(slot), new_cues.get(slot)
+                if first != second:
+                    hotcue_changes[(old["id"], slot)] = (first, second)
     if bpm_changes:
         first, second = (exported_native_bpms(connection, export)
                          for connection, export in zip(connections, (before, after)))
@@ -227,16 +269,26 @@ def verify_restart_readback(expected_xml, original, restarted, before_tracks, af
             average_bpm_changed_to(first.get(key), second.get(key), old, new)
             for key, (old, new) in bpm_changes.items()
         )
+    if hotcue_changes:
+        first, second = (exported_native_hotcues(connection, export)
+                         for connection, export in zip(connections, (before, after)))
+        checks["native_hotcue_positions_match_expected"] = first is not None and second is not None and all(
+            first.get(key, []) != second.get(key, [])
+            and hotcue_position_matches(first.get(key, []), old)
+            and hotcue_position_matches(second.get(key, []), new)
+            for key, (old, new) in hotcue_changes.items()
+        )
     return {
         "status": "pass" if all(checks.values()) else "fail",
         "reported_rekordbox_version": version if same_version else None,
         "expected_xml_sha256": expected_digest,
         "exported_tracks": after["xml_tracks"],
         "native_bpm_tracks": len(bpm_changes),
+        "native_hotcue_slots": len(hotcue_changes),
         "checks": checks,
         "failed_export_checks": dict(Counter(check["category"] for check in readback["checks"]
                                              if check["status"] != "pass")),
-        "scope": "Expected export values, native track identity and any requested average BPM change.",
+        "scope": "Expected export values, native track identity, requested average BPM and Hot Cue A–P position changes.",
     }
 
 

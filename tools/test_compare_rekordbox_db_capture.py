@@ -14,7 +14,7 @@ from compare_rekordbox_db_capture import RekordboxCaptureError, compare_captures
 
 SCHEMA = """
 CREATE TABLE djmdContent (ID TEXT PRIMARY KEY, UUID TEXT, FolderPath TEXT, BPM INTEGER);
-CREATE TABLE djmdCue (ID TEXT PRIMARY KEY, ContentID TEXT, InMsec INTEGER);
+CREATE TABLE djmdCue (ID TEXT PRIMARY KEY, ContentID TEXT, InMsec INTEGER, OutMsec INTEGER, Kind INTEGER, rb_local_deleted INTEGER);
 CREATE TABLE contentCue (ID TEXT PRIMARY KEY, ContentID TEXT, Cues TEXT);
 CREATE TABLE djmdPlaylist (ID TEXT PRIMARY KEY, UUID TEXT, ParentID TEXT, Name TEXT, Attribute INTEGER);
 CREATE TABLE djmdSongPlaylist (ID TEXT PRIMARY KEY, PlaylistID TEXT, ContentID TEXT, TrackNo INTEGER);
@@ -59,7 +59,7 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
                 ("10", "demo-content-a", r"C:\Music\Set A\One.wav", 12400),
                 ("2", "demo-content-b", "/Music/Set B/One.wav", 12600),
             ])
-            connection.execute("INSERT INTO djmdCue VALUES ('cue-1', '10', 1000)")
+            connection.execute("INSERT INTO djmdCue VALUES ('cue-1', '10', 1000, -1, 1, 0)")
             connection.execute("INSERT INTO contentCue VALUES ('mirror-1', '10', 'before')")
             connection.executemany("INSERT INTO djmdPlaylist VALUES (?, ?, ?, ?, ?)", [
                 ("folder-a", "demo-folder-a", "root", "First folder", 1),
@@ -86,13 +86,17 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
     def playlist_report(self):
         return compare_captures(self.before, self.after)["native_playlists"]
 
-    def readback_xml(self, name, *, bpm, cue, version="6.6.2", track_id=101):
+    def readback_xml(self, name, *, bpm, cue, version="6.6.2", track_id=101, slot=0, loop_end=None):
         path = self.root / f"{name}.xml"
+        mark = ''
+        if cue is not None:
+            loop = f' End="{loop_end}"' if loop_end is not None else ''
+            mark = f'<POSITION_MARK Type="{4 if loop else 0}" Num="{slot}" Start="{cue}"{loop}/>'
         path.write_text(
             f'<DJ_PLAYLISTS><PRODUCT Name="rekordbox" Version="{version}"/>'
             f'<COLLECTION Entries="2"><TRACK TrackID="{track_id}" AverageBpm="{bpm}" '
             f'Location="file://localhost/C:/Music/Set%20A/One.wav">'
-            f'<POSITION_MARK Type="0" Num="0" Start="{cue}"/></TRACK>'
+            f'{mark}</TRACK>'
             '<TRACK TrackID="202" Location="file:///Music/Set%20B/One.wav"/>'
             '</COLLECTION><PLAYLISTS><NODE Type="0" Name="ROOT" Count="0"/></PLAYLISTS></DJ_PLAYLISTS>',
             encoding="utf-8",
@@ -180,6 +184,46 @@ class RekordboxDatabaseCaptureTests(unittest.TestCase):
         self.assertEqual(result["status"], "pass")
         self.assertNotIn("native_bpm_matches_expected", result["checks"])
         self.assertEqual(result["native_bpm_tracks"], 0)
+
+    def test_rejects_unchanged_wrong_or_ambiguous_native_hot_cue(self):
+        before = self.readback_xml("before", bpm=124, cue=1)
+        expected = self.readback_xml("expected", bpm=124, cue=1.25)
+        edits = (
+            "SELECT 1;",
+            "UPDATE djmdCue SET InMsec = 1240 WHERE ID = 'cue-1';",
+            "UPDATE djmdCue SET InMsec = 1250, Kind = 2 WHERE ID = 'cue-1';",
+            "UPDATE djmdCue SET InMsec = 1250, ContentID = '2' WHERE ID = 'cue-1';",
+            "UPDATE djmdCue SET InMsec = 1250, rb_local_deleted = 1 WHERE ID = 'cue-1';",
+            "INSERT INTO djmdCue VALUES ('duplicate', '10', 1250, -1, 1, 0);",
+        )
+        for edit in edits:
+            with self.subTest(edit=edit):
+                self.after.write_bytes(self.before.read_bytes())
+                self.edit_after(edit)
+                report = compare_captures(self.before, self.after, before_xml=before, after_xml=expected,
+                                          expected_xml=expected)["restart_readback"]
+                self.assertTrue(report["checks"]["export_matches_expected"])
+                self.assertEqual(report["status"], "fail")
+                self.assertFalse(report["checks"]["native_hotcue_positions_match_expected"])
+
+    def test_checks_pad_d_loop_end_and_clear_in_native_capture(self):
+        before = self.readback_xml("before", bpm=124, cue=None)
+        loop = self.readback_xml("loop", bpm=124, cue=1.25, slot=3, loop_end=2.5)
+        self.edit_after("DELETE FROM djmdCue WHERE ID = 'cue-1';")
+        self.before.write_bytes(self.after.read_bytes())
+        self.edit_after("INSERT INTO djmdCue VALUES ('loop', '10', 1250, 2600, 5, 0);")
+        for end, expected_status in [(2600, "fail"), (2500, "pass")]:
+            with self.subTest(end=end):
+                self.edit_after(f"UPDATE djmdCue SET OutMsec = {end} WHERE ID = 'loop';")
+                report = compare_captures(self.before, self.after, before_xml=before, after_xml=loop,
+                                          expected_xml=loop)["restart_readback"]
+                self.assertEqual(report["status"], expected_status)
+        self.before.write_bytes(self.after.read_bytes())
+        self.edit_after("UPDATE djmdCue SET rb_local_deleted = 1 WHERE ID = 'loop';")
+        report = compare_captures(self.before, self.after, before_xml=loop, after_xml=before,
+                                  expected_xml=before)["restart_readback"]
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["native_hotcue_slots"], 1)
 
     def test_rejects_a_native_bpm_mismatch_in_the_before_capture(self):
         self.edit_after("UPDATE djmdContent SET BPM = 12800 WHERE ID = '10';")

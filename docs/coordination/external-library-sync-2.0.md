@@ -74,11 +74,13 @@ The public v7 fixture failed the plaintext header check. Current-version qualifi
 
 ### Compare expected rekordbox read-back and native identity
 
-The optional `--expected-xml` check compares the intended edit with the post-restart Collection export. It also verifies the same native IDs, unique UUIDs and paths for the linked tracks. The receipt records hashes for both database captures and all three XML inputs. [Capture procedure](../testing/rekordbox-roundtrip.md#check-native-track-identity-and-average-bpm)
+The optional `--expected-xml` check compares the intended edit with the post-restart Collection export. It also verifies the same native IDs, unique UUIDs and paths for the linked tracks. The receipt records hashes for both database captures and all three XML inputs. [Capture procedure](../testing/rekordbox-roundtrip.md#check-native-track-identity-tempo-and-hot-cues)
 
 For a requested average BPM edit, the check also compares the native `BPM` value before and after. A matching XML export fails if the native value stayed the same. [Native track fields](https://pyrekordbox.readthedocs.io/en/latest/formats/db6.html#djmdcontent)
 
-All 83 focused tests passed. A pinned six-track plaintext database and synthetic XML exports verified a 128 to 129 BPM change and the reverse edit on one native record. The unchanged database failed with the same expected XML. Evidence is in `TestBuilds/r994-rekordbox-native-readback/`. A native capture and in-app read-back from the target rekordbox version remain open.
+The BPM checks used a pinned six-track plaintext database and synthetic XML exports. They verified a 128 to 129 BPM change and the reverse edit on one native record. The unchanged database failed with the same expected XML. Evidence is in `TestBuilds/r994-rekordbox-native-readback/`.
+
+The 14 December check also requires changed Hot Cue positions in active native `djmdCue` rows on the linked track. A synthetic move from 1.000 to 1.250 seconds and its reverse passed on copies of the public database. The comparison failed when the export showed the new position and the native cue stayed at 1.000 seconds. The 92 focused tests also covered a wrong track, wrong pad, duplicate active cue, hot-loop end and an explicit clear. Evidence is in `TestBuilds/r994-rekordbox-native-hotcue/`. The target rekordbox app and a disposable macOS user with an empty collection are still needed for an in-app restart and reverse edit.
 
 ### Native playlist identity and order
 
