@@ -33,7 +33,7 @@ W04 still needs the paired physical gesture check. W05 still needs measured fram
 2. Play A on the master. Browse and load B. Cue B in the Z1 headphones, press Play with Sync on and blend through the centre.
 3. Repeat the load with a long uncached track on B while A plays. Check master continuity, cue isolation and waveform movement.
 4. While both decks play, check live Hot Cue, waveform drag, stripe jump, pinch and loop release. Note the first action that changes the mix or stalls.
-5. Compare Inspector Norse's first internal colour change with its bar line in the overview and detailed waveform.
+5. Compare Inspector Norse's first internal colour change with its bar line. Check the main snare and quieter hits at the normal mix zoom and one closer zoom.
 
 For a failed step, record the build, track, bar, gesture, audio or display result and repeatability. Retain a trace or recording when available. Apply one fix, then repeat the whole affected workflow. [Original mix procedure](completion-programme.md#first-test-on-the-a10x)
 
@@ -89,3 +89,20 @@ The paired replay uses 168 isolated attacks at 44.1 kHz across 14 zoom scales an
 The archive's reducer timing difference reaches the geometry and changes with zoom. A single waveform offset would move attacks too far at some zoom levels. Keep the current renderer for the build 359 mix. The next waveform comparison must use decoded stereo kick and snare passages at the normal mix and close grid views. Measure attack spacing and quiet gaps against the bar lines. The paired A10X run still supplies physical presentation and touch timing evidence for W05.
 
 The archive replay supplies the reduced blocks directly to the geometry routine and captures the vertices before OpenGL. The host fixture uses the production GenErik band and column types. Logs are in `TestBuilds/r994-waveform-signal/`. [Archive replay](../../tools/fidelity/arm_waveform_viewport.py) · [GenErik replay](../../tools/fidelity/check_waveform_viewport.swift)
+
+### Kick and snare readability
+
+The same source timeline fed both renderers for two three-second stereo music excerpts and a four-second labelled drum groove. The archive used a controlled stereo average with continuous reducer state. GenErik used its normal stereo path. A second GenErik pass used the same stereo average as the archive. All 316 archive tiles matched on replay. The tone and impulse outputs also matched their earlier records exactly.
+
+At 48 source frames per raster pixel, median crest differences across bands ranged from 1.6 to 4.4 ms in the two music excerpts. The labelled groove's ghost snares were 18–21% of the next main snare in both apps across the tested zooms. The stronger repeatable difference was the height of the attack relative to the sound immediately before it.
+
+| At 48 source frames per raster pixel | TDJ1 crest to preceding level | GenErik stereo | GenErik mono control |
+| --- | ---: | ---: | ---: |
+| Labelled kicks, 7 events | 3.78× | 16.07× | 16.07× |
+| Labelled main snares, 4 events | 14.63× | 6.57× | 6.57× |
+| Dune excerpt treble attacks, 9 events | 1.69× | 2.67× | 2.79× |
+| I Like It excerpt treble attacks, 8 events | 6.37× | 19.52× | 23.08× |
+
+The comparison uses the peak in the first 14 ms around each attack and the median level from 19 to 5 ms before it. Audio band rises identify 49 candidate events in the excerpts. The groove uses saved event times. The mono control preserves the contrast difference, so stereo combining alone does not explain it.
+
+For the live comparison, check whether a main snare gets lost against adjacent kick or bass during a transition. If that occurs, use the recorded passage to match the relative layer contrast while preserving the weaker hits. The reference decoder path and the A10X presentation and touch results remain open. The replays and measurements are in `TestBuilds/r994-waveform-music/`. [Archive music replay](../../tools/fidelity/arm_waveform_music.py) · [GenErik music replay](../../tools/fidelity/check_waveform_music.swift)

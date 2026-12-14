@@ -21,6 +21,7 @@ AMPLITUDE = 8192
 # Supply mono values in a signed 16-bit numerical range.
 LEVELS = ((0, 32), (32, 16), (48, 8), (56, 4), (60, 2), (62, 1))
 REGISTERS = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+REDUCER_STATE = 0x900000
 
 
 class WaveformReducer:
@@ -57,18 +58,26 @@ class WaveformReducer:
         assert self.cpu.reg_read(UC_ARM_REG_PC) == sentinel
         return self.cpu.reg_read(UC_ARM_REG_R0)
 
-    def reduce(self, signal, mode=5):
-        state, source, destination, length = 0x900000, 0x901000, 0x910000, 0x910FFC
-        assert len(signal) == FRAMES
-        self.cpu.mem_write(state, bytes(4096))
-        self.cpu.mem_write(source, struct.pack(f"<{FRAMES}f", *signal))
+    def reset_reducer(self, mode=5):
+        self.cpu.mem_write(REDUCER_STATE, bytes(4096))
+        self.call(0x30F7B0, (REDUCER_STATE + 16, mode))
+        self.call(0x17274, (REDUCER_STATE,))
+
+    def reduce_block(self, signal):
+        source, destination, length = 0x901000, 0x910000, 0x910FFC
+        frames = len(signal)
+        assert frames in (2048, FRAMES)
+        self.cpu.mem_write(source, struct.pack(f"<{frames}f", *signal))
         self.cpu.mem_write(destination, bytes(4096))
-        self.call(0x30F7B0, (state + 16, mode))
-        self.call(0x17274, (state,))
-        assert self.call(0x1721C, (state, source, FRAMES, destination), length) == 1
+        assert self.call(0x1721C, (REDUCER_STATE, source, frames, destination), length) == 1
         size, = struct.unpack("<I", self.cpu.mem_read(length, 4))
-        assert size == 1024
-        return list(struct.iter_unpack("<4h", self.cpu.mem_read(destination, size)))
+        assert size == frames // 4
+        return bytes(self.cpu.mem_read(destination, size))
+
+    def reduce(self, signal, mode=5):
+        assert len(signal) == FRAMES
+        self.reset_reducer(mode)
+        return list(struct.iter_unpack("<4h", self.reduce_block(signal)))
 
 
 def fine_records(records):

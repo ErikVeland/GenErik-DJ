@@ -81,17 +81,8 @@ class DetailViewport(WaveformReducer):
             cpu.reg_write(register, value)
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
-    def project_impulse(self, left, frames_per_pixel, frame):
+    def project(self, left, frames_per_pixel, stream):
         span = WIDTH * frames_per_pixel
-        first_block = left // SOURCE_FRAMES_PER_BLOCK
-        block, offset = divmod(frame, SOURCE_FRAMES_PER_BLOCK)
-        signal = [0.0] * FRAMES
-        signal[offset] = AMPLITUDE
-        records = self.reduce(signal)
-        before = bytes((block - first_block) * BYTES_PER_BLOCK)
-        reduced = b"".join(struct.pack("<4h", *record) for record in records)
-        after = bytes((span // SOURCE_FRAMES_PER_BLOCK + 4) * BYTES_PER_BLOCK)
-        stream = before + reduced + after
         assert SOURCE + len(stream) < HEAP
         self.cpu.mem_write(SOURCE, stream)
         self.store_words(STATE + 0x3C, SOURCE, SOURCE + len(stream), SOURCE + len(stream))
@@ -104,7 +95,21 @@ class DetailViewport(WaveformReducer):
         level, = self.selected_levels
         assert level == max(0, min(5, (frames_per_pixel // 32).bit_length() - 1))
         assert all(len(mesh) == 4 * (WIDTH // 2 + 2) for mesh in self.meshes)
-        peak_x, peak_y = max(self.meshes[2], key=lambda vertex: vertex[1])
+        return level, self.meshes
+
+    def project_impulse(self, left, frames_per_pixel, frame):
+        span = WIDTH * frames_per_pixel
+        first_block = left // SOURCE_FRAMES_PER_BLOCK
+        block, offset = divmod(frame, SOURCE_FRAMES_PER_BLOCK)
+        signal = [0.0] * FRAMES
+        signal[offset] = AMPLITUDE
+        records = self.reduce(signal)
+        before = bytes((block - first_block) * BYTES_PER_BLOCK)
+        reduced = b"".join(struct.pack("<4h", *record) for record in records)
+        after = bytes((span // SOURCE_FRAMES_PER_BLOCK + 4) * BYTES_PER_BLOCK)
+        stream = before + reduced + after
+        level, meshes = self.project(left, frames_per_pixel, stream)
+        peak_x, peak_y = max(meshes[2], key=lambda vertex: vertex[1])
         assert 0 < peak_x < 1 and peak_y > 1 / HEIGHT
         return level, (peak_x * span - (frame - left)) / frames_per_pixel
 
