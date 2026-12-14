@@ -4,6 +4,10 @@ The reference is the original iPad Traktor DJ 1.6.8.67. Keep the signed build, i
 
 ## R994 weighted baseline for 2.0
 
+### 14 December build 363 session position review
+
+The reviewed result is **16 matches, six differences and 18 unverified cases**. The confirmed matches account for **39.40 points**. Differences account for 15.60 points and unverified cases for 45.00. This bounds fidelity under the frozen rubric at **39.40% to 84.40%**. The new B04 result applies to the same signed app source `6638c8d3`. It records the first Play position after a cold relaunch. Keep the updated review and original results in `TestBuilds/r994-session-media-ready/` and `TestBuilds/r994-build-363-rubric/`. [Position comparison](#r994-first-play-after-media-attachment)
+
 ### 14 December build 363 source benchmark
 
 All 37 selected Mac tests passed and 12 archived TDJ1 probe groups completed on signed build 363 source `6638c8d3`. The reviewed rubric still records **16 matches, five differences and 19 unverified cases**, or **39.40 match points**. The cold-loop fix preserves the selected loop through Play. The parked-loop audio pre-roll and active-loop Hot Cue differences remain in T05. The renderer is identical to the build 362 replay. P05 still needs the original collection. Keep the automated and reviewed results in `TestBuilds/r994-build-363-rubric/`. [Build 363](../testing/builds/363.json) · [Cold-loop mix](tdj1-performance-2.0.md#play-after-a-cold-loop-selection)
@@ -2979,6 +2983,14 @@ The TDJ1 1.6.8.67 replay passes each decoded session request into the original m
 The fixture supplies the media voice at file attachment, an offset 120 BPM grid and one prepared cue. The original cue routine installs the cue without moving the parked marker. A separate run of the original snapshot application takes the measured marker for each case and keeps it. The original file decoder, any later position change when audio becomes ready and scene relaunch from a saved file remain open. The zero result applies to the parked fields at loader return.
 
 GenErik still restores the saved fractional frame for a matching track on a fresh session launch. All five focused host tests passed on `6dd084ed`. The B04 comparison still requires the later media-ready path and physical acceptance. Logs and source hashes are in `TestBuilds/r994-session-load-position/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
+
+### R994 First Play after media attachment
+
+The TDJ1 replay uses the positions measured at the original session loader's return. It then runs the original pending position conversion, Play scheduler and mixer. The fixture supplies a decoded voice and prepared PCM. Both deck slots, three `mixerpos` values and both Sync and Key Lock settings give the same result for each grid origin.
+
+All 48 fresh loads kept their parked source time at zero. The Play scheduler selected source frame 0 with a zero grid origin and frame 5 with the first beat 31.25 ms into the file. Each launch produced PCM with the saved loop off. All 48 reused deck controls kept their existing parked state and started more than 44,000 frames into the file. [Media-ready replay](../../tools/fidelity/arm_session_media_ready.py)
+
+GenErik build 363 source restored deck A at exactly 44,075.25 in both resident and streamed cases. Deck B also recovered its exact saved frame. The stopped decks stayed silent, and the unsynced first Play on A started at the saved frame and went past Loop Out. Legacy state and both missing-track cases passed. The launch position differs under B04. R579 still requires the saved frame. The original iOS file decoder and physical relaunch still need device acceptance. The five Mac cases, reference outputs and reviewed score are in `TestBuilds/r994-session-media-ready/`. [Host recall tests](../../Replica/Tests/TDJInterfaceTests/InstantTrackLoadTests.swift)
 
 ### R994 Session save and recall
 

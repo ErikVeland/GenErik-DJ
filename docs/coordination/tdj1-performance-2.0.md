@@ -9,9 +9,9 @@ Erik approved 40 of 40 matches in the frozen TDJ1 1.6.8.67 rubric in the default
 | Complete two-deck Z1 mix | Erik reported a clean short mix on build 351. The A10X accepted installation and launch of build 359 on 14 December at 09:02 AEST. | Repeat the prepared transition on build 359 and TDJ1. Include a cold load with deck A playing. |
 | Performance gestures and waveform | Build 359 source passed ten Mac overlap and touch handoff checks. Its colour replay matched all nine Inspector Norse starts to bar lines. Build 362 source passed live pad recalls across an active loop and a pending cold read. | Retest the reported hot-cue freeze. Compare waveform drag, stripe jump, finger handoff and loop release during the live mix. |
 | Sustained set | Build 362 source passed the Mac loop and long-source recording rehearsals. | Check recording, FX, browsing, repeated loads, idle preparation and a controlled Z1 reconnect on the A10X. |
-| Frozen 40-case rubric | Build 363 source has 16 matches, five differences and 19 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
+| Frozen 40-case rubric | Build 363 source has 16 matches, six differences and 18 unverified cases. All 12 reference probe groups completed. | Recover the original collection for P05. Use the live mix to identify the next performance fix. |
 
-The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 363 rubric](fidelity-1.5.1.md#14-december-build-363-source-benchmark)
+The initial source is `ceb086d9`, signed as build 359. Keep each result tied to its own build. [Build record](../testing/builds/359.json) · [Build 351 mix](completion-programme.md#13-december-2026-baseline) · [Build 363 rubric](fidelity-1.5.1.md#14-december-build-363-session-position-review)
 
 ### Build 359 host mix
 
@@ -71,7 +71,7 @@ Spend up to 60 minutes on the first investigation of a difference. End it with a
 
 Build 359 turns a saved active loop back on at launch. Its first Play can wrap at the old Loop Out. The TDJ1 replay retained the loop bounds and cleared the active flag for all 48 restored sessions. The 96 ordinary first-Play cases went past Loop Out. The 96 armed-loop controls wrapped.
 
-The 2.0 recall path now loads the saved bounds with the loop off. It prepares normal playback on the loaded deck. The saved source position and the existing session format still apply. The launch position after TDJ1's original media decoder becomes ready remains open under B04. [Original session comparison](fidelity-1.5.1.md#r994-first-play-after-session-recall)
+The 2.0 recall path now loads the saved bounds with the loop off. It prepares normal playback on the loaded deck. Build 363 resumes the saved source position. The archived TDJ1 scheduler starts within five source frames of the file start in all 48 fresh loads with a supplied decoded voice. B04 therefore has a confirmed difference in the replay. R579 still governs the saved position. Confirm the cold relaunch on the iPad before changing that behaviour. [Media-ready comparison](fidelity-1.5.1.md#r994-first-play-after-media-attachment)
 
 Build 360 passed the resident and streamed relaunch replays. Both retained the loop bounds after saving again. The first Play continued past Loop Out. Legacy state decoding and both missing-track controls passed. The native armed-load control still wrapped. The affected Mac targets compiled on retry after a branch switch interrupted the first compile. Logs are in `TestBuilds/r994-inactive-loop-recall/`. [Build record](../testing/builds/360.json)
 
