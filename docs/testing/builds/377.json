@@ -6,7 +6,18 @@
   "uncommittedAppChanges": "",
   "buildSeconds": 178.68,
   "checks": "Runtime framework paths and signing passed. Erik performs acceptance testing.",
-  "feedback": [],
+  "feedback": [
+    {
+      "date": "2026-12-15",
+      "request": "R1070",
+      "report": "Erik verified on the A10X that stopping a silent recording did not save a take."
+    },
+    {
+      "date": "2026-12-15",
+      "request": "R1071",
+      "report": "Erik verified on the A10X that the brighter loop boundaries on the scrolling waveform were much easier to see."
+    }
+  ],
   "log": "TestBuilds/ipad/build-377.log",
   "build": 377,
   "app": "TestBuilds/ipad/377/GenErikDJ.app",

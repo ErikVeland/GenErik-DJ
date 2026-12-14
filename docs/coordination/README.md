@@ -4,7 +4,7 @@
 
 **GenErik DJ 2.0 RC 6** was first signed for iPad testing as build 356. It combines the Sync, Loop Off and Stutter work with stripe Key Lock, the mixing hints switch and idle track preparation. The A10X transition and vendor round trips remain open. [Release notes](handover-2.0-rc6.md) · [Build record](../testing/builds/356.json)
 
-**Build 377** is installed and launched on the A10X. It discards silent takes and gives the loop brighter, thicker edges on the scrolling waveform. Twenty-seven focused Mac tests passed. Erik will check both changes on the iPad. [Build record](../testing/builds/377.json)
+**Build 377.** Erik verified on the A10X that the app discards silent recordings and that the brighter loop edges are much easier to see. [Build record](../testing/builds/377.json)
 
 **Build 376.** Erik confirmed the recording field contrast and loop outline alignment fixes on the A10X. [Build record](../testing/builds/376.json)
 
