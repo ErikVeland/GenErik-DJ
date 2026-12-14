@@ -40,6 +40,23 @@ private func musicItem(_ id: String, url: URL? = nil, title: String = "Library t
     #expect(MusicLibraryCatalog(items: [cloud], playlists: []).onDeviceItemCount == 0)
 }
 
+@Test func musicCatalogSelectsTheFirstLinkedItemBeforeAndAfterReopening() throws {
+    let cloud = MusicLibraryItem(
+        source: .init(platform: .iosMusic, persistentID: "1"), title: "Cloud", artist: "", assetURL: nil,
+        availability: .notDownloaded)
+    let local = musicItem("1", title: "First local item")
+    let duplicate = musicItem("1", title: "Later duplicate")
+    let catalog = MusicLibraryCatalog(items: [cloud, local, duplicate], playlists: [])
+    let reopened = try JSONDecoder().decode(MusicLibraryCatalog.self, from: JSONEncoder().encode(catalog))
+    #expect(reopened == catalog)
+    for value in [catalog, reopened] {
+        #expect(value.firstItem(matching: [local.source, cloud.source]) == cloud)
+        #expect(value.firstItem(matching: [local.source]) == local)
+        #expect(value.firstItem(matching: []) == nil)
+        #expect(value.firstItem(matching: [musicItem("missing").source]) == nil)
+    }
+}
+
 @Test func musicLibraryImportRetainsMetadataIdentityAndManualPreparation() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -147,6 +147,12 @@ The iPad recommendations used the shared master BPM when the reference deck was 
 
 Twelve focused Mac tests passed. A 120 BPM source displayed the 136 BPM ranking target while synced to the playing master. All six catalogue scenarios kept the same candidate IDs, order and compatibility flags. R638 still governs track order. The recommendation comparison against TDJ1 and the A10X browser check remain open. [Ranking evidence](fidelity-1.5.1.md#r994-recommendation-score-terms-and-row-grades)
 
+#### Ready the recommendation seed without scanning the catalogue
+
+Before ranking could start, the browser searched the Music catalogue on the main thread for the reference deck's linked item. The scan also ran for an imported file with no Music links. In paired Release Mac runs with 115,219 generated entries, the 95th percentile fell from 7.8 ms to 0.0023 ms for a track linked to the last entry and from 8.5 ms to 0.0020 ms for an unlinked file. Each run measured 60 lookups per deck. Peak memory for the complete measurement process rose from 128.7 MiB to 136.8 MiB.
+
+The catalogue now builds the source lookup when it loads. When a track has several Music links, the browser still uses the earliest matching item in the catalogue. The lookup also retains the first item when a source appears more than once. Six focused tests passed and all six recommendation catalogue results matched build 373. The local logs are in `TestBuilds/r994-live-recommendation-seed/`. Browser responsiveness and memory use during a mix on the A10X remain open.
+
 ### Landmark actions after a grid edit
 
 Build 366 showed a suggested landmark on the edited grid during performance. The Sections editor still used its old saved frame. Promoting the landmark to a Hot Cue saved that frame. In the Mac replay the grid moved by 250 ms. The section colour and the suggested chorus marker moved to 4.25 seconds, but promotion saved the cue at 4.00 seconds. It also accepted a suggested mix region that contained no full bar.

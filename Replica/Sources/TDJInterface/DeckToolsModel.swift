@@ -117,7 +117,7 @@ extension ReplicaModel {
     public func recommendationSeed(deck: DeckID) -> LibraryBrowserEntry? {
         guard let track = track(deck) else { return nil }
         let sources = track.musicLibrarySources ?? []
-        let item = musicLibraryCatalog?.items.first { sources.contains($0.source) }
+        let item = musicLibraryCatalog?.firstItem(matching: sources)
         let hints = browserHints
         let hint = sources.lazy.compactMap { hints[$0.id] }.first
         return LibraryBrowserEntry(track: track, nativeItem: item, hint: hint)

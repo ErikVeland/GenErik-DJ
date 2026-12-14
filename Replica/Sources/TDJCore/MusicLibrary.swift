@@ -72,6 +72,7 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
     public let items: [MusicLibraryItem]
     public let playlists: [MusicLibraryPlaylist]
     public let onDeviceItemCount: Int
+    private let sourcePositions: [MusicLibrarySource: Int]
     package private(set) var deviceAdditions: [String: Date] = [:]
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,17 +85,31 @@ public struct MusicLibraryCatalog: Codable, Sendable, Equatable {
         self.items = items
         var count = 0
         var localItemIDs = Set<String>()
-        for item in items where item.isOnDevice {
-            count += 1
-            localItemIDs.insert(item.id)
+        var positions = [MusicLibrarySource: Int](minimumCapacity: items.count)
+        for (index, item) in items.enumerated() {
+            if positions[item.source] == nil { positions[item.source] = index }
+            if item.isOnDevice {
+                count += 1
+                localItemIDs.insert(item.id)
+            }
         }
         onDeviceItemCount = count
+        sourcePositions = positions
         self.playlists = playlists.compactMap { playlist in
             let localIDs = playlist.itemIDs.filter(localItemIDs.contains)
             guard !localIDs.isEmpty else { return nil }
             return MusicLibraryPlaylist(id: playlist.id, name: playlist.name, itemIDs: localIDs)
         }
     }
+
+    package func firstItem(matching sources: [MusicLibrarySource]) -> MusicLibraryItem? {
+        sources.lazy.compactMap { sourcePositions[$0] }.min().map { items[$0] }
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.items == rhs.items && lhs.playlists == rhs.playlists && lhs.deviceAdditions == rhs.deviceAdditions
+    }
+
     public func songs(playlistID: String? = nil, search: String = "") -> [MusicLibraryItem] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let candidates: [MusicLibraryItem]
